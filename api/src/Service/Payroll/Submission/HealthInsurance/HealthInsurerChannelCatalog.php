@@ -17,22 +17,15 @@ namespace MyInvoice\Service\Payroll\Submission\HealthInsurance;
  * uživatelem potvrzovaná cesta. Příloha se volí podle účinnosti: společné XML
  * nebo vytěžitelné PDF, nikdy odhadem.
  *
- * Měřítkem je JMHZ: tam produkční adresa VREP zůstávala `null` přesně do
- * chvíle, než ji doložily nezávislé zdroje ({@see JmhzVrepClient}) — a teprve
- * pak se odesílat začalo. U zdravotních pojišťoven ten doklad zatím není,
- * takže se odeslání na hádaný endpoint nepřipravuje.
- *
  * Co katalog naopak umožňuje: vyrobit soubor a nechat ho účetní odeslat
  * doloženou cestou — datovou schránkou nebo ručním nahráním do portálu.
  */
 final class HealthInsurerChannelCatalog
 {
-    public const REASON_TRANSPORT_UNDOCUMENTED =
-        'zp_transport_envelope_undocumented';
+    public const REASON_PORTAL_DISPATCH_UNAVAILABLE =
+        'zp_portal_dispatch_unavailable';
     public const REASON_PORTAL_GATEWAY_ON_REQUEST =
         'zp_portal_gateway_description_on_request';
-    public const REASON_B2B_NOT_PUBLISHED =
-        'zp_b2b_interface_not_published';
     public const REASON_SHARED_MESSAGE_UNCONFIRMED =
         'zp_shared_data_message_acceptance_unconfirmed';
 
@@ -89,8 +82,7 @@ final class HealthInsurerChannelCatalog
         throw new HealthNotificationException(
             $channel->undocumentedReasonCode,
             sprintf(
-                'Automatické odeslání pojišťovně %s není doložené: %s '
-                . 'Soubor se vyrobí a stáhne, odeslání zůstává na účetní.',
+                'Přímé odeslání do portálu pojišťovny %s aplikace nenabízí. %s',
                 $channel->insurerCode,
                 $channel->note,
             ),
@@ -108,13 +100,13 @@ final class HealthInsurerChannelCatalog
                 isdsAttachmentRules: self::pdfUntilTransitionEndThenXml(),
                 automatedDispatchDocumented: false,
                 undocumentedReasonCode:
-                    self::REASON_TRANSPORT_UNDOCUMENTED,
+                    self::REASON_PORTAL_DISPATCH_UNAVAILABLE,
                 note: 'VZP zveřejňuje jednotné vydání tiskopisů 2026 '
                     . '(UNI 73.51 a UNI 76.51) i XDP šablonu pro hromadné '
                     . 'vyplnění z účetních systémů. Pro datovou schránku '
                     . 'MyÚčto do konce roku 2026 vyplní přímo připnutý úřední '
                     . 'tiskopis a jeho integritu ověří proti připnutému otisku; '
-                    . 'od roku 2027 přikládá jednotnou datovou větu (XML).',
+                    . 'od roku 2027 připraví HOZ podle XSD 4.0 a PPZ podle XSD 11.0.',
             ),
             new HealthInsurerChannel(
                 insurerCode: '201',
@@ -124,12 +116,9 @@ final class HealthInsurerChannelCatalog
                 automatedDispatchDocumented: false,
                 undocumentedReasonCode:
                     self::REASON_PORTAL_GATEWAY_ON_REQUEST,
-                note: 'VoZP výslovně umožňuje podání datovou schránkou '
-                    . 'a čísluje své tiskopisy 73.51 a 76.51 stejně jako '
-                    . 'jednotné vydání 2026; XDP šablonu zveřejňuje shodnou '
-                    . 's VZP. MyÚčto pro ISDS do konce roku 2026 vyplní tentýž '
-                    . 'úřední tiskopis, od roku 2027 přikládá jednotnou datovou '
-                    . 'větu (XML).',
+                note: 'VoZP umožňuje podání v Klientském portálu. U PPZ uvádí '
+                    . 'také datovou schránku pobočky Olomouc. Před odesláním XML '
+                    . 'od roku 2027 ověřte formát a adresáta u pojišťovny.',
             ),
             new HealthInsurerChannel(
                 insurerCode: '205',
@@ -161,9 +150,9 @@ final class HealthInsurerChannelCatalog
                 automatedDispatchDocumented: false,
                 undocumentedReasonCode:
                     self::REASON_SHARED_MESSAGE_UNCONFIRMED,
-                note: 'Datová schránka přijímá přehled v přechodném období '
-                    . 've formátu PDF; od roku 2027 zůstává jen jednotná '
-                    . 'datová věta (XML).',
+                note: 'ZPŠ uvádí Portál ZP a přijímání dosavadních příloh ve '
+                    . 'formátu PDF do konce roku 2026. Před odesláním XML '
+                    . 'datovou schránkou od roku 2027 ověřte formát u pojišťovny.',
             ),
             new HealthInsurerChannel(
                 insurerCode: '211',
@@ -171,7 +160,7 @@ final class HealthInsurerChannelCatalog
                 portalUrl: 'https://eforms.zpmvcr.cz',
                 isdsAttachmentRules: [self::pdfSince('2026-01-01')],
                 automatedDispatchDocumented: false,
-                undocumentedReasonCode: self::REASON_B2B_NOT_PUBLISHED,
+                undocumentedReasonCode: self::REASON_PORTAL_DISPATCH_UNAVAILABLE,
                 note: 'ZP MV přijímá přes datovou schránku strojově čitelné '
                     . 'PDF i po spuštění nového XML/B2B rozhraní. MyÚčto '
                     . 'proto ISDS automaticky na XML nepřepíná; B2B zůstává '

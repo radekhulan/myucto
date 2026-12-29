@@ -10,8 +10,8 @@ return [
     ],
     'bank.cross_currency_payment' => [
         'manual_hash' => 'aa560bda02160fc938d1e78875e7e933e6e550af914f4c1447783ee25e349de0',
-        'runtime_hash' => 'e042c22422900e0484b96a9516f3034aa91de18769e4c21168167743301d4872',
-        'review_hash' => '24966238ab3d517484a63712897a72555394bc5861e781ab2503ae4bc5ab00dc',
+        'runtime_hash' => 'd90c76bd1607d7c7d8966552cd4053fa8cd3504eb1f1ff792ee9343d2ec76e30',
+        'review_hash' => '174c73acb4ec5e7a06834fba4eaa9d7bd601364d6f2bbd03c383db66a64e1231',
     ],
     'bank.cross_currency_own_transfer' => [
         'manual_hash' => 'aa560bda02160fc938d1e78875e7e933e6e550af914f4c1447783ee25e349de0',

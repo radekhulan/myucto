@@ -70,6 +70,21 @@ final class TakenOverRecordMapsTest extends TestCase
         self::assertStringContainsString("'accounting_journal'", TakenOverRecord::journalEntrySql('je'));
     }
 
+    public function testEveryMapIndexesTakenOverRecordLookup(): void
+    {
+        $snapshot = json_decode(
+            (string) file_get_contents(dirname(__DIR__, 3) . '/db/schema.snapshot.json'),
+            true,
+            flags: JSON_THROW_ON_ERROR,
+        );
+        foreach (array_keys(TakenOverRecord::MAPS) as $map) {
+            $indexes = $snapshot['tables'][$map]['indexes'];
+            self::assertTrue(array_any($indexes, static fn (string $index): bool =>
+                str_contains($index, 'BTREE (supplier_id, kind, target_id)'),
+            ), $map);
+        }
+    }
+
     public function testAccountingCodeDoesNotReadImportMapsDirectly(): void
     {
         $root = dirname(__DIR__, 2);

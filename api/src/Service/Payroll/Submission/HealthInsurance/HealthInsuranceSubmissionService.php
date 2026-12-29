@@ -107,6 +107,7 @@ final readonly class HealthInsuranceSubmissionService
         private PayrollSubmissionRepository $submissionRepository,
         private SubmissionRecipientRepository $recipients,
         private PayrollHistoricalPeriodService $historicalPeriods,
+        private HealthBulkNotificationHistory $bulkHistory,
     ) {}
 
     /**
@@ -145,7 +146,7 @@ final readonly class HealthInsuranceSubmissionService
             'automated_dispatch' => [
                 'supported' => false,
                 'reason_code' =>
-                    HealthInsurerChannelCatalog::REASON_TRANSPORT_UNDOCUMENTED,
+                    HealthInsurerChannelCatalog::REASON_PORTAL_DISPATCH_UNAVAILABLE,
             ],
             'isds_dispatch' => [
                 'supported' => true,
@@ -288,6 +289,7 @@ final readonly class HealthInsuranceSubmissionService
                     : null;
         }
         unset($item);
+        $this->decorateBulkNotificationStates($supplierId, $environment, $period, $all, $dutiesById);
 
         // Souhrn se počítá nad CELÝM obdobím, ne nad filtrem ani nad stránkou —
         // stejně jako u inboxu podání. „Kolik je po lhůtě" nesmí záviset na
@@ -482,20 +484,24 @@ final readonly class HealthInsuranceSubmissionService
         int $revisionId,
         string $insurerCode,
     ): array {
+        $preparedOn = $this->today();
         $source = $this->paymentOverviewSource(
             $supplierId,
             $revisionId,
             $insurerCode,
+            $preparedOn,
         );
         $format = $this->channels->forInsurer($insurerCode)
-            ->isdsAttachmentFormatOn($this->today());
+            ->isdsAttachmentFormatOn($preparedOn);
         if ($format === HealthInsurerIsdsAttachmentFormat::Xml) {
             $bytes = $this->serializer->serializePaymentOverview(
                 $source['payload'],
+                $source['document_type'],
             );
             $this->validator->validatePaymentOverview(
                 $source['payload'],
                 $bytes,
+                $source['document_type'],
             );
             $mimeType = 'application/xml';
             $extension = 'xml';
@@ -505,7 +511,7 @@ final readonly class HealthInsuranceSubmissionService
                 is_string($source['channel']['insurer_name'] ?? null)
                     ? $source['channel']['insurer_name']
                     : null,
-                $this->today(),
+                $preparedOn,
             );
             $mimeType = 'application/pdf';
             $extension = 'pdf';
@@ -543,13 +549,17 @@ final readonly class HealthInsuranceSubmissionService
         string $insurerCode,
         ?int $createdBy = null,
     ): array {
+        $preparedOn = $this->today();
         $documents = $this->paymentOverviewDocuments(
             $supplierId,
             $revisionId,
             $insurerCode,
+            $preparedOn,
         );
         $overview = $documents['overview'];
         $payload = $documents['payload'];
+        $documentType = $documents['document_type'];
+        $xsdVersion = $this->schemas->manifestFor($documentType)['xsd_version'];
         $xml = $documents['xml'];
         $pdf = $documents['pdf'];
         $channel = $documents['channel'];
@@ -578,13 +588,14 @@ final readonly class HealthInsuranceSubmissionService
                 'payload' => $regularPayload,
                 'xml' => $this->serializer->serializePaymentOverview(
                     $regularPayload,
+                    $documentType,
                 ),
                 'pdf' => $this->pdfRenderer->renderPayload(
                     $regularPayload,
                     is_string($channel['insurer_name'] ?? null)
                         ? $channel['insurer_name']
                         : null,
-                    $this->today(),
+                    $preparedOn,
                 ),
             ];
         }
@@ -616,6 +627,8 @@ final readonly class HealthInsuranceSubmissionService
             $payload,
             $xml,
             $pdf,
+            $documentType,
+            $xsdVersion,
             $window,
             $correctiveWindow,
             $submissionKind,
@@ -828,7 +841,7 @@ final readonly class HealthInsuranceSubmissionService
                 'outbound',
                 'application/xml',
                 $xml,
-                HealthInsuranceSchemaCatalog::XSD_VERSION,
+                $xsdVersion,
                 $isdsAttachmentFormat === HealthInsurerIsdsAttachmentFormat::Xml
                     ? $isdsAttachmentCatalogVersion
                     : null,
@@ -877,7 +890,7 @@ final readonly class HealthInsuranceSubmissionService
             $status = (string) $submission['status'];
             $validated = false;
             try {
-                $this->validator->validatePaymentOverview($payload, $xml);
+                $this->validator->validatePaymentOverview($payload, $xml, $documentType);
                 $validated = true;
             } catch (HealthNotificationException $e) {
                 // Bez připnutého XSD se podání nesmí označit za ověřené.
@@ -953,14 +966,23 @@ final readonly class HealthInsuranceSubmissionService
         int $supplierId,
         string $period,
         string $insurerCode,
+        ?array $dutyIds = null,
+        string $environment = 'production',
     ): array {
         $payload = $this->bulkNotificationBundle(
             $supplierId,
             $period,
             $insurerCode,
+            $dutyIds,
         )['payload'];
-        $bytes = $this->serializer->serializeBulkNotification($payload);
-        $this->validator->validateBulkNotification($payload, $bytes);
+        if ($dutyIds !== null) {
+            $delivered = $this->deliveredBulkNotificationLines($supplierId, $environment, 'health_bulk_notification:' . $period . ':' . $insurerCode);
+            $this->assertSelectedNotSent($payload, $delivered);
+            $payload = HealthBulkNotificationCorrectionGuard::apply($delivered, $payload, false);
+        }
+        $documentType = HealthInsuranceSchemaCatalog::bulkNotificationType($insurerCode, $this->today());
+        $bytes = $this->serializer->serializeBulkNotification($payload, $documentType);
+        $this->validator->validateBulkNotification($payload, $bytes, $documentType);
 
         return [
             'bytes' => $bytes,
@@ -992,30 +1014,41 @@ final readonly class HealthInsuranceSubmissionService
         string $insurerCode,
         ?int $createdBy = null,
         bool $correction = false,
+        ?array $dutyIds = null,
+        bool $confirmAddressReview = false,
     ): array {
+        $preparedOn = $this->today();
         $bundle = $this->bulkNotificationBundle(
             $supplierId,
             $period,
             $insurerCode,
+            $dutyIds,
         );
         $subjectReference =
             'health_bulk_notification:' . $period . ':' . $insurerCode;
         $bounds = $this->periodBounds($period);
-        $payload = HealthBulkNotificationCorrectionGuard::apply(
-            $this->deliveredBulkNotificationLines($supplierId, $environment, $subjectReference, $bounds),
-            $bundle['payload'],
-            $correction,
-        );
+        $delivered = $this->deliveredBulkNotificationLines($supplierId, $environment, $subjectReference);
+        $payload = $bundle['payload'];
+        if ($dutyIds !== null) {
+            $this->assertSelectedNotSent($payload, $delivered);
+        }
+        $payload = HealthBulkNotificationCorrectionGuard::apply($delivered, $payload, $correction);
+        if ($dutyIds !== null && !$confirmAddressReview) {
+            $this->assertBulkPrintAddressesReviewed($payload->changes);
+        }
         $window = $bundle['window'];
-        $xml = $this->serializer->serializeBulkNotification($payload);
-        $channel = $this->channelDescription($supplierId, $insurerCode);
+        $documentType = HealthInsuranceSchemaCatalog::bulkNotificationType($insurerCode, $preparedOn);
+        $requiresEmployerStreet = $documentType === HealthInsuranceSchemaCatalog::HOZ_VZP_4
+            && trim($payload->employer->street) === '';
+        $xml = $this->serializer->serializeBulkNotification($payload, $documentType);
+        $channel = $this->channelDescription($supplierId, $insurerCode, $preparedOn);
         $officialForm = $this->bulkPdfRenderer->decide($payload);
         $pdf = $this->bulkPdfRenderer->renderPayload(
             $payload,
             is_string($channel['insurer_name'] ?? null)
                 ? $channel['insurer_name']
                 : null,
-            $this->today(),
+            $preparedOn,
             $period,
         );
         $isdsAttachmentFormat = HealthInsurerIsdsAttachmentFormat::tryFrom(
@@ -1047,6 +1080,8 @@ final readonly class HealthInsuranceSubmissionService
             $payload,
             $xml,
             $pdf,
+            $documentType,
+            $requiresEmployerStreet,
             $officialForm,
             $isdsAttachmentFormat,
             $window,
@@ -1149,6 +1184,7 @@ final readonly class HealthInsuranceSubmissionService
                     'schema_validated' => $this->isSchemaValidatedStatus(
                         (string) $submission['status'],
                     ),
+                    'requires_employer_street' => $requiresEmployerStreet,
                     'dispatch' => $this->dispatchDescription(
                         $supplierId,
                         $insurerCode,
@@ -1176,7 +1212,7 @@ final readonly class HealthInsuranceSubmissionService
                 'outbound',
                 'application/xml',
                 $xml,
-                HealthInsuranceSchemaCatalog::XSD_VERSION,
+                $this->schemas->manifestFor($documentType)['xsd_version'],
                 $isdsAttachmentFormat === HealthInsurerIsdsAttachmentFormat::Xml
                     ? self::isdsAttachmentCatalogVersion($isdsAttachmentFormat)
                     : null,
@@ -1232,7 +1268,7 @@ final readonly class HealthInsuranceSubmissionService
             $status = (string) $submission['status'];
             $validated = false;
             try {
-                $this->validator->validateBulkNotification($payload, $xml);
+                $this->validator->validateBulkNotification($payload, $xml, $documentType);
                 $validated = true;
             } catch (HealthNotificationException $e) {
                 // Bez připnutého XSD se podání nesmí označit za ověřené —
@@ -1287,6 +1323,7 @@ final readonly class HealthInsuranceSubmissionService
                 'official_form' => $officialForm->toArray(),
                 'deadline' => $window->toArray(),
                 'schema_validated' => $validated,
+                'requires_employer_street' => $requiresEmployerStreet,
                 'dispatch' => $this->dispatchDescription(
                     $supplierId,
                     $insurerCode,
@@ -1298,9 +1335,8 @@ final readonly class HealthInsuranceSubmissionService
     /**
      * Dostupnost přímého portálového API pojišťovny.
      *
-     * `assertDispatchable()` je `never` — bez veřejně popsané portálové
-     * obálky skončí výjimkou. ISDS je oddělená podporovaná cesta a tento
-     * příznak ji nesmí vydávat za nedostupnou.
+     * `assertDispatchable()` popisuje přímé portálové podání. Datová
+     * schránka má vlastní popis dostupnosti.
      *
      * @return array<string,mixed>
      */
@@ -1751,6 +1787,7 @@ final readonly class HealthInsuranceSubmissionService
     private function channelDescription(
         int $supplierId,
         string $insurerCode,
+        ?string $onDate = null,
     ): array {
         $channel = $this->channels->forInsurer($insurerCode);
         $recipient = $this->recipients->findVisibleByCode(
@@ -1761,7 +1798,7 @@ final readonly class HealthInsuranceSubmissionService
             $recipient = null;
         }
 
-        return $channel->toArray($recipient, $this->today());
+        return $channel->toArray($recipient, $onDate ?? $this->today());
     }
 
     /**
@@ -1770,6 +1807,9 @@ final readonly class HealthInsuranceSubmissionService
      */
     private function matchesFilters(array $item, array $filters): bool
     {
+        if (isset($filters['employment_id']) && $item['employment_id'] !== $filters['employment_id']) {
+            return false;
+        }
         $insurer = $filters['insurer_code'] ?? null;
         if (is_string($insurer) && $insurer !== ''
             && $item['insurer_code'] !== $insurer
@@ -1850,10 +1890,12 @@ final readonly class HealthInsuranceSubmissionService
         int $supplierId,
         string $period,
         string $insurerCode,
+        ?array $dutyIds = null,
     ): array {
         $this->schemas->assertInsurerCode($insurerCode);
+        $selected = $dutyIds === null ? null : array_fill_keys($dutyIds, true);
         $set = $this->periodDutySet($supplierId, $period);
-        if ($set['unresolved'] !== []) {
+        if ($selected === null && $set['unresolved'] !== []) {
             throw new HealthNotificationException(
                 'zp_period_contains_unresolved_employments',
                 sprintf(
@@ -1865,6 +1907,8 @@ final readonly class HealthInsuranceSubmissionService
 
         $duties = [];
         $changes = [];
+        $matched = [];
+        $startPeriod = $selected === null ? null : $this->historicalPeriods->startPeriod($supplierId);
         foreach ($set['duties'] as $entry) {
             $duty = $entry['duty'];
             if (!$duty->reportedByEmployer
@@ -1873,8 +1917,25 @@ final readonly class HealthInsuranceSubmissionService
             ) {
                 continue;
             }
+            $id = $duty->sourceEventReference();
+            if ($selected !== null && !isset($selected[$id])) {
+                continue;
+            }
+            if ($selected !== null && PayrollPredecessorObligationScope::eventHandledByPredecessor(
+                $startPeriod,
+                $duty->occurredOn,
+            )) {
+                continue;
+            }
+            $matched[$id] = true;
             $duties[] = $duty;
             $changes[] = $this->changeForDuty($supplierId, $duty);
+        }
+        if ($selected !== null && array_diff_key($selected, $matched) !== []) {
+            throw new HealthNotificationException(
+                'zp_bulk_notification_selection_stale',
+                'Některá vybraná událost už nepatří do období a pojišťovny nebo se neoznamuje. Obnovte seznam a ověřte výběr.',
+            );
         }
         if ($changes === []) {
             throw new HealthNotificationException(
@@ -1905,42 +1966,101 @@ final readonly class HealthInsuranceSubmissionService
         ];
     }
 
-    /**
-     * Věty HOZ téhož období a pojišťovny, které už pojišťovně odešlo
-     * (stav submitted a dál). Podle nich {@see HealthBulkNotificationCorrectionGuard}
-     * pozná opravu, kterou nejde poslat jako novou větu P nebo O.
-     *
-     * @param array{from:string,to:string} $bounds
-     * @return list<array{code:string,date:string,number:string,first:string,last:string}>
-     */
     private function deliveredBulkNotificationLines(
         int $supplierId,
         string $environment,
         string $subjectReference,
-        array $bounds,
     ): array {
-        $previous = $this->submissionRepository->latestSubmissionForScopeForUpdate(
-            $supplierId,
-            $environment,
-            self::AGENDA_BULK_NOTIFICATION,
-            self::SUBJECT_EMPLOYER,
-            $subjectReference,
-            $bounds['from'],
-            $bounds['to'],
-            ['submitted', 'processing', 'accepted', 'partially_accepted', 'correction_required'],
+        return HealthBulkNotificationHistory::deliveredLines(
+            $this->bulkHistory->read($supplierId, $environment, $subjectReference),
         );
-        if ($previous === null) {
-            return [];
-        }
-        $artifactId = $this->submissionRepository->findOutboundXmlArtifactId(
-            $supplierId,
-            $environment,
-            $previous['id'],
-        );
+    }
 
-        return HealthBulkNotificationCorrectionGuard::linesFromXml(
-            $artifactId === null ? '' : $this->submissions->artifactBytes($supplierId, $artifactId),
+    /** @param list<HealthNotificationChange> $changes */
+    private function assertBulkPrintAddressesReviewed(array $changes): void
+    {
+        $names = [];
+        foreach ($changes as $change) {
+            if ($change->address?->printAddressNeedsReview()) {
+                $names[] = $change->firstName . ' ' . $change->lastName;
+            }
+        }
+        $names = array_values(array_unique($names));
+        if ($names === []) {
+            return;
+        }
+
+        throw new HealthNotificationException(
+            'zp_bulk_notification_address_review_required',
+            sprintf(
+                'Číslo domu nelze bezpečně oddělit u těchto osob: %s%s. U těchto adres se v PDF vytiskne celý adresní řádek do pole Ulice. Opravte adresu platnou ke dni změny v agendě Mzdy → Osoby, nebo potvrďte tisk v tomto tvaru.',
+                implode(', ', array_slice($names, 0, 10)),
+                count($names) > 10 ? sprintf(' a u dalších %d osob', count($names) - 10) : '',
+            ),
         );
+    }
+
+    private function assertSelectedNotSent(HealthBulkNotificationPayload $payload, array $delivered): void
+    {
+        $sent = array_fill_keys(array_map(HealthBulkNotificationHistory::lineKey(...), $delivered), true);
+        foreach ($payload->changes as $change) {
+            if (isset($sent[$change->changeCode . '|' . $change->changedOn . '|' . $change->insuranceNumber])) {
+                throw new HealthNotificationException(
+                    'zp_bulk_notification_already_sent',
+                    'Výběr obsahuje již odeslanou událost. Obnovte seznam a vyberte pouze dosud neodeslané události.',
+                );
+            }
+        }
+    }
+
+    private function decorateBulkNotificationStates(
+        int $supplierId,
+        string $environment,
+        string $period,
+        array &$items,
+        array $duties,
+    ): void {
+        $byInsurer = [];
+        $rank = ['prepared' => 1, 'sent' => 2, 'accepted' => 3];
+        foreach ($items as &$item) {
+            $code = $item['insurer_code'];
+            $item['notification_status'] = null;
+            if (!isset($duties[$item['id']]) || !$item['change_code']['documented']) {
+                continue;
+            }
+            if (!array_key_exists($code, $byInsurer)) {
+                $byInsurer[$code] = [];
+                foreach ($this->bulkHistory->read($supplierId, $environment, 'health_bulk_notification:' . $period . ':' . $code, false) as $document) {
+                    $state = match ($document['status']) {
+                        'accepted' => 'accepted',
+                        'submitted', 'processing', 'partially_accepted', 'correction_required' => 'sent',
+                        default => 'prepared',
+                    };
+                    foreach ($document['lines'] as $line) {
+                        if ($line['code'] === 'X' && $state !== 'prepared') {
+                            $old = '|' . $line['number'];
+                            $byInsurer[$code] = array_filter($byInsurer[$code], static fn (string $key): bool => !str_ends_with($key, $old), ARRAY_FILTER_USE_KEY);
+                            continue;
+                        }
+                        $lineKey = HealthBulkNotificationHistory::lineKey($line);
+                        $current = $byInsurer[$code][$lineKey] ?? '';
+                        if ($rank[$state] > ($rank[$current] ?? 0)) {
+                            $byInsurer[$code][$lineKey] = $state;
+                        }
+                    }
+                }
+            }
+            if ($byInsurer[$code] === []) {
+                continue;
+            }
+            try {
+                $change = $this->changeForDuty($supplierId, $duties[$item['id']]);
+                $item['notification_status'] = $byInsurer[$code][$change->changeCode . '|' . $change->changedOn . '|' . $change->insuranceNumber] ?? null;
+            } catch (HealthNotificationException | \DomainException) {
+                continue;
+            }
+        }
+        unset($item);
     }
 
     /**
@@ -2400,28 +2520,30 @@ final readonly class HealthInsuranceSubmissionService
     /**
      * @return array{
      *   overview:HealthPaymentOverview,payload:HealthPaymentOverviewPayload,
-     *   xml:string,pdf:string,channel:array<string,mixed>
+     *   xml:string,pdf:string,channel:array<string,mixed>,document_type:string
      * }
      */
     private function paymentOverviewDocuments(
         int $supplierId,
         int $revisionId,
         string $insurerCode,
+        string $preparedOn,
     ): array {
         $source = $this->paymentOverviewSource(
             $supplierId,
             $revisionId,
             $insurerCode,
+            $preparedOn,
         );
         $payload = $source['payload'];
         $channel = $source['channel'];
-        $xml = $this->serializer->serializePaymentOverview($payload);
+        $xml = $this->serializer->serializePaymentOverview($payload, $source['document_type']);
         $pdf = $this->pdfRenderer->renderPayload(
             $payload,
             is_string($channel['insurer_name'] ?? null)
                 ? $channel['insurer_name']
                 : null,
-            $this->today(),
+            $preparedOn,
         );
 
         return $source + [
@@ -2433,13 +2555,14 @@ final readonly class HealthInsuranceSubmissionService
     /**
      * @return array{
      *   overview:HealthPaymentOverview,payload:HealthPaymentOverviewPayload,
-     *   channel:array<string,mixed>
+     *   channel:array<string,mixed>,document_type:string
      * }
      */
     private function paymentOverviewSource(
         int $supplierId,
         int $revisionId,
         string $insurerCode,
+        string $preparedOn,
     ): array {
         $this->schemas->assertInsurerCode($insurerCode);
         $overview = $this->overviews->overview(
@@ -2448,12 +2571,13 @@ final readonly class HealthInsuranceSubmissionService
             $insurerCode,
         );
         $payload = $this->payload($supplierId, $overview);
-        $channel = $this->channelDescription($supplierId, $insurerCode);
+        $channel = $this->channelDescription($supplierId, $insurerCode, $preparedOn);
 
         return [
             'overview' => $overview,
             'payload' => $payload,
             'channel' => $channel,
+            'document_type' => HealthInsuranceSchemaCatalog::paymentOverviewType($insurerCode, $preparedOn),
         ];
     }
 

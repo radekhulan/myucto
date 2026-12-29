@@ -66,14 +66,14 @@ final class PayrollUnsentSubmissionWithdrawAction
         if (($body['confirm_not_sent'] ?? false) !== true) {
             return $this->invalid(
                 $response,
-                'Potvrďte, že připravené hlášení nebylo odesláno ani nahráno na ePortál ČSSZ ze staženého souboru. '
-                    . 'Druhé řádné hlášení za totéž období úřad odmítne jako duplicitní.',
+                'Potvrďte, že připravené podání nebylo odesláno ani nahráno na ePortál ČSSZ ze staženého souboru. '
+                    . 'Druhé řádné podání k téže povinnosti by úřad mohl odmítnout jako duplicitní.',
             );
         }
         $reason = $body['reason'] ?? null;
         $reason = is_string($reason) ? trim($reason) : '';
         if ($reason === '') {
-            return $this->invalid($response, 'Uveďte důvod zrušení připraveného hlášení (například oprava mzdy po zmrazení).');
+            return $this->invalid($response, 'Uveďte důvod zrušení připraveného podání.');
         }
 
         $supplierId = $this->currentSupplierId($request);

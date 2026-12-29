@@ -178,6 +178,11 @@ final class BankPostingService
             return [];
         }
         $advances = $this->advanceSettlement->advancesOfBankTransaction($supplierId, $txId);
+        if ($advances['purchase'] !== []) {
+            // Při párování před zaúčtováním čte výpočet jen dříve zaúčtované úhrady.
+            (new \MyInvoice\Service\PurchaseInvoice\AdvanceCoveredPaidStatus($this->db))
+                ->afterPaymentsChanged($supplierId, $advances['purchase']);
+        }
         $settled = $this->advanceSettlement->syncAdvances($supplierId, $advances, $userId);
         return !$settled && $amount > 0.0 && $advances['purchase'] !== [] ? ['advance_refund_unsettled'] : [];
     }

@@ -1057,6 +1057,45 @@ final class PayrollSubmissionRepository
         );
     }
 
+    /** @return list<array{id:int,status:string,xml_artifact_id:?int,dispatch_active:bool}> */
+    public function healthBulkNotificationHistory(
+        int $supplierId,
+        string $environment,
+        string $subjectReference,
+    ): array {
+        $statement = $this->db->pdo()->prepare(
+            "SELECT s.id, s.status,
+                    (SELECT a.id FROM payroll_submission_artifacts a
+                      WHERE a.supplier_id = s.supplier_id AND a.environment = s.environment
+                        AND a.submission_id = s.id AND a.artifact_kind = 'outbound_xml'
+                        AND a.direction = 'outbound'
+                      ORDER BY a.id DESC LIMIT 1) AS xml_artifact_id,
+                    EXISTS (SELECT 1 FROM payroll_submission_artifacts a
+                             JOIN submission_outbox o
+                               ON o.supplier_id = a.supplier_id AND o.environment = a.environment
+                              AND o.artifact_kind = 'payroll_submission' AND o.artifact_id = a.id
+                            WHERE a.supplier_id = s.supplier_id AND a.environment = s.environment
+                              AND a.submission_id = s.id AND a.direction = 'outbound'
+                              AND o.dispatch_state IN ('ready', 'sending', 'send_uncertain', 'sent', 'delivered')
+                              AND o.acceptance_state <> 'rejected') AS dispatch_active
+               FROM payroll_obligations duty
+               JOIN payroll_submissions s ON s.supplier_id = duty.supplier_id
+                    AND s.environment = duty.environment AND s.obligation_id = duty.id
+              WHERE duty.supplier_id = ? AND duty.environment = ? AND duty.subject_type = 'employer'
+                AND duty.agenda_code = 'HOZ_2026' AND duty.subject_reference = ?
+                AND s.status IN ('ready','submitted','processing','accepted','partially_accepted','correction_required')
+              ORDER BY s.id",
+        );
+        $statement->execute([$supplierId, $environment, $subjectReference]);
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'status' => (string) $row['status'],
+            'xml_artifact_id' => $row['xml_artifact_id'] === null ? null : (int) $row['xml_artifact_id'],
+            'dispatch_active' => (bool) $row['dispatch_active'],
+        ], $statement->fetchAll(PDO::FETCH_ASSOC));
+    }
+
     /**
      * @param list<string> $statuses
      * @return array{id:int,status:string,submission_kind:string}|null
@@ -1758,6 +1797,7 @@ final class PayrollSubmissionRepository
         int $supplierId,
         string $environment,
         int $submissionId,
+        bool $forUpdate = false,
     ): bool {
         $statement = $this->db->pdo()->prepare(
             'SELECT 1
@@ -1772,7 +1812,7 @@ final class PayrollSubmissionRepository
                 AND candidate.channel = "isds"
                 AND candidate.artifact_kind = "payroll_submission"
                 AND candidate.dispatch_state NOT IN ("failed", "cancelled")
-              LIMIT 1',
+              LIMIT 1' . ($forUpdate ? ' FOR UPDATE' : ''),
         );
         $statement->execute([$submissionId, $supplierId, $environment]);
 
@@ -1925,7 +1965,7 @@ final class PayrollSubmissionRepository
      *
      * @return array{
      *   id:int,status:string,row_version:int,agenda_code:string,
-     *   subject_type:string,subject_reference:string,
+     *   subject_type:string,subject_reference:string,source_event_reference:?string,
      *   period_start:string,period_end:string
      * }|null
      */
@@ -1938,7 +1978,7 @@ final class PayrollSubmissionRepository
             'SELECT obligation.id, obligation.status, obligation.row_version,
                     obligation.agenda_code, obligation.subject_type,
                     obligation.subject_reference, obligation.period_start,
-                    obligation.period_end
+                    obligation.period_end, obligation.source_event_reference
                FROM payroll_submissions submission
                JOIN payroll_obligations obligation
                  ON obligation.supplier_id = submission.supplier_id
@@ -1961,6 +2001,7 @@ final class PayrollSubmissionRepository
             'agenda_code' => (string) $row['agenda_code'],
             'subject_type' => (string) $row['subject_type'],
             'subject_reference' => (string) $row['subject_reference'],
+            'source_event_reference' => self::nullableString($row, 'source_event_reference'),
             'period_start' => (string) $row['period_start'],
             'period_end' => (string) $row['period_end'],
         ];

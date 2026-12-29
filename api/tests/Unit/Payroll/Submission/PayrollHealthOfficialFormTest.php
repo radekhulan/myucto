@@ -276,9 +276,48 @@ final class PayrollHealthOfficialFormTest extends TestCase
             $renderer->templateReference($this->bulkPayload('201', 1)),
         );
         self::assertSame(
-            'payroll-health-bulk-notification.v2',
+            'payroll-health-bulk-notification.v3',
             $renderer->templateReference($this->bulkPayload('205', 1)),
         );
+    }
+
+    public function test211PdfIncludesResidenceStreetNumberCityAndPostalCode(): void
+    {
+        $payload = new HealthBulkNotificationPayload('211', $this->employer(), [
+            new HealthNotificationChange('P', '2026-08-03', '9001011234', 'Jana', 'Testovací',
+                HealthNotificationAddress::fromStreetLine('U zámku 456/7', '381 01', 'Český Krumlov')),
+        ]);
+        $pdf = (new PayrollHealthBulkNotificationPdfRenderer())->renderPayload($payload, 'ZP MV ČR', '2026-08-04', '2026-08');
+        $text = preg_replace('/\s+/u', ' ', $this->text($pdf));
+        self::assertStringContainsString('U zámku 456/7, 38101 Český Krumlov', $text);
+        self::assertStringContainsString('Kroměříž', $text);
+    }
+
+    public function testOfficialPdfPlacesStreetAndNumberAtTheSameCoordinatesAsStructuredAddresses(): void
+    {
+        $render = function (HealthNotificationAddress $address): array {
+            $payload = new HealthBulkNotificationPayload('111', $this->employer(), [
+                new HealthNotificationChange('P', '2026-08-03', '9001011234', 'Jana', 'Testovací', $address),
+            ]);
+            $pdf = (new PayrollHealthBulkNotificationPdfRenderer())->renderPayload($payload, 'VZP', '2026-08-04', '2026-08');
+            return (new Parser())->parseContent($pdf)->getPages()[0]->getDataTm();
+        };
+        foreach ([
+            ['28. října 123/4', '28. října', '123/4'],
+            ['123', '', '123'],
+        ] as [$line, $street, $number]) {
+            $structured = $render(new HealthNotificationAddress($street, $number, '38101', 'Český Krumlov'));
+            $parsed = $render(HealthNotificationAddress::fromStreetLine($line, '381 01', 'Český Krumlov'));
+            $coordinates = static function (array $output) use ($number): array {
+                foreach ($output as [$matrix, $value]) {
+                    if (trim($value) === $number) {
+                        return [(float) $matrix[4], (float) $matrix[5]];
+                    }
+                }
+                self::fail('Číslo domu chybí v samostatném poli tiskopisu.');
+            };
+            self::assertSame($coordinates($structured), $coordinates($parsed));
+        }
     }
 
     private function bulkPayload(string $insurerCode, int $changes): HealthBulkNotificationPayload

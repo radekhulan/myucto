@@ -84,7 +84,7 @@ final class HealthInsuranceXmlSerializerTest extends TestCase
     public function testManifestPinsBothDocumentsOfTheSharedDataMessage(): void
     {
         self::assertSame(
-            ['HOZ_2026', 'PPZ_2026'],
+            ['HOZ_2026', 'HOZ_VZP_4', 'PPZ_2026', 'PPZ_VZP_11'],
             $this->schemas->documentTypes(),
         );
         $hoz = $this->schemas->manifestFor(HealthInsuranceSchemaCatalog::HOZ);
@@ -128,9 +128,79 @@ final class HealthInsuranceXmlSerializerTest extends TestCase
             $schema = $this->schemas->schemaFor($documentType);
             self::assertFileExists($schema['path']);
             self::assertSame(
-                HealthInsuranceSchemaCatalog::XSD_VERSION,
+                match ($documentType) {
+                    HealthInsuranceSchemaCatalog::HOZ_VZP_4 => HealthInsuranceSchemaCatalog::VZP_HOZ_XSD_VERSION,
+                    HealthInsuranceSchemaCatalog::PPZ_VZP_11 => HealthInsuranceSchemaCatalog::VZP_PPZ_XSD_VERSION,
+                    default => HealthInsuranceSchemaCatalog::XSD_VERSION,
+                },
                 $schema['xsd_version'],
             );
+        }
+    }
+
+    public function testVzpHoz4KeepsTheAddressAndValidatesAgainstOfficialSchema(): void
+    {
+        $type = HealthInsuranceSchemaCatalog::bulkNotificationType('111', '2027-01-01');
+        self::assertSame(HealthInsuranceSchemaCatalog::HOZ_VZP_4, $type);
+        self::assertSame(HealthInsuranceSchemaCatalog::HOZ, HealthInsuranceSchemaCatalog::bulkNotificationType('111', '2026-12-31'));
+        self::assertSame(HealthInsuranceSchemaCatalog::HOZ, HealthInsuranceSchemaCatalog::bulkNotificationType('211', '2027-01-01'));
+        $payload = new HealthBulkNotificationPayload('111', $this->employer(), [
+            new HealthNotificationChange('P', '2026-12-28', '9001011234', 'Jana', 'Testovací',
+                HealthNotificationAddress::fromStreetLine('28. října 123/4', '110 00', 'Praha')),
+        ]);
+        $xml = $this->serializer->serializeBulkNotification($payload, $type);
+        self::assertStringContainsString('http://vzp.cz/hromadneOznameniZamestnavatele/4', $xml);
+        self::assertStringContainsString('<zmenaZamestnance>', $xml);
+        self::assertStringContainsString('<kodZmeny>P</kodZmeny>', $xml);
+        self::assertStringContainsString('<ulice>28. října 123/4</ulice>', $xml);
+        self::assertStringContainsString('<datumZmeny>2026-12-28</datumZmeny>', $xml);
+        $this->validator->validateBulkNotification($payload, $xml, $type);
+        $this->assertValidAgainstPinnedSchema($type, $xml);
+    }
+
+    public function testVzpPaymentOverviewVersionChangesOnlyForVzpFrom2027(): void
+    {
+        foreach (HealthInsuranceSchemaCatalog::INSURER_CODES as $code) {
+            self::assertSame(
+                HealthInsuranceSchemaCatalog::PPZ,
+                HealthInsuranceSchemaCatalog::paymentOverviewType($code, '2026-12-31'),
+            );
+            self::assertSame(
+                $code === '111' ? HealthInsuranceSchemaCatalog::PPZ_VZP_11 : HealthInsuranceSchemaCatalog::PPZ,
+                HealthInsuranceSchemaCatalog::paymentOverviewType($code, '2027-01-01'),
+            );
+        }
+
+        $type = HealthInsuranceSchemaCatalog::PPZ_VZP_11;
+        $payload = new HealthPaymentOverviewPayload(
+            '111', HealthPaymentOverviewPayload::KIND_CORRECTIVE, $this->employer(),
+            12, 2026, 2, 5_000_123, 6_751,
+        );
+        $xml = $this->serializer->serializePaymentOverview($payload, $type);
+        self::assertStringContainsString('http://vzp.cz/prehledPlatbyZamestnavatele/11', $xml);
+        self::assertStringContainsString('<typPrehledu>opravny</typPrehledu>', $xml);
+        self::assertStringContainsString('<soucetZakladuPojistneho>50001.23</soucetZakladuPojistneho>', $xml);
+        $this->validator->validatePaymentOverview($payload, $xml, $type);
+        $this->assertValidAgainstPinnedSchema($type, $xml);
+    }
+
+    public function testVzpPaymentOverviewRequiresAnActualStreetInVersion11(): void
+    {
+        $payload = new HealthPaymentOverviewPayload(
+            '111', HealthPaymentOverviewPayload::KIND_REGULAR,
+            HealthEmployerIdentification::fromBusinessId('12345678', '00', 'Test s.r.o.', '', '12', '39701', 'Obec', ''),
+            12, 2026, 1, 2_500_000, 3_375,
+        );
+        $legacy = $this->serializer->serializePaymentOverview($payload);
+        $this->validator->validatePaymentOverview($payload, $legacy);
+        $type = HealthInsuranceSchemaCatalog::PPZ_VZP_11;
+        $xml = $this->serializer->serializePaymentOverview($payload, $type);
+        self::assertStringContainsString('<adresaPlatceUlice></adresaPlatceUlice>', $xml);
+        try {
+            $this->validator->validatePaymentOverview($payload, $xml, $type);
+            self::fail('Povinná ulice podle XSD 11.0 nesmí zůstat prázdná.');
+        } catch (HealthNotificationException $e) {
+            self::assertSame('zp_employer_street_required', $e->errorCode);
         }
     }
 

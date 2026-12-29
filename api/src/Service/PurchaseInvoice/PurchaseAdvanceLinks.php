@@ -176,12 +176,9 @@ final class PurchaseAdvanceLinks
             if ($current === []) {
                 // První záloha: vazba hlavičkou, stejně jako PurchaseInvoiceRepository::linkAdvance().
                 $advance = $this->document($supplierId, $advanceId) ?? [];
-                $amount = (new LinkedAdvanceAmount($this->db))->forFinal($supplierId, $advance, (float) $final['total_with_vat'], $finalId);
-                $pdo->prepare(
-                    'UPDATE purchase_invoices SET advance_purchase_invoice_id = ?, advance_link_suggested_id = NULL,
-                            advance_paid_amount = CASE WHEN advance_paid_amount = 0 THEN ? ELSE advance_paid_amount END
-                      WHERE id = ? AND supplier_id = ?'
-                )->execute([$advanceId, round($amount, 2), $finalId, $supplierId]);
+                $amounts = new LinkedAdvanceAmount($this->db);
+                $amount = $amounts->forFinal($supplierId, $advance, (float) $final['total_with_vat'], $finalId);
+                $amounts->setHeaderLink($supplierId, $finalId, $advanceId, $amount);
                 if ($ownTx) $pdo->commit();
                 return;
             }
@@ -246,12 +243,13 @@ final class PurchaseAdvanceLinks
                 $amount = $final !== null && $advance !== null
                     ? (new LinkedAdvanceAmount($this->db))->forFinal($supplierId, $advance, (float) $final['total_with_vat'], $finalId)
                     : 0.0;
-                $pdo->prepare('UPDATE purchase_invoices SET advance_purchase_invoice_id = ?, advance_paid_amount = ? WHERE id = ? AND supplier_id = ?')
+                $pdo->prepare("UPDATE purchase_invoices SET advance_purchase_invoice_id = ?, advance_paid_amount = ?, advance_paid_amount_source = 'linked'
+                              WHERE id = ? AND supplier_id = ?")
                     ->execute([$left[0], round($amount, 2), $finalId, $supplierId]);
             } elseif (count($left) === 1) {
                 $this->sync($supplierId, $finalId);
             } elseif ($left === []) {
-                $pdo->prepare('UPDATE purchase_invoices SET advance_paid_amount = 0 WHERE id = ? AND supplier_id = ?')
+                $pdo->prepare('UPDATE purchase_invoices SET advance_paid_amount = 0, advance_paid_amount_source = NULL WHERE id = ? AND supplier_id = ?')
                     ->execute([$finalId, $supplierId]);
             } else {
                 $this->sync($supplierId, $finalId);
@@ -355,8 +353,10 @@ final class PurchaseAdvanceLinks
     public function syncFinalsOfAdvance(int $supplierId, int $advanceId): array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT final_invoice_id FROM purchase_advance_deductions
-              WHERE supplier_id = ? AND advance_invoice_id = ? AND source = ? ORDER BY final_invoice_id'
+            "SELECT pad.final_invoice_id FROM purchase_advance_deductions pad
+               JOIN purchase_invoices f ON f.supplier_id = pad.supplier_id AND f.id = pad.final_invoice_id
+              WHERE pad.supplier_id = ? AND pad.advance_invoice_id = ? AND pad.source = ? AND f.status <> 'cancelled'
+              ORDER BY pad.final_invoice_id"
         );
         $stmt->execute([$supplierId, $advanceId, self::SOURCE]);
         $synced = [];

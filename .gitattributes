@@ -21,6 +21,7 @@ api/tests/Fixtures/Mcp/*.json text eol=lf
 # Git je nesmí nijak konvertovat, jinak manifest sedí jen na jedné platformě.
 *.xsd -text
 api/xsd/cssz/**/*.xsd -text -diff
+api/xsd/zp/vzp-*/*.xsd -text -diff
 *.xlsx -text
 api/resources/payroll/jmhz/**/*.csv -text -diff
 api/resources/ciselniky/kody_bank_CR.csv -text

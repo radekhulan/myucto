@@ -36,14 +36,22 @@ final class HealthBulkNotificationCorrectionGuard
             );
         }
         $lines = [];
-        foreach ($document->getElementsByTagNameNS('*', 'zmenaZamestance') as $element) {
+        foreach ($document->getElementsByTagNameNS('*', '*') as $element) {
+            $codeElement = match ($element->localName) {
+                'zmenaZamestance' => 'kodzmeny',
+                'zmenaZamestnance' => 'kodZmeny',
+                default => null,
+            };
+            if ($codeElement === null) {
+                continue;
+            }
             $value = static function (string $name) use ($element): string {
                 $nodes = $element->getElementsByTagNameNS('*', $name);
 
                 return $nodes->length > 0 ? trim((string) $nodes->item(0)?->textContent) : '';
             };
             $lines[] = [
-                'code' => $value('kodzmeny'),
+                'code' => $value($codeElement),
                 'date' => $value('datumZmeny'),
                 'number' => $value('cisloPojistence'),
                 'first' => $value('jmeno'),

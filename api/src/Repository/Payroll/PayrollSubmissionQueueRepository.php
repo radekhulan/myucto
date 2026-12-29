@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionStateMachine;
 use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationSubmissionService;
 use PDO;
@@ -486,10 +487,9 @@ final class PayrollSubmissionQueueRepository
     private static function registrationAction(array $row): ?string
     {
         $agenda = (string) $row['agenda_code'];
-        if (!in_array($agenda, [
-            PayrollRegistrationSubmissionService::AGENDA_REGZEC,
-            PayrollRegistrationSubmissionService::AGENDA_PREZEC,
-        ], true)) {
+        if ($agenda !== PayrollRegistrationSubmissionService::AGENDA_PREZEC
+            && !in_array($agenda, JmhzSpecVersion::REGISTRATION_AGENDA_CODES, true)
+        ) {
             return null;
         }
         if ($row['registration_event_action'] !== null) {
@@ -497,10 +497,7 @@ final class PayrollSubmissionQueueRepository
         }
         $reference = (string) ($row['source_event_reference'] ?? '');
 
-        return $agenda === PayrollRegistrationSubmissionService::AGENDA_REGZEC
-            && str_starts_with($reference, 'payroll_employment_registration:')
-            ? 'A1'
-            : null;
+        return PayrollRegistrationSubmissionService::isA1Source($agenda, $reference) ? 'A1' : null;
     }
 
     private static function nullableInt(mixed $value): ?int

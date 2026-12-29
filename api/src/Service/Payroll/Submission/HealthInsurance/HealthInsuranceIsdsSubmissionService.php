@@ -34,6 +34,8 @@ final readonly class HealthInsuranceIsdsSubmissionService
          * Volitelně schválně, stejně jako u JMHZ: bez resolveru (typicky
          * v testech, které si službu staví ručně) se dostupnost nesmí hádat.
          */
+        private HealthBulkNotificationHistory $bulkHistory,
+        private HealthBulkNotificationDispatchPolicy $bulkDispatchPolicy,
         private ?IsdsTransportAvailabilityResolver $transportAvailability = null,
     ) {}
 
@@ -51,6 +53,16 @@ final readonly class HealthInsuranceIsdsSubmissionService
         string $insurerCode,
         ?int $userId,
     ): array {
+        return $this->submissions->transaction(function () use ($supplierId, $submissionId, $insurerCode, $userId): array {
+            if (!$this->submissions->lockSupplier($supplierId)) {
+                throw new SubmissionChannelException('health_submission_not_found', 'Firma podání nebyla nalezena.', 404);
+            }
+            return $this->enqueueLocked($supplierId, $submissionId, $insurerCode, $userId);
+        });
+    }
+
+    private function enqueueLocked(int $supplierId, int $submissionId, string $insurerCode, ?int $userId): array
+    {
         $this->channels->forInsurer($insurerCode);
         $submission = $this->submissions->findSubmission($supplierId, $submissionId);
         if ($submission === null) {
@@ -123,6 +135,11 @@ final readonly class HealthInsuranceIsdsSubmissionService
                 'Uložený podklad nemá doložený formát přílohy zdravotní pojišťovny.',
                 409,
             );
+        }
+
+        if ($agendaCode === HealthInsuranceSubmissionService::AGENDA_BULK_NOTIFICATION) {
+            $this->bulkDispatchPolicy->assertCurrent($insurerCode, $mimeType, $artifact['xsd_version']);
+            $this->assertNoDuplicateBulkLines($supplierId, $environment, $submissionId, (string) $obligation['subject_reference']);
         }
 
         $recipient = $this->recipient($supplierId, $insurerCode);
@@ -198,6 +215,47 @@ final readonly class HealthInsuranceIsdsSubmissionService
         }
 
         return $recipient;
+    }
+
+    private function assertNoDuplicateBulkLines(int $supplierId, string $environment, int $submissionId, string $scope): void
+    {
+        try {
+            $lines = $this->bulkHistory->linesAt(
+                $supplierId,
+                $this->submissions->findOutboundXmlArtifactId($supplierId, $environment, $submissionId),
+            );
+            $prior = array_values(array_filter(
+                $this->bulkHistory->read($supplierId, $environment, $scope),
+                static fn (array $row): bool => $row['id'] !== $submissionId,
+            ));
+        } catch (HealthNotificationException | \DomainException | \UnexpectedValueException) {
+            throw new SubmissionChannelException(
+                'health_submission_artifact_invalid',
+                'Uložené věty HOZ nelze bezpečně porovnat s historií podání.',
+                409,
+            );
+        }
+        $used = array_fill_keys(array_map(
+            HealthBulkNotificationHistory::lineKey(...),
+            HealthBulkNotificationHistory::deliveredLines($prior),
+        ), true);
+        foreach ($prior as $document) {
+            if ($document['status'] !== 'ready' || !$document['dispatch_active']) {
+                continue;
+            }
+            foreach ($document['lines'] as $line) {
+                $used[HealthBulkNotificationHistory::lineKey($line)] = true;
+            }
+        }
+        foreach ($lines as $line) {
+            if (isset($used[HealthBulkNotificationHistory::lineKey($line)])) {
+                throw new SubmissionChannelException(
+                    'health_submission_duplicate_duty',
+                    'Některá událost už odešla nebo je v jiné odchozí zprávě. Obnovte seznam a sestavte HOZ ze zbývajících událostí.',
+                    409,
+                );
+            }
+        }
     }
 
     /** @return array{HealthInsurerIsdsAttachmentFormat,string,int} */

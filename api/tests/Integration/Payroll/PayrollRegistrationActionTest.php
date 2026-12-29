@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Payroll;
 
 use MyInvoice\Action\Payroll\PayrollRegistrationAction;
+use MyInvoice\Action\Payroll\PayrollUnsentSubmissionWithdrawAction;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
@@ -14,6 +15,7 @@ use MyInvoice\Repository\Payroll\PayrollPersonStatutoryEvidenceRepository;
 use MyInvoice\Repository\Payroll\PayrollRegistrationIdentityRepository;
 use MyInvoice\Repository\Payroll\PayrollRegistrationSubmissionRepository;
 use MyInvoice\Repository\Payroll\PayrollSubmissionRepository;
+use MyInvoice\Repository\Payroll\PayrollSubmissionTransportAttemptRepository;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Payroll\PayrollEmploymentValidator;
 use MyInvoice\Service\Payroll\PayrollModuleAccess;
@@ -2107,6 +2109,107 @@ final class PayrollRegistrationActionTest extends TestCase
         self::assertSame(201, $accepted->getStatusCode(), (string) $accepted->getBody());
         $xml = $this->storedArtifactXml((int) $this->json($accepted)['submission_id']);
         self::assertStringContainsString('xmlns="' . PayrollRegistrationSchemaCatalog::NS_REGZEC_2027 . '"', $xml);
+    }
+
+    public function testUnsentRegzec27IsWithdrawnAndPreparedFromCorrectedIdentity(): void
+    {
+        $firstId = $this->prepareBeforeStartRegzec27();
+        $original = $this->storedArtifactXml($firstId);
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_person_identity_history SET birth_surname = ? WHERE supplier_id = ? AND id = ?',
+        )->execute(['Opravená', $this->supplierId, $this->identityId]);
+
+        $preview = $this->action->preview(
+            $this->request('GET')->withQueryParams(['registration_mode' => 'full', 'environment' => 'test']),
+            new Response(),
+            ['employmentId' => (string) $this->employmentId],
+        );
+        self::assertSame(200, $preview->getStatusCode(), (string) $preview->getBody());
+        self::assertMatchesRegularExpression('/<birth[^>]*nam="Opravená"/u', $this->json($preview)['xml']);
+        self::assertSame($original, $this->storedArtifactXml($firstId));
+        self::assertSame(1, $this->countSubmissions());
+        self::assertSame(422, $this->prepareFullRegistration()->getStatusCode());
+
+        $withdraw = $this->withdrawRegistration($firstId);
+        self::assertSame(200, $withdraw->getStatusCode(), (string) $withdraw->getBody());
+        self::assertSame('cancelled_in_time', $this->json($withdraw)['submission']['status']);
+        self::assertNull($this->json($this->current())['submission']);
+
+        try {
+            $this->openRegistrationAttempt($firstId);
+            self::fail('Pokus nesmí vzniknout po souběžném zrušení.');
+        } catch (\DomainException $exception) {
+            self::assertStringContainsString('Podání bylo zrušeno', $exception->getMessage());
+        }
+
+        $prepared = $this->prepareFullRegistration();
+        self::assertSame(201, $prepared->getStatusCode(), (string) $prepared->getBody());
+        $secondId = (int) $this->json($prepared)['submission_id'];
+        self::assertNotSame($firstId, $secondId);
+        self::assertSame($original, $this->storedArtifactXml($firstId));
+        self::assertMatchesRegularExpression('/<birth[^>]*nam="Opravená"/u', $this->storedArtifactXml($secondId));
+        self::assertSame($secondId, $this->json($this->current())['submission']['submission_id']);
+        self::assertSame(2, $this->countSubmissions());
+    }
+
+    public function testWithdrawalCannotBeatPreparedRegzecTransportAttempt(): void
+    {
+        $id = $this->prepareBeforeStartRegzec27();
+        $original = $this->storedArtifactXml($id);
+        $this->openRegistrationAttempt($id);
+
+        $response = $this->withdrawRegistration($id);
+        self::assertSame(409, $response->getStatusCode(), (string) $response->getBody());
+        self::assertStringContainsString('má pokus o odeslání', $this->json($response)['error']['message']);
+        self::assertSame('ready', $this->json($this->current())['submission']['status']);
+        self::assertSame($original, $this->storedArtifactXml($id));
+    }
+
+    private function prepareBeforeStartRegzec27(): int
+    {
+        self::$todayOverride = '2026-12-28';
+        $startOn = '2027-01-04';
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_employments SET start_date = ? WHERE supplier_id = ? AND id = ?',
+        )->execute([$startOn, $this->supplierId, $this->employmentId]);
+        $this->seedRegistrationEventPrerequisites('1', '1', $startOn, null, null, true);
+        $this->saveA1ProfileFor($startOn, '1', '1');
+        $response = $this->prepareFullRegistration();
+        self::assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+
+        return (int) $this->json($response)['submission_id'];
+    }
+
+    private function prepareFullRegistration(): \Psr\Http\Message\ResponseInterface
+    {
+        return $this->action->prepare(
+            $this->request('POST')->withParsedBody(['environment' => 'test', 'registration_mode' => 'full']),
+            new Response(),
+            ['employmentId' => (string) $this->employmentId],
+        );
+    }
+
+    private function withdrawRegistration(int $submissionId): \Psr\Http\Message\ResponseInterface
+    {
+        $submissions = $this->container->get(PayrollSubmissionService::class);
+        $action = $this->container->get(PayrollUnsentSubmissionWithdrawAction::class);
+        $row = $submissions->get($this->supplierId, $submissionId);
+
+        return $action($this->request('POST')->withParsedBody([
+            'environment' => 'test',
+            'row_version' => $row['row_version'],
+            'confirm_not_sent' => true,
+            'reason' => 'Oprava rodného příjmení před odesláním.',
+        ]), new Response(), ['submissionId' => (string) $submissionId]);
+    }
+
+    private function openRegistrationAttempt(int $submissionId): void
+    {
+        $attempts = $this->container->get(PayrollSubmissionTransportAttemptRepository::class);
+        $attempts->open(
+            $this->supplierId, 'test', $submissionId, 'vrep_apep', 1,
+            'test-a1-attempt-' . $submissionId, hash('sha256', $this->storedArtifactXml($submissionId)), $this->userId,
+        );
     }
 
     /**

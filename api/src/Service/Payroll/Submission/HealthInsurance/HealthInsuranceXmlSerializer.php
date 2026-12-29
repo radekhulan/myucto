@@ -57,11 +57,10 @@ final readonly class HealthInsuranceXmlSerializer
 
     public function serializeBulkNotification(
         HealthBulkNotificationPayload $payload,
+        string $documentType = HealthInsuranceSchemaCatalog::HOZ,
     ): string {
         $payload->assertValid($this->schemas, $this->codes);
-        $manifest = $this->schemas->manifestFor(
-            HealthInsuranceSchemaCatalog::HOZ,
-        );
+        $manifest = $this->schemas->manifestFor($documentType);
         [$document, $root] = $this->document(
             $manifest,
             $payload->internalReference,
@@ -93,11 +92,10 @@ final readonly class HealthInsuranceXmlSerializer
 
     public function serializePaymentOverview(
         HealthPaymentOverviewPayload $payload,
+        string $documentType = HealthInsuranceSchemaCatalog::PPZ,
     ): string {
         $payload->assertValid($this->schemas);
-        $manifest = $this->schemas->manifestFor(
-            HealthInsuranceSchemaCatalog::PPZ,
-        );
+        $manifest = $this->schemas->manifestFor($documentType);
         [$document, $root] = $this->document(
             $manifest,
             $payload->internalReference,
@@ -219,8 +217,9 @@ final readonly class HealthInsuranceXmlSerializer
         array $manifest,
         HealthNotificationChange $change,
     ): DOMElement {
-        $element = $this->element($document, $manifest, 'zmenaZamestance');
-        $this->text($document, $element, 'kodzmeny', $change->changeCode);
+        $vzpV4 = $manifest['xsd_version'] === HealthInsuranceSchemaCatalog::VZP_HOZ_XSD_VERSION;
+        $element = $this->element($document, $manifest, $vzpV4 ? 'zmenaZamestnance' : 'zmenaZamestance');
+        $this->text($document, $element, $vzpV4 ? 'kodZmeny' : 'kodzmeny', $change->changeCode);
         $this->text($document, $element, 'datumZmeny', $change->changedOn);
         $this->text(
             $document,

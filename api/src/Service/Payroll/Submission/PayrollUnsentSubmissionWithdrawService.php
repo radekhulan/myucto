@@ -8,6 +8,7 @@ use MyInvoice\Repository\Payroll\PayrollSubmissionRepository;
 use MyInvoice\Repository\Payroll\PayrollSubmissionTransportAttemptRepository;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissionService;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
+use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationSubmissionService;
 
 /**
  * Zrušení zmrazeného, ale NEODESLANÉHO řádného měsíčního hlášení, aby šlo
@@ -65,9 +66,12 @@ final readonly class PayrollUnsentSubmissionWithdrawService
         string $submissionStatus,
         int $attemptCount,
         bool $queuedInDataBox,
+        bool $initialRegistration = false,
     ): ?string {
-        if (!in_array($agendaCode, self::AGENDAS, true) || $submissionKind !== 'regular') {
-            return 'Zrušit přípravu jde jen u řádného měsíčního hlášení a přehledu o platbě pojistného.';
+        $supported = in_array($agendaCode, self::AGENDAS, true)
+            || ($initialRegistration && in_array($agendaCode, JmhzSpecVersion::REGISTRATION_AGENDA_CODES, true));
+        if (!$supported || $submissionKind !== 'regular') {
+            return 'Zrušit přípravu jde jen u řádného měsíčního hlášení, přehledu o platbě pojistného a prvotní přihlášky REGZEC A1.';
         }
         if (!in_array($submissionStatus, PayrollSubmissionStateMachine::PRE_SUBMISSION_STATUSES, true)) {
             return 'Hlášení už bylo odesláno nebo o něm úřad rozhodl. Změny pošlete opravným '
@@ -96,7 +100,7 @@ final readonly class PayrollUnsentSubmissionWithdrawService
         string $reason,
     ): array {
         if (trim($reason) === '') {
-            throw new \InvalidArgumentException('Uveďte důvod zrušení připraveného hlášení.');
+            throw new \InvalidArgumentException('Uveďte důvod zrušení připraveného podání.');
         }
 
         return $this->repository->transaction(function () use (
@@ -105,17 +109,23 @@ final readonly class PayrollUnsentSubmissionWithdrawService
             $submissionId,
             $expectedRowVersion,
         ): array {
-            $submission = $this->submissions->get($supplierId, $submissionId);
+            // Přenos VREP drží stejný zámek do vzniku pokusu. Zrušení musí
+            // počítat i s pokusem, který ještě nepřenesl žádné bajty.
+            $submission = $this->repository->lockSubmission($supplierId, $submissionId);
             $obligation = $this->repository->findObligationOfSubmission($supplierId, $environment, $submissionId);
-            if ($obligation === null || (string) $submission['environment'] !== $environment) {
+            if ($submission === null || $obligation === null || (string) $submission['environment'] !== $environment) {
                 throw new \DomainException('Podání nebylo nalezeno ve stejné firmě a prostředí.');
             }
             $blocked = self::blockedReason(
                 (string) $obligation['agenda_code'],
                 (string) $submission['submission_kind'],
                 (string) $submission['status'],
-                count($this->attempts->listForSubmission($supplierId, $environment, $submissionId)),
-                $this->repository->hasActiveIsdsOutbox($supplierId, $environment, $submissionId),
+                (int) $this->attempts->hasAttemptForUpdate($supplierId, $environment, $submissionId),
+                $this->repository->hasActiveIsdsOutbox($supplierId, $environment, $submissionId, forUpdate: true),
+                PayrollRegistrationSubmissionService::isA1Source(
+                    (string) $obligation['agenda_code'],
+                    (string) $obligation['source_event_reference'],
+                ),
             );
             if ($blocked !== null) {
                 throw new \DomainException($blocked);
@@ -126,16 +136,6 @@ final readonly class PayrollUnsentSubmissionWithdrawService
                 $expectedRowVersion,
                 'cancelled_in_time',
             );
-            if ((string) $obligation['agenda_code'] === HealthInsuranceSubmissionService::AGENDA_PAYMENT_OVERVIEW) {
-                $this->repository->updateObligationStatus(
-                    $supplierId,
-                    $environment,
-                    (int) $obligation['id'],
-                    (int) $obligation['row_version'],
-                    'cancelled',
-                );
-            }
-
             return [
                 'submission' => [
                     'id' => $submissionId,

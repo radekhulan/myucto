@@ -112,7 +112,7 @@ final class UpdatePurchaseInvoiceAction
     private const STORED_HEADER_FIELDS = [
         'vendor_id', 'vendor_invoice_number', 'issue_date', 'tax_date', 'delivery_date',
         'due_date', 'currency_id', 'reverse_charge', 'prices_include_vat',
-        'language', 'note_above_items', 'note_below_items', 'advance_paid_amount',
+        'language', 'note_above_items', 'note_below_items',
         'payment_currency_id', 'payment_exchange_rate', 'paid_amount_payment_ccy',
         'paid_amount_invoice_ccy', 'exchange_diff_base', 'vat_classification_code',
         'vat_deduction', 'vat_deduction_percent', 'stock_vat_reduced', 'tax_deductible', 'is_fixed_asset',

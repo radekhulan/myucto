@@ -4096,6 +4096,7 @@ export interface PayrollSubmissionQueueItem {
   period_end: string
   /** Akce registrace ČSSZ (A1 přihláška, A2 odhláška, A3 změna, A4 oprava); jinak `null`. */
   registration_action?: string | null
+  can_withdraw: boolean
   obligation_kind: string
   obligation_status: PayrollSubmissionObligationStatus
   earliest_submission_on: string
@@ -9454,6 +9455,31 @@ async function downloadPeriodExportFile(
   }
 }
 
+async function fetchSubmissionArtifact(
+  submissionId: number,
+  artifactId: number,
+) {
+  const grant = await api.post<{ token: string; expires_at: string }>(
+    `/payroll/submissions/${submissionId}/artifacts/${artifactId}/download-grant`,
+  ).then(response => response.data)
+  try {
+    return await api.get<Blob>(
+      `/payroll/submissions/${submissionId}/artifacts/${artifactId}/download`,
+      { responseType: 'blob', headers: { 'X-Payroll-Download-Token': grant.token } },
+    )
+  } catch (error: any) {
+    const data = error?.response?.data
+    if (data instanceof Blob) {
+      try {
+        error.response.data = JSON.parse(await data.text())
+      } catch {
+        error.response.data = data
+      }
+    }
+    throw error
+  }
+}
+
 export const payrollApi = {
   capabilities: () =>
     api.get<PayrollCapabilitiesResponse>('/payroll/capabilities').then(response => response.data),
@@ -10395,33 +10421,13 @@ export const payrollApi = {
       `/payroll/submissions/inbox/${itemId}/snooze`,
       { row_version: rowVersion, snoozed_until: snoozedUntil, reason },
     ).then(response => response.data),
+  readSubmissionArtifactXml: async (submissionId: number, artifactId: number): Promise<string> =>
+    (await fetchSubmissionArtifact(submissionId, artifactId)).data.text(),
   downloadSubmissionArtifact: async (
     submissionId: number,
     artifact: PayrollSubmissionDetail['artifacts'][number],
   ): Promise<void> => {
-    const grant = await api.post<{ token: string; expires_at: string }>(
-      `/payroll/submissions/${submissionId}/artifacts/${artifact.id}/download-grant`,
-    ).then(response => response.data)
-    let response
-    try {
-      response = await api.get<Blob>(
-        `/payroll/submissions/${submissionId}/artifacts/${artifact.id}/download`,
-        {
-          responseType: 'blob',
-          headers: { 'X-Payroll-Download-Token': grant.token },
-        },
-      )
-    } catch (error: any) {
-      const data = error?.response?.data
-      if (data instanceof Blob) {
-        try {
-          error.response.data = JSON.parse(await data.text())
-        } catch {
-          error.response.data = data
-        }
-      }
-      throw error
-    }
+    const response = await fetchSubmissionArtifact(submissionId, artifact.id)
     const disposition = response.headers['content-disposition']
     const matchedFilename = typeof disposition === 'string'
       ? /filename="([^"]+)"/u.exec(disposition)?.[1]

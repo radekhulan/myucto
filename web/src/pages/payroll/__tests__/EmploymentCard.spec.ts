@@ -2161,7 +2161,7 @@ describe('EmploymentCard', () => {
     const link = wrapper.get('[data-test="checklist-health-notification-health_insurance_registration"]')
     expect(JSON.parse(link.attributes('data-to')!)).toEqual({
       path: '/payroll/submissions/health',
-      query: { period: '2026-01', hoz: '1', insurer: '111' },
+      query: { period: '2026-01', hoz: '1', insurer: '111', employment: String(employment().id), kind: 'employment_start' },
     })
   })
 

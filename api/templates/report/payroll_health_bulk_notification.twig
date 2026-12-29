@@ -44,6 +44,7 @@
                 <th>Číslo pojištěnce</th>
                 <th>Kód změny</th>
                 <th>Datum změny</th>
+                <th>Adresa pobytu</th>
             </tr>
         </thead>
         <tbody>
@@ -53,6 +54,10 @@
                 <td>{{ change.insurance_number }}</td>
                 <td>{{ change.change_code }}</td>
                 <td>{{ change.changed_on|cz_date }}</td>
+                <td>{% if change.address is defined and change.address %}
+                    {{ [change.address.street, change.address.house_number]|join(' ')|trim }},
+                    {{ change.address.postal_code }} {{ change.address.city }}
+                {% endif %}</td>
             </tr>
             {% endfor %}
         </tbody>

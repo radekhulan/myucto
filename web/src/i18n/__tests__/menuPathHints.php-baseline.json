@@ -50,7 +50,6 @@
   "Service/Payroll/Submission/Ozuspoj/OzuspojXmlValidator.php: článek „Zaměstnavatel\" za „Nastavení mezd\" není položka menu ani záložka",
   "Service/Payroll/Submission/Ozuspoj/OzuspojXmlValidator.php: článek „Účtárny\" za „Nastavení mezd\" není položka menu ani záložka",
   "Service/Payroll/Submission/Registration/PayrollRegistrationEarliestFiling.php: článek „Přihlášky k podání\" za „Podání\" není položka menu ani záložka",
-  "Service/Payroll/Submission/Registration/PayrollRegistrationSubmissionService.php: článek „Fronta a odešlete\" za „Podání a hlášení\" není položka menu ani záložka",
   "Service/Payroll/Submission/Sickness/SicknessCaseService.php: článek „Zaměstnavatel, nebo ho zadejte u případu\" za „Nastavení mezd\" není položka menu ani záložka",
   "Service/Payroll/Submission/Sickness/SicknessPayloadFactory.php: článek „Zaměstnavatel u účtárny vztahu\" za „Nastavení mezd\" není položka menu ani záložka",
   "Service/Payroll/Submission/Sickness/SicknessXmlValidator.php: článek „Zaměstnavatel,\" za „Nastavení mezd\" není položka menu ani záložka",

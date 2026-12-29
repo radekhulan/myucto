@@ -20,6 +20,7 @@ import { api } from './client'
 
 /** Proč aplikace nesmí odeslat sama. Nikdy to není prázdno — vždy je to kód. */
 export type HealthDispatchReasonCode =
+  | 'zp_portal_dispatch_unavailable'
   | 'zp_transport_envelope_undocumented'
   | 'zp_portal_gateway_description_on_request'
   | 'zp_b2b_interface_not_published'
@@ -133,6 +134,7 @@ export interface HealthDutyItem {
   dispatch: HealthDispatchDescription
   /** Událost před prvním mzdovým obdobím v MyÚčtu oznamoval předchozí program. */
   handled_by_predecessor?: boolean
+  notification_status?: 'prepared' | 'sent' | 'accepted' | null
 }
 
 /**
@@ -171,6 +173,8 @@ export interface HealthDutyPage {
 }
 
 export interface HealthDutyFilters {
+  employment_id?: number
+  environment?: 'production' | 'test'
   insurer_code?: string | null
   kind?: HealthDutyKind | null
   reported?: boolean | null
@@ -294,6 +298,7 @@ export interface HealthPreparedBulkNotification {
   official_form?: HealthOfficialFormOutcome
   deadline: HealthDeadlineWindow
   schema_validated: boolean
+  requires_employer_street?: boolean
   dispatch?: HealthDispatchDescription
 }
 
@@ -333,6 +338,8 @@ export const payrollHealthNotificationApi = {
       params: {
         period,
         insurer_code: filters.insurer_code || undefined,
+        employment_id: filters.employment_id,
+        environment: filters.environment,
         kind: filters.kind || undefined,
         reported: filters.reported ?? undefined,
         undocumented_code_only: filters.undocumented_code_only || undefined,
@@ -392,10 +399,17 @@ export const payrollHealthNotificationApi = {
     insurerCode: string,
     environment: 'production' | 'test' = 'production',
     correction = false,
+    dutyIds?: string[],
+    confirmAddressReview = false,
   ) =>
     api.post<HealthPreparedBulkNotification>(
       `/payroll/submissions/health-notifications/bulk/${period}/${insurerCode}/prepare`,
-      correction ? { environment, correction: true } : { environment },
+      {
+        environment,
+        ...(correction ? { correction: true } : {}),
+        ...(dutyIds === undefined ? {} : { duty_ids: dutyIds }),
+        ...(confirmAddressReview ? { confirm_address_review: true } : {}),
+      },
     ).then(response => response.data),
 
   /**

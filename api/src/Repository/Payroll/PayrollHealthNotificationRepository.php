@@ -128,6 +128,9 @@ final readonly class PayrollHealthNotificationRepository
             if ($koncovka === null || $koncovka === '') {
                 continue;
             }
+            if ($street === $koncovka) {
+                return '';
+            }
             if (str_ends_with($street, ' ' . $koncovka)) {
                 $zbytek = trim(substr($street, 0, -strlen($koncovka)));
 

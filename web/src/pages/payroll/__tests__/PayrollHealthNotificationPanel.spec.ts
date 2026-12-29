@@ -1026,21 +1026,25 @@ describe('PayrollHealthNotificationPanel', () => {
     await flushPromises()
     pick(wrapper, 'health-prepare-bulk-insurer', '111')
     await flushPromises()
+    await wrapper.get('[data-test="health-hoz-duty"]').setValue(true)
 
     await wrapper.get('[data-test="health-prepare-bulk-action"]').trigger('click')
     await flushPromises()
 
-    expect(m.prepareBulk).toHaveBeenCalledWith(payrollWorkingPeriod(), '111', 'production', false)
+    expect(m.prepareBulk).toHaveBeenCalledWith(payrollWorkingPeriod(), '111', 'production', false, [dutyItem().id], false)
 
     const result = wrapper.find('[data-test="health-prepare-bulk-result"]')
     expect(result.exists()).toBe(true)
     expect(result.text()).toContain('payroll.health_notifications.prepare_bulk.blocked')
 
+    const artifact = { id: 14, mime_type: 'application/xml' }
+    m.submissionDetail.mockResolvedValue({ artifacts: [artifact] })
     const download = wrapper.get('[data-test="health-prepare-bulk-download"]')
     await download.trigger('click')
     await flushPromises()
 
-    expect(m.downloadBulk).toHaveBeenCalledWith(payrollWorkingPeriod(), '111')
+    expect(m.downloadSubmissionArtifact).toHaveBeenCalledWith(61, artifact)
+    expect(m.downloadBulk).not.toHaveBeenCalled()
   })
 
   it('u platného HOZ ohlásí platnost a počet vět', async () => {
@@ -1069,10 +1073,12 @@ describe('PayrollHealthNotificationPanel', () => {
       schema_validated: true,
     })
 
+    m.duties.mockResolvedValue(dutyPage({ items: [dutyItem({ insurer_code: '205' })] }))
     const wrapper = mount(PayrollHealthNotificationPanel)
     await flushPromises()
     pick(wrapper, 'health-prepare-bulk-insurer', '205')
     await flushPromises()
+    await wrapper.get('[data-test="health-hoz-duty"]').setValue(true)
     await wrapper.get('[data-test="health-prepare-bulk-action"]').trigger('click')
     await flushPromises()
 
@@ -1134,10 +1140,12 @@ describe('PayrollHealthNotificationPanel', () => {
       outbox_url: '/admin/databox?tab=outbox',
     })
 
+    m.duties.mockResolvedValue(dutyPage({ items: [dutyItem({ insurer_code: '205' })] }))
     const wrapper = mount(PayrollHealthNotificationPanel)
     await flushPromises()
     pick(wrapper, 'health-prepare-bulk-insurer', '205')
     await flushPromises()
+    await wrapper.get('[data-test="health-hoz-duty"]').setValue(true)
     await wrapper.get('[data-test="health-prepare-bulk-action"]').trigger('click')
     await flushPromises()
 
@@ -1169,6 +1177,7 @@ describe('PayrollHealthNotificationPanel', () => {
     await flushPromises()
     pick(wrapper, 'health-prepare-bulk-insurer', '111')
     await flushPromises()
+    await wrapper.get('[data-test="health-hoz-duty"]').setValue(true)
     await wrapper.get('[data-test="health-prepare-bulk-action"]').trigger('click')
     await flushPromises()
 
@@ -1194,6 +1203,7 @@ describe('PayrollHealthNotificationPanel', () => {
     await flushPromises()
     pick(wrapper, 'health-prepare-bulk-insurer', '111')
     await flushPromises()
+    await wrapper.get('[data-test="health-hoz-duty"]').setValue(true)
     expect(wrapper.find('[data-test="health-prepare-bulk-correction"]').exists()).toBe(false)
     await wrapper.get('[data-test="health-prepare-bulk-action"]').trigger('click')
     await flushPromises()
@@ -1201,7 +1211,28 @@ describe('PayrollHealthNotificationPanel', () => {
     const correction = wrapper.get('[data-test="health-prepare-bulk-correction"]')
     await correction.trigger('click')
     await flushPromises()
-    expect(m.prepareBulk).toHaveBeenLastCalledWith(payrollWorkingPeriod(), '111', 'production', true)
+    expect(m.prepareBulk).toHaveBeenLastCalledWith(payrollWorkingPeriod(), '111', 'production', true, [dutyItem().id], false)
+  })
+
+  it('nabídne výslovné potvrzení nejednoznačné adresy před sestavením', async () => {
+    m.prepareBulk.mockRejectedValueOnce({
+      response: { data: { error: {
+        code: 'zp_bulk_notification_address_review_required',
+        message: 'Číslo domu nelze bezpečně oddělit u těchto osob: Jana Nováková.',
+      } } },
+    })
+    const wrapper = mount(PayrollHealthNotificationPanel)
+    await flushPromises()
+    pick(wrapper, 'health-prepare-bulk-insurer', '111')
+    await flushPromises()
+    await wrapper.get('[data-test="health-hoz-duty"]').setValue(true)
+    await wrapper.get('[data-test="health-prepare-bulk-action"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="health-prepare-bulk-error"]').text()).toContain('Jana Nováková')
+    await wrapper.get('[data-test="health-prepare-bulk-confirm-address"]').trigger('click')
+    await flushPromises()
+    expect(m.prepareBulk).toHaveBeenLastCalledWith(payrollWorkingPeriod(), '111', 'production', false, [dutyItem().id], true)
   })
 })
 
@@ -1233,27 +1264,35 @@ describe('PayrollHealthNotificationPanel — oznámení přímo z karty zaměstn
     })
   }
 
-  it('s ?insurer a hoz=1 synchronizuje povinnosti a sestaví HOZ bez dalšího klikání', async () => {
-    mountWithQuery({ period: '2026-10', insurer: '111', hoz: '1' })
+  it('z karty vztahu předvybere jeho přihlášku a čeká na potvrzení výběru', async () => {
+    const wrapper = mountWithQuery({ period: '2026-10', insurer: '111', hoz: '1', employment: '9', kind: 'employment_start' })
     await flushPromises()
 
-    expect(m.registerPeriod).toHaveBeenCalledWith('2026-10')
-    expect(m.prepareBulk).toHaveBeenCalledWith('2026-10', '111', 'production', false)
-    expect(m.duties).toHaveBeenLastCalledWith('2026-10', expect.objectContaining({ insurer_code: '111' }))
+    expect(m.registerPeriod).not.toHaveBeenCalled()
+    expect(m.prepareBulk).not.toHaveBeenCalled()
+    expect(m.duties).toHaveBeenLastCalledWith('2026-10', expect.objectContaining({ insurer_code: '111', employment_id: 9, kind: 'employment_start' }))
+    expect((wrapper.get('[data-test="health-hoz-duty"]').element as HTMLInputElement).checked).toBe(true)
+    await wrapper.get('[data-test="health-prepare-bulk-action"]').trigger('click')
+    await flushPromises()
+    expect(m.prepareBulk).toHaveBeenCalledWith('2026-10', '111', 'production', false, [dutyItem().id], false)
   })
 
-  /*
-   * Na vývojové instalaci s přepnutým Testem se HOZ sestavovalo do ostrého
-   * provozu a ve frontě čekalo s aktivním „Odeslat" (C-15).
-   */
-  it('HOZ sestaví v prostředí zvoleném na stránce podání', async () => {
-    mount(PayrollHealthNotificationPanel, {
+  it('pošle jen vybranou odhlášku a v testovacím prostředí', async () => {
+    const departure = dutyItem({ id: 'payroll_health_notification:10:employment_end:2026-06-30', change_code: { documented: true, code: 'O' } })
+    m.duties.mockResolvedValue(dutyPage({ items: [dutyItem(), departure] }))
+    const wrapper = mount(PayrollHealthNotificationPanel, {
       props: { environment: 'test' },
-      global: { provide: { [routeLocationKey as symbol]: { query: { period: '2026-10', insurer: '111', hoz: '1' } } } },
+      global: { provide: { [routeLocationKey as symbol]: { query: { period: '2026-10', insurer: '111' } } } },
     })
     await flushPromises()
+    const submit = wrapper.get('[data-test="health-prepare-bulk-action"]')
+    expect(submit.attributes()).toHaveProperty('disabled')
+    await wrapper.get('[data-test="health-hoz-select-deregistration"]').trigger('click')
+    await flushPromises()
+    await submit.trigger('click')
+    await flushPromises()
 
-    expect(m.prepareBulk).toHaveBeenCalledWith('2026-10', '111', 'test', false)
+    expect(m.prepareBulk).toHaveBeenCalledWith('2026-10', '111', 'test', false, [departure.id], false)
   })
 
   it('bez hoz=1 pojišťovnu jen předvybere a nic nesestavuje', async () => {

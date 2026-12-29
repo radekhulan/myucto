@@ -141,6 +141,15 @@ final class PayrollSubmissionQueueService
             $item['subject_label'] = $subjects[$index]['subject_label'];
             $item['subject_employee_id'] = $subjects[$index]['subject_employee_id'];
             $item['blocking_issue_count'] = $issueCounts[$submissionId] ?? 0;
+            $item['can_withdraw'] = $item['submission_status'] === 'ready'
+                && PayrollUnsentSubmissionWithdrawService::blockedReason(
+                    $item['agenda_code'],
+                    $item['submission_kind'],
+                    $item['submission_status'],
+                    $item['attempt'] === null ? 0 : 1,
+                    $item['outbox'] !== null && !in_array($item['outbox']['dispatch_state'], ['failed', 'cancelled'], true),
+                    $item['registration_action'] === 'A1',
+                ) === null;
             $decorated[] = $item;
         }
 

@@ -51,14 +51,15 @@ final class PurchaseAdvanceDraw
     {
         $deduction = new PurchaseAdvanceDeduction($this->db);
         $header = $this->db->pdo()->prepare(
-            "SELECT COALESCE(SUM(LEAST(f.advance_paid_amount, f.total_with_vat)), 0)
+            "SELECT f.id, LEAST(f.advance_paid_amount, f.total_with_vat) AS accounted
                FROM purchase_invoices f
               WHERE f.supplier_id = ? AND f.advance_purchase_invoice_id = ? AND f.id <> ?
                 AND f.status NOT IN ('draft', 'cancelled')
                 AND NOT " . PurchaseAdvanceDeduction::finalHasDeductionSql('f')
         );
         $header->execute([$supplierId, $advanceId, $finalId]);
-        $headerDrawn = max(0.0, (float) $header->fetchColumn());
+        $single = $header->fetch(\PDO::FETCH_ASSOC);
+        $headerDrawn = max(0.0, (float) ($single['accounted'] ?? 0));
         if ($deduction->requiresDeductionLine($supplierId, $advanceId)) {
             // Záloha s DDKP nebo z počátečních stavů: odpočtové řádky ostatních faktur (s DPH)
             // včetně čerpání převodu a saldokonta přepočteného na částku s DPH. Řádek čerpání
@@ -66,6 +67,11 @@ final class PurchaseAdvanceDraw
             // v hlavičce faktur bez odpočtového řádku (neplátce ji smí odečíst v hlavičce),
             // ať se nic nečerpá dvakrát.
             return round($deduction->drawnGrossByOthers($supplierId, $advanceId, $finalId) + $headerDrawn, 2);
+        }
+        if ($single !== false) {
+            $headerDrawn = max($headerDrawn, (new TakenOverPurchaseAdvance($this->db))->deductedAmount(
+                $supplierId, $advanceId, (int) $single['id'],
+            ));
         }
         $stmt = $this->db->pdo()->prepare(
             "SELECT COALESCE(SUM(COALESCE(pad.amount_foreign,

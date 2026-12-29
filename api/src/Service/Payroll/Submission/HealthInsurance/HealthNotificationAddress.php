@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Submission\HealthInsurance;
 
+use MyInvoice\Service\Report\EpoSupplierBlockBuilder;
+
 /**
  * Adresa pojištěnce ve větě `zmenaZamestance`.
  *
@@ -46,6 +48,36 @@ final readonly class HealthNotificationAddress
     public function streetLine(): string
     {
         return trim(trim($this->street) . ' ' . trim($this->houseNumber));
+    }
+
+    /** @return array{street:string,house_number:string,postal_code:string,city:string} */
+    public function printFields(): array
+    {
+        $street = $this->street;
+        $number = $this->houseNumber;
+        if ($this->streetContainsNumber) {
+            if (preg_match('~^\d+[a-z]?(?:\s*/\s*\d+[a-z]?)?$~iD', trim($street)) === 1) {
+                $number = (string) preg_replace('/\s+/', '', trim($street));
+                $street = '';
+            } else {
+                [$street, $popisne, $orientacni] = EpoSupplierBlockBuilder::parseStreet(['street' => $street]);
+                $number = EpoSupplierBlockBuilder::houseNumber($popisne, $orientacni);
+            }
+        }
+
+        return [
+            'street' => $street,
+            'house_number' => $number,
+            'postal_code' => $this->postalCode,
+            'city' => $this->city,
+        ];
+    }
+
+    public function printAddressNeedsReview(): bool
+    {
+        return $this->streetContainsNumber
+            && trim($this->street) !== ''
+            && $this->printFields()['house_number'] === '';
     }
 
     public function assertValid(): void

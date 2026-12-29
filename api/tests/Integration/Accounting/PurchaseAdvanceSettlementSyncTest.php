@@ -7,6 +7,7 @@ namespace MyInvoice\Tests\Integration\Accounting;
 use MyInvoice\Service\Accounting\Cash\CashDocumentService;
 use MyInvoice\Service\Accounting\Cash\CashRegisterService;
 use MyInvoice\Repository\DimensionAssignmentRepository;
+use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Accounting\Dimension\DimensionRuleService;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
 use MyInvoice\Service\Accounting\DocumentAutoPoster;
@@ -14,6 +15,7 @@ use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Bank\BankTransactionReleaseService;
 use MyInvoice\Service\PurchaseInvoice\LinkedAdvanceAmount;
 use MyInvoice\Tests\Integration\Accounting\Bank\BankPostingTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -88,6 +90,49 @@ final class PurchaseAdvanceSettlementSyncTest extends BankPostingTestCase
         $byAcc = $this->linesByAccountCode($this->liveEntry('purchase_invoice', $final));
         self::assertSame(121000, self::cents($byAcc['314']['credit'] ?? 0), 'Znovu spárovaná úhrada → zúčtování zpět.');
         $this->assertAdvanceCycleClosed();
+    }
+
+    public static function topUpTiming(): iterable
+    {
+        yield 'stejné období' => [false];
+        yield 'následující období' => [true];
+    }
+
+    #[DataProvider('topUpTiming')]
+    public function testBookedInvoiceUsesTopUpOnlyWhenLedgerWasAdjusted(bool $later): void
+    {
+        $vendor = $this->client('Dodavatel doplatku po zaúčtování');
+        $advance = $this->purchaseInvoice('ZPF-BOOKED-TOP-UP', $vendor, 1210.0, 'advance');
+        $this->payAdvanceByCard($advance, 400.0);
+        $final = $this->finalPurchase('PF-BOOKED-TOP-UP', $vendor, 1000.0, 210.0, $advance);
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET advance_purchase_invoice_id = NULL, advance_paid_amount = 0 WHERE supplier_id = ? AND id = ?')
+            ->execute([$this->supplierId, $final]);
+        $repo = $this->container->get(PurchaseInvoiceRepository::class);
+        $repo->linkAdvance($final, $advance, $this->supplierId);
+        $entry = $this->postFinal($final);
+        $assertAmounts = function (float $payable, float $drawn) use ($repo, $final, $entry): void {
+            self::assertSame($payable, (float) $repo->find($final, $this->supplierId)['amount_to_pay']);
+            $byAccount = $this->linesByAccountCode($entry);
+            self::assertSame(self::cents($drawn), self::cents($byAccount['314']['credit'] ?? 0));
+            self::assertSame(self::cents($drawn), self::cents($byAccount['321']['debit'] ?? 0));
+        };
+        $assertAmounts(810.0, 400.0);
+
+        if ($later) {
+            $year = self::YEAR + 1;
+            $this->periods->create($this->supplierId, $year, "{$year}-01-01", "{$year}-12-31");
+        }
+        $tx = $this->payAdvanceByCard($advance, 810.0, $later ? (self::YEAR + 1) . '-01-01' : self::YEAR . '-06-25');
+        if ($later) {
+            $assertAmounts(810.0, 400.0);
+        } else {
+            $assertAmounts(0.0, 1210.0);
+            $this->assertAdvanceCycleClosed();
+        }
+
+        $this->container->get(BankTransactionReleaseService::class)
+            ->release($this->supplierId, $tx, BankTransactionReleaseService::MODE_UNMATCH, $this->userId);
+        $assertAmounts(810.0, 400.0);
     }
 
     /** Ruční přeúčtování konečné faktury (jiný nákladový účet) synchronizace nepřepíše. */

@@ -6,6 +6,8 @@ namespace MyInvoice\Service\Accounting;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
+use MyInvoice\Service\PurchaseInvoice\AdvanceCoveredPaidStatus;
+use MyInvoice\Service\PurchaseInvoice\LinkedAdvanceAmount;
 use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Service\ActivityLogger;
@@ -140,6 +142,10 @@ final class AdvanceSettlementSync
             if ($this->movementInLaterPeriod($supplierId, $side, $advanceId, (int) $period->fetchColumn(), true)) {
                 $result = $this->stale($supplierId, 'purchase_invoice', $finalId, $result['entry_id'], 'refund_in_later_period', $userId)
                     + $result;
+            }
+            if ($result['action'] !== 'skipped'
+                && (new LinkedAdvanceAmount($this->db))->fillFinalsOfAdvance($supplierId, $advanceId, $finalId) !== []) {
+                (new AdvanceCoveredPaidStatus($this->db))->syncFinal($supplierId, $finalId);
             }
         }
         return ['final_id' => $finalId] + $result;

@@ -59,7 +59,7 @@ const GROUP_LEAVES: Record<string, ReadonlySet<string>> = {
     'required_education_code', 'position_name', 'leadership',
   ]),
   tax_residency: new Set(['country_code', 'identifier_type', 'identifier', 'residence_address']),
-  facts: new Set(['highest_education_code', 'disability_card', 'health_restrictions']),
+  facts: new Set(['highest_education_code', 'disability_card', 'restriction_type', 'health_restrictions']),
   pension: new Set(['type_code', 'received_from', 'early_retirement', 'reduced_retirement_age']),
   foreign_legislation: new Set(['applies', 'country_code']),
   foreign_insurance: new Set([

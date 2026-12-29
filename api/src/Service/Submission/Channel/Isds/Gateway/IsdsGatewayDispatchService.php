@@ -18,6 +18,7 @@ use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
 use MyInvoice\Service\Submission\SubmissionArtifactResolver;
 use MyInvoice\Service\Submission\SubmissionArtifactValidator;
 use MyInvoice\Service\Epo\Isds\TaxSubmissionDispatchProjection;
+use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissionService;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionDispatchProjection;
 use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 use Psr\Log\LoggerInterface;
@@ -155,6 +156,11 @@ final readonly class IsdsGatewayDispatchService
                 throw self::insertionInProgress();
             } elseif ($incomeTax) {
                 $this->messageOrClose($existing, $row);
+            }
+            if ($row['agenda_code'] === HealthInsuranceSubmissionService::AGENDA_BULK_NOTIFICATION
+                && $row['artifact_kind'] === 'payroll_submission'
+            ) {
+                $this->artifacts->assertStillDispatchable($supplierId, 'payroll_submission', (int) $row['artifact_id']);
             }
 
             return [
@@ -437,6 +443,10 @@ final readonly class IsdsGatewayDispatchService
         // Během vkládání mohl někdo přiznání znovu otevřít. Odkaz na překonané se nevydá.
         if ($incomeTax) {
             $this->assertConceptMayBeApproved($updated);
+        } elseif ($row['agenda_code'] === HealthInsuranceSubmissionService::AGENDA_BULK_NOTIFICATION
+            && $row['artifact_kind'] === 'payroll_submission'
+        ) {
+            $this->artifacts->assertStillDispatchable($supplierId, 'payroll_submission', (int) $row['artifact_id']);
         }
 
         return [

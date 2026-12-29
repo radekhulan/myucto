@@ -214,6 +214,7 @@ describe('InvoiceEditor.vue — stejné číslo dokladu u dodavatele', () => {
     expect(m.update).toHaveBeenCalledTimes(2)
     expect(m.update.mock.calls[0][1].allow_duplicate_number).toBeUndefined()
     expect(m.update.mock.calls[1][1].allow_duplicate_number).toBe(true)
+    expect(m.update.mock.calls[1][1]).not.toHaveProperty('advance_paid_amount')
     confirm.mockRestore()
   })
 
@@ -247,5 +248,25 @@ describe('InvoiceEditor.vue — stejné číslo dokladu u dodavatele', () => {
     const link = wrapper.findAllComponents({ name: 'RouterLink' }).find(l => l.props('to') === '/purchase-invoices/77')
     expect(link?.text()).toContain('purchase_invoice.duplicate_cancelled_open')
     confirm.mockRestore()
+  })
+})
+
+describe('InvoiceEditor.vue — uložení uhrazené zálohy', () => {
+  it.each([undefined, 0])('posílá částku jen při vlastní změně pole (%s)', async (manualValue) => {
+    const invoice = { ...makeInvoice(), advance_paid_amount: 400 }
+    m.get.mockReset().mockResolvedValue(invoice)
+    m.update.mockReset().mockResolvedValue(invoice)
+    m.overview.mockReset().mockResolvedValue({ enabled: false, group: null, types: [], values: [] })
+    const wrapper = mount(InvoiceEditor, { global: { stubs } })
+    await flushPromises()
+
+    if (manualValue !== undefined) {
+      await wrapper.get('input[type="number"][step="0.01"][min="0"]').setValue(manualValue)
+    }
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(m.update).toHaveBeenCalledOnce()
+    expect(m.update.mock.calls[0][1].advance_paid_amount).toBe(manualValue)
   })
 })

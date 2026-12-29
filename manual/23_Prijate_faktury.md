@@ -287,6 +287,17 @@ zálohy), navažte na zálohu každou fakturu stejně: v detailu faktury **Spár
 Záloha bez daňového dokladu k platbě se čerpá nejvýš do částky faktury, zálohu s DDKP odečítá každá faktura
 odpočtovými řádky za svou část ([§ 23.8.1](#2381-vyuctovani-zalohy-ke-ktere-dodavatel-vystavil-danovy-doklad-k-platbe)).
 
+Pokud se doplatí záloha se stávající vazbou, MyÚčto přepočte automaticky určenou uhrazenou zálohu
+a částku k úhradě finální faktury. Ručně zadaná částka a starší nenulový odpočet bez informace
+o původu zůstávají. U zaúčtované faktury se tento dopočet provede po úspěšném dorovnání deníku.
+Jestliže se úhrada týká pozdějšího účetního období nebo uzamčený zápis nejde upravit, zkontrolujte
+upozornění u zúčtování a dořešte účetní zápis před další úhradou. Při obnově stornované faktury
+se znovu uplatní nejvýš část zálohy, kterou mezitím nevyčerpala jiná faktura.
+
+U propojení převzatého z jiného programu může detail zálohy započíst doložený odpočet z původního
+živého předpisu. Deník ani původní propojení se tím nemění a stejná část zálohy se nenabídne
+další faktuře. U cizí měny doloží čerpání pouze částky v měně zálohy zachované v deníku.
+
 Zálohy můžete navázat i přímo v editoru finální faktury: v boxu pod druhem dokladu klikněte na **Spárovat se zálohou**,
 další přidáte tlačítkem **Přidat zálohu**. U nové faktury se vazby uloží spolu s dokladem.
 

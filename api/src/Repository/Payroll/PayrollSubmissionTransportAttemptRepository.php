@@ -801,6 +801,18 @@ final class PayrollSubmissionTransportAttemptRepository
         return $rows;
     }
 
+    public function hasAttemptForUpdate(int $supplierId, string $environment, int $submissionId): bool
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT 1 FROM ' . self::TABLE . '
+              WHERE supplier_id = ? AND environment = ? AND submission_id = ?
+              LIMIT 1 FOR UPDATE',
+        );
+        $statement->execute([$supplierId, $environment, $submissionId]);
+
+        return $statement->fetchColumn() !== false;
+    }
+
     /**
      * Další volné pořadové číslo pokusu.
      *
@@ -868,18 +880,25 @@ final class PayrollSubmissionTransportAttemptRepository
                     (supplier_id, environment, submission_id, channel,
                      attempt_no, status, idempotency_key_hash, request_sha256,
                      created_by)
-                 VALUES (?, ?, ?, ?, ?, "prepared", ?, ?, ?)',
+                 SELECT supplier_id, environment, id, ?, ?, "prepared", ?, ?, ?
+                   FROM payroll_submissions
+                  WHERE supplier_id = ? AND environment = ? AND id = ?
+                    AND status <> "cancelled_in_time"
+                  FOR UPDATE',
             );
             $statement->execute([
-                $supplierId,
-                $environment,
-                $submissionId,
                 $channel,
                 $attemptNo,
                 $hash,
                 $requestSha256,
                 $createdBy,
+                $supplierId,
+                $environment,
+                $submissionId,
             ]);
+            if ($statement->rowCount() !== 1) {
+                throw new \DomainException('Podání bylo zrušeno nebo nebylo nalezeno ve stejné firmě a prostředí.');
+            }
         } catch (PDOException $exception) {
             if ((int) ($exception->errorInfo[1] ?? 0) !== self::DUPLICATE_KEY) {
                 throw $exception;

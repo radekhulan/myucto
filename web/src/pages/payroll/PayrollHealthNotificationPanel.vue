@@ -121,8 +121,13 @@ if (period.value === '') {
     ? routedPeriod
     : payrollWorkingPeriod()
 }
-const filterInsurer = ref<string | null>(null)
-const filterKind = ref<HealthDutyKind | null>(null)
+const routedInsurer = route?.query?.insurer
+const routedEmployment = route?.query?.employment
+const routedKind = route?.query?.kind
+const filterInsurer = ref<string | null>(typeof routedInsurer === 'string' && /^\d{3}$/.test(routedInsurer) ? routedInsurer : null)
+const filterKind = ref<HealthDutyKind | null>(typeof routedKind === 'string' && DUTY_KINDS.includes(routedKind as HealthDutyKind) ? routedKind as HealthDutyKind : null)
+const filterEmployment = ref<number | undefined>(typeof routedEmployment === 'string' && /^[1-9]\d{0,14}$/.test(routedEmployment) ? Number(routedEmployment) : undefined)
+let preselectEmployment = route?.query?.hoz === '1' && filterEmployment.value !== undefined
 const filterReported = ref<'all' | 'employer' | 'insured'>('all')
 const filterUndocumented = ref(false)
 
@@ -160,7 +165,54 @@ const syncingObligations = ref(false)
 const obligationSyncError = ref('')
 const synchronizedObligationCount = ref<number | null>(null)
 
-const prepareBulkInsurer = ref<string | null>(null)
+const prepareBulkInsurer = ref<string | null>(filterInsurer.value)
+const selectedDuties = ref<Map<string, HealthDutyItem>>(new Map())
+const bulkAddressReview = ref<{ correction: boolean } | null>(null)
+
+function isSelectable(item: HealthDutyItem) {
+  return item.reported_by_employer && item.change_code.documented && Boolean(item.change_code.code)
+    && !item.handled_by_predecessor && item.notification_status !== 'sent' && item.notification_status !== 'accepted'
+    && (prepareBulkInsurer.value === null || item.insurer_code === prepareBulkInsurer.value)
+}
+
+function toggleDuty(item: HealthDutyItem) {
+  if (!isSelectable(item)) return
+  if (selectedDuties.value.has(item.id)) {
+    selectedDuties.value.delete(item.id)
+  } else {
+    prepareBulkInsurer.value ??= item.insurer_code
+    selectedDuties.value.set(item.id, item)
+  }
+}
+
+const selectionInsurer = computed(() => {
+  if (prepareBulkInsurer.value || filterInsurer.value) return prepareBulkInsurer.value ?? filterInsurer.value
+  const visible = new Set(items.value.filter(isSelectable).map(item => item.insurer_code))
+  return visible.size === 1 ? [...visible][0] : null
+})
+
+function selectVisibleDuties(direction: 'all' | 'registration' | 'deregistration') {
+  const insurer = selectionInsurer.value
+  if (!insurer) return
+  const matching = items.value.filter(item => {
+    if (!isSelectable(item) || item.insurer_code !== insurer) return false
+    const code = item.change_code.code ?? ''
+    if (direction === 'registration') return ['P', 'A', 'E', 'C'].includes(code)
+    if (direction === 'deregistration') return ['O', 'Q'].includes(code)
+    return true
+  })
+  prepareBulkInsurer.value = insurer
+  selectedDuties.value = new Map(matching.map(item => [item.id, item]))
+}
+
+function dutyState(item: HealthDutyItem): string {
+  if (item.handled_by_predecessor) return t('payroll.health_notifications.state.predecessor')
+  if (item.notification_status) return t('payroll.health_notifications.prepare_bulk.duty_' + item.notification_status)
+  if (!item.reported_by_employer) return t('payroll.health_notifications.state.insured_reports')
+  return t(item.obligation_id !== null
+    ? 'payroll.health_notifications.state.obligation_registered'
+    : 'payroll.health_notifications.state.needs_sync')
+}
 const preparingBulk = ref(false)
 const preparedBulk = ref<HealthPreparedBulkNotification | null>(null)
 const prepareBulkError = ref('')
@@ -214,6 +266,7 @@ const undocumentedKinds = computed(() => {
 
 const filtersActive = computed(() =>
   filterInsurer.value !== null
+  || filterEmployment.value !== undefined
   || filterKind.value !== null
   || filterReported.value !== 'all'
   || filterUndocumented.value,
@@ -229,6 +282,9 @@ const canPrepare = computed(() =>
 const canPrepareBulk = computed(() =>
   canWrite.value
   && prepareBulkInsurer.value !== null
+  && selectedDuties.value.size > 0
+  && !loading.value
+  && !loadFailed.value
   && !preparingBulk.value,
 )
 
@@ -282,13 +338,17 @@ function deadlineClass(item: HealthDutyItem): string {
   return 'bg-payroll-50 text-payroll-700'
 }
 
+let loadSequence = 0
 async function load() {
+  const sequence = ++loadSequence
   loading.value = true
   error.value = ''
   try {
     const page = await payrollHealthNotificationApi.duties(period.value, {
       insurer_code: filterInsurer.value,
       kind: filterKind.value,
+      employment_id: filterEmployment.value,
+      environment: environment.value,
       reported: filterReported.value === 'all'
         ? null
         : filterReported.value === 'employer',
@@ -296,19 +356,25 @@ async function load() {
       limit: PAGE_SIZE,
       offset: offset.value,
     })
+    if (sequence !== loadSequence) return
     items.value = page.items
+    if (preselectEmployment && canWrite.value) {
+      preselectEmployment = false
+      selectVisibleDuties('all')
+    }
     total.value = page.total
     summary.value = page.summary
     unresolved.value = page.unresolved_employments
     loadFailed.value = false
   } catch (exception) {
+    if (sequence !== loadSequence) return
     loadFailed.value = true
     error.value = serverErrorMessage(
       exception,
       t('payroll.health_notifications.load_failed'),
     )
   } finally {
-    loading.value = false
+    if (sequence === loadSequence) loading.value = false
   }
 }
 
@@ -347,6 +413,7 @@ function goToPage(nextPage: number) {
 
 function resetFilters() {
   filterInsurer.value = null
+  filterEmployment.value = undefined
   filterKind.value = null
   filterReported.value = 'all'
   filterUndocumented.value = false
@@ -380,10 +447,12 @@ async function prepare() {
   }
 }
 
-async function prepareBulk(correction = false) {
-  if (prepareBulkInsurer.value === null) return
+async function prepareBulk(correction = false, confirmAddressReview = false) {
+  if (!canPrepareBulk.value || prepareBulkInsurer.value === null) return
+  const ids = [...selectedDuties.value.keys()]
   prepareBulkError.value = ''
   bulkCorrectionAvailable.value = false
+  bulkAddressReview.value = null
   downloadBulkError.value = ''
   isdsBulkError.value = ''
   isdsBulkResult.value = null
@@ -397,11 +466,18 @@ async function prepareBulk(correction = false) {
       prepareBulkInsurer.value,
       environment.value,
       correction,
+      ids,
+      confirmAddressReview,
     )
+    void load()
   } catch (exception) {
     // HOZ za období už odešlo s jiným číslem pojištěnce: opravné HOZ (X + P)
     // se sestaví až na výslovné potvrzení účetní.
-    bulkCorrectionAvailable.value = apiErrorCode(exception) === 'zp_bulk_notification_correction_x_available'
+    const code = apiErrorCode(exception)
+    bulkCorrectionAvailable.value = code === 'zp_bulk_notification_correction_x_available'
+    if (code === 'zp_bulk_notification_address_review_required') {
+      bulkAddressReview.value = { correction }
+    }
     prepareBulkError.value = serverErrorMessage(
       exception,
       t('payroll.health_notifications.prepare_bulk.failed'),
@@ -411,22 +487,20 @@ async function prepareBulk(correction = false) {
   }
 }
 
-/**
- * Sestavuje se vždy nanovo ze zdroje, stejně jako `bulkNotificationDownload`
- * na backendu — funguje tedy i bez předchozího `prepareBulk()`, ale UI ho
- * nabízí až u výsledku, aby účetní vždy viděla, kolik vět a s jakým stavem
- * stahuje.
- */
-async function downloadBulk() {
+async function downloadBulk(format: 'xml' | 'pdf' = 'xml') {
   const result = preparedBulk.value
   if (!result) return
   downloadBulkError.value = ''
   downloadingBulk.value = true
   try {
-    await payrollHealthNotificationApi.downloadBulkNotification(
-      result.period,
-      result.insurer_code,
-    )
+    const artifactId = format === 'pdf' ? result.pdf_artifact_id : result.artifact_id
+    const detail = await payrollApi.submissionDetail(result.submission_id)
+    const artifact = detail.artifacts.find(candidate => candidate.id === artifactId)
+    if (!artifact) {
+      downloadBulkError.value = t('payroll.health_notifications.prepare.artifact_missing')
+      return
+    }
+    await payrollApi.downloadSubmissionArtifact(result.submission_id, artifact)
   } catch (exception) {
     downloadBulkError.value = serverErrorMessage(
       exception,
@@ -652,9 +726,22 @@ const actions = computed<ActionItem[]>(() => [
 // Změna období nebo filtru mění obsah seznamu, takže stránka musí zpět na
 // začátek — jinak by se na straně 3 zobrazilo prázdno u seznamu o dvou
 // stránkách a vypadalo by to jako „nic k podání".
-watch([period, filterInsurer, filterKind, filterReported, filterUndocumented], () => {
+watch([period, filterInsurer, filterKind, filterReported, filterUndocumented, filterEmployment, environment], () => {
   offset.value = 0
   void load()
+})
+watch([period, environment], () => selectedDuties.value.clear())
+watch(() => Array.from(selectedDuties.value.keys()), () => {
+  if (bulkAddressReview.value) {
+    bulkAddressReview.value = null
+    prepareBulkError.value = ''
+  }
+})
+watch(prepareBulkInsurer, insurer => {
+  for (const [id, item] of selectedDuties.value) {
+    if (item.insurer_code !== insurer) selectedDuties.value.delete(id)
+  }
+  preparedBulk.value = null
 })
 watch(period, () => {
   prepared.value = null
@@ -670,29 +757,11 @@ watch(period, () => {
   void loadRuns()
 })
 
-/*
- * UX-5: karta zaměstnance odkazuje sem s `?insurer=111&hoz=1`. Pojišťovna se
- * předvybere ve filtru i v sestavení HOZ a s `hoz=1` se povinnosti rovnou
- * synchronizují a hromadné oznámení sestaví — dřív to bylo šest kroků přes
- * tři sekce. Sestavení nic neodesílá; odeslání zůstává na tlačítku.
- */
 const bulkSection = ref<HTMLElement | null>(null)
-/*
- * Možnosti elektronického podání a ruční sestavení jsou sbalené pod
- * „Podrobnosti a ruční sestavení": měsíční přehled o platbě se odesílá
- * z karet pojišťoven výš, sem se chodí výjimečně. Rozbalí se samo, když
- * na ně vede odkaz z karty zaměstnance.
- */
-const detailsOpen = ref(typeof route?.query?.insurer === 'string')
+const detailsOpen = ref(filterInsurer.value !== null || filterEmployment.value !== undefined)
 
-async function prepareFromRoute() {
-  const insurer = route?.query?.insurer
-  if (typeof insurer !== 'string' || !/^\d{3}$/.test(insurer)) return
-  filterInsurer.value = insurer
-  prepareBulkInsurer.value = insurer
-  if (route?.query?.hoz !== '1' || !canWrite.value) return
-  await synchronizeObligations()
-  await prepareBulk()
+async function showBulkSection() {
+  detailsOpen.value = true
   await nextTick()
   bulkSection.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
 }
@@ -701,7 +770,6 @@ onMounted(() => {
   void load()
   void loadCapability()
   void loadRuns()
-  void prepareFromRoute()
 })
 </script>
 
@@ -905,10 +973,44 @@ onMounted(() => {
           {{ t('payroll.health_notifications.stale', { message: error }) }}
         </p>
 
+        <div v-if="canWrite" class="flex flex-wrap items-center gap-2 border-b border-neutral-200 px-4 py-3 text-sm">
+          <span>
+            {{ t('payroll.health_notifications.prepare_bulk.selection_count', { count: selectedDuties.size }) }}
+          </span>
+          <button
+            v-for="selection in (['all', 'registration', 'deregistration'] as const)"
+            :key="selection"
+            type="button"
+            :class="btnOutlineSm('neutral')"
+            :disabled="loading || !selectionInsurer"
+            :data-test="'health-hoz-select-' + selection"
+            @click="selectVisibleDuties(selection)"
+          >
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path :d="ICONS.check" />
+            </svg>
+            {{ t('payroll.health_notifications.prepare_bulk.select_' + selection) }}
+          </button>
+          <button v-if="selectedDuties.size" type="button" :class="btnOutlineSm('neutral')" @click="selectedDuties.clear()">
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path :d="ICONS.x" />
+            </svg>
+            {{ t('payroll.health_notifications.prepare_bulk.clear_selection') }}
+          </button>
+          <button v-if="selectedDuties.size" type="button" :class="btnOutlineSm('primary')" @click="showBulkSection">
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path :d="ICONS.doc" />
+            </svg>
+            {{ t('payroll.health_notifications.prepare_bulk.open_preparation') }}
+          </button>
+        </div>
         <div class="hidden overflow-x-auto md:block">
           <table v-column-labels="tbl" class="min-w-full divide-y divide-neutral-200 text-sm" :class="tbl.densityClass.value">
             <thead>
               <tr class="text-left text-xs uppercase tracking-wide text-neutral-500">
+                <th v-if="canWrite" scope="col" class="px-4 py-3">
+                  {{ t('payroll.health_notifications.prepare_bulk.selected') }}
+                </th>
                 <th v-if="tbl.isVisible('employee')" class="px-4 py-3">
                   {{ t('payroll.health_notifications.table.employee') }}
                 </th>
@@ -937,6 +1039,16 @@ onMounted(() => {
             </thead>
             <tbody class="divide-y divide-neutral-100">
               <tr v-for="item in items" :key="item.id" data-test="health-notification-row">
+                <td v-if="canWrite" class="px-4 py-3">
+                  <input
+                    type="checkbox"
+                    data-test="health-hoz-duty"
+                    :aria-label="t('payroll.health_notifications.prepare_bulk.select_duty', { name: item.full_name, date: formatDate(item.occurred_on) })"
+                    :checked="selectedDuties.has(item.id)"
+                    :disabled="loading || !isSelectable(item)"
+                    @change="toggleDuty(item)"
+                  >
+                </td>
                 <td v-if="tbl.isVisible('employee')" class="px-4 py-3 font-medium text-neutral-900">
                   {{ item.full_name }}
                 </td>
@@ -1006,13 +1118,7 @@ onMounted(() => {
                   >{{ t('payroll.health_notifications.source_unverified') }}</span>
                 </td>
                 <td v-if="tbl.isVisible('state')" class="px-4 py-3 text-xs text-neutral-600">
-                  {{ t(item.handled_by_predecessor
-                    ? 'payroll.health_notifications.state.predecessor'
-                    : !item.reported_by_employer
-                    ? 'payroll.health_notifications.state.insured_reports'
-                    : item.obligation_id !== null
-                      ? 'payroll.health_notifications.state.obligation_registered'
-                      : 'payroll.health_notifications.state.needs_sync') }}
+                  {{ dutyState(item) }}
                 </td>
               </tr>
             </tbody>
@@ -1027,6 +1133,15 @@ onMounted(() => {
           >
             <div class="flex flex-wrap items-start justify-between gap-2">
               <div>
+                <label v-if="canWrite" class="mb-1 flex items-center gap-2 text-xs">
+                  <input
+                    type="checkbox"
+                    :checked="selectedDuties.has(item.id)"
+                    :disabled="loading || !isSelectable(item)"
+                    @change="toggleDuty(item)"
+                  >
+                  {{ t('payroll.health_notifications.prepare_bulk.select_duty', { name: item.full_name, date: formatDate(item.occurred_on) }) }}
+                </label>
                 <h3 class="font-semibold text-neutral-900">{{ item.full_name }}</h3>
                 <p class="mt-1 text-xs text-neutral-500">
                   {{ t(`payroll.health_notifications.kind.${item.kind}`) }}
@@ -1076,13 +1191,7 @@ onMounted(() => {
                   {{ t('payroll.health_notifications.table.state') }}
                 </dt>
                 <dd class="mt-0.5 text-neutral-800">
-                  {{ t(item.handled_by_predecessor
-                    ? 'payroll.health_notifications.state.predecessor'
-                    : !item.reported_by_employer
-                    ? 'payroll.health_notifications.state.insured_reports'
-                    : item.obligation_id !== null
-                      ? 'payroll.health_notifications.state.obligation_registered'
-                      : 'payroll.health_notifications.state.needs_sync') }}
+                  {{ dutyState(item) }}
                 </dd>
               </div>
             </dl>
@@ -1431,6 +1540,18 @@ onMounted(() => {
           {{ t('payroll.health_notifications.prepare_bulk.description') }}
         </p>
 
+        <details v-if="selectedDuties.size" class="mt-4 rounded-md border border-neutral-200 p-3 text-sm">
+          <summary class="cursor-pointer font-medium">{{ t('payroll.health_notifications.prepare_bulk.selection_count', { count: selectedDuties.size }) }}</summary>
+          <ul class="mt-2 max-h-48 space-y-1 overflow-y-auto">
+            <li v-for="item in selectedDuties.values()" :key="item.id">
+              {{ item.full_name }} · {{ item.change_code.code }} · {{ formatDate(item.reported_change_on ?? item.occurred_on) }}
+            </li>
+          </ul>
+        </details>
+        <p v-else class="mt-3 text-sm text-neutral-500">
+          {{ t('payroll.health_notifications.prepare_bulk.select_hint') }}
+        </p>
+
         <div class="mt-5 max-w-sm">
           <label class="block text-sm font-medium text-neutral-700">
             {{ t('payroll.health_notifications.prepare_bulk.insurer') }}
@@ -1471,6 +1592,17 @@ onMounted(() => {
         >
           {{ prepareBulkError }}
         </p>
+        <div v-if="bulkAddressReview && canWrite" class="mt-2 flex flex-wrap gap-2">
+          <button
+            type="button"
+            :class="btnFilledSm('warning')"
+            :disabled="preparingBulk"
+            data-test="health-prepare-bulk-confirm-address"
+            @click="prepareBulk(bulkAddressReview.correction, true)"
+          >
+            {{ t('payroll.health_notifications.prepare_bulk.confirm_address_review') }}
+          </button>
+        </div>
         <div v-if="bulkCorrectionAvailable && canWrite" class="mt-2 flex flex-wrap gap-2">
           <button
             type="button"
@@ -1511,6 +1643,9 @@ onMounted(() => {
                 due: formatDate(preparedBulk.deadline.due_on),
               })
               : t('payroll.health_notifications.prepare_bulk.blocked_hint') }}
+          </p>
+          <p v-if="preparedBulk.requires_employer_street" class="mt-2 text-sm text-warning-800">
+            {{ t('payroll.health_notifications.prepare_bulk.employer_street_required') }}
           </p>
           <dl class="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
             <div>
@@ -1638,7 +1773,7 @@ onMounted(() => {
               :class="btnOutlineSm('neutral')"
               :disabled="downloadingBulk"
               data-test="health-prepare-bulk-download"
-              @click="downloadBulk"
+              @click="downloadBulk('xml')"
             >
               <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path :d="ICONS.download" />
@@ -1646,6 +1781,19 @@ onMounted(() => {
               {{ downloadingBulk
                 ? t('payroll.health_notifications.prepare_bulk.downloading')
                 : t('payroll.health_notifications.prepare_bulk.download') }}
+            </button>
+            <button
+              v-if="preparedBulk.pdf_artifact_id"
+              type="button"
+              :class="btnOutlineSm('neutral')"
+              :disabled="downloadingBulk"
+              data-test="health-prepare-bulk-download-pdf"
+              @click="downloadBulk('pdf')"
+            >
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path :d="ICONS.download" />
+              </svg>
+              {{ t('payroll.health_notifications.prepare_bulk.download_pdf') }}
             </button>
             <button
               type="button"

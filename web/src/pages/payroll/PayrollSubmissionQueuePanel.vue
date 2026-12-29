@@ -52,6 +52,7 @@ import PayrollPossiblyDeliveredNotice from '@/components/payroll/PayrollPossibly
 import { useProductionSendConfirm } from '@/composables/useProductionSendConfirm'
 import PayrollDispatchModeSelect from '@/components/payroll/PayrollDispatchModeSelect.vue'
 import IsdsBatchSendMethods from '@/components/submission/IsdsBatchSendMethods.vue'
+import PayrollRegzecA1PreviewDialog from './PayrollRegzecA1PreviewDialog.vue'
 import { dataBoxApi, type MobileKeyBatchItemResult } from '@/api/dataBox'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 
@@ -215,6 +216,20 @@ const expandedDetail = ref<PayrollSubmissionDetail | null>(null)
 const expandedLoading = ref(false)
 const expandedError = ref('')
 const downloadingArtifactId = ref<number | null>(null)
+const registrationPreview = ref<{
+  submission: PayrollSubmissionDetail['submission']
+  artifact: PayrollSubmissionDetail['artifacts'][number]
+  employmentId: number | null
+} | null>(null)
+const registrationArtifact = computed(() => expandedDetail.value?.artifacts.find(artifact => artifact.artifact_kind === 'outbound_xml'))
+
+function openRegistrationPreview(item: PayrollSubmissionQueueItem): void {
+  const submission = expandedDetail.value?.submission
+  const artifact = registrationArtifact.value
+  if (!submission || !artifact || submission.id !== item.submission_id || item.registration_action !== 'A1') return
+  const reference = /^payroll_employment:([1-9]\d*)$/u.exec(submission.subject_reference)
+  registrationPreview.value = { submission, artifact, employmentId: reference ? Number(reference[1]) : null }
+}
 
 async function toggleDetail(item: PayrollSubmissionQueueItem): Promise<void> {
   if (expandedId.value === item.submission_id) {
@@ -226,14 +241,18 @@ async function toggleDetail(item: PayrollSubmissionQueueItem): Promise<void> {
   expandedError.value = ''
   expandedLoading.value = true
   try {
-    expandedDetail.value = await payrollApi.submissionDetail(item.submission_id)
+    const detail = await payrollApi.submissionDetail(item.submission_id)
+    if (expandedId.value === item.submission_id && detail.submission.environment === props.environment) {
+      expandedDetail.value = detail
+    }
   } catch (exception) {
+    if (expandedId.value !== item.submission_id) return
     expandedError.value = apiErrorMessage(
       exception,
       t('payroll.submissions.overview.detail_load_failed'),
     )
   } finally {
-    expandedLoading.value = false
+    if (expandedId.value === item.submission_id) expandedLoading.value = false
   }
 }
 
@@ -363,10 +382,7 @@ async function abandon(item: PayrollSubmissionQueueItem): Promise<void> {
 const withdrawing = ref<number | null>(null)
 
 function canWithdraw(item: PayrollSubmissionQueueItem): boolean {
-  return ['JMHZ', 'JMHZ25', 'JMHZ27', 'PPZ_2026'].includes(item.agenda_code)
-    && item.submission_kind === 'regular'
-    && item.submission_status === 'ready'
-    && item.attempt === null
+  return item.can_withdraw === true
 }
 
 async function withdraw(item: PayrollSubmissionQueueItem): Promise<void> {
@@ -518,6 +534,9 @@ function dueLabel(item: PayrollSubmissionQueueItem): string {
 }
 
 watch(() => props.environment, () => {
+  registrationPreview.value = null
+  expandedId.value = null
+  expandedDetail.value = null
   offset.value = 0
   selected.value = new Set()
   void load()
@@ -975,6 +994,18 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
                   <h4 class="text-sm font-semibold text-neutral-900">
                     {{ t('payroll.submissions.overview.detail_artifacts', { count: expandedDetail.artifacts.length }) }}
                   </h4>
+                  <button
+                    v-if="item.registration_action === 'A1' && registrationArtifact"
+                    type="button"
+                    :class="[btnOutlineSm('primary'), 'mt-2']"
+                    data-test="queue-regzec-preview"
+                    @click="openRegistrationPreview(item)"
+                  >
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <path :d="ICONS.eye" />
+                    </svg>
+                    <span class="whitespace-nowrap">{{ t('payroll.submissions.queue.regzec_preview.open') }}</span>
+                  </button>
                   <p v-if="expandedDetail.artifacts.length === 0" class="mt-2 text-sm text-neutral-500">
                     {{ t('payroll.submissions.overview.detail_none') }}
                   </p>
@@ -1117,6 +1148,17 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
             <p v-if="expandedError" class="text-danger-700" role="alert">{{ expandedError }}</p>
             <div v-if="expandedDetail" class="flex flex-wrap gap-2">
               <button
+                v-if="item.registration_action === 'A1' && registrationArtifact"
+                type="button"
+                :class="btnOutlineSm('primary')"
+                @click="openRegistrationPreview(item)"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path :d="ICONS.eye" />
+                </svg>
+                <span class="whitespace-nowrap">{{ t('payroll.submissions.queue.regzec_preview.open') }}</span>
+              </button>
+              <button
                 v-for="artifact in expandedDetail.artifacts"
                 :key="artifact.id"
                 type="button"
@@ -1180,6 +1222,13 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
       :message="sendConfirmRequest.message"
       @confirm="settleSendConfirm(true)"
       @cancel="settleSendConfirm(false)"
+    />
+    <PayrollRegzecA1PreviewDialog
+      v-if="registrationPreview"
+      :submission="registrationPreview.submission"
+      :artifact="registrationPreview.artifact"
+      :employment-id="registrationPreview.employmentId"
+      @close="registrationPreview = null"
     />
   </section>
 </template>

@@ -24,6 +24,7 @@ use MyInvoice\Service\Invoice\OverduePolicy;
 use MyInvoice\Service\Invoice\TimeBilling;
 use MyInvoice\Service\License\CommercialFeatureAccess;
 use MyInvoice\Service\PurchaseInvoice\ExtractionReviewSync;
+use MyInvoice\Service\PurchaseInvoice\LinkedAdvanceAmount;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDraw;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks;
 use MyInvoice\Service\PurchaseInvoice\PurchaseItemReferences;
@@ -2842,14 +2843,22 @@ final class PurchaseInvoiceRepository
             $rateParams[] = ExchangeRateSources::normalize($data['exchange_rate_source']);
         }
 
+        $advanceAmountSet = '';
+        $advanceAmountParams = [];
+        if (array_key_exists('advance_paid_amount', $data)) {
+            $amount = round((float) $data['advance_paid_amount'], 2);
+            $advanceAmountSet = ", advance_paid_amount_source = IF(advance_paid_amount = ?, advance_paid_amount_source, 'manual'), advance_paid_amount = ?";
+            $advanceAmountParams = [$amount, $amount];
+        }
+
         $sql = 'UPDATE purchase_invoices SET
                 vendor_id = ?, vendor_invoice_number = ?, document_kind = ?,
                 issue_date = ?, tax_date = ?, delivery_date = ?, due_date = ?, received_at = COALESCE(?, received_at),
                 currency_id = ?'
               . $rateSet . ',
                 reverse_charge = ?, prices_include_vat = ?, language = ?,
-                note_above_items = ?, note_below_items = ?,
-                advance_paid_amount = ?,
+                note_above_items = ?, note_below_items = ?'
+              . $advanceAmountSet . ',
                 payment_currency_id = ?, payment_exchange_rate = ?,
                 paid_amount_payment_ccy = ?, paid_amount_invoice_ccy = ?, exchange_diff_base = ?,
                 vat_classification_code = ?, vat_deduction = ?, vat_deduction_percent = ?, stock_vat_reduced = ?, tax_deductible = ?, is_fixed_asset = ?, expense_category_id = ?'
@@ -2881,7 +2890,7 @@ final class PurchaseInvoiceRepository
             (string) ($data['language'] ?? 'cs'),
             $data['note_above_items'] ?? null,
             $data['note_below_items'] ?? null,
-            (float) ($data['advance_paid_amount'] ?? 0),
+            ...$advanceAmountParams,
             isset($data['payment_currency_id']) && $data['payment_currency_id'] ? (int) $data['payment_currency_id'] : null,
             isset($data['payment_exchange_rate']) ? (float) $data['payment_exchange_rate'] : null,
             isset($data['paid_amount_payment_ccy']) ? (float) $data['paid_amount_payment_ccy'] : null,
@@ -3849,6 +3858,7 @@ final class PurchaseInvoiceRepository
         }
 
         $wasDraft = false;
+        $wasCancelled = false;
         if ($newStatus === 'received') {
             $lock = $this->db->pdo()->prepare('SELECT status, booked_at FROM purchase_invoices WHERE supplier_id = ? AND id = ? FOR UPDATE');
             $lock->execute([$supplierId, $id]);
@@ -3857,6 +3867,7 @@ final class PurchaseInvoiceRepository
                 return false;
             }
             $wasDraft = ($current['status'] ?? null) === 'draft';
+            $wasCancelled = ($current['status'] ?? null) === 'cancelled';
             if ($wasDraft && (!$requireUnbooked || $current['booked_at'] === null)) {
                 $this->procurementMatching->consume($supplierId, $id);
             }
@@ -3900,6 +3911,10 @@ final class PurchaseInvoiceRepository
              . ($newStatus === 'cancelled' ? " AND status <> 'cancelled'" : '');
         $stmt = $this->db->pdo()->prepare($sql);
         $stmt->execute($params);
+
+        if ($wasCancelled && $stmt->rowCount() > 0) {
+            (new LinkedAdvanceAmount($this->db))->onRestored($supplierId, $id);
+        }
 
         if ($wasDraft && $stmt->rowCount() > 0) {
             WebhookEvents::enqueue($this->db->pdo(), $supplierId, WebhookEvents::PURCHASE_RECEIVED, ['purchase_invoice_id' => $id]);
@@ -4000,18 +4015,9 @@ final class PurchaseInvoiceRepository
             throw new \RuntimeException('Záloha je už vyúčtovaná jinou fakturou. Další faktura ji čerpá jen ze zbytku, navažte ji v detailu faktury tlačítkem Spárovat se zálohou.');
         }
 
-        $advanceTotal = (new \MyInvoice\Service\PurchaseInvoice\LinkedAdvanceAmount($this->db))
+        $advanceTotal = (new LinkedAdvanceAmount($this->db))
             ->forFinal($supplierId, $advance, (float) $final['total_with_vat'], $finalId);
-        $setAdvancePaid = ((float) ($final['advance_paid_amount'] ?? 0)) == 0.0;
-
-        $sql = 'UPDATE purchase_invoices
-                   SET advance_purchase_invoice_id = ?, advance_link_suggested_id = NULL'
-             . ($setAdvancePaid ? ', advance_paid_amount = ?' : '')
-             . ' WHERE id = ? AND supplier_id = ?';
-        $params = $setAdvancePaid
-            ? [$advanceId, $advanceTotal, $finalId, $supplierId]
-            : [$advanceId, $finalId, $supplierId];
-        $this->db->pdo()->prepare($sql)->execute($params);
+        (new LinkedAdvanceAmount($this->db))->setHeaderLink($supplierId, $finalId, $advanceId, $advanceTotal);
     }
 
     /** Viz {@see \MyInvoice\Service\PurchaseInvoice\LinkedAdvanceAmount::paidAdvanceAmount()}. */
@@ -5362,6 +5368,7 @@ final class PurchaseInvoiceRepository
 
     private function castInvoice(array $row): array
     {
+        unset($row['advance_paid_amount_source']);
         foreach (['id', 'supplier_id', 'vendor_id', 'currency_id', 'payment_currency_id',
                   'created_by', 'pdf_size_bytes', 'source_size_bytes', 'expense_category_id',
                   'advance_purchase_invoice_id', 'advance_link_suggested_id',

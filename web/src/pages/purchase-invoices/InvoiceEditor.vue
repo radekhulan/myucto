@@ -461,6 +461,7 @@ const form = ref<{
 const canLoadDirectConsumption = computed(() => stockEnabled.value && !auth.isClientRole
   && auth.canRead('accounting') && auth.canRead('stock') && supplierStore.currentSupplier?.accounting_mode === 'double_entry'
   && form.value.items.some(item => item.stock_item_id != null))
+const loadedAdvanceAmount = ref(0)
 watch(() => [canLoadDirectConsumption.value, supplierStore.currentSupplierId, form.value.tax_date || form.value.issue_date] as const,
   async ([enabled, supplier, date], _old, onCleanup) => {
     directConsumptionCards.value = new Set()
@@ -613,6 +614,7 @@ async function loadAdvanceCandidates(): Promise<PurchaseInvoiceBrief[]> {
 function applyLinkedAdvances(inv: PurchaseInvoice) {
   linkedAdvances.value = inv.linked_advances ?? (inv.linked_advance ? [inv.linked_advance] : [])
   form.value.advance_paid_amount = inv.advance_paid_amount
+  loadedAdvanceAmount.value = inv.advance_paid_amount
 }
 
 async function pickAdvance(advanceId: number, candidate: PurchaseInvoiceBrief) {
@@ -1379,6 +1381,7 @@ function populate(inv: PurchaseInvoice) {
   form.value.payment_method = inv.payment_method || 'bank_transfer'
   form.value.cash_register_id = inv.cash_register_id ?? null
   form.value.advance_paid_amount = inv.advance_paid_amount
+  loadedAdvanceAmount.value = inv.advance_paid_amount
   form.value.advance_overpayment = !!inv.advance_overpayment
   form.value.rounding = Number(inv.rounding) || 0
   form.value.payment_currency_id = inv.payment_currency_id
@@ -2257,7 +2260,7 @@ async function submit() {
 }
 
 /** Tělo dokladu pro uložení i pro náhled zápisu (náhled ho uloží v odvolané transakci). */
-function buildPayload(): PurchaseInvoicePayload {
+function buildPayload(includeUnchangedAdvance = false): PurchaseInvoicePayload {
   return {
       ...(submission.value ? { submission_id: submission.value.id } : {}),
       ...(allowDuplicateNumber ? { allow_duplicate_number: true } : {}),
@@ -2304,7 +2307,9 @@ function buildPayload(): PurchaseInvoicePayload {
       // Hotovostní vyrovnání (migrace 1327): pokladna se posílá JEN u formy úhrady
       // „Hotově" — jinak natvrdo null, ať přepnutí na převod zruší i dřív založený VPD.
       cash_register_id: form.value.payment_method === 'cash' ? form.value.cash_register_id : null,
-      advance_paid_amount: form.value.advance_paid_amount,
+      ...(includeUnchangedAdvance || form.value.advance_paid_amount !== loadedAdvanceAmount.value
+        ? { advance_paid_amount: form.value.advance_paid_amount }
+        : {}),
       // Vyúčtování s přeplatkem: odpočty záloh smí převýšit částku faktury (jen konečná faktura).
       advance_overpayment: form.value.document_kind === 'invoice' && form.value.advance_overpayment,
       rounding: form.value.rounding,
@@ -2384,7 +2389,7 @@ const previewMissing = computed<string[]>(() => {
 })
 const previewPayload = computed<PurchaseInvoicePayload | null>(() => {
   if (!editorPosting.enabled.value || previewMissing.value.length > 0) return null
-  const payload = buildPayload()
+  const payload = buildPayload(true)
   // Prázdné řádky do náhledu neposíláme, uložení by je odmítlo.
   return { ...payload, items: amountItems(payload.items).filter(it =>
     (it.description || '').trim() !== '' || (Number(it.unit_price_without_vat) || 0) !== 0) }

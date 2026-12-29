@@ -12,6 +12,8 @@ use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Service\Document\DocumentStorage;
 use MyInvoice\Service\Payroll\Garnishment\EnforcementTerminationNoticeDocument;
 use MyInvoice\Service\Payroll\Garnishment\Xmlzam\XmlzamCooperationArtifactStore;
+use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationDispatchPolicy;
+use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissionService;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionService;
 use MyInvoice\Service\Report\VatAnnualFilingGuard;
 use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
@@ -38,6 +40,7 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
         private XmlzamCooperationArtifactStore $xmlzam,
         private LoggerInterface $logger,
         private EnforcementTerminationNoticeDocument $enforcementNotices,
+        private HealthBulkNotificationDispatchPolicy $bulkDispatchPolicy,
     ) {}
 
     public function resolve(int $supplierId, string $artifactKind, int $artifactId): ?array
@@ -52,6 +55,13 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
 
     public function assertStillDispatchable(int $supplierId, string $artifactKind, int $artifactId, ?int $ownMessageId = null): void
     {
+        if ($artifactKind === 'payroll_submission') {
+            $row = $this->payrollArtifactRow($supplierId, $artifactId);
+            if ($row !== null) {
+                $this->assertPayrollFormatCurrent($row);
+            }
+            return;
+        }
         if ($artifactKind !== 'tax_submission') {
             return;
         }
@@ -109,7 +119,7 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
     {
         return match ($artifactKind) {
             'tax_submission' => $this->taxSubmission($supplierId, $artifactId, $forDispatch),
-            'payroll_submission' => $this->payrollArtifact($supplierId, $artifactId),
+            'payroll_submission' => $this->payrollArtifact($supplierId, $artifactId, $forDispatch),
             'payroll_xmlzam' => $this->xmlzam->resolve($supplierId, $artifactId),
             'document' => $this->document($supplierId, $artifactId),
             // Oznámení soudu / exekutorovi o skončení poměru (§ 295 odst. 2 o. s. ř.).
@@ -179,16 +189,8 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
         ];
     }
 
-    /**
-     * @return array{
-     *   filename:string,mime:string,bytes:string,
-     *   authority:array{
-     *     kind:string,environment:string,agenda_code:string,status:string,
-     *     channel:string,artifact_kind:string,direction:string
-     *   }
-     * }|null
-     */
-    private function payrollArtifact(int $supplierId, int $id): ?array
+    /** @return array<string,mixed>|null */
+    private function payrollArtifactRow(int $supplierId, int $id): ?array
     {
         if (!$this->db->hasTable('payroll_submission_artifacts')) {
             return null;
@@ -198,7 +200,7 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
                     artifact.mime_type, artifact.submission_id,
                     artifact.xsd_version,
                     submission.environment, submission.status,
-                    submission.channel, obligation.agenda_code
+                    submission.channel, obligation.agenda_code, obligation.subject_reference
                FROM payroll_submission_artifacts artifact
                JOIN payroll_submissions submission
                  ON submission.supplier_id = artifact.supplier_id
@@ -211,9 +213,35 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
               WHERE artifact.id = ? AND artifact.supplier_id = ?'
         );
         $stmt->execute([$id, $supplierId]);
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        if ($row === false) {
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    /** @param array<string,mixed> $row */
+    private function assertPayrollFormatCurrent(array $row): void
+    {
+        if ($row['agenda_code'] === HealthInsuranceSubmissionService::AGENDA_BULK_NOTIFICATION) {
+            $insurerCode = substr(strrchr((string) $row['subject_reference'], ':') ?: '', 1);
+            $this->bulkDispatchPolicy->assertCurrent($insurerCode, (string) $row['mime_type'], $row['xsd_version']);
+        }
+    }
+
+    /**
+     * @return array{
+     *   filename:string,mime:string,bytes:string,
+     *   authority:array{
+     *     kind:string,environment:string,agenda_code:string,status:string,
+     *     channel:string,artifact_kind:string,direction:string
+     *   }
+     * }|null
+     */
+    private function payrollArtifact(int $supplierId, int $id, bool $forDispatch): ?array
+    {
+        $row = $this->payrollArtifactRow($supplierId, $id);
+        if ($row === null) {
             return null;
+        }
+        if ($forDispatch) {
+            $this->assertPayrollFormatCurrent($row);
         }
 
         try {

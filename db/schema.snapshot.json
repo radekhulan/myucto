@@ -1451,7 +1451,9 @@
         "2545_procurement_collation.sql",
         "2546_payroll_journal_period_move.sql",
         "2547_fx_annual_rate_by_period.sql",
-        "2548_accounting_period_before_year_change.sql"
+        "2548_accounting_period_before_year_change.sql",
+        "2549_abra_flexi_import_map_kind_target.sql",
+        "2550_purchase_invoice_advance_amount_source.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -1500,6 +1502,7 @@
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (supplier_id, kind, abra_key)",
+                "ix_abra_map_kind_target": "BTREE (supplier_id, kind, target_id)",
                 "ix_abra_map_target": "BTREE (supplier_id, target_type, target_id)"
             },
             "foreign_keys": {
@@ -26917,6 +26920,7 @@
                 "advance_link_suggested_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "advance_overpayment": "tinyint(1) NOT NULL DEFAULT 0",
                 "advance_paid_amount": "decimal(12,2) NOT NULL DEFAULT 0.00",
+                "advance_paid_amount_source": "enum('linked','manual') NULL DEFAULT NULL",
                 "advance_purchase_invoice_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "amount_to_pay": "decimal(12,2) NULL DEFAULT NULL STORED GENERATED AS (`total_with_vat` - `advance_paid_amount`)",
                 "approval_status": "enum('none','pending','approved','rejected') NOT NULL DEFAULT 'none'",

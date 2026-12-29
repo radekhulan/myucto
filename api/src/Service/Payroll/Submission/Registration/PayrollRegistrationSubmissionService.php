@@ -624,6 +624,12 @@ final readonly class PayrollRegistrationSubmissionService
         return self::EMPLOYMENT_REFERENCE_PREFIX . $employmentId;
     }
 
+    public static function isA1Source(string $agendaCode, string $sourceEventReference): bool
+    {
+        return in_array($agendaCode, JmhzSpecVersion::REGISTRATION_AGENDA_CODES, true)
+            && str_starts_with($sourceEventReference, self::EMPLOYMENT_REFERENCE_PREFIX);
+    }
+
     /**
      * Jediné místo, kde se z pracovního vztahu stane registrační podání.
      * Vrací všechno, co obě veřejné cesty potřebují — nácvik i zmrazení musí
@@ -1726,9 +1732,9 @@ final readonly class PayrollRegistrationSubmissionService
                 'registration_already_prepared',
                 'Přihláška k tomuto pracovnímu vztahu už je připravená ve '
                 . 'frontě (podání č. ' . $number . '). Druhou se nezakládá. '
-                . 'Otevřete ji v Mzdy → Podání a hlášení → Fronta a odešlete; '
-                . 'pokud se mezitím změnily údaje, připravené podání tam '
-                . 'nejdřív zrušte a přihlášku připravte znovu.',
+                . 'V Mzdy → Podání a hlášení → K odeslání ověřte obsah XML a historii přenosu. '
+                . 'Změnily-li se údaje v dosud neodeslané A1, použijte Zrušit přípravu '
+                . 'a sestavte novou přihlášku. Po pokusu o přenos nejdřív ověřte jeho výsledek.',
             );
         }
         throw new PayrollRegistrationXmlException(

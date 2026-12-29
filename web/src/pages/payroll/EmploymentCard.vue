@@ -1221,7 +1221,7 @@ function warningHasTarget(field: string): boolean {
  * UX-5: oznámení zdravotní pojišťovně přímo z povinnosti na kartě. Dřív to
  * znamenalo najít stránku ZP, přepnout období, synchronizovat povinnosti,
  * vybrat pojišťovnu ve filtru a znovu v sekci HOZ. Odkaz nese období a
- * pojišťovnu a stránka hromadné oznámení rovnou sestaví (nic neodesílá).
+ * pojišťovnu, vztah a druh události pro předvýběr v hromadném oznámení.
  */
 const HEALTH_NOTIFICATION_ITEMS = [
   'health_insurance_registration',
@@ -1240,7 +1240,12 @@ function healthNotificationTarget(item: PayrollEmploymentChecklistItem) {
   const period = (eventDate ?? todayIso()).slice(0, 7)
   return {
     path: '/payroll/submissions/health',
-    query: { period, hoz: '1', ...(insurer ? { insurer } : {}) },
+    query: {
+      period, hoz: '1', employment: String(props.employment.id),
+      kind: item.item_key === 'health_insurance_registration' ? 'employment_start'
+        : item.item_key === 'health_insurance_deregistration' ? 'employment_end' : 'insurer_change',
+      ...(insurer ? { insurer } : {}),
+    },
   }
 }
 

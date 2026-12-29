@@ -12,11 +12,13 @@ use MyInvoice\Http\Json;
 use MyInvoice\Http\SessionOnlyAccountingAct;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\Cash\CashException;
 use MyInvoice\Service\Accounting\Cash\CashSettlementService;
+use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Accounting\DocumentJournalSync;
 use MyInvoice\Service\Accounting\DocumentLockService;
 use MyInvoice\Service\Accounting\PostingException;
@@ -24,6 +26,7 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalException;
 use MyInvoice\Service\PurchaseInvoice\Approval\PurchaseInvoiceApprovalService;
+use MyInvoice\Service\PurchaseInvoice\LinkedAdvanceAmount;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDeduction;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinkException;
 use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceReceiver;
@@ -222,11 +225,25 @@ final class TransitionPurchaseInvoiceStatusAction
             if (RequestAuthorization::isClientType($request)) {
                 return Json::error($response, 'forbidden_transition', 'Obnovu konceptu provádí účetní.', 403);
             }
-            $restore = $this->db->pdo()->prepare("UPDATE purchase_invoices SET status = 'draft',
-                approval_status = 'none', cancelled_at = NULL, flow_cancelled_draft = 0
-                WHERE supplier_id = ? AND id = ? AND status = 'cancelled' AND flow_cancelled_draft = 1");
-            $restore->execute([$supplierId, $id]);
-            if ($restore->rowCount() !== 1) {
+            $pdo = $this->db->pdo();
+            try {
+                $restored = TransactionFailure::retrying($pdo, fn (): bool =>
+                    (new DimensionPeriodGuard($this->db))->transaction(function () use ($pdo, $supplierId, $id): bool {
+                        $restore = $pdo->prepare("UPDATE purchase_invoices SET status = 'draft',
+                            approval_status = 'none', cancelled_at = NULL, flow_cancelled_draft = 0
+                            WHERE supplier_id = ? AND id = ? AND status = 'cancelled' AND flow_cancelled_draft = 1");
+                        $restore->execute([$supplierId, $id]);
+                        if ($restore->rowCount() !== 1) {
+                            return false;
+                        }
+                        (new LinkedAdvanceAmount($this->db))->onRestored($supplierId, $id);
+                        return true;
+                    }),
+                );
+            } catch (PurchaseAdvanceLinkException $e) {
+                return Json::error($response, $e->errorCode, $e->getMessage(), $e->status);
+            }
+            if (!$restored) {
                 return Json::error($response, 'document_locked', 'Stav dokladu se mezitím změnil.', 409);
             }
             $this->logger->log('purchase_invoice.transitioned', $user['id'] ?? null, 'purchase_invoice', $id,
@@ -377,13 +394,19 @@ final class TransitionPurchaseInvoiceStatusAction
                 }
                 throw $e;
             }
-        } elseif (!$workflowReceived && !$offsetReverted && !$this->repo->setStatus($id, $target, $supplierId, $paidDate, $bookedBy, $requireUnbooked)) {
-            return Json::error(
-                $response,
-                'document_locked',
-                'Doklad byl mezitím zaúčtován — změny vyřídí vaše účetní.',
-                409,
-            );
+        } elseif (!$workflowReceived && !$offsetReverted) {
+            try {
+                if (!$this->repo->setStatus($id, $target, $supplierId, $paidDate, $bookedBy, $requireUnbooked)) {
+                    return Json::error(
+                        $response,
+                        'document_locked',
+                        'Doklad byl mezitím zaúčtován — změny vyřídí vaše účetní.',
+                        409,
+                    );
+                }
+            } catch (PurchaseAdvanceLinkException $e) {
+                return Json::error($response, $e->errorCode, $e->getMessage(), $e->status);
+            }
         }
 
         // Při přechodu z draftu (typicky po manuální kontrole AI-importované faktury)

@@ -105,9 +105,13 @@ final class PayrollHealthNotificationAction
 
         $query = $request->getQueryParams();
         try {
+            $environment = $query['environment'] ?? 'production';
+            if (!in_array($environment, ['production', 'test'], true)) {
+                throw new \InvalidArgumentException('Neznámé prostředí podání.');
+            }
             $result = $this->service->dutiesForPeriod(
                 $this->currentSupplierId($request),
-                'production',
+                $environment,
                 $this->period($query),
                 [
                     'insurer_code' => $this->optionalString(
@@ -120,6 +124,7 @@ final class PayrollHealthNotificationAction
                         'kind',
                         '/^[a-z_]{1,64}$/D',
                     ),
+                    'employment_id' => ($id = $this->optionalString($query, 'employment_id', '/^[1-9][0-9]{0,15}$/D')) === null ? null : (int) $id,
                     'reported' => $this->optionalBool($query, 'reported'),
                     'undocumented_code_only' => $this->optionalBool(
                         $query,
@@ -319,6 +324,8 @@ final class PayrollHealthNotificationAction
                 $this->userId($request),
                 // Opravné HOZ (řádek X + P) jen na výslovné potvrzení účetní.
                 ($body['correction'] ?? false) === true,
+                $this->selectedDutyIds($body),
+                ($body['confirm_address_review'] ?? false) === true,
             );
         } catch (HealthNotificationException $exception) {
             return Json::error(
@@ -350,10 +357,17 @@ final class PayrollHealthNotificationAction
         }
 
         try {
+            $query = $request->getQueryParams();
+            $environment = $query['environment'] ?? 'production';
+            if (!in_array($environment, ['production', 'test'], true)) {
+                throw new \InvalidArgumentException('Neznámé prostředí podání.');
+            }
             $artifact = $this->service->bulkNotificationDownload(
                 $this->currentSupplierId($request),
                 (string) ($args['period'] ?? ''),
                 (string) ($args['insurerCode'] ?? ''),
+                $this->selectedDutyIds($query),
+                $environment,
             );
         } catch (HealthNotificationException $exception) {
             return Json::error(
@@ -385,6 +399,24 @@ final class PayrollHealthNotificationAction
             ->withHeader('Pragma', 'no-cache')
             ->withHeader('Content-Length', (string) strlen($bytes))
             ->withHeader('Content-SHA256', $artifact['sha256']);
+    }
+
+    /** @return list<string>|null */
+    private function selectedDutyIds(array $parameters): ?array
+    {
+        if (!array_key_exists('duty_ids', $parameters)) {
+            return null;
+        }
+        $ids = $parameters['duty_ids'];
+        if (!is_array($ids) || !array_is_list($ids) || count($ids) > 1000) {
+            throw new \InvalidArgumentException('Výběr událostí musí být seznam nejvýše 1 000 položek.');
+        }
+        foreach ($ids as $id) {
+            if (!is_string($id) || preg_match('/^payroll_health_notification:[1-9][0-9]{0,18}:[a-z_]{1,64}:\d{4}-\d{2}-\d{2}(?::outgoing)?$/D', $id) !== 1) {
+                throw new \InvalidArgumentException('Výběr obsahuje neplatný identifikátor události.');
+            }
+        }
+        return array_values(array_unique($ids));
     }
 
     /** @param array<string,mixed> $query */

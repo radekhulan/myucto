@@ -22,6 +22,11 @@ final class HealthInsuranceSchemaCatalog
 {
     public const HOZ = 'HOZ_2026';
     public const PPZ = 'PPZ_2026';
+    public const HOZ_VZP_4 = 'HOZ_VZP_4';
+    public const PPZ_VZP_11 = 'PPZ_VZP_11';
+    public const VZP_HOZ_XSD_VERSION = 'vzp-hoz-4.0';
+    public const VZP_PPZ_XSD_VERSION = 'vzp-ppz-11.0';
+    public const VZP_XML_EFFECTIVE_FROM = '2027-01-01';
 
     /** Verze technické revize obou schémat (revize 08, 8. 12. 2025). */
     public const XSD_VERSION = '2025-v8';
@@ -52,6 +57,17 @@ final class HealthInsuranceSchemaCatalog
             'subject_text' => 'Hromadné oznámení zaměstnavatele 2026+',
             'subject_code' => '882b97d9-3a41-4552-887b-3942ae92c3ea',
         ],
+        self::HOZ_VZP_4 => [
+            'filename' => 'hromadneoznamenizamestnavatele_v4.0.xsd',
+            'sha256' =>
+                '3e5fc99a1aee43ff50d340651f083a5c8ede454de41582521fb46cd6983b59c5',
+            'url' => 'https://media.vzpstatic.cz/media/Default/dokumenty/'
+                . 'hromadneoznamenizamestnavatele_v4.0.xsd',
+            'namespace' => 'http://vzp.cz/hromadneOznameniZamestnavatele/4',
+            'root' => 'hromadneOznameniZamestnavatele',
+            'subject_text' => 'Hromadné oznámení zaměstnavatele 2026+',
+            'subject_code' => '882b97d9-3a41-4552-887b-3942ae92c3ea',
+        ],
         self::PPZ => [
             'filename' => 'prehledPlatbyZamestnavatele_2025_v8.xsd',
             'sha256' =>
@@ -60,6 +76,17 @@ final class HealthInsuranceSchemaCatalog
                 . 'prehledPlatbyZamestnavatele_2025_v8.xsd',
             'namespace' =>
                 'http://xmlns.vzp.cz/PrehledPlatbyZamestnavatele/v1',
+            'root' => 'prehledPlatbyZamestnavatele',
+            'subject_text' => 'Přehled platby zaměstnavatele pro ZP 2026+',
+            'subject_code' => '1079e224-84f4-46e4-99e8-6095bd282301',
+        ],
+        self::PPZ_VZP_11 => [
+            'filename' => 'prehledplatbyzamestnavatele_2025_v11.0.xsd',
+            'sha256' =>
+                'a4c132f8b0f42ec2c0b91485e1e200b310b6a940a1143d0dbba01f3997df72b0',
+            'url' => 'https://media.vzpstatic.cz/media/Default/dokumenty/'
+                . 'prehledplatbyzamestnavatele_2025_v11.0.xsd',
+            'namespace' => 'http://vzp.cz/prehledPlatbyZamestnavatele/11',
             'root' => 'prehledPlatbyZamestnavatele',
             'subject_text' => 'Přehled platby zaměstnavatele pro ZP 2026+',
             'subject_code' => '1079e224-84f4-46e4-99e8-6095bd282301',
@@ -91,10 +118,15 @@ final class HealthInsuranceSchemaCatalog
                 'Jednotná datová věta zdravotních pojišťoven tenhle dokument nemá.',
             );
         }
-        $path = $this->directory() . '/' . $entry['filename'];
+        $version = match ($documentType) {
+            self::HOZ_VZP_4 => self::VZP_HOZ_XSD_VERSION,
+            self::PPZ_VZP_11 => self::VZP_PPZ_XSD_VERSION,
+            default => self::XSD_VERSION,
+        };
+        $path = dirname(__DIR__, 5) . '/xsd/zp/' . $version . '/' . $entry['filename'];
 
         return $entry + [
-            'xsd_version' => self::XSD_VERSION,
+            'xsd_version' => $version,
             'path' => $path,
             'available' => $this->matchesPin($path, $entry['sha256']),
         ];
@@ -119,7 +151,7 @@ final class HealthInsuranceSchemaCatalog
                     $documentType,
                     $manifest['filename'],
                     $manifest['sha256'],
-                    self::XSD_VERSION,
+                    $manifest['xsd_version'],
                 ),
             );
         }
@@ -153,9 +185,18 @@ final class HealthInsuranceSchemaCatalog
         }
     }
 
-    private function directory(): string
+    public static function bulkNotificationType(string $insurerCode, string $preparedOn): string
     {
-        return dirname(__DIR__, 5) . '/xsd/zp/' . self::XSD_VERSION;
+        return $insurerCode === '111' && $preparedOn >= self::VZP_XML_EFFECTIVE_FROM
+            ? self::HOZ_VZP_4
+            : self::HOZ;
+    }
+
+    public static function paymentOverviewType(string $insurerCode, string $preparedOn): string
+    {
+        return $insurerCode === '111' && $preparedOn >= self::VZP_XML_EFFECTIVE_FROM
+            ? self::PPZ_VZP_11
+            : self::PPZ;
     }
 
     private function matchesPin(string $path, string $expected): bool

@@ -15,6 +15,7 @@ use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissi
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthNotificationDeadlinePolicy;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthNotificationException;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionService;
+use MyInvoice\Service\Payroll\Submission\PayrollUnsentSubmissionWithdrawService;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveData;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveField;
@@ -785,15 +786,28 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
      * ale jednotnou datovou větu. Dřív tu příprava i stažení končily
      * chybou `zp_isds_attachment_undocumented`.
      */
-    public function testVzpOverviewAfterTheTransitionPeriodIsTheSharedXml(): void
+    public function testVzpOverviewUsesVersion11FromJanuaryEvenForAnEarlierPeriod(): void
     {
-        $service = $this->serviceAt('2027-01-15 12:00:00');
+        $december = $this->serviceAt('2026-12-31 23:59:59 Europe/Prague');
+        self::assertSame(
+            'text_pdf',
+            $december->paymentOverviewDownload($this->supplierId, $this->revisionId, '111')['format'],
+        );
+        $legacy = $december->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '111');
+        $legacyPdf = $this->submissions->artifactBytes($this->supplierId, $legacy['pdf_artifact_id']);
+        $this->container->get(PayrollUnsentSubmissionWithdrawService::class)->withdraw(
+            $this->supplierId, 'production', $legacy['submission_id'], $legacy['row_version'],
+            'Nahrazení neodeslané prosincové přípravy lednovým formátem.',
+        );
+        $service = $this->serviceAt('2027-01-01 00:00:00 Europe/Prague');
         $download = $service->paymentOverviewDownload(
             $this->supplierId,
             $this->revisionId,
             '111',
         );
         self::assertSame('xml', $download['format']);
+        self::assertStringContainsString('xmlns="http://vzp.cz/prehledPlatbyZamestnavatele/11"', $download['bytes']);
+        self::assertStringContainsString('<rokHlaseni>2026</rokHlaseni>', $download['bytes']);
         self::assertStringContainsString(
             '<kodZdravotniPojistovny>111</kodZdravotniPojistovny>',
             $download['bytes'],
@@ -806,12 +820,13 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
             '111',
         );
         self::assertTrue($prepared['created']);
-        $catalogVersion = $this->db->pdo()->prepare(
-            'SELECT catalog_version FROM payroll_submission_artifacts
-              WHERE supplier_id = ? AND id = ?',
-        );
-        $catalogVersion->execute([$this->supplierId, $prepared['artifact_id']]);
-        self::assertStringEndsWith('xml', (string) $catalogVersion->fetchColumn());
+        self::assertTrue($prepared['schema_validated']);
+        $artifact = $this->repository->findArtifact($this->supplierId, $prepared['artifact_id']);
+        self::assertNotNull($artifact);
+        self::assertStringEndsWith('xml', $artifact['catalog_version']);
+        self::assertSame(HealthInsuranceSchemaCatalog::VZP_PPZ_XSD_VERSION, $artifact['xsd_version']);
+        self::assertSame($download['sha256'], $artifact['artifact_sha256']);
+        self::assertSame($legacyPdf, $this->submissions->artifactBytes($this->supplierId, $legacy['pdf_artifact_id']));
     }
 
     private function serviceAt(string $now): HealthInsuranceSubmissionService
@@ -1265,6 +1280,104 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
         self::assertSame($first['artifact_sha256'], $second['artifact_sha256']);
     }
 
+    public function testSelectedHozFreezesOnlyOneOfTwoStartsAndTheUnsentDeparture(): void
+    {
+        $pdo = $this->db->pdo();
+        $other = $this->employee($pdo, 'Karel Testovací');
+        $relationship = $this->employment($pdo, $other, 'ZP-OTHER');
+        $this->identity($pdo, $other, 'Karel', 'Testovací');
+        $this->coverage($pdo, $other);
+        $this->insertIdentifier($pdo, $other, 'health_insurance_number', '8810121234');
+        $pdo->prepare('UPDATE payroll_employments SET end_date = ? WHERE supplier_id = ? AND id = ?')
+            ->execute(['2026-03-31', $this->supplierId, $relationship]);
+        $status = fn (): array => array_column($this->service->dutiesForPeriod(
+            $this->supplierId, 'production', '2026-03',
+        )['items'], 'notification_status', 'id');
+        $startId = 'payroll_health_notification:' . $this->employmentId . ':employment_start:2026-03-01';
+        $otherStart = 'payroll_health_notification:' . $relationship . ':employment_start:2026-03-01';
+        $endId = 'payroll_health_notification:' . $relationship . ':employment_end:2026-03-31';
+        self::assertArrayHasKey($startId, $status());
+        self::assertArrayHasKey($otherStart, $status());
+        self::assertArrayHasKey($endId, $status());
+        $first = $this->service->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111', dutyIds: [$startId]);
+        self::assertSame(1, $first['changes_count']);
+        self::assertSame('ready', $first['status']);
+        self::assertSame('prepared', $status()[$startId]);
+        self::assertNull($status()[$endId]);
+        $xml = $this->submissions->artifactBytes($this->supplierId, $first['artifact_id']);
+        self::assertStringContainsString('<kodzmeny>P</kodzmeny>', $xml);
+        self::assertStringNotContainsString('Testovací</prijmeni>', $xml);
+        self::assertStringNotContainsString('<kodzmeny>O</kodzmeny>', $xml);
+        self::assertSame($xml, $this->service->bulkNotificationDownload($this->supplierId, '2026-03', '111', [$startId])['bytes']);
+        $pdf = (new Parser())->parseContent($this->submissions->artifactBytes($this->supplierId, $first['pdf_artifact_id']))->getText();
+        self::assertStringContainsString('Nováková', $pdf);
+        self::assertStringNotContainsString('Karel', $pdf);
+        $replay = $this->service->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111', dutyIds: [$startId]);
+        self::assertSame($first['submission_id'], $replay['submission_id']);
+        $pdo->prepare('UPDATE payroll_submissions SET status = "submitted", submitted_at = NOW() WHERE id = ?')
+            ->execute([$first['submission_id']]);
+        self::assertSame('sent', $status()[$startId]);
+        self::assertNull($status()[$endId]);
+        $second = $this->service->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111', dutyIds: [$endId]);
+        self::assertSame(1, $second['changes_count']);
+        $xml = $this->submissions->artifactBytes($this->supplierId, $second['artifact_id']);
+        self::assertStringContainsString('<kodzmeny>O</kodzmeny>', $xml);
+        self::assertStringContainsString('<prijmeni>Testovací</prijmeni>', $xml);
+        self::assertStringNotContainsString('<kodzmeny>P</kodzmeny>', $xml);
+        $this->expectExceptionMessage('již odeslanou událost');
+        $this->service->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111', dutyIds: [$startId, $endId]);
+    }
+
+    public function testEmptyHozSelectionNeverBecomesTheWholeBatch(): void
+    {
+        $this->expectException(HealthNotificationException::class);
+        $this->service->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111', dutyIds: []);
+    }
+
+    public function testVzpHozRefreezesDecemberDataInV4AfterMidnight(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE payroll_employments SET start_date = ? WHERE supplier_id = ? AND id = ?')
+            ->execute(['2026-12-30', $this->supplierId, $this->employmentId]);
+        $before = $this->serviceAt('2026-12-31 23:59:59 Europe/Prague');
+        $after = $this->serviceAt('2027-01-01 00:00:00 Europe/Prague');
+        $old = $before->prepareBulkNotification($this->supplierId, 'production', '2026-12', '111');
+        self::assertSame('ready', $old['status']);
+        $oldXml = $this->repository->findArtifact($this->supplierId, $old['artifact_id']);
+        $oldPdf = $this->repository->findArtifact($this->supplierId, $old['pdf_artifact_id']);
+        self::assertNull($oldXml['catalog_version']);
+        self::assertSame('health-isds-attachment.v1:text_pdf', $oldPdf['catalog_version']);
+        $fresh = $after->prepareBulkNotification($this->supplierId, 'production', '2026-12', '111');
+        self::assertNotSame($old['submission_id'], $fresh['submission_id']);
+        self::assertSame('ready', $fresh['status']);
+        $newXml = $this->repository->findArtifact($this->supplierId, $fresh['artifact_id']);
+        self::assertSame(HealthInsuranceSchemaCatalog::VZP_HOZ_XSD_VERSION, $newXml['xsd_version']);
+        self::assertSame('health-isds-attachment.v1:xml', $newXml['catalog_version']);
+        $artifact = $this->submissions->artifactBytes($this->supplierId, $fresh['artifact_id']);
+        self::assertStringContainsString('<datumZmeny>2026-12-30</datumZmeny>', $artifact);
+        self::assertSame($artifact, $after->bulkNotificationDownload($this->supplierId, '2026-12', '111')['bytes']);
+        self::assertSame($oldXml['artifact_sha256'], $this->repository->findArtifact($this->supplierId, $old['artifact_id'])['artifact_sha256']);
+    }
+
+    public function testHozOfEmployerWithoutNamedStreetDoesNotDuplicateHouseNumber(): void
+    {
+        $this->db->pdo()->prepare('UPDATE supplier SET street = ?, street_number_pop = ?, street_number_orient = NULL WHERE id = ?')
+            ->execute(['123', '123', $this->supplierId]);
+        $result = $this->serviceAt('2026-12-30 12:00:00 Europe/Prague')
+            ->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111');
+        $xml = $this->submissions->artifactBytes($this->supplierId, $result['artifact_id']);
+        self::assertStringContainsString('<adresaPlatceUlice></adresaPlatceUlice>', $xml);
+        self::assertStringContainsString('<adresaPlatceCisloPopisneOrientacni>123</adresaPlatceCisloPopisneOrientacni>', $xml);
+        self::assertTrue($result['schema_validated']);
+
+        $after = $this->serviceAt('2027-01-01 12:00:00 Europe/Prague');
+        $result = $after->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111');
+        self::assertFalse($result['schema_validated']);
+        self::assertTrue($result['requires_employer_street']);
+        self::assertGreaterThan(0, $result['pdf_artifact_id']);
+        self::assertTrue($after->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111')['requires_employer_street']);
+    }
+
     /**
      * HOZ za březen odešel s přihláškou P k 1. 3. Účetní pak opraví datum
      * nástupu na 2. 3. Nové HOZ by pojišťovně poslalo druhou přihlášku;
@@ -1629,6 +1742,37 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
 
         self::assertStringNotContainsString('<adresa>', $artifact['bytes']);
         self::assertStringContainsString('<kodzmeny>P</kodzmeny>', $artifact['bytes']);
+    }
+
+    public function testSelectedHozAsksBeforeFreezingAmbiguousHistoricalAddress(): void
+    {
+        $this->residenceAddress('Pod lesem ev-15', '602 00', 'Brno');
+        $this->db->pdo()->prepare('UPDATE payroll_person_addresses
+            SET effective_to = ? WHERE supplier_id = ? AND employee_id = ?')
+            ->execute(['2026-03-15', $this->supplierId, $this->employeeId]);
+        $this->db->pdo()->prepare('INSERT INTO payroll_person_addresses
+            (supplier_id, employee_id, address_type, street_line, city, postal_code, country_code, effective_from)
+            VALUES (?, ?, "residence", "Dlouhá 3", "Brno", "60200", "CZ", "2026-03-16")')
+            ->execute([$this->supplierId, $this->employeeId]);
+        $duty = 'payroll_health_notification:' . $this->employmentId . ':employment_start:2026-03-01';
+        try {
+            $this->service->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111', dutyIds: [$duty]);
+            self::fail('Vybraná adresa k historickému dni vyžaduje potvrzení před vytvořením podkladů.');
+        } catch (HealthNotificationException $e) {
+            self::assertSame('zp_bulk_notification_address_review_required', $e->errorCode);
+            self::assertStringContainsString('Jana Nováková', $e->getMessage());
+        }
+        $states = $this->service->dutiesForPeriod($this->supplierId, 'production', '2026-03');
+        self::assertNull(array_column($states['items'], 'notification_status', 'id')[$duty]);
+
+        $result = $this->service->prepareBulkNotification(
+            $this->supplierId, 'production', '2026-03', '111', dutyIds: [$duty], confirmAddressReview: true,
+        );
+        self::assertTrue($result['schema_validated']);
+        $xml = $this->submissions->artifactBytes($this->supplierId, $result['artifact_id']);
+        self::assertStringContainsString('<ulice>Pod lesem ev-15</ulice>', $xml);
+        $pdf = (new Parser())->parseContent($this->submissions->artifactBytes($this->supplierId, $result['pdf_artifact_id']))->getText();
+        self::assertStringContainsString('Pod lesem ev-15', $pdf);
     }
 
     public function testResidenceAddressAbroadIsNotSentIntoTheCzechAddressElement(): void

@@ -1039,6 +1039,25 @@ Fronta je druhá cesta k témuž: odesílací tlačítka na kartě pracovního v
 na záložce **Odesláno**, na kartě nemocenského případu i ve zdravotním panelu
 fungují dál a odesílají stejnou cestou.
 
+#### Kontrola a nahrazení připravené přihlášky REGZEC A1
+
+U přihlášky ve frontě otevřete **Co se odesílá → Zobrazit přihlášku**. Opis
+zobrazuje údaje z uloženého XML, verzi datové věty, datum sestavení a stav
+podání. **Porovnat s aktuálními údaji** načte současný náhled z karty vztahu
+a zvýrazní rozdíly vedle původních údajů. Při opravách na kartě se připravená
+věta sama nepřepisuje. Tlačítkem **Tisk / uložit jako PDF** otevřete tisk
+kontrolního opisu původní věty. V tiskovém dialogu můžete zvolit uložení do
+PDF. Náhled ani tisk nemění stav podání a nic neodesílá. K podání slouží
+uložené XML.
+
+Změnily-li se údaje před prvním odesláním, použijte u A1 **Zrušit přípravu**
+a uveďte důvod. Potvrzujete, že jste přihlášku nepodali ani mimo aplikaci
+ze staženého XML. Připravené podání s původním XML zůstane v historii.
+Na kartě pracovního vztahu potom připravte novou A1 z opravených údajů.
+Jakmile existuje pokus o přenos nebo se podání odesílá, nejdřív
+ověřte výsledek v historii přenosu. Změny již podané přihlášky řešte
+příslušnou událostí REGZEC.
+
 #### Kontrola změn u všech zaměstnanců
 
 Tlačítko **Zkontrolovat změny u všech zaměstnanců** projde pracovní vztahy
@@ -2722,9 +2741,19 @@ nebo s víc než 99 účtárnami dostává od VZP zvláštní číslo plátce ve
 vyplněného IČO. Chybějící IČO zastaví podání jen tehdy, když číslo plátce
 z účtu pojišťovny převzít nejde.
 
-**HOZ.** Aplikace povinnosti odvodí, sestaví z nich datovou větu XML i PDF
-a obojí zmrazí. Připravený soubor není odeslaný; odeslání datovou schránkou
-musíte potvrdit sami. Komu se oznámení týká, rozhodují pravidla
+**HOZ.** V přehledu oznámení za období vyberte pojišťovnu a označte konkrétní
+řádky. Můžete označit všechny nabízené události, jen přihlášky nebo jen
+odhlášky. Odkaz z karty pracovního vztahu otevře přehled pro tento vztah,
+kde výběr ještě potvrdíte. U řádku uvidíte, jestli je zatím jen připravený,
+už odeslaný nebo přijatý. Z připraveného oznámení stáhnete uložené XML i PDF
+se stejným výběrem. Odeslání datovou schránkou musíte potvrdit sami. Oznámíte-li
+už jednu část událostí z měsíce, další můžete poslat v samostatné dávce.
+
+V PDF se u čitelné adresy z karty osoby vytiskne ulice, číslo domu, obec a PSČ.
+Pokud se číslo domu nepodaří bezpečně rozlišit, aplikace před sestavením
+oznámení zobrazí dotčené osoby. Na kartě osoby opravte adresu platnou ke dni
+změny, nebo potvrďte tisk celého adresního řádku v poli Ulice.
+Komu se oznámení týká, rozhodují pravidla
 **zdravotního** pojištění, ne pravidla ČSSZ (§ 5 písm. a) zákona č. 48/1997
 Sb.):
 
@@ -2813,28 +2842,43 @@ pojmenuje; uvidíte ho u výsledku sestavení (**Vyplněn úřední tiskopis**,
 nebo **Vlastní čitelná sestava**) i v patce vytištěného dokumentu, nikdy se
 nezamlčí.
 
-Formát připravené přílohy se řídí pojišťovnou a obdobím:
+Pro HOZ u VZP (111) MyÚčto od 1. 1. 2027 používá XML 4.0 i pro prosincové
+události, které se teprve budou podávat. Zkontrolujte v archivu, zda starší
+PDF již odešlo. Pokud stále čeká ve frontě, zrušte neodeslanou zprávu a
+sestavte HOZ znovu ze stejných událostí. Podklady dřívějších příprav i
+odeslaných oznámení zůstanou v historii.
+[Metodika VZP k předávání dat](https://www.vzp.cz/platci/informace/povinnosti-platcu-metodika/3-8-predavani-dat-pres-portal-vzp)
+
+HOZ i PPZ se podávají přímo zdravotní pojišťovně i po zavedení JMHZ. Tento
+postup platí i v roce 2027. Formát připravené přílohy se řídí pojišťovnou
+a datem přípravy. [Stanovisko VZP k JMHZ, HOZ a PPZ](https://www.vzp.cz/o-nas/tiskove-centrum/otazky-tydne/podani-prehledu-o-platbe-pojistneho-a-hromadne-oznameni-zamestnavatele)
 
 <!-- cols: 12 28 60 -->
 | Kód | Pojišťovna | Formát připravený pro ISDS |
 |---|---|---|
-| 111 | VZP ČR | strojově čitelné PDF do 31. 12. 2026, od 1. 1. 2027 jednotné XML |
-| 201 | VoZP ČR | strojově čitelné PDF do 31. 12. 2026, od 1. 1. 2027 jednotné XML |
+| 111 | VZP ČR | strojově čitelné PDF do 31. 12. 2026, od 1. 1. 2027 XML (HOZ 4.0, PPZ 11.0) |
+| 201 | VoZP ČR | strojově čitelné PDF do 31. 12. 2026, poté společné XML. Před odesláním ověřte formát a schránku podle typu podání |
 | 205 | ČPZP | XML podle zveřejněného schématu |
 | 207 | OZP | XML podle zveřejněného schématu |
-| 209 | ZPŠ | strojově čitelné PDF do 31. 12. 2026, od 1. 1. 2027 jednotné XML |
+| 209 | ZPŠ | strojově čitelné PDF do 31. 12. 2026, poté společné XML. Před odesláním XML datovou schránkou ověřte formát u ZPŠ |
 | 211 | ZP MV ČR | strojově čitelné PDF; nový XML/B2B kanál je oddělený |
 | 213 | RBP | XML podle zveřejněného schématu |
 
-ZP MV ČR plánuje nový XML/B2B kanál od 1. 10. 2026, ale pro ISDS výslovně
-zůstává podporované strojově čitelné PDF i od roku 2027; MyÚčto proto ISDS
-automaticky na XML nepřepíná. RBP připouští XML i vytěžitelné PDF a MyÚčto
-volí XML. U VZP, VoZP a ZPŠ rozhoduje den přípravy přílohy, ne vykazovaný
-měsíc: přehled připravený od 1. 1. 2027 (i za prosinec 2026) dostane XML. U VZP a VoZP je XDP šablona pomůcka pro hromadné vyplnění PDF,
-nikoli soubor, který by se přikládal k datové zprávě. XSD se rovněž
-neodesílá: slouží jen jako schéma, proti kterému aplikace kontroluje XML.
-Tato matice popisuje formát zvolený aplikací pro ISDS, nikoli neveřejná
-portálová nebo B2B rozhraní pojišťoven.
+ZP MV ČR pro datovou schránku v roce 2027 uvádí PDF. Nová datová věta XML,
+ruční eKomunikace a přímé B2B mají vlastní postupy. [Pokyny ZP MV ČR od 1. 1. 2027](https://www.zpmvcr.cz/o-nas/aktuality/aktualni-informace-pro-zamestnavatele-a-osvc-prechod-na-nove-elektronicke-formaty)
+
+U VZP použije MyÚčto formát podle dne přípravy i tehdy, když v lednu
+připravujete prosincový PPZ. Před novou přípravou přehledu zrušte původní
+přípravu, pokud jste ji ještě neodeslali. Pokud má sídlo jen číslo popisné,
+ověřte u VZP vyplnění povinného pole Ulice nebo použijte formulář ve VZP Pointu.
+
+VoZP zveřejňuje datovou schránku pobočky Olomouc pro PPZ. Pro HOZ je k dispozici
+Klientský portál. U ZPŠ je pro HOZ a PPZ doložený Portál ZP. [VoZP](https://www.vozp.cz/formulare-zamestnavatele), [ZPŠ](https://www.zpskoda.cz/povinna-elektronicka-podani-od-1-1-2026)
+
+XDP slouží k vyplnění PDF a XSD ke kontrole struktury XML. K datové zprávě
+přiložte pouze hotový formulář. U ČPZP posílejte každý formulář zvlášť jako
+jedinou XML přílohu a předmět zprávy s měsíčním přehledem označte slovem
+PPPZ. [Pokyny ČPZP](https://www.cpzp.cz/zamestnavatele-mohou-nove-podavat-pppz-v-xml-formatu-pres-e-prepazku)
 
 Pokud panel u PPZ nabídne odeslání přes ISDS (**Připravit do ISDS**),
 adresát musí pocházet ze stejného centrálního katalogu pojišťoven jako

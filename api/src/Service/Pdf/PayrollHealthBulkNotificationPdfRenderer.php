@@ -92,6 +92,7 @@ final class PayrollHealthBulkNotificationPdfRenderer extends ReportPdfRendererBa
                     'insurance_number' => $change->insuranceNumber,
                     'first_name' => $change->firstName,
                     'last_name' => $change->lastName,
+                    'address' => $change->address?->printFields(),
                 ],
                 $payload->changes,
             ),
@@ -102,12 +103,12 @@ final class PayrollHealthBulkNotificationPdfRenderer extends ReportPdfRendererBa
         ?HealthBulkNotificationPayload $payload = null,
     ): string {
         if ($payload === null || !$this->decide($payload)->usesOfficialForm()) {
-            return 'payroll-health-bulk-notification.v2';
+            return 'payroll-health-bulk-notification.v3';
         }
 
         return ($this->templates ?? new CachedHealthOfficialFormProvider())
             ->form(self::FORM_ID)
-            ->reference();
+            ->reference() . ':address-v2';
     }
 
     private function renderOfficialForm(
@@ -137,10 +138,11 @@ final class PayrollHealthBulkNotificationPdfRenderer extends ReportPdfRendererBa
             $values['PojPri_' . $row] = $change->lastName;
             $values['PojJme_' . $row] = $change->firstName;
             // Adresa je ve větě volitelná; prázdné pole se prostě nevyplní.
-            $values['PojUli_' . $row] = $change->address?->street ?? '';
-            $values['PojCpCo_' . $row] = $change->address?->houseNumber ?? '';
-            $values['PojPSC_' . $row] = $change->address?->postalCode ?? '';
-            $values['PojObe_' . $row] = $change->address?->city ?? '';
+            $address = $change->address?->printFields();
+            $values['PojUli_' . $row] = $address['street'] ?? '';
+            $values['PojCpCo_' . $row] = $address['house_number'] ?? '';
+            $values['PojPSC_' . $row] = $address['postal_code'] ?? '';
+            $values['PojObe_' . $row] = $address['city'] ?? '';
         }
 
         return ($this->filler ?? new HealthOfficialFormFiller())->fill(

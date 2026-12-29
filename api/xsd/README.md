@@ -57,6 +57,17 @@ z lokálně staženého adresáře: `pwsh -File cmd\install-zp-xsd.ps1 <adresá�
 veřejně nedokládá, takže se nic neodesílá automaticky — viz
 `HealthInsurerChannelCatalog`.
 
+## Hromadné oznámení a přehled o platbě pojistného VZP od roku 2027
+
+Od 1. 1. 2027 používá HOZ VZP (111) nové schéma ve složce zp/vzp-hoz-4.0/.
+Soubor [hromadneoznamenizamestnavatele_v4.0.xsd](https://media.vzpstatic.cz/media/Default/dokumenty/hromadneoznamenizamestnavatele_v4.0.xsd)
+má SHA-256 3e5fc99a1aee43ff50d340651f083a5c8ede454de41582521fb46cd6983b59c5.
+
+PPZ VZP používá od stejného data schéma ve složce zp/vzp-ppz-11.0/.
+Soubor [prehledplatbyzamestnavatele_2025_v11.0.xsd](https://media.vzpstatic.cz/media/Default/dokumenty/prehledplatbyzamestnavatele_2025_v11.0.xsd)
+má SHA-256 a4c132f8b0f42ec2c0b91485e1e200b310b6a940a1143d0dbba01f3997df72b0.
+Účinnost uvádí [metodika VZP v části 3.8.1.1](https://www.vzp.cz/platci/informace/povinnosti-platcu-metodika/3-8-predavani-dat-pres-portal-vzp).
+
 ## Zdroje EPO MFČR
 
 📋 **Seznam schémat (popis struktury):**

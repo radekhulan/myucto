@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace MyInvoice\Service\PurchaseInvoice;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AdvanceDeductionRepository;
+use MyInvoice\Service\Accounting\DocumentPostingGroup;
+use MyInvoice\Service\Accounting\TakenOverRecord;
 use MyInvoice\Support\Sql\PurchaseSettledExpr;
 use PDO;
 
@@ -19,7 +22,8 @@ use PDO;
  * Doplňuje se při propojení faktury se zálohou a znovu, když se záloha uhradí až
  * po propojení ({@see fillFinalsOfAdvance()}). Jinak by konečná faktura dál chtěla
  * doplatit i zálohu, přestože je účetně vyrovnaná (issue #313). Nenulová částka se
- * nepřepisuje: může jít o ruční korekci z úpravy faktury.
+ * přepočítá znovu jen tehdy, když ji vypočítala vazba. Ruční korekce a starší
+ * nenulové částky bez doloženého původu zůstávají.
  *
  * Konečná faktura, která zálohu odečítá odpočtovým řádkem ({@see PurchaseAdvanceDeduction}),
  * má zálohu odečtenou už v celkové částce. Hlavička ji pak neodečítá (0), jinak by
@@ -40,7 +44,8 @@ final class LinkedAdvanceAmount
      */
     public function forFinal(int $supplierId, array $advance, float $finalTotal, ?int $finalId = null): float
     {
-        if ($finalId !== null && $this->finalDeductsAdvance($finalId, (int) $advance['id'])) {
+        if ($finalId !== null && ($this->finalDeductsAdvance($finalId, (int) $advance['id'])
+            || (new TakenOverPurchaseAdvance($this->db))->deductedAmount($supplierId, (int) $advance['id'], $finalId) > 0.0)) {
             return 0.0;
         }
         // Zálohu sdílenou víc fakturami čerpá tahle jen ze zbytku po ostatních.
@@ -66,13 +71,63 @@ final class LinkedAdvanceAmount
                 : (($advance['status'] ?? '') === 'paid' ? (float) $advance['total_with_vat'] : 0.0));
     }
 
+    public function setHeaderLink(int $supplierId, int $finalId, int $advanceId, float $amount): void
+    {
+        $automatic = self::automaticSql('purchase_invoices');
+        $this->db->pdo()->prepare(
+            "UPDATE purchase_invoices
+                SET advance_purchase_invoice_id = ?, advance_link_suggested_id = NULL,
+                    advance_paid_amount_source = IF({$automatic}, 'linked', advance_paid_amount_source),
+                    advance_paid_amount = IF({$automatic}, ?, advance_paid_amount)
+              WHERE id = ? AND supplier_id = ?"
+        )->execute([$advanceId, round($amount, 2), $finalId, $supplierId]);
+    }
+
     /**
-     * Doplní uhrazenou zálohu konečným fakturám zálohy, které ji zatím nemají (0).
+     * Obnovením se znovu uplatní jen čerpání, které mezitím nepoužil jiný doklad.
+     * Volající mění stav s přepočtem v jedné transakci.
+     */
+    public function onRestored(int $supplierId, int $finalId): void
+    {
+        $links = new PurchaseAdvanceLinks($this->db);
+        $advanceIds = $links->advanceIds($supplierId, $finalId);
+        if ($advanceIds === [] || (new TakenOverRecord($this->db))->isDocument($supplierId, 'purchase_invoice', $finalId)) {
+            return;
+        }
+        (new AdvanceDeductionRepository($this->db))->lockDocuments($supplierId, 'purchase_invoice', $advanceIds);
+        if ($links->isMulti($supplierId, $finalId)) {
+            $links->sync($supplierId, $finalId);
+            return;
+        }
+
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT f.total_with_vat AS final_total, f.advance_paid_amount, f.advance_paid_amount_source,
+                    a.id, a.status, a.total_with_vat, a.paid_amount_invoice_ccy
+               FROM purchase_invoices f
+               JOIN purchase_invoices a ON a.id = f.advance_purchase_invoice_id AND a.supplier_id = f.supplier_id
+              WHERE f.supplier_id = ? AND f.id = ? AND f.document_kind = 'invoice'
+              FOR UPDATE"
+        );
+        $stmt->execute([$supplierId, $finalId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row === false || $this->finalDeductsAdvance($finalId, (int) $row['id'])) {
+            return;
+        }
+        $remaining = $row['status'] === 'cancelled'
+            ? 0.0 : $this->forFinal($supplierId, $row, (float) $row['final_total'], $finalId);
+        $amount = $row['advance_paid_amount_source'] === 'linked'
+            ? $remaining : min((float) $row['advance_paid_amount'], $remaining);
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET advance_paid_amount = ? WHERE id = ? AND supplier_id = ?')
+            ->execute([round($amount, 2), $finalId, $supplierId]);
+    }
+
+    /**
+     * Doplní nebo přepočítá automaticky určenou částku konečných faktur zálohy.
      * Vrací ID upravených faktur.
      *
      * @return list<int>
      */
-    public function fillFinalsOfAdvance(int $supplierId, int $advanceId): array
+    public function fillFinalsOfAdvance(int $supplierId, int $advanceId, ?int $syncedFinalId = null): array
     {
         $pdo = $this->db->pdo();
         $advanceStmt = $pdo->prepare(
@@ -84,31 +139,44 @@ final class LinkedAdvanceAmount
         if ($advance === false) {
             return [];
         }
+        $posted = DocumentPostingGroup::postedEntryExistsSql('purchase_invoice', 'f.id', 'f.supplier_id', 'laj');
+        $ledgerCondition = $syncedFinalId === null ? "NOT {$posted}" : 'f.id = ?';
         $finals = $pdo->prepare(
-            "SELECT f.id, f.total_with_vat FROM purchase_invoices f
+            "SELECT f.id, f.total_with_vat, f.advance_paid_amount FROM purchase_invoices f
               WHERE f.supplier_id = ? AND f.advance_purchase_invoice_id = ? AND f.document_kind = 'invoice'
-                AND f.status IN ('received', 'booked', 'paid') AND f.advance_paid_amount = 0
+                AND f.status IN ('draft', 'received', 'booked', 'paid') AND " . self::automaticSql('f') . "
+                AND {$ledgerCondition}
                 AND NOT " . PurchaseAdvanceDeduction::finalHasDeductionSql('f') . '
               ORDER BY f.id'
         );
-        $finals->execute([$supplierId, $advanceId]);
+        $params = $syncedFinalId === null ? [$supplierId, $advanceId] : [$supplierId, $advanceId, $syncedFinalId];
+        $finals->execute($params);
         $update = $pdo->prepare(
-            'UPDATE purchase_invoices SET advance_paid_amount = ? WHERE id = ? AND supplier_id = ? AND advance_paid_amount = 0'
+            "UPDATE purchase_invoices
+                SET advance_paid_amount = ?, advance_paid_amount_source = 'linked'
+              WHERE id = ? AND supplier_id = ? AND advance_purchase_invoice_id = ?
+                AND status IN ('draft', 'received', 'booked', 'paid') AND " . self::automaticSql('purchase_invoices')
         );
         // Faktura s víc zálohami má uhrazené zálohy v hlavičce jako součet, ten přepočítá
         // vlastník vazby celý (nejen z nuly).
-        $filled = (new PurchaseAdvanceLinks($this->db))->syncFinalsOfAdvance($supplierId, $advanceId);
+        $filled = $syncedFinalId === null ? (new PurchaseAdvanceLinks($this->db))->syncFinalsOfAdvance($supplierId, $advanceId) : [];
         foreach ($finals->fetchAll(PDO::FETCH_ASSOC) ?: [] as $final) {
             $amount = round($this->forFinal($supplierId, $advance, (float) $final['total_with_vat'], (int) $final['id']), 2);
-            if ($amount <= 0.0) {
+            if ($amount === (float) $final['advance_paid_amount']) {
                 continue;
             }
-            $update->execute([$amount, (int) $final['id'], $supplierId]);
+            $update->execute([$amount, (int) $final['id'], $supplierId, $advanceId]);
             if ($update->rowCount() > 0) {
                 $filled[] = (int) $final['id'];
             }
         }
         return $filled;
+    }
+
+    private static function automaticSql(string $alias): string
+    {
+        return "({$alias}.advance_paid_amount_source = 'linked'
+                  OR ({$alias}.advance_paid_amount_source IS NULL AND {$alias}.advance_paid_amount = 0))";
     }
 
     /**
@@ -150,7 +218,7 @@ final class LinkedAdvanceAmount
                FROM purchase_invoices f
                JOIN purchase_invoices a ON a.id = f.advance_purchase_invoice_id AND a.supplier_id = f.supplier_id
               WHERE f.document_kind = 'invoice' AND f.status IN ('received', 'booked', 'paid')
-                AND f.advance_paid_amount = 0
+                AND f.advance_paid_amount = 0 AND " . self::automaticSql('f') . "
                 AND a.document_kind IN ('advance', 'tax_document') AND a.status <> 'cancelled'
                 AND NOT " . PurchaseAdvanceDeduction::finalHasDeductionSql('f')
             . ($supplierId !== null ? ' AND f.supplier_id = ?' : '')

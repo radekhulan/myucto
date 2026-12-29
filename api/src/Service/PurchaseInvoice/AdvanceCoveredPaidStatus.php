@@ -72,11 +72,14 @@ final class AdvanceCoveredPaidStatus
                 continue;
             }
             // Záloha uhrazená až po propojení: konečná faktura ji dosud neodečítala.
-            if (in_array((string) $doc['document_kind'], ['advance', 'tax_document'], true)) {
-                (new LinkedAdvanceAmount($this->db))->fillFinalsOfAdvance($supplierId, $id);
-            }
             if ((string) $doc['document_kind'] === 'advance') {
+                // Po odpojení úhrady ještě vidíme fakturu původně celou krytou zálohou.
                 $this->syncFinalsOfAdvance($supplierId, $id);
+                if ((new LinkedAdvanceAmount($this->db))->fillFinalsOfAdvance($supplierId, $id) !== []) {
+                    $this->syncFinalsOfAdvance($supplierId, $id);
+                }
+            } elseif ((string) $doc['document_kind'] === 'tax_document') {
+                (new LinkedAdvanceAmount($this->db))->fillFinalsOfAdvance($supplierId, $id);
             } elseif ($doc['advance_purchase_invoice_id'] !== null
                 || (new PurchaseAdvanceLinks($this->db))->isMulti($supplierId, $id)) {
                 $this->syncFinal($supplierId, $id, true);

@@ -28,14 +28,21 @@ final readonly class HealthInsuranceXmlValidator
     public function validateBulkNotification(
         HealthBulkNotificationPayload $payload,
         string $xml,
+        string $documentType = HealthInsuranceSchemaCatalog::HOZ,
     ): void {
         $payload->assertValid($this->schemas, $this->codes);
+        if ($documentType === HealthInsuranceSchemaCatalog::HOZ_VZP_4 && trim($payload->employer->street) === '') {
+            throw new HealthNotificationException(
+                'zp_vzp_hoz_employer_street_missing',
+                'XML HOZ 4.0 vyžaduje ulici plátce. Zkontrolujte adresu v nastavení firmy. U sídla v obci bez ulice ověřte s VZP podání přes VZP Point.',
+            );
+        }
         $this->assertMatchesSource(
-            $this->serializer->serializeBulkNotification($payload),
+            $this->serializer->serializeBulkNotification($payload, $documentType),
             $xml,
         );
         $this->validateAgainstSchema(
-            HealthInsuranceSchemaCatalog::HOZ,
+            $documentType,
             $xml,
         );
     }
@@ -43,16 +50,23 @@ final readonly class HealthInsuranceXmlValidator
     public function validatePaymentOverview(
         HealthPaymentOverviewPayload $payload,
         string $xml,
+        string $documentType = HealthInsuranceSchemaCatalog::PPZ,
     ): void {
         $payload->assertValid($this->schemas);
         $this->assertMatchesSource(
-            $this->serializer->serializePaymentOverview($payload),
+            $this->serializer->serializePaymentOverview($payload, $documentType),
             $xml,
         );
-        $this->validateAgainstSchema(
-            HealthInsuranceSchemaCatalog::PPZ,
-            $xml,
-        );
+        if ($documentType === HealthInsuranceSchemaCatalog::PPZ_VZP_11
+            && trim($payload->employer->street) === ''
+        ) {
+            throw new HealthNotificationException(
+                'zp_employer_street_required',
+                'XML 11.0 pro přehled VZP vyžaduje ulici sídla. Zkontrolujte adresu firmy. '
+                . 'Pokud má sídlo jen číslo popisné, použijte webový formulář VZP Point.',
+            );
+        }
+        $this->validateAgainstSchema($documentType, $xml);
     }
 
     private function assertMatchesSource(string $expected, string $actual): void
