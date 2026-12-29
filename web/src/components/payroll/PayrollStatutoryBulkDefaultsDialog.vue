@@ -338,7 +338,7 @@ onMounted(loadPreview)
             </span>
           </label>
           <RouterLink
-            :to="{ name: 'payroll-people', query: { bulk: 'declaration_signed' } }"
+            :to="{ name: 'payroll-people', query: { bulk: 'declaration_signed', period } }"
             :class="[btnOutlineSm('success'), 'mt-2 inline-flex']"
             data-test="statutory-bulk-declaration-signed-link"
           >

@@ -1494,6 +1494,32 @@ describe('PeopleList toolbar and shared employee creation', () => {
     external.unmount()
   })
 
+  it('proklik z kontroly běhu předá hromadnému prohlášení období běhu', async () => {
+    m.routeQuery.bulk = 'declaration_signed'
+    m.routeQuery.period = '2027-02'
+    m.routeQuery.employees = '7,9'
+    const wrapper = mount(PeopleList, {
+      global: {
+        stubs: {
+          ActionBar: true,
+          RouterLink: true,
+          EmploymentCard: true,
+          PayrollPersonQuickEdit: true,
+          PayrollPersonProfilePanel: true,
+          PayrollPersonStatutoryEvidencePanel: true,
+          PayrollDeclarationSignBulkDialog: {
+            props: ['employeeIds', 'period'],
+            template: '<div data-test="declaration-sign-stub">{{ period }} {{ employeeIds.join(",") }}</div>',
+          },
+        },
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="declaration-sign-stub"]').text()).toBe('2027-02 7,9')
+    wrapper.unmount()
+  })
+
   it('proklik z kontroly běhu otevře hromadná výplatní pravidla pro osoby nálezu', async () => {
     m.routeQuery.bulk = 'payout_defaults'
     m.routeQuery.employees = '7,9'

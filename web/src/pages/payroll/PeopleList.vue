@@ -2437,6 +2437,7 @@ onMounted(async () => {
     <PayrollDeclarationSignBulkDialog
       v-if="declarationSignBulkOpen"
       :employee-ids="declarationSignEmployeeIds"
+      :period="declarationSignaturePeriod"
       @close="declarationSignBulkOpen = false"
       @applied="load()"
     />
