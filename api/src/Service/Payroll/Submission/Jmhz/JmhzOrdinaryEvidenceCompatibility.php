@@ -12,7 +12,8 @@ final class JmhzOrdinaryEvidenceCompatibility
      * kontrolu 22 (duplicitní GUID podání, rozhoduje evidence ČSSZ) a upřesnil
      * kontrolu 290 nad pozdě podaným hlášením. Katalog 1.4.2.11 přidal kontroly
      * ELDP 368 a 369, informativní kontrolu cizinců 371 a opravil atributy
-     * kontroly 333 na 10495 a 10016. Nic z toho se nedotýká atributů 10116
+     * kontroly 333 na 10495 a 10016. Revize 1.4.2.12 z 17. 12. mění
+     * kontroly 226, 291, 348 a 372. Nic z toho se nedotýká atributů 10116
      * a 10546, na kterých potvrzení stojí.
      */
     private const PREVIOUS_SPECIFICATIONS = [
@@ -48,15 +49,23 @@ final class JmhzOrdinaryEvidenceCompatibility
             'control_catalog_key' => 'jmhz-controls-1.4.2.11-source-v4',
             'control_manifest_sha256' => '05e26c2722a72c989282ed72939faa3cedc02789239b0a798f4ecd33b4dca195',
         ],
+        [
+            'package_key' => 'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12_manifest-v1',
+            'spec_manifest_sha256' => '2d73a43d98d8d6954fbaa54e718eaddc8578dba9a698911895c0f9886e8e4350',
+            'scenario_catalog_key' => 'jmhz-scenario-requirements-1.4.0.2-source-v1',
+            'scenario_manifest_sha256' => '72d5344dc5a7dd979bf3ae80a22c9a5a4961632e0ff15cae331adc8f452308ad',
+            'control_catalog_key' => 'jmhz-controls-1.4.2.12-source-v4',
+            'control_manifest_sha256' => '6c3344178915ce1f19ce2b8c8ac9da549d5b494834038a1580084107372466d3',
+        ],
     ];
 
     private const COMPATIBLE_TARGET = [
-        'package_key' => 'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12_manifest-v1',
-        'spec_manifest_sha256' => '2d73a43d98d8d6954fbaa54e718eaddc8578dba9a698911895c0f9886e8e4350',
+        'package_key' => 'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12-rev20261217_manifest-v1',
+        'spec_manifest_sha256' => 'f5ca58736eb35747b1a8b30bb79e474363bece7b2b4269d16028d2a183c0e9df',
         'scenario_catalog_key' => 'jmhz-scenario-requirements-1.4.0.2-source-v1',
-        'scenario_manifest_sha256' => '72d5344dc5a7dd979bf3ae80a22c9a5a4961632e0ff15cae331adc8f452308ad',
-        'control_catalog_key' => 'jmhz-controls-1.4.2.12-source-v4',
-        'control_manifest_sha256' => '6c3344178915ce1f19ce2b8c8ac9da549d5b494834038a1580084107372466d3',
+        'scenario_manifest_sha256' => 'ef9f313468f0ff50664e470db4b4241b1dc8e45546998fc9e359236ed96d6f1d',
+        'control_catalog_key' => 'jmhz-controls-1.4.2.12-rev20261217-source-v4',
+        'control_manifest_sha256' => '3f5b9f630741d5a8c357a889be2ea08cc3848120f73d1dff985080eeaad7a680',
     ];
 
     /** Atributy, na kterých potvrzení běžné evidence stojí. */

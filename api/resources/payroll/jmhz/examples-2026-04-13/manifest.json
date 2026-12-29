@@ -1,10 +1,10 @@
 {
-    "manifest_sha256": "2bdc5b5a688b006f25a04ce6d2ff19dc5d4c95eeae93d7d6ee6a4d1e75587574",
+    "manifest_sha256": "d583ab34586ce278b54ec630ad97c0f63e4afc4b4c62354cded251ed5c03d235",
     "payload": {
         "schema_version": "jmhz-official-xml-example-source-catalog.v1",
         "catalog_key": "jmhz-official-xml-examples-2026-04-13-source-v1",
-        "spec_package_key": "jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12_manifest-v1",
-        "spec_manifest_sha256": "2d73a43d98d8d6954fbaa54e718eaddc8578dba9a698911895c0f9886e8e4350",
+        "spec_package_key": "jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12-rev20261217_manifest-v1",
+        "spec_manifest_sha256": "f5ca58736eb35747b1a8b30bb79e474363bece7b2b4269d16028d2a183c0e9df",
         "xsd_inventory_sha256": "cae8404dff6292810750ac1b5f2fefef11bbb63b0ac036c24d88ad8d16e19fa5",
         "usage_policy": "source_evidence_only",
         "privacy_policy": "xml_bytes_external_not_redistributed",

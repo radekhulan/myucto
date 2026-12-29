@@ -8,8 +8,8 @@ use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 
 final class JmhzControlSourceCatalog
 {
-    public const CATALOG_KEY = 'jmhz-controls-1.4.2.12-source-v4';
-    public const MANIFEST_SHA256 = '6c3344178915ce1f19ce2b8c8ac9da549d5b494834038a1580084107372466d3';
+    public const CATALOG_KEY = 'jmhz-controls-1.4.2.12-rev20261217-source-v4';
+    public const MANIFEST_SHA256 = '3f5b9f630741d5a8c357a889be2ea08cc3848120f73d1dff985080eeaad7a680';
 
     /**
      * Katalog kontrol 1.5.0.5 pro vykazovaná období od 01/2027

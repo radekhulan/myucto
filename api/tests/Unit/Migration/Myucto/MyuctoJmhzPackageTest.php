@@ -15,6 +15,20 @@ final class MyuctoJmhzPackageTest extends TestCase
     private const KEY = 'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.11_manifest-v1';
     private const HASH = '39bb516b4fff204c44f0b8a6b9e0ec40601ef73af79460bdf937777e046c00d8';
 
+    public function testBackupWithOriginalDecemberCatalogStillLoads(): void
+    {
+        $catalog = new JmhzSpecPackageCatalog();
+        $key = 'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12_manifest-v1';
+        $hash = '2d73a43d98d8d6954fbaa54e718eaddc8578dba9a698911895c0f9886e8e4350';
+        $payload = $catalog->load(JmhzSpecPackageCatalog::DEFAULT_PACKAGE_KEY)['payload'];
+        $payload['package_key'] = $key;
+        $payload['sources'][1]['sha256'] = '68922dbe2b92046b0e69baaa3619e5227c3ab90c5a3275b254eadd11ae7d0ed4';
+        $manifest = ['manifest_sha256' => $hash, 'payload' => $payload];
+
+        $restored = MyuctoJmhzPackage::load($key, $hash, CanonicalJson::encode($manifest));
+        self::assertSame(CanonicalJson::encode($manifest), CanonicalJson::encode($restored));
+    }
+
     public function testRestoresTheOriginalManifestWithoutRepinningTheApplication(): void
     {
         $manifest = self::previous();

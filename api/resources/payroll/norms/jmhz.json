@@ -1,5 +1,5 @@
 {
-  "meta": {"form":"jmhz","xsd_dir":"api/xsd/jmhz/jmhz-1.4.3.6","official_sources":["XSD JMHZ 1.4.3.6 (3. 9. 2026)","Katalog kontrol 1.4.2.12 (11. 12. 2026)","Datovy slovnik 1.4.1.6 (12. 6. 2026)","Datove scenare 1.4.0.2 (19. 3. 2026)","Pokyny k vyplneni MH 1.4.14","Pravidla podani JMHZ 1.4.5","zakon 323/2025 Sb., NV 417/2025 Sb."],"requirements":5280},
+  "meta": {"form":"jmhz","xsd_dir":"api/xsd/jmhz/jmhz-1.4.3.6","official_sources":["XSD JMHZ 1.4.3.6 (3. 9. 2026)","Katalog kontrol 1.4.2.12 (revize 17. 12. 2026)","Datovy slovnik 1.4.1.6 (12. 6. 2026)","Datove scenare 1.4.0.2 (19. 3. 2026)","Pokyny k vyplneni MH 1.4.14","Pravidla podani JMHZ 1.4.5","zakon 323/2025 Sb., NV 417/2025 Sb."],"requirements":5280},
   "test_refs": [
     "MyInvoice\\Tests\\Architecture\\JmhzCodeCatalogCoverageTest",
     "MyInvoice\\Tests\\Architecture\\PayrollSubmissionReachabilityTest",

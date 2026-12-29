@@ -21,7 +21,7 @@ use PHPUnit\Framework\TestCase;
  *
  * Rozhodnutí účetní ze staršího balíku se převezme do aktuálního, pokud tam
  * cílový atribut existuje. Migrace 1840 (balík 1.4.2.9), 1903 (balík 1.4.2.10),
- * 2210 (balík 1.4.2.11) a 2462 (balík 1.4.2.12) dělají u existujících instalací totéž
+ * 2210 (balík 1.4.2.11), 2462 (balík 1.4.2.12) a 2552 (jeho revize) dělají u existujících instalací totéž
  * co aplikace — shodu hlídá {@see self::testMigrationDoesExactlyWhatTheApplicationDoes()}.
  */
 #[Group('integration')]
@@ -29,7 +29,7 @@ final class PayrollComponentJmhzLegacyPackageAdoptionTest extends TestCase
 {
     use IsolatedSupplierTrait;
 
-    private const MIGRATION = '2462_payroll_component_jmhz_catalog_1_4_2_12_package.sql';
+    private const MIGRATION = '2552_payroll_component_jmhz_catalog_1_4_2_12_revision.sql';
 
     /** Cíle, které aplikace umí; synthetický starší balík je musí znát, jinak FK zařazení neprojde. */
     private const TARGETS = [

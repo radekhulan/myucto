@@ -53,9 +53,9 @@ return [
             'filename' => 'Katalog kontrol MH(public)_1.4.2.12.xlsx',
             'version' => '1.4.2.12',
             'url' => 'https://developers.mpsv.cz/assets/documents/'
-                . '2c47d330-d66f-4d11-b242-105819edb29c/Katalog kontrol MH(public)_1.4.2.12.xlsx',
-            'sha256' => '68922dbe2b92046b0e69baaa3619e5227c3ab90c5a3275b254eadd11ae7d0ed4',
-            'byte_length' => 204380,
+                . '67e01d1b-4b17-4f39-88c3-0e54ef475fd1/Katalog kontrol MH(public)_1.4.2.12.xlsx',
+            'sha256' => '9f6f9533f00d754a684c7d8c19d73570a05b2a2c9cf4fa53c6842e5bdf09debd',
+            'byte_length' => 200281,
             'content_types' => [
                 'application/octet-stream',
                 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -121,8 +121,8 @@ return [
         'dictionary-1.4.1.6/manifest.json' => [
             'schema_version' => 'jmhz-spec-package.v1',
             'identity_key' => 'package_key',
-            'identity' => 'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12_manifest-v1',
-            'manifest_sha256' => '2d73a43d98d8d6954fbaa54e718eaddc8578dba9a698911895c0f9886e8e4350',
+            'identity' => 'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12-rev20261217_manifest-v1',
+            'manifest_sha256' => 'f5ca58736eb35747b1a8b30bb79e474363bece7b2b4269d16028d2a183c0e9df',
             'counts' => [
                 'attributes' => 442,
                 'monthly_attributes' => 234,
@@ -145,7 +145,7 @@ return [
             'schema_version' => 'jmhz-external-codebook-overlay.v1',
             'identity_key' => 'overlay_key',
             'identity' => 'jmhz-external-codebooks-cisob-511-2025-through-2026-08-31_czemalfa-2026-08-13-v1',
-            'manifest_sha256' => 'c0706461b63f428fc28283c742130c109ea4c353bca030df2769f1b36d373260',
+            'manifest_sha256' => '4f974e3de74e82dfeb381b37c884d15668a7bd4f9b91281f5d765bb79627a432',
             'counts' => [
                 'codebooks' => 2,
                 'municipalities' => 6254,
@@ -153,13 +153,13 @@ return [
                 'entries' => 6504,
             ],
             'external_reference_codebooks' => [],
-            'base_manifest_sha256' => '2d73a43d98d8d6954fbaa54e718eaddc8578dba9a698911895c0f9886e8e4350',
+            'base_manifest_sha256' => 'f5ca58736eb35747b1a8b30bb79e474363bece7b2b4269d16028d2a183c0e9df',
         ],
         'external-codebooks-2026-09-01/manifest.json' => [
             'schema_version' => 'jmhz-external-codebook-overlay.v1',
             'identity_key' => 'overlay_key',
             'identity' => 'jmhz-external-codebooks-cisob-145-2026_czemalfa-2026-08-26-v1',
-            'manifest_sha256' => '3d0f698c3ee8a742a15318753e467bbf3b7eb7f19e4d97cc9c31c006695d9d4d',
+            'manifest_sha256' => 'e6ade447d3fbde4c7b8854a843d1d4caa3bd031dbd309e8ef028cfa84879d780',
             'counts' => [
                 'codebooks' => 2,
                 'municipalities' => 6254,
@@ -167,7 +167,7 @@ return [
                 'entries' => 6504,
             ],
             'external_reference_codebooks' => [],
-            'base_manifest_sha256' => '2d73a43d98d8d6954fbaa54e718eaddc8578dba9a698911895c0f9886e8e4350',
+            'base_manifest_sha256' => 'f5ca58736eb35747b1a8b30bb79e474363bece7b2b4269d16028d2a183c0e9df',
         ],
         'external-codebooks-2027-01-01/manifest.json' => [
             'source_directory' => 'external-codebooks-2026-09-01',

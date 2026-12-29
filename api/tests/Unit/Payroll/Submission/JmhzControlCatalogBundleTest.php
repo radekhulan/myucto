@@ -31,6 +31,18 @@ final class JmhzControlCatalogBundleTest extends TestCase
         self::assertSame(4, $counts['unavailable_remote_controls']);
     }
 
+    public function testDecemberRevisionDistinguishesMissingAndExtraForms(): void
+    {
+        $catalog = JmhzControlSourceCatalog::load();
+        $controls = array_column($catalog->manifest()['payload']['controls'], null, 'control_id');
+
+        self::assertSame('employee_form', $catalog->definition(291)->scope->value);
+        self::assertStringContainsString('chybějící', $controls[226]['error_message']);
+        self::assertStringNotContainsString('přebývající', $controls[226]['error_message']);
+        self::assertStringContainsString('přebývajících', $controls[372]['detail_text']);
+        self::assertStringContainsString('%(fieldName)', $controls[348]['error_message']);
+    }
+
     public function testExcelFormulasAreArchivedButNeverUsedAsDefinitionText(): void
     {
         $controls = JmhzControlSourceCatalog::load()->manifest()['payload']['controls'];

@@ -21,8 +21,8 @@ declare(strict_types=1);
 return [
     '2026' => [
         'directory' => 'dictionary-1.4.1.6',
-        'package_key' => 'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12_manifest-v1',
-        'manifest_sha256' => '2d73a43d98d8d6954fbaa54e718eaddc8578dba9a698911895c0f9886e8e4350',
+        'package_key' => 'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12-rev20261217_manifest-v1',
+        'manifest_sha256' => 'f5ca58736eb35747b1a8b30bb79e474363bece7b2b4269d16028d2a183c0e9df',
         'versions' => [
             'xsd' => '1.4.3.6',
             'dictionary' => '1.4.1.6',
@@ -31,9 +31,9 @@ return [
             'instructions' => '1.4.14',
         ],
         'dictionary_sha256' => 'e794a56d3baa48dd876ad45a0deb5b1bb77c17a0cb44a3511e8ef4028be69743',
-        'control_catalog_sha256' => '68922dbe2b92046b0e69baaa3619e5227c3ab90c5a3275b254eadd11ae7d0ed4',
+        'control_catalog_sha256' => '9f6f9533f00d754a684c7d8c19d73570a05b2a2c9cf4fa53c6842e5bdf09debd',
         'scenario_sha256' => 'cc282115d58a3744348b500a2dcc6eec4a5899b12753ec756f01fe261fd7ff37',
-        'control_catalog_key' => 'jmhz-controls-1.4.2.12-source-v4',
+        'control_catalog_key' => 'jmhz-controls-1.4.2.12-rev20261217-source-v4',
         'control_catalog_version' => '1.4.2.12',
         'scenario_catalog_key' => 'jmhz-scenario-requirements-1.4.0.2-source-v1',
         'scenario_catalog_version' => '1.4.0.2',

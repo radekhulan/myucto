@@ -45,6 +45,14 @@ final class JmhzOrdinaryEvidenceCompatibilityTest extends TestCase
             'control_catalog_key' => 'jmhz-controls-1.4.2.11-source-v4',
             'control_manifest_sha256' => '05e26c2722a72c989282ed72939faa3cedc02789239b0a798f4ecd33b4dca195',
         ],
+        '1.4.2.12' => [
+            'package_key' => 'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12_manifest-v1',
+            'spec_manifest_sha256' => '2d73a43d98d8d6954fbaa54e718eaddc8578dba9a698911895c0f9886e8e4350',
+            'scenario_catalog_key' => 'jmhz-scenario-requirements-1.4.0.2-source-v1',
+            'scenario_manifest_sha256' => '72d5344dc5a7dd979bf3ae80a22c9a5a4961632e0ff15cae331adc8f452308ad',
+            'control_catalog_key' => 'jmhz-controls-1.4.2.12-source-v4',
+            'control_manifest_sha256' => '6c3344178915ce1f19ce2b8c8ac9da549d5b494834038a1580084107372466d3',
+        ],
     ];
 
     public static function previousSpecifications(): iterable

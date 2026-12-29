@@ -1,14 +1,14 @@
 {
-    "manifest_sha256": "6c3344178915ce1f19ce2b8c8ac9da549d5b494834038a1580084107372466d3",
+    "manifest_sha256": "3f5b9f630741d5a8c357a889be2ea08cc3848120f73d1dff985080eeaad7a680",
     "payload": {
         "schema_version": "jmhz-control-source-catalog.v4",
-        "catalog_key": "jmhz-controls-1.4.2.12-source-v4",
+        "catalog_key": "jmhz-controls-1.4.2.12-rev20261217-source-v4",
         "version": "1.4.2.12",
-        "spec_package_key": "jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12_manifest-v1",
-        "spec_manifest_sha256": "2d73a43d98d8d6954fbaa54e718eaddc8578dba9a698911895c0f9886e8e4350",
+        "spec_package_key": "jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12-rev20261217_manifest-v1",
+        "spec_manifest_sha256": "f5ca58736eb35747b1a8b30bb79e474363bece7b2b4269d16028d2a183c0e9df",
         "source": {
             "filename": "Katalog kontrol MH(public)_1.4.2.12.xlsx",
-            "sha256": "68922dbe2b92046b0e69baaa3619e5227c3ab90c5a3275b254eadd11ae7d0ed4",
+            "sha256": "9f6f9533f00d754a684c7d8c19d73570a05b2a2c9cf4fa53c6842e5bdf09debd",
             "sheets": [
                 "MH",
                 "Parametrické konstanty"
@@ -79,7 +79,7 @@
                 "remote_passability": "blocking",
                 "category": "F4",
                 "detail_text": "Sleva na pojistném (10032) (zaokrouhlená na celé koruny nahoru) = 5 % úhrnu vyměřovacích základů zaměstnanců (10031).\n---\n10031 Úhrn vyměřovacích základů zaměstnanců\n10032 Sleva na pojistném zaměstnavatele",
-                "detail_formula": "=\"Sleva na pojistném (10032) (zaokrouhlená na celé koruny nahoru) = \"& 'Parametrické konstanty'!D6 &\" % úhrnu vyměřovacích základů zaměstnanců (10031).\n---\n10031 Úhrn vyměřovacích základů zaměstnanců\n10032 Sleva na pojistném zaměstnavatele\n\"",
+                "detail_formula": "=\"Sleva na pojistném (10032) (zaokrouhlená na celé koruny nahoru) = \"& '[1]Parametrické konstanty'!D6 &\" % úhrnu vyměřovacích základů zaměstnanců (10031).\n---\n10031 Úhrn vyměřovacích základů zaměstnanců\n10032 Sleva na pojistném zaměstnavatele\n\"",
                 "error_message": "Sleva na pojistném neodpovídá úhrnu vyměřovacích základů zaměstnanců, za které je uplatňována.",
                 "error_message_formula": null,
                 "source_label": "PVPOJ 2023 1.1",
@@ -96,7 +96,7 @@
                         "row_hash": "c3885a9669d312478edeea90f0f129365e4821af5ae3bdd77f459dae380d061b"
                     }
                 ],
-                "row_hash": "e1e03f55fd39c15475cab1eed51ff134166774950775be634362fe937500a3bd"
+                "row_hash": "11f805e7a2800b5841da3835ff677c5dc9919cee460aca3e5b2026fe2c3d4710"
             },
             {
                 "control_id": 4,
@@ -211,7 +211,7 @@
                 "remote_passability": "blocking",
                 "category": "F4",
                 "detail_text": "Pojistné za zaměstnavatele (10024) = 0.248 * Úhrn vyměřovacích základů zaměstnanců (10023), kteří nevykonávají činnost v rizikovém zaměstnání nebo činnost zdravotnického záchranáře nebo člena jednotky HZS podniku a nevykonávají rizikové zaměstnání. Zaokrouhluje se na celé koruny nahoru.\n---\n10023 Úhrn vyměřovacích základů zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku\n10024 Pojistné za zaměstnavatele u zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku",
-                "detail_formula": "=\"Pojistné za zaměstnavatele (10024) = \" & 'Parametrické konstanty'!D3 & \" * Úhrn vyměřovacích základů zaměstnanců (10023), kteří nevykonávají činnost v rizikovém zaměstnání nebo činnost zdravotnického záchranáře nebo člena jednotky HZS podniku a nevykonávají rizikové zaměstnání. Zaokrouhluje se na celé koruny nahoru.\" & CHAR(10) &\n\"---\" & CHAR(10) &\n\"10023 Úhrn vyměřovacích základů zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku\" & CHAR(10) &\n\"10024 Pojistné za zaměstnavatele u zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku\"",
+                "detail_formula": "=\"Pojistné za zaměstnavatele (10024) = \" & '[1]Parametrické konstanty'!D3 & \" * Úhrn vyměřovacích základů zaměstnanců (10023), kteří nevykonávají činnost v rizikovém zaměstnání nebo činnost zdravotnického záchranáře nebo člena jednotky HZS podniku a nevykonávají rizikové zaměstnání. Zaokrouhluje se na celé koruny nahoru.\" & CHAR(10) &\n\"---\" & CHAR(10) &\n\"10023 Úhrn vyměřovacích základů zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku\" & CHAR(10) &\n\"10024 Pojistné za zaměstnavatele u zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku\"",
                 "error_message": "Vykázané pojistné neodpovídá vykázánému úhrnu vyměřovacích základů zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo činnost zdravotnického záchranáře nebo člena jednotky HZS podniku.",
                 "error_message_formula": null,
                 "source_label": "nová",
@@ -228,7 +228,7 @@
                         "row_hash": "959ed6aa221ae0489d4bf94f8fc8b65105570cd653322d5cbfd9bf92ac1ae43e"
                     }
                 ],
-                "row_hash": "e2103cf1f5ddaeb458072e016247bb98e66cc2ed77d1e8dec4d1be3ccc6c0a94"
+                "row_hash": "3c6d1a0eb712fa56b7974b0913fc0e032c03d33070bb821835d3a31e1acd8cbf"
             },
             {
                 "control_id": 9,
@@ -279,7 +279,7 @@
                 "remote_passability": "blocking",
                 "category": "F4",
                 "detail_text": "Pojistné za zaměstnavatele (10026) = 0.298  * Úhrn vyměřovacích základů zaměstnanců (10025), kteří jsou zdr. záchranáři nebo členy HZS. Zaokrouhluje se na celé koruny nahoru.\n---\n10025 Úhrn vyměřovacích základů zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku\n10026 Pojistné za zaměstnavatele u zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku",
-                "detail_formula": "=\"Pojistné za zaměstnavatele (10026) = \" & 'Parametrické konstanty'!D4  & \" * Úhrn vyměřovacích základů zaměstnanců (10025), kteří jsou zdr. záchranáři nebo členy HZS. Zaokrouhluje se na celé koruny nahoru.\"& CHAR(10) &\n\"---\" & CHAR(10) &\n\"10025 Úhrn vyměřovacích základů zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku\" & CHAR(10) &\n\"10026 Pojistné za zaměstnavatele u zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku\"",
+                "detail_formula": "=\"Pojistné za zaměstnavatele (10026) = \" & '[1]Parametrické konstanty'!D4  & \" * Úhrn vyměřovacích základů zaměstnanců (10025), kteří jsou zdr. záchranáři nebo členy HZS. Zaokrouhluje se na celé koruny nahoru.\"& CHAR(10) &\n\"---\" & CHAR(10) &\n\"10025 Úhrn vyměřovacích základů zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku\" & CHAR(10) &\n\"10026 Pojistné za zaměstnavatele u zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku\"",
                 "error_message": "Vykázané pojistné neodpovídá vykázanému úhrnu vyměřovacích základů zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku.",
                 "error_message_formula": null,
                 "source_label": "nová",
@@ -296,7 +296,7 @@
                         "row_hash": "32925464cc760a6fbb1e3eb53e8ed157f64c30e7a26deb9dafdf265e496db4de"
                     }
                 ],
-                "row_hash": "bcb155040b21b6148d3588d2cd5e85a2622de688435efa193006200c150a951d"
+                "row_hash": "6bad0bf8de19febf0e5451a785f534c93a1db99c6db446b6221ce6f203e60668"
             },
             {
                 "control_id": 11,
@@ -795,7 +795,7 @@
                 "remote_passability": "blocking",
                 "category": "F4",
                 "detail_text": "(10373) musí být nejvýše 30 hodin\n---\n10373 Rozsah kratší pracovní/služební doby",
-                "detail_formula": "=\"(10373) musí být nejvýše \"& ('Parametrické konstanty'!D12) &\" hodin\n---\n10373 Rozsah kratší pracovní/služební doby\n\"",
+                "detail_formula": "=\"(10373) musí být nejvýše \"& ('[1]Parametrické konstanty'!D12) &\" hodin\n---\n10373 Rozsah kratší pracovní/služební doby\n\"",
                 "error_message": "Uvedený počet hodin překračuje limit stanovený právní úpravou (30 hodin).",
                 "error_message_formula": null,
                 "source_label": "PVPOJ 2023 1.1",
@@ -807,7 +807,7 @@
                         "row_hash": "eb52fbd7dd5e9e73beb5f4ae76f8e285a89605d34b99dde4aa8d2492a2315de6"
                     }
                 ],
-                "row_hash": "afefcde442547e33e0910e3d21a7267aa02a0d324e5c3144b60c893941f973d7"
+                "row_hash": "a07dec71e553e3dc660f45f49ab343d3cd951f21bb52c28d2064e2ec95cfa650"
             },
             {
                 "control_id": 50,
@@ -1138,7 +1138,7 @@
                 "remote_passability": "passable",
                 "category": "F5",
                 "detail_text": "(10306) může nabývat jen hodnoty větší nebo rovné nule (nemůže mít zápornou hodnotu), v případě kladné hodnoty nemůže být nižší než 50 Kč.\n---\n10306 Výše vyplaceného měsíčního daňového bonusu",
-                "detail_formula": "=\"(10306) může nabývat jen hodnoty větší nebo rovné nule (nemůže mít zápornou hodnotu), v případě kladné hodnoty nemůže být nižší než \"& ('Parametrické konstanty'!D15) &\" Kč.\n---\n10306 Výše vyplaceného měsíčního daňového bonusu\"",
+                "detail_formula": "=\"(10306) může nabývat jen hodnoty větší nebo rovné nule (nemůže mít zápornou hodnotu), v případě kladné hodnoty nemůže být nižší než \"& ('[1]Parametrické konstanty'!D15) &\" Kč.\n---\n10306 Výše vyplaceného měsíčního daňového bonusu\"",
                 "error_message": "Hodnota musí být rovna nule nebo větší rovno než 50 Kč.",
                 "error_message_formula": null,
                 "source_label": "nová",
@@ -1150,7 +1150,7 @@
                         "row_hash": "811e967aecbc92cb407296e6ca132182b1fb01627991bc9f601b260117a4624a"
                     }
                 ],
-                "row_hash": "746ce69ef776d26ba444072b4c8f6d20e8f0638b5a8718093215615c879d698d"
+                "row_hash": "9492047c55773e3671da9234cd21d3c0b3e82d96c68dcdf28cd537d252b20c4d"
             },
             {
                 "control_id": 78,
@@ -2138,7 +2138,7 @@
                 "remote_passability": "blocking",
                 "category": "F4",
                 "detail_text": "Pojistné na sociální zabezpečení za zaměstnance (10370) = 0.071 z vyměřovacího základu zaměstnance (10477), výsledná hodnota se zaokrouhluje na celé koruny směrem nahoru.\n---\n10370 Sociální pojištění\n10477 Částka vyměřovacího základu zaměstnance, ze které je odváděno pojistné",
-                "detail_formula": "=\"Pojistné na sociální zabezpečení za zaměstnance (10370) = \" & 'Parametrické konstanty'!D7 &\n\" z vyměřovacího základu zaměstnance (10477), výsledná hodnota se zaokrouhluje na celé koruny směrem nahoru.\"& CHAR(10) &\n\"---\" & CHAR(10) &\n\"10370 Sociální pojištění\" & CHAR(10) &\n\"10477 Částka vyměřovacího základu zaměstnance, ze které je odváděno pojistné\"",
+                "detail_formula": "=\"Pojistné na sociální zabezpečení za zaměstnance (10370) = \" & '[1]Parametrické konstanty'!D7 &\n\" z vyměřovacího základu zaměstnance (10477), výsledná hodnota se zaokrouhluje na celé koruny směrem nahoru.\"& CHAR(10) &\n\"---\" & CHAR(10) &\n\"10370 Sociální pojištění\" & CHAR(10) &\n\"10477 Částka vyměřovacího základu zaměstnance, ze které je odváděno pojistné\"",
                 "error_message": "Pojistné za zaměstnance neodpovídá vyměřovacímu základu zaměstnance.",
                 "error_message_formula": null,
                 "source_label": "nová",
@@ -2155,7 +2155,7 @@
                         "row_hash": "8eb6e4e0ed99dfd0a50cad3f6deb4d2a208c80895227a6657ba23d2d96ad657d"
                     }
                 ],
-                "row_hash": "103592498b94269b112f0ff692edd9c6d62f5ba581d5f4f7f8072ac09da10c80"
+                "row_hash": "64de9eb259c5e51c07b0f6cb6f5b4929300f6cf9bc14ac1c57205f59c38f99af"
             },
             {
                 "control_id": 121,
@@ -3394,7 +3394,7 @@
                 "remote_passability": "blocking",
                 "category": "F4",
                 "detail_text": "Pojistné za zaměstnavatele u zaměstnanců, kteří vykonávají rizikové zaměstnání (10484) = 0.278 * Úhrn vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání (10483). Zaokrouhluje se na celé koruny nahoru.\n---\n10483 Úhrn vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání\n10484 Pojistné za zaměstnavatele u zaměstnanců, kteří vykonávají rizikové zaměstnání",
-                "detail_formula": "=\"Pojistné za zaměstnavatele u zaměstnanců, kteří vykonávají rizikové zaměstnání (10484) = \" & 'Parametrické konstanty'!D5  &\n\" * Úhrn vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání (10483). Zaokrouhluje se na celé koruny nahoru.\"\n& CHAR(10) &\n\"---\" & CHAR(10) &\n\"10483 Úhrn vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání\" & CHAR(10) &\n\"10484 Pojistné za zaměstnavatele u zaměstnanců, kteří vykonávají rizikové zaměstnání\"",
+                "detail_formula": "=\"Pojistné za zaměstnavatele u zaměstnanců, kteří vykonávají rizikové zaměstnání (10484) = \" & '[1]Parametrické konstanty'!D5  &\n\" * Úhrn vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání (10483). Zaokrouhluje se na celé koruny nahoru.\"\n& CHAR(10) &\n\"---\" & CHAR(10) &\n\"10483 Úhrn vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání\" & CHAR(10) &\n\"10484 Pojistné za zaměstnavatele u zaměstnanců, kteří vykonávají rizikové zaměstnání\"",
                 "error_message": "Vykázané pojistné neodpovídá vykázanému úhrnu vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání.",
                 "error_message_formula": null,
                 "source_label": "nová",
@@ -3411,7 +3411,7 @@
                         "row_hash": "b505f94fb3f18cd5609bd0b7c5a4bd3a0d83a12b367518798eb1ed1ef5df420f"
                     }
                 ],
-                "row_hash": "12c099ccf20c8a178704453608b83e3ba08cbfdeac2f049f8dcc10040dc497e9"
+                "row_hash": "6900f138cad5378830d28fe76690789e876d2a2f858e328fe1b95d20619e5d38"
             },
             {
                 "control_id": 168,
@@ -3428,7 +3428,7 @@
                 "remote_passability": "blocking",
                 "category": "F4",
                 "detail_text": "Pro (10028) platí:\nhodnota údaje je dána výrazem v absolutní hodnotě: |1 – (7.1 % úhrnu vyměřovacích základů pojistného (10023 + 10025 + 10483) / Úhrn pojistného za zaměstnance (10028))| <= 0.01 nebo |7.1 % úhrnu vyměřovacích základů pojistného (10023 + 10025 + 10483) – Úhrn pojistného za zaměstnance (10028)| <= 100; \n\ntzn. akceptovány budou hodnoty, kdy Úhrn pojistného za zaměstnance (10028) je větší než 7.1 % úhrnu vyměřovacích základů pojistného (10023 + 10025 + 10483), ale rozdíl částek je <= 100 (obě podmínky musejí být porušeny současně, aby nebyl údaj akceptován), \na zároveň musí platit (10028) >= 7.171 % z (10023 + 10025 + 10483)\n---\n10023 Úhrn vyměřovacích základů zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku\n10025 Úhrn vyměřovacích základů zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku\n10028 Pojistné za zaměstnance\n10483 Úhrn vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání",
-                "detail_formula": "=\"Pro (10028) platí:\" & CHAR(10) & \"hodnota údaje je dána výrazem v absolutní hodnotě: |1 – (\"& ('Parametrické konstanty'!D7*100)\n&\" % úhrnu vyměřovacích základů pojistného (10023 + 10025 + 10483) / Úhrn pojistného za zaměstnance (10028))| <= 0.01 nebo |\"\n& ('Parametrické konstanty'!D7*100) & \" % úhrnu vyměřovacích základů pojistného (10023 + 10025 + 10483) – Úhrn pojistného za zaměstnance (10028)| <= 100; \n\ntzn. akceptovány budou hodnoty, kdy Úhrn pojistného za zaměstnance (10028) je větší než \"\n& ('Parametrické konstanty'!D7*100) & \" % úhrnu vyměřovacích základů pojistného (10023 + 10025 + 10483), ale rozdíl částek je <= 100 (obě podmínky musejí být porušeny současně, aby nebyl údaj akceptován), \" & CHAR(10)\n& \"a zároveň musí platit (10028) >= \" & ('Parametrické konstanty'!D8*100) & \" % z (10023 + 10025 + 10483)\" & CHAR(10) & \"---\" & CHAR(10)\n& \"10023 Úhrn vyměřovacích základů zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku\" & CHAR(10)\n& \"10025 Úhrn vyměřovacích základů zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku\" & CHAR(10)\n& \"10028 Pojistné za zaměstnance\" & CHAR(10)\n& \"10483 Úhrn vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání\"",
+                "detail_formula": "=\"Pro (10028) platí:\" & CHAR(10) & \"hodnota údaje je dána výrazem v absolutní hodnotě: |1 – (\"& ('[1]Parametrické konstanty'!D7*100)\n&\" % úhrnu vyměřovacích základů pojistného (10023 + 10025 + 10483) / Úhrn pojistného za zaměstnance (10028))| <= 0.01 nebo |\"\n& ('[1]Parametrické konstanty'!D7*100) & \" % úhrnu vyměřovacích základů pojistného (10023 + 10025 + 10483) – Úhrn pojistného za zaměstnance (10028)| <= 100; \n\ntzn. akceptovány budou hodnoty, kdy Úhrn pojistného za zaměstnance (10028) je větší než \"\n& ('[1]Parametrické konstanty'!D7*100) & \" % úhrnu vyměřovacích základů pojistného (10023 + 10025 + 10483), ale rozdíl částek je <= 100 (obě podmínky musejí být porušeny současně, aby nebyl údaj akceptován), \" & CHAR(10)\n& \"a zároveň musí platit (10028) >= \" & ('[1]Parametrické konstanty'!D8*100) & \" % z (10023 + 10025 + 10483)\" & CHAR(10) & \"---\" & CHAR(10)\n& \"10023 Úhrn vyměřovacích základů zaměstnanců, kteří nevykonávají činnost v rizikovém zaměstnání nebo nejsou zdravotnickými záchranáři nebo členy HZS podniku\" & CHAR(10)\n& \"10025 Úhrn vyměřovacích základů zaměstnanců, kteří jsou zdravotnickými záchranáři nebo členy HZS podniku\" & CHAR(10)\n& \"10028 Pojistné za zaměstnance\" & CHAR(10)\n& \"10483 Úhrn vyměřovacích základů zaměstnanců, kteří vykonávají rizikové zaměstnání\"",
                 "error_message": "Vykázané pojistné za zaměstnance neodpovídá celkové částce vykázaných úhrnů vyměřovacích základů zaměstnanců.",
                 "error_message_formula": null,
                 "source_label": "nová",
@@ -3455,7 +3455,7 @@
                         "row_hash": "abeba6ecd3b1163945c69eceb82a423b2e56631e269ee3443326d253b32b93f2"
                     }
                 ],
-                "row_hash": "6c7a77acc1663e7f71fc58a5750a885e6fa7176ac7d5aba88a6e03f638356bea"
+                "row_hash": "43dfd99aa8cb2c889af31c0a3572dd208bf6a6ee55efa8398035a3544a824377"
             },
             {
                 "control_id": 170,
@@ -3472,7 +3472,7 @@
                 "remote_passability": "blocking",
                 "category": "F4",
                 "detail_text": "Pro (10487) platí:\nhodnota údaje je dána výrazem v absolutní hodnotě: |1 – (6.5 % údaje (10486) / údaj 10487)| <= 0.01 nebo |6.5 % údaje (10486) – údaj 10487| <= 100;\n\ntzn. akceptovány budou hodnoty, kdy úhrn slev na pojistném zaměstnanců (10487) je větší než 6.5 % úhrnu vyměřovacích základů pojistného (10486),\nale rozdíl částek je <= 100 (obě podmínky musejí být porušeny současně, aby nebyl údaj akceptován),\na zároveň musí platit (10487) ≥ 6.565 % z (10486)\n---\n10486 Úhrn vyměřovacích základů zaměstnanců\n10487 Úhrn slev na pojistném zaměstnanců",
-                "detail_formula": "=\"Pro (10487) platí:\" & CHAR(10)\n& \"hodnota údaje je dána výrazem v absolutní hodnotě: |1 – (\"& ('Parametrické konstanty'!D9*100) &\" % údaje (10486) / údaj 10487)| <= 0.01 nebo |\"& ('Parametrické konstanty'!D9*100) &\" % údaje (10486) – údaj 10487| <= 100;\" & CHAR(10) & CHAR(10)\n& \"tzn. akceptovány budou hodnoty, kdy úhrn slev na pojistném zaměstnanců (10487) je větší než \"& ('Parametrické konstanty'!D9*100) &\" % úhrnu vyměřovacích základů pojistného (10486),\" & CHAR(10)\n& \"ale rozdíl částek je <= 100 (obě podmínky musejí být porušeny současně, aby nebyl údaj akceptován),\" & CHAR(10)\n& \"a zároveň musí platit (10487) ≥ \"& ('Parametrické konstanty'!D10*100) &\" % z (10486)\" & CHAR(10)\n& \"---\" & CHAR(10)\n& \"10486 Úhrn vyměřovacích základů zaměstnanců\" & CHAR(10)\n& \"10487 Úhrn slev na pojistném zaměstnanců\"",
+                "detail_formula": "=\"Pro (10487) platí:\" & CHAR(10)\n& \"hodnota údaje je dána výrazem v absolutní hodnotě: |1 – (\"& ('[1]Parametrické konstanty'!D9*100) &\" % údaje (10486) / údaj 10487)| <= 0.01 nebo |\"& ('[1]Parametrické konstanty'!D9*100) &\" % údaje (10486) – údaj 10487| <= 100;\" & CHAR(10) & CHAR(10)\n& \"tzn. akceptovány budou hodnoty, kdy úhrn slev na pojistném zaměstnanců (10487) je větší než \"& ('[1]Parametrické konstanty'!D9*100) &\" % úhrnu vyměřovacích základů pojistného (10486),\" & CHAR(10)\n& \"ale rozdíl částek je <= 100 (obě podmínky musejí být porušeny současně, aby nebyl údaj akceptován),\" & CHAR(10)\n& \"a zároveň musí platit (10487) ≥ \"& ('[1]Parametrické konstanty'!D10*100) &\" % z (10486)\" & CHAR(10)\n& \"---\" & CHAR(10)\n& \"10486 Úhrn vyměřovacích základů zaměstnanců\" & CHAR(10)\n& \"10487 Úhrn slev na pojistném zaměstnanců\"",
                 "error_message": "Úhrn slev na pojistném zaměstnanců neodpovídá vykázanému úhrnu vyměřovacích základů těchto zaměstnanců.",
                 "error_message_formula": null,
                 "source_label": "nová",
@@ -3489,7 +3489,7 @@
                         "row_hash": "db1319592dd5ff63beaaea65c36c9f46a53f765ae1d29930371091896527ec24"
                     }
                 ],
-                "row_hash": "71cbe7e706c521eef4216c4233826fa8e2d59e7b7d6db4fc4ff7682053748776"
+                "row_hash": "d42d0fff7ea8cb0079b588a651f06b2fad1dd46a42fb8877d5b20fa719e71d38"
             },
             {
                 "control_id": 188,
@@ -4354,14 +4354,14 @@
                 "remote_system": "cjmhz",
                 "remote_passability": "blocking",
                 "category": "F5",
-                "detail_text": "Pro každý variabilní symbol a jemu odpovídající měsíční podání bude ověřeno, že počet individualizovaných řádných součástí v rámci měsíčního hlášení (tj. řádného podání a na něj navazujících opravných podání) s vyjímkou formulářů pro odložený příjem odpovídá počtu pracovněprávních vztahů evidovaných v registru zaměstnanců za dané rozhodné období.\n\npozn.: Chybějící pracovněprávní vztahy, které nebyly zaslány v rámci měsíčního hlášení, budou v protokolu o kompletnosti označeny jako \"Chybějící formuláře\". Tyto chybějící formuláře je nutné doplnit v opravném hlášení (s vazbou na GUID řádného podání) jako řádné individualizované součásti.\n\nTato nepropustná kontrola nezamítá celé podání, jedná se o výjimku v katalogu kontrol, kdy je výsledkem podání částečné přijetí.",
+                "detail_text": "Pro každý variabilní symbol a jemu odpovídající měsíční podání bude ověřeno, že počet individualizovaných řádných součástí v rámci měsíčního hlášení (tj. řádného podání a na něj navazujících opravných podání) s výjimkou formulářů pro odložený příjem odpovídá počtu pracovněprávních vztahů evidovaných v registru zaměstnanců za dané rozhodné období.\n\npozn.: Chybějící pracovněprávní vztahy, které nebyly zaslány v rámci měsíčního hlášení, budou v protokolu o kompletnosti označeny jako \"Chybějící formuláře\". Tyto chybějící formuláře je nutné doplnit v opravném hlášení (s vazbou na GUID řádného podání) jako řádné individualizované součásti.\n\nTato nepropustná kontrola nezamítá celé podání, jedná se o výjimku v katalogu kontrol, kdy je výsledkem podání částečné přijetí.",
                 "detail_formula": null,
-                "error_message": "V podání nebyly nalezeny očekávané individualizované součásti dle evidence registru zaměstnanců za dané rozhodné období. \n\na) Některé individualizované součásti jsou evidované jako chybějící a je nutné je doplnit prostřednictvím opravného hlášení {chybějící_idppv}.\n\nb) Některé individualizované součásti jsou evidované jako přebývající a je nutné je odstranit prostřednictvím opravného hlášení {přebývající_idppv}. V případě přebývajících ID zaměstnání, je tato součást zamítnutá a podání je ve stavu částečně přijato. Následně je třeba znovu zaslat opravné hlášení pouze s nezměněnou souhrnnou částí (poté dojde k znovuvyhodnocení kontrol a měsíční hlášení přejde do stavu zpracováno a je úplné).",
+                "error_message": "V podání nebyly nalezeny očekávané individualizované součásti dle evidence registru zaměstnanců za dané rozhodné období.\n\nNěkteré individualizované součásti jsou evidované jako chybějící a je nutné je doplnit prostřednictvím opravného hlášení {chybějící_idppv}.",
                 "error_message_formula": null,
                 "source_label": "nová",
-                "note": "Měsíční podání JMHZ (nezařazeno) - tzn. při vyhodnocení této nepropustné kontroly dojde k částečnému přijetí podání, které musí zaměstnavatel doplnit formou opravného hlášení. Pokud zaměstnavatel opravné hlášení nepodá do 20. dne rozhodného období, bude mu doručena formální výzva k podání opravného hlášení.",
+                "note": "Měsíční podání JMHZ (nezařazeno) - tzn. při vyhodnocení této nepropustné kontroly dojde k částečnému přijetí podání, které musí zaměstnavatel doplnit formou opravného hlášení. Pokud zaměstnavatel opravné hlášení nepodá do 20. dne rozhodného období, bude mu doručena formální výzva k podání opravného hlášení.\n\nPři spuštění této kontroly, tj. pokud hlášení neobsahuje úplný výčet kmenových zaměstnanců za rozhodné období, se nevyhodnocují součtové kontroly 1, 7, 12, 207 a 209, protože součty za individualizovanou část nejsou úplné. Vyhodnotí se po doplnění chybějících součástí opravným hlášením.",
                 "attribute_refs": [],
-                "row_hash": "9f642f348d0ab3f04430278819bba1b332df4aca70fae4285416bda44f080c60"
+                "row_hash": "8f075137105d8a685b7a17bdbaac954d26264e71e5c9b75e61d3311b55c5d3b4"
             },
             {
                 "control_id": 227,
@@ -5091,7 +5091,7 @@
                 "remote_passability": "blocking",
                 "category": "F5",
                 "detail_text": "Pokud má zaměstnavatel pouze jednu mzdovou účtárnu, tedy je počet variabilních symbolů (10221) = 1, pak platí následující kontrola:\nKdyž (10419) = \"NE\" a\n1a) ∑ všech (10535), kde součet všech DPP za zaměstnance u zaměstnavatele (které jsou definovány (10239) = \"T-ZC\") < 12000 a\n1b) ∑ všech (10535), které nejsou DPP (tj. (10239) se nerovná \"T-ZC\") <  4500\npak následující atributy nesmí nabývat hodnot:\n(10297), (10298), (10299), (10300), (10301), (10302), (10303), (10453), (10431), (10432), (10433), (10434), (10435), (10436), (10437), (10438), (10439), (10440), (10304), (10305), (10306).\n---\n10297 Základ pro výpočet zálohy na daň\n10298 Vypočtená záloha na daň\n10299 Základní sleva na poplatníka\n10300 Základní sleva na invaliditu (I. nebo II. Stupeň)\n10301 Rozšířená sleva na invaliditu (III. Stupeň)\n10302 Sleva na držitele průkazu ZTP/P\n10303 Měsíční daňové zvýhodnění na děti\n10306 Výše vyplaceného měsíčního daňového bonusu\n10453 Vyživuje tytéž děti v téže společně hospodařící domácnosti i jiná osoba\n10431 Jméno\n10432 Příjmení\n10433 Datum narození\n10434 Rodné číslo\n10435 Jméno\n10436 Příjmení\n10437 Datum narození\n10438 Rodné číslo\n10439 Průkaz ZTP/P\n10440 Pořadí pro určení výše daňového zvýhodnění\n10304 Měsíční sleva na děti\n10305 Skutečně sražená záloha na daň po uplatnění slev\n10419 Prohlášení poplatníka daně z příjmů ze závislé činnosti\n10416 Zúčtovaný příjem - z toho odměny členů orgánů právnických osob, kteří jsou daňovými nerezidenty ČR\n10535 Základ pro výpočet daně\n10221 Variabilní symbol\n10239 Druh činnosti",
-                "detail_formula": "=\"Pokud má zaměstnavatel pouze jednu mzdovou účtárnu, tedy je počet variabilních symbolů (10221) = 1, pak platí následující kontrola:\" & CHAR(10) &\n\"Když (10419) = \"\"NE\"\" a\" &CHAR(10)&\n\"1a) ∑ všech (10535), kde součet všech DPP za zaměstnance u zaměstnavatele (které jsou definovány (10239) = \"\"T-ZC\"\") < \"&('Parametrické konstanty'!D14)& \" a\"&CHAR(10)&\n\"1b) ∑ všech (10535), které nejsou DPP (tj. (10239) se nerovná \"\"T-ZC\"\") <  \"&('Parametrické konstanty'!D13)&CHAR(10)&\n\"pak následující atributy nesmí nabývat hodnot:\"&CHAR(10)&\n\"(10297), (10298), (10299), (10300), (10301), (10302), (10303), (10453), (10431), (10432), (10433), (10434), (10435), (10436), (10437), (10438), (10439), (10440), (10304), (10305), (10306).\" & CHAR(10) &\n\"---\" & CHAR(10)&\n\"10297 Základ pro výpočet zálohy na daň\" & CHAR(10)&\n\"10298 Vypočtená záloha na daň\" & CHAR(10)&\n\"10299 Základní sleva na poplatníka\" & CHAR(10)&\n\"10300 Základní sleva na invaliditu (I. nebo II. Stupeň)\" & CHAR(10)&\n\"10301 Rozšířená sleva na invaliditu (III. Stupeň)\" & CHAR(10)&\n\"10302 Sleva na držitele průkazu ZTP/P\" & CHAR(10)&\n\"10303 Měsíční daňové zvýhodnění na děti\" & CHAR(10)&\n\"10306 Výše vyplaceného měsíčního daňového bonusu\" & CHAR(10)&\n\"10453 Vyživuje tytéž děti v téže společně hospodařící domácnosti i jiná osoba\" & CHAR(10)&\n\"10431 Jméno\" & CHAR(10)&\n\"10432 Příjmení\" & CHAR(10)&\n\"10433 Datum narození\" & CHAR(10)&\n\"10434 Rodné číslo\" & CHAR(10)&\n\"10435 Jméno\" & CHAR(10)&\n\"10436 Příjmení\" & CHAR(10)&\n\"10437 Datum narození\" & CHAR(10)&\n\"10438 Rodné číslo\" & CHAR(10)&\n\"10439 Průkaz ZTP/P\" & CHAR(10)&\n\"10440 Pořadí pro určení výše daňového zvýhodnění\" & CHAR(10)&\n\"10304 Měsíční sleva na děti\" & CHAR(10)&\n\"10305 Skutečně sražená záloha na daň po uplatnění slev\" & CHAR(10)&\n\"10419 Prohlášení poplatníka daně z příjmů ze závislé činnosti\" & CHAR(10) &\n\"10416 Zúčtovaný příjem - z toho odměny členů orgánů právnických osob, kteří jsou daňovými nerezidenty ČR\" & CHAR(10) &\n\"10535 Základ pro výpočet daně\" & CHAR(10) &\n\"10221 Variabilní symbol\" & CHAR(10) &\n\"10239 Druh činnosti\"",
+                "detail_formula": "=\"Pokud má zaměstnavatel pouze jednu mzdovou účtárnu, tedy je počet variabilních symbolů (10221) = 1, pak platí následující kontrola:\" & CHAR(10) &\n\"Když (10419) = \"\"NE\"\" a\" &CHAR(10)&\n\"1a) ∑ všech (10535), kde součet všech DPP za zaměstnance u zaměstnavatele (které jsou definovány (10239) = \"\"T-ZC\"\") < \"&('[1]Parametrické konstanty'!D14)& \" a\"&CHAR(10)&\n\"1b) ∑ všech (10535), které nejsou DPP (tj. (10239) se nerovná \"\"T-ZC\"\") <  \"&('[1]Parametrické konstanty'!D13)&CHAR(10)&\n\"pak následující atributy nesmí nabývat hodnot:\"&CHAR(10)&\n\"(10297), (10298), (10299), (10300), (10301), (10302), (10303), (10453), (10431), (10432), (10433), (10434), (10435), (10436), (10437), (10438), (10439), (10440), (10304), (10305), (10306).\" & CHAR(10) &\n\"---\" & CHAR(10)&\n\"10297 Základ pro výpočet zálohy na daň\" & CHAR(10)&\n\"10298 Vypočtená záloha na daň\" & CHAR(10)&\n\"10299 Základní sleva na poplatníka\" & CHAR(10)&\n\"10300 Základní sleva na invaliditu (I. nebo II. Stupeň)\" & CHAR(10)&\n\"10301 Rozšířená sleva na invaliditu (III. Stupeň)\" & CHAR(10)&\n\"10302 Sleva na držitele průkazu ZTP/P\" & CHAR(10)&\n\"10303 Měsíční daňové zvýhodnění na děti\" & CHAR(10)&\n\"10306 Výše vyplaceného měsíčního daňového bonusu\" & CHAR(10)&\n\"10453 Vyživuje tytéž děti v téže společně hospodařící domácnosti i jiná osoba\" & CHAR(10)&\n\"10431 Jméno\" & CHAR(10)&\n\"10432 Příjmení\" & CHAR(10)&\n\"10433 Datum narození\" & CHAR(10)&\n\"10434 Rodné číslo\" & CHAR(10)&\n\"10435 Jméno\" & CHAR(10)&\n\"10436 Příjmení\" & CHAR(10)&\n\"10437 Datum narození\" & CHAR(10)&\n\"10438 Rodné číslo\" & CHAR(10)&\n\"10439 Průkaz ZTP/P\" & CHAR(10)&\n\"10440 Pořadí pro určení výše daňového zvýhodnění\" & CHAR(10)&\n\"10304 Měsíční sleva na děti\" & CHAR(10)&\n\"10305 Skutečně sražená záloha na daň po uplatnění slev\" & CHAR(10)&\n\"10419 Prohlášení poplatníka daně z příjmů ze závislé činnosti\" & CHAR(10) &\n\"10416 Zúčtovaný příjem - z toho odměny členů orgánů právnických osob, kteří jsou daňovými nerezidenty ČR\" & CHAR(10) &\n\"10535 Základ pro výpočet daně\" & CHAR(10) &\n\"10221 Variabilní symbol\" & CHAR(10) &\n\"10239 Druh činnosti\"",
                 "error_message": "Nebylo-li učiněno prohlášení poplatníka a příjem podléhá srážkové dani, nelze vyplnit atribut(y) související se zálohovou daní.",
                 "error_message_formula": null,
                 "source_label": "nová",
@@ -5228,7 +5228,7 @@
                         "row_hash": "b6a61a386cb5b0e4c99b31a65b0bbae3bbca4455c102f5039b2d4b06d1a44c2a"
                     }
                 ],
-                "row_hash": "269d1a135328c7d29b77567791eb0ab74120b548564db02d14ce6c2668677386"
+                "row_hash": "ed0704064ba4f229b5a47c65b98d83f136b4dc8794af6aa0a818db140cf40be6"
             },
             {
                 "control_id": 248,
@@ -6161,7 +6161,7 @@
                 "remote_passability": "blocking",
                 "category": "F4",
                 "detail_text": "Pro (10545) platí:\nhodnota údaje je dána výrazem v absolutní hodnotě: |1 – (7.1 % údaje (10544) / údaj (10545))| <= 0.01 nebo |7.1 % údaje (10544) – údaj (10545)| <= 100;\n\ntzn. akceptovány budou hodnoty, kdy úhrn slev na pojistném zaměstnanců (10545) je větší než 7.171 % úhrnu vyměřovacích základů pojistného (10544),\nale rozdíl částek je <= 100 (obě podmínky musejí být porušeny současně, aby nebyl údaj akceptován) a zároveň musí platit (10545) ≥ 7.1 % z (10544)\n---\n10545 Úhrn slev na pojistném zaměstnanců\n10544 Úhrn vyměřovacích základů zaměstnanců",
-                "detail_formula": "=\"Pro (10545) platí:\" & CHAR(10)\n& \"hodnota údaje je dána výrazem v absolutní hodnotě: |1 – (\"& ('Parametrické konstanty'!D7*100) &\" % údaje (10544) / údaj (10545))| <= 0.01 nebo |\"& ('Parametrické konstanty'!D7*100) &\" % údaje (10544) – údaj (10545)| <= 100;\" & CHAR(10) & CHAR(10)\n& \"tzn. akceptovány budou hodnoty, kdy úhrn slev na pojistném zaměstnanců (10545) je větší než \"& ('Parametrické konstanty'!D8*100) &\" % úhrnu vyměřovacích základů pojistného (10544),\" & CHAR(10)\n& \"ale rozdíl částek je <= 100 (obě podmínky musejí být porušeny současně, aby nebyl údaj akceptován) a zároveň musí platit (10545) ≥ \"& ('Parametrické konstanty'!D7*100) &\" % z (10544)\" & CHAR(10)\n& \"---\" & CHAR(10)\n& \"10545 Úhrn slev na pojistném zaměstnanců\" & CHAR(10)\n& \"10544 Úhrn vyměřovacích základů zaměstnanců\"",
+                "detail_formula": "=\"Pro (10545) platí:\" & CHAR(10)\n& \"hodnota údaje je dána výrazem v absolutní hodnotě: |1 – (\"& ('[1]Parametrické konstanty'!D7*100) &\" % údaje (10544) / údaj (10545))| <= 0.01 nebo |\"& ('[1]Parametrické konstanty'!D7*100) &\" % údaje (10544) – údaj (10545)| <= 100;\" & CHAR(10) & CHAR(10)\n& \"tzn. akceptovány budou hodnoty, kdy úhrn slev na pojistném zaměstnanců (10545) je větší než \"& ('[1]Parametrické konstanty'!D8*100) &\" % úhrnu vyměřovacích základů pojistného (10544),\" & CHAR(10)\n& \"ale rozdíl částek je <= 100 (obě podmínky musejí být porušeny současně, aby nebyl údaj akceptován) a zároveň musí platit (10545) ≥ \"& ('[1]Parametrické konstanty'!D7*100) &\" % z (10544)\" & CHAR(10)\n& \"---\" & CHAR(10)\n& \"10545 Úhrn slev na pojistném zaměstnanců\" & CHAR(10)\n& \"10544 Úhrn vyměřovacích základů zaměstnanců\"",
                 "error_message": "Úhrn slev na pojistném zaměstnanců neodpovídá vykázanému úhrnu vyměřovacích základů těchto zaměstnanců.",
                 "error_message_formula": null,
                 "source_label": "nová",
@@ -6178,7 +6178,7 @@
                         "row_hash": "48338fa69a41568747e26f471e730e2edc92c63bb894c1be18f648d4d61cf31e"
                     }
                 ],
-                "row_hash": "80817bd48d878222a5e420a55bb0699cbd2506c81ae2bb1eebff161c88a2ea5d"
+                "row_hash": "41523e5870a9d8f5669accb24c4521325e4c561697a6add22f1cabc3e18ef1fc"
             },
             {
                 "control_id": 271,
@@ -6195,7 +6195,7 @@
                 "remote_passability": "blocking",
                 "category": "F4",
                 "detail_text": "Pokud je (10477) > 48500,\npak (10546) nesmí být \"ANO\"\n---\n10546 Sleva na pojistném zaměstnance\n10477 Částka vyměřovacího základu zaměstnance, ze které je odváděno pojistné",
-                "detail_formula": "=\"Pokud je (10477) > \" & 'Parametrické konstanty'!D16 & \",\npak (10546) nesmí být \"\"ANO\"\"\n---\n10546 Sleva na pojistném zaměstnance\n10477 Částka vyměřovacího základu zaměstnance, ze které je odváděno pojistné\"",
+                "detail_formula": "=\"Pokud je (10477) > \" & '[1]Parametrické konstanty'!D16 & \",\npak (10546) nesmí být \"\"ANO\"\"\n---\n10546 Sleva na pojistném zaměstnance\n10477 Částka vyměřovacího základu zaměstnance, ze které je odváděno pojistné\"",
                 "error_message": "Sleva na pojistném zaměstnance v ovocnářství a při pěstování zeleniny nenáleží, protože zaměstnanci byl zúčtován započitatelný příjem vyšší než průměrná mzda stanovená podle § 23b odst. 4 zákona č. 589/1992 Sb., zaokrouhlená na celou pětisetkorunu směrem dolů.",
                 "error_message_formula": null,
                 "source_label": "nová",
@@ -6212,7 +6212,7 @@
                         "row_hash": "8eb6e4e0ed99dfd0a50cad3f6deb4d2a208c80895227a6657ba23d2d96ad657d"
                     }
                 ],
-                "row_hash": "3be84e4ad9d9fb137e7f47a1df23a5082895d1d8343755afb90747924cc6dd6c"
+                "row_hash": "8753afc8d1cf7b0688c5917911d197395cbff9f89008d6722d8eb698df2e2e50"
             },
             {
                 "control_id": 272,
@@ -6771,7 +6771,7 @@
                     "OZUSPOJ"
                 ],
                 "area": "Průběh pojištění v daném měsíci",
-                "scope": "pvpoj",
+                "scope": "employee_form",
                 "owner": "ČSSZ",
                 "portal_system": "unavailable",
                 "portal_passability": "unavailable",
@@ -6816,7 +6816,7 @@
                         "row_hash": "5e88a50b6459dea3fc708a6d6cd0beead6979f6a72be16c52d1e7eca62ce0b11"
                     }
                 ],
-                "row_hash": "3948bc46f4bccd1ce298b3a917e57ece6cc71050068a70d227e459e9d747377a"
+                "row_hash": "9e0b9e6859c586218d80d0a4f4cb9c538ba0df025c1e617df28801d8e7d5ffe7"
             },
             {
                 "control_id": 292,
@@ -7744,7 +7744,7 @@
                 "remote_passability": "blocking",
                 "category": "F4",
                 "detail_text": "(10481) = (10478 * 0.248) + (10479 * 0.298 ) + (10480 * 0.278),\npokud atributy 10478, 10479 a 10480 nejsou k dispozici v rámci datového scénáře, pak platí (10481) = (10477 * 0.248)\nVšechny mezivýpočty v závorkách se zaokrouhlují na celé koruny směrem nahoru.\n---\n10481 Pojistné na sociální zabezpečení \n10477 Částka vyměřovacího základu zaměstnance, ze které je odváděno pojistné\n10478 Částka vyměřovacího základu zaměstnance, která vstupuje do částky vyměřovacího základu zaměstnavatele podle § 5a odst. 1 písm. a) ZPSZ\n10479 Částka vyměřovacího základu zaměstnance, která vstupuje do částky vyměřovacího základu zaměstnavatele podle § 5a odst. 1 písm. b) ZPSZ\n10480 Částka vyměřovacího základu zaměstnance, která vstupuje do částky vyměřovacího základu zaměstnavatele podle § 5a odst. 1 písm. c) ZPSZ",
-                "detail_formula": "=\"(10481) = (10478 * \" & 'Parametrické konstanty'!D3  & \") + (10479 * \" & 'Parametrické konstanty'!D4  & \") + (10480 * \" & 'Parametrické konstanty'!D5  & \"),\" & CHAR(10) &\n\"pokud atributy 10478, 10479 a 10480 nejsou k dispozici v rámci datového scénáře, pak platí (10481) = (10477 * \" & 'Parametrické konstanty'!D3  & \")\" & CHAR(10) &\n\"Všechny mezivýpočty v závorkách se zaokrouhlují na celé koruny směrem nahoru.\" & CHAR(10) &\n\"---\" & CHAR(10) &\n\"10481 Pojistné na sociální zabezpečení \" & CHAR(10) &\n\"10477 Částka vyměřovacího základu zaměstnance, ze které je odváděno pojistné\" & CHAR(10) &\n\"10478 Částka vyměřovacího základu zaměstnance, která vstupuje do částky vyměřovacího základu zaměstnavatele podle § 5a odst. 1 písm. a) ZPSZ\" & CHAR(10) &\n\"10479 Částka vyměřovacího základu zaměstnance, která vstupuje do částky vyměřovacího základu zaměstnavatele podle § 5a odst. 1 písm. b) ZPSZ\" & CHAR(10) &\n\"10480 Částka vyměřovacího základu zaměstnance, která vstupuje do částky vyměřovacího základu zaměstnavatele podle § 5a odst. 1 písm. c) ZPSZ\"",
+                "detail_formula": "=\"(10481) = (10478 * \" & '[1]Parametrické konstanty'!D3  & \") + (10479 * \" & '[1]Parametrické konstanty'!D4  & \") + (10480 * \" & '[1]Parametrické konstanty'!D5  & \"),\" & CHAR(10) &\n\"pokud atributy 10478, 10479 a 10480 nejsou k dispozici v rámci datového scénáře, pak platí (10481) = (10477 * \" & '[1]Parametrické konstanty'!D3  & \")\" & CHAR(10) &\n\"Všechny mezivýpočty v závorkách se zaokrouhlují na celé koruny směrem nahoru.\" & CHAR(10) &\n\"---\" & CHAR(10) &\n\"10481 Pojistné na sociální zabezpečení \" & CHAR(10) &\n\"10477 Částka vyměřovacího základu zaměstnance, ze které je odváděno pojistné\" & CHAR(10) &\n\"10478 Částka vyměřovacího základu zaměstnance, která vstupuje do částky vyměřovacího základu zaměstnavatele podle § 5a odst. 1 písm. a) ZPSZ\" & CHAR(10) &\n\"10479 Částka vyměřovacího základu zaměstnance, která vstupuje do částky vyměřovacího základu zaměstnavatele podle § 5a odst. 1 písm. b) ZPSZ\" & CHAR(10) &\n\"10480 Částka vyměřovacího základu zaměstnance, která vstupuje do částky vyměřovacího základu zaměstnavatele podle § 5a odst. 1 písm. c) ZPSZ\"",
                 "error_message": "Pojistné na sociální zabezpečení neodpovídá vyměřovacímu základu zaměstnance.",
                 "error_message_formula": null,
                 "source_label": "nová",
@@ -7776,7 +7776,7 @@
                         "row_hash": "335be6fee65d3792ad5fe88b707ec0b38c471370b873a3cbb6daef7d0b32da70"
                     }
                 ],
-                "row_hash": "fa8625b8005759d95436b8ab598ec7f9cde85524b3dab714534955f6ba7aa4bc"
+                "row_hash": "87e2b92b892187d74d74a6af8ef06e42cf231c7568c03971cef9a99236a19654"
             },
             {
                 "control_id": 321,
@@ -8255,7 +8255,7 @@
                 "remote_passability": "blocking",
                 "category": "F5",
                 "detail_text": "Pokud (10416) není vyplněn nebo (10416) = \"0\" a\n1a) ∑ všech (10535), kde součet všech DPP za zaměstnance u zaměstnavatele (které jsou definovány (10239) = \"T-ZC\") >= 12000\n1b) a zároveň ∑ všech (10535), které nejsou DPP (tj. (10239) se nerovná \"T-ZC\") >=  4500\npak následující atributy nesmí nabývat hodnot: (10307), (10309).\n---\n10307 Základ pro výpočet daně podle zvláštní sazby daně\n10309 Skutečně sražená daň podle zvláštní sazby daně / měsíc\n10416 Zúčtovaný příjem - z toho odměny členů orgánů právnických osob, kteří jsou daňovými nerezidenty ČR\n10535 Základ pro výpočet daně\n10239 Druh činnosti",
-                "detail_formula": "=\"Pokud (10416) není vyplněn nebo (10416) = \"\"0\"\" a\" &CHAR(10)&\n\"1a) ∑ všech (10535), kde součet všech DPP za zaměstnance u zaměstnavatele (které jsou definovány (10239) = \"\"T-ZC\"\") >= \"&('Parametrické konstanty'!D14)&CHAR(10)&\n\"1b) a zároveň ∑ všech (10535), které nejsou DPP (tj. (10239) se nerovná \"\"T-ZC\"\") >=  \"&('Parametrické konstanty'!D13)&CHAR(10)&\n\"pak následující atributy nesmí nabývat hodnot: (10307), (10309).\" & CHAR(10) &\n\"---\" & CHAR(10)&\n\"10307 Základ pro výpočet daně podle zvláštní sazby daně\" & CHAR(10)&\n\"10309 Skutečně sražená daň podle zvláštní sazby daně / měsíc\" & CHAR(10)&\n\"10416 Zúčtovaný příjem - z toho odměny členů orgánů právnických osob, kteří jsou daňovými nerezidenty ČR\" & CHAR(10) &\n\"10535 Základ pro výpočet daně\" & CHAR(10) &\n\"10239 Druh činnosti\"",
+                "detail_formula": "=\"Pokud (10416) není vyplněn nebo (10416) = \"\"0\"\" a\" &CHAR(10)&\n\"1a) ∑ všech (10535), kde součet všech DPP za zaměstnance u zaměstnavatele (které jsou definovány (10239) = \"\"T-ZC\"\") >= \"&('[1]Parametrické konstanty'!D14)&CHAR(10)&\n\"1b) a zároveň ∑ všech (10535), které nejsou DPP (tj. (10239) se nerovná \"\"T-ZC\"\") >=  \"&('[1]Parametrické konstanty'!D13)&CHAR(10)&\n\"pak následující atributy nesmí nabývat hodnot: (10307), (10309).\" & CHAR(10) &\n\"---\" & CHAR(10)&\n\"10307 Základ pro výpočet daně podle zvláštní sazby daně\" & CHAR(10)&\n\"10309 Skutečně sražená daň podle zvláštní sazby daně / měsíc\" & CHAR(10)&\n\"10416 Zúčtovaný příjem - z toho odměny členů orgánů právnických osob, kteří jsou daňovými nerezidenty ČR\" & CHAR(10) &\n\"10535 Základ pro výpočet daně\" & CHAR(10) &\n\"10239 Druh činnosti\"",
                 "error_message": "Pro scénář, kdy je vybírána daň zálohou, nelze vyplnit atribut(y) související se srážkovou daní – v těchto atributech nesmí být vyplněna ani hodnota 0. {výčet vyplněných atributů}",
                 "error_message_formula": null,
                 "source_label": "nová",
@@ -8287,7 +8287,7 @@
                         "row_hash": "8bb3bd8a789c39b42c534dd6926e1ca837206d015cd3eefd2be5fd7b0a73b531"
                     }
                 ],
-                "row_hash": "0084841ae01d57be77a641220c8f48bdacd55c477d5085017ef6a1ca5a07e6ca"
+                "row_hash": "33e38f3b8f78c64495c1500409e299c235d3a814217ebadae62e95e444f7e6c9"
             },
             {
                 "control_id": 326,
@@ -8937,12 +8937,12 @@
                 "category": "F5",
                 "detail_text": "Nekritická obecná strukturální chyba validity dat, kdy je na vstupu uvedena hodnota, která není v souladu s očekávanou strukturou nebo pravidly datového modelu.",
                 "detail_formula": null,
-                "error_message": "Nekritická chyba datové integrity podání",
+                "error_message": "Nekritická chyba datové integrity podání:\n 1) Neznámý kód chyby z DIS: %(dis.code) - %(dis.msg)\n 2) %(fieldName): hodnota %(value) neodpovídá omezení precision (%(PRECISION))/scale( %(SCALE))\n 3) Chyba v položce %(fieldName) ID %(fieldID): %(detailedErrorMessage)\n 4) Chybný formát důvodu odmítnutí z DIS: %(dis.msg)",
                 "error_message_formula": null,
                 "source_label": "nová",
-                "note": "Kontrola sdružuje technické a systémové validace, které nelze zařadit pod běžné věcné kontroly formuláře. Slouží zejména k ověření konzistence dat vůči registrům, správnosti technického zpracování a zachycení neočekávaných chyb během zpracování. Kontrola vždy zamítá pouze formulář, ověřuje:\n1) existenci IKMPSV (10051), zda je atribut IKMPSV ve formuláři vyplněn\n2) existenci osoby v registru subjektů, zda je možné podle IKMPSV dohledat osobu v registru, před vyhodnocením se čeká standardně 4 dny na případné doplnění dat\n3) existenci PPV v registru, zda existuje PPV pro kombinaci IKMPSV a ID zaměstnání (IDPPV), před vyhodnocením se čeká standardně 4 dny na doplnění dat\n4) platnost PPV vůči vykazovanému období, zda PPV existuje v období, za které je podání odesláno, kontrola se provádí pouze pro běžná podání (nikoliv odložené příjmy)\n5) shodu variabilního symbolu, porovnání variabilního symbolu evidovaného u PPV s atributem 10221 ve formuláři\n6) technickou správnost ukládaných dat, kontrola hodnot ukládaných do databáze, ověření dodržení omezení precision/scale, zachycení chyb mapování datových typů\n7) neošetřené chyby během zpracování, zachycení runtime výjimek a technických chyb aplikace, např. chybná konverze datového typu, chybné mapování dat nebo systémová výjimka",
+                "note": "Kontrola sdružuje technické a systémové validace, které nelze zařadit pod běžné věcné kontroly formuláře. Slouží zejména k ověření konzistence dat vůči registrům, správnosti technického zpracování a zachycení neočekávaných chyb během zpracování. Kontrola vždy zamítá pouze formulář, ověřuje:\n1) Neznámý kód chyby z DIS\n2) technickou správnost ukládaných dat, kontrola hodnot ukládaných do databáze, ověření dodržení omezení precision/scale, zachycení chyb mapování datových typů\n3) neošetřené chyby během zpracování, zachycení runtime výjimek a technických chyb aplikace, např. chybná konverze datového typu, chybné mapování dat nebo systémová výjimka\n4) nesprávný formát DIS message",
                 "attribute_refs": [],
-                "row_hash": "76a4aa278bd2532e4b81fd3c5f3b34b73370067ea7d70d2f04c94baa7622ad4f"
+                "row_hash": "fc0a2ae560b531a1857ac120b0c99f9b838efb0c05ae17c4d15c39e55520de68"
             },
             {
                 "control_id": 354,
@@ -9178,7 +9178,7 @@
                 "error_message": "Jednotlivé varianty chyb souvisejících s výskytem přebytečných formulářů v rámci podání:\na) Není vyplněno OIČ.\nb) Není vyplněno ID zaměstnání.\nc) Osoba s OIČ %d nebyla nalezena v evidenci zaměstnanců.\nd) ID zaměstnání %d (OIČ %d) není v evidenci zaměstnanců vedeno u zaměstnavatele s variabilním symbolem %s.\ne) ID zaměstnání %d (OIČ %d) v trvání %s – %s nespadá do kalendářního měsíce, za který je hlášení podáváno.\nf) ID zaměstnání %d (OIČ %d) nebylo nalezeno v evidenci zaměstnanců.",
                 "error_message_formula": null,
                 "source_label": "nová",
-                "note": "Uvedené texty jsou šablony. Při zpracování se zástupné značky nahrazují konkrétními údaji:\n\n- %d: OIČ (10051) nebo ID zaměstnání (10228).\n- %s: ve variantě d) variabilní symbol uvedený ve formuláři (10221), ve variantě e) datum zahájení a ukončení zaměstnání.\n\nZamítnutí se provádí individuálně na úrovni jednotlivých přebytečných formulářů, nikoliv celého podání. Výsledným stavem podání tak může být „Částečně přijato“.",
+                "note": "Uvedené texty jsou šablony. Při zpracování se zástupné značky nahrazují konkrétními údaji:\n\n- %d: OIČ (10051) nebo ID zaměstnání (10228).\n- %s: ve variantě d) variabilní symbol uvedený ve formuláři (10221), ve variantě e) datum zahájení a ukončení zaměstnání.\n\nZamítnutí se provádí individuálně na úrovni jednotlivých přebytečných formulářů, nikoliv celého podání. Výsledným stavem podání tak může být „Částečně přijato“.\n\nPři spuštění této kontroly, tj. pokud hlášení obsahuje přebytečné individualizované součásti (formuláře, které neodpovídají evidenci registru zaměstnanců za rozhodné období), se nevyhodnocují součtové kontroly 1, 7, 12, 207 a 209, protože součty za individualizovanou část nejsou úplné. Vyhodnotí se po odstranění přebytečných součástí opravným hlášením.",
                 "attribute_refs": [
                     {
                         "attribute_id": "10051",
@@ -9196,7 +9196,7 @@
                         "row_hash": "652085f60f98f85029387e9a04f9b7311287ea1cf87e1f58536c255bcc3c9c8e"
                     }
                 ],
-                "row_hash": "013bd4968f65803e27df12b23e1d390803eee6ef15d22a12fbfcd68fa314c934"
+                "row_hash": "252142683e9afa419786e08e59048b5db72d77dabc76d9740e0bcf59bb616544"
             },
             {
                 "control_id": 375,

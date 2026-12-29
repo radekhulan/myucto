@@ -15,9 +15,9 @@ final class JmhzOfficialExamplePackageBuilder
     private const XML_COUNT = 35;
     private const UNCOMPRESSED_BYTES = 286380;
     private const SPEC_PACKAGE_KEY =
-        'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12_manifest-v1';
+        'jmhz-xsd-1.4.3.6_dictionary-1.4.1.6_controls-source-1.4.2.12-rev20261217_manifest-v1';
     private const SPEC_MANIFEST_SHA256 =
-        '2d73a43d98d8d6954fbaa54e718eaddc8578dba9a698911895c0f9886e8e4350';
+        'f5ca58736eb35747b1a8b30bb79e474363bece7b2b4269d16028d2a183c0e9df';
     private const XSD_INVENTORY_SHA256 =
         'cae8404dff6292810750ac1b5f2fefef11bbb63b0ac036c24d88ad8d16e19fa5';
 

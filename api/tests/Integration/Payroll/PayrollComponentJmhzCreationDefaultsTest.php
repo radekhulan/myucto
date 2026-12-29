@@ -36,7 +36,7 @@ final class PayrollComponentJmhzCreationDefaultsTest extends TestCase
     use IsolatedSupplierTrait;
 
     private const PERIOD = '2026-06-01';
-    private const MIGRATION = '2462_payroll_component_jmhz_catalog_1_4_2_12_package.sql';
+    private const MIGRATION = '2552_payroll_component_jmhz_catalog_1_4_2_12_revision.sql';
 
     private ContainerInterface $container;
     private Connection $db;

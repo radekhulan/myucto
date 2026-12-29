@@ -1453,7 +1453,9 @@
         "2547_fx_annual_rate_by_period.sql",
         "2548_accounting_period_before_year_change.sql",
         "2549_abra_flexi_import_map_kind_target.sql",
-        "2550_purchase_invoice_advance_amount_source.sql"
+        "2550_purchase_invoice_advance_amount_source.sql",
+        "2551_payroll_vozp_hoz_recipient.sql",
+        "2552_payroll_component_jmhz_catalog_1_4_2_12_revision.sql"
     ],
     "tables": {
         "abra_flexi_connections": {

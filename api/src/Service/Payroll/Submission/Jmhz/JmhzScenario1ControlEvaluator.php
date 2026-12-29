@@ -105,7 +105,7 @@ final class JmhzScenario1ControlEvaluator
             . ' součástí na straně ČSSZ.',
         226 => 'Porovnání počtu součástí s registrem ČSSZ je možné až na straně'
             . ' ČSSZ (formuláře odloženého příjmu se do počtu nezapočítávají);'
-            . ' nesoulad vede k částečnému přijetí a formální výzvě.',
+            . ' chybějící součásti je třeba doplnit opravným hlášením.',
         225 => 'Chybějící první dílčí podání se pozná až porovnáním došlých'
             . ' balíků na straně ČSSZ.',
         228 => 'Počet skutečně došlých dílčích podání zná jen ČSSZ.',
@@ -133,8 +133,8 @@ final class JmhzScenario1ControlEvaluator
             . ' kterou ČSSZ porovná slevu sníženou po lhůtě, zná jen její evidence.',
         323 => 'Detekce duplicitního přijetí se opírá o identifikátor zprávy'
             . ' a čas přijetí, které přiděluje až ČSSZ.',
-        348 => 'Nekritická kontrola integrity se opírá o dotazy do registru'
-            . ' subjektů a pracovněprávních vztahů ČSSZ.',
+        348 => 'Nekritickou kontrolu integrity vyhodnocuje ČSSZ při zpracování'
+            . ' a ukládání dat jednotlivých formulářů.',
         305 => 'Jedinečnost GUID podání vůči období a variabilnímu symbolu se'
             . ' rozhoduje nad evidencí podání, ne nad jedním XML.',
         311 => 'Jedinost ročního zúčtování v rámci roku se pozná až porovnáním'

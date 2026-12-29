@@ -24,11 +24,22 @@ uložené provenience s touto identitou se dál ověřují proti období.
 | Zdroj | Soubor | Původ | SHA-256 |
 |---|---|---|---|
 | Datový slovník 1.4.1.6 | `dictionary-1.4.1.6/datovy_slovnik_1.4.1.6.xlsx` | [developers.mpsv.cz](https://developers.mpsv.cz/assets/documents/f389e547-8bc0-4470-9531-f8319ff4d11e/datovy_slovnik_1.4.1.6.xlsx) | `e794a56d3baa48dd876ad45a0deb5b1bb77c17a0cb44a3511e8ef4028be69743` |
-| Katalog kontrol 1.4.2.12 | `dictionary-1.4.1.6/Katalog kontrol MH(public)_1.4.2.12.xlsx` | [developers.mpsv.cz](https://developers.mpsv.cz/assets/documents/2c47d330-d66f-4d11-b242-105819edb29c/Katalog%20kontrol%20MH%28public%29_1.4.2.12.xlsx) | `68922dbe2b92046b0e69baaa3619e5227c3ab90c5a3275b254eadd11ae7d0ed4` |
+| Katalog kontrol 1.4.2.12, revize 17. 12. 2026 | `dictionary-1.4.1.6/Katalog kontrol MH(public)_1.4.2.12.xlsx` | [ČSSZ pro vývojáře JMHZ](https://www.cssz.gov.cz/web/cz/pro-vyvojare-jmhz) | `9f6f9533f00d754a684c7d8c19d73570a05b2a2c9cf4fa53c6842e5bdf09debd` |
 | Datové scénáře 1.4.0.2 | `dictionary-1.4.1.6/datove_scenare_interakce_povinnosti_MH_1.4.0.2.xlsx` | [developers.mpsv.cz](https://developers.mpsv.cz/assets/documents/9fad6021-73d0-4914-80c8-609716b5697d/datove_scenare_interakce_povinnosti_MH_1.4.0.2.xlsx) | `cc282115d58a3744348b500a2dcc6eec4a5899b12753ec756f01fe261fd7ff37` |
 | CISOB, právní pokrytí do 31. 8. | `external-codebooks-2026-08-31/sb-2025-511-priloha-2-fragment-1093782.ttl` | stejné autoritativní bajty 511/2025 Sb.; samostatný neměnný manifest právního období | `b4f130984c94904d083306b19e47f146e6e703847d315219daf97589a7526d44` |
 | CISOB od 1. 9. 2026 | `external-codebooks-2026-09-01/sb-2026-145-priloha-2-fragment-1836642.ttl` | [e-Sbírka, vyhláška č. 145/2026 Sb., příloha č. 2](https://e-sbirka.gov.cz/sb/2026/145/2026-09-01), [OpenData fragment 1836642](https://opendata.eselpoint.gov.cz/esel-esb/právní-akt-fragment/1836642) — **ruční zdroj** | `2263cd58c4dc589e42bc48f13f30db464ffce16e611762364c73f6a1c5bbc003` |
 | CZEMALFA (státy) | `external-codebooks-2026-09-01/CIS1186_CS_2026-08-26.csv` | [ČSÚ, číselník 1186](https://apl2.czso.cz/iSMS/cisdet.jsp?kodcis=1186) — **ruční zdroj**; bajtově shodný s otiskem ze 13. 8. | `940d3ebef6d42294da79c7611654a59aef5beead3a48ffbdffdac9d0f1c58886` |
+
+Revize 1.4.2.12 z 17. 12. 2026 upřesňuje kontroly ČSSZ 226 a 372 pro chybějící
+a přebytečné součásti, kontrolu záměru slevy 291 řadí k jednotlivému formuláři
+zaměstnance a rozšiřuje diagnostiku integrity 348. Zůstává 206 kontrol a 22
+parametrů. Hlavičky, slovník a požadavky scénářů pro období roku 2026 se řídí
+stejnými verzemi podkladů. Balík má novou identitu, uložená potvrzení běžné
+evidence z dřívějšího vydání 1.4.2.12 zůstávají použitelná.
+
+[Devět oficiálních XML příkladů JMHZ27](https://developers.mpsv.cz/api-list/jednotne-mesicni-hlaseni-zamestnavatelu/documentation/ce48e329-1260-4fe6-9fbb-2f39ec5cd36f?version=31f3dce2-a6c8-4ee2-86d5-2ce88133b0b8)
+z 27. 12. 2026 prošlo kontrolou proti připnutému XSD 1.5.0.4. Zdrojové příklady
+slouží k porovnání struktury při ověřování.
 
 ## Externí číselníky pro leden 2027
 

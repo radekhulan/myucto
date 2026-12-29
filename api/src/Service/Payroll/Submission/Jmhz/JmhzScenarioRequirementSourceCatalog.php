@@ -9,7 +9,7 @@ use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 final class JmhzScenarioRequirementSourceCatalog
 {
     public const CATALOG_KEY = 'jmhz-scenario-requirements-1.4.0.2-source-v1';
-    public const MANIFEST_SHA256 = '72d5344dc5a7dd979bf3ae80a22c9a5a4961632e0ff15cae331adc8f452308ad';
+    public const MANIFEST_SHA256 = 'ef9f313468f0ff50664e470db4b4241b1dc8e45546998fc9e359236ed96d6f1d';
     public const SOURCE_SHA256 = 'cc282115d58a3744348b500a2dcc6eec4a5899b12753ec756f01fe261fd7ff37';
 
     private const EXPECTED_COUNTS = [

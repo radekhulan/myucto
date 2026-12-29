@@ -37,7 +37,7 @@ final class PayrollComponentJmhzKindDefaultsMigrationTest extends TestCase
         '2258_payroll_component_minimum_wage.sql',
     ];
 
-    private const PACKAGE_TRANSITION = '2462_payroll_component_jmhz_catalog_1_4_2_12_package.sql';
+    private const PACKAGE_TRANSITION = '2552_payroll_component_jmhz_catalog_1_4_2_12_revision.sql';
 
     /**
      * Výchozí zařazení, která backfill 1839/1903 ještě dělal, ale pravidlo pro
@@ -242,7 +242,6 @@ final class PayrollComponentJmhzKindDefaultsMigrationTest extends TestCase
             }
         }
         self::assertStringContainsString('existing.component_definition_id = target.id', $transition);
-        self::assertStringContainsString("controls-source-1.4.2.12_manifest-v1", $transition);
         self::assertStringContainsString(JmhzSpecPackageCatalog::DEFAULT_PACKAGE_KEY, $transition);
         self::assertStringContainsString(JmhzSpecPackageCatalog::DEFAULT_MANIFEST_SHA256, $transition);
     }

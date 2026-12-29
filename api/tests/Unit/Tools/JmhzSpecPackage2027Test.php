@@ -253,7 +253,7 @@ final class JmhzSpecPackage2027Test extends TestCase
 
         self::assertSame(self::MANIFEST_SHA256, $profiles['2027']['manifest_sha256']);
         self::assertSame(self::PACKAGE_KEY, $profiles['2027']['package_key']);
-        self::assertSame('2d73a43d98d8d6954fbaa54e718eaddc8578dba9a698911895c0f9886e8e4350', $profiles['2026']['manifest_sha256']);
+        self::assertSame('f5ca58736eb35747b1a8b30bb79e474363bece7b2b4269d16028d2a183c0e9df', $profiles['2026']['manifest_sha256']);
         foreach (['dictionary_sha256', 'control_catalog_sha256', 'scenario_sha256'] as $key) {
             self::assertNotSame($profiles['2026'][$key], $profiles['2027'][$key]);
         }

@@ -1,10 +1,10 @@
 84af3a344b421d462ea96233ae4267e524345750b84dbf1b95813f2bc47f6224  cssz-2025/DIS.CSSZ.2025.pem
-68922dbe2b92046b0e69baaa3619e5227c3ab90c5a3275b254eadd11ae7d0ed4  dictionary-1.4.1.6/Katalog kontrol MH(public)_1.4.2.12.xlsx
-a78f75311cbb31093446922b2fe471e94d089edfab7d3d4ee31176952995147e  dictionary-1.4.1.6/control-manifest.json
+9f6f9533f00d754a684c7d8c19d73570a05b2a2c9cf4fa53c6842e5bdf09debd  dictionary-1.4.1.6/Katalog kontrol MH(public)_1.4.2.12.xlsx
+74df6870a44d3037a893a8a10de981b971ff7226beaee96c15270271837a9350  dictionary-1.4.1.6/control-manifest.json
 cc282115d58a3744348b500a2dcc6eec4a5899b12753ec756f01fe261fd7ff37  dictionary-1.4.1.6/datove_scenare_interakce_povinnosti_MH_1.4.0.2.xlsx
 e794a56d3baa48dd876ad45a0deb5b1bb77c17a0cb44a3511e8ef4028be69743  dictionary-1.4.1.6/datovy_slovnik_1.4.1.6.xlsx
-951426335edbf5d27f5dd1e9f29f85fc561094a0346828082d128b2d949a75c4  dictionary-1.4.1.6/manifest.json
-927cacdac17630dd72a5e7c0c4f916b146a4677d1cd45f5b478144f15e22fa47  dictionary-1.4.1.6/scenario-requirement-manifest.json
+5e25d2c07f4cf308603b07450dc2c64b20af6db0f3faf6c26fef7bc3f924a6a1  dictionary-1.4.1.6/manifest.json
+4ad4502bcb1c43021ee46ede6578f1cf9667a09daaa31bfd17dfad8e2b2a0c5f  dictionary-1.4.1.6/scenario-requirement-manifest.json
 6acb2b081dfb02c7ab74ea4be08b673b725bb32d0c6f83550a221472cab1a1f3  dictionary-1.5.0.4/Katalog kontrol MH(public)_1.5.0.5.xlsx
 d7b067ffe565e37b5629c769daf8fef1b8ecfce290a455b24b9d81b4834066d2  dictionary-1.5.0.4/control-manifest.json
 ec68ad8660073da8955d9b003d6d188e47515991c49851c5eebb9ec89a35c043  dictionary-1.5.0.4/datove_scenare_interakce_povinnosti_MH_1.5.0.4.xlsx
@@ -14,11 +14,11 @@ ac278ac5c4c950d871beedb5d69ca52530e0b6363252a9070f0b226876ee456d  dictionary-1.5
 c637cd81f31eff4101f63e10bcd860fd45b2918330d8ca160b9f190e253b906f  edv-1.5.0.4/Definice externí datové věty_1.5.0.4.xlsx
 1e20b3edf016a62ae3688bc1a28aa14643a9b9ce1668659cd5e37182c539096f  edv-1.5.0.4/manifest.json
 11a35b83dd761d5d0a7cb466d74c74e5ee8c6de36970c58edde3e0d63f2c268f  examples-2026-04-13/classification-decisions.json
-ab6a5fc71dc3c4ab21120c216f8217202748d45243c05fd83be0da019dc7a216  examples-2026-04-13/manifest.json
+07a8d7009e07d501d3a619bac617f111e8f530b6e5e3aca46bc7b71e88b3f1fb  examples-2026-04-13/manifest.json
 940d3ebef6d42294da79c7611654a59aef5beead3a48ffbdffdac9d0f1c58886  external-codebooks-2026-08-31/CIS1186_CS_2026-08-13.csv
-e87685f4aa2b5ecb16d0cd3a5eea2ae776a387ce5870d3d20f8080c39fb5cf09  external-codebooks-2026-08-31/manifest.json
+a6e1ddb4db85a57190b37e08b58ec81bb093a62d66a0891c298223a893995969  external-codebooks-2026-08-31/manifest.json
 b4f130984c94904d083306b19e47f146e6e703847d315219daf97589a7526d44  external-codebooks-2026-08-31/sb-2025-511-priloha-2-fragment-1093782.ttl
 940d3ebef6d42294da79c7611654a59aef5beead3a48ffbdffdac9d0f1c58886  external-codebooks-2026-09-01/CIS1186_CS_2026-08-26.csv
-2af55f486991b8c50bb817b716ec59e663f6dc2ab3c97333ae28759b4f074aa8  external-codebooks-2026-09-01/manifest.json
+c344e5dbb29ee9c666e056c27efcb4c14cf65fd5dc660765e514a41a4006d06e  external-codebooks-2026-09-01/manifest.json
 2263cd58c4dc589e42bc48f13f30db464ffce16e611762364c73f6a1c5bbc003  external-codebooks-2026-09-01/sb-2026-145-priloha-2-fragment-1836642.ttl
 d830891a408798048c31ac2054588054fbe044ae125dfc72f1acf0fd77cdd745  external-codebooks-2027-01-01/manifest.json

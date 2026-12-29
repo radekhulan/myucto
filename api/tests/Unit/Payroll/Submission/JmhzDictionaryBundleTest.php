@@ -10,7 +10,7 @@ use PHPUnit\Framework\TestCase;
 final class JmhzDictionaryBundleTest extends TestCase
 {
     private const MANIFEST_SHA256 =
-        '2d73a43d98d8d6954fbaa54e718eaddc8578dba9a698911895c0f9886e8e4350';
+        'f5ca58736eb35747b1a8b30bb79e474363bece7b2b4269d16028d2a183c0e9df';
 
     public function testOfficialDictionaryPackageIsPinnedAndSelfConsistent(): void
     {

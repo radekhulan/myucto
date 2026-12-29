@@ -21,11 +21,11 @@ final class JmhzExternalCodebookCatalog
     public const AUGUST_2026_OVERLAY_KEY =
         'jmhz-external-codebooks-cisob-511-2025-through-2026-08-31_czemalfa-2026-08-13-v1';
     public const AUGUST_2026_MANIFEST_SHA256 =
-        'c0706461b63f428fc28283c742130c109ea4c353bca030df2769f1b36d373260';
+        '4f974e3de74e82dfeb381b37c884d15668a7bd4f9b91281f5d765bb79627a432';
     public const DEFAULT_OVERLAY_KEY =
         'jmhz-external-codebooks-cisob-145-2026_czemalfa-2026-08-26-v1';
     public const DEFAULT_MANIFEST_SHA256 =
-        '3d0f698c3ee8a742a15318753e467bbf3b7eb7f19e4d97cc9c31c006695d9d4d';
+        'e6ade447d3fbde4c7b8854a843d1d4caa3bd031dbd309e8ef028cfa84879d780';
 
     public const JANUARY_2027_OVERLAY_KEY =
         'jmhz-external-codebooks-cisob-145-2026_czemalfa-2027-01-01-v1';
