@@ -15,7 +15,7 @@ use Twig\Loader\FilesystemLoader;
 /** PDF přehledu mezd za měsíc ({@see PayrollMonthlyOverviewService}). */
 final class PayrollMonthlyOverviewPdfRenderer
 {
-    public const VERSION = 'mz-monthly-overview-v1';
+    public const VERSION = 'mz-monthly-overview-v2';
 
     private ?Environment $twig = null;
 

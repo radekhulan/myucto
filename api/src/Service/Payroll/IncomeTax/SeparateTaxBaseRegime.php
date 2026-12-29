@@ -134,6 +134,17 @@ enum SeparateTaxBaseRegime: string
         };
     }
 
+    public static function isPayslipTaxLabel(string $label): bool
+    {
+        foreach (self::cases() as $regime) {
+            if ($regime->payslipTaxLabel() === $label) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** Popisek základu na mzdovém listu. */
     public function sheetBaseLabel(): string
     {

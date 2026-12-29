@@ -40,6 +40,8 @@ table.kv tr.total td { font-weight: bold; border-top: 0.6pt solid #98466F; }
   </tr>
 </table>
 
+{% set show_bonus = (totals.bonus_minor ?? 0) != 0 %}
+{% set show_non_cash = (totals.non_cash_minor ?? 0) != 0 %}
 <table class="list">
   <thead>
     <tr>
@@ -54,6 +56,8 @@ table.kv tr.total td { font-weight: bold; border-top: 0.6pt solid #98466F; }
       <th style="width:14mm">Sleva<br>důchodce</th>
       <th style="width:16mm">Zdravotní</th>
       <th style="width:16mm">Daň</th>
+      {% if show_bonus %}<th style="width:15mm">Bonus,<br>doplatek</th>{% endif %}
+      {% if show_non_cash %}<th style="width:15mm">Nepeněž.<br>plnění</th>{% endif %}
       <th style="width:16mm">Nezd.<br>náhrady</th>
       <th style="width:15mm">Srážky</th>
       <th style="width:14mm">Záloha</th>
@@ -75,6 +79,8 @@ table.kv tr.total td { font-weight: bold; border-top: 0.6pt solid #98466F; }
       <td>{{ row.pensioner_discount_minor|money }}</td>
       <td>{{ row.employee_health_minor|money }}</td>
       <td>{{ row.tax_minor|money }}</td>
+      {% if show_bonus %}<td>{{ row.bonus_minor|money }}</td>{% endif %}
+      {% if show_non_cash %}<td>{{ row.non_cash_minor|money }}</td>{% endif %}
       <td>{{ row.reimbursements_minor|money }}</td>
       <td>{{ row.deductions_minor|money }}</td>
       <td>{{ row.wage_advance_minor|money }}</td>
@@ -93,6 +99,8 @@ table.kv tr.total td { font-weight: bold; border-top: 0.6pt solid #98466F; }
       <td>{{ totals.pensioner_discount_minor|money }}</td>
       <td>{{ totals.employee_health_minor|money }}</td>
       <td>{{ totals.tax_minor|money }}</td>
+      {% if show_bonus %}<td>{{ totals.bonus_minor|money }}</td>{% endif %}
+      {% if show_non_cash %}<td>{{ totals.non_cash_minor|money }}</td>{% endif %}
       <td>{{ totals.reimbursements_minor|money }}</td>
       <td>{{ totals.deductions_minor|money }}</td>
       <td>{{ totals.wage_advance_minor|money }}</td>
