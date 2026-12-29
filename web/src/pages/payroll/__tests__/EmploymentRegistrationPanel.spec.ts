@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { providePersonCardSave, type PersonCardSaveRegistry } from '@/pages/payroll/personCardSave'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
@@ -2093,6 +2094,42 @@ describe('EmploymentRegistrationPanel', () => {
       .toContain('facts.highest_education_code')
     expect(wrapper.get('[data-test="a1-facts-highest-education-code"]').classes())
       .toContain('border-danger-500')
+  })
+
+  /**
+   * Chybějící údaj se doplnil na kartě osoby: formulář se nezměnil, Kontrola
+   * projde, a společné Uložit se přesto musí nabídnout.
+   */
+  it('offers saving an unchanged draft once the check passes', async () => {
+    const stored = { ...a1Suggested(), row_version: 1, status: 'draft', created_at: '2026-08-14 10:00:00', problems: [] }
+    m.a1Profile.mockResolvedValue({ ...a1View(), profile: stored })
+    m.checkA1Profile.mockResolvedValue({ complete: true, problems: [] })
+    m.saveA1Profile.mockResolvedValue({ ...stored, row_version: 2, status: 'verified' })
+    let registry!: PersonCardSaveRegistry
+    const wrapper = mount({
+      components: { EmploymentRegistrationPanel },
+      setup() { registry = providePersonCardSave() },
+      template: '<EmploymentRegistrationPanel :employment-id="5" :person-id="9" can-write />',
+    }, { global: { stubs: { RouterLink: true, Modal: true } } })
+    await flushPromises()
+    await wrapper.get('[data-test="registration-a1-toggle"]').trigger('click')
+    await flushPromises()
+    expect(registry.hasChanges.value).toBe(false)
+
+    await wrapper.get('[data-test="registration-a1-check"]').trigger('click')
+    await flushPromises()
+    expect(registry.hasChanges.value).toBe(true)
+    registry.discardAll()
+    await flushPromises()
+    expect(registry.hasChanges.value).toBe(false)
+
+    await wrapper.get('[data-test="registration-a1-check"]').trigger('click')
+    await flushPromises()
+    m.a1Profile.mockResolvedValue({ ...a1View(), profile: { ...stored, row_version: 2, status: 'verified' } })
+    await registry.saveAll()
+    await flushPromises()
+    expect(m.saveA1Profile).toHaveBeenCalledOnce()
+    expect(registry.hasChanges.value).toBe(false)
   })
 
   /** Kontrola označí pole, ale nic neuloží. */

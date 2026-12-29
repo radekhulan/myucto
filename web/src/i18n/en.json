@@ -11057,6 +11057,7 @@
           "saved_draft": "The draft profile was stored. | The draft profile was stored. 1 item still blocks filing — it is marked red at the field and listed above. | The draft profile was stored. {count} items still block filing — they are marked red at the fields and listed above.",
           "check": "Check",
           "check_complete": "The check passed — the profile is complete and ready to file from.",
+          "check_complete_draft": "The check passed and the data is complete. The profile is still stored as a draft, save it so that the registration can be prepared.",
           "check_incomplete": "The check found no items. | The check found 1 item. It is marked red at the field, with a summary above. | The check found {count} items. They are marked red at the fields, with a summary above.",
           "check_failed": "The check could not be run.",
           "problems_title": "What blocks filing ({count})",
@@ -15331,6 +15332,7 @@
       "submit_failed": "The registrations could not be prepared.",
       "done": "Prepared: {prepared}, skipped: {skipped}. Skipped rows show the reason.",
       "more_problems": "and more issues ({count}); Check on the employment card shows the full list",
+      "draft_ready_to_save": "The data is complete, but the profile is still stored as a draft. Open the employment card, run the check and save the profile.",
       "col": {
         "person": "Employee",
         "period": "Employment period",
