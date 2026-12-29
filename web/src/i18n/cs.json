@@ -5196,6 +5196,7 @@
         "replayed": "Tento mzdový příkaz už existoval; druhá dávka nevznikla.",
         "create_failed": "Platební dávku se nepodařilo vytvořit.",
         "select_all": "Vybrat nebo zrušit kompatibilní závazky",
+        "selection_limited": "Do jednoho příkazu patří nejvýše {max} plateb, vybráno je prvních {max} z {total}. Zbytek zařaďte do dalšího příkazu.",
         "select_blocked_all": "Všechny závazky tohoto období už jsou zařazené do platebních dávek, není z čeho vybírat.",
         "select_blocked_batched": "Závazek už je v platební dávce, do další ho zařadit nelze.",
         "select_blocked_not_ready": "Závazek zatím není připravený k zařazení do dávky.",

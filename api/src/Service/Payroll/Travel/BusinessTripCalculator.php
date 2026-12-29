@@ -223,6 +223,11 @@ final class BusinessTripCalculator
         $minimum = $this->money($ruleset, "meal_allowance.band_{$band}.minimum");
         $ceiling = $this->money($ruleset, "meal_allowance.band_{$band}.tax_exempt_maximum");
         $base = $trip->mealRateMinor($band) ?? $minimum;
+        if ($base < $minimum && $this->rateMetDepartureYearMinimum($trip, $ruleset, $band, $base)) {
+            // Cesta přes Nový rok: sazba platná při odjezdu nesmí v novém roce klesnout
+            // pod jeho zákonné minimum (§ 163 odst. 1 ZP).
+            $base = $minimum;
+        }
         if ($base < $minimum) {
             throw new \DomainException(
                 "Sazba stravného pásma {$band} je nižší než zákonné minimum podle § 163 odst. 1 ZP.",
@@ -269,6 +274,18 @@ final class BusinessTripCalculator
             'taxable_minor' => $entitlement - $limit,
             'ruleset_id' => $ruleset->id,
         ];
+    }
+
+    private function rateMetDepartureYearMinimum(
+        BusinessTrip $trip,
+        PayrollRulesetVersion $ruleset,
+        int $band,
+        int $rateMinor,
+    ): bool {
+        $departure = $this->ruleset($trip->departureAt->format('Y-m-d'));
+
+        return $departure->id !== $ruleset->id
+            && $rateMinor >= $this->money($departure, "meal_allowance.band_{$band}.minimum");
     }
 
     /**

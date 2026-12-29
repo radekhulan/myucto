@@ -52,6 +52,24 @@ final class BusinessTripCalculatorTest extends TestCase
         }
     }
 
+    public function testTripOverNewYearRaisesCompanyRateToTheNewYearMinimum(): void
+    {
+        $calculator = new BusinessTripCalculator(CzechPayrollRulesets::provider());
+        $trip = static fn (int $thirdBand): BusinessTrip => new BusinessTrip(
+            '2026-12-30 00:00',
+            '2027-01-01 23:30',
+            mealRateBand1Minor: 15_500,
+            mealRateBand2Minor: 23_600,
+            mealRateBand3Minor: $thirdBand,
+        );
+
+        $result = $calculator->calculate($trip(37_000));
+        self::assertTrue($result->isSupported(), implode(', ', $result->blockers));
+        self::assertSame([37_000, 37_000, 38_500], array_column($result->mealDays, 'entitlement_minor'));
+
+        self::assertFalse($calculator->calculate($trip(36_900))->isSupported(), 'Sazba pod minimem roku odjezdu zůstává chybou.');
+    }
+
     /** § 163 odst. 2 ZP — krácení o 70 / 35 / 25 % za každé bezplatné jídlo. */
     public function testFreeMealsReduceEntitlementAndTaxExemptCeiling(): void
     {

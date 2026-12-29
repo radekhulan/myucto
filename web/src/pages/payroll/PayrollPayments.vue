@@ -705,6 +705,16 @@ async function periodLiabilities(requestedPeriod: string): Promise<PayrollPaymen
   }
 }
 
+/** Server přijme do jedné dávky nejvýše 500 závazků; zbytek skupiny zůstane na další. */
+const BATCH_MAX_ITEMS = 500
+
+function limitedBatchSelection(group: PayrollPaymentLiability[]): number[] {
+  if (group.length > BATCH_MAX_ITEMS) {
+    toast.info(t('payroll.payments.batch.selection_limited', { max: BATCH_MAX_ITEMS, total: group.length }))
+  }
+  return group.slice(0, BATCH_MAX_ITEMS).map(item => item.id)
+}
+
 /** Zaškrtne všechny závazky období, které se hodí do jedné dávky s prvním z nich. */
 async function toggleAll(): Promise<void> {
   if (selectedIds.value.length > 0) {
@@ -717,9 +727,8 @@ async function toggleAll(): Promise<void> {
   selectionPool.value = pool
   const first = items.value.find(item => isOpenBatchable(item)) ?? pool.find(item => isOpenBatchable(item))
   if (!first) return
-  selectedIds.value = pool
-    .filter(item => isOpenBatchable(item) && (item.id === first.id || isSameBatchGroup(first, item)))
-    .map(item => item.id)
+  selectedIds.value = limitedBatchSelection(pool
+    .filter(item => isOpenBatchable(item) && (item.id === first.id || isSameBatchGroup(first, item))))
 }
 
 function isSelected(id: number): boolean {
@@ -1059,9 +1068,7 @@ async function load(): Promise<void> {
         )
         const anchor = candidates[0]
         selectedIds.value = anchor
-          ? candidates
-            .filter(item => isSameBatchGroup(anchor, item))
-            .map(item => item.id)
+          ? limitedBatchSelection(candidates.filter(item => isSameBatchGroup(anchor, item)))
           : []
         runShortcutState.value = selectedIds.value.length > 0
           ? 'ready'

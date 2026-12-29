@@ -5196,6 +5196,7 @@
         "replayed": "This payroll payment order already existed; no duplicate batch was created.",
         "create_failed": "The payment batch could not be created.",
         "select_all": "Select or clear compatible liabilities",
+        "selection_limited": "One payment order holds at most {max} payments; the first {max} of {total} are selected. Put the rest into another order.",
         "select_blocked_all": "Every liability in this period is already in a payment batch, so there is nothing to select.",
         "select_blocked_batched": "The liability is already in a payment batch and cannot join another one.",
         "select_blocked_not_ready": "The liability is not ready to be added to a batch yet.",

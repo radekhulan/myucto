@@ -22,6 +22,9 @@ const emit = defineEmits<{
   activated: []
 }>()
 
+// Server přijme najednou nejvýše 200 případů, větší výběr jde po částech.
+const ACTIVATE_CHUNK = 200
+
 const { t } = useI18n()
 const rows = ref<EnforcementBulkReadiness[]>([])
 const selected = ref<number[]>([])
@@ -53,17 +56,23 @@ async function activate(): Promise<void> {
   if (busy.value || !confirmed.value || selected.value.length === 0) return
   busy.value = true
   error.value = ''
+  results.value = []
+  const items = rows.value
+    .filter(row => selected.value.includes(row.case_id))
+    .map(row => ({ case_id: row.case_id, row_version: row.row_version }))
   try {
-    results.value = await payrollEnforcementApi.bulkActivate(
-      rows.value
-        .filter(row => selected.value.includes(row.case_id))
-        .map(row => ({ case_id: row.case_id, row_version: row.row_version })),
-    )
+    for (let offset = 0; offset < items.length; offset += ACTIVATE_CHUNK) {
+      results.value.push(...await payrollEnforcementApi.bulkActivate(items.slice(offset, offset + ACTIVATE_CHUNK)))
+    }
     confirmed.value = false
-    await load()
-    emit('activated')
   } catch (exception) {
     error.value = apiErrorMessage(exception, t('payroll.enforcement.bulk.failed'))
+  }
+  try {
+    if (results.value.length > 0) {
+      await load()
+      emit('activated')
+    }
   } finally {
     busy.value = false
   }
