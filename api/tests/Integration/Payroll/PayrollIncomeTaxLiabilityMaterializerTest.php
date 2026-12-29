@@ -17,8 +17,10 @@ use MyInvoice\Service\Payroll\Payment\PayrollIncomeTaxLiabilityMaterializer;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentBatchBuilder;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentQueryService;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveData;
+use MyInvoice\Service\Payroll\TaxBonus\TaxBonusRequestService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
@@ -30,6 +32,7 @@ final class PayrollIncomeTaxLiabilityMaterializerTest extends TestCase
     private Connection $db;
     private PayrollIncomeTaxLiabilityMaterializer $materializer;
     private PayrollPaymentBatchBuilder $batches;
+    private TaxBonusRequestService $bonusRequests;
     private SecretEncryption $encryption;
     private int $supplierId;
     private int $otherSupplierId;
@@ -51,6 +54,7 @@ final class PayrollIncomeTaxLiabilityMaterializerTest extends TestCase
         self::assertInstanceOf(SecretEncryption::class, $encryption);
         $this->db = $connection;
         $this->batches = $batches;
+        $this->bonusRequests = $container->get(TaxBonusRequestService::class);
         $this->encryption = $encryption;
         $pdo = $connection->pdo();
         $source = $pdo->query('SELECT MIN(id) FROM supplier');
@@ -383,6 +387,113 @@ final class PayrollIncomeTaxLiabilityMaterializerTest extends TestCase
         ));
     }
 
+    /**
+     * Žádost o bonus počítá ze stejných záloh jako závazek k odvodu. Do roku 2026
+     * srážka zálohou není, od roku 2027 záloha ze samostatného základu ano.
+     */
+    #[DataProvider('separateBases')]
+    public function testBonusRequestCountsTheSameAdvancesAsTheLiability(
+        bool $separateAdvance,
+        int $expectedAdvance,
+        ?int $expectedRequest,
+    ): void {
+        $revisionId = $this->createRevision(
+            1, 'regular', null, 0, 200_000, taxBonus: 150_000, separateAdvance: $separateAdvance,
+        );
+        $this->materializer->materialize($this->supplierId, $revisionId, $this->actorId);
+
+        $preview = $this->bonusRequests->preview($this->supplierId, 2026, 6);
+
+        self::assertSame($expectedAdvance, $preview['basis']['advance_tax_minor']);
+        self::assertSame($expectedRequest, $preview['claims']['dpzmb1']['kc_bonus_vl'] ?? null);
+    }
+
+    /** @return iterable<string,array{bool,int,?int}> */
+    public static function separateBases(): iterable
+    {
+        yield 'záloha ze samostatného základu bonus pokryje' => [true, 200_000, null];
+        yield 'srážková daň do roku 2026 bonus nekryje' => [false, 0, 1_500];
+    }
+
+    /**
+     * § 35d odst. 7: rozdíl na dani a na bonusu se započítávají navzájem. DPZDB1 je
+     * jen na doplatek na bonusu (§ 35d odst. 9), přeplatek na dani jde podle
+     * § 38ch odst. 5.
+     *
+     * @param array{total_minor:int,advances_minor:int,unapplied_minor:int}|null $overpayment
+     */
+    #[DataProvider('settlementSplits')]
+    public function testAnnualRequestCoversOnlyTheBonusTopUp(
+        int $advance,
+        int $monthlyBonus,
+        int $taxDifference,
+        int $bonusDifference,
+        ?array $annual,
+        ?array $overpayment,
+    ): void {
+        $paid = $taxDifference + $bonusDifference;
+        $revisionId = $this->createRevision(
+            1, 'regular', null, $advance, 0, taxBonus: $monthlyBonus, annualSettlement: $paid,
+        );
+        $this->linkSettlement($revisionId, $taxDifference, $bonusDifference);
+
+        $preview = $this->bonusRequests->preview($this->supplierId, 2026, 6);
+
+        $claim = $preview['claims']['dpzdb1'] ?? null;
+        self::assertSame($annual, $claim === null ? null : [
+            $claim['kc_bonus_celk'], $claim['kc_zalohy'], $claim['kc_bonus_vl'],
+        ]);
+        self::assertSame($overpayment, $preview['tax_overpayment'] === null
+            ? null : array_values($preview['tax_overpayment']));
+        self::assertSame(
+            max(0, $monthlyBonus + $paid - $advance),
+            100 * (($claim['kc_bonus_vl'] ?? 0) + ($preview['claims']['dpzmb1']['kc_bonus_vl'] ?? 0))
+                + ($preview['tax_overpayment']['unapplied_minor'] ?? 0),
+        );
+        self::assertSame(
+            ($preview['tax_overpayment']['unapplied_minor'] ?? 0) > 0,
+            str_contains(implode(' ', $preview['warnings']), '§ 38ch odst. 5'),
+        );
+    }
+
+    /** @return iterable<string,array{int,int,int,int,?array<int,int>,?array<int,int>}> */
+    public static function settlementSplits(): iterable
+    {
+        yield 'jen přeplatek na dani' => [500_000, 0, 2_700_000, 0, null, [2_700_000, 500_000, 2_200_000]];
+        yield 'jen doplatek na bonusu' => [500_000, 0, 0, 900_000, [9_000, 5_000, 4_000], null];
+        yield 'obojí, bonus má zálohy přednostně' => [
+            500_000, 0, 300_000, 900_000, [9_000, 5_000, 4_000], [300_000, 0, 300_000],
+        ];
+        yield 'nedoplatek na dani snižuje doplatek na bonusu' => [
+            0, 0, -400_000, 900_000, [5_000, 0, 5_000], null,
+        ];
+        yield 'přeplacený bonus snižuje přeplatek na dani' => [
+            0, 0, 900_000, -400_000, null, [500_000, 0, 500_000],
+        ];
+        yield 'měsíční bonus, doplatek a přeplatek v jednom měsíci' => [
+            600_000, 200_000, 300_000, 500_000, [5_000, 4_000, 1_000], [300_000, 0, 300_000],
+        ];
+    }
+
+    public function testBonusRequestRefusesASettlementItCannotSplit(): void
+    {
+        $revisionId = $this->createRevision(1, 'regular', null, 0, 0, annualSettlement: 900_000);
+
+        $refused = 0;
+        foreach ([null, [0, 800_000]] as $link) {
+            if ($link !== null) {
+                $this->linkSettlement($revisionId, ...$link);
+            }
+            try {
+                $this->bonusRequests->preview($this->supplierId, 2026, 6);
+            } catch (\DomainException $exception) {
+                self::assertStringContainsString('nesouhlasí s provedeným ročním', $exception->getMessage());
+                ++$refused;
+            }
+        }
+        self::assertSame(2, $refused);
+    }
+
     public function testCorrectionCreatesIndependentSignedDeltas(): void
     {
         $regularRevision = $this->createRevision(
@@ -689,6 +800,33 @@ final class PayrollIncomeTaxLiabilityMaterializerTest extends TestCase
         }
 
         return $revisionId;
+    }
+
+    private function linkSettlement(int $revisionId, int $taxDifference, int $bonusDifference): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            'INSERT INTO payroll_annual_document_revisions
+                (supplier_id, employee_id, tax_year, purpose, revision_no,
+                 snapshot_ciphertext, snapshot_hash, source_manifest_json,
+                 source_manifest_hash, approved_by, approved_at)
+             VALUES (?, ?, 2025, "annual_settlement_result", 1, "synthetic", ?, "{}", ?, ?, NOW())',
+        )->execute([
+            $this->supplierId, $this->employeeId, str_repeat('a', 64), hash('sha256', '{}'), $this->actorId,
+        ]);
+        $annualRevisionId = (int) $pdo->lastInsertId();
+        $payable = $taxDifference + $bonusDifference;
+        $pdo->prepare(
+            'INSERT INTO payroll_annual_settlement_outcomes
+                (supplier_id, employee_id, tax_year, annual_revision_id, outcome,
+                 tax_difference_minor, bonus_difference_minor, settlement_difference_minor,
+                 payable_minor, payout_threshold_minor, settled_on,
+                 payout_run_id, payout_revision_id, payout_period_start)
+             VALUES (?, ?, 2025, ?, "overpayment", ?, ?, ?, ?, 5000, "2026-02-20", ?, ?, "2026-03-01")',
+        )->execute([
+            $this->supplierId, $this->employeeId, $annualRevisionId,
+            $taxDifference, $bonusDifference, $payable, $payable, $this->runId, $revisionId,
+        ]);
     }
 
     private function createTaxTarget(
