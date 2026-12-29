@@ -400,6 +400,42 @@ final class PayrollEmploymentTerminationServiceTest extends TestCase
         self::assertSame(0, $this->leave->balance($this->supplierId, $this->employmentId, 2026));
     }
 
+    public function testLeaveCarriedOverFromPreviousYearIsPaidOutOnTermination(): void
+    {
+        $this->averageFor($this->employmentId);
+        $this->ledger($this->employmentId, 9_600, -7_200, 2025);
+        $this->ledger($this->employmentId, 9_600, -4_800);
+        $overview = $this->service->save($this->supplierId, $this->employmentId, [
+            'termination_method' => 'employee_notice',
+        ], $this->userId);
+
+        $warnings = array_values(array_filter(
+            $overview['leave_settlement']['issues'],
+            static fn (array $issue): bool => $issue['code'] === 'leave_previous_year_balance',
+        ));
+        self::assertSame([['year' => 2025, 'minutes' => 2_400]], array_column($warnings, 'params'));
+        self::assertSame(4_800, $overview['leave_settlement']['minutes']);
+
+        $this->leave->appendManual(
+            $this->supplierId,
+            $this->employmentId,
+            2026,
+            '2026-01-01',
+            'carryover',
+            2_400,
+            'Převod nevyčerpané dovolené z roku 2025',
+            $this->userId,
+        );
+
+        $after = $this->service->overview($this->supplierId, $this->employmentId)['leave_settlement'];
+        self::assertNotContains('leave_previous_year_balance', array_column($after['issues'], 'code'));
+        self::assertSame(['payout', 7_200, 3_000_000], [$after['state'], $after['minutes'], $after['amount_minor']]);
+
+        $this->service->settleLeave($this->supplierId, $this->employmentId, $this->userId);
+        self::assertSame(3_000_000, (int) $this->inputs('NAHRADA_MZDY_DOVOLENA')[0]['amount_minor']);
+        self::assertSame(0, $this->leave->balance($this->supplierId, $this->employmentId, 2026));
+    }
+
     /**
      * Přečerpaná dovolená: náhrada, na kterou právo nevzniklo, se srazí
      * (§ 147 odst. 1 písm. e) ZP) záporným vstupem téže složky.
@@ -620,15 +656,15 @@ final class PayrollEmploymentTerminationServiceTest extends TestCase
         ]);
     }
 
-    private function ledger(int $employmentId, int $entitlement, int $taken): void
+    private function ledger(int $employmentId, int $entitlement, int $taken, int $year = 2026): void
     {
-        foreach ([['entitlement', $entitlement, '2026-01-01'], ['adjustment', $taken, '2026-05-15']] as [$type, $minutes, $on]) {
+        foreach ([['entitlement', $entitlement, $year . '-01-01'], ['adjustment', $taken, $year . '-05-15']] as [$type, $minutes, $on]) {
             $this->db->pdo()->prepare(
                 'INSERT INTO payroll_leave_ledger
                     (supplier_id, employment_id, leave_year, effective_date, entry_type,
                      minutes_delta, reason, support_status, source_hash, created_by)
-                 VALUES (?, ?, 2026, ?, ?, ?, "Syntetický podklad", "supported", ?, ?)',
-            )->execute([$this->supplierId, $employmentId, $on, $type, $minutes, random_bytes(32), $this->userId]);
+                 VALUES (?, ?, ?, ?, ?, ?, "Syntetický podklad", "supported", ?, ?)',
+            )->execute([$this->supplierId, $employmentId, $year, $on, $type, $minutes, random_bytes(32), $this->userId]);
         }
     }
 

@@ -1,5 +1,5 @@
 {
-  "max_gaps": 9,
+  "max_gaps": 6,
   "axes": {
     "prelom_roku": "Událost, výplata nebo podání přes 31. 12. (pravidla dvou let, tiskopis dvou let)",
     "prevzato": "Období před začátkem vedení mezd v MyÚčtu nebo předchozí plátce",
@@ -68,7 +68,9 @@
           ]
         },
         "soubeh": {
-          "gap": "DPN téže osoby ve dvou souběžných vztazích, každý s vlastním oknem náhrady, nemá společný test."
+          "tests": [
+            "PayrollSicknessCompensationChainTest::testConcurrentEmploymentsHaveTheirOwnCompensationWindow"
+          ]
         },
         "hranice": {
           "tests": [
@@ -81,7 +83,9 @@
       "title": "Nárok na dovolenou",
       "cells": {
         "prelom_roku": {
-          "gap": "Převod nevyčerpané dovolené do dalšího roku se zapisuje ručně a nemá test celé cesty."
+          "tests": [
+            "PayrollEmploymentTerminationServiceTest::testLeaveCarriedOverFromPreviousYearIsPaidOutOnTermination"
+          ]
         },
         "prevzato": {
           "tests": [
@@ -99,7 +103,9 @@
           ]
         },
         "soubeh": {
-          "gap": "Nárok u dvou souběžných vztahů téže osoby nemá společný test."
+          "tests": [
+            "PayrollAbsenceApiTest::testConcurrentEmploymentsKeepSeparateLeaveBalances"
+          ]
         },
         "hranice": {
           "tests": [

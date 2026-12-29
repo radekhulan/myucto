@@ -1435,6 +1435,34 @@ final class PayrollAbsenceApiTest extends TestCase
         self::assertSame(-480, (int) $this->json($confirmed)['calculation']['minutes_delta']);
     }
 
+    /** § 213 ZP: nárok i zůstatek má každý vztah vlastní, čerpání v jednom druhý nemění. */
+    public function testConcurrentEmploymentsKeepSeparateLeaveBalances(): void
+    {
+        $first = $this->employmentId;
+        $this->db->pdo()->prepare(
+            "INSERT INTO payroll_employments
+                (supplier_id, employee_id, code, relation_type, status, start_date, is_legacy_projection)
+             SELECT supplier_id, employee_id, 'SYNTH-DRUHY', 'employment', 'active', '2026-01-01', 0
+               FROM payroll_employments WHERE id = ?"
+        )->execute([$first]);
+        $second = (int) $this->db->pdo()->lastInsertId();
+        $this->createEntitlement(124_800);
+        $entitled = $this->leaveLedgerBalance();
+        $this->employmentId = $second;
+        $this->createEntitlement(124_800);
+        $this->drainLeaveBalance(9_600);
+        self::assertSame(0, $this->leaveLedgerBalance());
+
+        $this->employmentId = $first;
+        $this->insertPublishedShift('2026-06-15 06:00:00', '2026-06-15 14:30:00', 30);
+        $approved = $this->approveVacation($this->createApprovedAverage());
+
+        self::assertSame(200, $approved->getStatusCode(), (string) $approved->getBody());
+        self::assertSame($entitled - 480, $this->leaveLedgerBalance());
+        $this->employmentId = $second;
+        self::assertSame(0, $this->leaveLedgerBalance());
+    }
+
     /**
      * W28 / V-16 — § 223 odst. 1 ZP: „Zaměstnavatel může dovolenou krátit jen
      * za neomluveně zameškanou směnu, a to o počet neomluveně zameškaných
