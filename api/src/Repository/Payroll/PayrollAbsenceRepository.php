@@ -10,6 +10,7 @@ use MyInvoice\Service\Payroll\Absence\AbsenceHolidayTreatment;
 use MyInvoice\Service\Payroll\Absence\AbsenceRuleset;
 use MyInvoice\Service\Payroll\Absence\PayrollAbsenceDayCapacity;
 use MyInvoice\Service\Payroll\Absence\PayrollAbsenceShiftsMissingException;
+use MyInvoice\Service\Payroll\PayrollPredecessorObligationScope;
 use MyInvoice\Service\Payroll\PayrollYearCloseGuard;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetProvider;
 use MyInvoice\Service\Payroll\Time\CzechHolidayCalendar;
@@ -328,16 +329,21 @@ final class PayrollAbsenceRepository
             $pdo->beginTransaction();
         }
         try {
-            $this->lockForCancellation($supplierId, $id, $expectedVersion);
+            $absence = $this->lockForCancellation($supplierId, $id, $expectedVersion);
+            $settledByPredecessor = $this->coversOnlyPredecessorMonths(
+                $supplierId,
+                (string) $absence['date_from'],
+                (string) $absence['date_to'],
+            );
             $stmt = $pdo->prepare(
                 "UPDATE payroll_absences
-                    SET correction_pending = IF(status = 'approved', 1, correction_pending),
+                    SET correction_pending = IF(status = 'approved' AND ? = 0, 1, correction_pending),
                         status = 'cancelled',
                         decided_by = ?, decided_at = NOW(), row_version = row_version + 1
                   WHERE supplier_id = ? AND id = ? AND row_version = ?
                     AND status IN ('requested','approved')"
             );
-            $stmt->execute([$userId, $supplierId, $id, $expectedVersion]);
+            $stmt->execute([$settledByPredecessor ? 1 : 0, $userId, $supplierId, $id, $expectedVersion]);
             if ($stmt->rowCount() !== 1) {
                 $this->throwConflictOrInvalid($supplierId, $id, $expectedVersion);
             }
@@ -353,6 +359,44 @@ final class PayrollAbsenceRepository
 
         return $this->find($supplierId, $id)
             ?? throw new \RuntimeException('Zrušená absence nebyla nalezena.');
+    }
+
+    /**
+     * Leží nepřítomnost celá v měsících, které MyÚčto nepočítá: převzatých
+     * z předchozího programu nebo před začátkem vedení mezd?
+     *
+     * Takový měsíc nemá výpočet ani opravnou revizi, takže příznak čekající
+     * opravy by neměl co zhasnout a držel by roční uzávěrku napořád.
+     */
+    private function coversOnlyPredecessorMonths(int $supplierId, string $dateFrom, string $dateTo): bool
+    {
+        $first = substr($dateFrom, 0, 7) . '-01';
+        $last = substr($dateTo, 0, 7) . '-01';
+        $runs = $this->db->pdo()->prepare(
+            "SELECT DISTINCT period_start, run_kind FROM payroll_runs
+              WHERE supplier_id = ? AND period_start BETWEEN ? AND ? AND status <> 'cancelled'",
+        );
+        $runs->execute([$supplierId, $first, $last]);
+        $takeover = [];
+        foreach ($runs->fetchAll(PDO::FETCH_ASSOC) as $run) {
+            if ($run['run_kind'] !== 'takeover') {
+                return false;
+            }
+            $takeover[(string) $run['period_start']] = true;
+        }
+        $state = $this->db->pdo()->prepare('SELECT start_period FROM payroll_module_state WHERE supplier_id = ?');
+        $state->execute([$supplierId]);
+        $startPeriod = $state->fetchColumn() ?: null;
+        for ($month = new \DateTimeImmutable($first); $month->format('Y-m-d') <= $last; $month = $month->modify('+1 month')) {
+            $period = $month->format('Y-m-d');
+            if (!isset($takeover[$period])
+                && !PayrollPredecessorObligationScope::eventHandledByPredecessor($startPeriod, $period)
+            ) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

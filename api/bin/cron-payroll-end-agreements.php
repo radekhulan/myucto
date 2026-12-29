@@ -75,11 +75,11 @@ if (!CronPreflight::hasPayrollSuppliers($lightPdo)) {
 
 $container = Bootstrap::buildContainer();
 
-/** @var Connection $connection */
+/** @var \MyInvoice\Infrastructure\Database\Connection $connection */
 $connection = $container->get(Connection::class);
 $run = CronRun::start($connection->pdo(), CRON_SCRIPT);
 
-/** @var PayrollAgreementAutoEndRunner $runner */
+/** @var \MyInvoice\Service\Payroll\PayrollAgreementAutoEndRunner $runner */
 $runner = $container->get(PayrollAgreementAutoEndRunner::class);
 
 $startedAt = microtime(true);

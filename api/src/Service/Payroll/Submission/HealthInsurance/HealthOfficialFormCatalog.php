@@ -118,7 +118,7 @@ final class HealthOfficialFormCatalog
         return HealthOfficialFormDecision::official($formId);
     }
 
-    /** @return array<string,string> kód pojišťovny => doklad */
+    /** @return array<int|string,string> kód pojišťovny => doklad */
     public static function insurersWithSharedForm(): array
     {
         return self::SHARED_FORM;

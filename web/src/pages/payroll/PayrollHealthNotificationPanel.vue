@@ -50,6 +50,7 @@ import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { btnFilledSm, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import { useTablePrefs, type ColumnDef } from '@/composables/useTablePrefs'
 import { formatDate, formatPeriod } from '@/composables/useFormat'
+import { employmentDistinctionLabel } from './employmentLifecycleUi'
 import { payrollWorkingPeriod } from './payrollComponentsUi'
 import { appIsoDate } from '@/utils/date'
 import { usePayrollLabels } from '@/composables/usePayrollLabels'
@@ -177,6 +178,17 @@ function isSelectable(item: HealthDutyItem) {
   return item.reported_by_employer && item.change_code.documented && Boolean(item.change_code.code)
     && !item.handled_by_predecessor && item.notification_status !== 'sent' && item.notification_status !== 'accepted'
     && (prepareBulkInsurer.value === null || item.insurer_code === prepareBulkInsurer.value)
+}
+
+/** Přestup mezi pojišťovnami je věc osoby, ne jednoho z jejích vztahů. */
+function dutyEmployment(item: HealthDutyItem): string {
+  return item.kind === 'insurer_change'
+    ? ''
+    : employmentDistinctionLabel(t, item.relation_type, item.employment_code)
+}
+
+function dutySubject(item: HealthDutyItem): string {
+  return [item.full_name, dutyEmployment(item)].filter(part => part !== '').join(', ')
 }
 
 function toggleDuty(item: HealthDutyItem) {
@@ -721,7 +733,7 @@ async function downloadArtifact() {
   // na null uprostřed běhu.
   const result = prepared.value
   if (!result) return
-  const format = preparedChannel.value?.isds_attachment_format ?? 'xml'
+  const format = result.attachment_format ?? preparedChannel.value?.isds_attachment_format ?? 'xml'
   const artifactId = format === 'text_pdf'
     ? result.pdf_artifact_id
     : result.artifact_id
@@ -984,7 +996,7 @@ onMounted(() => {
       </h3>
       <ul class="mt-3 space-y-1 text-sm text-danger-700">
         <li v-for="row in unresolved" :key="row.employment_id">
-          <span class="font-medium">{{ row.full_name }}</span> - {{ reasonText(row.reason_code, row.reason) }}
+          <span class="font-medium">{{ row.full_name }}</span><template v-if="employmentDistinctionLabel(t, row.relation_type, row.employment_code)"> ({{ employmentDistinctionLabel(t, row.relation_type, row.employment_code) }})</template> - {{ reasonText(row.reason_code, row.reason) }}
         </li>
       </ul>
     </section>
@@ -1157,7 +1169,7 @@ onMounted(() => {
                   <input
                     type="checkbox"
                     data-test="health-hoz-duty"
-                    :aria-label="t('payroll.health_notifications.prepare_bulk.select_duty', { name: item.full_name, date: formatDate(item.occurred_on) })"
+                    :aria-label="t('payroll.health_notifications.prepare_bulk.select_duty', { name: dutySubject(item), date: formatDate(item.occurred_on) })"
                     :checked="selectedDuties.has(item.id)"
                     :disabled="loading || !isSelectable(item)"
                     @change="toggleDuty(item)"
@@ -1165,6 +1177,11 @@ onMounted(() => {
                 </td>
                 <td v-if="tbl.isVisible('employee')" class="px-4 py-3 font-medium text-neutral-900">
                   {{ item.full_name }}
+                  <span
+                    v-if="dutyEmployment(item)"
+                    class="block text-xs font-normal text-neutral-500"
+                    data-test="health-notification-employment"
+                  >{{ dutyEmployment(item) }}</span>
                 </td>
                 <td v-if="tbl.isVisible('duty')" class="px-4 py-3 text-neutral-700">
                   {{ t(`payroll.health_notifications.kind.${item.kind}`) }}
@@ -1254,9 +1271,10 @@ onMounted(() => {
                     :disabled="loading || !isSelectable(item)"
                     @change="toggleDuty(item)"
                   >
-                  {{ t('payroll.health_notifications.prepare_bulk.select_duty', { name: item.full_name, date: formatDate(item.occurred_on) }) }}
+                  {{ t('payroll.health_notifications.prepare_bulk.select_duty', { name: dutySubject(item), date: formatDate(item.occurred_on) }) }}
                 </label>
                 <h3 class="font-semibold text-neutral-900">{{ item.full_name }}</h3>
+                <p v-if="dutyEmployment(item)" class="text-xs text-neutral-500">{{ dutyEmployment(item) }}</p>
                 <p class="mt-1 text-xs text-neutral-500">
                   {{ t(`payroll.health_notifications.kind.${item.kind}`) }}
                   <template v-if="item.insurer_direction">
@@ -1664,7 +1682,7 @@ onMounted(() => {
           <summary class="cursor-pointer font-medium">{{ t('payroll.health_notifications.prepare_bulk.selection_count', { count: selectedDuties.size }) }}</summary>
           <ul class="mt-2 max-h-48 space-y-1 overflow-y-auto">
             <li v-for="item in selectedDuties.values()" :key="item.id">
-              {{ item.full_name }} · {{ item.change_code.code }} · {{ formatDate(item.reported_change_on ?? item.occurred_on) }}
+              {{ dutySubject(item) }} · {{ item.change_code.code }} · {{ formatDate(item.reported_change_on ?? item.occurred_on) }}
             </li>
           </ul>
         </details>
@@ -1794,7 +1812,7 @@ onMounted(() => {
           </dl>
           <p
             v-if="preparedBulk.official_form"
-            class="mt-3 rounded-lg border border-neutral-300 bg-white p-3 text-sm text-neutral-700"
+            class="mt-3 rounded-lg border border-neutral-300 bg-surface p-3 text-sm text-neutral-700"
             data-test="health-prepare-bulk-official-form"
           >
             <span class="font-medium text-neutral-900">

@@ -231,6 +231,47 @@ final class PayrollAnnualSettlementActionTest extends TestCase
         );
     }
 
+    /** § 38k odst. 7: dodatečné prohlášení se uloží i neúplné a starší klient ho nesmaže. */
+    public function testLateDeclarationRoundTripsAndSurvivesARequestWithoutIt(): void
+    {
+        $base = [
+            'request_status' => 'requested',
+            'prior_employers' => 'unknown',
+            'filing_obligation' => 'unknown',
+            'annual_claims' => 'unknown',
+        ];
+        $args = ['year' => '2026', 'employeeId' => (string) $this->employeeId];
+        $fields = [
+            'late_declaration_signed_on' => '2027-02-10',
+            'late_declaration_months_mask' => 'AANNNNNNNNNN',
+            'late_declaration_evidence_reference' => null,
+        ];
+
+        $saved = $this->action->saveRequest($this->saveRequestFor([...$base, ...$fields]), new Response(), $args);
+        self::assertSame(200, $saved->getStatusCode());
+        self::assertSame($fields, array_intersect_key($this->body($saved)['request'], $fields));
+
+        $kept = $this->action->saveRequest($this->saveRequestFor($base), new Response(), $args);
+        self::assertSame($fields, array_intersect_key($this->body($kept)['request'], $fields));
+
+        $cleared = $this->action->saveRequest(
+            $this->saveRequestFor([...$base, ...array_fill_keys(array_keys($fields), null)]),
+            new Response(),
+            $args,
+        );
+        self::assertSame(
+            array_fill_keys(array_keys($fields), null),
+            array_intersect_key($this->body($cleared)['request'], $fields),
+        );
+
+        $invalid = $this->action->saveRequest(
+            $this->saveRequestFor([...$base, 'late_declaration_months_mask' => 'A']),
+            new Response(),
+            $args,
+        );
+        self::assertSame(422, $invalid->getStatusCode());
+    }
+
     /** Totéž pro doklady předchozích plátců (§ 38ch odst. 3). */
     public function testDocumentedPriorEmployersSaveEvenWithoutTheReceiptDate(): void
     {

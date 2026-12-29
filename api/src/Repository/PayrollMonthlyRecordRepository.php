@@ -28,7 +28,7 @@ final class PayrollMonthlyRecordRepository
     public function __construct(private readonly Connection $db) {}
 
     /**
-     * @param array<string,int> $breakdown výstup PayrollCalculator::compute()
+     * @param array<string,int|bool> $breakdown výstup PayrollCalculator::compute()
      * @param array{taxpayer:int,children:int,total:int} $credits
      */
     public function upsert(

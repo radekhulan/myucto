@@ -294,7 +294,8 @@ final class PayrollInsolvencyLiabilityMaterializer
                 || $this->integer($row, 'verified_by') <= 0
                 || $this->date($row['verified_on'] ?? null) > $dueOn
             ) {
-                throw new \DomainException(
+                throw new PayrollPaymentPreparationException(
+                    'insolvency_instruction_invalid',
                     'Neměnný platební pokyn oddlužení už neodpovídá '
                     . 'ověřenému účtu nebo rozhodnutí.',
                 );

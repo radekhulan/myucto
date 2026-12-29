@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import {
   payrollApi,
+  type PayrollPriorWithholding,
   type PayrollTaxStatementForm,
   type PayrollTaxStatementPreview,
   type PayrollTaxStatementVariant,
@@ -11,6 +12,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { downloadApiFile } from '@/utils/downloadFile'
+import { btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import { useYearQuery } from '@/composables/useTaxYear'
 import DateInput from '@/components/ui/DateInput.vue'
 import TakeoverGapList from '@/components/payroll/takeover/TakeoverGapList.vue'
@@ -51,6 +53,24 @@ const downloading = ref<PayrollTaxStatementForm | null>(null)
 const loadError = ref<string | null>(null)
 /** Výsledek kontroly staženého XML proti XSD; `null` dokud se nestahovalo. */
 const validationIssue = ref<string | null>(null)
+
+/**
+ * Srážková daň patří do měsíce výplaty, takže první běh v MyÚčtu nenese daň ze
+ * mzdy za předchozí měsíc vyplacené z jiného programu. Údaj se neukládá, jde
+ * jen do náhledu a do staženého XML.
+ */
+const prior = ref<PayrollPriorWithholding | null>(null)
+const priorSuggestedMonth = ref<number | null>(null)
+const priorMonth = ref(1)
+const priorAmount = ref<number | ''>('')
+const priorAmountValid = computed(() => typeof priorAmount.value === 'number' && priorAmount.value >= 0)
+const monthOptions = computed(() => {
+  const format = new Intl.DateTimeFormat(locale.value, { month: 'long', timeZone: 'UTC' })
+  return Array.from({ length: 12 }, (_, index) => ({
+    value: index + 1,
+    label: format.format(Date.UTC(2026, index, 1)),
+  }))
+})
 
 const canRead = computed(() => auth.canRead('payroll.reports'))
 const canExport = computed(() => auth.canRead('reports.export'))
@@ -141,17 +161,40 @@ async function load(): Promise<void> {
   loading.value = true
   loadError.value = null
   try {
-    const response = await payrollApi.taxStatementPreview(year.value, variant.value)
-    if (id === requestId) data.value = response
+    const response = prior.value
+      ? await payrollApi.taxStatementPreview(year.value, variant.value, prior.value)
+      : await payrollApi.taxStatementPreview(year.value, variant.value)
+    if (id !== requestId) return
+    data.value = response
+    suggestPriorMonth(response.statements.dpsvd2.prior_withholding?.suggested_month ?? null)
   } catch (error) {
     if (id !== requestId) return
     data.value = null
-    const message = (error as { response?: { data?: { error?: { message?: string } } } })
-      .response?.data?.error?.message
-    loadError.value = message ?? t('payroll.tax_statement.load_failed')
+    const detail = (error as {
+      response?: { data?: { error?: { message?: string; prior_withholding_month?: number | null } } }
+    }).response?.data?.error
+    if (prior.value === null) suggestPriorMonth(detail?.prior_withholding_month ?? null)
+    loadError.value = detail?.message ?? t('payroll.tax_statement.load_failed')
   } finally {
     if (id === requestId) loading.value = false
   }
+}
+
+function suggestPriorMonth(month: number | null): void {
+  if (month !== null && priorSuggestedMonth.value !== month && prior.value === null) priorMonth.value = month
+  priorSuggestedMonth.value = month
+}
+
+function applyPrior(): void {
+  if (!priorAmountValid.value) return
+  prior.value = { month: priorMonth.value, amount_minor: Math.round(Number(priorAmount.value) * 100) }
+  void load()
+}
+
+function clearPrior(): void {
+  prior.value = null
+  priorAmount.value = ''
+  void load()
 }
 
 async function download(form: PayrollTaxStatementForm): Promise<void> {
@@ -163,6 +206,7 @@ async function download(form: PayrollTaxStatementForm): Promise<void> {
         form,
         variant.value,
         isAdditional.value && discoveredOn.value ? discoveredOn.value : undefined,
+        ...(form === 'dpsvd2' && prior.value ? [prior.value] : []),
       ),
       `${form}-${year.value}.xml`,
     )
@@ -199,6 +243,11 @@ async function download(form: PayrollTaxStatementForm): Promise<void> {
   }
 }
 
+watch(year, () => {
+  prior.value = null
+  priorSuggestedMonth.value = null
+  priorAmount.value = ''
+}, { flush: 'sync' })
 watch([year, variant], () => void load())
 
 /*
@@ -291,6 +340,14 @@ onMounted(load)
     </div>
 
     <p class="mt-3 text-xs text-neutral-500">{{ year < 2027 ? t('payroll.tax_statement.deadlines') : t('payroll.tax_statement.transition') }}</p>
+
+    <p
+      v-if="isAdditional"
+      class="mt-3 rounded-lg bg-warning-50 p-3 text-sm text-warning-800"
+      data-test="tax-statement-additional-difference"
+    >
+      {{ t('payroll.tax_statement.additional_difference') }}
+    </p>
 
     <div v-if="loading" class="mt-4 h-24 animate-pulse rounded-lg bg-neutral-100" />
     <p
@@ -424,5 +481,62 @@ onMounted(load)
 
       <p class="mt-4 text-xs text-neutral-500">{{ t('payroll.tax_statement.privacy_hint') }}</p>
     </template>
+
+    <form
+      v-if="!loading && priorSuggestedMonth !== null"
+      class="mt-4 rounded-lg border border-neutral-200 p-3"
+      data-test="tax-statement-prior"
+      @submit.prevent="applyPrior"
+    >
+      <h3 class="text-sm font-semibold text-neutral-900">{{ t('payroll.tax_statement.prior.title') }}</h3>
+      <p class="mt-1 max-w-3xl text-xs text-neutral-500">{{ t('payroll.tax_statement.prior.hint') }}</p>
+      <div class="mt-3 flex flex-wrap items-end gap-3">
+        <label class="text-sm text-neutral-600">
+          <span class="mb-1 block text-xs font-medium">{{ t('payroll.tax_statement.prior.month') }}</span>
+          <select
+            v-model="priorMonth"
+            class="h-9 rounded-md border border-neutral-300 bg-surface px-3 text-sm text-neutral-900"
+            data-test="tax-statement-prior-month"
+          >
+            <option v-for="month in monthOptions" :key="month.value" :value="month.value">{{ month.label }}</option>
+          </select>
+        </label>
+        <label class="text-sm text-neutral-600">
+          <span class="mb-1 block text-xs font-medium">{{ t('payroll.tax_statement.prior.amount') }}</span>
+          <input
+            v-model.number="priorAmount"
+            type="number"
+            min="0"
+            step="0.01"
+            class="h-9 w-36 rounded-md border border-neutral-300 bg-surface px-3 text-right text-sm text-neutral-900"
+            data-test="tax-statement-prior-amount"
+          >
+        </label>
+        <button
+          type="submit"
+          class="whitespace-nowrap"
+          :class="btnOutlineSm('primary')"
+          :disabled="!priorAmountValid"
+          data-test="tax-statement-prior-apply"
+        >
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>
+          {{ t('payroll.tax_statement.prior.apply') }}
+        </button>
+        <button
+          v-if="prior"
+          type="button"
+          class="whitespace-nowrap"
+          :class="btnOutlineSm('neutral')"
+          data-test="tax-statement-prior-clear"
+          @click="clearPrior"
+        >
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.x" /></svg>
+          {{ t('payroll.tax_statement.prior.clear') }}
+        </button>
+      </div>
+      <p v-if="prior" role="status" class="mt-2 text-sm text-success-800" data-test="tax-statement-prior-applied">
+        {{ t('payroll.tax_statement.prior.applied', { amount: minor(prior.amount_minor), month: monthOptions[prior.month - 1]?.label }) }}
+      </p>
+    </form>
   </section>
 </template>

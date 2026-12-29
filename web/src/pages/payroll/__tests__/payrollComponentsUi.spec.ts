@@ -5,6 +5,7 @@ import {
   canApplyPayrollImport,
   localPayrollPeriod,
   monthStart,
+  parsePayrollAmountField,
   parsePayrollAmountToMinor,
   parsePayrollHoursToMilli,
   payrollEmploymentOptionsFromContext,
@@ -135,6 +136,15 @@ describe('payrollComponentsUi', () => {
     expect(parsePayrollAmountToMinor('12,345')).toBeNull()
     expect(payrollMinorToInput(123456)).toBe('1234,56')
     expect(monthStart('2026-06')).toBe('2026-06-01')
+  })
+
+  it('rozliší prázdné pole od nečitelné částky', () => {
+    for (const typed of ['30 000', '30000,00', '30\u00a0000', '30\u202f000.0']) {
+      expect(parsePayrollAmountField(typed)).toBe(3_000_000)
+    }
+    expect(parsePayrollAmountField('  ')).toBeNull()
+    expect(parsePayrollAmountField('0')).toBe(0)
+    for (const typed of ['třicet', '30.000', '-5', '1,2,3']) expect(parsePayrollAmountField(typed)).toBeNaN()
   })
 
   it('accepts at most thousandths of an overtime hour without rounding user input', () => {

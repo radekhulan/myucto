@@ -1,0 +1,15 @@
+# Konfigurace pro api/bin/check-runtime-types.php. Skript z výsledku bere jen
+# nálezy, které za běhu končí výjimkou (viz jeho hlavička).
+parameters:
+    level: 5
+    treatPhpDocTypesAsCertain: false
+    paths:
+        - ../bin
+        - ../src/Action/Payroll
+        - ../src/Repository/Payroll
+        - ../src/Service/Payroll
+    scanDirectories:
+        - ../src
+        - ../../tools
+    stubFiles:
+        - container.stub

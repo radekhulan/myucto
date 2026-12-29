@@ -18,6 +18,7 @@ use MyInvoice\Service\Payroll\IncomeTax\TaxCreditKind;
 use MyInvoice\Service\Payroll\IncomeTax\TaxDeclarationStatus;
 use MyInvoice\Service\Payroll\IncomeTax\TaxEvidenceStatus;
 use MyInvoice\Service\Payroll\Migration\PayrollEmploymentMonths;
+use MyInvoice\Service\Payroll\Migration\PayrollTakeoverCoverage;
 use MyInvoice\Service\Payroll\Migration\PayrollTakeoverTaxEvidence;
 use MyInvoice\Service\Payroll\PayrollChildReference;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetDomain;
@@ -427,11 +428,23 @@ final class AnnualTaxSettlementService implements AnnualSettlementPerformer
             $taxYear,
         );
         $employments = $this->settlements->employmentPeriods($supplierId, $employeeId, $taxYear);
+        $employmentMonths = PayrollEmploymentMonths::covered($employments, $taxYear);
+        // § 38k odst. 7: k dodatečnému prohlášení se přihlíží až tady. Měsíční
+        // evidence i schválené mzdy zůstávají, jak jsou.
+        $declarations = $statutory['declarations'];
+        $lateDeclaration = $request->lateDeclaration;
+        if ($lateDeclaration !== null) {
+            $lateBlockers = $lateDeclaration->blockers($taxYear, $today, $declarations, $employmentMonths);
+            $blockers = [...$blockers, ...$lateBlockers];
+            if ($lateBlockers === []) {
+                $declarations = $lateDeclaration->applyTo($declarations, $taxYear);
+            }
+        }
         $evidence = $this->evidenceMonths->evaluate(
-            $statutory['declarations'],
+            $declarations,
             $statutory['residences'],
             $taxYear,
-            PayrollEmploymentMonths::covered($employments, $taxYear),
+            $employmentMonths,
         );
         $declaration = $evidence['declaration'];
         $residence = $evidence['residence'];
@@ -440,7 +453,7 @@ final class AnnualTaxSettlementService implements AnnualSettlementPerformer
             $this->settlements->creditClaimsForYear($supplierId, $employeeId, $taxYear),
             $taxYear,
             $declaration === TaxDeclarationStatus::Signed,
-            $statutory['declarations'],
+            $declarations,
         );
         $children = $this->claimMonths->children(
             $this->settlements->childClaimsForYear($supplierId, $employeeId, $taxYear),
@@ -538,12 +551,21 @@ final class AnnualTaxSettlementService implements AnnualSettlementPerformer
                 break;
             }
         }
-        $signedMonths = AnnualSettlementDeclaredIncome::signedMonths($statutory['declarations'], $taxYear);
-        $separateOnly = $certificates !== [] && $totals !== null
-            ? AnnualSettlementDeclaredIncome::separateOnlyMonths($state, $signedMonths)
+        $signedMonths = AnnualSettlementDeclaredIncome::signedMonths($declarations, $taxYear);
+        // § 38ch odst. 1 mluví o mzdě od plátců postupně. Souběh trvání dvou
+        // vztahů vadí jen v měsíci, ve kterém tu byla zúčtovaná mzda, nebo za
+        // který je tu dodatečné prohlášení (§ 38k odst. 6).
+        $withoutConflict = $certificates !== [] && $totals !== null
+            ? [
+                ...AnnualSettlementDeclaredIncome::separateOnlyMonths($state, $signedMonths),
+                ...array_diff(
+                    AnnualSettlementDeclaredIncome::withoutIncomeMonths($state),
+                    $lateDeclaration->months ?? [],
+                ),
+            ]
             : [];
         $priorBlockers = $this->eligibility->priorEmployerBlockers(
-            $request, $certificates, $employments, $today, $separateOnly,
+            $request, $certificates, $employments, $today, $withoutConflict,
         );
         $blockers = $this->eligibility->evaluate(
             $request,
@@ -609,6 +631,7 @@ final class AnnualTaxSettlementService implements AnnualSettlementPerformer
             $annualClaims['spouse'],
             $annualClaims['preschool'],
             $declaredIncome,
+            $lateDeclaration,
         );
 
         $result = $this->calculator->calculate($input, $rates, $this->unique($blockers));
@@ -787,11 +810,12 @@ final class AnnualTaxSettlementService implements AnnualSettlementPerformer
                 continue;
             }
             $order = (int) ($child['order'] ?? 0);
+            $orderByMonth = is_array($child['order_by_month'] ?? null) ? $child['order_by_month'] : [];
             $ztpPMonths = (int) ($child['ztp_p_months'] ?? 0);
             $rows[] = [
                 'label' => sprintf(
-                    '%d. dítě%s',
-                    $order,
+                    '%s%s',
+                    self::childOrderLabel($order, $orderByMonth),
                     $ztpPMonths > 0
                         ? sprintf(' (průkaz ZTP/P %d měs.)', $ztpPMonths)
                         : '',
@@ -807,10 +831,30 @@ final class AnnualTaxSettlementService implements AnnualSettlementPerformer
                     $child['ztp_p_claimed_months'] ?? null,
                 ) ? array_values($child['ztp_p_claimed_months']) : [],
                 'amount_minor_units' => (int) ($child['amount_minor_units'] ?? 0),
+                // Klíč jen při změně pořadí během roku, ať se bez ní doklad nemění.
+                ...($orderByMonth === [] ? [] : ['order_by_month' => $orderByMonth]),
             ];
         }
 
         return $rows;
+    }
+
+    /** @param array<int,int> $orderByMonth */
+    private static function childOrderLabel(int $order, array $orderByMonth): string
+    {
+        if ($orderByMonth === []) {
+            return sprintf('%d. dítě', $order);
+        }
+        $parts = [];
+        foreach (array_unique($orderByMonth) as $value) {
+            $parts[] = sprintf(
+                '%d. dítě v měsících %s',
+                $value,
+                str_replace('–', '-', PayrollTakeoverCoverage::monthRanges(array_keys($orderByMonth, $value, true))),
+            );
+        }
+
+        return implode(', ', $parts);
     }
 
     /**
@@ -889,6 +933,11 @@ final class AnnualTaxSettlementService implements AnnualSettlementPerformer
             self::text($row['annual_claims_note'] ?? null),
             self::text($row['note'] ?? null),
             (int) $row['row_version'],
+            AnnualSettlementLateDeclaration::fromInput(
+                self::date($row['late_declaration_signed_on'] ?? null),
+                self::text($row['late_declaration_months_mask'] ?? null),
+                self::text($row['late_declaration_evidence_reference'] ?? null),
+            ),
         ), $row];
     }
 

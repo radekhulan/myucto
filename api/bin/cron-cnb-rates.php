@@ -79,7 +79,7 @@ if ($days < 1 || $days > MAX_DAYS) {
 
 $container = Bootstrap::buildContainer();
 $pdo = $container->get(Connection::class)->pdo();
-/** @var CnbExchangeRateClient $client */
+/** @var \MyInvoice\Service\Currency\CnbExchangeRateClient $client */
 $client = $container->get(CnbExchangeRateClient::class);
 
 $run = CronRun::start($pdo, 'cron-cnb-rates');
@@ -144,7 +144,7 @@ if ($dryRun) {
 }
 
 // Mezery aktuálního a předchozího roku z ročních souborů ČNB. fill() výjimku nevyhazuje.
-/** @var CnbRateGapFiller $filler */
+/** @var \MyInvoice\Service\Currency\CnbRateGapFiller $filler */
 $filler = $container->get(CnbRateGapFiller::class);
 $year = $filler->fill(apply: !$dryRun);
 $report += [

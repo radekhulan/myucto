@@ -2,6 +2,7 @@
 import DateInput from '@/components/ui/DateInput.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { separateTaxKey } from '@/utils/separateTaxBase'
 import { personalNumberLabel } from '@/pages/payroll/employmentLifecycleUi'
 import { RouterLink } from 'vue-router'
 import {
@@ -25,7 +26,7 @@ import { apiErrorMessage } from '@/api/errors'
 import { payrollWorkingPeriod } from '@/pages/payroll/payrollComponentsUi'
 import { useToast } from '@/composables/useToast'
 import { useSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
-import { formatDate, formatMoneyMinor, formatPeriod } from '@/composables/useFormat'
+import { formatDate, formatMoneyMinor, formatPeriod, formatPeriodNumeric } from '@/composables/useFormat'
 import { BTN_DISABLED_NOTE, btnFilled, btnOutline, btnOutlineSm, disabledTitle, ICONS } from '@/components/ui/buttonStyles'
 import ImportFilesDropzone from './ImportFilesDropzone.vue'
 import {
@@ -117,9 +118,9 @@ const startAdvance = computed(() => takeover.value?.start_advance ?? null)
 const advanceAvailable = computed(() => startAdvance.value !== null && startAdvance.value.problem === null && startAdvance.value.permitted)
 const advanceChosen = computed(() => advanceAvailable.value && startChoice.value === 'advance')
 const advanceParams = computed(() => startAdvance.value === null ? {} : {
-  from: formatPeriod(startAdvance.value.from),
-  to: formatPeriod(startAdvance.value.to),
-  last: formatPeriod(startAdvance.value.last),
+  from: formatPeriodNumeric(startAdvance.value.from),
+  to: formatPeriodNumeric(startAdvance.value.to),
+  last: formatPeriodNumeric(startAdvance.value.last),
 })
 // Po zvoleném posunu náhled ukazuje měsíce tak, jak se převezmou s novým začátkem.
 const takeoverMonths = computed(() => (advanceChosen.value ? startAdvance.value?.months : takeover.value?.months) ?? [])
@@ -912,7 +913,7 @@ function historyRows(history: RegistrationHistory): { key: string; label: string
             <h4 class="text-sm font-medium text-neutral-800">{{ t('payroll_imports.registration.takeover.wages_title') }}</h4>
             <p class="mt-1 max-w-3xl text-xs text-neutral-500">{{ t('payroll_imports.registration.takeover.wages_hint') }}</p>
             <p class="mt-2 max-w-3xl rounded-md bg-warning-50 px-3 py-2 text-xs text-warning-800" data-testid="registration-takeover-missing">{{ t('payroll_imports.registration.takeover.missing_data_hint') }}</p>
-            <p v-if="takeover?.start_period" class="mt-1 text-xs text-neutral-600">{{ t('payroll_imports.registration.takeover.start_period', { period: formatPeriod(takeover.start_period) }) }}</p>
+            <p v-if="takeover?.start_period" class="mt-1 text-xs text-neutral-600">{{ t('payroll_imports.registration.takeover.start_period', { period: formatPeriodNumeric(takeover.start_period) }) }}</p>
             <p v-else class="mt-1 text-xs font-medium text-warning-700">{{ t('payroll_imports.registration.takeover.no_start_period') }}</p>
             <fieldset v-if="startAdvance" class="mt-3 max-w-3xl rounded-lg border border-warning-500/30 bg-warning-50 p-3 text-sm" data-testid="registration-start-advance">
               <legend class="sr-only">{{ t('payroll_imports.registration.takeover.start_advance.title', advanceParams) }}</legend>
@@ -1072,7 +1073,7 @@ function historyRows(history: RegistrationHistory): { key: string; label: string
                   <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">
                     {{ formatMoneyMinor(openingBalanceTotals(balance).advance_tax_minor) }}
                     <p v-if="openingBalanceTotals(balance).withholding_base_minor > 0" class="text-[11px] font-normal text-neutral-500">
-                      {{ t('payroll_imports.registration.takeover.withholding', { base: formatMoneyMinor(openingBalanceTotals(balance).withholding_base_minor), tax: formatMoneyMinor(openingBalanceTotals(balance).withholding_tax_minor) }) }}
+                      {{ t(separateTaxKey('payroll_imports.registration.takeover.withholding', balance.year), { base: formatMoneyMinor(openingBalanceTotals(balance).withholding_base_minor), tax: formatMoneyMinor(openingBalanceTotals(balance).withholding_tax_minor) }) }}
                     </p>
                   </td>
                   <td class="px-3 py-2">
@@ -1264,7 +1265,7 @@ function historyRows(history: RegistrationHistory): { key: string; label: string
       <div v-if="resultHasHistory" class="mt-4 space-y-3" data-testid="registration-result-history">
         <h4 class="text-sm font-medium text-neutral-800">{{ t('payroll_imports.registration.result_history.title') }}</h4>
         <p v-if="result.start_advance?.to" class="rounded-md bg-success-50 px-3 py-2 text-sm text-success-700" data-testid="registration-result-start-advanced">
-          {{ t('payroll_imports.registration.result_history.start_advanced', { from: formatPeriod(result.start_advance.from ?? ''), to: formatPeriod(result.start_advance.to) }) }}
+          {{ t('payroll_imports.registration.result_history.start_advanced', { from: formatPeriodNumeric(result.start_advance.from ?? ''), to: formatPeriodNumeric(result.start_advance.to) }) }}
         </p>
         <p v-else-if="result.start_advance?.error" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-700" data-testid="registration-result-start-not-advanced">
           {{ t('payroll_imports.registration.result_history.start_not_advanced', { reason: result.start_advance.error }) }}

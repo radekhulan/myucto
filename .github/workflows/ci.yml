@@ -291,6 +291,10 @@ jobs:
         working-directory: api
         run: vendor/bin/phpunit --no-coverage --testsuite Invariants
 
+      - name: Auditní brána — chyby typů ve skriptech a mzdách
+        if: matrix.shard == 1
+        run: php api/bin/check-runtime-types.php
+
       - name: Mzdy, zaúčtování a zpětný import REGZEC
         if: matrix.shard == 1
         working-directory: api

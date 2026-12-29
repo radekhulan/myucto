@@ -109,6 +109,16 @@ final class PayrollHealthNotificationPeriodTest extends TestCase
         self::assertSame(1, $page['summary']['reported_by_employer']);
     }
 
+    public function testConcurrentEmploymentsOfOnePersonAreDistinguishable(): void
+    {
+        $this->employment($this->db->pdo(), $this->employeeId, 'ZPP-2', '2026-06-03', false);
+
+        $page = $this->service->dutiesForPeriod($this->supplierId, 'production', '2026-06');
+
+        self::assertSame(['ZPP-1', 'ZPP-2'], array_column($page['items'], 'employment_code'));
+        self::assertSame(['employment', 'employment'], array_column($page['items'], 'relation_type'));
+    }
+
     /**
      * Převzatá firma: nástup z doby před prvním mzdovým obdobím v MyÚčtu
      * oznamoval předchozí program. Přehled ho dřív počítal jako po lhůtě
@@ -485,13 +495,14 @@ final class PayrollHealthNotificationPeriodTest extends TestCase
         int $employeeId,
         string $code,
         string $startDate,
+        bool $primary = true,
     ): int {
         $pdo->prepare(
             'INSERT INTO payroll_employments
                 (supplier_id, employee_id, code, relation_type, status,
                  is_primary, start_date)
-             VALUES (?, ?, ?, "employment", "active", 1, ?)',
-        )->execute([$this->supplierId, $employeeId, $code, $startDate]);
+             VALUES (?, ?, ?, "employment", "active", ?, ?)',
+        )->execute([$this->supplierId, $employeeId, $code, $primary ? 1 : 0, $startDate]);
 
         return (int) $pdo->lastInsertId();
     }

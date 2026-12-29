@@ -558,6 +558,25 @@ describe('EnforcementCases', () => {
     evidenceWrapper.unmount()
   })
 
+  it('u neúplné pohledávky vyjmenuje jen to, co chybí', async () => {
+    m.casesPage.mockResolvedValue(page([summary({ claim_count: 1 })]))
+    m.detail.mockResolvedValue({
+      ...detailOf(summary({ claim_count: 1 })),
+      claims: [{ ...verifiedClaim(), id: 41, order_issued_on: null }, { ...verifiedClaim(), id: 42 }],
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    await expandFirstCase(wrapper)
+
+    const vm = wrapper.vm as unknown as { claimMissing: (claim: unknown) => string[] }
+    expect(wrapper.find('[data-test="claim-missing-41"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="claim-missing-42"]').exists()).toBe(false)
+    expect(vm.claimMissing({ ...verifiedClaim(), order_issued_on: null })).toEqual(['payroll.enforcement.order_issued_on'])
+    expect(vm.claimMissing({ ...verifiedClaim(), legal_basis: 'voluntary_agreement', agreement_verified: false, order_issued_on: null }))
+      .toEqual(['payroll.enforcement.verification.agreement'])
+    wrapper.unmount()
+  })
+
   it('umožní opravit a smazat rozpracovanou pohledávku před zahájením srážení', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     const received = summary({ claim_count: 1 })

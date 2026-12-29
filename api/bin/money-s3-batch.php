@@ -208,7 +208,7 @@ if ($userId <= 0 || (int) $userExists->fetchColumn() === 0) {
     // Převedené doklady nesou autora (cizí klíč na uživatele); bez něj by se nepřevzaly.
     ms3bFail(isset($opts['user-id']) ? "Uživatel #{$userId} neexistuje." : 'V instalaci není žádný uživatel, převod nemá komu doklady přiřadit. Dokončete nejdřív instalaci (setup).');
 }
-/** @var MoneyS3BatchImporter $importer */
+/** @var \MyInvoice\Service\Migration\MoneyS3\MoneyS3BatchImporter $importer */
 $importer = $container->get(MoneyS3BatchImporter::class);
 $options = $importer->prepareBatch($options, array_column($selected, 'ico'));
 $actor = MigrationBatchActor::cli($userId);

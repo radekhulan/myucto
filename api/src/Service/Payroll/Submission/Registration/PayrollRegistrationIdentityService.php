@@ -594,7 +594,16 @@ final readonly class PayrollRegistrationIdentityService
                 'registration-a1-profile',
                 $supplierId,
             );
+            /*
+             * Stejný obsah nestačí: chyběl-li údaj na kartě osoby, profil se
+             * po jeho doplnění nezmění, ale rozpracovaný se musí povýšit na
+             * úplný. Jinak by zůstal neúplný i přes prošlou Kontrolu.
+             */
+            $completesDraft = $current !== null
+                && $current['status'] === 'draft'
+                && $status === 'verified';
             if ($current !== null
+                && !$completesDraft
                 && hash_equals($current['reference_hash'], $referenceHash)
             ) {
                 return $this->publicA1Profile(

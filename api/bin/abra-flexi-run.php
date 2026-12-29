@@ -42,6 +42,7 @@ if (isset($options['help']) || !isset($options['supplier'])) {
     exit(2);
 }
 $supplierId = (int) $options['supplier'];
+/** @var \DI\Container $container */
 $container = Bootstrap::buildContainer();
 $db = $container->get(Connection::class);
 $pdo = $db->pdo();

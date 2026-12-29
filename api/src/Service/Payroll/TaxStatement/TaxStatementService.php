@@ -43,12 +43,12 @@ final class TaxStatementService
     /**
      * Podklad obou vyúčtování bez generování XML.
      *
-     * @param array{variant?:string} $meta
+     * @param array{variant?:string,prior_withholding?:array{month:int,amount_minor:int}} $meta
      * @return array{dpzvd6:array<string,mixed>|null,dpsvd2:array<string,mixed>}
      */
     public function preview(int $supplierId, int $year, array $meta = []): array
     {
-        $basis = $this->basis($supplierId, $year);
+        $basis = $this->basis($supplierId, $year, $meta['prior_withholding'] ?? null);
         // Kdo převzaté úhrny nemá, se ukazuje jen v náhledu — s proklikem na
         // kartu, kde se doplňují. Do tiskopisu jména nepatří.
         $gaps = ['takeover_gaps' => $basis->takeoverGaps];
@@ -59,14 +59,15 @@ final class TaxStatementService
                     ? $this->calculator->dependentActivity($basis, $meta)->toSummary() + $gaps
                     : null,
             self::FORM_WITHHOLDING_TAX =>
-                $this->calculator->withholdingTax($basis, $meta)->toSummary() + $gaps,
+                $this->calculator->withholdingTax($basis, $meta)->toSummary() + $gaps
+                    + ['prior_withholding' => $basis->priorWithholding],
         ];
     }
 
     /**
      * XML jedné písemnosti.
      *
-     * @param array{variant?:string,verze_sw?:string,verze_pis?:string,d_zjist?:string,representation_date?:string} $meta
+     * @param array{variant?:string,verze_sw?:string,verze_pis?:string,d_zjist?:string,representation_date?:string,prior_withholding?:array{month:int,amount_minor:int}} $meta
      * @return array{xml:string,summary:array<string,mixed>,warnings:list<string>}
      */
     public function build(
@@ -85,7 +86,7 @@ final class TaxStatementService
         ) {
             throw new \DomainException("Za zdaňovací období {$year} se vyúčtování záloh již nepodává (zákon č. 360/2025 Sb.). Zálohy se vykazují v JMHZ.");
         }
-        $basis = $this->basis($supplierId, $year);
+        $basis = $this->basis($supplierId, $year, $meta['prior_withholding'] ?? null);
         if ($basis->blockers !== []) {
             throw new \DomainException(implode(' ', $basis->blockers));
         }
@@ -102,12 +103,47 @@ final class TaxStatementService
 
         return [
             'xml' => $built['xml'],
-            'summary' => $statement->toSummary(),
+            'summary' => $statement->toSummary()
+                + ($formCode === self::FORM_WITHHOLDING_TAX && isset($meta['prior_withholding'])
+                    ? ['prior_withholding' => $basis->priorWithholding]
+                    : []),
             'warnings' => $built['warnings'],
         ];
     }
 
-    private function basis(int $supplierId, int $year): TaxStatementBasis
+    /**
+     * Měsíc, do kterého patří srážka ze mzdy vyplacené mimo aplikaci: před
+     * prvním během roku chybí předchozí měsíc, takže daň sražená až při výplatě
+     * jeho mzdy (§ 38d odst. 1 ZDP) v podkladech není. `null` = předchozí měsíc
+     * v aplikaci je a doplňovat není co.
+     */
+    public function priorWithholdingMonth(int $supplierId, int $year): ?int
+    {
+        $yearStart = sprintf('%04d-01-01', $year);
+        $first = $this->repository->firstApprovedPeriod($supplierId, $yearStart);
+        $startsThisYear = $first !== null && $first < sprintf('%04d-01-01', $year + 1);
+        if ($this->takeover->takeoverMonths($supplierId, $year) !== []) {
+            return 1;
+        }
+        if (!$startsThisYear) {
+            return null;
+        }
+        $previous = (new \DateTimeImmutable($first))->modify('-1 month')->format('Y-m-d');
+
+        return $this->repository->firstApprovedPeriod($supplierId, $previous) === $previous
+            ? null
+            : $this->monthOf($first, $year);
+    }
+
+    private function hasRunBefore(int $supplierId, int $year): bool
+    {
+        $first = $this->repository->firstApprovedPeriod($supplierId);
+
+        return $first !== null && $first < sprintf('%04d-01-01', $year);
+    }
+
+    /** @param array{month:int,amount_minor:int}|null $priorWithholding */
+    private function basis(int $supplierId, int $year, ?array $priorWithholding = null): TaxStatementBasis
     {
         if ($year < 2010 || $year > 2199) {
             throw new \InvalidArgumentException(
@@ -115,11 +151,23 @@ final class TaxStatementService
             );
         }
         $withheld = $this->repository->monthlyWithholdingTotals($supplierId, $year);
+        $priorMonth = $this->priorWithholdingMonth($supplierId, $year);
+        if ($priorWithholding !== null && $priorMonth === null) {
+            throw new \DomainException(
+                "Srážkovou daň ze mzdy vedené mimo aplikaci nelze za rok {$year} doplnit, "
+                . 'protože předchozí měsíc už je v MyÚčtu zpracovaný.',
+            );
+        }
         if (!PayrollTaxStatementDeadlinePolicy::statementRequiredForYear($year)
             && !array_filter($withheld, static fn (array $row): bool => (int) $row['withholding_tax_minor'] > 0)
+            && ($priorWithholding['amount_minor'] ?? 0) === 0
         ) {
             throw new \DomainException("Za zdaňovací období {$year} se vyúčtování záloh již nepodává (zákon č. 360/2025 Sb.). "
-                . 'V tomto roce nemáte ve schválených mzdách srážkovou daň z dřívějšího období.');
+                . 'V tomto roce nemáte ve schválených mzdách srážkovou daň z dřívějšího období.'
+                . ($priorMonth !== null
+                    ? ' Pokud jste v roce ' . $year . ' vyplatili mzdu za rok ' . ($year - 1)
+                        . ' zpracovanou v jiném programu a srazili z ní daň, doplňte ji zde a vyúčtování sestavte.'
+                    : ''));
         }
 
         $warnings = [];
@@ -156,6 +204,28 @@ final class TaxStatementService
             );
         }
 
+        $withholdingWarnings = [];
+        $priorRemitted = 0;
+        if ($priorWithholding !== null) {
+            $priorRemitted = $priorWithholding['amount_minor'];
+            $byMonth[$priorWithholding['month']]['withholding'] += $priorRemitted;
+            if ($priorRemitted > 0) {
+                $withholdingWarnings[] = sprintf(
+                    'Řádek měsíce %d obsahuje ručně doplněnou srážkovou daň ze mzdy vyplacené mimo aplikaci. '
+                    . 'Aplikace ji uvádí jako odvedenou v plné výši, ověřte ji proti osobnímu daňovému účtu.',
+                    $priorWithholding['month'],
+                );
+            }
+        } elseif ($priorMonth !== null && !$this->hasRunBefore($supplierId, $year)) {
+            $withholdingWarnings[] = sprintf(
+                'Vedení mezd v MyÚčtu začíná v roce %d. Srážková daň patří do měsíce výplaty, takže mzda '
+                . 'za předchozí měsíc vyplacená v měsíci %d mimo aplikaci v podkladu chybí. Pokud z ní byla '
+                . 'daň sražena, doplňte částku a měsíc v části Srážková daň. Pokud nebyla, doplňte nulu.',
+                $year,
+                $priorMonth,
+            );
+        }
+
         $overpayments = [];
         $bonusTopUps = [];
         foreach ($this->repository->annualSettlementPayouts($supplierId, $year) as $row) {
@@ -189,6 +259,11 @@ final class TaxStatementService
             $warnings,
         );
 
+        if ($priorRemitted > 0) {
+            $month = $priorWithholding['month'];
+            $remitted['withholding_tax'][$month] = ($remitted['withholding_tax'][$month] ?? 0) + $priorRemitted;
+        }
+
         $linked = $this->settlementResults->linkedTaxByPaymentMonth($supplierId, $year);
         $months = [];
         foreach ($byMonth as $month => $values) {
@@ -217,6 +292,12 @@ final class TaxStatementService
             $blockers,
             $this->takeover->takeoverMonths($supplierId, $year),
             $gaps,
+            $withholdingWarnings,
+            $priorMonth === null ? null : [
+                'suggested_month' => $priorMonth,
+                'month' => $priorWithholding['month'] ?? null,
+                'amount_minor' => $priorWithholding['amount_minor'] ?? null,
+            ],
         );
     }
 

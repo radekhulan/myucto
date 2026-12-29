@@ -234,8 +234,14 @@ final class AnnualSettlementClaimMonths
                     'other_months' => [],
                 ];
             }
-            $byChild[$reference]['orders'][$order] = true;
             foreach ($covered as $month) {
+                // Dítě má v jednom měsíci jedno pořadí. Dva řádky s různým
+                // pořadím za týž měsíc si odporují.
+                if (($byChild[$reference]['orders'][$month] ?? $order) !== $order) {
+                    $blockers[] = AnnualSettlementBlocker::ChildClaimConflict;
+                    continue;
+                }
+                $byChild[$reference]['orders'][$month] = $order;
                 if ($claimedByOther) {
                     $byChild[$reference]['other_months'][$month] = true;
                     continue;
@@ -252,31 +258,25 @@ final class AnnualSettlementClaimMonths
         $children = [];
         $claimedByOtherChildren = [];
         $orders = [];
+        $monthsWithClaim = [];
         foreach ($byChild as $reference => $data) {
-            // Pořadí pro určení výše (§ 35c odst. 1) musí být v rámci roku
-            // jedno. Kdyby se během roku změnilo, roční částka by závisela na
-            // tom, který řádek se náhodou vezme jako první.
-            if (count($data['orders']) !== 1) {
-                $blockers[] = AnnualSettlementBlocker::ChildClaimConflict;
-                continue;
-            }
-            $order = (int) array_key_first($data['orders']);
-            if (isset($orders[$order])) {
-                $blockers[] = AnnualSettlementBlocker::ChildClaimConflict;
-                continue;
-            }
             // Týž měsíc nemůže být uplatněný a zároveň „N".
             if (array_intersect_key($data['months'], $data['other_months']) !== []) {
                 $blockers[] = AnnualSettlementBlocker::ChildClaimConflict;
                 continue;
             }
-            $orders[$order] = true;
+            // § 35c odst. 10: nárok i výše se posuzují za každý měsíc zvlášť,
+            // pořadí se tedy může během roku změnit (starší dítě dostuduje).
+            foreach ($data['orders'] as $month => $order) {
+                $orders[$month][] = $order;
+            }
+            ksort($data['orders']);
             if ($data['months'] === []) {
                 $otherMonths = array_map('intval', array_keys($data['other_months']));
                 sort($otherMonths);
                 $claimedByOtherChildren[] = [
                     'child_reference' => (string) $reference,
-                    'order' => $order,
+                    'order' => $data['orders'][$otherMonths[0]],
                     'months' => $otherMonths,
                 ];
                 continue;
@@ -285,20 +285,21 @@ final class AnnualSettlementClaimMonths
             sort($claimedMonths);
             $ztpPClaimedMonths = array_map('intval', array_keys($data['ztp_p']));
             sort($ztpPClaimedMonths);
+            $claimedOrders = array_intersect_key($data['orders'], $data['months']);
+            foreach (array_keys($claimedOrders) as $month) {
+                $monthsWithClaim[$month] = true;
+            }
             $children[] = new AnnualSettlementChildMonths(
                 (string) $reference,
-                $order,
+                $claimedOrders[$claimedMonths[0]],
                 count($claimedMonths),
                 count($ztpPClaimedMonths),
                 $claimedMonths,
                 $ztpPClaimedMonths,
+                count(array_unique($claimedOrders)) > 1 ? $claimedOrders : [],
             );
         }
 
-        // Pořadí musí tvořit souvislou řadu od jedné — stejná kontrola jako
-        // v měsíční větvi (`tax-child-order-gap`). Mezera znamená, že se buď
-        // na dítě zapomnělo, nebo je pořadí špatně; obojí mění částku. Kdo
-        // žádné dítě neuplatňuje, zvýhodnění nemá a pořadí se neposuzuje.
         // Výstup v pořadí nároku (§ 35c odst. 1), při shodě podle id dítěte. Kontroly výše
         // procházejí děti v pořadí id, aby blokátor nezávisel na pořadí řádků.
         usort($children, static fn (AnnualSettlementChildMonths $a, AnnualSettlementChildMonths $b): int =>
@@ -306,11 +307,16 @@ final class AnnualSettlementClaimMonths
         usort($claimedByOtherChildren, static fn (array $a, array $b): int =>
             PayrollChildReference::compareByClaimOrder($a['order'], $a['child_reference'], $b['order'], $b['child_reference']));
 
-        ksort($orders);
-        if ($children !== []
-            && array_keys($orders) !== range(1, count($orders))
-        ) {
-            $blockers[] = AnnualSettlementBlocker::ChildClaimConflict;
+        // Pořadí musí v každém měsíci tvořit souvislou řadu od jedné bez opakování,
+        // stejně jako v měsíční větvi (`tax-child-order-gap`). Mezera znamená, že se
+        // buď na dítě zapomnělo, nebo je pořadí špatně; obojí mění částku. V měsíci,
+        // kdy poplatník žádné dítě neuplatňuje, se pořadí neposuzuje.
+        foreach (array_intersect_key($orders, $monthsWithClaim) as $monthOrders) {
+            sort($monthOrders);
+            if ($monthOrders !== range(1, count($monthOrders))) {
+                $blockers[] = AnnualSettlementBlocker::ChildClaimConflict;
+                break;
+            }
         }
 
         return [

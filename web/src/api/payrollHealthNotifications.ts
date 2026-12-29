@@ -114,6 +114,8 @@ export interface HealthDutyItem {
   employment_id: number
   employee_id: number
   full_name: string
+  employment_code?: string
+  relation_type?: string
   kind: HealthDutyKind
   label: string
   insurer_code: string
@@ -146,6 +148,8 @@ export interface HealthDutyItem {
 export interface HealthUnresolvedEmployment {
   employment_id: number
   full_name: string
+  employment_code?: string
+  relation_type?: string
   reason_code: string
   reason: string
 }
@@ -261,6 +265,8 @@ export interface HealthPreparedOverview extends HealthIsdsTarget {
   period: string
   artifact_sha256: string
   pdf_artifact_sha256?: string
+  /** Formát zmrazené přílohy; u dříve odeslaného přehledu se liší od dnešního. */
+  attachment_format?: string
   created: boolean
   deadline: HealthDeadlineWindow
   /**

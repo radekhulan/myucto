@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parsePayrollAmountField } from '@/pages/payroll/payrollComponentsUi'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -25,7 +26,7 @@ import { btnFilled, btnOutline, btnOutlineSm, disabledTitle, BTN_DISABLED_NOTE, 
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import PayrollPersonSearchSelect from '@/components/payroll/PayrollPersonSearchSelect.vue'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
-import { formatMoneyMinor as money } from '@/composables/useFormat'
+import { formatDate, formatMoneyMinor as money } from '@/composables/useFormat'
 import { useAuthStore } from '@/stores/auth'
 import ColumnPicker from '@/components/ui/ColumnPicker.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
@@ -167,15 +168,11 @@ function percent(basisPoints: number | null): string {
 }
 
 function toMinor(value: string, required: boolean): number | null {
-  const normalized = value.trim().replace(/\s/g, '').replace(',', '.')
-  if (!normalized) {
-    if (required) throw new Error(t('payroll.deductions.validation.amount'))
-    return null
-  }
-  if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) {
+  const minor = parsePayrollAmountField(value)
+  if (Number.isNaN(minor) || (required && minor === null)) {
     throw new Error(t('payroll.deductions.validation.amount'))
   }
-  return Math.round(Number(normalized) * 100)
+  return minor
 }
 
 function toBasisPoints(value: string): number {
@@ -596,8 +593,8 @@ onMounted(load)
                   <span v-if="item.basis_points !== null" class="block text-xs text-neutral-500">{{ percent(item.basis_points) }}</span>
                 </td>
                 <td v-if="tbl.isVisible('withheld')" class="px-4 py-3 text-right">{{ money(item.withheld_total_minor) }}</td>
-                <td v-if="tbl.isVisible('validity')" class="px-4 py-3 text-neutral-600">{{ item.valid_from }} – {{ item.valid_to || '∞' }}</td>
-                <td v-if="tbl.isVisible('delivered_on')" class="px-4 py-3 text-neutral-600">{{ item.delivered_on || t('payroll.deductions.delivered_on_missing') }}</td>
+                <td v-if="tbl.isVisible('validity')" class="px-4 py-3 text-neutral-600">{{ formatDate(item.valid_from) }} – {{ item.valid_to ? formatDate(item.valid_to) : '∞' }}</td>
+                <td v-if="tbl.isVisible('delivered_on')" class="px-4 py-3 text-neutral-600">{{ item.delivered_on ? formatDate(item.delivered_on) : t('payroll.deductions.delivered_on_missing') }}</td>
                 <td v-if="tbl.isVisible('actions')" class="px-4 py-3 text-right">
                   <button :class="btnOutlineSm('neutral')" :data-test="`deduction-detail-${item.id}`" @click="openDetail(item)">
                     <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.doc" /></svg>
@@ -642,11 +639,11 @@ onMounted(load)
               </div>
               <div>
                 <dt class="text-xs text-neutral-500">{{ t('payroll.deductions.validity') }}</dt>
-                <dd class="break-words">{{ item.valid_from }} – {{ item.valid_to || '∞' }}</dd>
+                <dd class="break-words">{{ formatDate(item.valid_from) }} – {{ item.valid_to ? formatDate(item.valid_to) : '∞' }}</dd>
               </div>
               <div>
                 <dt class="text-xs text-neutral-500">{{ t('payroll.deductions.delivered_on') }}</dt>
-                <dd>{{ item.delivered_on || t('payroll.deductions.delivered_on_missing') }}</dd>
+                <dd>{{ item.delivered_on ? formatDate(item.delivered_on) : t('payroll.deductions.delivered_on_missing') }}</dd>
               </div>
             </dl>
             <button :class="[btnOutline('neutral'), 'mt-4']" @click="openDetail(item)">
@@ -858,7 +855,7 @@ onMounted(load)
                 {{ t(`payroll.deductions.change_kind.${version.change_kind}`) }} · {{ t('payroll.deductions.version', { version: version.version_no }) }}
               </p>
               <p class="break-words text-xs text-neutral-500">
-                {{ version.effective_from }} · {{ version.title }} · {{ money(version.requested_minor) }}
+                {{ formatDate(version.effective_from) }} · {{ version.title }} · {{ money(version.requested_minor) }}
               </p>
               <p v-if="version.reason" class="mt-1 break-words text-neutral-600">{{ version.reason }}</p>
             </li>

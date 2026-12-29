@@ -13,12 +13,13 @@ namespace MyInvoice\Service\Payroll\TaxBonus;
  * z týchž čísel, ze kterých {@see \MyInvoice\Service\Payroll\Payment\PayrollIncomeTaxLiabilityMaterializer}
  * staví odvod záloh. Žádný druhý výpočet tu nevzniká.
  *
- * Proč tři čísla a ne jedno: materializer i kontrolní součty sčítají měsíční
- * bonus (§ 35d odst. 5) a doplatek z ročního zúčtování (§ 35d odst. 9) do
- * JEDNOHO offsetu, protože pro odvod záloh je rozdíl nepodstatný — obojí ho
- * snižuje. Pro žádosti je ale rozdíl zásadní: každé ustanovení má vlastní
- * tiskopis (DPZMB1 vs. DPZDB1) a vlastní období. Rozdělení je jediné, co tahle
- * vrstva přidává.
+ * Proč víc čísel a ne jedno: materializer i kontrolní součty sčítají měsíční
+ * bonus (§ 35d odst. 5), doplatek na bonusu (§ 35d odst. 9) a přeplatek na dani
+ * z ročního zúčtování (§ 38ch odst. 5) do JEDNOHO offsetu, protože pro odvod
+ * záloh je rozdíl nepodstatný — všechno ho snižuje. Pro žádosti je ale rozdíl
+ * zásadní: bonusy mají každý vlastní tiskopis (DPZMB1 vs. DPZDB1) a období,
+ * přeplatek na dani se jimi nežádá vůbec. Rozdělení je jediné, co tahle vrstva
+ * přidává.
  */
 final readonly class TaxBonusClaimBasis
 {
@@ -27,43 +28,58 @@ final readonly class TaxBonusClaimBasis
      * @param ?string $paymentDate Den výplaty mzdy za období — datum výplaty bonusu
      *        (`d_bonus` v tiskopisu). Null, když ho žádný běh období nenese.
      * @param int $advanceTaxMinor Úhrn záloh na daň po slevách PŘED snížením o bonusy
-     *        (`income_tax` root `advance_tax_minor_units`).
+     *        (`income_tax` root `advance_tax_minor_units`), od roku 2027 včetně záloh
+     *        ze samostatného základu podle § 6 odst. 4.
      * @param int $monthlyBonusMinor Úhrn vyplacených měsíčních daňových bonusů
      *        (`income_tax` root `tax_bonus_minor_units`) — § 35d odst. 5.
-     * @param int $annualSettlementMinor Úhrn doplatků z ročního zúčtování
-     *        (suma `net_pay` osobních `annual_settlement_minor_units`) — § 35d odst. 9.
+     * @param int $annualBonusMinor Část vyplacených doplatků ze zúčtování, která je
+     *        doplatkem na daňovém bonusu (§ 35d odst. 9).
      * @param list<int> $revisionIds Revize, ze kterých úhrny pocházejí.
+     * @param int $annualTaxOverpaymentMinor Část vyplacených doplatků ze zúčtování,
+     *        která je přeplatkem na dani (§ 38ch odst. 5). O bonus se nežádá.
+     * @param int $separateAdvanceMinor Kolik z `$advanceTaxMinor` jsou zálohy ze
+     *        samostatného základu.
      */
     public function __construct(
         public string $periodStart,
         public ?string $paymentDate,
         public int $advanceTaxMinor,
         public int $monthlyBonusMinor,
-        public int $annualSettlementMinor,
+        public int $annualBonusMinor,
         public array $revisionIds,
+        public int $annualTaxOverpaymentMinor = 0,
+        public int $separateAdvanceMinor = 0,
     ) {
-        if ($advanceTaxMinor < 0 || $monthlyBonusMinor < 0 || $annualSettlementMinor < 0) {
+        if ($advanceTaxMinor < 0 || $monthlyBonusMinor < 0 || $annualBonusMinor < 0
+            || $annualTaxOverpaymentMinor < 0 || $separateAdvanceMinor < 0
+        ) {
             throw new \DomainException(
                 'Měsíční úhrny pro žádost o daňový bonus nesmí být záporné.',
             );
         }
     }
 
+    /** Úhrn doplatků ze zúčtování (§ 35d odst. 8), jak se vyplatil v čisté mzdě. */
+    public function annualSettlementMinor(): int
+    {
+        return $this->annualBonusMinor + $this->annualTaxOverpaymentMinor;
+    }
+
     /**
-     * Nevyužitý převis bonusů nad zálohami — částka, kterou plátce vyplatil
-     * z vlastních prostředků a o kterou žádá správce daně.
+     * Nevyužitý převis bonusů a přeplatků nad zálohami — částka, kterou plátce
+     * vyplatil z vlastních prostředků.
      *
      * Záměrně TOTOŽNÝ vzorec jako `advance_tax_offset_unapplied_minor`
      * v {@see \MyInvoice\Service\Payroll\Payment\PayrollIncomeTaxLiabilityMaterializer}.
-     * Součet vlastních prostředků obou žádostí se mu musí rovnat na haléř —
-     * jinak by firma žádala o víc (nebo o míň), než kolik jí systém vykázal
-     * jako pohledávku za správcem daně.
+     * Součet vlastních prostředků obou žádostí a nezapočteného přeplatku na dani
+     * se mu musí rovnat na haléř — jinak by firma žádala o víc (nebo o míň), než
+     * kolik jí systém vykázal jako pohledávku za správcem daně.
      */
     public function unappliedOffsetMinor(): int
     {
         return max(
             0,
-            $this->monthlyBonusMinor + $this->annualSettlementMinor - $this->advanceTaxMinor,
+            $this->monthlyBonusMinor + $this->annualSettlementMinor() - $this->advanceTaxMinor,
         );
     }
 }

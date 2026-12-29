@@ -12,7 +12,7 @@ import {
   type EnforcementRecipientInstruction,
 } from '@/api/payrollEnforcement'
 import { btnFilled, btnOutline, btnOutlineSm, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
-import { formatMoneyMinor as money } from '@/composables/useFormat'
+import { formatDate, formatMoneyMinor as money } from '@/composables/useFormat'
 import { useToast } from '@/composables/useToast'
 import { appIsoDate } from '@/utils/date'
 import DateInput from '@/components/ui/DateInput.vue'
@@ -426,7 +426,7 @@ onMounted(load)
           <template v-if="item.value">
             <p class="mt-2 text-sm font-medium text-neutral-800">{{ item.value.party_name }}</p>
             <p v-if="item.value.party_reference" class="mt-1 break-words text-xs text-neutral-600">{{ item.value.party_reference }}</p>
-            <p class="mt-2 text-xs text-neutral-500">{{ item.value.effective_from }} · {{ t('payroll.enforcement.legal_facts.revision', { number: item.value.revision_no }) }}</p>
+            <p class="mt-2 text-xs text-neutral-500">{{ formatDate(item.value.effective_from) }} · {{ t('payroll.enforcement.legal_facts.revision', { number: item.value.revision_no }) }}</p>
             <RouterLink :to="{ name: 'document-detail', params: { id: item.value.source_document_id } }" class="mt-2 inline-flex items-center gap-1 text-xs text-primary-600 hover:text-primary-700">
               <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.doc" /></svg>
               {{ t('payroll.enforcement.legal_facts.source_document') }}
@@ -472,7 +472,7 @@ onMounted(load)
             <div class="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <p class="font-medium text-neutral-900">{{ instruction.party_name }} · {{ t(`payroll.enforcement.legal_facts.roles.${instruction.party_role}`) }}</p>
-                <p class="mt-1 text-xs text-neutral-500">{{ instruction.effective_from }} · {{ t('payroll.enforcement.legal_facts.revision', { number: instruction.revision_no }) }}</p>
+                <p class="mt-1 text-xs text-neutral-500">{{ formatDate(instruction.effective_from) }} · {{ t('payroll.enforcement.legal_facts.revision', { number: instruction.revision_no }) }}</p>
               </div>
               <RouterLink :to="{ name: 'document-detail', params: { id: instruction.source_document_id } }" class="inline-flex items-center gap-1 text-xs text-primary-600 hover:text-primary-700">
                 <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.doc" /></svg>

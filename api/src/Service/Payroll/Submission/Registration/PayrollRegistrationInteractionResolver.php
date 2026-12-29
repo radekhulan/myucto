@@ -22,7 +22,7 @@ final class PayrollRegistrationInteractionResolver
      * @param array{
      *   work_started:bool,full_registration_data:bool,
      *   pre_registration_accepted:bool,did_not_start:bool,
-     *   employment_ended:bool,event_interaction:?string,
+     *   employment_ended:bool,event_interaction?:?string,
      *   activity_code?:?string,relationship_detail_code?:?string,
      *   regzec_variant_data_complete?:bool,full_registration_requested?:bool
      * } $context
@@ -174,7 +174,7 @@ final class PayrollRegistrationInteractionResolver
      * @param array{
      *   work_started:bool,full_registration_data:bool,
      *   pre_registration_accepted:bool,did_not_start:bool,
-     *   employment_ended:bool,event_interaction:?string,
+     *   employment_ended:bool,event_interaction?:?string,
      *   activity_code?:?string,relationship_detail_code?:?string,
      *   regzec_variant_data_complete?:bool,full_registration_requested?:bool
      * } $context

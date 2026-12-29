@@ -1,3 +1,4 @@
+import { providePersonCardSave, type PersonCardSaveRegistry } from '@/pages/payroll/personCardSave'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
@@ -50,7 +51,7 @@ vi.mock('@/composables/useToast', () => ({
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
-    t: (key: string) => key,
+    t: (key: string, params?: { items?: string }) => params?.items ? `${key}:${params.items}` : key,
     locale: { value: 'cs' },
   }),
 }))
@@ -416,6 +417,66 @@ describe('PayrollPersonProfilePanel', () => {
     await flushPromises()
     expect(mocks.savePersonProfile.mock.calls[0]![1].identity_history[0].birth_surname)
       .toBe('Dvořáková')
+  })
+
+  it('společnému uložení řekne, že na kartě chybí kontakt, a doskočí na upozornění', async () => {
+    mocks.personProfile.mockResolvedValue({ ...profile(), profile_status: 'ready' })
+    mocks.savePersonProfile.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { data: { error: { profile_missing_sections: ['contacts'] } } },
+    })
+    const reasons: Array<string | undefined> = []
+    let registry!: PersonCardSaveRegistry
+    const wrapper = mount({
+      components: { PayrollPersonProfilePanel },
+      setup() {
+        registry = providePersonCardSave({ onStopped: section => reasons.push(section.problem?.()) })
+      },
+      template: '<PayrollPersonProfilePanel :person-id="17" can-write />',
+    }, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } })
+    await flushPromises()
+    const scrolled: Element[] = []
+    // Atrapu z jiného souboru může ve sdíleném vlákně nést přímo HTMLElement a tu na Elementu by zastínila.
+    const original = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = function scrollIntoView(this: HTMLElement) { scrolled.push(this) }
+    try {
+      await wrapper.get('[data-panel-anchor="addresses"]').findAll('label')
+        .find(label => label.text().includes('payroll.people.profile.street'))!.get('input').setValue('Zkušební 12')
+      expect(await registry.saveAll()).toBe(false)
+      await flushPromises()
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original
+    }
+
+    expect(reasons).toEqual(['payroll.people.profile.ready_missing:payroll.people.profile.ready_missing_contact'])
+    expect(scrolled).toEqual([wrapper.get('[data-test="profile-missing-sections"]').element])
+  })
+
+  /** Předvyplněné pole vypadalo uložené: štítek hlásil doplněno a Uložit se nenabídlo. */
+  it('návrh rodného příjmení přizná jako neuložený a po přijetí nabídne uložení', async () => {
+    const value = profile()
+    value.identity_history[0]!.birth_surname_masked = null
+    value.identity_history[0]!.registration_missing = ['identity.birth_surname']
+    mocks.personProfile.mockResolvedValue(value)
+    let registry!: PersonCardSaveRegistry
+    const wrapper = mount({
+      components: { PayrollPersonProfilePanel },
+      setup() { registry = providePersonCardSave() },
+      template: '<PayrollPersonProfilePanel :person-id="17" can-write />',
+    }, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } })
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="registration-identity-status"]').text())
+      .toBe('payroll.people.profile.registration_identity_missing')
+    expect(wrapper.get('[data-test="identity-birth-surname-prefilled"]').text())
+      .toBe('payroll.people.profile.birth_surname_suggestion_hint')
+    expect(registry.hasChanges.value).toBe(false)
+
+    await wrapper.get('[data-test="identity-birth-surname-accept"]').trigger('click')
+    expect(registry.hasChanges.value).toBe(true)
+    expect(wrapper.find('[data-test="identity-birth-surname-accept"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="registration-identity-status"]').text())
+      .toBe('payroll.people.profile.registration_identity_filled')
   })
 
   it('bez oprávnění na citlivé údaje tlačítko Zobrazit nenabídne', async () => {

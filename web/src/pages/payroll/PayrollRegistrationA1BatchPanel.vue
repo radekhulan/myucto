@@ -522,6 +522,13 @@ onMounted(() => {
                   {{ t('payroll.registrationA1.more_problems', { count: item.problems.length - PROBLEMS_SHOWN }) }}
                 </li>
               </ul>
+              <p
+                v-else-if="item.profile_status === 'draft'"
+                class="mt-1 max-w-md text-xs text-neutral-600"
+                :data-test="`registration-a1-unsaved-${item.employment_id}`"
+              >
+                {{ t('payroll.registrationA1.draft_ready_to_save') }}
+              </p>
               <RouterLink
                 :to="cardTarget(item)"
                 :class="btnOutline(item.complete ? 'neutral' : 'warning')"

@@ -28,6 +28,7 @@ final readonly class AnnualSettlementRequest
         public ?string $annualClaimsNote,
         public ?string $note,
         public int $rowVersion = 1,
+        public ?AnnualSettlementLateDeclaration $lateDeclaration = null,
     ) {
         if ($taxYear < 2000 || $taxYear > 2199) {
             throw new \InvalidArgumentException('Rok žádosti není platný.');
@@ -107,6 +108,9 @@ final readonly class AnnualSettlementRequest
             'filing_obligation_reason' => $this->filingObligationReason,
             'annual_claims' => $this->annualClaims->value,
             'annual_claims_note' => $this->annualClaimsNote,
+            'late_declaration_signed_on' => $this->lateDeclaration?->signedOn?->format('Y-m-d'),
+            'late_declaration_months_mask' => $this->lateDeclaration?->monthsMask(),
+            'late_declaration_evidence_reference' => $this->lateDeclaration?->evidenceReference,
             'note' => $this->note,
             'row_version' => $this->rowVersion,
         ];

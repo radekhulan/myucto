@@ -347,7 +347,7 @@ final class PayrollCalculator
      * Se společným účtem se řádky slijí zpátky do jednoho, aby se deníku firem bez
      * analytiky nic nezměnilo.
      *
-     * @param array<string,int> $b výstup {@see self::compute()}
+     * @param array<string,int|bool> $b výstup {@see self::compute()}
      * @param string|null $settlementAccount kód účtu pro čistou mzdu; NULL = ponechat závazek
      * @param PayrollPostingAccounts|null $accounts kontace firmy; NULL = syntetiky
      * @return list<array{account_code:string,side:string,amount:float,description?:string}>

@@ -2189,15 +2189,16 @@ useWindowRefresh(refreshSilently, () => !loading.value
       <template v-else>
         <input v-model="search" type="search"
           class="h-9 min-w-56 flex-1 rounded-md border border-neutral-300 bg-surface px-3 text-sm"
-          :placeholder="t('reports.submissions.search_placeholder')">
-        <select v-model="statusFilter" class="h-9 rounded-md border border-neutral-300 bg-surface px-3 text-sm">
+          :placeholder="t('reports.submissions.search_placeholder')"
+          :aria-label="t('reports.submissions.search_placeholder')">
+        <select v-model="statusFilter" :aria-label="t('reports.submissions.filter_status_label')" class="h-9 rounded-md border border-neutral-300 bg-surface px-3 text-sm">
           <option value="all">{{ t('reports.submissions.filter_all_statuses') }}</option>
           <option value="downloaded">{{ lifecycleLabel('downloaded') }}</option>
           <option value="submitted">{{ lifecycleLabel('submitted') }}</option>
           <option value="accepted">{{ lifecycleLabel('accepted') }}</option>
           <option value="rejected">{{ lifecycleLabel('rejected') }}</option>
         </select>
-        <select v-model="formFilter" class="h-9 rounded-md border border-neutral-300 bg-surface px-3 text-sm">
+        <select v-model="formFilter" :aria-label="t('reports.submissions.filter_form_label')" class="h-9 rounded-md border border-neutral-300 bg-surface px-3 text-sm">
           <option value="all">{{ t('reports.submissions.filter_all_forms') }}</option>
           <option v-for="option in formOptions" :key="option.code" :value="option.code">{{ option.label }}</option>
         </select>

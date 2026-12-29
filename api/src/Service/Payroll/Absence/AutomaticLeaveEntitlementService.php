@@ -27,15 +27,6 @@ final class AutomaticLeaveEntitlementService
     public const DECISION_INCLUDE = 'include';
     public const DECISION_EXCLUDE = 'exclude';
 
-    /**
-     * Pracovní neschopnost a karanténa se pro dovolenou započítají nejvýše
-     * v rozsahu 20násobku týdenní pracovní doby (§ 216 odst. 2 ZP; pracovní
-     * úraz a nemoc z povolání bez omezení - ty automat nerozliší, proto
-     * limit hlídá vždy a výjimku řeší ruční výpočet).
-     */
-    private const SICKNESS_WEEKS_CAP = 20;
-    private const SICKNESS_TYPES = ['dpn', 'quarantine'];
-
     public function __construct(
         private readonly Connection $db,
         private readonly PayrollRulesetProvider $rulesets,
@@ -173,6 +164,11 @@ final class AutomaticLeaveEntitlementService
                             $assessed['date_to'],
                             $assessed['decision'] === self::DECISION_INCLUDE
                                 ? 'započteno ' . intdiv((int) $assessed['credited_minutes'], 60) . ' h'
+                                    . match ($assessed['limit_reason']) {
+                                        LeaveAbsenceCreditLimiter::REASON_TWENTY_WEEKS => ' (společný limit 20násobku týdenní doby)',
+                                        LeaveAbsenceCreditLimiter::REASON_TWELVE_WEEKS => ' (mimo překážky neodpracován 12násobek týdenní doby)',
+                                        default => '',
+                                    }
                                 : 'nezapočteno',
                         );
                     }
@@ -408,11 +404,7 @@ final class AutomaticLeaveEntitlementService
         // Jiná schválená absence: bez rozhodnutí účetní blokuje, s rozhodnutím
         // (hromadně po druhu) přinese do odpracované doby své směny, nebo nic.
         $absenceAssessments = [];
-        $assessedMinutes = 0;
-        $sicknessMinutes = 0;
-        $sicknessCap = is_int($resolved['weekly_minutes'] ?? null)
-            ? self::SICKNESS_WEEKS_CAP * (int) $resolved['weekly_minutes']
-            : null;
+        $creditedAbsences = [];
         foreach ($assessmentAbsences as $assessed) {
             $decision = $absenceDecisions[$assessed['absence_type']] ?? null;
             if ($decision === null) {
@@ -435,12 +427,11 @@ final class AutomaticLeaveEntitlementService
                     AbsenceHolidayTreatment::ExcludeFromLeave,
                 );
                 $credited = array_sum(array_column($segments, 'eligible_minutes'));
-                if (in_array($assessed['absence_type'], self::SICKNESS_TYPES, true) && $sicknessCap !== null) {
-                    $credited = max(0, min($credited, $sicknessCap - $sicknessMinutes));
-                    $sicknessMinutes += $credited;
-                }
+                $creditedAbsences[count($absenceAssessments)] = [
+                    'type' => $assessed['absence_type'],
+                    'minutes' => $credited,
+                ];
             }
-            $assessedMinutes += $credited;
             $absenceAssessments[] = [
                 'id' => $assessed['id'],
                 'absence_type' => $assessed['absence_type'],
@@ -448,8 +439,21 @@ final class AutomaticLeaveEntitlementService
                 'date_to' => $assessed['date_to'],
                 'decision' => $decision,
                 'credited_minutes' => $credited,
+                'limit_reason' => null,
             ];
         }
+        if ($creditedAbsences !== [] && is_int($resolved['weekly_minutes'] ?? null)) {
+            $limited = LeaveAbsenceCreditLimiter::apply(
+                array_values($creditedAbsences),
+                $workedMinutes + $substituteMinutes + $holidayMinutes,
+                $resolved['weekly_minutes'],
+            );
+            foreach (array_keys($creditedAbsences) as $position => $index) {
+                $absenceAssessments[$index]['credited_minutes'] = $limited[$position]['minutes'];
+                $absenceAssessments[$index]['limit_reason'] = $limited[$position]['reason'];
+            }
+        }
+        $assessedMinutes = array_sum(array_column($absenceAssessments, 'credited_minutes'));
         $workedEquivalent = $workedMinutes + $substituteMinutes + $holidayMinutes + $assessedMinutes;
         if ($workedEquivalent <= 0) {
             $blockers['worked_equivalent_time_missing'] = true;

@@ -4751,7 +4751,9 @@
         "advance_base_minor": "Advance tax base",
         "advance_tax_minor": "Tax advance",
         "withholding_base_minor": "Withholding base",
+        "withholding_base_minor_from2027": "Separate advance base (§ 6(4))",
         "withholding_tax_minor": "Withholding tax",
+        "withholding_tax_minor_from2027": "Advance on the separate base",
         "applied_credits_minor": "Applied credits",
         "applied_child_credit_minor": "Child credit",
         "tax_bonus_minor": "Tax bonus",
@@ -5064,6 +5066,7 @@
       "variant_o": "Corrective",
       "variant_d": "Supplementary",
       "variant_e": "Supplementary corrective",
+      "additional_difference": "The application does not calculate the difference from the original statement, and the downloaded XML contains zero for every month. Fill it in EPO before filing: column 10 in DPZVD6, column 9 in DPSVD2.",
       "discovered_on": "Date the reasons were found",
       "deadlines": "DPZVD6 is due within two months after the year ends, or 20 March when filed electronically. DPSVD2 within three months. Neither deadline can be extended.",
       "transition": "From 2027, advances are reported via JMHZ. Include tax withheld in January 2027 on December 2026 wages in DPSVD2. Check the actual payment month and the amount remitted.",
@@ -5092,6 +5095,15 @@
       "annex_one": "Annex 1 - headcount as of 1 December",
       "annex_one_empty": "No employment has a place-of-work municipality filled in, so annex 1 would be empty.",
       "privacy_hint": "The data contains no names, personal identifiers or per-employee detail.",
+      "prior": {
+        "title": "Tax withheld on wages paid outside MyÚčto",
+        "hint": "The month before this year's first payroll run is missing in MyÚčto. Withholding tax belongs to the month of payment, so add the tax withheld when wages for the preceding month were paid from another program. If no tax was withheld, enter zero. The figure applies to this preview and the downloaded XML; enter it again next time.",
+        "month": "Payment month",
+        "amount": "Tax withheld in CZK",
+        "apply": "Add to the statement",
+        "clear": "Remove the addition",
+        "applied": "{amount} has been added to the statement for {month}."
+      },
       "validation_failed": "The downloaded XML failed schema validation — the EPO filing desk will reject it as it stands. The file is saved, but fill in what is missing before filing.",
       "takeover": {
         "blockers_title": "The statement cannot be built yet",
@@ -5183,6 +5195,7 @@
         "select_payer": "Select payer account",
         "no_payer": "No suitable account",
         "no_payer_hint": "There is no valid active payer account for the selected currency and format in company settings.",
+        "no_payer_link": "Open bank accounts",
         "cash_hint": "Cash payout. No bank file will be created for this batch.",
         "cash_payer": "Cash payroll payment",
         "format": {
@@ -5196,6 +5209,7 @@
         "replayed": "This payroll payment order already existed; no duplicate batch was created.",
         "create_failed": "The payment batch could not be created.",
         "select_all": "Select or clear compatible liabilities",
+        "selection_limited": "One payment order holds at most {max} payments; the first {max} of {total} are selected. Put the rest into another order.",
         "select_blocked_all": "Every liability in this period is already in a payment batch, so there is nothing to select.",
         "select_blocked_batched": "The liability is already in a payment batch and cannot join another one.",
         "select_blocked_not_ready": "The liability is not ready to be added to a batch yet.",
@@ -5393,6 +5407,11 @@
         "support_required": "The payment could not be prepared. Refresh the overview and try again. If the problem persists, share the payment type, revision and technical details below with your administrator. Do not change approved payroll because of this message.",
         "open_institution_accounts": "Open institution accounts",
         "open_person_accounts": "Open employee payout accounts",
+        "open_people": "Open the affected employees",
+        "open_accident_rate": "Open the statutory accident insurance rate",
+        "open_settings": "Open payroll settings",
+        "open_enforcement_case": "Open the enforcement case",
+        "open_insolvency": "Open insolvency cases",
         "unknown_posting_reason": "The application cannot explain why this payment was not posted. Ask your administrator to investigate and share the technical details below."
       }
     },
@@ -5574,6 +5593,8 @@
       "month_from": "From month",
       "month_to": "Through month",
       "year_hint": "Forms are available for 2026 and 2027.",
+      "late": "Late declaration for the annual settlement (marked XD)",
+      "late_hint": "Select this when the employee signs the declaration retroactively, by 15 February of the following year at the latest. The from and to months then set the months for which credits and allowances are claimed late. If the claims differ between months, print a separate declaration for each period.",
       "invalid_period": "Enter a four-digit year and a month range in chronological order.",
       "find_people": "Find employees",
       "search": "Search",
@@ -5753,7 +5774,9 @@
       "declaration_on": "This does not create a signature. When the employee signs the declaration, record it on their card.",
       "declaration_signed_link": "Signed declarations in bulk",
       "withholding_title": "Withholding tax risk ({count})",
+      "withholding_title_from2027": "Separate tax base risk ({count})",
       "withholding_hint": "Without a signed declaration, withholding tax applies in any month where the total income from you stays below the decisive amount. This applies to every relationship type, including regular employment, not just agreements. Review them before writing.",
+      "withholding_hint_from2027": "Without a signed declaration, the advance is calculated from the separate tax base under § 6(4), without credits, in any month where the total income from you stays below the decisive amount. This applies to every relationship type, including regular employment, not just agreements. Review them before writing.",
       "and_more": "and {count} more",
       "person_fallback": "Person no. {id}",
       "apply": "Fill in data ({count} people)",
@@ -6067,7 +6090,9 @@
         "tax_kind": {
           "advance": "advance",
           "withholding": "withholding tax",
-          "mixed": "advance and withholding tax"
+          "withholding_from2027": "advance on the separate base",
+          "mixed": "advance and withholding tax",
+          "mixed_from2027": "advance and advance on the separate base"
         },
         "tax_bonus": "tax bonus {amount}",
         "finding": {
@@ -6366,6 +6391,7 @@
         "health": "Employee health insurance",
         "advance_tax": "Advance tax",
         "withholding_tax": "Withholding tax",
+        "withholding_tax_from2027": "Advance on the separate tax base (§ 6(4))",
         "bonus": "Tax bonus",
         "correction": "Correction",
         "before_deductions": "Net pay before deductions",
@@ -6567,7 +6593,9 @@
         "regime": {
           "advance": "Advance tax",
           "withholding": "Withholding tax",
+          "withholding_from2027": "Advance on the separate tax base (§ 6(4))",
           "mixed": "Advance and withholding tax",
+          "mixed_from2027": "Advance tax and advance on the separate base",
           "manual_review": "Regime requires review"
         },
         "manual_review_title": "The result cannot be completed automatically with confidence",
@@ -6578,6 +6606,7 @@
         "tax_before_credits": "Tax before credits",
         "tax_after_credits": "Tax after credits and children",
         "withholding_tax": "Withholding tax",
+        "withholding_tax_from2027": "Advance on the separate tax base (§ 6(4))",
         "tax_bonus": "Tax bonus",
         "bonus_eligibility": {
           "title": "Monthly tax bonus eligibility",
@@ -6613,6 +6642,7 @@
           "statutory-body": "Statutory body remuneration"
         },
         "withholding_groups_title": "Withholding tax groups",
+        "withholding_groups_title_from2027": "Separate advance tax bases (§ 6(4))",
         "withholding_group": {
           "dpp": "Agreements to complete a job",
           "other": "Other income below the decisive amount"
@@ -7850,6 +7880,7 @@
       "payroll_sheet_hint": "The sheet uses approved monthly revisions only. Identity and address are stored in an encrypted immutable annual snapshot.",
       "generate_tax_certificate_advance": "Advance-tax certificate",
       "generate_tax_certificate_withholding": "Withholding-tax certificate",
+      "generate_tax_certificate_withholding_from2027": "Certificate of income under § 6(4)",
       "batch_annual": {
         "scope_label": "Scope for issuing annual documents",
         "scope": {
@@ -7929,6 +7960,7 @@
         "payroll_sheet": "Payroll sheet",
         "taxable_income_advance_certificate": "Advance-tax income certificate",
         "taxable_income_withholding_certificate": "Withholding-tax income certificate",
+        "taxable_income_withholding_certificate_from2027": "Certificate of income under § 6(4)",
         "employment_certificate": "Employment certificate",
         "average_earnings_certificate": "Unemployment office certificate",
         "average_earnings_statement": "Average earnings certificate",
@@ -7979,7 +8011,9 @@
         }
       },
       "worker_failure": "The document or archive could not be completed. The exact cause has not been identified. You can retry; if the error persists, contact support and include the technical details below.",
-      "worker_failure_technical": "Technical details for support"
+      "worker_failure_technical": "Technical details for support",
+      "open_company_settings": "Open company settings",
+      "open_payments": "Open payroll payments"
     },
     "annual_settlement": {
       "unsaved_changes": "Save changes before settling. The preview will then be recalculated.",
@@ -8078,6 +8112,12 @@
       "caregiver_months": "Claimed months",
       "caregiver_add": "Add another person",
       "caregiver_remove": "Remove person",
+      "late_declaration": "The employee signed the tax declaration retroactively",
+      "late_declaration_hint": "Fill this in if some months have no signed declaration and the employee signed one for them by 15 February {year}. It is used only in the annual settlement, approved payroll does not change.",
+      "late_declaration_signed_on": "Date signed",
+      "late_declaration_evidence": "Where the declaration is filed",
+      "late_declaration_evidence_placeholder": "For example personnel file",
+      "late_declaration_months": "Months covered by the retroactive declaration",
       "note": "Note",
       "save_request": "Save documents",
       "request_saved": "The annual settlement documents are saved.",
@@ -8189,8 +8229,13 @@
       "blocker": {
         "not_requested": "The employee did not ask for an annual settlement, or we have no record of it. Without a request no settlement is performed and the tax is settled by the advances withheld.",
         "requested_after_deadline": "The request arrived after 15 February. After that day the employer can no longer perform the annual settlement.",
-        "declaration_not_signed": "The employee did not sign a taxpayer declaration with you for this year. Without it no credits are applied, monthly or annually.",
+        "declaration_not_signed": "The employee did not sign a taxpayer declaration with you for this year. Without it no credits are applied, monthly or annually. If they signed it retroactively by 15 February, enter it in the supporting data below.",
         "declaration_unverified": "Check the evidence and signature date on the employee card. The date cannot be in the future or after 15 February of the following year.",
+        "late_declaration_incomplete": "Complete the retroactive tax declaration: the date signed, the months it covers and where it is filed.",
+        "late_declaration_after_deadline": "The retroactive tax declaration was signed after 15 February. It can no longer be used in the annual settlement, the employee may file a tax return.",
+        "late_declaration_date_invalid": "Check the date the retroactive declaration was signed. It cannot be in the future or before the start of the settled year.",
+        "late_declaration_month_already_signed": "A month in the retroactive declaration already has a signed declaration in the employee card. Clear that month in the retroactive declaration.",
+        "late_declaration_month_without_employment": "The retroactive declaration covers a month in which the employee did not work for you. Clear that month.",
         "prior_employer_documents_missing": "Check that you have all previous employer certificates and the correct receipt date.",
         "prior_employer_documents_inconsistent": "Compare the request with previous employer certificates and check the sequence of employment periods.",
         "request_date_in_future": "The request date is in the future. Check the signature date or wait until the request is made.",
@@ -8207,7 +8252,7 @@
         "non_resident": "Check tax residence. For non-residents, review tax credits, child benefits and deductions.",
         "credit_evidence_unverified": "A tax credit claim has no supporting evidence, or the documented claims contradict each other.",
         "child_evidence_unverified": "A child tax benefit claim has no supporting evidence.",
-        "child_claim_conflict": "The child claims contradict each other — check the child order, the shared-household confirmation and the exclusion of the other taxpayer.",
+        "child_claim_conflict": "The child claims contradict each other. Check the child order (1, 2, 3 without a gap in every month), the shared-household confirmation and the exclusion of the other taxpayer.",
         "child_jmhz_evidence_incomplete": "Complete the child's name and date of birth on the child card, then state in the annual settlement documents whether another person in the shared household claimed the child.",
         "takeover_child_claim_missing": "In the months taken over from the previous payroll program the employee claimed the child tax benefit (credit or bonus), but the child records have no entitlement for them. Enter the child entitlement on the employee card retroactively from the first month it was claimed (typically January) — otherwise the settlement would reclaim a benefit the employee already received as unjustified.",
         "already_settled": "The annual settlement for this year has already been performed. It is done once a year.",
@@ -9201,6 +9246,7 @@
         "discard_confirm": "The card has unsaved changes ({sections}). Discard them?",
         "collapse_confirm": "The full personal record has unsaved changes. Collapsing it discards them. Continue?",
         "stopped": "Saving stopped at section {section}. Fix what the section points out and save again; the other edited sections remain unsaved.",
+        "stopped_reason": "Saving stopped at section {section}. {reason} Save again after fixing it; the other edited sections remain unsaved.",
         "statutory_defaults": "Fill in standard records (Czech resident)",
         "a1_profile": "REGZEC A1 profile",
         "health_notification": "Prepare health insurer notice",
@@ -9296,6 +9342,11 @@
         "ready_check_address": "Enter home address",
         "ready_check_contact": "Enter primary contact",
         "ready_check_identifier": "Enter a personal identifier",
+        "ready_missing": "Missing on the card: {items}.",
+        "ready_missing_identity": "first and last name",
+        "ready_missing_address": "residence address",
+        "ready_missing_contact": "primary contact",
+        "ready_missing_identifier": "personal identifier",
         "save_scope": "Saves every section of this card at once.",
         "addresses_title": "Address history",
         "contacts_title": "Contacts",
@@ -9329,6 +9380,8 @@
         "registration_identity_missing": "Missing: {fields}",
         "birth_surname": "Birth surname",
         "birth_surname_prefilled_hint": "Prefilled from the surname. If the person changed their surname (e.g. by marriage), correct it.",
+        "birth_surname_suggestion_hint": "Suggested from the surname, not stored yet. If it is correct, use it and save the card. If the person changed their surname (e.g. by marriage), correct it.",
+        "birth_surname_accept": "Use the suggestion",
         "registration_identity_effective_hint": "These details are stored in the same historical version and apply from the date above.",
         "title_prefix": "Title before name",
         "title_suffix": "Title after name",
@@ -9848,7 +9901,9 @@
           "advance_base_minor_units": "Advance tax base",
           "advance_tax_minor_units": "Advance tax",
           "withholding_base_minor_units": "Withholding base",
+          "withholding_base_minor_units_from2027": "Separate advance base (§ 6(4))",
           "withholding_tax_minor_units": "Withholding tax",
+          "withholding_tax_minor_units_from2027": "Advance on the separate base",
           "applied_non_refundable_credits_minor_units": "Applied credits",
           "applied_child_credit_minor_units": "Child credit",
           "tax_bonus_minor_units": "Tax bonus paid",
@@ -9973,7 +10028,7 @@
           "year_start": "The signature on {signed} is within the annual deadline of 15 February, so the declaration applies from January: {month} (Section 38k(4) of the Income Tax Act).",
           "following_month": "The signature on {signed} is after the 30 days from the start and after the annual deadline of 15 February, so the declaration applies from the month after the signature: {month} (Section 38k(7) of the Income Tax Act).",
           "frozen": "The payroll up to {day} is approved and is not recalculated by itself, so {open} is prefilled. The credit for the closed months is settled by the annual settlement. To apply it right away, set \"Valid from\" to {month} and open a correction of the payroll run for the affected months.",
-          "closed_period": "The record starts in a period closed by approved payroll (up to {day}). Approved payroll is not recalculated by itself: for the declaration to take effect in those months, open a correction of the payroll run. Without a correction the credit is settled only by the annual settlement."
+          "closed_period": "The record starts in a period closed by approved payroll (up to {day}). Approved payroll is not recalculated by itself: for the declaration to take effect in those months, open a correction of the payroll run. Without a correction the credit is settled only by the annual settlement. If the employee signed it for the closed months as well, record it in the annual settlement as a retroactive declaration."
         },
         "current_from": "valid from {day}",
         "current_none": "nothing applies to the selected month",
@@ -11033,6 +11088,7 @@
           "saved_draft": "The draft profile was stored. | The draft profile was stored. 1 item still blocks filing — it is marked red at the field and listed above. | The draft profile was stored. {count} items still block filing — they are marked red at the fields and listed above.",
           "check": "Check",
           "check_complete": "The check passed — the profile is complete and ready to file from.",
+          "check_complete_draft": "The check passed and the data is complete. The profile is still stored as a draft, save it so that the registration can be prepared.",
           "check_incomplete": "The check found no items. | The check found 1 item. It is marked red at the field, with a summary above. | The check found {count} items. They are marked red at the fields, with a summary above.",
           "check_failed": "The check could not be run.",
           "problems_title": "What blocks filing ({count})",
@@ -11723,6 +11779,7 @@
       "transport": {
         "title": "Sent submissions and their status",
         "description": "Every dispatch attempt to ČSSZ, newest first. Sending happens when a submission is frozen — this screen tracks the status and fetches the result.",
+        "released": "The attempt was released on {at}, the submission can be sent again. Reason: {reason}",
         "load_failed": "The dispatch history could not be loaded.",
         "state_unknown": "Until the request succeeds the system does not know what was sent — please do not read this empty screen as proof that nothing went out.",
         "environment": {
@@ -14463,6 +14520,7 @@
       "document_permission_required": "This action also requires permission to read Documents.",
       "claim_category": "Claim category",
       "outstanding_czk": "Original claim amount (CZK)",
+      "outstanding_hint": "For an enforcement already being deducted in another program or by a previous payer, enter the amount still to be withheld as of the first month processed in MyÚčto. The application does not know about earlier deductions and will not subtract them.",
       "maintenance_weight_czk": "Current monthly maintenance (CZK)",
       "priority_date": "Priority date",
       "first_payer_delivered_on": "Delivered to the first payer",
@@ -14471,6 +14529,7 @@
       "new_order": "New separate order",
       "verified": "Verified",
       "incomplete": "Incomplete",
+      "claim_missing": "Missing: {items}. Add it via Edit.",
       "no_claims": "This case has no claims yet.",
       "timeline": "Audit timeline",
       "no_events": "No status changes yet.",
@@ -15306,6 +15365,7 @@
       "submit_failed": "The registrations could not be prepared.",
       "done": "Prepared: {prepared}, skipped: {skipped}. Skipped rows show the reason.",
       "more_problems": "and more issues ({count}); Check on the employment card shows the full list",
+      "draft_ready_to_save": "The data is complete, but the profile is still stored as a draft. Open the employment card, run the check and save the profile.",
       "col": {
         "person": "Employee",
         "period": "Employment period",
@@ -16692,7 +16752,6 @@
         "jmhz_submission_run_missing": "The JMHZ document does not carry the payroll run it belongs to. Prepare the report again.",
         "jmhz_submission_snapshot_hash_missing": "The JMHZ document does not carry the fingerprint of the preparation it was built from. Prepare the report again.",
         "jmhz_submission_split_payload": "The report is split into partial packages and each package is handled separately. Open the packages in the submission detail.",
-        "jmhz_submission_split_refreeze_unsupported": "A report split into partial packages cannot be frozen again one package at a time. Discard the rejected submission and freeze the report again from the preparation.",
         "jmhz_submission_state_unknown": "The previous JMHZ submission's state is not defined in the application; this is a technical issue for support to investigate.",
         "jmhz_submission_type_invalid": "The frozen JMHZ submission does not have a supported type R, O or S. Freeze the report again from the preparation.",
         "jmhz_submission_type_unknown": "The JMHZ submission type is not defined in the application's rules; this is a technical issue for support to investigate.",
@@ -16803,7 +16862,8 @@
       }
     },
     "server_codes": {
-      "health_submission_reprepare_required": "The attachment format has changed. Prepare the submission again and review the new attachment before sending.",
+      "health_submission_reprepare_required": "The attachment format has changed and the insurer no longer accepts this preparation. Cancel it under Payroll, Submissions, To send with Cancel preparation, prepare the submission again on the Health insurers tab and review the new attachment before sending.",
+      "health_submission_already_dispatched": "Another message or evidence of a data box dispatch already exists for this submission. Check the result in the outbound queue, sending it again could create a duplicate.",
       "health_submission_recipient_changed": "The VoZP bulk notification recipient has changed. Check the recipient directory, cancel the pending message and queue the submission again.",
       "nempri_transfer_not_required": "The second NEMPRI notice as of the transfer date is not filed for this case: the employee was not transferred because of pregnancy, maternity or breastfeeding in an earlier month than the social event. Check the transfer and its reason in the case.",
       "nempri_decision_number_missing": "The decision number is missing (for an e-sick-note or eOČR, the number from the doctor's decision). ČSSZ uses it to match the notice to the decision. Fill it in on the benefit case.",
@@ -36502,6 +36562,8 @@
       "search_placeholder": "Search form, period, filing number or hash…",
       "filter_all_statuses": "All statuses",
       "filter_all_forms": "All forms",
+      "filter_status_label": "Filter by status",
+      "filter_form_label": "Filter by form",
       "lifecycle": "Status",
       "actions": "Actions",
       "lifecycle_draft": "Draft",
@@ -40537,11 +40599,18 @@
     "subtitle": "Domestic business trip records, allowance calculation from the effective decree and the split into the tax-exempt and above-limit part.",
     "period": "Settlement period",
     "empty": "No business trip for the selected period yet.",
+    "cancel_confirm": "Cancel the approved trip of {name}? It stays on record as cancelled and will not be posted to payroll. This cannot be undone.",
+    "settled_hint": "Correct a difference with a new payroll input on the travel allowance component in a month whose payroll is not approved yet.",
     "actions": {
       "new": "New business trip",
       "preview": "Recalculate preview",
       "approve": "Approve settlement",
-      "materialize": "Post to payroll"
+      "materialize": "Post to payroll",
+      "move": "Move to another month",
+      "move_submit": "Move",
+      "cancel": "Cancel trip",
+      "open_inputs": "Open payroll inputs",
+      "open_run": "Open the payroll run"
     },
     "status": {
       "draft": "Draft",
@@ -40651,6 +40720,11 @@
       "posting_skipped": "The tax-free part could not be posted ({reason}). Settle the trip again once the accounting period is open.",
       "posting_failed": "The tax-free part could not be posted: {message} Once the settings are fixed, post it with a manual journal entry."
     },
+    "move": {
+      "title": "Move the settlement to another month",
+      "intro": "Pick a month whose payroll is not approved yet. Moving does not change the approved calculation.",
+      "correction": "If the allowance belongs to the original month {period}, or the employment has ended meanwhile, request a correction of the payroll run instead."
+    },
     "messages": {
       "load_failed": "Business trips could not be loaded.",
       "preview_failed": "The calculation preview could not be computed.",
@@ -40661,6 +40735,10 @@
       "updated": "The business trip was saved.",
       "approved": "The settlement was approved.",
       "materialized": "Posted to payroll: {created} new, {replayed} unchanged.",
+      "moved": "The settlement was moved to {period}. You can now post it to payroll.",
+      "move_failed": "The settlement could not be moved.",
+      "cancelled": "The business trip was cancelled.",
+      "cancel_failed": "The business trip could not be cancelled.",
       "load_failed_hint": "Business trips for this period did not load. Please try again.",
       "save_blocked_readonly": "You do not have permission to change business trips; you can only view them.",
       "invalid_moment": "The departure or arrival time does not exist in this time zone (the hour skipped by daylight saving). Please pick another time."
@@ -40871,6 +40949,7 @@
         "amount": "amount in CZK"
       },
       "reduction_value": "Reduction",
+      "reduction_value_invalid": "Enter the reduction as a number with at most two decimal places.",
       "reduction_reason": "Reason for the reduction",
       "reduction_hint": "The compensation must be reduced to one half when the incapacity arose in the cases of Section 31 of Act No. 187/2006 Coll. (a fight, drunkenness, addictive substances, an intentional crime or offence). For a breach of the regime the employer may reduce the compensation or not provide it at all (100 %). The reduction is applied to the exact compensation before rounding."
     },
@@ -41032,11 +41111,11 @@
         "decided_exclude": "do not count",
         "after": "After the decision the affected relationships become ready; select them and press Calculate selected. Calculate an exception for one person (such as a work injury) under Manual calculation and adjustments.",
         "hint_by_type": {
-          "dpn": "Sick leave counts up to 20 times the weekly working time per year; the automatic calculation applies the limit. A work injury or occupational disease counts in full, calculate it manually.",
-          "quarantine": "Quarantine is treated like sick leave: it counts up to 20 times the weekly working time per year.",
+          "dpn": "Sick leave, quarantine, parental leave and leave for personal reasons together count up to 20 times the weekly working time per year, and only if the employee worked at least 12 times the weekly working time outside them (§ 216(2) and (3)). The automatic calculation applies both rules. A work injury or occupational disease counts in full, calculate it manually.",
+          "quarantine": "Quarantine is treated like sick leave and falls under the same shared limit of 20 times the weekly working time per year.",
           "ppm": "Maternity leave counts as work for leave purposes, so usually Count.",
-          "parental": "Parental leave counts only for a father during the period the mother could take maternity leave; otherwise Do not count.",
-          "unpaid_leave": "Unpaid leave at the employee's request is not work, so usually Do not count.",
+          "parental": "Parental leave counts within the shared limit of 20 times the weekly working time per year, so usually Count. Only the period during which the mother could take maternity leave counts without the limit; calculate it manually.",
+          "unpaid_leave": "Leave for important personal reasons of the employee (§ 199) counts within the shared limit of 20 times the weekly working time per year. Leave without such a reason is not work, choose Do not count.",
           "other": "Assess under § 216(2) and § 348(1) of the Labour Code whether the time counts as work for leave purposes."
         }
       },
@@ -44963,6 +45042,7 @@
         },
         "months_count": "Months: {count}",
         "withholding": "withholding tax: base {base}, tax {tax}",
+        "withholding_from2027": "separate advance base: {base}, advance {tax}",
         "quarter_label": "Q{quarter} {year}",
         "average_detail": "{gross} for {hours} h",
         "opening_status": {

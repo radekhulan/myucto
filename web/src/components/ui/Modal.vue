@@ -4,6 +4,7 @@ import { usePaneActivity, usePaneId } from '@/workspace/paneActivity'
 import { lockBodyScroll, unlockBodyScroll } from '@/utils/bodyScrollLock'
 import WorkspaceTeleport from '@/components/workspace/WorkspaceTeleport.vue'
 import { closesOnEscape, pushModal, removeModal } from './modalStack'
+import { useCloseLabel, useDialogFocus } from './dialogFocus'
 import { provideModalFooter } from './modalFooter'
 import { confirmDiscardChanges } from '@/composables/useConfirmDialog'
 import { registerUnsavedChanges } from '@/workspace/unsavedChanges'
@@ -38,6 +39,9 @@ const stackId = Symbol('modal')
 const footer = provideModalFooter()
 // Zařazení do pořadí oken už při vytvoření: setup rodiče běží před vnořeným oknem, onMounted naopak.
 pushModal(stackId, () => paneId.value, () => paneActive.value)
+const dialog = ref<HTMLElement | null>(null)
+useDialogFocus(dialog, stackId, paneActive)
+const closeLabel = useCloseLabel()
 function setFooter(el: unknown) { footer.target.value = el instanceof HTMLElement ? el : null }
 
 /**
@@ -123,13 +127,13 @@ void props
       pod ním má ustoupit. Panel přijíždí spring křivkou (.rise-in) — naskočení
       bez pohybu působí jako překreslení stránky, ne jako otevření dialogu.
     -->
-    <div v-show="paneActive" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-neutral-900/45 backdrop-blur-[3px]"
+    <div v-show="paneActive" ref="dialog" tabindex="-1" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-neutral-900/45 backdrop-blur-[3px] focus:outline-none"
       role="dialog" aria-modal="true" :aria-labelledby="titleId" :aria-hidden="paneActive ? undefined : true" :data-workspace-pane="paneId ?? undefined"
       :style="backdropStyle" @mousedown="onBackdropDown" @click="onBackdropClick">
       <div class="rise-in flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-xl bg-surface-raised shadow-2xl ring-1 ring-neutral-200" :class="widthClass">
         <header class="px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between shrink-0">
           <h2 :id="titleId" class="text-lg font-semibold">{{ title }}</h2>
-          <button type="button" @click="requestClose()" aria-label="Close"
+          <button type="button" @click="requestClose()" :aria-label="closeLabel()"
             class="cursor-pointer w-8 h-8 inline-flex items-center justify-center rounded-md text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900">
             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />

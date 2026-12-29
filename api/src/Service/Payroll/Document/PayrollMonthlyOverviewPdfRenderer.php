@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Document;
 
+use MyInvoice\Service\Payroll\IncomeTax\SeparateTaxBaseRegime;
 use Mpdf\Mpdf;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Config\RuntimePaths;
@@ -15,7 +16,7 @@ use Twig\Loader\FilesystemLoader;
 /** PDF přehledu mezd za měsíc ({@see PayrollMonthlyOverviewService}). */
 final class PayrollMonthlyOverviewPdfRenderer
 {
-    public const VERSION = 'mz-monthly-overview-v1';
+    public const VERSION = 'mz-monthly-overview-v2';
 
     private ?Environment $twig = null;
 
@@ -23,6 +24,7 @@ final class PayrollMonthlyOverviewPdfRenderer
     public function renderHtml(array $data): string
     {
         return $this->twig()->render('monthly-overview.twig', $data + [
+            'separate_advance' => SeparateTaxBaseRegime::forTaxYear((int) substr((string) $data['period'], 0, 4))->isAdvance(),
             'generated_on' => (new \DateTimeImmutable())->format('d.m.Y'),
         ]);
     }

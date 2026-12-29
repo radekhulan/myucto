@@ -70,6 +70,8 @@ cesty neukazuje.
 | Co vidíte | Proč | Co udělat |
 |---|---|---|
 | *„Vyúčtování vyžaduje ruční posouzení a nelze ho schválit“* | Sazba stravného je nižší než zákonné minimum, chybí účinná sazba, nebo jde o zahraniční cestu | Opravte sazbu, nebo cestu vyúčtujte mimo aplikaci. |
+| *„Mzdy za … jsou uzavřené“* při promítnutí | Mzdový běh za období vyúčtování je už schválený | V otevřeném okně zvolte měsíc, jehož mzdy ještě nejsou schválené, a klikněte na **Přesunout**. Patří-li náhrada do původního měsíce nebo vztah mezitím skončil, vyžádejte opravu mzdového běhu. |
+| *„Pracovní cesta už je promítnutá do mzdy …“* | Z cesty vznikly mzdové vstupy, nejde ji smazat, zrušit ani přesunout | Rozdíl zadejte novým mzdovým vstupem v otevřeném měsíci (viz [§ 78.5.2](#7852-stavy-cesty)). |
 | *„Zadaný čas odjezdu nebo příjezdu v této časové zóně neexistuje“* | Zvolená hodina při přechodu na letní čas neexistuje | Zvolte jiný čas. |
 | Do mzdy šel celý nárok, i když zaměstnanec dostal zálohu z pokladny | Záloha nebyla správně zapsaná před schválením | Ověřte vyúčtování a zálohu. Schválenou cestu nelze přepsat a opakované promítnutí chybějící odečet nepřidá; rozdíl vypořádejte opravnou revizí mzdy a doložte účetně. |
 | *„Záloha převýšila nárok. Zaměstnanec vrací do pokladny …“* | Záloha byla vyšší než nárok | Přeplatek se ze mzdy nesráží; přijměte ho pokladním dokladem. |
@@ -121,6 +123,20 @@ Cesta je **Rozpracovaná**, **Schválená**, **Promítnutá do mzdy** nebo
 **Zrušená**. Rozpracovaný výpočet není účetním dokladem ani příkazem
 k úhradě. **Upravovat lze jen rozpracovanou cestu.** Schválením se cesta
 vyúčtuje a její podklady se již nepřepisují; schválená cesta už termín nemá.
+
+Dokud schválená cesta není promítnutá do mzdy, může uživatel s právem schvalovat:
+
+- **Přesunout do jiného měsíce**, jehož mzdy ještě nejsou schválené. Výpočet
+  náhrad se nemění, řídí se dny cesty.
+- **Zrušit cestu**, která se nekonala. Zůstane v evidenci jako zrušená
+  a zrušení nejde vrátit.
+
+Cestu **promítnutou do mzdy** už neuvolníte. Rozdíl opravte novým mzdovým
+vstupem v měsíci, jehož mzdy ještě nejsou schválené
+([Mzdové složky a vstupy](91_Mzdove_slozky_a_vstupy.md)). Doplatek zadejte
+kladnou částkou na složku **Cestovní náhrada do zákonného limitu** nebo
+**Nadlimitní cestovní náhrada**, přeplatek nezdaněné náhrady zápornou částkou
+na složku **Cestovní náhrada do zákonného limitu**.
 
 ### 78.5.3 Promítnutí do mzdy a lhůty
 

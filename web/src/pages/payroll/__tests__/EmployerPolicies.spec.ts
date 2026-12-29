@@ -1,3 +1,4 @@
+import { formatDate } from '@/composables/useFormat'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import type { PayrollEmployerPolicy, PayrollSetupCheck } from '@/api/payroll'
@@ -259,7 +260,7 @@ describe('EmployerPolicies', () => {
     await flushPromises()
 
     expect(m.employerPolicies).toHaveBeenLastCalledWith(undefined, { limit: 25, offset: 25 })
-    expect(wrapper.find('table').text()).toContain('2029-01-01')
+    expect(wrapper.find('table').text()).toContain(formatDate('2029-01-01'))
     expect(wrapper.find('table').text()).not.toContain('2030-01-01')
 
     wrapper.unmount()

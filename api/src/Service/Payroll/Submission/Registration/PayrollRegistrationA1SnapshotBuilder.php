@@ -275,7 +275,7 @@ final class PayrollRegistrationA1SnapshotBuilder
                     'registration_regzec_a1_foreign_data_missing',
                     'Doklad totožnosti a rozhodnutí o přístupu na trh práce chybí. '
                         . 'U zaměstnance bez českého státního občanství je ČSSZ '
-                        . 'vyžaduje. Vyplňte obojí přímo v tomhle formuláři.',
+                        . 'vyžaduje. Vyplňte obojí ' . PayrollRegistrationFieldVocabulary::IN_FORM . '.',
                     'proof_identity',
                 );
             }
@@ -320,8 +320,8 @@ final class PayrollRegistrationA1SnapshotBuilder
                 'registration_regzec_a1_czech_residence_missing',
                 'Adresa pobytu v ČR chybí. Zaměstnanec s trvalým pobytem mimo '
                 . 'ČR ji musí mít vyplněnou — výjimka platí jen pro dojíždějící '
-                . 'z Německa, Rakouska, Polska a Slovenska. Vyplňte ji přímo '
-                . 'v tomhle formuláři.',
+                . 'z Německa, Rakouska, Polska a Slovenska. Vyplňte ji '
+                . PayrollRegistrationFieldVocabulary::IN_FORM . '.',
                 'czech_residence_address',
             );
         }
@@ -336,7 +336,7 @@ final class PayrollRegistrationA1SnapshotBuilder
                 'registration_regzec_a1_tax_residence_address_missing',
                 'Adresa bydliště ve státě daňové rezidence chybí. U daňového '
                 . 'rezidenta jiného státu než ČR ji ČSSZ vyžaduje. Vyplňte ji '
-                . 'přímo v tomhle formuláři.',
+                . PayrollRegistrationFieldVocabulary::IN_FORM . '.',
                 'tax_residency.residence_address',
             );
         }

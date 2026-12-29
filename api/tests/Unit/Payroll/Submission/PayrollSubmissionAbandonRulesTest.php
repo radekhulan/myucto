@@ -110,6 +110,23 @@ final class PayrollSubmissionAbandonRulesTest extends TestCase
         ]));
     }
 
+    /** Uzavřený pokus uvolněný po zamítnutí nese místo přepsaného stavu vlastní záznam. */
+    public function testReleasedClosedAttemptAllowsRetry(): void
+    {
+        foreach (['completed', 'expired', 'failed'] as $status) {
+            $attempt = [
+                'status' => $status,
+                'error_code' => 'jmhz_protocol_not_delivered',
+                'sent_at' => '2026-09-04 08:30:00',
+                'released_at' => null,
+            ];
+            self::assertFalse(PayrollDispatchGate::attemptAllowsRetry($attempt));
+            self::assertTrue(PayrollDispatchGate::attemptAllowsRetry(
+                ['released_at' => '2026-09-20 10:00:00'] + $attempt,
+            ));
+        }
+    }
+
     /** Původní pravidlo zůstává: co aplikaci neopustilo, jde poslat znovu. */
     public function testFailedBeforeSendingStillAllowsRetry(): void
     {
@@ -150,12 +167,17 @@ final class PayrollSubmissionAbandonRulesTest extends TestCase
             'Pokus čekající na protokol je právě ten, kvůli kterému zahození vzniklo.',
         );
         // Ostatní otevřené stavy tím nesmí vypadnout.
-        foreach (['prepared', 'sent', 'completed'] as $open) {
+        foreach (['prepared', 'sent', 'possibly_delivered'] as $open) {
             self::assertContains($open, $statuses);
         }
-        // Terminální stavy se zahazovat nemají — nic už nedrží otevřené.
-        foreach (['failed', 'expired'] as $terminal) {
+        // Uzavřené pokusy ledger přepsat nedovolí; zahození je jen uvolní.
+        $closed = (new \ReflectionClassConstant(
+            PayrollSubmissionAbandonService::class,
+            'CLOSED_ATTEMPT_STATUSES',
+        ))->getValue();
+        foreach (['completed', 'failed', 'expired'] as $terminal) {
             self::assertNotContains($terminal, $statuses);
+            self::assertContains($terminal, $closed);
         }
     }
 
@@ -182,6 +204,7 @@ final class PayrollSubmissionAbandonRulesTest extends TestCase
             (string) preg_replace('/\s+/', ' ', $sql),
             'Fronta odeslání musí znát tytéž výjimky jako PayrollDispatchGate.',
         );
+        self::assertStringContainsString('AND attempt.released_at IS NULL', $sql);
     }
 
     /**

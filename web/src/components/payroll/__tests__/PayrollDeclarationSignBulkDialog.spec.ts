@@ -56,6 +56,18 @@ describe('PayrollDeclarationSignBulkDialog', () => {
     m.declarationSignBulkApply.mockReset()
   })
 
+  it('otevřený z běhu předvyplní rok kontrolovaného období, ne letošek', async () => {
+    m.declarationSignBulkPreview.mockResolvedValue(preview())
+    const nextYear = new Date().getFullYear() + 1
+    const wrapper = mount(PayrollDeclarationSignBulkDialog, { ...MOUNT, props: { period: `${nextYear}-02` } })
+    await flushPromises()
+
+    const call = m.declarationSignBulkPreview.mock.calls[0]![0]
+    expect(call.year).toBe(nextYear)
+    expect(Number(call.signed_on.slice(0, 4))).toBe(nextYear - 1)
+    expect((wrapper.get('[data-test="declaration-sign-bulk-year"]').element as HTMLInputElement).value).toBe(String(nextYear))
+  })
+
   it('ukáže upozornění, náhled po osobách a zapíše jen vybrané připravené osoby po potvrzení', async () => {
     m.declarationSignBulkPreview.mockResolvedValue(preview())
     m.declarationSignBulkApply.mockResolvedValue({

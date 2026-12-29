@@ -294,7 +294,7 @@ final class PayrollPaymentBatchBuilder
              * `due_on` závazku je ZÁKONNÝ TERMÍN. Lhůta u pojistného i u daně
              * se ale plní připsáním na účet instituce, ne podáním příkazu —
              * příkaz proto datujeme o rezervu na mezibankovní převod dřív.
-             * Viz PayrollLevyPaymentDate (§ 9 odst. 2 zák. 589/1992 Sb.).
+             * Viz PayrollLevyPaymentDate (§ 19 odst. 2 zák. 589/1992 Sb.).
              *
              * Předsouvá se jen dávka složená VÝHRADNĚ z odvodů. Čistá mzda má
              * v `due_on` datum výplaty a to se posouvat nesmí; smíšenou dávku

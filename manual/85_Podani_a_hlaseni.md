@@ -674,6 +674,7 @@ výslovně zapsané, že podání proběhlo jinudy a kdy.
 |---|---|---|
 | Protokol ČSSZ hlásí chybu 103 (chybí pověření k e-službě) | U OSSZ není v registru podávajících zapsané pověření k e-službě (NEMPRI a HZUPN, nebo OZUSPOJ), nebo tam chybí certifikát, kterým je podání podepsané. Nejde o vadu podání. | Nechte pověření nebo certifikát zapsat na OSSZ ([§ 85.2.1](#8521-podani-pres-vrep-zmocneni-a-registrace-certifikatu)). Pak na záložce **K odeslání** klikněte na **Zahodit a podat znovu**. |
 | Podání zůstává **Převzato, čeká na protokol** a odpověď nepřichází | ČSSZ zprávu převzala, ale zpracovat ji odmítla (typicky certifikát není v registru podávajících) | Záložka **K odeslání**, **Zahodit a podat znovu** s odpovědí úřadu jako důvodem ([§ 85.14.4](#85144-fronta-k-odeslani)). |
+| **Zahodit a podat znovu** hlásí, že ČSSZ potvrdila převzetí a výsledek není doložený | ČSSZ JMHZ převzala, ale protokol do aplikace nedorazil. Bez něj se neví, jestli hlášení u ČSSZ neleží. | Stáhněte protokol z datové schránky nebo z ePortálu ČSSZ a na záložce **Odesláno** ho načtěte tlačítkem **Načíst protokol z datové schránky**. Dokládá-li zamítnutí, podání zahoďte a podejte znovu. Pokud ČSSZ hlášení přijala, použijte **Označit jako přijaté ručně** ([§ 85.11](#8511-krok-za-krokem-rucni-potvrzeni-prijeti-jmhz)). |
 | Pokus má stav **Možná doručeno** a **Odeslat** je nedostupné | Požadavek odešel, ale odpověď nedorazila; nedá se poznat, jestli ji ČSSZ převzala | Dohledejte protokol (**Otevřít datovou schránku**, ePortál) a načtěte ho tlačítkem **Načíst protokol**. Jen když nikde není, klikněte na **Potvrdit opakování**. |
 | U pokusu je **Originál podání je u ČSSZ** | ČSSZ na opakované odeslání odpověděla chybou 20022, shodné podání už má | Znovu neodesílejte. Doložte nebo načtěte protokol originálu. |
 | Červený štítek **Rozpor s protokolem** | Ověřený protokol ČSSZ nesouhlasí s ručním potvrzením přijetí | Zkontrolujte hlášení podle protokolu; stav podání se řídí protokolem. |
@@ -1026,7 +1027,8 @@ se zařadí do její odchozí fronty a fronta hned nabídne výběr způsobu
 přihlášení (Mobilní klíč, jméno a heslo, jméno, heslo a SMS kód, systémový
 certifikát, u jediné zprávy i odesílací bránu); vybraná podání odejdou jedním
 přihlášením. Zpráva, která v odchozí frontě datové schránky čeká na
-přihlášení, má u řádku tlačítko **Odeslat datovkou**.
+přihlášení, má u řádku tlačítko **Odeslat datovkou**. Když čekající zprávu
+v odchozí frontě zrušíte, podání zůstane připravené a jde zařadit znovu.
 
 **Proč podání nejde odeslat.** Fronta ukazuje i podání, která odeslat nejde,
 a u každého uvádí důvod: typicky že podání ještě není zmrazené, že už bylo
@@ -1160,7 +1162,7 @@ Jsou na to tři cesty a liší se tím, co po nich zůstane:
 <!-- cols: 26 26 48 -->
 | Akce | Kde | Co udělá |
 |---|---|---|
-| **Zahodit a podat znovu** | u podání na záložce **K odeslání** | Pokus dostane konečný stav a přestane blokovat další odeslání. V historii zůstane i s tím, co úřad odpověděl. |
+| **Zahodit a podat znovu** | u podání na záložce **K odeslání** | Pokus přestane blokovat další odeslání a v historii zůstane i s tím, co úřad odpověděl. Zamítnuté hlášení JMHZ dostane nový GUID (rozdělené do balíků ve všech balících naráz) a jde poslat přes VREP i datovou schránkou, i když původní zpráva už byla doručená. |
 | **Smazat pokus** | u pokusu v historii na záložce **Odesláno** | Řádek z historie zmizí úplně. Zůstane po něm jen záznam v auditním logu. |
 | **Potvrdit opakování** | u pokusu „Možná doručeno“ (fronta i **Odesláno**) | Po dohledání protokolu uvolní odeslání téhož dokumentu se stejným GUID. Pokus zůstane v historii i s důvodem. |
 
@@ -1171,8 +1173,8 @@ znovu z opraveného běhu. Podání, která už byla odeslána, mají pokus o od
 nebo čekají v odchozí frontě datové schránky, se tím nemění. Zrušení se eviduje
 v historii mzdového běhu.
 
-**Zrušit přípravu.** Připravené řádné měsíční hlášení (i ročníku 2027)
-a přehled o platbě pojistného, které se ještě neodesílaly, mají na záložce
+**Zrušit přípravu.** Připravené řádné měsíční hlášení (i ročníku 2027),
+přehled o platbě pojistného a oznámení HOZ, které se ještě neodesílaly, mají na záložce
 **K odeslání** tlačítko **Zrušit přípravu**. Přípravu tak můžete
 zrušit i ručně. Aplikace se zeptá na důvod
 a zrušením potvrzujete, že hlášení neodešlo ani ručně přes ePortál ČSSZ ze
@@ -2860,6 +2862,9 @@ události, které se teprve budou podávat. Zkontrolujte v archivu, zda starší
 PDF již odešlo. Pokud stále čeká ve frontě, zrušte neodeslanou zprávu a
 sestavte HOZ znovu ze stejných událostí. Podklady dřívějších příprav i
 odeslaných oznámení zůstanou v historii.
+Stejně postupujte u VoZP (201) a ZPŠ (209), které od 1. 1. 2027 místo PDF
+přijímají XML. HOZ v dřívějším formátu aplikace neodešle a vyzve k nové
+přípravě.
 [Metodika VZP k předávání dat](https://www.vzp.cz/platci/informace/povinnosti-platcu-metodika/3-8-predavani-dat-pres-portal-vzp)
 
 HOZ i PPZ se podávají přímo zdravotní pojišťovně i po zavedení JMHZ. Tento
@@ -2887,8 +2892,11 @@ dokumenty si v historii ponechávají původní verzi. Pokud rozpracované HOZ
 událostí. [Formuláře OZP](https://www.ozp.cz/formulare/platci), [Pokyny OZP pro rok 2027](https://benefity.ozp.cz/aktuality/aktualita-platba-a-sazby-pojistneho-v-roce-2027)
 
 U VZP použije MyÚčto formát podle dne přípravy i tehdy, když v lednu
-připravujete prosincový PPZ. Před novou přípravou přehledu zrušte původní
-přípravu, pokud jste ji ještě neodeslali. Pokud má sídlo jen číslo popisné,
+připravujete prosincový PPZ. Neodeslanou přípravu ve starém formátu nahradí
+nová příprava sama; původní zůstane v historii jako **Včas zrušeno**. Čeká-li
+přehled ve frontě datové schránky, nejdřív tam neodeslanou zprávu zrušte.
+Přehled, který už odešel, se znovu nepřipravuje a tlačítko pro stažení vrátí
+soubor, který pojišťovna dostala. Pokud má sídlo jen číslo popisné,
 ověřte u VZP vyplnění povinného pole Ulice nebo použijte formulář ve VZP Pointu.
 
 Pro oznámení zaměstnavatele (HOZ) VoZP používá MyÚčto schránku ústředí
@@ -3479,8 +3487,9 @@ z dokončeného ročního zúčtování. Částka se z povinnosti znovu neodeč�
 pod ročním zúčtováním a roční uzávěrkou. Vybíráte rok (výchozí je loňský)
 a typ vyúčtování: řádné, řádné opravné, dodatečné nebo dodatečné opravné.
 U obou dodatečných variant se navíc zadává datum zjištění důvodů (§ 141
-odst. 5 daňového řádu). Víc se ručně vyplnit nedá: **žádnou částku ani řádek
-nelze přepsat**, podklad je průmět schválených mzdových běhů a v roce
+odst. 5 daňového řádu). Kromě srážkové daně z mezd vyplacených mimo aplikaci
+(viz níže) se víc ručně vyplnit nedá: **žádnou částku ani řádek nelze
+přepsat**, podklad je průmět schválených mzdových běhů a v roce
 přechodu i počátečních stavů za převzaté měsíce.
 
 Pokud jsou dostupné oba tiskopisy, panel ukazuje tři dlaždice (zálohy, které měly být sraženy, skutečně
@@ -3499,6 +3508,16 @@ a počáteční stav za ten měsíc chybí, vyúčtování se nesestaví: panel 
 komu a za které měsíce chybí, s odkazem na kartu zaměstnance. Jak převzaté
 měsíce doplnit, popisuje kapitola
 [Přechod mezd v průběhu roku](113_Prechod_mezd_v_prubehu_roku.md).
+
+**Srážková daň ze mzdy vyplacené mimo MyÚčto.** Srážková daň patří do měsíce
+výplaty. Začnete-li v MyÚčtu lednovou mzdou, prosincová mzda vyplacená v lednu
+z předchozího programu v podkladu chybí a panel na to upozorní. Doplňte pod
+tabulkou měsíc výplaty a sraženou daň a klikněte na **Doplnit do vyúčtování**.
+Pokud daň sražena nebyla, zadejte nulu. Částka se uvede i jako odvedená, proto
+ji ověřte proti osobnímu daňovému účtu. Údaj platí pro zobrazený náhled
+a stažené XML DPSVD2 a neukládá se. Při dalším stažení, třeba opravného
+vyúčtování, ho zadejte znovu. Je-li předchozí měsíc v MyÚčtu zpracovaný,
+doplnění se nenabízí.
 
 Podklad je vždy zmrazený výsledek schválených revizí nebo uložené počáteční
 stavy, nikdy nový výpočet. Do přílohy č. 1 se počítají zaměstnanci podle obce
@@ -3522,7 +3541,9 @@ obcí, a co číselník nepokrývá, zůstane prázdné.
 - **Řádky „finanční úřad na žádost vrátil, převedl nebo použil“** podle § 35d
   odst. 5 a 9 zůstávají nulové ze stejného důvodu.
 - **Rozdíl u dodatečného vyúčtování** se nepočítá: musel by být znám obsah
-  původního podání jako celku, ne jen dnešní stav mezd. U dodatečné varianty
+  původního podání jako celku, ne jen dnešní stav mezd. V XML je u něj nula
+  a panel na to upozorní, před podáním rozdíl doplňte v EPO (DPZVD6
+  sloupec 10, DPSVD2 sloupec 9). U dodatečné varianty
   se navíc vynechává část II. a dva sloupce části I.
 
 **Výstup.** Každý dostupný tiskopis má vlastní tlačítko pro stažení XML pro EPO. Každé stažení
@@ -3571,9 +3592,17 @@ Podklad je zmrazený výsledek schválených mzdových revizí za daný měsíc,
 sečtený přes všechny mzdové účtárny firmy; žádost jde na jeden finanční úřad
 za celou firmu. Druhý výpočet nevzniká. Rozdělení mezi obě žádosti
 potřebovalo pravidlo, které zákon nedává, a je zvolené takto: **sražené
-zálohy kryjí nejdřív měsíční bonusy, zbytek doplatky**. Obě žádosti musí dát
+zálohy kryjí nejdřív měsíční bonusy, pak doplatek na bonusu a nakonec
+přeplatek na dani**. Od roku 2027 se k zálohám počítají i zálohy ze
+samostatného základu podle § 6 odst. 4.
+
+**Přeplatek na dani z ročního zúčtování do žádosti nepatří.** Aplikace ho
+v náhledu uvede zvlášť. Přesáhne-li zálohy měsíce, odečtěte ho od dalších
+odvodů záloh, nejdéle do konce roku, nebo požádejte finanční úřad o vrácení
+přeplatku (§ 38ch odst. 5). Obě žádosti a nezapočtený přeplatek musí dát
 dohromady přesně tu částku, kterou aplikace zaúčtovala jako pohledávku za
-finančním úřadem; nesouhlas by podání zastavil. V jedenácti měsících v roce,
+finančním úřadem; nesouhlas by podání zastavil. Zastaví ho i neshoda mezi
+doplatkem ve mzdě a provedeným ročním zúčtováním. V jedenácti měsících v roce,
 kdy se roční zúčtování nevyplácí, na pořadí stejně nezáleží.
 
 Vyžaduje se zapnuté vedení mezd, oprávnění ke mzdovým sestavám a k exportu.

@@ -160,11 +160,19 @@ final readonly class HealthInsuranceIsdsSubmissionService
         }
 
         $vozpBulk = $insurerCode === '201' && $bulkNotification;
-        $row = $vozpBulk ? $this->findExistingVozpBulkMessage($supplierId, $environment, $submissionId) : null;
+        $row = $this->findExistingMessage($supplierId, $environment, $submissionId);
         $generation = null;
         if ($row !== null && ($row['dispatch_state'] === 'cancelled'
+            || $row['acceptance_state'] === 'rejected'
             || ($row['dispatch_state'] === 'failed' && $row['last_error_code'] === HealthInsurerChannelCatalog::VOZP_RECIPIENT_CHANGED))
         ) {
+            if ($this->submissions->hasActiveIsdsOutbox($supplierId, $environment, $submissionId, includeIsdsEvidence: true)) {
+                throw new SubmissionChannelException(
+                    'health_submission_already_dispatched',
+                    'K podání už existuje jiná zpráva nebo stopa po odeslání datovou schránkou. Výsledek ověřte v odchozí frontě, druhé odeslání by mohlo být duplicitní.',
+                    409,
+                );
+            }
             $generation = (int) $row['id'];
             $row = null;
         }
@@ -221,7 +229,7 @@ final readonly class HealthInsuranceIsdsSubmissionService
     }
 
     /** @return array<string,mixed>|null */
-    private function findExistingVozpBulkMessage(int $supplierId, string $environment, int $submissionId): ?array
+    private function findExistingMessage(int $supplierId, string $environment, int $submissionId): ?array
     {
         $existing = $this->submissions->findDispatchOutboxForSubmission($supplierId, $environment, $submissionId);
         if ($existing === null) {

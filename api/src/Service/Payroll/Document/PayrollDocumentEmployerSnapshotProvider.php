@@ -138,7 +138,7 @@ final class PayrollDocumentEmployerSnapshotProvider
     private function requiredText(array $row, string $field): string
     {
         return $this->nullableText($row, $field)
-            ?? throw new \DomainException(self::missingFieldMessage($field));
+            ?? throw new PayrollDocumentEmployerDataMissingException(self::missingFieldMessage($field));
     }
 
     /** @param array<string,mixed> $row */

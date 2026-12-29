@@ -19,6 +19,7 @@ final class PayrollMonthGuide
         'time_month_missing',
         'draft_inputs_present',
         'employment_without_inputs',
+        PayrollRunMissingBaseWage::CODE,
         'hourly_claim_component_conflict',
         'recurring_component_without_input',
         'absence_pending_decision',

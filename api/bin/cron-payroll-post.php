@@ -63,7 +63,7 @@ $container = Bootstrap::buildContainer();
 $conn = $container->get(\MyInvoice\Infrastructure\Database\Connection::class);
 $pdo = $conn->pdo();
 
-/** @var PayrollAutoPostService $service */
+/** @var \MyInvoice\Service\Accounting\Payroll\PayrollAutoPostService $service */
 $service = $container->get(PayrollAutoPostService::class);
 
 $run = CronRun::start($pdo, 'cron-payroll-post');

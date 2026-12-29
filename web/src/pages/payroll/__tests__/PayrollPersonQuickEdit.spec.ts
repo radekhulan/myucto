@@ -296,6 +296,19 @@ describe('PayrollPersonQuickEdit', () => {
     expect(wrapper.get<HTMLInputElement>('[data-test="monthly-gross"]').element.value).toBe('42000')
   })
 
+  it('mzdu „46 000" s oddělením tisíců přijme a nesmysl odmítne', async () => {
+    const wrapper = await mountedEditor()
+    await wrapper.get('[data-test="monthly-gross"]').setValue('46 tisíc')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.savePersonQuickEdit).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-test="monthly-gross"]').setValue('46 000')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.savePersonQuickEdit.mock.calls[0][1].employment.monthly_gross_minor).toBe(4_600_000)
+  })
+
   it('uloží profil a primární vztah jedním atomickým požadavkem s oběma verzemi', async () => {
     const wrapper = await mountedEditor()
 
@@ -921,9 +934,13 @@ describe('PayrollPersonQuickEdit na kartě osoby (společné Uložit)', () => {
     await wrapper.get('[data-test="weekly-hours"]').setValue('20')
     expect(registry!.dirtySections.value.map(section => section.label())).toEqual(['payroll.people.quick_edit.title'])
 
+    mocks.savePersonQuickEdit.mockRejectedValueOnce(new Error('offline'))
+    expect(await registry!.saveAll()).toBe(false)
+    expect(registry!.failedSection.value?.problem?.()).toBe(wrapper.get('[role="alert"]').text())
+
     expect(await registry!.saveAll()).toBe(true)
     await flushPromises()
-    expect(mocks.savePersonQuickEdit).toHaveBeenCalledTimes(1)
+    expect(mocks.savePersonQuickEdit).toHaveBeenCalledTimes(2)
     expect(registry!.hasChanges.value).toBe(false)
   })
 })

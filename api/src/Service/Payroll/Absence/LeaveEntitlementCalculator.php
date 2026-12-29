@@ -64,8 +64,9 @@ final class LeaveEntitlementCalculator
         $effectiveWeeklyMinutes = in_array($relationType, ['dpp', 'dpc'], true)
             ? $rules->leaveAgreementWeeklyMinutes()
             : $weeklyMinutes;
-        $uncappedWorkedWeekMultiples = intdiv($workedEquivalentMinutes, $effectiveWeeklyMinutes);
-        $workedWeekMultiples = min($uncappedWorkedWeekMultiples, $weeksPerYear);
+        // § 213 odst. 5 ZP: za každou další odpracovanou týdenní pracovní dobu nad
+        // 52násobek přísluší další dvaapadesátina, proto tu není strop.
+        $workedWeekMultiples = intdiv($workedEquivalentMinutes, $effectiveWeeklyMinutes);
         if ($workedWeekMultiples < $minimumWeekMultiples) {
             throw new InvalidArgumentException(
                 'Pro vznik nároku musí být započten alespoň'
@@ -99,7 +100,6 @@ final class LeaveEntitlementCalculator
                 'continuous_calendar_days' => $continuousCalendarDays,
                 'minimum_continuous_calendar_days' => $minimumCalendarDays,
                 'worked_equivalent_minutes' => $workedEquivalentMinutes,
-                'uncapped_worked_week_multiples' => $uncappedWorkedWeekMultiples,
                 'worked_week_multiples' => $workedWeekMultiples,
                 'weeks_per_year' => $weeksPerYear,
                 'entitlement_minutes' => $entitlementMinutes,

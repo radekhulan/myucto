@@ -58,7 +58,7 @@ final class LeaveEntitlementCalculatorTest extends TestCase
         );
     }
 
-    public function testWorkedTimeCannotCreateMoreThanFullYearEntitlement(): void
+    public function testEveryWorkedWeekAboveFiftyTwoExtendsTheEntitlement(): void
     {
         $result = $this->calculator()->calculate(
             '2026-01-01',
@@ -67,11 +67,12 @@ final class LeaveEntitlementCalculatorTest extends TestCase
             4,
             365,
             134_400,
-            'Přesčas a náhradní doby ručně ověřeny.',
+            'Rozvržené směny a náhradní doby ručně ověřeny.',
         );
 
-        self::assertSame(52, $result->workedWeekMultiples);
-        self::assertSame(9_600, $result->entitlementMinutes);
+        // § 213 odst. 5 ZP: 160 h * 56/52 = 172,3 h, zaokrouhleno na 173 h.
+        self::assertSame(56, $result->workedWeekMultiples);
+        self::assertSame(10_380, $result->entitlementMinutes);
     }
 
     public function testEntitlementBelowStatutoryMinimumWeeksFailsClosed(): void

@@ -1,0 +1,548 @@
+{
+  "max_gaps": 3,
+  "axes": {
+    "prelom_roku": "Událost, výplata nebo podání přes 31. 12. (pravidla dvou let, tiskopis dvou let)",
+    "prevzato": "Období před začátkem vedení mezd v MyÚčtu nebo předchozí plátce",
+    "oprava_po_schvaleni": "Změna podkladu po schválení nebo odeslání",
+    "znovu_po_zamitnuti": "Zrušení, zahození nebo zamítnutí a nové provedení téže akce",
+    "soubeh": "Více vztahů jedné osoby nebo souběžné zpracování",
+    "hranice": "Zákonná mez, zaokrouhlení nebo limit počtu položek"
+  },
+  "areas": {
+    "dochazka": {
+      "title": "Import docházky",
+      "cells": {
+        "prelom_roku": {
+          "tests": [
+            "AttendanceImportServiceTest::testTwoHundredContractsAcrossYearBoundaryWithCorrectionAndReplay"
+          ]
+        },
+        "prevzato": {
+          "gap": "Import docházky za měsíc před začátkem vedení mezd nemá test."
+        },
+        "oprava_po_schvaleni": {
+          "tests": [
+            "AttendanceTimeApprovalTest::testCorrectedBatchDoesNotOverwriteApprovedMonth"
+          ]
+        },
+        "znovu_po_zamitnuti": {
+          "tests": [
+            "AttendanceImportServiceTest::testRepeatedApplyReturnsTheSameBatch"
+          ]
+        },
+        "soubeh": {
+          "tests": [
+            "AttendanceImportServiceTest::testParallelContractsKeepSeparateHoursAndBonusesAfterSavedName"
+          ]
+        },
+        "hranice": {
+          "tests": [
+            "AttendanceDecimalTest::testScaledRoundsHalfUpAwayFromZero"
+          ]
+        }
+      }
+    },
+    "absence": {
+      "title": "Nepřítomnosti a náhrada při DPN",
+      "cells": {
+        "prelom_roku": {
+          "tests": [
+            "PayrollStatutoryOracleTest::testSicknessCompensationAcrossNewYearMatchesIndependentCalculation",
+            "PayrollE2eHppAbsenceTest::testCrossYearCancellationNeedsBothApprovedMonthsOfTheAffectedEmployment"
+          ]
+        },
+        "prevzato": {
+          "tests": [
+            "PayrollYearCloseTest::testCancelledLeaveInTakenOverMonthDoesNotBlockClose",
+            "PayrollSicknessFullFlowTest::testCarriedWindowDaysMoveCaseStartAndDeadline"
+          ]
+        },
+        "oprava_po_schvaleni": {
+          "tests": [
+            "PayrollYearCloseTest::testRepairClearsOnlyCorrectionsNoValidPayrollContains"
+          ]
+        },
+        "znovu_po_zamitnuti": {
+          "tests": [
+            "PayrollAbsenceApiTest::testRejectedAbsenceCanBeApprovedAfterAll"
+          ]
+        },
+        "soubeh": {
+          "tests": [
+            "PayrollSicknessCompensationChainTest::testConcurrentEmploymentsHaveTheirOwnCompensationWindow"
+          ]
+        },
+        "hranice": {
+          "tests": [
+            "PayrollE2eHppAbsenceTest::testSicknessAcrossMonthBoundaryPaysWageCompensationForTenWorkdays"
+          ]
+        }
+      }
+    },
+    "dovolena": {
+      "title": "Nárok na dovolenou",
+      "cells": {
+        "prelom_roku": {
+          "tests": [
+            "PayrollEmploymentTerminationServiceTest::testLeaveCarriedOverFromPreviousYearIsPaidOutOnTermination"
+          ]
+        },
+        "prevzato": {
+          "tests": [
+            "AutomaticLeaveEntitlementPredecessorTest::testTakenOverLeaveBalanceIsNotCalculatedAgain"
+          ]
+        },
+        "oprava_po_schvaleni": {
+          "tests": [
+            "PayrollAbsenceApiTest::testNewEntitlementRevisionReversesPreviousLedgerEntry"
+          ]
+        },
+        "znovu_po_zamitnuti": {
+          "tests": [
+            "PayrollAbsenceDeletionApiTest::testLatestEntitlementRevisionIsDeletableTogetherWithItsLedgerEntries"
+          ]
+        },
+        "soubeh": {
+          "tests": [
+            "PayrollAbsenceApiTest::testConcurrentEmploymentsKeepSeparateLeaveBalances"
+          ]
+        },
+        "hranice": {
+          "tests": [
+            "PayrollStatutoryOracleTest::testLeaveEntitlementMatchesIndependentCalculation",
+            "LeaveAbsenceCreditLimiterTest::testSicknessAndParentalLeaveShareTheTwentyWeekLimit",
+            "LeaveAbsenceCreditLimiterTest::testLimitedAbsencesNeedTwelveWeeksWorkedOutsideThem"
+          ]
+        }
+      }
+    },
+    "mesicni_vypocet": {
+      "title": "Měsíční výpočet mzdy, daně a pojistného",
+      "cells": {
+        "prelom_roku": {
+          "tests": [
+            "PayrollE2ePodaniYearTransitionTest::testDecember2026PaidInJanuaryUsesRuleset2026AndSpec14",
+            "PayrollE2ePodaniYearTransitionTest::testJanuary2027AfterDecemberUsesRuleset2027"
+          ]
+        },
+        "prevzato": {
+          "tests": [
+            "PayrollMidYearTransitionFlowTest::testTakeoverOfNineMonthsAndThreeRunsCloseTheYearWithMatchingTotals"
+          ]
+        },
+        "oprava_po_schvaleni": {
+          "tests": [
+            "PayrollE2eHpp2CorrectionTest::testCorrectionAfterFrozenUnsentReportEndsAsCorrectiveReport"
+          ]
+        },
+        "znovu_po_zamitnuti": {
+          "tests": [
+            "PayrollYearCloseTest::testSecondOfficeDraftBlocksClosingUntilCancelled"
+          ]
+        },
+        "soubeh": {
+          "tests": [
+            "SocialInsuranceMonthCalculatorTest::testAppliesAnnualMaximumOncePerPersonAcrossRelationships"
+          ]
+        },
+        "hranice": {
+          "tests": [
+            "PayrollStatutoryOracleTest::testMonthlyIncomeTaxMatchesIndependentCalculation",
+            "PayrollStatutoryOracleTest::testSocialAndHealthInsuranceMatchIndependentCalculation"
+          ]
+        }
+      }
+    },
+    "srazky": {
+      "title": "Exekuce a srážky ze mzdy",
+      "cells": {
+        "prelom_roku": {
+          "tests": [
+            "GarnishmentCalculatorTest::testDecemberWagePaidInJanuary2027UsesNewSharesAndRoundsOnce"
+          ]
+        },
+        "prevzato": {
+          "tests": [
+            "PayrollEnforcementReceivedCaseRunTest::testTakenOverClaimIsWithheldOnlyUpToTheRemainingDebt"
+          ]
+        },
+        "oprava_po_schvaleni": {
+          "tests": [
+            "PayrollDeductionAgreementLifecycleTest::testChangingAgreementAfterApprovedPayrollLeavesHistoricalResultIntact"
+          ]
+        },
+        "znovu_po_zamitnuti": {
+          "tests": [
+            "PayrollDeductionAgreementLifecycleTest::testEndedAgreementCanBeReopenedIntoPausedState"
+          ]
+        },
+        "soubeh": {
+          "tests": [
+            "GarnishmentAuditManualCasesTest::testNonPriorityEnforcementConcurrentWithInsolvencyIsSuspendedNotBlocking"
+          ]
+        },
+        "hranice": {
+          "tests": [
+            "PayrollStatutoryOracleTest::testGarnishmentMatchesIndependentCalculation"
+          ]
+        }
+      }
+    },
+    "rocni_zuctovani": {
+      "title": "Roční zúčtování",
+      "cells": {
+        "prelom_roku": {
+          "tests": [
+            "PayrollE2ePodaniAnnualSettlementTest::testRequestedSettlementIsComputedAndOverpaymentPaidOutsideTheNextYearBase"
+          ]
+        },
+        "prevzato": {
+          "tests": [
+            "AnnualSettlementIntegrationTest::testExternalCertificateRoundTripsAndOnlyCountsWhenComplete",
+            "AnnualSettlementIntegrationTest::testPriorPayerMustPrecedeLastEmployment"
+          ]
+        },
+        "oprava_po_schvaleni": {
+          "tests": [
+            "AnnualSettlementIntegrationTest::testLateDeclarationFromTheRequestIsUsedOnlyInTheSettlement",
+            "AnnualSettlementPayoutRunTest::testCorrectionKeepsApprovedRefundUntilReplacementIsApproved"
+          ]
+        },
+        "znovu_po_zamitnuti": {
+          "tests": [
+            "AnnualSettlementPayoutRunTest::testCancelledCalculationReturnsTheRefundToTheNextRunOnlyOnce"
+          ]
+        },
+        "soubeh": {
+          "tests": [
+            "AnnualSettlementEvidenceMonthsTest::testConcurrentEmploymentsShareTheSameEvidence",
+            "AnnualSettlementClaimMonthsTest::testChildOrderMayChangeWithinTheYear"
+          ]
+        },
+        "hranice": {
+          "tests": [
+            "PayrollStatutoryOracleTest::testAnnualSettlementMatchesIndependentCalculation",
+            "AnnualSettlementPriorPayerTest::testCertificateReceivedOnTheDeadlineIsStillInTime"
+          ]
+        }
+      }
+    },
+    "potvrzeni": {
+      "title": "Potvrzení o příjmech a evidenční listy",
+      "cells": {
+        "prelom_roku": {
+          "tests": [
+            "AnnualTaxCertificatePartnerSettlementTest::testOffsetPostedAfterJanuaryCutoffFailsClosed",
+            "AnnualTaxCertificateFormCatalogTest::testBothOfficialPatternsFor2027"
+          ]
+        },
+        "prevzato": {
+          "tests": [
+            "AnnualTaxCertificateSnapshotBuilderIntegrationTest::testCarriedMonthsCarryDeclarationChildrenAndDisability",
+            "EldpAnnualStatementTakeoverTest::testMonthPresentOnBothSidesIsTakenFromTheApprovedRevision"
+          ]
+        },
+        "oprava_po_schvaleni": {
+          "tests": [
+            "AnnualTaxCertificateSnapshotBuilderTest::testBothGroupsWithHellersCountActualIncomeOnRetroactiveSignature"
+          ]
+        },
+        "znovu_po_zamitnuti": {
+          "tests": [
+            "AnnualTaxCertificateSnapshotBuilderIntegrationTest::testBuildsAndArchivesBothImmutable2026Certificates"
+          ]
+        },
+        "soubeh": {
+          "tests": [
+            "EldpContinuedEmploymentTest::testConcurrentEmploymentsKeepTheirOwnStatements"
+          ]
+        },
+        "hranice": {
+          "tests": [
+            "AnnualTaxCertificateSnapshotBuilderTest::testMonthlyIncomeMayHaveHellersButTheTaxMayNot"
+          ]
+        }
+      }
+    },
+    "vyuctovani": {
+      "title": "Vyúčtování daně a žádosti o bonus",
+      "cells": {
+        "prelom_roku": {
+          "tests": [
+            "PayrollTaxStatementTest::testDecemberWithholdingPaidInJanuaryBelongsToTheFollowingYearOnly"
+          ]
+        },
+        "prevzato": {
+          "tests": [
+            "PayrollTaxStatementTakeoverTest::testTakenOverMonthsFillTheStatementFromOpeningBalances",
+            "PayrollTaxStatementTest::testFirstRunWithoutPredecessorWarnsAndAcceptsThePriorWithholding"
+          ]
+        },
+        "oprava_po_schvaleni": {
+          "tests": [
+            "TaxStatementXmlBuilderTest::testAdditionalStatementSaysThatTheDifferenceIsNotCalculated"
+          ]
+        },
+        "znovu_po_zamitnuti": {
+          "tests": [
+            "PayrollTaxStatementTest::testPriorWithholdingIsRefusedOnceThePredecessorIsInTheApplication"
+          ]
+        },
+        "soubeh": {
+          "tests": [
+            "TaxBonusClaimCalculatorTest::testBothFormsWhenAdvancesRunOutOnTheMonthlyBonus"
+          ]
+        },
+        "hranice": {
+          "tests": [
+            "TaxBonusClaimCalculatorTest::testFractionalHellerAmountsAreRoundedWithWarning"
+          ]
+        }
+      }
+    },
+    "jmhz": {
+      "title": "Měsíční hlášení JMHZ",
+      "cells": {
+        "prelom_roku": {
+          "tests": [
+            "JmhzAttributeProjectionTest::testVersion2027DocumentProjectsThroughDictionary2027"
+          ]
+        },
+        "prevzato": {
+          "tests": [
+            "JmhzConcurrentAgreementImportTest::testScenarioThroughActionIntoTakeoverYear"
+          ]
+        },
+        "oprava_po_schvaleni": {
+          "tests": [
+            "PayrollE2eHpp2CorrectionTest::testCorrectionAfterFrozenUnsentReportEndsAsCorrectiveReport"
+          ]
+        },
+        "znovu_po_zamitnuti": {
+          "tests": [
+            "JmhzSubmissionBridgeServiceTest::testEveryLifecycleStateHasAWayToSendAgainOrAReason",
+            "JmhzSubmissionBridgeServiceTest::testRejectedSplitSubmissionIsRefrozenAsAWhole"
+          ]
+        },
+        "soubeh": {
+          "tests": [
+            "JmhzConcurrentAgreementImportTest::test2027ConcurrentSeparateAdvanceReachesTheCorrectRelationshipAndThePersonTaxIsCountedOnce"
+          ]
+        },
+        "hranice": {
+          "tests": [
+            "JmhzAuditRelationshipMatrixTest::testSubLimitDppWithDeclarationPassesWithPartialCredit"
+          ]
+        }
+      }
+    },
+    "registrace": {
+      "title": "Registrace zaměstnavatele a zaměstnanců",
+      "cells": {
+        "prelom_roku": {
+          "tests": [
+            "PayrollRegistrationActionTest::testA3OfActiveEmploymentPreparedOn24DecemberIsRegzec27"
+          ]
+        },
+        "prevzato": {
+          "tests": [
+            "PayrollRegistrationA1SnapshotBuilderTest::testImportedAcceptedAgreementWithRealEducationStillBuilds"
+          ]
+        },
+        "oprava_po_schvaleni": {
+          "tests": [
+            "PayrollRegistrationActionTest::testA4AfterA2CorrectsUnemploymentDataOnly"
+          ]
+        },
+        "znovu_po_zamitnuti": {
+          "tests": [
+            "PayrollRegistrationActionTest::testCorrectionOfEndedEmploymentWaitsForRejectedA2",
+            "PayrollRegistrationActionTest::testStaleRegzec25ChangeIsPreparedAgainAsRegzec27"
+          ]
+        },
+        "soubeh": {
+          "tests": [
+            "PayrollRegistrationA1BatchTest::testTwoHundredPeopleAndConcurrentDppKeepIndependentResultsAcrossRetry"
+          ]
+        },
+        "hranice": {
+          "tests": [
+            "PayrollRegistrationChangeSweepRunnerTest::testBatchCeilingReportsTruncationInsteadOfRunningForever"
+          ]
+        }
+      }
+    },
+    "zdravotni_pojistovny": {
+      "title": "Zdravotní pojišťovny (HOZ, přehled o platbě)",
+      "cells": {
+        "prelom_roku": {
+          "tests": [
+            "PayrollHealthInsuranceIsdsSubmissionTest::testHozWithDecemberPdfRequiresReprepareForOtherInsurersToo"
+          ]
+        },
+        "prevzato": {
+          "gap": "Změna pojišťovny v měsíci převzetí mezd nemá test."
+        },
+        "oprava_po_schvaleni": {
+          "tests": [
+            "PayrollHealthInsuranceSubmissionTest::testCorrectionRevisionBeforeFirstFilingCreatesAndReplaysRegularOverview"
+          ]
+        },
+        "znovu_po_zamitnuti": {
+          "tests": [
+            "PayrollHealthInsuranceSubmissionTest::testEveryHealthLifecycleStateHasAWayToSendAgainOrAReason",
+            "PayrollHealthInsuranceSubmissionTest::testWithdrawnBulkNotificationCanBePreparedAgain"
+          ]
+        },
+        "soubeh": {
+          "tests": [
+            "PayrollHealthInsuranceSubmissionTest::testInsurerChangeOfPersonWithTwoEmploymentsIsReportedOnce"
+          ]
+        },
+        "hranice": {
+          "tests": [
+            "PayrollHealthInsuranceSubmissionTest::testEmptyHozSelectionNeverBecomesTheWholeBatch"
+          ]
+        }
+      }
+    },
+    "nemocenske_davky": {
+      "title": "Nemocenské dávky (NEMPRI, HZUPN)",
+      "cells": {
+        "prelom_roku": {
+          "tests": [
+            "NempriDecisivePeriodResolverTest::testEventIn2027StillCarriesDecisivePeriod"
+          ]
+        },
+        "prevzato": {
+          "tests": [
+            "NempriDecisivePeriodResolverTest::testTakeoverMonthUsesSection18ExcludedDays"
+          ]
+        },
+        "oprava_po_schvaleni": {
+          "tests": [
+            "PayrollSicknessFullFlowTest::testSettledNempriLocksOnlyItsOwnFieldsUntilCorrection"
+          ]
+        },
+        "znovu_po_zamitnuti": {
+          "tests": [
+            "PayrollSicknessFullFlowTest::testCancelledContinuationShortensCase"
+          ]
+        },
+        "soubeh": {
+          "tests": [
+            "PayrollSicknessFullFlowTest::testConcurrentEmploymentsHaveTheirOwnCaseAndDecisiveIncome"
+          ]
+        },
+        "hranice": {
+          "tests": [
+            "PayrollSicknessFullFlowTest::testIncapacityWithinWageCompensationWindowHasNoNempri"
+          ]
+        }
+      }
+    },
+    "uhrady": {
+      "title": "Závazky a platební příkazy",
+      "cells": {
+        "prelom_roku": {
+          "tests": [
+            "PayrollAccidentInsuranceLiabilityMaterializerTest::testAnnualCapResetInJanuaryDoesNotChangeLiabilityBase"
+          ]
+        },
+        "prevzato": {
+          "tests": [
+            "PayrollAccidentInsuranceLiabilityMaterializerTest::testTakeoverMonthBeforeStartPeriodContributesTakeoverBase"
+          ]
+        },
+        "oprava_po_schvaleni": {
+          "tests": [
+            "PayrollIncomeTaxLiabilityMaterializerTest::testCorrectionCreatesIndependentSignedDeltas"
+          ]
+        },
+        "znovu_po_zamitnuti": {
+          "tests": [
+            "PayrollEnforcementLiabilityMaterializerTest::testDecisionReleasesHistoricalDepositExactlyOnceAndPaymentReconciles"
+          ]
+        },
+        "soubeh": {
+          "tests": [
+            "PayrollPayoutRuleNetWageGapTest::testManualSplitRulesProduceBothPaymentTargets"
+          ]
+        },
+        "hranice": {
+          "tests": [
+            "PayrollBatchLimitContractTest::testEveryListLimitIsKnownToTheScreenOrExplained",
+            "PayrollBatchLimitContractTest::testWebBatchNeverExceedsTheServerLimit"
+          ]
+        }
+      }
+    },
+    "uzaverka_roku": {
+      "title": "Uzávěrka mzdového roku",
+      "cells": {
+        "prelom_roku": {
+          "tests": [
+            "PayrollMidYearTransitionFlowTest::testTakeoverOfNineMonthsAndThreeRunsCloseTheYearWithMatchingTotals"
+          ]
+        },
+        "prevzato": {
+          "tests": [
+            "PayrollYearCloseTest::testTakeoverMonthsWithoutOpeningBlockCloseAndLayersAreCompared"
+          ]
+        },
+        "oprava_po_schvaleni": {
+          "tests": [
+            "PayrollYearCloseTest::testOpenCorrectionBlocksClose",
+            "PayrollYearCloseTest::testRepairClearsOnlyCorrectionsNoValidPayrollContains"
+          ]
+        },
+        "znovu_po_zamitnuti": {
+          "tests": [
+            "PayrollYearCloseTest::testClosedYearBlocksRunMutationUntilReopened"
+          ]
+        },
+        "soubeh": {
+          "tests": [
+            "PayrollYearCloseTest::testSecondOfficeDraftBlocksClosingUntilCancelled"
+          ]
+        },
+        "hranice": {
+          "tests": [
+            "PayrollYearCloseTest::testMissingMonthFailsClosed"
+          ]
+        }
+      }
+    },
+    "cestovni_nahrady": {
+      "title": "Cestovní náhrady",
+      "cells": {
+        "prelom_roku": {
+          "tests": [
+            "BusinessTripCalculatorTest::testTripOverNewYearRaisesCompanyRateToTheNewYearMinimum"
+          ]
+        },
+        "prevzato": {
+          "na": "Cesta se vyúčtovává vždy v MyÚčtu, převzaté měsíce nesou jen úhrny."
+        },
+        "oprava_po_schvaleni": {
+          "gap": "Oprava vyúčtované cesty po schválení mzdy nemá test, aplikace cestu nedovolí zrušit ani smazat."
+        },
+        "znovu_po_zamitnuti": {
+          "tests": [
+            "PayrollTravelDeletionApiTest::testCancelKeepsTheTraceAndIsIdempotent"
+          ]
+        },
+        "soubeh": {
+          "tests": [
+            "PayrollTravelDeletionApiTest::testConcurrentApprovalFailsOnRecheckNotOnForeignKeyError"
+          ]
+        },
+        "hranice": {
+          "tests": [
+            "BusinessTripCalculatorTest::testMealAllowanceTimeBandBoundaries"
+          ]
+        }
+      }
+    }
+  }
+}

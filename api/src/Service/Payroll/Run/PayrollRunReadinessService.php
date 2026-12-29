@@ -983,7 +983,10 @@ final class PayrollRunReadinessService
             self::finding(
                 'payout_rule_missing',
                 $guidance['message'],
-                count($entities) === 1 ? $entities[0]['remediation_path'] : $guidance['remediation_path'],
+                PayrollRunPaymentPreparationService::missingPayoutRulesPath($missing, [
+                    'period_start' => $periodStart,
+                    'payment_date' => $snapshotData['payment_date'],
+                ]),
                 count($missing),
                 $entities,
             ),
@@ -2106,12 +2109,11 @@ final class PayrollRunReadinessService
             return $finding;
         }
         $finding['people_total'] = count($employeeIds);
-        $finding['people_list_path'] = '/payroll/people?' . http_build_query([
-            'filter' => PayrollPeopleRepository::FILTER_RUN_FINDING,
-            'finding' => $finding['code'],
-            'period' => substr($periodStart, 0, 7),
-            'payment_date' => $paymentDate,
-        ]);
+        $finding['people_list_path'] = PayrollRunIssueGuidance::peopleListPath(
+            $finding['code'],
+            $periodStart,
+            $paymentDate,
+        );
 
         return $finding;
     }

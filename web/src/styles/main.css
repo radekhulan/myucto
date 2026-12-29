@@ -177,8 +177,15 @@ input[type="file"].form-input::file-selector-button {
   /* Mzdy — ostružinová, mimo stavové zelené/červené a účetní indigo. */
   --color-payroll-50:   #FAF1F6;
   --color-payroll-100:  #F3DEEA;
+  --color-payroll-200:  #E7C1D6;
+  --color-payroll-300:  #D79FBD;
+  --color-payroll-400:  #C57DA2;
   --color-payroll-500:  #B45D87;
   --color-payroll-600:  #98466F;
+  --color-payroll-700:  #7B3659;
+  --color-payroll-800:  #612A46;
+  --color-payroll-900:  #481F34;
+  --color-payroll-950:  #321524;
 
   /* ─── Semantic (pastel) ─── */
   --color-success-50:  #ECF6F0;
@@ -338,6 +345,13 @@ input[type="file"].form-input::file-selector-button {
   --color-side-result: #343047;
   --color-payroll-50: #2B1824;
   --color-payroll-100: #351C2B;
+  --color-payroll-200: #4B283D;
+  --color-payroll-300: #6B3A57;
+  --color-payroll-400: #8F4F74;
+  --color-payroll-700: #DC9DBD;
+  --color-payroll-800: #E8BAD1;
+  --color-payroll-900: #F2D5E3;
+  --color-payroll-950: #F8E6EF;
   /* Částečné úhrady (#89): badge „Částečně uhrazeno" (amber) a „Přeplaceno"
      (purple) — bez override by světlé -50 tinty v dark módu zářily. Text -600/-700
      naopak zesvětlit, default Tailwind hodnoty jsou na tmavém nečitelné. */

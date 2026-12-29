@@ -92,6 +92,37 @@ final class AnnualTaxCertificateSnapshotBuilderTest extends TestCase
         self::assertSame(1_400_000, $amounts['tax_minor_units']);
     }
 
+    #[\PHPUnit\Framework\Attributes\DataProvider('certificateKinds')]
+    public function testMonthlyIncomeMayHaveHellersButTheTaxMayNot(PayrollDocumentKind $kind, int $year, string $incomePath): void
+    {
+        $builder = (new \ReflectionClass(AnnualTaxCertificateSnapshotBuilder::class))->newInstanceWithoutConstructor();
+        $method = new \ReflectionMethod($builder, 'monthAmounts');
+        $person = self::person();
+        $input = self::inputPerson();
+        if ($incomePath === 'advance') {
+            $person['statutory']['income_tax']['advance_tax']['taxable_income_minor_units'] = 4_043_050;
+        } else {
+            $person['statutory']['income_tax']['separate_base_income_minor_units'] = 4_043_050;
+            $person['statutory']['income_tax']['separate_base_regime'] = 'separate-advance';
+            $person['statutory']['income_tax']['calculation_date'] = "{$year}-01-31";
+            $input['statutory_evidence']['income_tax']['declaration']['status'] = 'not-signed';
+        }
+        self::assertSame(4_043_050, $method->invoke($builder, $person, $input, $kind, $year)['income_minor_units']);
+
+        $person['statutory']['net_pay']['advance_tax_minor_units'] += 50;
+        $person['statutory']['net_pay']['withholding_tax_minor_units'] += 50;
+        $person['statutory']['income_tax']['withholding_tax_minor_units'] += 50;
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('daň nelze vykázat v celých Kč');
+        $method->invoke($builder, $person, $input, $kind, $year);
+    }
+
+    public static function certificateKinds(): iterable
+    {
+        yield '5460' => [PayrollDocumentKind::TaxableIncomeAdvanceCertificate, 2026, 'advance'];
+        yield '5460/A za 2027' => [PayrollDocumentKind::TaxableIncomeWithholdingCertificate, 2027, 'separate'];
+    }
+
     public function testSingleProductUsesAppliedAmountAndUnclassifiedPensionCannotBeReportedAsZero(): void
     {
         $method = new \ReflectionMethod(AnnualTaxCertificateSnapshotBuilder::class, 'productDeductions');

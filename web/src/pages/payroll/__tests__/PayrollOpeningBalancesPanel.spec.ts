@@ -85,7 +85,7 @@ describe('PayrollOpeningBalancesPanel', () => {
     })
     await flushPromises()
 
-    await wrapper.get('[data-test="opening-1-advance_base_minor_units"]').setValue('40000')
+    await wrapper.get('[data-test="opening-1-advance_base_minor_units"]').setValue('40 000')
     await wrapper.get('[data-test="opening-3-advance_base_minor_units"]').setValue('40000')
     await wrapper.get('[data-test="openings-save"]').trigger('click')
     await flushPromises()

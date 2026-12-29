@@ -115,9 +115,9 @@ foreach (triArgs($argv, 'loss') as $spec) {
 
 $container = Bootstrap::buildContainer();
 $pdo = $container->get(Connection::class)->pdo();
-/** @var FiledDppoImporter $importer */
+/** @var \MyInvoice\Service\Migration\Shared\FiledDppoImporter $importer */
 $importer = $container->get(FiledDppoImporter::class);
-/** @var TaxLossService $losses */
+/** @var \MyInvoice\Service\Tax\Return\TaxLossService $losses */
 $losses = $container->get(TaxLossService::class);
 
 if ($supplierArg !== null) {

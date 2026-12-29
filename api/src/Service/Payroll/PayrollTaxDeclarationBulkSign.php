@@ -674,7 +674,7 @@ final class PayrollTaxDeclarationBulkSign
         $pdo->exec('RELEASE SAVEPOINT ' . self::SAVEPOINT);
     }
 
-    private function failureMessage(\Exception $exception): string
+    private function failureMessage(\Throwable $exception): string
     {
         return match (true) {
             $exception instanceof PayrollPersonNotFoundException => 'Zaměstnanec nenalezen.',

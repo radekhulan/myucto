@@ -230,7 +230,8 @@ final class PayrollRiskySavingsLiabilityMaterializer
                     $row['institution_account_hash'],
                 )
             ) {
-                throw new \DomainException(
+                throw new PayrollPaymentPreparationException(
+                    'revision_outdated',
                     'Účet penzijní společnosti se po schválení mzdové revize změnil.',
                 );
             }
@@ -298,7 +299,8 @@ final class PayrollRiskySavingsLiabilityMaterializer
             || $account['verified_by'] === null
             || $account['verified_on'] > $dueOn
         ) {
-            throw new \DomainException(
+            throw new PayrollPaymentPreparationException(
+                'institution_account_unverified',
                 'Účet penzijní společnosti nemá úplné a účinné ověření.',
             );
         }

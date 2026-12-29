@@ -127,7 +127,7 @@ final class TaxStatementCalculator
         TaxStatementBasis $basis,
         array $meta = [],
     ): WithholdingTaxStatement {
-        $warnings = $basis->warnings;
+        $warnings = [...$basis->warnings, ...$basis->withholdingWarnings];
         $variant = (string) ($meta['variant'] ?? DependentActivityStatement::TYP_RADNE);
 
         $months = [];

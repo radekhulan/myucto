@@ -148,7 +148,8 @@ function canAbandon(preview: PayrollJmhzPvpojPreview): boolean {
   // druhé podání téhož by u ČSSZ založilo duplicitu. Server to odmítne tak
   // jako tak (PayrollSubmissionDeliveryProof), ale nabízet tlačítko, které
   // vždycky skončí chybou, je horší než ho neukázat.
-  if (item?.settlement?.delivery_proof) return false
+  // U zamítnutého hlášení doručení nevadí, ČSSZ ho zpracovala a nic podaného není.
+  if (item?.settlement?.delivery_proof && latest?.status !== 'rejected') return false
 
   return latest !== null && latest !== undefined
     && ABANDONABLE_STATUSES.includes(latest.status)

@@ -41,11 +41,12 @@ use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationSubmiss
  */
 final readonly class PayrollUnsentSubmissionWithdrawService
 {
-    /** Agendy měsíčního hlášení, jejichž řádné podání smí být za období jen jedno. */
+    /** Agendy, u kterých jde neodeslanou řádnou přípravu zrušit a sestavit znovu. */
     private const AGENDAS = [
         'JMHZ',
         ...JmhzSpecVersion::MONTHLY_AGENDA_CODES,
         HealthInsuranceSubmissionService::AGENDA_PAYMENT_OVERVIEW,
+        HealthInsuranceSubmissionService::AGENDA_BULK_NOTIFICATION,
     ];
 
     public function __construct(
@@ -71,7 +72,7 @@ final readonly class PayrollUnsentSubmissionWithdrawService
         $supported = in_array($agendaCode, self::AGENDAS, true)
             || ($initialRegistration && in_array($agendaCode, JmhzSpecVersion::REGISTRATION_AGENDA_CODES, true));
         if (!$supported || $submissionKind !== 'regular') {
-            return 'Zrušit přípravu jde jen u řádného měsíčního hlášení, přehledu o platbě pojistného a prvotní přihlášky REGZEC A1.';
+            return 'Zrušit přípravu jde jen u řádného měsíčního hlášení, přehledu o platbě pojistného, hromadného oznámení zaměstnavatele a prvotní přihlášky REGZEC A1.';
         }
         if (!in_array($submissionStatus, PayrollSubmissionStateMachine::PRE_SUBMISSION_STATUSES, true)) {
             return 'Hlášení už bylo odesláno nebo o něm úřad rozhodl. Změny pošlete opravným '

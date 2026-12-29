@@ -37,9 +37,13 @@ final class PayslipPdfRenderer
      * docházka, dovolená, rozpad mzdy, pojistné, daň a výplata. Účetní
      * a výpočtová stopa (kontace, otisky) z pásky zmizela; revize zůstává
      * v patičce, otisky v metadatech PDF.
+     *
+     * v6 (hodinová v7): srážková daň nebo záloha ze samostatného základu
+     * a nepeněžní plnění snižují už čistou mzdu, ne až výplatu, takže čistá
+     * na pásce je táž jako v běhu a na mzdovém listu.
      */
-    public const VERSION = 'mz-16-payslip-v4';
-    public const HOURLY_VERSION = 'mz-16-payslip-v5';
+    public const VERSION = 'mz-16-payslip-v6';
+    public const HOURLY_VERSION = 'mz-16-payslip-v7';
 
     public static function versionFor(PayslipDocumentData $data): string
     {

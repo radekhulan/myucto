@@ -70,7 +70,7 @@ final class MoneyS3PayrollStatementImport
      *   warnings:list<array{row_number:int,message:string}>,
      *   skipped:list<array{period:?string,label:string,reason:string}>,
      *   totals:list<PayrollMigrationReferenceTotals>,
-     *   names:array<string,string>
+     *   names:array<int|string,string>
      * }
      */
     public function prepare(int $supplierId, string $content, string $sourceName, ?string $period): array

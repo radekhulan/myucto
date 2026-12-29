@@ -234,6 +234,17 @@ final class PayrollTaxpayerDeclarationApiTest extends TestCase
         $this->assertNoEvidenceChanges();
     }
 
+    public function testLateDeclarationReachesThePreviewAndThePdf(): void
+    {
+        self::assertFalse($this->json($this->call('preview'))['late_declaration']);
+        self::assertTrue($this->json($this->call('preview', ['late_declaration' => true]))['late_declaration']);
+
+        $pdf = $this->call('pdf', ['late_declaration' => true, 'month_from' => 9]);
+        self::assertSame(200, $pdf->getStatusCode());
+        $text = (new \Smalot\PdfParser\Parser())->parseContent((string) $pdf->getBody())->getPages()[0]->getText();
+        self::assertSame(1, preg_match_all('/^XD\s*$/m', $text));
+    }
+
     public function testRejectsForeignTenantUnprivilegedRoleBearerAndInvalidInput(): void
     {
         foreach (['preview', 'pdf', 'zip'] as $operation) {
@@ -250,6 +261,7 @@ final class PayrollTaxpayerDeclarationApiTest extends TestCase
         self::assertSame(422, $this->call('pdf', ['employee_ids' => [$this->employee, $this->other]])->getStatusCode());
         self::assertSame(422, $this->call('preview', ['year' => 2028])->getStatusCode());
         self::assertSame(422, $this->call('preview', ['month_from' => 8, 'month_to' => 7])->getStatusCode());
+        self::assertSame(422, $this->call('preview', ['late_declaration' => 'ano'])->getStatusCode());
         self::assertSame(422, $this->call('preview', ['employee_ids' => array_fill(0, 101, $this->employee)])->getStatusCode());
         self::assertSame(422, $this->call('pdf', ['claims' => [['employee_id' => $this->employee, 'children' => [['id' => PHP_INT_MAX, 'order' => 1]]]]])->getStatusCode());
         self::assertSame(422, $this->call('preview', ['year' => 2026, 'claims' => [['employee_id' => $this->employee, 'student' => true]]])->getStatusCode());

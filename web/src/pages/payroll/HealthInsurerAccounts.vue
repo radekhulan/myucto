@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDate } from '@/composables/useFormat'
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { isAxiosError } from 'axios'
 import { useI18n } from 'vue-i18n'
@@ -741,10 +742,10 @@ onMounted(async () => {
                 </td>
                 <td v-if="tbl.isVisible('variable_symbol')" class="px-3 py-3 font-mono font-medium text-neutral-900" data-testid="account-vs">{{ account.variable_symbol || '—' }}</td>
                 <td v-if="tbl.isVisible('institution_type')" class="px-3 py-3 text-neutral-700">{{ institutionTypeLabel(account.institution_type) }}</td>
-                <td v-if="tbl.isVisible('validity')" class="px-3 py-3 text-neutral-700">{{ account.valid_from }} – {{ account.valid_to || t('payroll.employer.health_accounts.open_ended') }}</td>
+                <td v-if="tbl.isVisible('validity')" class="px-3 py-3 text-neutral-700">{{ formatDate(account.valid_from) }} – {{ account.valid_to ? formatDate(account.valid_to) : t('payroll.employer.health_accounts.open_ended') }}</td>
                 <td v-if="tbl.isVisible('verification')" class="px-3 py-3">
                   <p class="text-neutral-700">{{ sourceLabel(account.source_kind) }}</p>
-                  <p class="text-xs text-neutral-500">{{ account.verified_on }}<template v-if="account.source_reference"> · {{ account.source_reference }}</template></p>
+                  <p class="text-xs text-neutral-500">{{ formatDate(account.verified_on) }}<template v-if="account.source_reference"> · {{ account.source_reference }}</template></p>
                 </td>
                 <td v-if="tbl.isVisible('actions')" class="px-3 py-3">
                   <div v-if="canWrite" class="flex items-center gap-2">
@@ -807,11 +808,11 @@ onMounted(async () => {
             </div>
             <div>
               <dt class="text-xs text-neutral-500">{{ t('payroll.employer.health_accounts.validity') }}</dt>
-              <dd class="text-neutral-700">{{ account.valid_from }} – {{ account.valid_to || t('payroll.employer.health_accounts.open_ended') }}</dd>
+              <dd class="text-neutral-700">{{ formatDate(account.valid_from) }} – {{ account.valid_to ? formatDate(account.valid_to) : t('payroll.employer.health_accounts.open_ended') }}</dd>
             </div>
             <div>
               <dt class="text-xs text-neutral-500">{{ t('payroll.employer.health_accounts.verification') }}</dt>
-              <dd class="text-neutral-700">{{ sourceLabel(account.source_kind) }} · {{ account.verified_on }}</dd>
+              <dd class="text-neutral-700">{{ sourceLabel(account.source_kind) }} · {{ formatDate(account.verified_on) }}</dd>
             </div>
           </dl>
           <p v-if="account.source_reference" class="mt-2 break-words text-xs text-neutral-500">{{ account.source_reference }}</p>

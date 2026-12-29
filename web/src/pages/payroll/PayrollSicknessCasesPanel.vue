@@ -27,6 +27,8 @@
  * odeslání". Doložený kanál je datová schránka, takže tlačítko stojí přímo
  * u připraveného podání.
  */
+import PayrollAmountError from '@/components/payroll/PayrollAmountError.vue'
+import { isInvalidPayrollAmount, parsePayrollAmountField } from '@/pages/payroll/payrollComponentsUi'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatDate } from '@/composables/useFormat'
@@ -302,12 +304,7 @@ function suggestProbableIncome(): void {
 }
 
 /** Kč z textového pole („12 345,50“) na haléře; prázdné = `null`. */
-function czkToMinor(value: string): number | null {
-  const normalized = value.replace(/\s+/g, '').replace(',', '.')
-  if (normalized === '') return null
-  const amount = Number(normalized)
-  return Number.isFinite(amount) ? Math.round(amount * 100) : null
-}
+const czkToMinor = parsePayrollAmountField
 
 function minorToCzk(value: number | null | undefined): string {
   return typeof value === 'number' ? String(value / 100) : ''
@@ -566,6 +563,11 @@ function completeIntervals(intervals: PayrollSicknessWorkInterval[]): PayrollSic
 async function save(): Promise<void> {
   const item = editing.value
   if (!item || !canWrite.value) return
+  if (isInvalidPayrollAmount(draftSmallScopeIncomeCzk.value)
+    || draftDecisiveMonths.value.some(month => month.period !== '' && isInvalidPayrollAmount(month.income_czk))) {
+    error.value = t('payroll.quick_inputs.validation.amount_format')
+    return
+  }
   saving.value = true
   error.value = ''
   success.value = ''
@@ -1195,7 +1197,7 @@ onMounted(() => void load())
       />
     </div>
 
-    <div v-if="error" ref="errorSection" class="scroll-mt-24 rounded-lg bg-red-50 p-3 text-sm text-red-700" data-test="sickness-case-error-box">
+    <div v-if="error" ref="errorSection" class="scroll-mt-24 rounded-lg bg-danger-50 p-3 text-sm text-danger-700" data-test="sickness-case-error-box">
       <p class="whitespace-pre-line" data-test="sickness-case-error">{{ error }}</p>
       <div v-if="errorFix" class="mt-2 flex flex-wrap items-center gap-2" data-test="sickness-case-error-fix">
         <span class="text-xs">
@@ -1225,7 +1227,7 @@ onMounted(() => void load())
         />
       </div>
     </div>
-    <p v-if="success" class="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700" data-test="sickness-case-success">
+    <p v-if="success" class="rounded-lg bg-success-50 p-3 text-sm text-success-800" data-test="sickness-case-success">
       {{ success }}
     </p>
 
@@ -1253,7 +1255,7 @@ onMounted(() => void load())
             </span>
           </div>
           <span class="text-xs text-neutral-500">
-            {{ item.incapacity_from }} – {{ item.incapacity_to || '…' }}
+            {{ formatDate(item.incapacity_from) }} – {{ item.incapacity_to ? formatDate(item.incapacity_to) : '…' }}
             · {{ t(`payroll.sicknessCases.statuses.${item.status}`) }}
           </span>
         </div>
@@ -1311,7 +1313,7 @@ onMounted(() => void load())
           class="mt-2 rounded-lg bg-warning-50 p-2 text-xs text-warning-800"
           :data-test="`sickness-case-ltc-refused-${item.id}`"
         >
-          {{ t('payroll.sicknessCases.longTermCare.refusedBadge', { date: item.long_term_care_consent_on ?? '' }) }}
+          {{ t('payroll.sicknessCases.longTermCare.refusedBadge', { date: formatDate(item.long_term_care_consent_on) }) }}
         </p>
         <p
           v-if="item.absence_id"
@@ -1453,7 +1455,8 @@ onMounted(() => void load())
               </label>
               <label class="block text-sm">
                 <span class="mb-1 block text-neutral-700">{{ t('payroll.sicknessCases.form.smallScopeIncome') }}</span>
-                <input v-model="draftSmallScopeIncomeCzk" type="text" inputmode="decimal" class="w-full rounded-lg border border-neutral-300 p-2 text-sm" data-test="sickness-case-small-scope-income">
+                <input v-model="draftSmallScopeIncomeCzk" type="text" inputmode="decimal" class="w-full rounded-lg border border-neutral-300 p-2 text-sm" data-test="sickness-case-small-scope-income" :aria-invalid="isInvalidPayrollAmount(draftSmallScopeIncomeCzk) || undefined">
+                <PayrollAmountError :value="draftSmallScopeIncomeCzk" />
               </label>
             </div>
             <p class="mt-2 text-xs text-neutral-500">
@@ -1794,7 +1797,8 @@ onMounted(() => void load())
               </label>
               <label class="block text-sm">
                 <span class="mb-1 block text-neutral-700">{{ t('payroll.sicknessCases.form.countableIncome') }}</span>
-                <input v-model="month.income_czk" type="text" inputmode="decimal" class="w-36 rounded-lg border border-neutral-300 p-2 text-sm">
+                <input v-model="month.income_czk" type="text" inputmode="decimal" class="w-36 rounded-lg border border-neutral-300 p-2 text-sm" data-test="sickness-case-decisive-income" :aria-invalid="isInvalidPayrollAmount(month.income_czk) || undefined">
+                <PayrollAmountError :value="month.income_czk" />
               </label>
               <label class="block text-sm">
                 <span class="mb-1 block text-neutral-700">{{ t('payroll.sicknessCases.form.excludedDays') }}</span>

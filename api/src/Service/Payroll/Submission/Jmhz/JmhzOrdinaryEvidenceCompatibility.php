@@ -77,7 +77,7 @@ final class JmhzOrdinaryEvidenceCompatibility
      * a vězeň (4) mají oba, statutár (3) jen 10546, jiný příjem a pronájem
      * síly (5, 6) žádný - formulář srážky ani slevu na pojistném nenese.
      *
-     * @return array<string,string> ID atributu → otisk řádku matice, podle ID
+     * @return array<int|string,string> ID atributu → otisk řádku matice, podle ID
      */
     public static function requirementRowHashes(
         JmhzScenarioRequirementSourceCatalog $catalog,

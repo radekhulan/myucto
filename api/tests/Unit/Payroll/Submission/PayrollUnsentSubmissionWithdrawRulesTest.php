@@ -31,6 +31,13 @@ final class PayrollUnsentSubmissionWithdrawRulesTest extends TestCase
         self::assertNotNull(PayrollUnsentSubmissionWithdrawService::blockedReason('PPZ_2026', 'regular', 'submitted', 0, false));
     }
 
+    public function testOnlyAnUnsentHealthBulkNotificationCanBeWithdrawn(): void
+    {
+        self::assertNull(PayrollUnsentSubmissionWithdrawService::blockedReason('HOZ_2026', 'regular', 'ready', 0, false));
+        self::assertNotNull(PayrollUnsentSubmissionWithdrawService::blockedReason('HOZ_2026', 'regular', 'submitted', 0, false));
+        self::assertNotNull(PayrollUnsentSubmissionWithdrawService::blockedReason('HOZ_2026', 'regular', 'ready', 0, true));
+    }
+
     public function testOnlyInitialUnsentRegularRegzecCanBeWithdrawn(): void
     {
         foreach (['REGZEC25', 'REGZEC27'] as $form) {

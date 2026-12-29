@@ -196,11 +196,13 @@ describe('PayrollTaxStatementPanel', () => {
     const wrapper = mount(PayrollTaxStatementPanel, { props: { initialYear: 2026 } })
     await flushPromises()
     expect(wrapper.find('[data-test="tax-statement-discovered-on"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="tax-statement-additional-difference"]').exists()).toBe(false)
 
     await wrapper.get('[data-test="tax-statement-variant"]').setValue('D')
     await flushPromises()
 
     expect(wrapper.find('[data-test="tax-statement-discovered-on"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="tax-statement-additional-difference"]').exists()).toBe(true)
     expect(m.preview).toHaveBeenLastCalledWith(2025, 'D')
   })
 
@@ -243,6 +245,63 @@ describe('PayrollTaxStatementPanel', () => {
     await dpz?.trigger('click')
     await flushPromises()
     expect(m.download).not.toHaveBeenCalled()
+  })
+
+  const gap = { dpsvd2: { prior_withholding: { suggested_month: 1, month: null, amount_minor: null } } }
+
+  it('doplní srážku ze mzdy vyplacené mimo aplikaci do náhledu i do XML srážkové daně', async () => {
+    m.preview.mockResolvedValue(preview(gap))
+    const wrapper = mount(PayrollTaxStatementPanel, { props: { initialYear: 2026 } })
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="tax-statement-prior-apply"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-test="tax-statement-prior-amount"]').setValue('450.5')
+    await wrapper.get('[data-test="tax-statement-prior"]').trigger('submit')
+    await flushPromises()
+    const prior = { month: 1, amount_minor: 45050 }
+    expect(m.preview).toHaveBeenLastCalledWith(2025, 'B', prior)
+
+    for (const form of ['download_dpsvd2', 'download_dpzvd6']) {
+      await wrapper.findAll('button').find(button => button.text().includes(form))?.trigger('click')
+      await flushPromises()
+    }
+    expect(m.xmlUrl).toHaveBeenCalledWith(2025, 'dpsvd2', 'B', undefined, prior)
+    expect(m.xmlUrl).toHaveBeenCalledWith(2025, 'dpzvd6', 'B', undefined)
+
+    await wrapper.get('[data-test="tax-statement-prior-clear"]').trigger('click')
+    await flushPromises()
+    expect(m.preview).toHaveBeenLastCalledWith(2025, 'B')
+  })
+
+  it('dovolí potvrdit nulu a jiný rok začíná bez doplněné částky', async () => {
+    m.preview.mockResolvedValue(preview(gap))
+    const wrapper = mount(PayrollTaxStatementPanel, { props: { initialYear: 2026 } })
+    await flushPromises()
+    await wrapper.get('[data-test="tax-statement-prior-amount"]').setValue('0')
+    await wrapper.get('[data-test="tax-statement-prior"]').trigger('submit')
+    await flushPromises()
+    expect(m.preview).toHaveBeenLastCalledWith(2025, 'B', { month: 1, amount_minor: 0 })
+
+    m.preview.mockResolvedValue(preview())
+    await wrapper.get('[data-test="tax-statement-year"]').setValue('2024')
+    await flushPromises()
+    expect(m.preview).toHaveBeenLastCalledWith(2024, 'B')
+    expect(wrapper.find('[data-test="tax-statement-prior"]').exists()).toBe(false)
+  })
+
+  it('odmítnutý rok 2027 jde opravit doplněním prosincové srážky', async () => {
+    m.preview.mockRejectedValueOnce({
+      response: { data: { error: { message: 'Vyúčtování se nepodává.', prior_withholding_month: 1 } } },
+    })
+    const wrapper = mount(PayrollTaxStatementPanel, { props: { initialYear: 2028 } })
+    await flushPromises()
+    expect(wrapper.find('[data-test="tax-statement-error"]').exists()).toBe(true)
+
+    await wrapper.get('[data-test="tax-statement-prior-amount"]').setValue('450')
+    await wrapper.get('[data-test="tax-statement-prior"]').trigger('submit')
+    await flushPromises()
+    expect(m.preview).toHaveBeenLastCalledWith(2027, 'B', { month: 1, amount_minor: 45000 })
+    expect(wrapper.find('[data-test="tax-statement-error"]').exists()).toBe(false)
   })
 
   it('reports a refused year instead of rendering an empty statement', async () => {

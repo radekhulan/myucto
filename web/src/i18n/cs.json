@@ -4751,7 +4751,9 @@
         "advance_base_minor": "Základ zálohové daně",
         "advance_tax_minor": "Záloha na daň",
         "withholding_base_minor": "Základ srážkové daně",
+        "withholding_base_minor_from2027": "Samostatný základ zálohy (§ 6 odst. 4)",
         "withholding_tax_minor": "Srážková daň",
+        "withholding_tax_minor_from2027": "Záloha ze samostatného základu",
         "applied_credits_minor": "Uplatněné slevy",
         "applied_child_credit_minor": "Sleva na děti",
         "tax_bonus_minor": "Daňový bonus",
@@ -5064,6 +5066,7 @@
       "variant_o": "Řádné-opravné",
       "variant_d": "Dodatečné",
       "variant_e": "Dodatečné-opravné",
+      "additional_difference": "Rozdíl proti původnímu vyúčtování aplikace nepočítá a ve staženém XML je u každého měsíce nula. Před podáním ho doplňte v EPO: u DPZVD6 do sloupce 10, u DPSVD2 do sloupce 9.",
       "discovered_on": "Datum zjištění důvodů",
       "deadlines": "DPZVD6 se podává do dvou měsíců po skončení roku, elektronicky do 20. března. DPSVD2 do tří měsíců. Lhůty nelze prodloužit.",
       "transition": "Od roku 2027 se zálohy vykazují v JMHZ. Do DPSVD2 patří i srážková daň z prosince 2026 sražená při výplatě v lednu 2027. Ověřte skutečný měsíc výplaty a odvedenou částku.",
@@ -5092,6 +5095,15 @@
       "annex_one": "Příloha č. 1 - počet zaměstnanců k 1. prosinci",
       "annex_one_empty": "Žádný vztah nemá vyplněnou obec místa výkonu práce, příloha č. 1 by zůstala prázdná.",
       "privacy_hint": "Podklad neobsahuje jména, osobní identifikátory ani detail jednotlivých zaměstnanců.",
+      "prior": {
+        "title": "Srážková daň ze mzdy vyplacené mimo MyÚčto",
+        "hint": "Měsíc před prvním letošním mzdovým během v MyÚčtu chybí. Srážková daň patří do měsíce výplaty, proto sem doplňte daň sraženou při výplatě mzdy za předchozí měsíc z jiného programu. Pokud daň sražena nebyla, zadejte nulu. Údaj platí pro tento náhled a stažené XML, příště ho zadejte znovu.",
+        "month": "Měsíc výplaty",
+        "amount": "Sražená daň v Kč",
+        "apply": "Doplnit do vyúčtování",
+        "clear": "Zrušit doplnění",
+        "applied": "Ve vyúčtování je doplněno {amount} za měsíc {month}."
+      },
       "validation_failed": "Stažené XML neprošlo kontrolou proti schématu - podatelna EPO ho v tomhle stavu odmítne. Soubor je uložený, ale před podáním doplňte, co chybí.",
       "takeover": {
         "blockers_title": "Vyúčtování zatím nejde sestavit",
@@ -5183,6 +5195,7 @@
         "select_payer": "Vyberte účet plátce",
         "no_payer": "Žádný vhodný účet",
         "no_payer_hint": "Pro zvolenou měnu a formát není v nastavení firmy platný aktivní účet plátce.",
+        "no_payer_link": "Otevřít bankovní účty",
         "cash_hint": "Hotovostní výplata. K této dávce se nevytváří soubor pro banku.",
         "cash_payer": "Hotovostní výplata",
         "format": {
@@ -5196,6 +5209,7 @@
         "replayed": "Tento mzdový příkaz už existoval; druhá dávka nevznikla.",
         "create_failed": "Platební dávku se nepodařilo vytvořit.",
         "select_all": "Vybrat nebo zrušit kompatibilní závazky",
+        "selection_limited": "Do jednoho příkazu patří nejvýše {max} plateb, vybráno je prvních {max} z {total}. Zbytek zařaďte do dalšího příkazu.",
         "select_blocked_all": "Všechny závazky tohoto období už jsou zařazené do platebních dávek, není z čeho vybírat.",
         "select_blocked_batched": "Závazek už je v platební dávce, do další ho zařadit nelze.",
         "select_blocked_not_ready": "Závazek zatím není připravený k zařazení do dávky.",
@@ -5393,6 +5407,11 @@
         "support_required": "Přípravu platby se nepodařilo dokončit. Obnovte přehled a zkuste ji znovu. Pokud se problém opakuje, předejte správci druh platby, revizi a technické podrobnosti níže. Schválenou mzdu kvůli této hlášce neměňte.",
         "open_institution_accounts": "Otevřít účty institucí",
         "open_person_accounts": "Otevřít výplatní účty zaměstnance",
+        "open_people": "Otevřít dotčené zaměstnance",
+        "open_accident_rate": "Otevřít sazbu zákonného pojištění",
+        "open_settings": "Otevřít nastavení mezd",
+        "open_enforcement_case": "Otevřít exekuční případ",
+        "open_insolvency": "Otevřít insolvence",
         "unknown_posting_reason": "Důvod nezaúčtování aplikace neumí vysvětlit. Požádejte správce o kontrolu a předejte mu technické podrobnosti níže."
       }
     },
@@ -5574,6 +5593,8 @@
       "month_from": "Od měsíce",
       "month_to": "Do měsíce",
       "year_hint": "Dostupné vzory pro roky 2026 a 2027.",
+      "late": "Dodatečné prohlášení k ročnímu zúčtování (označení XD)",
+      "late_hint": "Zvolte, když zaměstnanec podepisuje prohlášení zpětně, nejpozději 15. února následujícího roku. Od měsíce a do měsíce pak určují měsíce, za které slevy a zvýhodnění uplatňuje dodatečně. Pokud se liší podle měsíců, vytiskněte pro každé období samostatné prohlášení.",
       "invalid_period": "Zadejte čtyřmístný rok a rozsah měsíců ve správném pořadí.",
       "find_people": "Najít zaměstnance",
       "search": "Hledat",
@@ -5753,7 +5774,9 @@
       "declaration_on": "Podpis se tím nevytváří. Až zaměstnanec prohlášení podepíše, zapište to na jeho kartě.",
       "declaration_signed_link": "Podepsaná prohlášení hromadně",
       "withholding_title": "Riziko srážkové daně ({count})",
+      "withholding_title_from2027": "Riziko zdanění samostatným základem ({count})",
       "withholding_hint": "Bez podepsaného prohlášení se v měsíci, kdy úhrn příjmů od vás nedosáhne rozhodné částky, sráží srážková daň. Týká se každého druhu vztahu, i pracovního poměru, nejen dohod. Zkontrolujte je před zápisem.",
+      "withholding_hint_from2027": "Bez podepsaného prohlášení se v měsíci, kdy úhrn příjmů od vás nedosáhne rozhodné částky, počítá záloha ze samostatného základu podle § 6 odst. 4 bez slev. Týká se každého druhu vztahu, i pracovního poměru, nejen dohod. Zkontrolujte je před zápisem.",
       "and_more": "a dalších {count}",
       "person_fallback": "Osoba č. {id}",
       "apply": "Doplnit údaje ({count} osob)",
@@ -6067,7 +6090,9 @@
         "tax_kind": {
           "advance": "záloha",
           "withholding": "srážková daň",
-          "mixed": "záloha a srážková daň"
+          "withholding_from2027": "záloha ze samostatného základu",
+          "mixed": "záloha a srážková daň",
+          "mixed_from2027": "záloha a záloha ze samostatného základu"
         },
         "tax_bonus": "daňový bonus {amount}",
         "finding": {
@@ -6366,6 +6391,7 @@
         "health": "Zdravotní pojištění zaměstnance",
         "advance_tax": "Zálohová daň",
         "withholding_tax": "Srážková daň",
+        "withholding_tax_from2027": "Záloha ze samostatného základu (§ 6 odst. 4)",
         "bonus": "Daňový bonus",
         "correction": "Korekce",
         "before_deductions": "Čistá mzda před srážkami",
@@ -6567,7 +6593,9 @@
         "regime": {
           "advance": "Zálohová daň",
           "withholding": "Srážková daň",
+          "withholding_from2027": "Záloha ze samostatného základu (§ 6 odst. 4)",
           "mixed": "Zálohová i srážková daň",
+          "mixed_from2027": "Záloha i záloha ze samostatného základu",
           "manual_review": "Režim vyžaduje kontrolu"
         },
         "manual_review_title": "Výsledek nelze bezpečně uzavřít automaticky",
@@ -6578,6 +6606,7 @@
         "tax_before_credits": "Daň před slevami",
         "tax_after_credits": "Daň po slevách a dětech",
         "withholding_tax": "Srážková daň",
+        "withholding_tax_from2027": "Záloha ze samostatného základu (§ 6 odst. 4)",
         "tax_bonus": "Daňový bonus",
         "bonus_eligibility": {
           "title": "Kontrola měsíčního daňového bonusu",
@@ -6613,6 +6642,7 @@
           "statutory-body": "Odměna za výkon funkce"
         },
         "withholding_groups_title": "Skupiny srážkové daně",
+        "withholding_groups_title_from2027": "Samostatné základy zálohy (§ 6 odst. 4)",
         "withholding_group": {
           "dpp": "Dohody o provedení práce",
           "other": "Ostatní příjmy pod rozhodnou částkou"
@@ -7850,6 +7880,7 @@
       "payroll_sheet_hint": "List vznikne pouze ze schválených měsíčních revizí. Identita a adresa se uloží do šifrovaného neměnného ročního snapshotu.",
       "generate_tax_certificate_advance": "Potvrzení se zálohovou daní",
       "generate_tax_certificate_withholding": "Potvrzení se srážkovou daní",
+      "generate_tax_certificate_withholding_from2027": "Potvrzení o příjmech podle § 6 odst. 4",
       "batch_annual": {
         "scope_label": "Rozsah vystavení ročních dokumentů",
         "scope": {
@@ -7929,6 +7960,7 @@
         "payroll_sheet": "Mzdový list",
         "taxable_income_advance_certificate": "Potvrzení o příjmech se zálohovou daní",
         "taxable_income_withholding_certificate": "Potvrzení o příjmech se srážkovou daní",
+        "taxable_income_withholding_certificate_from2027": "Potvrzení o příjmech podle § 6 odst. 4",
         "employment_certificate": "Potvrzení o zaměstnání",
         "average_earnings_certificate": "Potvrzení pro Úřad práce",
         "average_earnings_statement": "Potvrzení o průměrném výdělku",
@@ -7979,7 +8011,9 @@
         }
       },
       "worker_failure": "Dokument nebo archiv se nepodařilo dokončit. Přesný důvod zatím není určen. Můžete zkusit opakování; pokud chyba přetrvává, obraťte se na podporu a přiložte technické podrobnosti níže.",
-      "worker_failure_technical": "Technické podrobnosti pro podporu"
+      "worker_failure_technical": "Technické podrobnosti pro podporu",
+      "open_company_settings": "Otevřít nastavení firmy",
+      "open_payments": "Otevřít platby mezd"
     },
     "annual_settlement": {
       "unsaved_changes": "Před zúčtováním uložte změny. Náhled se pak přepočítá.",
@@ -8078,6 +8112,12 @@
       "caregiver_months": "Měsíce uplatnění",
       "caregiver_add": "Přidat jinou osobu",
       "caregiver_remove": "Odebrat osobu",
+      "late_declaration": "Zaměstnanec podepsal prohlášení k dani dodatečně",
+      "late_declaration_hint": "Vyplňte, pokud některé měsíce nemají podepsané prohlášení a zaměstnanec ho za ně podepsal nejpozději 15. 2. {year}. Použije se jen v ročním zúčtování, schválené mzdy se nezmění.",
+      "late_declaration_signed_on": "Den podpisu",
+      "late_declaration_evidence": "Kde je prohlášení uložené",
+      "late_declaration_evidence_placeholder": "Například osobní spis",
+      "late_declaration_months": "Měsíce, za které dodatečné prohlášení platí",
       "note": "Poznámka",
       "save_request": "Uložit podklady",
       "request_saved": "Podklady k ročnímu zúčtování jsou uložené.",
@@ -8189,8 +8229,13 @@
       "blocker": {
         "not_requested": "Zaměstnanec o roční zúčtování nepožádal, nebo o tom nemáme záznam. Bez žádosti se zúčtování neprovádí a daň je vyrovnaná sraženými zálohami.",
         "requested_after_deadline": "Žádost přišla až po 15. únoru. Po tomto dni už zaměstnavatel roční zúčtování provést nemůže.",
-        "declaration_not_signed": "Zaměstnanec u vás na tento rok nepodepsal prohlášení k dani. Bez něj se slevy neuplatňují ani měsíčně, ani ročně.",
+        "declaration_not_signed": "Zaměstnanec u vás na tento rok nepodepsal prohlášení k dani. Bez něj se slevy neuplatňují ani měsíčně, ani ročně. Pokud ho podepsal dodatečně do 15. února, zadejte ho v podkladech níže.",
         "declaration_unverified": "Zkontrolujte doložení prohlášení a datum podpisu v kartě zaměstnance. Podpis nesmí být v budoucnosti ani po 15. únoru následujícího roku.",
+        "late_declaration_incomplete": "U dodatečného prohlášení k dani doplňte den podpisu, měsíce, za které platí, a místo, kde je uložené.",
+        "late_declaration_after_deadline": "Dodatečné prohlášení k dani je podepsané po 15. únoru. V ročním zúčtování k němu už přihlédnout nelze, zaměstnanec může podat daňové přiznání.",
+        "late_declaration_date_invalid": "Zkontrolujte den podpisu dodatečného prohlášení. Nesmí být v budoucnosti ani před začátkem roku, který zúčtováváte.",
+        "late_declaration_month_already_signed": "Některý měsíc dodatečného prohlášení už má podepsané prohlášení v kartě zaměstnance. Tento měsíc u dodatečného prohlášení zrušte.",
+        "late_declaration_month_without_employment": "Dodatečné prohlášení zahrnuje měsíc, ve kterém u vás zaměstnanec nepracoval. Tento měsíc zrušte.",
         "prior_employer_documents_missing": "Zkontrolujte, zda máte všechna potvrzení od předchozích zaměstnavatelů a správné datum jejich přijetí.",
         "prior_employer_documents_inconsistent": "Porovnejte údaje v žádosti s potvrzeními od předchozích zaměstnavatelů. Ověřte návaznost období zaměstnání.",
         "request_date_in_future": "Datum žádosti je v budoucnosti. Zkontrolujte datum podpisu nebo počkejte na podání žádosti.",
@@ -8207,7 +8252,7 @@
         "non_resident": "Ověřte daňové rezidentství. U nerezidenta zkontrolujte uplatněné slevy, zvýhodnění na děti a odpočty.",
         "credit_evidence_unverified": "Nárok na slevu na dani není doložený, nebo si doložené nároky odporují.",
         "child_evidence_unverified": "Nárok na daňové zvýhodnění na dítě není doložený.",
-        "child_claim_conflict": "Nároky na děti si odporují - zkontrolujte pořadí dětí, potvrzení o společné domácnosti a vyloučení druhého poplatníka.",
+        "child_claim_conflict": "Nároky na děti si odporují - zkontrolujte pořadí dětí (v každém měsíci 1, 2, 3 bez vynechání), potvrzení o společné domácnosti a vyloučení druhého poplatníka.",
         "child_jmhz_evidence_incomplete": "Doplňte na kartě dítěte jméno a datum narození a v podkladech ročního zúčtování zodpovězte, zda dítě uplatňovala i jiná osoba ve společné domácnosti.",
         "takeover_child_claim_missing": "V měsících převzatých z předchozího mzdového programu zaměstnanec uplatňoval daňové zvýhodnění na dítě (slevu nebo bonus), ale v evidenci dětí na ně nárok není. Zadejte nárok na dítě v kartě zaměstnance zpětně od prvního měsíce, kdy ho uplatňoval (typicky od ledna) - jinak by zúčtování zvýhodnění, které už dostal, vyrovnalo jako neoprávněné.",
         "already_settled": "Roční zúčtování za tento rok už proběhlo. Provádí se jednou ročně.",
@@ -9201,6 +9246,7 @@
         "discard_confirm": "Na kartě jsou neuložené změny ({sections}). Zahodit je?",
         "collapse_confirm": "Úplná osobní evidence má neuložené změny. Sbalením se zahodí. Pokračovat?",
         "stopped": "Uložení se zastavilo u sekce {section}. Opravte údaje, na které sekce upozorňuje, a uložte znovu; ostatní rozepsané sekce zůstaly neuložené.",
+        "stopped_reason": "Uložení se zastavilo u sekce {section}. {reason} Po opravě uložte znovu; ostatní rozepsané sekce zůstaly neuložené.",
         "statutory_defaults": "Doplnit běžné údaje (rezident ČR)",
         "a1_profile": "Profil REGZEC A1",
         "health_notification": "Připravit oznámení ZP",
@@ -9296,6 +9342,11 @@
         "ready_check_address": "Doplnit adresu bydliště",
         "ready_check_contact": "Doplnit hlavní kontakt",
         "ready_check_identifier": "Doplnit osobní identifikátor",
+        "ready_missing": "Na kartě chybí: {items}.",
+        "ready_missing_identity": "jméno a příjmení",
+        "ready_missing_address": "adresa bydliště",
+        "ready_missing_contact": "hlavní kontakt",
+        "ready_missing_identifier": "osobní identifikátor",
         "save_scope": "Uloží všechny sekce této karty najednou.",
         "addresses_title": "Historie adres",
         "contacts_title": "Kontakty",
@@ -9329,6 +9380,8 @@
         "registration_identity_missing": "Chybí: {fields}",
         "birth_surname": "Rodné příjmení",
         "birth_surname_prefilled_hint": "Předvyplněno z příjmení. Změnila-li osoba příjmení (např. sňatkem), opravte ho.",
+        "birth_surname_suggestion_hint": "Návrh podle příjmení, zatím není uložený. Pokud platí, použijte ho a kartu uložte. Změnila-li osoba příjmení (např. sňatkem), opravte ho.",
+        "birth_surname_accept": "Použít návrh",
         "registration_identity_effective_hint": "Údaje se uloží do stejné historické verze a platí od data uvedeného výše.",
         "title_prefix": "Titul před jménem",
         "title_suffix": "Titul za jménem",
@@ -9848,7 +9901,9 @@
           "advance_base_minor_units": "Základ zálohové daně",
           "advance_tax_minor_units": "Záloha na daň",
           "withholding_base_minor_units": "Základ srážkové daně",
+          "withholding_base_minor_units_from2027": "Samostatný základ zálohy (§ 6 odst. 4)",
           "withholding_tax_minor_units": "Srážková daň",
+          "withholding_tax_minor_units_from2027": "Záloha ze samostatného základu",
           "applied_non_refundable_credits_minor_units": "Uplatněné slevy",
           "applied_child_credit_minor_units": "Daňové zvýhodnění",
           "tax_bonus_minor_units": "Vyplacený bonus",
@@ -9973,7 +10028,7 @@
           "year_start": "Podpis {signed} je v roční lhůtě do 15. února, prohlášení proto platí od ledna: {month} (§ 38k odst. 4 ZDP).",
           "following_month": "Podpis {signed} je po lhůtě 30 dnů od nástupu i po roční lhůtě do 15. února, prohlášení proto platí až od měsíce po podpisu: {month} (§ 38k odst. 7 ZDP).",
           "frozen": "Mzdy do {day} jsou ale schválené a samy se nepřepočítají, proto je předvyplněno {open}. Slevu za uzavřené měsíce dorovná roční zúčtování. Chcete-li ji promítnout hned, nastavte „Platí od“ na {month} a otevřete opravu běhu za dotčené měsíce.",
-          "closed_period": "Začátek záznamu leží v období uzavřeném schválenou mzdou (do {day}). Schválená mzda se sama nepřepočítá: aby se prohlášení za tyto měsíce projevilo, otevřete opravu mzdového běhu. Bez opravy slevu dorovná až roční zúčtování."
+          "closed_period": "Začátek záznamu leží v období uzavřeném schválenou mzdou (do {day}). Schválená mzda se sama nepřepočítá: aby se prohlášení za tyto měsíce projevilo, otevřete opravu mzdového běhu. Bez opravy slevu dorovná až roční zúčtování. Podepsal-li ho zaměstnanec i za uzavřené měsíce, zapište to v ročním zúčtování jako dodatečné prohlášení."
         },
         "current_from": "platí od {day}",
         "current_none": "k vybranému měsíci nic neplatí",
@@ -11033,6 +11088,7 @@
           "saved_draft": "Rozpracovaný profil je uložený. | Rozpracovaný profil je uložený. Ještě 1 položka brání podání - je červeně u pole i v souhrnu nahoře. | Rozpracovaný profil je uložený. Ještě {count} položky brání podání - jsou červeně u polí i v souhrnu nahoře. | Rozpracovaný profil je uložený. Ještě {count} položek brání podání - jsou červeně u polí i v souhrnu nahoře.",
           "check": "Kontrola",
           "check_complete": "Kontrola prošla - profil je úplný a je z čeho podat.",
+          "check_complete_draft": "Kontrola prošla, údaje jsou úplné. Profil je zatím uložený jako rozpracovaný, uložte ho, aby šla přihláška připravit.",
           "check_incomplete": "Kontrola nenašla žádnou položku. | Kontrola našla 1 položku. Je označená červeně u pole, souhrn je nahoře. | Kontrola našla {count} položky. Jsou označené červeně u polí, souhrn je nahoře. | Kontrola našla {count} položek. Jsou označené červeně u polí, souhrn je nahoře.",
           "check_failed": "Kontrolu se nepodařilo spustit.",
           "problems_title": "Co brání podání ({count})",
@@ -11723,6 +11779,7 @@
       "transport": {
         "title": "Odeslaná podání a jejich stav",
         "description": "Přehled všech pokusů o odeslání na ČSSZ, od nejnovějšího. Odesílá se při zmrazení podání - tady se stav sleduje a dotahuje výsledek.",
+        "released": "Pokus byl {at} uvolněn, podání jde odeslat znovu. Důvod: {reason}",
         "load_failed": "Historii odeslání se nepodařilo načíst.",
         "state_unknown": "Dokud se načtení nepovede, systém neví, co bylo odesláno - neberte prosím prázdnou obrazovku jako důkaz, že podání neodešlo.",
         "environment": {
@@ -14463,6 +14520,7 @@
       "document_permission_required": "Tato akce vyžaduje také právo číst Dokumenty.",
       "claim_category": "Kategorie pohledávky",
       "outstanding_czk": "Původní výše pohledávky (Kč)",
+      "outstanding_hint": "U exekuce, kterou už srážel předchozí program nebo plátce, zadejte částku, která zbývá srazit k prvnímu měsíci zpracovanému v MyÚčtu. Srážky provedené dříve aplikace nezná a neodečte je.",
       "maintenance_weight_czk": "Běžná měsíční výše výživného (Kč)",
       "priority_date": "Den pořadí",
       "first_payer_delivered_on": "Doručeno prvnímu plátci",
@@ -14471,6 +14529,7 @@
       "new_order": "Nový samostatný příkaz",
       "verified": "Ověřeno",
       "incomplete": "Neúplné",
+      "claim_missing": "Chybí: {items}. Doplňte přes Upravit.",
       "no_claims": "Případ zatím nemá žádnou pohledávku.",
       "timeline": "Auditní časová osa",
       "no_events": "Zatím bez změny stavu.",
@@ -15306,6 +15365,7 @@
       "submit_failed": "Přihlášky se nepodařilo připravit.",
       "done": "Připraveno: {prepared}, přeskočeno: {skipped}. U přeskočených je důvod v řádku.",
       "more_problems": "a další vady ({count}), celý seznam ukáže Kontrola na kartě vztahu",
+      "draft_ready_to_save": "Údaje jsou doplněné, profil ale zůstal uložený jako rozpracovaný. Otevřete kartu vztahu, spusťte Kontrolu a profil uložte.",
       "col": {
         "person": "Zaměstnanec",
         "period": "Trvání vztahu",
@@ -16692,7 +16752,6 @@
         "jmhz_submission_run_missing": "Dokument JMHZ nenese mzdový běh, ke kterému patří. Připravte hlášení znovu.",
         "jmhz_submission_snapshot_hash_missing": "Dokument JMHZ nenese otisk přípravy, ze které vznikl. Připravte hlášení znovu.",
         "jmhz_submission_split_payload": "Hlášení je rozdělené do dílčích balíků a s každým balíkem se pracuje zvlášť. Otevřete balíky v detailu podání.",
-        "jmhz_submission_split_refreeze_unsupported": "Hlášení rozdělené do dílčích balíků nejde znovu zmrazit po jednom balíku. Zahoďte zamítnuté podání a hlášení zmrazte znovu z přípravy.",
         "jmhz_submission_state_unknown": "Stav předchozího podání JMHZ není v aplikaci definovaný; jde o technickou chybu, kterou musí posoudit podpora.",
         "jmhz_submission_type_invalid": "Zmrazené podání JMHZ nemá podporovaný typ R, O nebo S. Zmrazte hlášení znovu z přípravy.",
         "jmhz_submission_type_unknown": "Typ podání JMHZ není v pravidlech aplikace definovaný; jde o technickou chybu, kterou musí posoudit podpora.",
@@ -16803,7 +16862,8 @@
       }
     },
     "server_codes": {
-      "health_submission_reprepare_required": "Formát přílohy se změnil. Sestavte podání znovu a před odesláním zkontrolujte novou přílohu.",
+      "health_submission_reprepare_required": "Formát přílohy se změnil a tuto přípravu už pojišťovna nepřijme. Zrušte ji v nabídce Mzdy, Podání, K odeslání tlačítkem Zrušit přípravu, na záložce Zdravotní pojišťovny sestavte podání znovu a před odesláním zkontrolujte novou přílohu.",
+      "health_submission_already_dispatched": "K podání už existuje jiná zpráva nebo stopa po odeslání datovou schránkou. Výsledek ověřte v odchozí frontě, druhé odeslání by mohlo být duplicitní.",
       "health_submission_recipient_changed": "Příjemce HOZ VoZP se změnil. Zkontrolujte schránku v číselníku příjemců, zrušte dosud čekající zprávu a zařaďte podání do fronty znovu.",
       "nempri_transfer_not_required": "Druhé oznámení NEMPRI ke dni převedení se u tohoto případu nepodává: zaměstnankyně nebyla převedena z důvodu těhotenství, mateřství nebo kojení v dřívějším měsíci, než vznikla sociální událost. Zkontrolujte převedení a jeho důvod u případu.",
       "nempri_decision_number_missing": "Chybí číslo rozhodnutí (u eNeschopenky a eOČR číslo z rozhodnutí lékaře). ČSSZ podle něj oznámení páruje s rozhodnutím. Doplňte ho v případu dávky.",
@@ -36502,6 +36562,8 @@
       "search_placeholder": "Hledat formulář, období, podací číslo nebo hash…",
       "filter_all_statuses": "Všechny stavy",
       "filter_all_forms": "Všechny formuláře",
+      "filter_status_label": "Filtr podle stavu",
+      "filter_form_label": "Filtr podle formuláře",
       "lifecycle": "Stav",
       "actions": "Akce",
       "lifecycle_draft": "Koncept",
@@ -40537,11 +40599,18 @@
     "subtitle": "Evidence tuzemských pracovních cest, výpočet náhrad z účinné vyhlášky a rozpad na nezdaňovanou a nadlimitní část.",
     "period": "Období vyúčtování",
     "empty": "Pro zvolené období zatím není žádná pracovní cesta.",
+    "cancel_confirm": "Opravdu zrušit schválenou cestu zaměstnance {name}? Zůstane v evidenci jako zrušená a do mzdy se nepromítne. Zrušení nejde vrátit.",
+    "settled_hint": "Rozdíl opravte novým mzdovým vstupem na složce cestovní náhrady v měsíci, jehož mzdy ještě nejsou schválené.",
     "actions": {
       "new": "Nová pracovní cesta",
       "preview": "Přepočítat náhled",
       "approve": "Schválit vyúčtování",
-      "materialize": "Promítnout do mzdy"
+      "materialize": "Promítnout do mzdy",
+      "move": "Přesunout do jiného měsíce",
+      "move_submit": "Přesunout",
+      "cancel": "Zrušit cestu",
+      "open_inputs": "Otevřít mzdové vstupy",
+      "open_run": "Otevřít mzdový běh"
     },
     "status": {
       "draft": "Rozpracovaná",
@@ -40651,6 +40720,11 @@
       "posting_skipped": "Nezdaněnou část se nepodařilo zaúčtovat ({reason}). Promítněte vyúčtování znovu, až bude účetní období otevřené.",
       "posting_failed": "Nezdaněnou část se nepodařilo zaúčtovat: {message} Po opravě nastavení ji zaúčtujte ručním zápisem v deníku."
     },
+    "move": {
+      "title": "Přesunout vyúčtování do jiného měsíce",
+      "intro": "Vyberte měsíc, jehož mzdy ještě nejsou schválené. Schválený výpočet náhrad se přesunem nemění.",
+      "correction": "Má-li se náhrada vyplatit v původním měsíci {period}, nebo pracovní vztah mezitím skončil, vyžádejte místo přesunu opravu mzdového běhu."
+    },
     "messages": {
       "load_failed": "Pracovní cesty se nepodařilo načíst.",
       "preview_failed": "Náhled výpočtu se nepodařilo spočítat.",
@@ -40661,6 +40735,10 @@
       "updated": "Pracovní cesta byla uložena.",
       "approved": "Vyúčtování bylo schváleno.",
       "materialized": "Promítnuto do mzdy: {created} nových, {replayed} beze změny.",
+      "moved": "Vyúčtování bylo přesunuto do {period}. Teď ho můžete promítnout do mzdy.",
+      "move_failed": "Vyúčtování se nepodařilo přesunout.",
+      "cancelled": "Pracovní cesta byla zrušena.",
+      "cancel_failed": "Pracovní cestu se nepodařilo zrušit.",
       "load_failed_hint": "Pracovní cesty za toto období se nenačetly. Zkuste to prosím znovu.",
       "save_blocked_readonly": "Nemáte oprávnění měnit pracovní cesty, můžete si je jen prohlížet.",
       "invalid_moment": "Zadaný čas odjezdu nebo příjezdu v této časové zóně neexistuje (hodina přechodu na letní čas). Zvolte prosím jiný čas."
@@ -40871,6 +40949,7 @@
         "amount": "částku v Kč"
       },
       "reduction_value": "Výše snížení",
+      "reduction_value_invalid": "Výši snížení zadejte jako číslo nejvýše se dvěma desetinnými místy.",
       "reduction_reason": "Důvod snížení",
       "reduction_hint": "Na polovinu se náhrada snižuje povinně, vznikla-li neschopnost v případech § 31 zák. č. 187/2006 Sb. (rvačka, opilost, návykové látky, úmyslný trestný čin nebo přestupek). Při porušení režimu smí zaměstnavatel náhradu snížit nebo neposkytnout (100 %). Snížení se počítá z přesné náhrady před zaokrouhlením."
     },
@@ -41032,11 +41111,11 @@
         "decided_exclude": "nezapočítat",
         "after": "Po rozhodnutí se dotčené vztahy označí jako připravené; vyberte je a stiskněte Spočítat vybrané. Výjimku pro jednoho člověka (třeba pracovní úraz) spočítejte v části Ruční výpočet a opravy.",
         "hint_by_type": {
-          "dpn": "Pracovní neschopnost se započítá nejvýše do 20násobku týdenní pracovní doby za rok; automat limit hlídá. Pracovní úraz a nemoc z povolání se započítávají celé, spočítejte je ručně.",
-          "quarantine": "Karanténa se posuzuje jako pracovní neschopnost: započítá se nejvýše do 20násobku týdenní pracovní doby za rok.",
+          "dpn": "Pracovní neschopnost, karanténa, rodičovská a volno z osobních důvodů se započítají dohromady nejvýše do 20násobku týdenní pracovní doby za rok, a jen když zaměstnanec mimo ně odpracoval aspoň 12násobek (§ 216 odst. 2 a 3). Obojí hlídá automat. Pracovní úraz a nemoc z povolání se započítávají celé, spočítejte je ručně.",
+          "quarantine": "Karanténa se posuzuje jako pracovní neschopnost a patří do téhož společného limitu 20násobku týdenní pracovní doby za rok.",
           "ppm": "Mateřská dovolená se pro dovolenou posuzuje jako výkon práce, obvykle tedy Započítat.",
-          "parental": "Rodičovská dovolená se započítává jen u otce po dobu, kdy by matka mohla čerpat mateřskou; jinak Nezapočítat.",
-          "unpaid_leave": "Neplacené volno na žádost zaměstnance výkonem práce není, obvykle tedy Nezapočítat.",
+          "parental": "Rodičovská dovolená se započítá do společného limitu 20násobku týdenní pracovní doby za rok, obvykle tedy Započítat. Bez limitu se počítá jen doba, po kterou by matka mohla čerpat mateřskou; tu spočítejte ručně.",
+          "unpaid_leave": "Volno z důležitých osobních důvodů zaměstnance (§ 199) se započítá do společného limitu 20násobku týdenní pracovní doby za rok. Volno bez takového důvodu výkonem práce není, zvolte Nezapočítat.",
           "other": "Posuďte podle § 216 odst. 2 a § 348 odst. 1 zákoníku práce, jestli se doba pro dovolenou považuje za výkon práce."
         }
       },
@@ -44963,6 +45042,7 @@
         },
         "months_count": "Měsíců: {count}",
         "withholding": "srážková daň: základ {base}, daň {tax}",
+        "withholding_from2027": "samostatný základ zálohy: {base}, záloha {tax}",
         "quarter_label": "{quarter}. čtvrtletí {year}",
         "average_detail": "{gross} za {hours} h",
         "opening_status": {

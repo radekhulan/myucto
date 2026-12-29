@@ -169,7 +169,7 @@ final class ApprovedRevisionPayslipBatchServiceTest extends TestCase
             self::assertSame('revision-' . $this->revisionId, $data->revisionId);
             self::assertSame('č. 3', $data->toTemplateData()['revision_label']);
         }
-        self::assertSame('mz-16-payslip-v4', PayslipPdfRenderer::VERSION);
+        self::assertSame('mz-16-payslip-v6', PayslipPdfRenderer::VERSION);
     }
 
     public function testSourceChangedDuringRenderingFailsBeforeArchiveWrite(): void

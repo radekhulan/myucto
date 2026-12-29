@@ -35,18 +35,20 @@ final class SicknessCompensationCalculator
         }
 
         $rules = AbsenceRuleset::forDate($this->rulesets, $date);
-        $boundary1 = $rules->hourlyBoundaryMinor(1);
-        $boundary2 = $rules->hourlyBoundaryMinor(2);
-        $boundary3 = $rules->hourlyBoundaryMinor(3);
-        $bandRate1 = $rules->reductionBandBasisPoints(1);
-        $bandRate2 = $rules->reductionBandBasisPoints(2);
-        $bandRate3 = $rules->reductionBandBasisPoints(3);
-        $compensationRate = $rules->compensationRateBasisPoints();
+        // § 192 odst. 2 ZP a § 22 odst. 2 zákona č. 187/2006 Sb.: redukční hranice platí
+        // pro kalendářní rok, do kterého den patří. Neschopnost přes Silvestra proto
+        // počítá lednové směny podle hranic nového roku.
+        $startYear = substr($date, 0, 4);
+        $reductions = [$startYear => self::reductionParameters($rules)];
+        $reducedNumerator = static function (int $average, string $year) use (&$reductions): int {
+            $parameters = $reductions[$year];
+            [$boundary1, $boundary2, $boundary3] = $parameters['boundaries'];
+            [$bandRate1, $bandRate2, $bandRate3] = $parameters['bands'];
 
-        $reducedNumerator = static fn (int $average): int
-            => min($average, $boundary1) * $bandRate1
-            + min(max($average - $boundary1, 0), $boundary2 - $boundary1) * $bandRate2
-            + min(max($average - $boundary2, 0), $boundary3 - $boundary2) * $bandRate3;
+            return min($average, $boundary1) * $bandRate1
+                + min(max($average - $boundary1, 0), $boundary2 - $boundary1) * $bandRate2
+                + min(max($average - $boundary2, 0), $boundary3 - $boundary2) * $bandRate3;
+        };
 
         // ─────────────────────────────────────────────────────────────────────
         // Zaokrouhlení náhrady — co zákon říká a co neříká
@@ -88,7 +90,7 @@ final class SicknessCompensationCalculator
         // je až o 1 Kč vyšší, než kdyby se úhrn sečetl nejdřív. Odchylka jde ve
         // prospěch zaměstnance; sečíst obojí by znamenalo přesunout zaokrouhlení
         // až do sestavení mzdy, což je samostatný zásah.
-        $reducedHourlyNumerator = $reducedNumerator($averageHourlyMinor);
+        $reducedHourlyNumerator = $reducedNumerator($averageHourlyMinor, $startYear);
         // Jen do stopy výpočtu a do UI — na aritmetice se nepodílí.
         $reducedHourlyMinor = RoundingMode::Ceil->roundFraction(
             $reducedHourlyNumerator,
@@ -107,6 +109,10 @@ final class SicknessCompensationCalculator
                 throw new InvalidArgumentException('Minuty DPN směny nejsou platné.');
             }
             $period = substr((string) $segment['local_date'], 0, 7);
+            $year = substr($period, 0, 4);
+            $reductions[$year] ??= self::reductionParameters(
+                AbsenceRuleset::forDate($this->rulesets, (string) $segment['local_date']),
+            );
             if (isset($segment['hourly_minimum_proof'])) $hourlyPeriods[$period] = true;
             // § 354 odst. 1 ZP: průměr platí pro čtvrtletí, do kterého den patří. Volající
             // dává směnám v dalším čtvrtletí jeho průměr; v rámci měsíce je vždy jeden.
@@ -120,15 +126,15 @@ final class SicknessCompensationCalculator
             // matematicky totožné a nepřeteče (čitatele jdou do 10^15 a násobek
             // s částkou by přetekl i 64bitový int).
             $minutesByPeriod[$period][$index] = $eligible;
-            $numeratorByPeriod[$period][$index] = $reducedNumerator($segmentAverage)
-                * $compensationRate * $eligible;
+            $numeratorByPeriod[$period][$index] = $reducedNumerator($segmentAverage, $year)
+                * $reductions[$year]['rate'] * $eligible;
             $calculatedSegments[$index] = [
                 'shift_id' => $segment['shift_id'],
                 'local_date' => $segment['local_date'],
                 'planned_minutes' => $planned,
                 'eligible_minutes' => $eligible,
                 'hourly_average_minor' => $segmentAverage,
-                'reduced_hourly_minor' => RoundingMode::Ceil->roundFraction($reducedNumerator($segmentAverage), 10_000),
+                'reduced_hourly_minor' => RoundingMode::Ceil->roundFraction($reducedNumerator($segmentAverage, $year), 10_000),
                 'compensation_minor' => 0,
                 'rounding' => 'ceil-to-czk-on-period-total',
                 ...(isset($segment['hourly_minimum_proof']) ? ['hourly_minimum_proof' => $segment['hourly_minimum_proof']] : []),
@@ -198,13 +204,14 @@ final class SicknessCompensationCalculator
             $calculatedSegments,
             [
                 'average_hourly_minor' => $averageHourlyMinor,
-                'hourly_boundary_1_minor' => $boundary1,
-                'hourly_boundary_2_minor' => $boundary2,
-                'hourly_boundary_3_minor' => $boundary3,
-                'band_1_basis_points' => $bandRate1,
-                'band_2_basis_points' => $bandRate2,
-                'band_3_basis_points' => $bandRate3,
-                'compensation_basis_points' => $compensationRate,
+                'hourly_boundary_1_minor' => $reductions[$startYear]['boundaries'][0],
+                'hourly_boundary_2_minor' => $reductions[$startYear]['boundaries'][1],
+                'hourly_boundary_3_minor' => $reductions[$startYear]['boundaries'][2],
+                'band_1_basis_points' => $reductions[$startYear]['bands'][0],
+                'band_2_basis_points' => $reductions[$startYear]['bands'][1],
+                'band_3_basis_points' => $reductions[$startYear]['bands'][2],
+                'compensation_basis_points' => $reductions[$startYear]['rate'],
+                ...(count($reductions) === 1 ? [] : ['reductions_by_year' => self::reductionTrace($reductions)]),
                 'window_calendar_days' => $rules->sicknessWindowCalendarDays(),
                 'segment_count' => count($calculatedSegments),
                 'compensation_minor' => $totalMinor,
@@ -218,6 +225,41 @@ final class SicknessCompensationCalculator
             ],
             $reduction,
         );
+    }
+
+    /** @return array{boundaries:array{int,int,int},bands:array{int,int,int},rate:int,ruleset_id:string,ruleset_hash:string} */
+    private static function reductionParameters(AbsenceRuleset $rules): array
+    {
+        return [
+            'boundaries' => [$rules->hourlyBoundaryMinor(1), $rules->hourlyBoundaryMinor(2), $rules->hourlyBoundaryMinor(3)],
+            'bands' => [$rules->reductionBandBasisPoints(1), $rules->reductionBandBasisPoints(2), $rules->reductionBandBasisPoints(3)],
+            'rate' => $rules->compensationRateBasisPoints(),
+            'ruleset_id' => $rules->version->id,
+            'ruleset_hash' => $rules->version->canonicalHash,
+        ];
+    }
+
+    /**
+     * @param array<int|string,array{boundaries:array{int,int,int},bands:array{int,int,int},rate:int,ruleset_id:string,ruleset_hash:string}> $reductions
+     * @return list<array<string,int|string>>
+     */
+    private static function reductionTrace(array $reductions): array
+    {
+        ksort($reductions);
+        $trace = [];
+        foreach ($reductions as $year => $parameters) {
+            $trace[] = [
+                'year' => (int) $year,
+                'ruleset_id' => $parameters['ruleset_id'],
+                'ruleset_hash' => $parameters['ruleset_hash'],
+                'hourly_boundary_1_minor' => $parameters['boundaries'][0],
+                'hourly_boundary_2_minor' => $parameters['boundaries'][1],
+                'hourly_boundary_3_minor' => $parameters['boundaries'][2],
+                'compensation_basis_points' => $parameters['rate'],
+            ];
+        }
+
+        return $trace;
     }
 
     /**

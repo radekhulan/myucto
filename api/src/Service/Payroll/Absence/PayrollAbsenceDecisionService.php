@@ -448,8 +448,8 @@ final class PayrollAbsenceDecisionService
     /**
      * Směny okna § 192 ZP v dalším kalendářním čtvrtletí než začátek neschopnosti dostanou
      * průměr toho čtvrtletí: průměrný výdělek se zjišťuje k prvnímu dni čtvrtletí a platí
-     * po celé čtvrtletí (§ 351 a § 354 odst. 1 ZP). Redukční hranice a sazba zůstávají
-     * z prvního dne neschopnosti.
+     * po celé čtvrtletí (§ 351 a § 354 odst. 1 ZP). Redukční hranice bere
+     * kalkulátor podle roku, do kterého směna patří (§ 192 odst. 2 ZP).
      *
      * Průměr dalšího čtvrtletí vzniká až ze mzdy posledního měsíce toho předchozího,
      * takže neschopnost schválená před jeho schválením by na něj čekala. Dokud schválený

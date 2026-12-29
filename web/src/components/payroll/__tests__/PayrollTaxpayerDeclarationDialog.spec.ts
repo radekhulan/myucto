@@ -101,6 +101,22 @@ describe('PayrollTaxpayerDeclarationDialog', () => {
     wrapper.unmount()
   })
 
+  it('dodatečné prohlášení se posílá v náhledu i ve stažení, po odškrtnutí ne', async () => {
+    const { wrapper } = render({ employeeId: 17 })
+    await flushPromises()
+    const base = { employee_ids: [17], year: 2027, month_from: 1, month_to: 12 }
+    for (const [checked, expected] of [[true, { ...base, late_declaration: true }], [false, base]] as const) {
+      await wrapper.get(testId('late')).setValue(checked)
+      await wrapper.get(testId('preview')).trigger('click')
+      await flushPromises()
+      expect(m.preview).toHaveBeenLastCalledWith(expected, expect.any(AbortSignal))
+      await wrapper.get(testId('download')).trigger('click')
+      await flushPromises()
+      expect(m.download).toHaveBeenLastCalledWith('pdf', expected, expect.any(AbortSignal))
+    }
+    wrapper.unmount()
+  })
+
   it('přenese jen výslovně zvolené slevy a pořadí dětí po potvrzení pro rok', async () => {
     const { wrapper } = render({ employeeId: 17 })
     await flushPromises()

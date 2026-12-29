@@ -221,7 +221,7 @@ final readonly class HealthInsuranceSubmissionService
      * @return array{
      *   period:string,items:list<array<string,mixed>>,total:int,
      *   limit:int,offset:int,summary:array<string,int>,
-     *   unresolved_employments:list<array{employment_id:int,full_name:string,reason_code:string,reason:string}>
+     *   unresolved_employments:list<array{employment_id:int,full_name:string,employment_code:string,relation_type:string,reason_code:string,reason:string}>
      * }
      */
     public function dutiesForPeriod(
@@ -246,6 +246,8 @@ final readonly class HealthInsuranceSubmissionService
                 $duty,
                 $entry['full_name'],
             ) + [
+                'employment_code' => $entry['employment_code'],
+                'relation_type' => $entry['relation_type'],
                 // Událost před prvním mzdovým obdobím v MyÚčtu oznamoval
                 // předchozí program; není po lhůtě a nic se k ní nepodává.
                 'handled_by_predecessor' => PayrollPredecessorObligationScope::eventHandledByPredecessor(
@@ -476,6 +478,7 @@ final readonly class HealthInsuranceSubmissionService
     /**
      * Sestaví přímo uživatelsky předatelný artefakt podle doloženého formátu
      * konkrétní pojišťovny. Interní JSON přehled se touto cestou nikdy nevydává.
+     * U odeslaného přehledu vrací uložený artefakt, který pojišťovna dostala.
      *
      * @return array{bytes:string,mime_type:string,filename:string,sha256:string,format:string}
      */
@@ -484,6 +487,16 @@ final readonly class HealthInsuranceSubmissionService
         int $revisionId,
         string $insurerCode,
     ): array {
+        $filed = $this->submissionRepository->liveSubmissionForSourceEvent(
+            $supplierId,
+            'production',
+            self::AGENDA_PAYMENT_OVERVIEW,
+            self::SOURCE_EVENT_OVERVIEW,
+            self::paymentOverviewReference($revisionId, $insurerCode),
+        );
+        if ($filed !== null && $filed['filed']) {
+            return $this->filedPaymentOverview($supplierId, $insurerCode, $filed);
+        }
         $preparedOn = $this->today();
         $source = $this->paymentOverviewSource(
             $supplierId,
@@ -614,8 +627,7 @@ final readonly class HealthInsuranceSubmissionService
         $subjectReference =
             'payroll_run:' . $overview->runId . ':' . $insurerCode;
         $sourceEventReference =
-            'payroll_health_payment_overview:' . $overview->revisionId
-                . ':' . $insurerCode;
+            self::paymentOverviewReference($overview->revisionId, $insurerCode);
         $periodStart = $overview->period . '-01';
         $periodEnd = $window->earliestSubmissionOn;
 
@@ -724,16 +736,54 @@ final readonly class HealthInsuranceSubmissionService
                 'isds_attachment_rules' => $channel['isds_attachment_rules'],
                 'isds_attachment_format' => $isdsAttachmentFormat->value,
             ]));
-            $withdrawnId = $submissionKind === 'regular'
-                ? $this->submissionRepository->lastWithdrawnRegularSubmissionId(
+            $stored = $this->submissionRepository->liveSubmissionForSourceEvent(
+                $supplierId,
+                $environment,
+                self::AGENDA_PAYMENT_OVERVIEW,
+                self::SOURCE_EVENT_OVERVIEW,
+                $sourceEventReference,
+                $submissionKind,
+            );
+            if ($stored !== null) {
+                // Pojišťovna má dostat přehled za tutéž revizi jednou, i když se
+                // mezitím změnil formát přílohy. Nahradit jde jen příprava, která
+                // nikam neodešla a nečeká ve frontě datové schránky.
+                if ($stored['filed']
+                    || hash_equals($stored['source_snapshot_hash'], $sourceHash)
+                    || $this->submissionRepository->hasActiveIsdsOutbox(
+                        $supplierId,
+                        $environment,
+                        $stored['id'],
+                        forUpdate: true,
+                        includeIsdsEvidence: true,
+                    )
+                ) {
+                    return $this->storedPaymentOverview(
+                        $supplierId,
+                        $environment,
+                        $overview->revisionId,
+                        $overview->period,
+                        $insurerCode,
+                        $stored,
+                        $window,
+                    );
+                }
+                $this->submissions->transition(
                     $supplierId,
-                    $environment,
-                    self::AGENDA_PAYMENT_OVERVIEW,
-                    $subjectReference,
-                    $sourceEventReference,
-                    $periodStart,
-                )
-                : null;
+                    $stored['id'],
+                    $stored['row_version'],
+                    'cancelled_in_time',
+                );
+            }
+            $withdrawnId = $this->submissionRepository->lastWithdrawnSubmissionId(
+                $supplierId,
+                $environment,
+                self::AGENDA_PAYMENT_OVERVIEW,
+                $subjectReference,
+                $sourceEventReference,
+                $periodStart,
+                $submissionKind,
+            );
             $attemptKey = $sourceHash . ($withdrawnId === null ? '' : ":after:{$withdrawnId}");
             $obligation = $this->obligations->register(
                 $supplierId,
@@ -776,63 +826,21 @@ final readonly class HealthInsuranceSubmissionService
                 $environment,
             );
             if (!$submission['created']) {
-                $artifactId = $this->submissionRepository
-                    ->findOutboundXmlArtifactId(
-                        $supplierId,
-                        $environment,
-                        (int) $submission['id'],
-                    );
-                $pdfArtifactId = $this->submissionRepository
-                    ->findOutboundPdfArtifactId(
-                        $supplierId,
-                        $environment,
-                        (int) $submission['id'],
-                    );
-                $xmlArtifact = $artifactId === null
-                    ? null
-                    : $this->submissionRepository->findArtifact(
-                        $supplierId,
-                        $artifactId,
-                    );
-                $pdfArtifact = $pdfArtifactId === null
-                    ? null
-                    : $this->submissionRepository->findArtifact(
-                        $supplierId,
-                        $pdfArtifactId,
-                    );
-                if ($xmlArtifact === null || $pdfArtifact === null) {
-                    throw new HealthNotificationException(
-                        'zp_submission_artifact_missing',
-                        'Dříve připravené podání nemá oba zmrazené podklady.',
-                    );
-                }
-                return [
-                    'submission_id' => (int) $submission['id'],
-                    'obligation_id' => $obligation['id'],
-                    'artifact_id' => $artifactId,
-                    'pdf_artifact_id' => $pdfArtifactId,
-                    'status' => (string) $submission['status'],
-                    'row_version' => (int) $submission['row_version'],
-                    'insurer_code' => $insurerCode,
-                    'period' => $overview->period,
-                    'agenda_code' => self::AGENDA_PAYMENT_OVERVIEW,
-                    'supplier_id' => $supplierId,
-                    'environment' => $environment,
-                    'revision_id' => $overview->revisionId,
-                    'artifact_sha256' =>
-                        (string) $xmlArtifact['artifact_sha256'],
-                    'pdf_artifact_sha256' =>
-                        (string) $pdfArtifact['artifact_sha256'],
-                    'created' => false,
-                    'deadline' => $window->toArray(),
-                    'schema_validated' => $this->isSchemaValidatedStatus(
-                        (string) $submission['status'],
-                    ),
-                    'dispatch' => $this->dispatchDescription(
-                        $supplierId,
-                        $insurerCode,
-                    ),
-                ];
+                return $this->storedPaymentOverview(
+                    $supplierId,
+                    $environment,
+                    $overview->revisionId,
+                    $overview->period,
+                    $insurerCode,
+                    [
+                        'id' => (int) $submission['id'],
+                        'status' => (string) $submission['status'],
+                        'row_version' => (int) $submission['row_version'],
+                        'submitted_at' => null,
+                        'obligation_id' => $obligation['id'],
+                    ],
+                    $window,
+                );
             }
             $part = $this->submissions->addPart(
                 $supplierId,
@@ -959,6 +967,7 @@ final readonly class HealthInsuranceSubmissionService
                 'artifact_sha256' => (string) $xmlArtifact['artifact_sha256'],
                 'pdf_artifact_sha256' =>
                     (string) $pdfArtifact['artifact_sha256'],
+                'attachment_format' => $isdsAttachmentFormat->value,
                 'created' => true,
                 'deadline' => $window->toArray(),
                 'schema_validated' => $validated,
@@ -968,6 +977,106 @@ final readonly class HealthInsuranceSubmissionService
                 ),
             ];
         });
+    }
+
+    private static function paymentOverviewReference(int $revisionId, string $insurerCode): string
+    {
+        return 'payroll_health_payment_overview:' . $revisionId . ':' . $insurerCode;
+    }
+
+    /**
+     * @param array{id:int,status:string,row_version:int,submitted_at:?string,obligation_id:int,...} $stored
+     * @return array<string,mixed>
+     */
+    private function storedPaymentOverview(
+        int $supplierId,
+        string $environment,
+        int $revisionId,
+        string $period,
+        string $insurerCode,
+        array $stored,
+        HealthNotificationDeadlineWindow $window,
+    ): array {
+        $artifacts = $this->storedPaymentOverviewArtifacts($supplierId, $environment, $insurerCode, $stored);
+
+        return [
+            'submission_id' => $stored['id'],
+            'obligation_id' => $stored['obligation_id'],
+            'artifact_id' => (int) $artifacts['xml']['id'],
+            'pdf_artifact_id' => (int) $artifacts['pdf']['id'],
+            'status' => $stored['status'],
+            'row_version' => $stored['row_version'],
+            'insurer_code' => $insurerCode,
+            'period' => $period,
+            'agenda_code' => self::AGENDA_PAYMENT_OVERVIEW,
+            'supplier_id' => $supplierId,
+            'environment' => $environment,
+            'revision_id' => $revisionId,
+            'artifact_sha256' => (string) $artifacts['xml']['artifact_sha256'],
+            'pdf_artifact_sha256' => (string) $artifacts['pdf']['artifact_sha256'],
+            'attachment_format' => $artifacts['format']->value,
+            'created' => false,
+            'deadline' => $window->toArray(),
+            'schema_validated' => $this->isSchemaValidatedStatus($stored['status']),
+            'dispatch' => $this->dispatchDescription($supplierId, $insurerCode),
+        ];
+    }
+
+    /**
+     * @param array{id:int,submitted_at:?string,...} $stored
+     * @return array{xml:array<string,mixed>,pdf:array<string,mixed>,format:HealthInsurerIsdsAttachmentFormat}
+     */
+    private function storedPaymentOverviewArtifacts(
+        int $supplierId,
+        string $environment,
+        string $insurerCode,
+        array $stored,
+    ): array {
+        $xmlId = $this->submissionRepository->findOutboundXmlArtifactId($supplierId, $environment, $stored['id']);
+        $pdfId = $this->submissionRepository->findOutboundPdfArtifactId($supplierId, $environment, $stored['id']);
+        $xml = $xmlId === null ? null : $this->submissionRepository->findArtifact($supplierId, $xmlId);
+        $pdf = $pdfId === null ? null : $this->submissionRepository->findArtifact($supplierId, $pdfId);
+        if ($xml === null || $pdf === null) {
+            throw new HealthNotificationException(
+                'zp_submission_artifact_missing',
+                'Dříve připravené podání nemá oba zmrazené podklady.',
+            );
+        }
+        // Podání z doby před zmrazováním formátu značku nemá, rozhoduje den odeslání.
+        $format = match (true) {
+            $xml['catalog_version'] === self::isdsAttachmentCatalogVersion(HealthInsurerIsdsAttachmentFormat::Xml)
+                => HealthInsurerIsdsAttachmentFormat::Xml,
+            $pdf['catalog_version'] === self::isdsAttachmentCatalogVersion(HealthInsurerIsdsAttachmentFormat::TextPdf)
+                => HealthInsurerIsdsAttachmentFormat::TextPdf,
+            default => $this->channels->forInsurer($insurerCode)->isdsAttachmentFormatOn(
+                PayrollSubmissionCalendar::dayOfUtc($stored['submitted_at']) ?? $this->today(),
+            ),
+        };
+
+        return ['xml' => $xml, 'pdf' => $pdf, 'format' => $format];
+    }
+
+    /**
+     * @param array{id:int,submitted_at:?string,...} $stored
+     * @return array{bytes:string,mime_type:string,filename:string,sha256:string,format:string}
+     */
+    private function filedPaymentOverview(int $supplierId, string $insurerCode, array $stored): array
+    {
+        $artifacts = $this->storedPaymentOverviewArtifacts($supplierId, 'production', $insurerCode, $stored);
+        $artifact = $artifacts['format'] === HealthInsurerIsdsAttachmentFormat::TextPdf
+            ? $artifacts['pdf']
+            : $artifacts['xml'];
+        $id = (int) $artifact['id'];
+
+        return [
+            'bytes' => $this->submissions->artifactBytes($supplierId, $id),
+            'mime_type' => (string) $artifact['mime_type'],
+            'filename' => $this->submissions->artifactFilename($supplierId, $id)
+                ?? 'zp-prehled-' . $insurerCode . '-' . $id
+                    . ($artifact['mime_type'] === 'application/pdf' ? '.pdf' : '.xml'),
+            'sha256' => (string) $artifact['artifact_sha256'],
+            'format' => $artifacts['format']->value,
+        ];
     }
 
     /**
@@ -1113,6 +1222,19 @@ final readonly class HealthInsuranceSubmissionService
                     'Firma hromadného oznámení nebyla nalezena.',
                 );
             }
+            // Zrušená příprava si svůj klíč drží navždy. Hledá se podle otisku:
+            // zrušení jedné dávky HOZ nesmí zdvojit jinou, která čeká dál.
+            $withdrawnId = $this->submissionRepository->lastWithdrawnSubmissionId(
+                $supplierId,
+                $environment,
+                self::AGENDA_BULK_NOTIFICATION,
+                $subjectReference,
+                $subjectReference,
+                $bounds['from'],
+                sourceHash: $sourceHash,
+            );
+            $attemptKey = $environment . ':' . $sourceHash
+                . ($withdrawnId === null ? '' : ":after:{$withdrawnId}");
             $obligation = $this->obligations->register(
                 $supplierId,
                 self::AGENDA_BULK_NOTIFICATION,
@@ -1130,8 +1252,7 @@ final readonly class HealthInsuranceSubmissionService
                 $window->calendarBasis,
                 $window->rulesetId,
                 $window->rulesetHash,
-                'health-bulk-notification-obligation:' . $environment . ':'
-                    . $sourceHash,
+                'health-bulk-notification-obligation:' . $attemptKey,
                 null,
                 $createdBy,
                 null,
@@ -1143,8 +1264,7 @@ final readonly class HealthInsuranceSubmissionService
                 'regular',
                 self::CHANNEL,
                 $sourceHash,
-                'health-bulk-notification-submission:' . $environment . ':'
-                    . $sourceHash,
+                'health-bulk-notification-submission:' . $attemptKey,
                 null,
                 null,
                 $createdBy,
@@ -1237,8 +1357,7 @@ final readonly class HealthInsuranceSubmissionService
                     ? self::isdsAttachmentCatalogVersion($isdsAttachmentFormat)
                     : null,
                 self::CHANNEL,
-                'health-bulk-notification-xml-artifact:' . $environment . ':'
-                    . $sourceHash,
+                'health-bulk-notification-xml-artifact:' . $attemptKey,
                 $createdBy,
             );
             if (!hash_equals(
@@ -1270,8 +1389,7 @@ final readonly class HealthInsuranceSubmissionService
                     ? self::isdsAttachmentCatalogVersion($isdsAttachmentFormat)
                     : null,
                 self::CHANNEL,
-                'health-bulk-notification-pdf-artifact:' . $environment . ':'
-                    . $sourceHash,
+                'health-bulk-notification-pdf-artifact:' . $attemptKey,
                 $createdBy,
             );
             if (!hash_equals(
@@ -1387,8 +1505,8 @@ final readonly class HealthInsuranceSubmissionService
 
     /**
      * @return array{
-     *   duties:list<array{duty:HealthNotificationDuty,full_name:string}>,
-     *   unresolved:list<array{employment_id:int,full_name:string,reason_code:string,reason:string}>
+     *   duties:list<array{duty:HealthNotificationDuty,full_name:string,employment_code:string,relation_type:string}>,
+     *   unresolved:list<array{employment_id:int,full_name:string,employment_code:string,relation_type:string,reason_code:string,reason:string}>
      * }
      */
     private function periodDutySet(int $supplierId, string $period): array
@@ -1412,6 +1530,8 @@ final readonly class HealthInsuranceSubmissionService
                 $unresolved[] = [
                     'employment_id' => $row['employment_id'],
                     'full_name' => $row['full_name'],
+                    'employment_code' => $row['employment_code'],
+                    'relation_type' => $row['relation_type'],
                     'reason_code' => $exception->errorCode,
                     'reason' => $exception->getMessage(),
                 ];
@@ -1442,6 +1562,8 @@ final readonly class HealthInsuranceSubmissionService
                 $resolved[] = [
                     'duty' => $duty,
                     'full_name' => $row['full_name'],
+                    'employment_code' => $row['employment_code'],
+                    'relation_type' => $row['relation_type'],
                 ];
             }
         }

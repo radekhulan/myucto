@@ -501,7 +501,7 @@ final class PayrollAccidentInsuranceLiabilityMaterializerTest extends TestCase
         $marchRevisionId = $this->createMonth('2026-03-01', 50_000_00);
 
         $this->expectException(\DomainException::class);
-        $this->expectExceptionMessageMatches('/2026-01-01/');
+        $this->expectExceptionMessageMatches('/měsíc 1\/2026 nemá schválenou mzdu/u');
         $this->materializer->materialize(
             $this->supplierId,
             $marchRevisionId,
@@ -623,7 +623,7 @@ final class PayrollAccidentInsuranceLiabilityMaterializerTest extends TestCase
         $septemberRevisionId = $this->createMonth('2026-09-01', 50_000_00);
 
         $this->expectException(\DomainException::class);
-        $this->expectExceptionMessageMatches('/2026-07-01/');
+        $this->expectExceptionMessageMatches('/měsíc 7\/2026 nemá schválenou mzdu/u');
         $this->materializer->materialize(
             $this->supplierId,
             $septemberRevisionId,

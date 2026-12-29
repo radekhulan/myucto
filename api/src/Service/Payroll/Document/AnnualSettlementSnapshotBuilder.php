@@ -584,7 +584,15 @@ final class AnnualSettlementSnapshotBuilder
             }
             $row['birth_number'] = null;
             $row['ztp_p_months_mask'] = self::yesNoMask($ztpMonths);
-            $row['order_months_mask'] = self::orderMask($claimedMonths, $order);
+            $orderByMonth = $creditClaimed ? ($row['order_by_month'] ?? []) : [];
+            if ($orderByMonth !== []
+                && (!is_array($orderByMonth) || array_keys($orderByMonth) !== $claimedMonths)
+            ) {
+                throw new \DomainException(
+                    'Roční zúčtování nemá přesné pořadí dítěte po měsících.',
+                );
+            }
+            $row['order_months_mask'] = self::orderMask($claimedMonths, $order, $orderByMonth);
             $row['other_household_caregiver'] = $hasOtherCaregiver;
             $row['other_household_caregivers'] = $caregivers;
             $result[] = $row;
@@ -657,14 +665,18 @@ final class AnnualSettlementSnapshotBuilder
         ));
     }
 
-    /** @param list<int> $months */
-    private static function orderMask(array $months, int $order): string
+    /**
+     * @param list<int> $months
+     * @param array<int,int> $orderByMonth jen při změně pořadí během roku
+     */
+    private static function orderMask(array $months, int $order, array $orderByMonth): string
     {
         $set = array_fill_keys($months, true);
-        $value = (string) min(3, $order);
 
         return implode('', array_map(
-            static fn (int $month): string => isset($set[$month]) ? $value : 'N',
+            static fn (int $month): string => isset($set[$month])
+                ? (string) min(3, $orderByMonth[$month] ?? $order)
+                : 'N',
             range(1, 12),
         ));
     }
@@ -764,7 +776,7 @@ final class AnnualSettlementSnapshotBuilder
         }
         foreach (['name', 'ic', 'street', 'zip', 'city'] as $field) {
             if (!is_string($row[$field] ?? null) || trim((string) $row[$field]) === '') {
-                throw new \DomainException(PayrollDocumentEmployerSnapshotProvider::missingFieldMessage($field, 'roční zúčtování'));
+                throw new PayrollDocumentEmployerDataMissingException(PayrollDocumentEmployerSnapshotProvider::missingFieldMessage($field, 'roční zúčtování'));
             }
         }
 

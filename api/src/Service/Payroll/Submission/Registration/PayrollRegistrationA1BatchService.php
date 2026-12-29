@@ -203,12 +203,20 @@ final readonly class PayrollRegistrationA1BatchService
         } catch (PayrollRegistrationXmlException
             | PayrollRegistrationIdentitySnapshotException $exception
         ) {
-            return self::skipped($employmentId, $exception->validationCode, $exception->getMessage());
+            return self::skipped(
+                $employmentId,
+                $exception->validationCode,
+                PayrollRegistrationFieldVocabulary::outsideForm($exception->getMessage()),
+            );
         } catch (\InvalidArgumentException
             | \DomainException
             | \OutOfBoundsException $exception
         ) {
-            return self::skipped($employmentId, 'validation_failed', $exception->getMessage());
+            return self::skipped(
+                $employmentId,
+                'validation_failed',
+                PayrollRegistrationFieldVocabulary::outsideForm($exception->getMessage()),
+            );
         }
 
         return [
@@ -285,7 +293,7 @@ final readonly class PayrollRegistrationA1BatchService
             'problems' => array_map(static fn (array $problem): array => [
                 'field' => $problem['field'] ?? null,
                 'code' => (string) $problem['code'],
-                'message' => (string) $problem['message'],
+                'message' => PayrollRegistrationFieldVocabulary::outsideForm((string) $problem['message']),
             ], $problems),
             'after_pre_registration' => $afterPreRegistration,
             'deadline' => $this->deadline($row['start_date'], $afterPreRegistration, $today),

@@ -97,7 +97,7 @@ if ((string) $mode !== 'double_entry') {
     exit(2);
 }
 
-/** @var SupplierBankAccountRepository $bankAccounts */
+/** @var \MyInvoice\Repository\SupplierBankAccountRepository $bankAccounts */
 $bankAccounts = $container->get(SupplierBankAccountRepository::class);
 
 // Řádky na PLOCHÉM 221 do data — signed (MD +, D −) a s číslem účtu z výpisu, když

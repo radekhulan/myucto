@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { parsePayrollAmountField } from '@/pages/payroll/payrollComponentsUi'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { separateTaxKey } from '@/utils/separateTaxBase'
 import { apiErrorMessage } from '@/api/errors'
 import {
   payrollApi,
@@ -147,10 +149,7 @@ function rowIsEmpty(month: number): boolean {
 }
 
 function toMinor(value: string): number {
-  const normalized = value.trim().replace(',', '.')
-  if (normalized === '') return 0
-  const amount = Number(normalized)
-  return Number.isFinite(amount) ? Math.round(amount * 100) : Number.NaN
+  return parsePayrollAmountField(value) ?? 0
 }
 
 function toInput(minor: number): string {
@@ -395,7 +394,7 @@ onMounted(load)
               <tr class="text-left text-neutral-500">
                 <th class="py-1 pr-3 font-medium">{{ t('payroll.people.openings.month') }}</th>
                 <th v-for="field in AMOUNT_FIELDS" :key="field" class="px-2 py-1 font-medium">
-                  {{ t(`payroll.people.openings.field.${field}`) }}
+                  {{ t(field.startsWith('withholding_') ? separateTaxKey(`payroll.people.openings.field.${field}`, year) : `payroll.people.openings.field.${field}`) }}
                 </th>
                 <th class="whitespace-nowrap px-2 py-1 font-medium" :title="t('payroll.people.openings.explicit.confirm_hint')">
                   {{ t('payroll.people.openings.explicit.confirm') }}

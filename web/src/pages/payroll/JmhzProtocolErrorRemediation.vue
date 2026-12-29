@@ -28,7 +28,7 @@ const target = computed(() => jmhzProtocolRemediationTarget(props.remediation))
 
 <template>
   <div
-    class="mt-2 rounded-md border border-neutral-200 bg-white p-3 text-sm text-neutral-800"
+    class="mt-2 rounded-md border border-neutral-200 bg-surface p-3 text-sm text-neutral-800"
     :data-test="testId"
   >
     <p>{{ explanation }}</p>

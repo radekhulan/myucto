@@ -19,7 +19,8 @@ use PDO;
  * ── Co smí blokovat ───────────────────────────────────────────────────────────
  * Peníze: jakmile se cesta vyúčtuje (`settled`), vznikne z ní mzdový vstup
  * s náhradou (`payroll_travel_compensation_links` → `payroll_inputs`). Od té chvíle
- * nejde ani smazat, ani zrušit — opravu je nutné udělat stornem toho vstupu.
+ * nejde ani smazat, ani zrušit: rozdíl se opravuje novým mzdovým vstupem, protože
+ * vstup navázaný na cestu stornovat nejde.
  * Schválený výpočet: schválená cesta nese neměnný protokol výpočtu, takže se
  * nemaže, jen ruší.
  *
@@ -35,9 +36,13 @@ final class PayrollBusinessTripDeletionRepository extends PayrollRowDeletionRepo
                        AND link.trip_id = trip.id
                 )";
 
-    private const MATERIALIZED_MESSAGE = 'Z pracovní cesty už vznikl mzdový vstup s cestovní '
-        . 'náhradou. Jde o peníze, takže cestu smazat ani zrušit nelze — opravu udělejte '
-        . 'stornem toho mzdového vstupu.';
+    public const CORRECTION_HINT = 'Rozdíl opravte novým mzdovým vstupem v měsíci, jehož mzdy ještě '
+        . 'nejsou schválené (Mzdové složky a vstupy). Doplatek zadejte kladnou částkou na složku '
+        . 'Cestovní náhrada do zákonného limitu nebo Nadlimitní cestovní náhrada, přeplatek '
+        . 'nezdaněné náhrady zápornou částkou na složku Cestovní náhrada do zákonného limitu.';
+
+    public const MATERIALIZED_MESSAGE = 'Pracovní cesta už je promítnutá do mzdy, proto ji nelze '
+        . 'smazat, zrušit ani přesunout do jiného měsíce. ' . self::CORRECTION_HINT;
 
     protected static function blockers(): array
     {
@@ -49,8 +54,7 @@ final class PayrollBusinessTripDeletionRepository extends PayrollRowDeletionRepo
             ],
             'settled' => [
                 'code' => 'payroll_business_trip_settled',
-                'message' => 'Pracovní cesta je vyúčtovaná a promítnutá do mezd. '
-                    . 'Smazat ji nelze.',
+                'message' => self::MATERIALIZED_MESSAGE,
                 'sql' => "trip.status = 'settled'",
             ],
             'approved' => [

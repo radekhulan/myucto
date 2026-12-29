@@ -9,7 +9,7 @@ use MyInvoice\Service\Report\CzechWorkingDays;
 /**
  * Datum v příkazu k úhradě mzdového odvodu — NE zákonný termín.
  *
- * § 9 odst. 2 zákona č. 589/1992 Sb. (a stejně tak § 5 odst. 2 zákona
+ * § 19 odst. 2 zákona č. 589/1992 Sb. (a stejně tak § 5 odst. 2 zákona
  * č. 592/1992 Sb. u zdravotního pojištění) váže splnění povinnosti na
  * **PŘIPSÁNÍ** částky na účet instituce, ne na podání příkazu. Zadat příkaz
  * k datu zákonného termínu proto znamená být u každého měsíčního odvodu

@@ -197,6 +197,49 @@ final class PayrollSicknessCompensationChainTest extends TestCase
     }
 
     /**
+     * § 192 odst. 1 ZP: náhradu dává každý pracovněprávní vztah zvlášť. Neschopnost
+     * v jednom vztahu nesmí ubrat dny ani zablokovat schválení v druhém.
+     */
+    public function testConcurrentEmploymentsHaveTheirOwnCompensationWindow(): void
+    {
+        $first = $this->employmentId;
+        $this->db->pdo()->prepare(
+            "INSERT INTO payroll_employments
+                (supplier_id, employee_id, code, relation_type, status, start_date, is_legacy_projection)
+             SELECT supplier_id, employee_id, 'SYNTH-DRUHY', 'dpc', 'active', '2025-10-01', 0
+               FROM payroll_employments WHERE id = ?"
+        )->execute([$first]);
+        $second = (int) $this->db->pdo()->lastInsertId();
+        $absences = [];
+        foreach ([[$first, 12_000_000, '2026-06-08', '2026-06-19'], [$second, 6_000_000, '2026-06-15', '2026-06-26']] as [$employment, $gross, $from, $to]) {
+            $this->employmentId = $employment;
+            $this->workCalendar();
+            $averageId = $this->createApprovedAverage(2026, 2, $gross);
+            $this->publishWeekdayShifts('2026-06-01', '2026-06-30');
+            $absences[$employment] = $this->createDpn($from, $to, $averageId);
+        }
+
+        $secondResult = $this->approve($absences[$second]);
+        $firstResult = $this->approve($absences[$first]);
+
+        self::assertSame(0, (int) $firstResult['absence']['sickness_window_carried_days']);
+        self::assertSame(0, (int) $secondResult['absence']['sickness_window_carried_days']);
+        self::assertSame('2026-06-08', $firstResult['calculation']['compensation_window_from']);
+        self::assertSame('2026-06-15', $secondResult['calculation']['compensation_window_from']);
+        self::assertCount(10, $firstResult['calculation']['segments']);
+        self::assertCount(10, $secondResult['calculation']['segments']);
+        self::assertNotSame(
+            $firstResult['calculation']['segments'][0]['hourly_average_minor'],
+            $secondResult['calculation']['segments'][0]['hourly_average_minor'],
+        );
+        foreach ([$first, $second] as $employment) {
+            $june = $this->proration->forMonth($this->supplierId, $employment, '2026-06', 4_200_000);
+            self::assertTrue($june['supported'], json_encode($june) ?: '');
+            self::assertSame(10 * 480, $june['replaced_minutes_by_title']['sickness_compensation']);
+        }
+    }
+
+    /**
      * DPN-01: navazující část nejde schválit dřív než ta, na kterou navazuje — nebylo by
      * známo, kolik okna už vyčerpala.
      */

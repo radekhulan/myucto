@@ -654,7 +654,8 @@ final class PayrollIncomeTaxLiabilityMaterializer
             ) !== 1
             || $account['bank_account_hash'] === str_repeat('0', 64)
         ) {
-            throw new \DomainException(
+            throw new PayrollPaymentPreparationException(
+                'institution_account_unverified',
                 'Účet finančního úřadu nemá úplné a účinné ověření.',
             );
         }
@@ -702,7 +703,8 @@ final class PayrollIncomeTaxLiabilityMaterializer
                     $account['constant_symbol'],
                 ) !== 1)
         ) {
-            throw new \DomainException(
+            throw new PayrollPaymentPreparationException(
+                'institution_account_unverified',
                 'Platební symboly finančního úřadu nejsou úplné nebo platné.',
             );
         }

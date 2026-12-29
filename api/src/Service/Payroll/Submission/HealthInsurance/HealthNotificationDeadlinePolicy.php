@@ -34,8 +34,8 @@ use MyInvoice\Service\Report\CzechWorkingDays;
  * zákonů:
  *
  * - Přehled o platbě i splatnost pojistného plynou z TÉHOŽ zákona
- *   č. 592/1992 Sb. (§ 25 odst. 3 a § 5 odst. 2) a jsou to lhůty v řízení,
- *   které se podle § 26c téhož zákona řídí správním řádem; na ně dopadá
+ *   č. 592/1992 Sb. (§ 25 odst. 3 a § 5 odst. 2), který vlastní počítání
+ *   lhůt nemá; použije se
  *   § 40 odst. 1 písm. c) zákona č. 500/2004 Sb. — připadne-li konec lhůty na
  *   sobotu, neděli nebo svátek, je posledním dnem nejbližší příští pracovní
  *   den. `PayrollLevyDeadlinePolicy::HEALTH_INSURANCE` (odvod) se stejným
@@ -76,8 +76,7 @@ final class HealthNotificationDeadlinePolicy
     private const SOURCE_CORRECTIVE_PAYMENT_OVERVIEW =
         '§ 25 odst. 4 zákona č. 592/1992 Sb.';
     private const SOURCE_WORKING_DAY_SHIFT =
-        '§ 40 odst. 1 písm. c) zákona č. 500/2004 Sb. '
-        . '(§ 26c zákona č. 592/1992 Sb.)';
+        '§ 40 odst. 1 písm. c) zákona č. 500/2004 Sb.';
     private const SOURCE_AGREEMENT_EXCEPTION =
         'metodika VZP k oznamovací povinnosti u dohod (DPP a DPČ)';
     private const SOURCE_PARENTAL_EXCEPTION =

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDate, formatDateTime } from '@/composables/useFormat'
 import TabIcon from '@/components/ui/TabIcon.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -873,7 +874,7 @@ onMounted(load)
             >{{ sourceLabel(source) }}</a>
             <span v-else>{{ sourceLabel(source) }}</span>
             <span v-if="source.retrieved_on" class="ml-1 whitespace-nowrap text-neutral-400">
-              ({{ t('payroll.rulesets.provenance.retrieved', { date: source.retrieved_on }) }})
+              ({{ t('payroll.rulesets.provenance.retrieved', { date: formatDate(source.retrieved_on) }) }})
             </span>
           </li>
         </ul>
@@ -915,7 +916,7 @@ onMounted(load)
                   <div class="text-xs break-all text-neutral-500">{{ version.ruleset_id }}</div>
                 </td>
                 <td v-if="tbl.isVisible('effective')" class="px-3 py-3 whitespace-nowrap text-neutral-600">
-                  {{ version.effective_from }} – {{ version.effective_to }}
+                  {{ formatDate(version.effective_from) }} – {{ formatDate(version.effective_to) }}
                 </td>
                 <td v-if="tbl.isVisible('lifecycle')" class="px-3 py-3">
                   <div class="flex flex-wrap items-center gap-1">
@@ -974,7 +975,7 @@ onMounted(load)
             <div>
               <dt class="text-neutral-500">{{ t('payroll.rulesets.column.effective') }}</dt>
               <dd class="mt-0.5 text-neutral-800">
-                {{ version.effective_from }} – {{ version.effective_to }}
+                {{ formatDate(version.effective_from) }} – {{ formatDate(version.effective_to) }}
               </dd>
             </div>
             <div>
@@ -1013,7 +1014,7 @@ onMounted(load)
             {{ t(`payroll.rulesets.lifecycle.${detail.lifecycle}`) }}
           </span>
           <span class="text-xs text-neutral-500">
-            {{ detail.effective_from }} – {{ detail.effective_to }}
+            {{ formatDate(detail.effective_from) }} – {{ formatDate(detail.effective_to) }}
           </span>
           <span class="text-xs break-all text-neutral-400">{{ detail.ruleset_id }}</span>
         </div>
@@ -1236,7 +1237,7 @@ onMounted(load)
                       <span v-else>{{ sourceLabel(singleParameterSource) }}</span>
                       <span v-if="singleParameterSource.retrieved_on" class="block text-neutral-400">
                         {{ t('payroll.rulesets.provenance.retrieved', {
-                          date: singleParameterSource.retrieved_on,
+                          date: formatDate(singleParameterSource.retrieved_on),
                         }) }}
                       </span>
                     </template>
@@ -1335,7 +1336,7 @@ onMounted(load)
               <span v-else class="text-sm font-medium text-neutral-900">{{ sourceLabel(source) }}</span>
               <p v-if="source.url" class="mt-0.5 text-xs break-all text-neutral-400">{{ source.url }}</p>
               <p v-if="source.retrieved_on" class="mt-1 text-xs text-neutral-500">
-                {{ t('payroll.rulesets.provenance.retrieved', { date: source.retrieved_on }) }}
+                {{ t('payroll.rulesets.provenance.retrieved', { date: formatDate(source.retrieved_on) }) }}
               </p>
             </li>
           </ul>
@@ -1445,7 +1446,7 @@ onMounted(load)
               <span class="font-medium text-neutral-900">
                 {{ t(`payroll.rulesets.action.${row.action}`) }}
               </span>
-              <span class="text-xs text-neutral-500">{{ row.created_at }}</span>
+              <span class="text-xs text-neutral-500">{{ formatDateTime(row.created_at) }}</span>
             </div>
             <p class="mt-1 text-neutral-600">{{ row.reason }}</p>
             <p class="mt-1 text-xs text-neutral-400">

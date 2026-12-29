@@ -80,7 +80,7 @@ $companyName = (string) $suppliers[0]['company_name'];
 
 try {
     if ($export) {
-        /** @var CompanyProfileExporter $exporter */
+        /** @var \MyInvoice\Service\Settings\CompanyProfile\CompanyProfileExporter $exporter */
         $exporter = $container->get(CompanyProfileExporter::class);
         $profile = $exporter->export($supplierId, $sections);
         $json = json_encode($profile, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
@@ -114,7 +114,7 @@ try {
     if (!is_array($profile)) {
         cpFail("Soubor {$file} není platný JSON.");
     }
-    /** @var CompanyProfileImporter $importer */
+    /** @var \MyInvoice\Service\Settings\CompanyProfile\CompanyProfileImporter $importer */
     $importer = $container->get(CompanyProfileImporter::class);
     $dryRun = array_key_exists('dry-run', $opts);
     $result = $importer->import($supplierId, $profile, $dryRun, $sections);

@@ -157,7 +157,7 @@ final readonly class PayrollHealthNotificationRepository
      * @return array{
      *   employment_id:int,employee_id:int,relation_type:string,status:string,
      *   participates:bool,insurer_code:?string,start_date:?string,
-     *   end_date:?string,full_name:string,
+     *   end_date:?string,full_name:string,employment_code:string,
      *   insurer_changed_on:?string,previous_insurer_code:?string,
      *   maternity_leave_started_on:?string,parental_leave_started_on:?string,
      *   maternity_or_parental_leave_ended_on:?string
@@ -177,6 +177,7 @@ final readonly class PayrollHealthNotificationRepository
                         AS start_date,
                     employment.end_date,
                     employee.full_name,
+                    employment.code AS employment_code,
                     terms.health_insurance_participation,
                     terms.health_association_member,
                     terms.activity_code,
@@ -264,7 +265,7 @@ final readonly class PayrollHealthNotificationRepository
      * @return list<array{
      *   employment_id:int,employee_id:int,relation_type:string,status:string,
      *   participates:bool,insurer_code:?string,start_date:?string,
-     *   end_date:?string,full_name:string,
+     *   end_date:?string,full_name:string,employment_code:string,
      *   insurer_changed_on:?string,previous_insurer_code:?string,
      *   maternity_leave_started_on:?string,parental_leave_started_on:?string,
      *   maternity_or_parental_leave_ended_on:?string
@@ -284,6 +285,7 @@ final readonly class PayrollHealthNotificationRepository
                         AS start_date,
                     employment.end_date,
                     employee.full_name,
+                    employment.code AS employment_code,
                     (SELECT terms.health_insurance_participation
                        FROM payroll_employment_terms terms
                       WHERE terms.supplier_id = employment.supplier_id
@@ -369,7 +371,7 @@ final readonly class PayrollHealthNotificationRepository
      * @return list<array{
      *   employment_id:int,employee_id:int,relation_type:string,status:string,
      *   participates:bool,insurer_code:?string,start_date:?string,
-     *   end_date:?string,full_name:string,
+     *   end_date:?string,full_name:string,employment_code:string,
      *   insurer_changed_on:?string,previous_insurer_code:?string,
      *   maternity_leave_started_on:?string,parental_leave_started_on:?string,
      *   maternity_or_parental_leave_ended_on:?string
@@ -451,6 +453,7 @@ final readonly class PayrollHealthNotificationRepository
                 'start_date' => $startDate,
                 'end_date' => $endDate,
                 'full_name' => (string) $row['full_name'],
+                'employment_code' => (string) $row['employment_code'],
                 'insurer_changed_on' => $change['changed_on'] ?? null,
                 'previous_insurer_code' => $change['previous_insurer_code'] ?? null,
                 'maternity_leave_started_on' => $leave['maternity_started_on'] ?? null,

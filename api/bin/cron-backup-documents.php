@@ -73,7 +73,9 @@ $extra = \MyInvoice\Service\Backup\BackupFileCollector::collect(
     ],
     [],
     ['.tmp-'],
-    static fn (string $abs): int => fprintf(STDERR, "  ✗ soubor mimo zdrojový adresář, přeskočen: %s\n", $abs),
+    static function (string $abs): void {
+        fprintf(STDERR, "  ✗ soubor mimo zdrojový adresář, přeskočen: %s\n", $abs);
+    },
 );
 foreach ($extra as $source => $entry) {
     $files[] = ['source' => $source, 'entry' => $entry];

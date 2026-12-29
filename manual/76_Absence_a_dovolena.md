@@ -488,7 +488,8 @@ krácení a další právní okolnosti před uložením ověřte. Kniha dovolen�
 historie: oprava vytváří novou položku a nic nemaže. Schválení čerpání
 zapíše zápornou položku v hodinách podle rozvržené doby (§ 216 zákoníku práce). Zrušení schváleného
 čerpání ji nemaže, vytvoří kladnou reverzi a označí absenci ke kontrole
-případné opravy mzdy.
+případné opravy mzdy. V měsíci převzatém z předchozího programu se oprava
+mzdy nevyžaduje, protože ho MyÚčto nepočítalo.
 
 **Náhrada mzdy za dovolenou.** Za dobu čerpání přísluší podle § 222 odst. 1
 zákoníku práce náhrada ve výši průměrného výdělku. Aplikace ji při schválení
@@ -564,10 +565,20 @@ podmínky, schválenou docházku i výpočetní stopu.
 
 **Posouzení jiných absencí.** Rozhodnutí **Započítat** / **Nezapočítat**
 (§ 216 odst. 2 a § 348 odst. 1 zákoníku práce) se dělá jednou za druh
-absence a zapíše se do zdůvodnění nároku. Pracovní neschopnost a karanténa
-se při započtení omezí na 20násobek týdenní pracovní doby za rok. Pracovní
-úraz nebo nemoc z povolání se započítávají celé, spočítejte je ručně v části
+absence a zapíše se do zdůvodnění nároku. Pracovní neschopnost, karanténa,
+rodičovská dovolená a volno z osobních důvodů se započítají **dohromady**
+nejvýše do 20násobku týdenní pracovní doby za rok. Započítají se jen tehdy,
+když zaměstnanec mimo ně v témže roce odpracoval aspoň 12násobek týdenní
+pracovní doby (§ 216 odst. 3); počítá se i dovolená, svátky a překážky bez
+limitu. Obě podmínky hlídá aplikace a důvod zkrácení zapíše do zdůvodnění.
+Pracovní úraz, nemoc z povolání a rodičovská po dobu, kdy by matka mohla
+čerpat mateřskou, se započítávají celé, spočítejte je ručně v části
 **Ruční výpočet a opravy**.
+
+**Víc než 52 odpracovaných týdnů.** Odpracuje-li zaměstnanec podle rozvrhu
+směn víc než 52násobek týdenní pracovní doby, nárok se za každou další
+týdenní dobu prodlouží o dvaapadesátinu (§ 213 odst. 5). Práce přesčas se do
+rozvrhu nepočítá, do ručního výpočtu ji nezadávejte.
 
 **Firma převedená z jiného programu.** Absence z měsíců před prvním mzdovým
 obdobím v MyÚčtu se znovu neposuzují. Vztah, kterému převod zapsal zůstatek
@@ -671,6 +682,8 @@ dopočítá směnu podle rozvrhu. Je-li směna na svátek publikovaná, nechá j
 být, takže k dvojímu proplacení nedojde. Odpracoval-li zaměstnanec první
 plánovanou směnu celou, okno začíná následujícím dnem. Výsledek uchovává
 průměr, redukční hranice, pravidla, zaokrouhlení a rozpad po směnách.
+Trvá-li neschopnost přes konec roku, počítají se směny od 1. ledna podle
+redukčních hranic nového roku, prosincové podle dosavadních.
 Diagnóza se v agendě neeviduje; zdravotní údaje zpřístupněte jen
 oprávněným osobám.
 
@@ -679,8 +692,9 @@ neschopnost s jedním čtrnáctidenním oknem. Část, která začíná den po k
 předchozí části téhož druhu, dostane při schválení jen zbytek okna; dny
 vyčerpané předchozími částmi se zapíšou do **Dnů okna náhrady vyčerpaných
 před touto částí**. Za dny za oknem náhrada nevzniká, zaměstnanec dostává
-nemocenské. Navazující část počítá z průměru a pravidel první části, i když
-začíná v dalším čtvrtletí, a odpracovaný první den se u ní nepotvrzuje.
+nemocenské. Navazující část počítá z pravidel první části; směny v dalším
+čtvrtletí dostanou jeho schválený průměr a směny v novém roce jeho redukční
+hranice, a odpracovaný první den se u ní nepotvrzuje.
 Navazující část nejde schválit dřív než předchozí a předchozí nejde zrušit,
 dokud na ni navazuje schválená část. Ručně (**Upravit dny okna náhrady**)
 zapisujte vyčerpané dny jen u předchozího zaměstnavatele nebo

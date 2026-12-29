@@ -1585,6 +1585,12 @@ function isSplitSubmission(submission: PayrollJmhzReadySubmission): boolean {
   return (submission.package_count ?? 0) > 1
 }
 
+/** Neodeslaná nebo zrušená zpráva podání nedrží, stejně jako ve frontě podání. */
+function hasOpenOutbox(submission: PayrollJmhzReadySubmission): boolean {
+  return submission.outbox_id !== null
+    && !['failed', 'cancelled'].includes(submission.outbox_dispatch_state ?? '')
+}
+
 async function dispatchReady(
   submission: PayrollJmhzReadySubmission,
   channel: 'isds' | 'vrep',
@@ -1592,7 +1598,7 @@ async function dispatchReady(
   if (
     !canWrite.value
     || busy.value
-    || submission.outbox_id !== null
+    || hasOpenOutbox(submission)
     || (channel === 'vrep' && !variableSymbolValid.value)
   ) return
   const confirmed = await confirmProductionSend(
@@ -1872,7 +1878,7 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
         </p>
       </div>
 
-      <div v-if="canWrite && readySubmissions.some(submission => submission.outbox_id === null)" class="mt-5 rounded-lg border border-neutral-200 p-4">
+      <div v-if="canWrite && readySubmissions.some(submission => !hasOpenOutbox(submission))" class="mt-5 rounded-lg border border-neutral-200 p-4">
         <label class="block max-w-xs">
           <span class="mb-1 block text-sm font-medium text-neutral-700">
             {{ t('payroll.submissions.transport.vs.label') }}
@@ -2040,7 +2046,7 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                   type="button"
                   :data-test="`transport-ready-vrep-${submission.submission_id}`"
                   :class="btnOutline('neutral')"
-                  :disabled="busy || !variableSymbolValid || submission.outbox_id !== null"
+                  :disabled="busy || !variableSymbolValid || hasOpenOutbox(submission)"
                   @click="dispatchReady(submission, 'vrep')"
                 >
                   <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -2058,7 +2064,7 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                   type="button"
                   :data-test="`transport-ready-isds-${submission.submission_id}`"
                   :class="btnFilled('primary')"
-                  :disabled="busy || submission.outbox_id !== null"
+                  :disabled="busy || hasOpenOutbox(submission)"
                   @click="dispatchReady(submission, 'isds')"
                 >
                   <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -3033,6 +3039,17 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                 </p>
                 <p v-if="attempt.error_message" class="mt-1">{{ attempt.error_message }}</p>
               </div>
+
+              <p
+                v-if="attempt.released_at"
+                :data-test="`transport-released-${attempt.id}`"
+                class="mt-3 rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-sm text-neutral-700"
+              >
+                {{ t('payroll.submissions.transport.released', {
+                  at: formatUtcDateTime(attempt.released_at),
+                  reason: attempt.released_reason ?? '',
+                }) }}
+              </p>
 
               <!--
                 Požadavek odešel, odpověď nepřišla. Postup je tady celý: kde

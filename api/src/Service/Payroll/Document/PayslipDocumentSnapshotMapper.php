@@ -572,7 +572,7 @@ final class PayslipDocumentSnapshotMapper
     ): array {
         $lines = [];
         if ($nonCashMinorUnits > 0) {
-            $lines[] = new PayslipLine('Nepeněžní plnění', $nonCashMinorUnits);
+            $lines[] = new PayslipLine(PayslipDocumentData::NON_CASH_LABEL, $nonCashMinorUnits);
         }
         $withholding = $this->nonNegativeInt($net, 'withholding_tax_minor_units');
         if ($withholding > 0) {

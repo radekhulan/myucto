@@ -125,6 +125,22 @@ final class JmhzBlockerExplainerTest extends TestCase
         }
     }
 
+    /** Rada nesmí poslat jinam než tlačítko, které vede podle druhu nápravy. */
+    public function testStepLeadsToTheSameAgendaAsTheButton(): void
+    {
+        foreach ([
+            'jmhz_december_collective_agreement_source_missing' => 'Nastavení mezd → Podání',
+            'jmhz_december_ownership_form_source_missing' => 'Nastavení mezd → Podání',
+            'jmhz_december_ozp_annual_source_missing' => 'Nastavení mezd → Podání',
+            'jmhz_ordinary_evidence_incomplete' => 'Mzdová podání → JMHZ',
+        ] as $code => $place) {
+            $step = JmhzBlockerExplainer::action($code, 'revision');
+            self::assertStringContainsString($place, $step, $code);
+            self::assertStringNotContainsString('Mzdové běhy', $step, $code);
+        }
+        self::assertStringContainsString('Mzdové běhy', JmhzBlockerExplainer::action('jmhz_person_not_calculated', 'revision'));
+    }
+
     public function testUnknownBlockerStillHasActionableCzechFallback(): void
     {
         $message = JmhzBlockerExplainer::describe([

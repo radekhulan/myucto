@@ -10,7 +10,7 @@ import {
 } from '@/api/payroll'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import { btnOutline, ICONS } from '@/components/ui/buttonStyles'
-import { formatMoneyMinor, formatPeriod } from '@/composables/useFormat'
+import { formatMoneyMinor, formatPeriodNumeric } from '@/composables/useFormat'
 import { useAuthStore } from '@/stores/auth'
 import { personalNumberLabel } from './employmentLifecycleUi'
 import { payrollInputEditable } from './payrollComponentsUi'
@@ -306,7 +306,7 @@ onBeforeUnmount(() => {
         class="mt-4 rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-sm text-neutral-700"
       >
         <span class="mr-1 rounded-full bg-neutral-200 px-2 py-0.5 text-xs font-medium text-neutral-700">{{ t('payroll.historical.badge') }}</span>
-        {{ t('payroll.historical.quick_inputs', { period: formatPeriod(payrollStartPeriod ?? '') }) }}
+        {{ t('payroll.historical.quick_inputs', { period: formatPeriodNumeric(payrollStartPeriod ?? '') }) }}
       </p>
 
       <dl class="mt-4 grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">

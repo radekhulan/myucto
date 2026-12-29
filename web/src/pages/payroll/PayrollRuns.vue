@@ -56,6 +56,7 @@ import {
   firstStatutoryReviewId,
   statutoryReviewEmployeeIds,
 } from '@/components/payroll/statutoryBulkDefaults'
+import { employmentDistinctionLabel } from './employmentLifecycleUi'
 import { runRemediationHref } from './payrollRemediationQuery'
 import { annualSettlementRequestTarget } from './jmhzBlockerRemediation'
 
@@ -130,8 +131,8 @@ async function advanceStart() {
   try {
     const result = await payrollApi.advancePayrollStart(target)
     toast.success(t('payroll.runs.missing_previous.advanced', {
-      from: formatPeriod(result.moved.from),
-      to: formatPeriod(result.moved.to),
+      from: formatPeriodNumeric(result.moved.from),
+      to: formatPeriodNumeric(result.moved.to),
     }))
     takeoverPanelKey.value++
     await load()
@@ -434,6 +435,12 @@ function splitPersonPrefix(message: string): { label: string, rest: string } | n
   return match?.[1] && match[2] ? { label: match[1].trim(), rest: match[2] } : null
 }
 
+/** U osoby s více vztahy doplní ke jménu, kterého vztahu se nález týká. */
+function withEmployment(name: string, item: PayrollRunValidation): string {
+  const employment = employmentDistinctionLabel(t, item.employment_relation_type, item.employment_code)
+  return employment === '' ? name : `${name} (${employment})`
+}
+
 function overrideGroupParts(items: PayrollRunValidation[]): Array<{ label: string, rest: string }> | null {
   const parts = items.map(item => splitPersonPrefix(item.message))
   if (parts.some(part => part === null)) return null
@@ -451,13 +458,16 @@ function overrideGroupMessage(items: PayrollRunValidation[]): string {
 
 function overrideItems(items: PayrollRunValidation[], runPeriod: string): OverrideItem[] {
   const parts = overrideGroupParts(items)
-  return items.map((item, index) => ({
-    validation: item,
-    label: (item.entity_type === 'employee' && item.entity_id !== null
-      ? personNames.value[item.entity_id]
-      : undefined) ?? parts?.[index]?.label ?? item.message,
-    remediation: item.remediation_path ? remediationHref(item.remediation_path, runPeriod) : null,
-  }))
+  return items.map((item, index) => {
+    const prefix = parts?.[index]?.label
+    return {
+      validation: item,
+      label: (item.entity_type === 'employee' && item.entity_id !== null
+        ? personNames.value[item.entity_id]
+        : undefined) ?? (prefix === undefined ? item.message : withEmployment(prefix, item)),
+      remediation: item.remediation_path ? remediationHref(item.remediation_path, runPeriod) : null,
+    }
+  })
 }
 
 function validationGroups(validations: PayrollRunValidation[], runPeriod: string): DisplayValidation[] {
@@ -501,8 +511,10 @@ function validationGroups(validations: PayrollRunValidation[], runPeriod: string
         return personNames.value[item.entity_id]
       }
       const namedEmployment = item.message.match(/^(.+?): pracovní vztah/u)
-      if (namedEmployment?.[1]) return namedEmployment[1]
-      return warningGroup && items.length > 1 ? splitPersonPrefix(item.message)?.label : undefined
+      if (namedEmployment?.[1]) return withEmployment(namedEmployment[1], item)
+      if (!item.employment_relation_type && !(warningGroup && items.length > 1)) return undefined
+      const prefix = splitPersonPrefix(item.message)?.label
+      return prefix === undefined ? undefined : withEmployment(prefix, item)
     }
     const entityLabels = Array.from(new Set(items.flatMap((item) => {
       const label = personLabel(item)
@@ -552,11 +564,11 @@ function warningGroupKey(validation: PayrollRunValidation): string {
  * u skrytelných kontrol `subject_ids` — osoby souhrnu „N osob…", nebo
  * pracovní vztah samostatného varování. Jméno vztahu nese začátek zprávy.
  */
-function subjectLabel(type: PayrollRunValidation['subject_type'], id: number, message?: string): string {
+function subjectLabel(type: PayrollRunValidation['subject_type'], id: number, item?: PayrollRunValidation): string {
   if (type === 'employee' && personNames.value[id]) return personNames.value[id]!
-  if (type === 'employment' && message) {
-    const label = splitPersonPrefix(message)?.label
-    if (label) return label
+  if (type === 'employment' && item) {
+    const label = splitPersonPrefix(item.message)?.label
+    if (label) return withEmployment(label, item)
   }
   return t('payroll.warning_suppressions.subject_unknown', { id })
 }
@@ -566,7 +578,7 @@ function hideSubjects(items: PayrollRunValidation[]): HideSubject[] {
   for (const item of items) {
     if (!item.hideable) continue
     for (const id of item.subject_ids ?? []) {
-      if (!subjects.has(id)) subjects.set(id, { id, label: subjectLabel(item.subject_type ?? null, id, item.message) })
+      if (!subjects.has(id)) subjects.set(id, { id, label: subjectLabel(item.subject_type ?? null, id, item) })
     }
   }
   return Array.from(subjects.values())

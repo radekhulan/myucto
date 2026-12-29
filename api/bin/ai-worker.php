@@ -62,7 +62,7 @@ try {
     $run = defined('MYINVOICE_CRON_SCRIPT')
         ? CronRun::start($container->get(Connection::class)->pdo(), (string) MYINVOICE_CRON_SCRIPT)
         : null;
-    /** @var AiWorker $worker */
+    /** @var \MyInvoice\Service\Ai\AiWorker $worker */
     $worker = $container->get(AiWorker::class);
     try {
         $stats = $worker->run($supplierId, $limit, $dryRun);

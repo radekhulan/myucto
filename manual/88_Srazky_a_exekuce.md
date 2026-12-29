@@ -45,6 +45,10 @@
    **Původní výše pohledávky (Kč)**, **Doručeno prvnímu plátci** a **Rozhodnutí
    vydáno**. Patří-li pohledávka ke stejnému příkazu jako jiná, vyberte ji
    v **Stejný exekuční příkaz jako**.
+   U exekuce, kterou už srážel předchozí program nebo plátce, zadejte místo
+   původní výše částku, která **zbývá srazit** k prvnímu měsíci zpracovanému
+   v MyÚčtu. Dřívější srážky aplikace nezná a sama je neodečte. Den doručení
+   prvnímu plátci zadejte původní, řídí se jím pořadí.
 5. V bloku **Strany případu a skladba pohledávky** uložte soud nebo exekutora,
    oprávněného a rozpad pohledávky na jistinu, úroky, náklady a výživné.
 6. Zkontrolujte **Vyživované osoby**. U manžela nebo partnera odpovězte, zda je

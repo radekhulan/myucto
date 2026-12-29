@@ -23,6 +23,7 @@ const m = vi.hoisted(() => ({
   canWrite: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
+  info: vi.fn(),
   routeQuery: {} as Record<string, string>,
   routerReplace: vi.fn(),
 }))
@@ -70,7 +71,7 @@ vi.mock('@/stores/auth', () => ({
   }),
 }))
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ success: m.success, error: m.error }),
+  useToast: () => ({ success: m.success, error: m.error, info: m.info }),
 }))
 // `useFormat` (sdílené formátování) táhne @/i18n, které volá skutečné
 // `createI18n` — továrna proto musí původní modul rozprostřít, ne nahradit.
@@ -422,14 +423,14 @@ describe('PayrollPayments', () => {
     expect(wrapper.get('[data-test="create-payroll-payment-batch"]').attributes('disabled')).toBeUndefined()
   })
 
-  it('preselects the compatible liabilities of the run across every page, not only the visible one', async () => {
+  it.each([[120, 120], [620, 500]])('preselects compatible liabilities of the run across every page up to the batch limit (%i → %i)', async (count, expected) => {
     m.routeQuery = {
       period: '2026-08',
       run: '11',
       focus: 'bank-order',
     }
     const base = (await m.liabilities()).items[0]
-    const all = Array.from({ length: 120 }, (_, index) => ({
+    const all = Array.from({ length: count }, (_, index) => ({
       ...base,
       id: 1000 + index,
       employee_id: 2000 + index,
@@ -446,7 +447,8 @@ describe('PayrollPayments', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-test="batch-selection-summary"]').text())
-      .toContain('"count":120')
+      .toContain(`"count":${expected}`)
+    expect(m.info).toHaveBeenCalledTimes(count > expected ? 1 : 0)
   })
 
   it('keeps the selection controls and table in place until the editor is explicitly opened', async () => {

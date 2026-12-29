@@ -55,6 +55,10 @@ final class PayrollTaxpayerDeclarationPdf
     private const FIRST_CHILD_BASELINE = [27 => 232.6, 28 => 237.8];
     private const CHILD_ROW_HEIGHT = 4.46;
 
+    private const LATE_MARK = 'XD';
+    private const LATE_DECLARATION_FIELD = [67.6, 37.4, 14.9];
+    private const LATE_CHILDREN_BASELINE = [27 => 206.6, 28 => 211.8];
+
     public static function patternForYear(int $year): int
     {
         return self::PATTERNS[$year] ?? throw new DomainException(
@@ -62,7 +66,7 @@ final class PayrollTaxpayerDeclarationPdf
         );
     }
 
-    public function render(array $person, int $year, int $monthFrom, int $monthTo): string
+    public function render(array $person, int $year, int $monthFrom, int $monthTo, bool $late = false): string
     {
         $pattern = self::patternForYear($year);
         if ($monthFrom < 1 || $monthTo > 12 || $monthFrom > $monthTo) {
@@ -104,7 +108,15 @@ final class PayrollTaxpayerDeclarationPdf
             };
             $this->text($pdf, $fields['period'], $period, center: true, fontSize: 10);
             $this->fillIdentity($pdf, $person, $pattern, $fields);
-            $this->fillClaims($pdf, $person, $pattern);
+            if ($late) {
+                $this->text($pdf, self::LATE_DECLARATION_FIELD, self::LATE_MARK, center: true, fontSize: 11);
+            }
+            $lateMonths = match (true) {
+                !$late => null,
+                $monthFrom === $monthTo => (string) $monthFrom,
+                default => "{$monthFrom}–{$monthTo}",
+            };
+            $this->fillClaims($pdf, $person, $pattern, $lateMonths);
 
             $pdf->AddPage();
             $pdf->UseTemplate($pdf->ImportPage(2), 0, 0, 210, 297);
@@ -157,7 +169,8 @@ final class PayrollTaxpayerDeclarationPdf
         }
     }
 
-    private function fillClaims(Mpdf $pdf, array $person, int $pattern): void
+    /** @param ?string $lateMonths Měsíce dodatečného uplatnění podle § 38k odst. 7 ZDP; `null` = řádné prohlášení. */
+    private function fillClaims(Mpdf $pdf, array $person, int $pattern, ?string $lateMonths): void
     {
         $claims = $person['claims'] ?? [];
         $disability = $claims['disability'] ?? 'none';
@@ -170,7 +183,13 @@ final class PayrollTaxpayerDeclarationPdf
         ];
         foreach (self::CLAIM_BASELINES[$pattern] as $name => $baseline) {
             if ($checks[$name]) {
-                $this->text($pdf, [10.1, $baseline, 17.9], 'X', center: true, fontSize: 11);
+                // Podle upozornění na tiskopisu se měsíce neuvádějí u základní slevy.
+                $mark = match (true) {
+                    $lateMonths === null => 'X',
+                    $name === 'basic' => self::LATE_MARK,
+                    default => self::LATE_MARK . ' ' . $lateMonths,
+                };
+                $this->text($pdf, [10.1, $baseline, 17.9], $mark, center: true, fontSize: 11);
             }
         }
 
@@ -182,6 +201,9 @@ final class PayrollTaxpayerDeclarationPdf
             return;
         }
 
+        if ($lateMonths !== null) {
+            $this->text($pdf, [92.1, self::LATE_CHILDREN_BASELINE[$pattern], 14.8], self::LATE_MARK, center: true, fontSize: 11);
+        }
         $children = array_column($person['children'] ?? [], null, 'id');
         foreach (array_values($selected) as $index => $selection) {
             $child = $children[$selection['id']] ?? throw new DomainException(
@@ -202,6 +224,9 @@ final class PayrollTaxpayerDeclarationPdf
             }
             if ($order > 0 && ($child['adult_eligible'] ?? false) === true) {
                 $this->text($pdf, [159.9, $baseline, 15.7], 'X', center: true);
+            }
+            if ($order > 0 && $lateMonths !== null) {
+                $this->text($pdf, [176.3, $baseline, 22.8], $lateMonths, center: true);
             }
         }
     }

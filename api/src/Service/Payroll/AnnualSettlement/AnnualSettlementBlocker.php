@@ -191,10 +191,10 @@ enum AnnualSettlementBlocker: string
     case ChildEvidenceUnverified = 'child_evidence_unverified';
 
     /**
-     * Nároky na děti si v rámci roku odporují: mění se pořadí pro určení výše
-     * (§ 35c odst. 1), chybí potvrzení o společně hospodařící domácnosti, není
-     * vyloučeno souběžné uplatnění druhým poplatníkem (§ 35c odst. 9), nebo
-     * pořadí netvoří souvislou řadu od jedné.
+     * Nároky na děti si odporují: dítě má v jednom měsíci dvě různá pořadí,
+     * chybí potvrzení o společně hospodařící domácnosti, není vyloučeno souběžné
+     * uplatnění druhým poplatníkem (§ 35c odst. 9), nebo pořadí v některém
+     * měsíci netvoří souvislou řadu od jedné (§ 35c odst. 1 a 10).
      */
     case ChildClaimConflict = 'child_claim_conflict';
 
@@ -240,4 +240,22 @@ enum AnnualSettlementBlocker: string
      * rozhodnout, jestli došly včas. Viz {@see RequestDateMissing}.
      */
     case PriorDocumentsDateMissing = 'prior_documents_date_missing';
+
+    /**
+     * § 38k odst. 7: dodatečné prohlášení k dani nemá den podpisu, měsíce, za
+     * které platí, nebo údaj, kde je podepsané prohlášení uložené.
+     */
+    case LateDeclarationIncomplete = 'late_declaration_incomplete';
+
+    /** § 38k odst. 7: dodatečné prohlášení je podepsané po 15. únoru. */
+    case LateDeclarationAfterDeadline = 'late_declaration_after_deadline';
+
+    /** Den podpisu dodatečného prohlášení je v budoucnu nebo před začátkem roku zúčtování. */
+    case LateDeclarationDateInvalid = 'late_declaration_date_invalid';
+
+    /** Měsíc dodatečného prohlášení už kryje podepsané prohlášení v měsíční evidenci. */
+    case LateDeclarationMonthAlreadySigned = 'late_declaration_month_already_signed';
+
+    /** Dodatečné prohlášení je zadané i za měsíc, ve kterém u plátce netrval pracovní vztah. */
+    case LateDeclarationMonthWithoutEmployment = 'late_declaration_month_without_employment';
 }

@@ -396,9 +396,10 @@ final class PayrollSubmissionQueueAction
         } catch (JmhzXmlException $exception) {
             return $this->noStore(Json::error(
                 $response,
-                $exception->errorCode,
+                $exception->validationCode,
                 $exception->getMessage(),
                 422,
+                $exception->clientDetails(),
             ));
         } catch (\InvalidArgumentException $exception) {
             return $this->invalid($response, $exception->getMessage());

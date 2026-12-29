@@ -10,7 +10,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { btnFilled, btnOutline, btnOutlineSm, btnOutlineSmWrap, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
-import { formatDate, formatMoneyMinor as money, formatPeriod } from '@/composables/useFormat'
+import { formatDate, formatMoneyMinor as money, formatPeriod, formatPeriodNumeric } from '@/composables/useFormat'
 import { payrollPersonOptions } from '@/components/payroll/payrollPersonOptions'
 import PayrollPersonSearchSelect from '@/components/payroll/PayrollPersonSearchSelect.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
@@ -20,7 +20,7 @@ import PayrollCompensationRecalculationDialog from '@/components/payroll/Payroll
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import { apiErrorCode, apiErrorMessage } from '@/api/errors'
 import { usePayrollYearClosedToast } from '@/composables/usePayrollYearClosedToast'
-import { localPayrollPeriod, payrollQueryPeriod } from '@/pages/payroll/payrollComponentsUi'
+import { isInvalidPayrollAmount, localPayrollPeriod, parsePayrollAmountField, payrollQueryPeriod } from '@/pages/payroll/payrollComponentsUi'
 import {
   payrollAbsenceApi,
   type AbsenceBatchFilter,
@@ -516,7 +516,7 @@ const leaveEntryTypeOptions = computed(() => leaveEntryTypes.value.map(type => (
     ? t('payroll_absence.leave.historic_taken_option')
     : t(`payroll_absence.leave.types.${type}`),
   ...(type === 'taken'
-    ? { secondary: t('payroll_absence.leave.historic_taken_option_note', { period: payrollStartPeriod.value ?? '' }) }
+    ? { secondary: t('payroll_absence.leave.historic_taken_option_note', { period: formatPeriodNumeric(payrollStartPeriod.value) }) }
     : {}),
 })))
 const isHistoricTakenEntry = computed(() => entryForm.entry_type === 'taken')
@@ -1083,9 +1083,9 @@ function dpnDecisionExtras(review: (typeof dpnReviews)[number] | undefined): Dpn
     compensation_reduction_reason: review.reductionReason,
   }
   if (review.reduction === 'reduced_192_5') {
-    const value = Number(review.reductionValue.replace(',', '.'))
-    if (review.reductionMode === 'percent') extras.compensation_reduction_basis_points = Math.round(value * 100)
-    else extras.compensation_reduction_minor = Math.round(value * 100)
+    const value = parsePayrollAmountField(review.reductionValue) ?? 0
+    if (review.reductionMode === 'percent') extras.compensation_reduction_basis_points = value
+    else extras.compensation_reduction_minor = value
   }
   return extras
 }
@@ -1096,6 +1096,11 @@ async function decide(
   overdrawConfirmed = false,
 ) {
   const review = dpnReviews[item.id]
+  if (decision === 'approved' && review && !review.notEligible && review.reduction === 'reduced_192_5'
+    && isInvalidPayrollAmount(review.reductionValue)) {
+    toast.error(t('payroll_absence.dpn.reduction_value_invalid'))
+    return
+  }
   saving.value = true
   shiftsMissing.value = null
   try {
@@ -3161,7 +3166,7 @@ onMounted(loadView)
                 data-test="leave-historic-taken-hint"
                 class="rounded-lg border border-payroll-200 bg-payroll-50 p-3 text-sm text-neutral-700 sm:col-span-2"
               >
-                {{ t('payroll_absence.leave.historic_taken_hint', { period: payrollStartPeriod ?? '' }) }}
+                {{ t('payroll_absence.leave.historic_taken_hint', { period: formatPeriodNumeric(payrollStartPeriod) }) }}
               </p>
               <label class="sm:col-span-2">
                 <span class="form-label">{{ t('payroll_absence.leave.source_reference') }}</span>

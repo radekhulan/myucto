@@ -112,6 +112,9 @@ final class PayrollSubmissionQueueRepository
      * shodu hlídá `PayrollSubmissionQueueStatusSqlTest`. Rozejít se nesmí:
      * v SQL navíc znamená řádek, který zmizel, aniž by k němu vedla akce;
      * v PHP navíc znamená řádek s tlačítkem, které server odmítne.
+     *
+     * Neplatí pro podání, které úřad zpracoval a zamítl: tam doručená zpráva
+     * nic nepodala a zahození je jediná cesta k novému odeslání.
      */
     private const DELIVERY_PROVEN_SQL =
         'outbox.dispatch_state = "delivered"
@@ -143,6 +146,7 @@ final class PayrollSubmissionQueueRepository
                              attempt.channel, attempt.error_code,
                              attempt.error_message, attempt.sent_at,
                              attempt.correlation_reference,
+                             attempt.released_at,
                              ROW_NUMBER() OVER (
                                  PARTITION BY attempt.supplier_id,
                                               attempt.environment,
@@ -161,6 +165,9 @@ final class PayrollSubmissionQueueRepository
            AND attempt.submission_id = submission.id
           -- Zařazení do odchozí fronty datové schránky. Bez něj by u agend
           -- na ISDS fronta pořád nabízela „Zařadit", i když už zařazené je.
+          -- Zpráva uzavřená zamítnutím další odeslání nedrží
+          -- (PayrollSubmissionRepository::CLOSED_ISDS_OUTBOX_SQL); u samotného
+          -- zamítnutého podání se ale ukazuje dál.
           LEFT JOIN submission_outbox outbox
             ON outbox.id = (
                SELECT MAX(candidate.id)
@@ -174,6 +181,8 @@ final class PayrollSubmissionQueueRepository
                   AND candidate.environment = submission.environment
                   AND candidate.channel = "isds"
                   AND candidate.artifact_kind = "payroll_submission"
+                  AND (submission.status = "rejected"
+                       OR NOT ' . PayrollSubmissionRepository::CLOSED_ISDS_OUTBOX_SQL . ')
             )
          WHERE submission.supplier_id = ?
            AND submission.environment = ?
@@ -183,6 +192,7 @@ final class PayrollSubmissionQueueRepository
            -- vede cesta ven (viz DELIVERY_PROVEN_SQL).
            AND (
                 submission.status IN (' . self::QUEUED_STATUSES_SQL . ')
+             OR (submission.status = "rejected" AND outbox.acceptance_state <> "accepted")
              OR outbox.id IS NULL
              OR NOT (' . self::DELIVERY_PROVEN_SQL . ')
            )
@@ -382,6 +392,7 @@ final class PayrollSubmissionQueueRepository
                     attempt.error_message AS attempt_error_message,
                     attempt.sent_at AS attempt_sent_at,
                     attempt.correlation_reference AS attempt_correlation,
+                    attempt.released_at AS attempt_released_at,
                     outbox.id AS outbox_id,
                     outbox.dispatch_state AS outbox_dispatch_state,
                     outbox.acceptance_state AS outbox_acceptance_state,
@@ -427,6 +438,7 @@ final class PayrollSubmissionQueueRepository
                     'correlation_reference' => self::nullableString(
                         $row['attempt_correlation'],
                     ),
+                    'released_at' => self::nullableString($row['attempt_released_at']),
                 ],
                 'outbox' => $row['outbox_id'] === null ? null : [
                     'id' => (int) $row['outbox_id'],

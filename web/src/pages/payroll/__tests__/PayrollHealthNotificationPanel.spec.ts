@@ -300,6 +300,30 @@ describe('PayrollHealthNotificationPanel', () => {
       .toBe('§ 10 zákona č. 48/1997 Sb.')
   })
 
+  it('dva nástupy téže osoby rozliší druhem vztahu a osobním číslem, přestup vztah neuvádí', async () => {
+    m.duties.mockResolvedValue(dutyPage({
+      items: [
+        dutyItem({ id: 'a', employment_code: 'ZAM-4', relation_type: 'employment' }),
+        dutyItem({ id: 'b', employment_id: 10, employment_code: '2', relation_type: 'dpc' }),
+        dutyItem({ id: 'c', kind: 'insurer_change', employment_code: 'ZAM-4', relation_type: 'employment' }),
+      ],
+      unresolved_employments: [{
+        employment_id: 11, full_name: 'Syntetická osoba', employment_code: '3', relation_type: 'dpp',
+        reason_code: 'zp_insurer_missing', reason: 'Chybí pojišťovna.',
+      }],
+    }))
+    const wrapper = mount(PayrollHealthNotificationPanel)
+    await flushPromises()
+
+    const rows = wrapper.findAll('[data-test="health-notification-row"]')
+    expect(rows[0].get('[data-test="health-notification-employment"]').text())
+      .toBe('payroll.people.relations.employment , payroll.common.personal_number_short ZAM-4')
+    expect(rows[1].get('[data-test="health-notification-employment"]').text()).toContain('personal_number_short 2')
+    expect(rows[1].get('[data-test="health-hoz-duty"]').attributes('aria-label')).toContain('relations.dpc')
+    expect(rows[2].find('[data-test="health-notification-employment"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="health-notifications-unresolved"]').text()).toContain('personal_number_short 3')
+  })
+
   it('oznámení z doby před MyÚčtem ukáže jako vyřízené předchozím programem, ne po lhůtě', async () => {
     m.duties.mockResolvedValue(dutyPage({
       items: [dutyItem({ handled_by_predecessor: true, deadline: { ...dutyItem().deadline, due_on: '2026-03-11' } })],

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parsePayrollAmountField } from '@/pages/payroll/payrollComponentsUi'
 import { computed, onMounted, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import { useI18n } from 'vue-i18n'
@@ -66,9 +67,7 @@ const selectedPerson = computed(() =>
   peopleOptions.value.find(option => option.value === employeeId.value) ?? null)
 const accidentInsurance = computed(() =>
   activeAgenda.value === 'STATUTORY_ACCIDENT_INSURANCE')
-const amountValid = computed(() =>
-  /^[0-9]{1,12}(?:[.,][0-9]{1,2})?$/.test(paymentAmount.value)
-  && Number(paymentAmount.value.replace(',', '.')) > 0)
+const amountValid = computed(() => (parsePayrollAmountField(paymentAmount.value) ?? 0) > 0)
 
 const canSave = computed(() =>
   canWrite.value
@@ -219,7 +218,7 @@ async function saveEvidence() {
       payload = {
         ...common,
         agenda_code: activeAgenda.value,
-        payment_amount: paymentAmount.value,
+        payment_amount: paymentAmount.value.replace(/\s/g, ''),
         manual_payment_confirmed: true,
       }
     } else {

@@ -689,6 +689,11 @@ final class PayrollRunSnapshotBuilder
                     '/payroll/quick-inputs?period=' . substr($periodStart, 0, 7) . '&employment=' . $employmentId,
                     true,
                 );
+            } elseif ($draftCount === 0 && $deferredIncome === null && !isset($hourlyTerms[$employmentId])) {
+                $missingBaseWage = PayrollRunMissingBaseWage::validation($row, $inputs, $timeMonth, $absences, $periodStart);
+                if ($missingBaseWage !== null) {
+                    $validations[] = $missingBaseWage;
+                }
             }
             foreach ($this->discountValidations(
                 $row,

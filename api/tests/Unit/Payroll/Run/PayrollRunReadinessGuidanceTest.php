@@ -19,6 +19,13 @@ use PHPUnit\Framework\TestCase;
 
 final class PayrollRunReadinessGuidanceTest extends TestCase
 {
+    public function testPostingToAccountOutsideTheChartLinksToTheChart(): void
+    {
+        self::assertSame(['remediation_path' => '/accounting/accounts'], PayrollRunIssueGuidance::postingErrorLink('unknown_account'));
+        self::assertSame(['remediation_path' => '/accounting/accounts'], PayrollRunIssueGuidance::postingErrorLink('account_inactive'));
+        self::assertSame([], PayrollRunIssueGuidance::postingErrorLink('period_locked'));
+    }
+
     public function testReadinessAndPaymentPreparationUseTheSameMissingPayoutRuleSelection(): void
     {
         $person = static fn (int $id, array $rules): array => [

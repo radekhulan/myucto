@@ -29,6 +29,7 @@ use MyInvoice\Service\Payroll\Run\PayrollRunCommandResult;
 use MyInvoice\Service\Payroll\Run\PayrollRunCommandService;
 use MyInvoice\Service\Payroll\Run\PayrollRunEmploymentRepairException;
 use MyInvoice\Service\Payroll\Run\PayrollRunEmploymentRepairService;
+use MyInvoice\Service\Payroll\Run\PayrollRunIssueGuidance;
 use MyInvoice\Service\Payroll\Run\PayrollRunPaymentsUnsettledException;
 use MyInvoice\Service\Payroll\Run\PayrollRunReadinessService;
 use MyInvoice\Service\Payroll\Run\PayrollRunSnapshotFixableException;
@@ -1279,7 +1280,10 @@ final class PayrollRunsAction
                 'remediation_path' => $e->remediationPath,
             ]);
         } catch (PostingException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, [
+                ...$e->context,
+                ...PayrollRunIssueGuidance::postingErrorLink($e->errorCode),
+            ]);
         } catch (\InvalidArgumentException|\DomainException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 422);
         } catch (\PDOException $e) {

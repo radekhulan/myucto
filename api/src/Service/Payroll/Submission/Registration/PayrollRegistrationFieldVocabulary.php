@@ -23,6 +23,10 @@ namespace MyInvoice\Service\Payroll\Submission\Registration;
  */
 final class PayrollRegistrationFieldVocabulary
 {
+    public const IN_FORM = 'přímo v tomhle formuláři';
+    public const NOT_IN_FORM = ' — v tomhle formuláři se nezadává';
+    /** Kde formulář profilu leží pro toho, kdo hlášku čte jinde. */
+    public const FORM_LOCATION = 'v profilu registrace (A1) na kartě pracovního vztahu';
     public const WHERE_IDENTITY = 'kartě osoby → Identita a adresy → '
         . 'Historie jména → Údaje pro registraci zaměstnance';
     public const WHERE_NAMES = 'kartě osoby → Identita a adresy → Historie jména';
@@ -487,10 +491,20 @@ final class PayrollRegistrationFieldVocabulary
             return 'Údaj najdete v kartě osoby nebo v kartě pracovního vztahu.';
         }
         if ($entry[1] === null) {
-            return 'Údaj vyplňte přímo v tomhle formuláři.';
+            return 'Údaj vyplňte ' . self::IN_FORM . '.';
         }
 
-        return "Údaj doplňte na {$entry[1]} — v tomhle formuláři se nezadává.";
+        return "Údaj doplňte na {$entry[1]}" . self::NOT_IN_FORM . '.';
+    }
+
+    /** Hláška pro seznam nebo souhrn, kde žádný formulář profilu není. */
+    public static function outsideForm(string $message): string
+    {
+        return str_replace(
+            [self::IN_FORM, self::NOT_IN_FORM],
+            [self::FORM_LOCATION, ''],
+            $message,
+        );
     }
 
     /**

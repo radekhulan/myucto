@@ -99,7 +99,7 @@ function inputClass(invalid: boolean): string {
       <p v-if="draft.rules.length === 0" class="px-4 py-6 text-sm text-neutral-500">{{ t('payroll_imports.mapping.rules.empty') }}</p>
 
       <template v-else>
-        <div class="hidden overflow-x-auto md:block">
+        <div class="relative hidden overflow-x-auto md:block">
           <table class="min-w-full divide-y divide-neutral-200 text-sm">
             <thead>
               <tr class="text-left text-xs uppercase tracking-wide text-neutral-500">

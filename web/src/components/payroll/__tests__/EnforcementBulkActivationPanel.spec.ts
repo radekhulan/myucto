@@ -53,4 +53,24 @@ describe('EnforcementBulkActivationPanel', () => {
     expect(m.activate).toHaveBeenCalledWith([{ case_id: 1, row_version: 3 }])
     expect(wrapper.emitted('activated')).toBeTruthy()
   })
+
+  it('víc než 200 případů pošle po částech a po výpadku ukáže, co se zahájilo', async () => {
+    m.readiness.mockResolvedValue(Array.from({ length: 450 }, (_, index) => row(index + 1)))
+    m.activate.mockImplementation(async (items: { case_id: number }[]) => {
+      if (m.activate.mock.calls.length === 3) throw new Error('výpadek')
+      return items.map(item => ({ case_id: item.case_id, status: 'activated', message: null }))
+    })
+    const wrapper = mount(EnforcementBulkActivationPanel, { props: { canWrite: true } })
+    await flushPromises()
+    await wrapper.get('[data-test="enforcement-bulk-toggle"]').trigger('click')
+    await wrapper.get('[data-test="enforcement-bulk-confirm"]').setValue(true)
+    await wrapper.get('[data-test="enforcement-bulk-activate"]').trigger('click')
+    await flushPromises()
+
+    expect(m.activate.mock.calls.map(([items]) => items.length)).toEqual([200, 200, 50])
+    expect(wrapper.get('[data-test="enforcement-bulk-result"]').text()).toContain('400')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    expect(m.readiness).toHaveBeenCalledTimes(2)
+    expect(wrapper.emitted('activated')).toHaveLength(1)
+  })
 })

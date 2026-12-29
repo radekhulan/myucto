@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parsePayrollAmountField as toMinor } from '@/pages/payroll/payrollComponentsUi'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
@@ -81,14 +82,6 @@ const allSelected = computed(() =>
 const selectedMunicipality = computed(() => municipalityCode.value && municipalityName.value
   ? { value: municipalityCode.value, label: municipalityName.value, secondary: municipalityCode.value }
   : null)
-
-/** Částka v korunách („250" i „250,50") na haléře; `null` = nevyplněno, NaN = neplatné. */
-function toMinor(value: string): number | null {
-  const normalized = value.replace(/\s/g, '').replace(',', '.')
-  if (normalized === '') return null
-  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) return Number.NaN
-  return Math.round(Number(normalized) * 100)
-}
 
 function formatMinor(value: number | null): string {
   if (value === null) return '—'

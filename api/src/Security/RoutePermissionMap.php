@@ -715,7 +715,7 @@ final class RoutePermissionMap
         // Zrušení schválené cesty bere zpět schválení — proto stejné právo jako
         // schválit a vyúčtovat. Smazání KONCEPTU spadá pod `payroll.inputs.write`
         // v catch-all pravidle níž: kdo cestu založil, musí umět svůj překlep uklidit.
-        ['POST', '#^/api/payroll/travel/trips/[0-9]+/(approve|materialize|cancel)$#', 'payroll.approve', AccessLevel::WRITE],
+        ['POST', '#^/api/payroll/travel/trips/[0-9]+/(approve|materialize|cancel|move-period)$#', 'payroll.approve', AccessLevel::WRITE],
         ['*', '#^/api/payroll/travel(?:/.*)?$#', 'payroll.inputs.write', AccessLevel::WRITE],
         // Evidence tržeb pro osvobozené spropitné (§ 6 odst. 9 písm. g) ZDP).
         // Strop se zmrazuje do schválených vstupů a mění daň i pojistné, proto

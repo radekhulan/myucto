@@ -182,7 +182,8 @@ final class PayrollAccidentInsuranceLiabilityMaterializer
 
             $rate = $this->rates->effectiveOn($supplierId, $quarterStart);
             if ($rate === null) {
-                throw new \DomainException(
+                throw new PayrollPaymentPreparationException(
+                    'accident_rate_missing',
                     'Sazba zákonného pojištění odpovědnosti není nastavena. '
                     . 'Doplňte ji v Nastavení mezd podle výměru pojišťovny.',
                 );
@@ -294,7 +295,14 @@ final class PayrollAccidentInsuranceLiabilityMaterializer
                     || !is_string($existing['idempotency_key_hash'] ?? null)
                     || !hash_equals($existing['idempotency_key_hash'], $idempotencyHash)
                 ) {
-                    throw new \DomainException(match (true) {
+                    if (!$this->wasBuiltOnCappedBase($existing)
+                        && !$this->wasBuiltWithoutTakeoverBase($existing)
+                    ) {
+                        throw new \DomainException(
+                            'Idempotentní replay zákonného pojištění odpovědnosti nesouhlasí.',
+                        );
+                    }
+                    throw new PayrollPaymentPreparationException('accident_premium_outdated', match (true) {
                         $this->wasBuiltOnCappedBase($existing) =>
                             'Toto čtvrtletí bylo předepsáno ze zastropovaného '
                                 . 'vyměřovacího základu (roční maximum podle § 15a). '
@@ -303,12 +311,11 @@ final class PayrollAccidentInsuranceLiabilityMaterializer
                                 . 'než má být. Rozdíl doplňte opravnou revizí — přepsat '
                                 . 'už předepsaný závazek na místě by smazalo stopu, '
                                 . 'podle které se dohledá, co se pojišťovně poslalo.',
-                        $this->wasBuiltWithoutTakeoverBase($existing) =>
+                        default =>
                             'Toto čtvrtletí bylo předepsáno bez vyměřovacího základu '
                                 . 'za některý převzatý měsíc. Po doplnění převzatých mezd '
                                 . 'předepište rozdíl opravnou revizí posledního měsíce '
                                 . 'čtvrtletí; už předepsaný závazek se na místě nepřepisuje.',
-                        default => 'Idempotentní replay zákonného pojištění odpovědnosti nesouhlasí.',
                     });
                 }
 
@@ -421,10 +428,15 @@ final class PayrollAccidentInsuranceLiabilityMaterializer
                 ];
             } else {
                 if (!PayrollHistoricalPeriodService::precedesStart($startPeriod, $monthStart)) {
-                    throw new \DomainException(sprintf(
-                        'Čtvrtletí není kompletní: měsíc %s nemá schválenou mzdovou revizi.',
-                        $monthStart,
-                    ));
+                    throw new PayrollPaymentPreparationException(
+                        'quarter_incomplete',
+                        sprintf(
+                            'Zákonné pojištění se počítá za celé čtvrtletí a měsíc %s nemá schválenou mzdu. '
+                            . 'Mzdy za tento měsíc spočítejte a schvalte, pak přípravu plateb spusťte znovu.',
+                            (new \DateTimeImmutable($monthStart))->format('n/Y'),
+                        ),
+                        remediationPath: '/payroll/runs?period=' . substr($monthStart, 0, 7),
+                    );
                 }
                 $takeoverYear ??= $this->takeovers->forSupplier($supplierId, $year);
                 $calculated = $this->takeoverMonthAssessmentBase(
@@ -871,7 +883,8 @@ final class PayrollAccidentInsuranceLiabilityMaterializer
             || $account['verified_on'] > $dueOn
             || preg_match('/^[0-9a-f]{64}$/D', $account['bank_account_hash']) !== 1
         ) {
-            throw new \DomainException(
+            throw new PayrollPaymentPreparationException(
+                'institution_account_unverified',
                 'Účet pojistitele zákonného pojištění odpovědnosti není ověřený.',
             );
         }

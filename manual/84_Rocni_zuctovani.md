@@ -121,9 +121,11 @@ a seznam vlevo ukazuje nový stav.
 | **Provést roční zúčtování** je zašedlé | Některá podmínka § 38ch není splněná nebo zodpovězená | Přečtěte vypsané věty a doplňte, co chybí ([§ 84.7.2](#8472-kdy-se-zuctovani-provede)). |
 | Zúčtování roku nejde spustit | Rok ještě neskončil | Počkejte do 1. ledna následujícího roku. |
 | „U podané žádosti chybí datum podání. Bez něj nejde doložit, že žádost přišla do 15. února…“ | Žádost nemá datum | Doplňte **Datum žádosti**. |
-| Zastaveno kvůli prohlášení | Prohlášení není ověřené nebo nesouhlasí datum podpisu | Opravte zákonnou evidenci osoby. |
+| Zastaveno kvůli prohlášení | Prohlášení není ověřené nebo nesouhlasí datum podpisu | Opravte zákonnou evidenci osoby. Podepsal-li ho zaměstnanec až zpětně, zadejte v žádosti **dodatečné prohlášení** ([§ 84.7.4](#8474-vypocet)). |
+| Zastaveno kvůli dodatečnému prohlášení | Chybí datum, měsíc nebo doklad, podpis je po 15. únoru, měsíc už má řádné prohlášení, nebo v něm netrval pracovní vztah | Opravte údaje v žádosti. Měsíce s řádným prohlášením neoznačujte. |
+| Zastaveno kvůli nárokům na děti | Pořadí dětí v některém měsíci netvoří řadu 1, 2, 3 bez vynechání, nebo má jedno dítě ve stejném měsíci dvě pořadí | Opravte uplatnění na kartě osoby. Skončí-li nárok na první dítě, založte dalšímu od následujícího měsíce nové pořadí. |
 | Zastaveno kvůli slevě na poplatníka | Prohlášení je podepsané, ale za rok není ani jeden měsíc nároku na základní slevu | Doplňte evidenci nároku a spusťte znovu. |
-| Zastaveno kvůli potvrzení od jiného plátce | Potvrzení chybí, je nedoložené, má prázdné pole, nebo bylo doručeno po 15. únoru | Doplňte údaje nebo zúčtování proveďte mimo aplikaci. |
+| Zastaveno kvůli potvrzení od jiného plátce | Potvrzení chybí, je nedoložené, má prázdné pole, bylo doručeno po 15. únoru, nebo se jeho období kryje s měsícem, za který jste zaměstnanci zúčtovali příjem | Doplňte údaje nebo zúčtování proveďte mimo aplikaci. Souběh nevadí v měsíci, ve kterém má schválený výsledek nulový příjem, například při neplaceném volnu. |
 | Zastaveno kvůli ročním položkám | Žádost uplatňuje něco, co aplikace neeviduje, nebo je rozpor mezi žádostí a evidencí položek | Opravte volbu v žádosti nebo doplňte položky v sekci **Ročně uplatňované položky**. Jde-li o položku, kterou aplikace neumí, proveďte zúčtování mimo aplikaci, nebo ať zaměstnanec podá přiznání. |
 | Zastaveno kvůli nedoložené položce | Některá roční položka nemá stav **Doloženo** | Doplňte doložení u položky, nebo ji odeberte. |
 | Zastaveno kvůli slevě na manžela | Nejsou splněné podmínky (manžel mimo evidenci vyživovaných osob, vlastní příjem manžela nad 68 000 Kč, žádný označený měsíc) | Přečtěte vypsané důvody a opravte evidenci vyživovaných osob nebo údaje slevy. |
@@ -250,8 +252,18 @@ při schválení každého mzdového běhu; roční zúčtování je sečte, por
 s roční daní a rozdíl vyčíslí zvlášť na dani a zvlášť na daňovém bonusu.
 Historické měsíce zůstávají nedotčené.
 
-U dodatečného prohlášení podle § 38k odst. 7 zkontrolujte datum podpisu,
-období účinnosti a odkaz na doklad na kartě zaměstnance. Vlastní srážkově
+**Dodatečné prohlášení podle § 38k odst. 7** zadejte v žádosti o zúčtování.
+Zaškrtněte, že ho zaměstnanec učinil, a doplňte datum podpisu (nejpozději
+15. února), odkaz na doklad a měsíce, za které platí. Údaj použije jen roční
+zúčtování. Schválené mzdy ani měsíční evidence prohlášení se nezmění. Po
+provedení zúčtování už ho upravit nejde. Tiskopis s označením XD připravíte
+podle [§ 86.4.3](86_Zamestnanci.md#8643-predvyplnene-prohlaseni-k-podpisu).
+
+Pořadí dětí se posuzuje za každý měsíc zvlášť (§ 35c odst. 10). Změní-li se
+během roku, výpočet i doklad ukážou, ve kterých měsících bylo dítě první
+a ve kterých druhé.
+
+Vlastní srážkově
 zdaněné příjmy za rok 2026 a příjmy ze samostatného základu za rok 2027
 se zahrnou jen za měsíce pokryté doloženým podpisem. Ověřte překryvy
 zaměstnání s potvrzeními od jiných plátců. Po uložení zkontrolujte nový náhled.

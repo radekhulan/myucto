@@ -168,11 +168,11 @@ if ($supplierId <= 0) {
 $container = Bootstrap::buildApp()->getContainer();
 $pdo       = $container->get(Connection::class)->pdo();
 
-/** @var PayrollEmployeeRepository $employeeRepo */
+/** @var \MyInvoice\Repository\PayrollEmployeeRepository $employeeRepo */
 $employeeRepo = $container->get(PayrollEmployeeRepository::class);
-/** @var PayrollMonthlyRecordRepository $recordRepo */
+/** @var \MyInvoice\Repository\PayrollMonthlyRecordRepository $recordRepo */
 $recordRepo = $container->get(PayrollMonthlyRecordRepository::class);
-/** @var TaxConstantsRepository $constantsRepo */
+/** @var \MyInvoice\Repository\TaxConstantsRepository $constantsRepo */
 $constantsRepo = $container->get(TaxConstantsRepository::class);
 
 $nameStmt = $pdo->prepare('SELECT company_name FROM supplier WHERE id = ?');

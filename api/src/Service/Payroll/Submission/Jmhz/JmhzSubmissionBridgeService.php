@@ -782,7 +782,7 @@ final readonly class JmhzSubmissionBridgeService
         }
         $window = $this->deadlines->forPeriod($periodStart);
         $officeKey = $officeId === null ? 'all' : (string) $officeId;
-        $withdrawnId = $this->submissionRepository->lastWithdrawnRegularSubmissionId(
+        $withdrawnId = $this->submissionRepository->lastWithdrawnSubmissionId(
             $supplierId,
             $environment,
             self::AGENDA_CODE,

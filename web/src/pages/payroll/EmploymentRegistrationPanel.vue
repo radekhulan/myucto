@@ -999,15 +999,27 @@ async function saveA1Profile(): Promise<boolean> {
  * Na kartě osoby se profil A1 ukládá společnou lištou dole jako každá jiná
  * sekce; Kontrola a Vrátit návrh zůstávají u formuláře, protože nic neukládají.
  */
+/**
+ * Chybějící údaj se doplnil na kartě osoby, formulář se proto nezměnil, ale
+ * uložený profil je dál rozpracovaný. Přihlášku odemkne až jeho uložení.
+ */
+const a1DraftReadyToSave = computed(() => a1Stored.value?.status === 'draft'
+  && a1Checked.value
+  && a1Problems.value.length === 0)
+
 const { managed: a1Managed } = usePersonCardSaveSection({
   label: () => t('payroll.people.card_save.a1_profile'),
   dirty: () => props.canWrite
     && a1ProfileOpen.value
     && !a1ProfileLoading.value
     && a1Baseline.value !== ''
-    && a1Comparable(a1Form.value) !== a1Baseline.value,
+    && (a1DraftReadyToSave.value || a1Comparable(a1Form.value) !== a1Baseline.value),
   save: saveA1Profile,
-  discard: () => { void loadA1Profile() },
+  discard: () => {
+    a1Checked.value = false
+    a1ProfileMessage.value = ''
+    void loadA1Profile()
+  },
   focus: () => a1ErrorPanel.value?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }),
 })
 
@@ -1031,7 +1043,7 @@ async function checkA1Profile(): Promise<void> {
     a1Warnings.value = result.warnings ?? a1Warnings.value
     a1Checked.value = true
     a1ProfileMessage.value = result.complete
-      ? t('payroll.people.registration.a1.check_complete')
+      ? t(`payroll.people.registration.a1.${a1Stored.value?.status === 'draft' ? 'check_complete_draft' : 'check_complete'}`)
       : t('payroll.people.registration.a1.check_incomplete', {
         count: result.problems.length,
       }, result.problems.length)

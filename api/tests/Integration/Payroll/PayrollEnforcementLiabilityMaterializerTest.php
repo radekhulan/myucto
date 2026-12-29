@@ -902,7 +902,7 @@ final class PayrollEnforcementLiabilityMaterializerTest extends TestCase
             self::fail('Případ bez příjemce z katalogu nesmí vytvořit závazek.');
         } catch (\DomainException $exception) {
             self::assertStringContainsString(
-                'explicitní backfill',
+                'nemá doloženou instrukci příjemce',
                 $exception->getMessage(),
             );
         }

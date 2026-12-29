@@ -190,6 +190,20 @@ describe('PayrollRegistrationA1BatchPanel', () => {
       .toBe(true)
   })
 
+  it('explains a draft profile that has nothing left to complete', async () => {
+    m.candidates.mockResolvedValue({
+      from: '2026-11-01',
+      to: '2026-12-31',
+      today: '2026-11-11',
+      items: [candidate(), candidate({ employment_id: 6, profile_status: 'draft', complete: false })],
+    })
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.get('[data-test="registration-a1-unsaved-6"]').text())
+      .toBe('payroll.registrationA1.draft_ready_to_save')
+    expect(wrapper.find('[data-test="registration-a1-unsaved-5"]').exists()).toBe(false)
+  })
+
   it('sets shared A1 defaults for incomplete profiles in the period and reloads the list', async () => {
     m.defaults.mockResolvedValue({
       results: [{ employment_id: 6, status: 'verified', changed: ['employment.position_name'], message: null, problems: [] }],

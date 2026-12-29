@@ -101,6 +101,28 @@ describe('PayrollJmhzXmlDryRunPanel', () => {
     })
   })
 
+  it('nález na firmě nebo běhu netvrdí, že se týká „Otevřít záznam 1"', async () => {
+    m.dryRun.mockResolvedValue({
+      status: 'blocked',
+      preparation_id: 77,
+      official_submission: { supported: false, reason: 'Lokální test.' },
+      blockers: [
+        { code: 'jmhz_employer_annual_ownership_missing', entity_type: 'supplier', entity_id: 3, attribute_ids: ['10220'], remediation: { kind: 'employer_annual', field: null } },
+        { code: 'jmhz_person_not_calculated', entity_type: 'revision', entity_id: 18, attribute_ids: [] },
+      ],
+    })
+    const wrapper = mount(PayrollJmhzXmlDryRunPanel, {
+      props: { runs: [run] as never[] },
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } },
+    })
+    await wrapper.get('[data-test="jmhz-dry-run-start-18"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-test="jmhz-dry-run-blocker"]')).toHaveLength(2)
+    expect(wrapper.find('[data-test="jmhz-dry-run-affected"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('jmhz_dry_run_actions.record')
+  })
+
   it('vede z kontroly do správného měsíce docházky a platné záložky účtáren', async () => {
     m.dryRun.mockResolvedValue({ status: 'blocked', preparation_id: 77, official_submission: { supported: false, reason: 'Lokální test.' }, blockers: [
       { code: 'jmhz_work_month_not_approved', entity_type: 'employment', entity_id: 12, attribute_ids: [] },

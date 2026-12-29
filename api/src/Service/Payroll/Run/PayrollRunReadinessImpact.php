@@ -127,6 +127,8 @@ final class PayrollRunReadinessImpact
         'dpc_weekly_average_exceeded' => [self::IMPACT_REVISION, self::SCOPE_MONTHLY],
         'dpc_weekly_average_manual_review_required' => [self::IMPACT_REVISION, self::SCOPE_MONTHLY],
         'recurring_component_without_input' => [self::IMPACT_REVISION, self::SCOPE_MONTHLY],
+        // Pracovní poměr s vedlejšími vstupy, ale bez mzdy ({@see PayrollRunMissingBaseWage}).
+        PayrollRunMissingBaseWage::CODE => [self::IMPACT_REVISION, self::SCOPE_MONTHLY],
         // Pravidelná základní mzda jiná než sjednaná měsíční mzda vztahu
         // ({@see PayrollRunRecurringBaseWage}). Mzdu nezastaví, ale opravená
         // po zamknutí vstupů stojí opravnou revizi.

@@ -251,4 +251,14 @@ export const payrollTravelApi = {
       `/payroll/travel/trips/${id}/materialize`,
       {},
     ).then(response => response.data.materialization),
+  movePeriod: (id: number, period: string, rowVersion: number) =>
+    api.post<{ trip: TravelTrip }>(
+      `/payroll/travel/trips/${id}/move-period`,
+      { period, row_version: rowVersion },
+    ).then(response => response.data.trip),
+  cancel: (id: number, rowVersion: number) =>
+    api.post<{ trip: TravelTrip; cancelled: boolean }>(
+      `/payroll/travel/trips/${id}/cancel`,
+      { row_version: rowVersion },
+    ).then(response => response.data),
 }

@@ -8,6 +8,7 @@ use MyInvoice\Service\Payroll\People\PayrollPersonDataGapCatalog;
 use MyInvoice\Service\Payroll\Run\PayrollHourlyAverageEarningLink;
 use MyInvoice\Service\Payroll\Run\PayrollRunIssueGuidance;
 use MyInvoice\Service\Payroll\Payment\PayrollSocialSecurityOfficeIdentifiers;
+use MyInvoice\Service\Payroll\Run\PayrollRunPaymentPreparationService;
 use MyInvoice\Service\Payroll\Run\PayrollRunSnapshotBuilder;
 use MyInvoice\Service\Payroll\Run\PayrollRunWholeCrownInputs;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzBlockerCatalog;
@@ -71,7 +72,8 @@ final class PayrollE2eHppRemediationLinkCoverageTest extends TestCase
      * @var array<string,string>
      */
     private const DYNAMIC_PATHS = [
-        'count($entities)===1?$entities[0][\'remediation_path\']:$guidance[\'remediation_path\']' => 'PayrollRunIssueGuidance::describe(payout_rule_missing): kryje testDynamicPathHelpersLeadToExistingPages přes katalog návodů',
+        'self::missingPayoutRulesPath($people,$inputSnapshot)' => 'testDynamicPathHelpersLeadToExistingPages',
+        'PayrollRunPaymentPreparationService::missingPayoutRulesPath($missing,[\'period_start\'=>$periodStart,\'payment_date\'=>$snapshotData[\'payment_date\'],])' => 'testDynamicPathHelpersLeadToExistingPages',
         '$guidance[\'remediation_path\']' => 'testDynamicPathHelpersLeadToExistingPages ověřuje odkaz k doplnění výplatního pravidla',
         '$blocker[\'remediation\']' => 'PayrollHourlyWageMaterializer: literály kryje testEveryPathLiteralLeadsToAnExistingPage',
         '$hourlyLink' => 'literály v PayrollRunSnapshotBuilder',
@@ -315,6 +317,16 @@ final class PayrollE2eHppRemediationLinkCoverageTest extends TestCase
             $payout = PayrollRunIssueGuidance::describe('payout_rule_missing', $employeeId);
             $this->checkLink('payout_rule_missing ' . ($employeeId ?? 'all'), $payout['remediation_path'], $problems);
         }
+        $people = [
+            ['entity_type' => 'person', 'entity_id' => 11, 'label' => 'A'],
+            ['entity_type' => 'person', 'entity_id' => 12, 'label' => 'B'],
+        ];
+        $list = PayrollRunPaymentPreparationService::missingPayoutRulesPath($people, [
+            'period_start' => self::PERIOD_START,
+            'payment_date' => '2026-04-10',
+        ]);
+        $this->checkLink('payout_rule_missing (více osob)', $list, $problems);
+        self::assertStringContainsString('finding=payout_rule_missing', $list);
         $signature = JmhzBlockerRemediationPath::declarationSignatureBulkPath(self::PERIOD_START);
         $this->checkLink('tax_declaration_signed_on', $signature, $problems);
         $this->checkPeriod('tax_declaration_signed_on', $signature, ['period' => self::PERIOD], $problems);

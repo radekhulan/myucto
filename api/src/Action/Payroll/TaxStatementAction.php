@@ -27,6 +27,9 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   GET /api/payroll/reports/tax-statement?year=2026&form=dpzvd6
  *       → XML jedné písemnosti ke stažení (archivuje se jako každé EPO podání)
  *
+ * `prior_withholding_month` a `prior_withholding_minor` doplní do DPSVD2 daň
+ * sraženou ze mzdy, která byla vyplacená před začátkem vedení mezd v aplikaci.
+ *
  * `dpzvd6` = vyúčtování zálohové daně (§ 38j odst. 4 ZDP), `dpsvd2` = vyúčtování
  * daně vybírané srážkou podle zvláštní sazby (§ 38d ZDP). Jsou to dvě samostatná
  * podání s vlastní lhůtou, ne jedno se dvěma přílohami.
@@ -63,11 +66,17 @@ final class TaxStatementAction
         if ($variantError !== null) {
             return Json::error($response, 'validation_failed', $variantError, 400);
         }
+        [$prior, $priorError] = $this->parsePriorWithholding($request);
+        if ($priorError !== null) {
+            return Json::error($response, 'validation_failed', $priorError, 400);
+        }
 
         try {
-            $result = $this->service->preview($supplierId, $year, ['variant' => $variant]);
+            $result = $this->service->preview($supplierId, $year, ['variant' => $variant] + $prior);
         } catch (\DomainException | \InvalidArgumentException | \UnexpectedValueException $e) {
-            return Json::error($response, 'validation_failed', $e->getMessage(), 422);
+            return Json::error($response, 'validation_failed', $e->getMessage(), 422, [
+                'prior_withholding_month' => $this->service->priorWithholdingMonth($supplierId, $year),
+            ]);
         }
 
         return Json::ok($response, ['year' => $year, 'statements' => $result]);
@@ -98,6 +107,10 @@ final class TaxStatementAction
         if ($variantError !== null) {
             return Json::error($response, 'validation_failed', $variantError, 400);
         }
+        [$prior, $priorError] = $this->parsePriorWithholding($request);
+        if ($priorError !== null) {
+            return Json::error($response, 'validation_failed', $priorError, 400);
+        }
 
         $query = $request->getQueryParams();
         $formCode = strtolower(trim((string) ($query['form'] ?? '')));
@@ -109,7 +122,7 @@ final class TaxStatementAction
                 400,
             );
         }
-        $meta = ['variant' => $variant];
+        $meta = ['variant' => $variant] + $prior;
         if (isset($query['d_zjist']) && trim((string) $query['d_zjist']) !== '') {
             $meta['d_zjist'] = trim((string) $query['d_zjist']);
         }
@@ -215,5 +228,24 @@ final class TaxStatementAction
         }
 
         return [$variant, null];
+    }
+
+    /** @return array{0:array{prior_withholding?:array{month:int,amount_minor:int}}, 1:?string} */
+    private function parsePriorWithholding(Request $request): array
+    {
+        $query = $request->getQueryParams();
+        $month = trim((string) ($query['prior_withholding_month'] ?? ''));
+        $amount = trim((string) ($query['prior_withholding_minor'] ?? ''));
+        if ($month === '' && $amount === '') {
+            return [[], null];
+        }
+        if (preg_match('/^(?:[1-9]|1[0-2])$/', $month) !== 1) {
+            return [[], 'Měsíc výplaty doplněné srážkové daně musí být 1 až 12.'];
+        }
+        if (preg_match('/^\d{1,12}$/', $amount) !== 1) {
+            return [[], 'Doplněná srážková daň musí být nezáporná částka v haléřích.'];
+        }
+
+        return [['prior_withholding' => ['month' => (int) $month, 'amount_minor' => (int) $amount]], null];
     }
 }

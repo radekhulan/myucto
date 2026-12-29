@@ -397,6 +397,17 @@ describe('doskok na podklady JMHZ', () => {
     wrapper.unmount()
   })
 
+  it('odkaz na vztah bez sekce rozbalí kartu a doskočí na její záhlaví', async () => {
+    HTMLElement.prototype.scrollIntoView = vi.fn()
+    const wrapper = await mountCard({ ...employment(), status: 'ended' }, { attachTo: document.body })
+    expect(wrapper.find('[data-test="jmhz-ordinary-profile"]').exists()).toBe(false)
+    await (wrapper.vm as unknown as { focusCard: () => Promise<void> }).focusCard()
+    await flushPromises()
+    expect(wrapper.find('[data-test="jmhz-ordinary-profile"]').exists()).toBe(true)
+    expect(wrapper.get('[data-panel-anchor="employment"]').classes()).toContain('field-flash')
+    wrapper.unmount()
+  })
+
   it('otevře ukončený vztah a přesnou výjimku pouze v cílové kartě', async () => {
     HTMLElement.prototype.scrollIntoView = vi.fn()
     const first = await mountCard({ ...employment(), id: 41 }, { attachTo: document.body })
@@ -1261,6 +1272,17 @@ describe('EmploymentCard', () => {
 
     expect(vi.mocked(payrollApi.correctEmploymentTerms).mock.calls.at(-1)?.[2].monthly_gross_minor)
       .toBe(4500050)
+  })
+
+  it.each(['46 000', '46\u00a0000,00'])('mzdu „%s" s oddělením tisíců přijme', async (typed) => {
+    vi.mocked(payrollApi.correctEmploymentTerms).mockResolvedValue({ employment: employment(), warnings: [] })
+    const wrapper = await mountCard()
+    await wrapper.get('[data-test="terms-monthly-gross"]').setValue(typed)
+    await wrapper.get('form[data-test="employment-terms"]').trigger('submit')
+    await flushPromises()
+
+    expect(vi.mocked(payrollApi.correctEmploymentTerms).mock.calls.at(-1)?.[2].monthly_gross_minor)
+      .toBe(4_600_000)
   })
 
   /* Q8-11: úvazek se zadával jako 9375 místo 93,75 %. */

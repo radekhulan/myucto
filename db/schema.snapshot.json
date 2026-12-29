@@ -1456,7 +1456,10 @@
         "2550_purchase_invoice_advance_amount_source.sql",
         "2551_payroll_vozp_hoz_recipient.sql",
         "2552_payroll_component_jmhz_catalog_1_4_2_12_revision.sql",
-        "2553_consumer_sale.sql"
+        "2553_consumer_sale.sql",
+        "2554_payroll_late_tax_declaration.sql",
+        "2555_payroll_takeover_absence_correction_pending.sql",
+        "2556_payroll_transport_attempt_release.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -13646,6 +13649,9 @@
                 "filing_obligation": "enum('unknown','none','required') NOT NULL DEFAULT 'unknown'",
                 "filing_obligation_reason": "varchar(500) NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "late_declaration_evidence_reference": "varchar(500) NULL DEFAULT NULL",
+                "late_declaration_months_mask": "char(12) NULL DEFAULT NULL",
+                "late_declaration_signed_on": "date NULL DEFAULT NULL",
                 "note": "varchar(1000) NULL DEFAULT NULL",
                 "other_household_caregiver_status": "enum('unknown','none','present') NOT NULL DEFAULT 'unknown'",
                 "prior_documents_received_on": "date NULL DEFAULT NULL",
@@ -13673,6 +13679,7 @@
                 "fk_payroll_annual_settlement_request_employee": "(supplier_id, employee_id) -> payroll_employees (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": {
+                "chk_payroll_annual_settlement_request_late_months": "`late_declaration_months_mask` is null or `late_declaration_months_mask` regexp '^[AN]{12}$' and `late_declaration_months_mask` like '%A%'",
                 "chk_payroll_annual_settlement_request_year": "`tax_year` between 2000 and 2199"
             }
         },
@@ -22884,6 +22891,8 @@
                 "last_polled_at": "datetime NULL DEFAULT NULL",
                 "next_retry_at": "datetime NULL DEFAULT NULL",
                 "poll_count": "int(10) unsigned NOT NULL DEFAULT 0",
+                "released_at": "datetime NULL DEFAULT NULL",
+                "released_reason": "varchar(500) NULL DEFAULT NULL",
                 "request_sha256": "char(64) NOT NULL COLLATE ascii_bin",
                 "response_http_status": "smallint(5) unsigned NULL DEFAULT NULL",
                 "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
@@ -22916,6 +22925,7 @@
                 "chk_payroll_transport_attempts_error_code": "`error_code` is null or `error_code` regexp '^[a-z][a-z0-9_]{0,63}$'",
                 "chk_payroll_transport_attempts_failure": "`status` not in ('failed','possibly_delivered') or `error_code` is not null and `error_message` is not null",
                 "chk_payroll_transport_attempts_order": "`attempt_no` > 0 and `row_version` > 0",
+                "chk_payroll_transport_attempts_released": "`released_at` is null and `released_reason` is null or `released_at` is not null and `released_reason` is not null and `status` in ('completed','failed','expired')",
                 "chk_payroll_transport_attempts_request": "`request_sha256` regexp '^[0-9a-f]{64}$'",
                 "chk_payroll_transport_attempts_sent": "`status` = 'prepared' and `sent_at` is null or `status` in ('sent','awaiting_protocol','completed') and `sent_at` is not null or `status` in ('failed','expired','possibly_delivered')",
                 "chk_payroll_transport_attempts_timeline": "`completed_at` is null or `sent_at` is null or `completed_at` >= `sent_at`",
@@ -35830,7 +35840,7 @@
         "trg_payroll_time_month_event_no_update": "BEFORE UPDATE ON payroll_time_month_events #2b3307b6f74298b48adc0b68b4f564c2faa17606",
         "trg_payroll_transport_attempts_insert_guard": "BEFORE INSERT ON payroll_submission_transport_attempts #ea71aad8f3522adadd9f1e9871ec16733bd13ff0",
         "trg_payroll_transport_attempts_no_delete": "BEFORE DELETE ON payroll_submission_transport_attempts #8dec6e775d198fac60f58b8c90b03c28e91b963d",
-        "trg_payroll_transport_attempts_update_guard": "BEFORE UPDATE ON payroll_submission_transport_attempts #798b820847a5e8dc75dc1cbadb1bb7b14e5fc4fb",
+        "trg_payroll_transport_attempts_update_guard": "BEFORE UPDATE ON payroll_submission_transport_attempts #6e9b667a7f67ab367450b9cbc9d991ec86b8c02c",
         "trg_payroll_wage_statement_revision_immutable_delete": "BEFORE DELETE ON payroll_wage_statement_revisions #fc2d12d6d6e3e9bf896cc2a3b7533b4ccb3e3bd5",
         "trg_payroll_wage_statement_revision_immutable_update": "BEFORE UPDATE ON payroll_wage_statement_revisions #6e637ef92c51c47f10bad4ee44f0ac4626a7596d",
         "trg_payroll_wage_statement_revision_validate_insert": "BEFORE INSERT ON payroll_wage_statement_revisions #208a681079139d8f75c95cfa390776724beb9dae",

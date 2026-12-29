@@ -48,7 +48,9 @@ final class AttendancePeriodDetector
         $sep = self::SEPARATOR;
         $patterns = [
             // 2025-11
-            "~(?<!\\d)(20\\d{2}){$sep}(0?[1-9]|1[0-2])(?!\\d)~u" => static fn (array $m): string => sprintf('%s-%02d', $m[1], (int) $m[2]),
+            "~(?<!\\d)(20\\d{2}){$sep}(0[1-9]|1[0-2])(?!\\d)~u" => static fn (array $m): string => "{$m[1]}-{$m[2]}",
+            // 2027-1; v „11-2026-1" je jednička pořadové číslo, měsíc stojí před rokem
+            "~(?<!\\d)(?<!(?<!\\d)(?:0[1-9]|1[0-2]){$sep})(?<!(?<!\\d)[1-9]{$sep})(20\\d{2}){$sep}([1-9])(?!\\d)~u" => static fn (array $m): string => "{$m[1]}-0{$m[2]}",
             '~(?<!\d)(20\d{2})(0[1-9]|1[0-2])(?!\d)~u' => static fn (array $m): string => "{$m[1]}-{$m[2]}",
             // 11-2025, 3/2025
             "~(?<!\\d)(0?[1-9]|1[0-2]){$sep}(20\\d{2})(?!\\d)~u" => static fn (array $m): string => sprintf('%s-%02d', $m[2], (int) $m[1]),
