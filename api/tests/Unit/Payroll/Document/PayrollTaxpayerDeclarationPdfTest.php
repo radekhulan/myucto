@@ -110,6 +110,31 @@ final class PayrollTaxpayerDeclarationPdfTest extends TestCase
         }
     }
 
+    #[DataProvider('patterns')]
+    public function testLateDeclarationMarksClaimsAndMonths(int $year, int $pattern, int $markCount): void
+    {
+        $person = self::person();
+        $person['claims'] = [
+            'basic' => true,
+            'disability' => 'third',
+            'ztp_p' => true,
+            'student' => $year === 2027,
+            'children' => [['id' => 1, 'order' => 1], ['id' => 2, 'order' => 0]],
+        ];
+        $renderer = new PayrollTaxpayerDeclarationPdf();
+        $text = (new Parser())->parseContent($renderer->render($person, $year, 9, 12, true))->getPages()[0]->getText();
+
+        // Prohlášení, základní sleva a nadpis dětí; měsíce jen u ostatních slev a u uplatněného dítěte.
+        self::assertSame(3, preg_match_all('/^XD$/m', $text));
+        self::assertSame($markCount - 1, preg_match_all('/^XD 9–12$/m', $text));
+        self::assertSame(0, preg_match_all('/^X$/m', $text));
+        self::assertMatchesRegularExpression('/Šárka[^\n]*\b1\.\s+X\s+X\s+9–12/u', $text);
+        self::assertMatchesRegularExpression('/Bedřich[^\n]*CHILD-DEMO-2\s+N(?:\n|\s*\z)/u', $text);
+
+        $identity = (new Parser())->parseContent($renderer->render(self::person(), $year, 9, 9, true))->getPages()[0]->getText();
+        self::assertSame(1, preg_match_all('/^XD\s*$/m', $identity));
+    }
+
     public function testUnknownYearIsRejected(): void
     {
         $this->expectException(DomainException::class);

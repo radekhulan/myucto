@@ -72,6 +72,23 @@ final class PayrollTaxStatementRepository
         return $rows;
     }
 
+    /** První den nejstaršího měsíce se schváleným mzdovým během. */
+    public function firstApprovedPeriod(int $supplierId): ?string
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT MIN(run.period_start)
+               FROM payroll_runs run
+               JOIN payroll_run_revisions revision
+                 ON revision.supplier_id = run.supplier_id AND revision.run_id = run.id
+                AND revision.status = "approved"
+              WHERE run.supplier_id = ?',
+        );
+        $statement->execute([$supplierId]);
+        $period = $statement->fetchColumn();
+
+        return is_string($period) ? $period : null;
+    }
+
     public function monthlyWithholdingTotals(int $supplierId, int $year): array
     {
         $statement = $this->db->pdo()->prepare(

@@ -83,6 +83,7 @@ final class PayrollTaxpayerDeclarationAction
                 'month_from' => $input->monthFrom,
                 'month_to' => $input->monthTo,
                 'pattern' => $input->pattern,
+                'late_declaration' => $input->late,
                 'items' => $items,
             ]),
             'pdf' => $this->pdfResponse($response, $input, $items[0]),
@@ -99,6 +100,7 @@ final class PayrollTaxpayerDeclarationAction
                 'month_from' => $input->monthFrom,
                 'month_to' => $input->monthTo,
                 'pattern' => $input->pattern,
+                ...($input->late ? ['late_declaration' => true] : []),
             ],
             ip: $this->ipMatcher->clientIpFromRequest($request->getServerParams()),
             userAgent: $request->getHeaderLine('User-Agent'),
@@ -110,7 +112,9 @@ final class PayrollTaxpayerDeclarationAction
 
     private function pdfResponse(Response $response, PayrollTaxpayerDeclarationRequest $input, array $person): Response
     {
-        $response->getBody()->write($this->pdfWriter->render($person, $input->year, $input->monthFrom, $input->monthTo));
+        $response->getBody()->write(
+            $this->pdfWriter->render($person, $input->year, $input->monthFrom, $input->monthTo, $input->late),
+        );
 
         return $response
             ->withHeader('Content-Type', 'application/pdf')
@@ -129,7 +133,7 @@ final class PayrollTaxpayerDeclarationAction
             foreach ($items as $person) {
                 $zip->addFile(
                     self::pdfName($input->year, $person['employee_id']),
-                    $this->pdfWriter->render($person, $input->year, $input->monthFrom, $input->monthTo),
+                    $this->pdfWriter->render($person, $input->year, $input->monthFrom, $input->monthTo, $input->late),
                 );
             }
             $size = $zip->finish();
