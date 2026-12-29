@@ -114,7 +114,7 @@ const CHANNEL_111 = {
   isds_attachment_rules: [],
   accepts_shared_data_message: false,
   automated_dispatch_documented: false,
-  undocumented_reason_code: 'zp_transport_envelope_undocumented',
+  undocumented_reason_code: 'zp_portal_dispatch_unavailable',
   note: 'Formát přílohy PPZ pro ISDS není doložený.',
 }
 
@@ -146,7 +146,7 @@ const CHANNEL_209 = {
   }],
   accepts_shared_data_message: false,
   automated_dispatch_documented: false,
-  undocumented_reason_code: 'zp_transport_envelope_undocumented',
+  undocumented_reason_code: 'zp_shared_data_message_acceptance_unconfirmed',
   note: 'Datová schránka přijímá vytěžitelné PDF.',
 }
 
@@ -227,7 +227,7 @@ function setup() {
     channels: { 111: CHANNEL_111, 205: CHANNEL_205, 209: CHANNEL_209 },
     automated_dispatch: {
       supported: false,
-      reason_code: 'zp_transport_envelope_undocumented',
+      reason_code: 'zp_portal_dispatch_unavailable',
     },
     isds_dispatch: {
       supported: true,
@@ -924,7 +924,7 @@ describe('PayrollHealthNotificationPanel', () => {
       schema_validated: true,
       dispatch: {
         supported: false,
-        reason_code: 'zp_transport_envelope_undocumented',
+        reason_code: 'zp_shared_data_message_acceptance_unconfirmed',
         reason: 'Automatické portálové API není doložené.',
         channel: CHANNEL_209,
       },

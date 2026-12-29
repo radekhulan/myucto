@@ -36,6 +36,8 @@ final class SavepointFulltextGuardTest extends TestCase
             => 'Oprava mění na položkách jen vat_classification_code. Popis zůstává nedotčený.',
         'MyInvoice\Action\PurchaseInvoice\SetPurchaseInvoiceProjectAction::__invoke'
             => 'Přiřazuje zakázku v hlavičce a upravuje dimenze deníku.',
+        'MyInvoice\Action\PurchaseInvoice\TransitionPurchaseInvoiceStatusAction::__invoke'
+            => 'Savepoint při obnově konceptu mění pouze stav a částku zálohy v hlavičce. Háčky přijetí běží mimo něj.',
         'MyInvoice\Repository\InvoiceRepository::createDraft'
             => 'Savepoint vkládá hlavičku faktury a přiřazuje štítky. Položky s FULLTEXT indexem vytváří volající až mimo tento savepoint.',
         'MyInvoice\Repository\InvoiceRepository::updateDraft'

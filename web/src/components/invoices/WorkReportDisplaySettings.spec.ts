@@ -21,7 +21,7 @@ describe('Zobrazení výkazu práce', () => {
     await wrapper.get('[data-test="work-report-inherit"]').setValue(false)
     const custom = wrapper.emitted('update:modelValue')?.[0]
     expect(custom).toEqual([{ compact: true, date: true, hours: true, rate: false, amount: false }])
-    await wrapper.setProps({ modelValue: custom![0] as Record<string, boolean> })
+    await wrapper.setProps({ modelValue: custom![0] })
     expect(wrapper.get<HTMLInputElement>('[data-test="work-report-compact"]').element.checked).toBe(true)
     expect(wrapper.get<HTMLInputElement>('[data-test="work-report-column-rate"]').element.checked).toBe(false)
     expect(wrapper.get<HTMLInputElement>('[data-test="work-report-column-date"]').element.checked).toBe(true)

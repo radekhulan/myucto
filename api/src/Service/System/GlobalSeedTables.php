@@ -163,6 +163,7 @@ final class GlobalSeedTables
                 '1535_health_insurer_recipient_codebook.sql',
                 '1536_vozp_payroll_submission_databox.sql',
                 '1998_tax_isds_submission.sql',
+                '2551_payroll_vozp_hoz_recipient.sql',
             ],
         ],
         'payroll_data_migration_markers' => [

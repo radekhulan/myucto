@@ -30,7 +30,7 @@ describe('Immutable joint key editor', () => {
     await wrapper.vm.$nextTick()
     await wrapper.find('input[pattern]').setValue('COPY')
     await wrapper.find('form').trigger('submit')
-    const saved = wrapper.emitted('save')![0]![0] as { keyId: number; code: string; version: JointVersion }
+    const saved = wrapper.emitted('save')![0]![0]
     expect(saved.keyId).toBe(0)
     expect(saved.code).toBe('COPY')
     expect(saved.version.cells).toEqual(original.cells)

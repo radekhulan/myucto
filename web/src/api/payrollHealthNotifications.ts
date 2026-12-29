@@ -21,9 +21,7 @@ import { api } from './client'
 /** Proč aplikace nesmí odeslat sama. Nikdy to není prázdno — vždy je to kód. */
 export type HealthDispatchReasonCode =
   | 'zp_portal_dispatch_unavailable'
-  | 'zp_transport_envelope_undocumented'
   | 'zp_portal_gateway_description_on_request'
-  | 'zp_b2b_interface_not_published'
   | 'zp_shared_data_message_acceptance_unconfirmed'
 
 export type HealthDutyKind =

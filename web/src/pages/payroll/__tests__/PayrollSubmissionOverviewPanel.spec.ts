@@ -195,7 +195,7 @@ describe('PayrollSubmissionOverviewPanel — odvození období', () => {
       schema_validated: true,
       dispatch: {
         supported: false,
-        reason_code: 'zp_transport_envelope_undocumented',
+        reason_code: 'zp_portal_dispatch_unavailable',
         reason: 'Ruční potvrzení.',
         channel: { insurer_code: '111', isds_attachment_format: 'text_pdf' },
       },
