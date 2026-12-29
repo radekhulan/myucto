@@ -7997,7 +7997,8 @@
         }
       },
       "worker_failure": "Dokument nebo archiv se nepodařilo dokončit. Přesný důvod zatím není určen. Můžete zkusit opakování; pokud chyba přetrvává, obraťte se na podporu a přiložte technické podrobnosti níže.",
-      "worker_failure_technical": "Technické podrobnosti pro podporu"
+      "worker_failure_technical": "Technické podrobnosti pro podporu",
+      "open_company_settings": "Otevřít nastavení firmy"
     },
     "annual_settlement": {
       "unsaved_changes": "Před zúčtováním uložte změny. Náhled se pak přepočítá.",

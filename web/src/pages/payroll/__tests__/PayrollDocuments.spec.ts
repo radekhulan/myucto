@@ -578,7 +578,7 @@ describe('PayrollDocuments', () => {
     expect(report.text()).toContain('Testovací Zaměstnanec')
     expect(report.text()).toContain('Chybí povinný podklad výplatní pásky.')
     expect(report.text()).toContain('payroll.documents.batch_progress')
-    expect(report.get('[data-test="document-worker-failure-message"]').text()).toBe('payroll.documents.worker_failure')
+    expect(report.get('[data-test="document-worker-failure-message"]').text()).toBe('Chybí povinný podklad výplatní pásky.')
     expect(report.get('[data-test="document-worker-failure-technical"]').attributes('open')).toBeUndefined()
     expect(report.get('[data-test="document-worker-support"]').attributes('data-to')).toBe(JSON.stringify('/admin/support'))
 
@@ -995,7 +995,7 @@ describe('PayrollDocuments', () => {
 
     const failures = wrapper.get('[data-test="annual-batch-failures"]')
     expect(failures.text()).toContain('Druhá Osoba')
-    expect(failures.get('[data-test="annual-worker-failure-message"]').text()).toBe('payroll.documents.worker_failure')
+    expect(failures.get('[data-test="annual-worker-failure-message"]').text()).toBe('Chybí schválená revize.')
     expect(failures.get('[data-test="annual-worker-failure-technical"]').text()).toContain('Chybí schválená revize.')
     expect(failures.get('[data-test="annual-worker-failure-technical"]').attributes('open')).toBeUndefined()
     expect(failures.get('[data-test="annual-worker-support"]').attributes('data-to')).toBe(JSON.stringify('/admin/support'))
@@ -1004,6 +1004,33 @@ describe('PayrollDocuments', () => {
     await wrapper.get('[data-test="retry-annual-batch-item"]').trigger('click')
     await flushPromises()
     expect(m.retryAnnualDocumentBatchItem).toHaveBeenCalledWith(501, 602)
+  })
+
+  it.each([
+    ['render_payroll_document_employer_data_missing_exception', 'Pro mzdový dokument chybí DIČ firmy.', 'Pro mzdový dokument chybí DIČ firmy.', '/admin/settings'],
+    ['render_unexpected_value_exception', 'Databázový řádek není objekt.', 'payroll.documents.worker_failure', '/admin/support'],
+  ])('dávka u chyby %s ukáže známý důvod a místo opravy', async (code, message, shown, to) => {
+    const source = await m.annualDocumentBatchItems()
+    m.annualDocumentBatchItems.mockResolvedValue({
+      ...source,
+      items: source.items.map((item: { id: number }) => item.id === 602
+        ? { ...item, last_error_code: code, last_error_message: message }
+        : item),
+    })
+    const wrapper = mount(PayrollDocuments)
+    await flushPromises()
+    await wrapper.findAll('nav button')
+      .find(button => button.text() === 'payroll.documents.tabs.annual')!
+      .trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="annual-scope-all"]').trigger('click')
+    await wrapper.findAll('button')
+      .find(button => button.text() === 'payroll.documents.generate_payroll_sheet')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="annual-worker-failure-message"]').text()).toBe(shown)
+    expect(wrapper.get('[data-test="annual-worker-support"]').attributes('data-to')).toBe(JSON.stringify(to))
   })
 
   /**

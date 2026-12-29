@@ -293,6 +293,24 @@ const batchNoIncome = computed(() =>
     .filter(item => item.status === 'skipped' && item.last_error_code === 'annual_certificate_no_income')
     .map(item => item.employee_name))
 /**
+ * Doménová chyba nese větu pro uživatele (tutéž ukáže vystavení po jednom),
+ * ostatní výjimky jsou technické a řeší je podpora.
+ */
+function workerFailure(item: { last_error_code: string | null; last_error_message: string | null }): {
+  reason: string
+  link: { to: string; label: string; icon: string }
+} {
+  const code = item.last_error_code ?? ''
+  const employerData = code.endsWith('_payroll_document_employer_data_missing_exception')
+  const known = (employerData || code.endsWith('_domain_exception')) && !!item.last_error_message
+  return {
+    reason: known ? item.last_error_message! : t('payroll.documents.worker_failure'),
+    link: employerData
+      ? { to: '/admin/settings', label: t('payroll.documents.open_company_settings'), icon: ICONS.link }
+      : { to: '/admin/support', label: t('nav.support'), icon: ICONS.help },
+  }
+}
+/**
  * Chyba se hlásí za KAŽDÉHO ČLOVĚKA jménem i důvodem, ne jako počet — to byla
  * jediná věc, kterou klientská smyčka uměla dobře, a nesmí se ztratit.
  */
@@ -302,7 +320,7 @@ const batchFailures = computed(() =>
     .map(item => ({
       id: item.id,
       name: item.employee_name,
-      reason: t('payroll.documents.worker_failure'),
+      ...workerFailure(item),
       technical: [item.last_error_code, item.last_error_message].filter(Boolean).join(': '),
       retriable: true,
     })))
@@ -682,7 +700,7 @@ async function settlePeriodExport(job: PayrollPeriodExportJob): Promise<void> {
     clearExportPoll()
     exportingScope.value = null
     toast.error(
-      t('payroll.documents.worker_failure'),
+      workerFailure(job).reason,
     )
     return
   }
@@ -1467,10 +1485,10 @@ onBeforeUnmount(() => {
               {{ t(`payroll.documents.batch_item_status.${item.status}`) }} · {{ t('payroll.documents.batch_attempts', { count: item.attempt_count }) }}
             </p>
             <template v-if="item.status === 'failed' || item.status === 'retry_wait'">
-              <p class="mt-1 text-xs text-danger-700" data-test="document-worker-failure-message">{{ t('payroll.documents.worker_failure') }}</p>
-              <RouterLink to="/admin/support" :class="[btnOutlineSm('neutral'), 'mt-2']" data-test="document-worker-support">
-                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.help" /></svg>
-                {{ t('nav.support') }}
+              <p class="mt-1 text-xs text-danger-700" data-test="document-worker-failure-message">{{ workerFailure(item).reason }}</p>
+              <RouterLink :to="workerFailure(item).link.to" :class="[btnOutlineSm('neutral'), 'mt-2']" data-test="document-worker-support">
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="workerFailure(item).link.icon" /></svg>
+                {{ workerFailure(item).link.label }}
               </RouterLink>
               <details v-if="item.last_error_message || item.last_error_code" class="mt-2 text-xs" data-test="document-worker-failure-technical">
                 <summary class="cursor-pointer">{{ t('payroll.documents.worker_failure_technical') }}</summary>
@@ -1657,10 +1675,10 @@ onBeforeUnmount(() => {
           {{ exportProgressLabel }}
         </p>
         <div v-if="exportJob.status === 'failed'" class="mt-2 text-xs text-danger-600">
-          <p>{{ t('payroll.documents.worker_failure') }}</p>
-          <RouterLink to="/admin/support" :class="[btnOutlineSm('neutral'), 'mt-2']" data-test="period-export-support">
-            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.help" /></svg>
-            {{ t('nav.support') }}
+          <p>{{ workerFailure(exportJob).reason }}</p>
+          <RouterLink :to="workerFailure(exportJob).link.to" :class="[btnOutlineSm('neutral'), 'mt-2']" data-test="period-export-support">
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="workerFailure(exportJob).link.icon" /></svg>
+            {{ workerFailure(exportJob).link.label }}
           </RouterLink>
           <details v-if="exportJob.last_error_message || exportJob.last_error_code" class="mt-2" data-test="period-export-failure-technical">
             <summary class="cursor-pointer">{{ t('payroll.documents.worker_failure_technical') }}</summary>
@@ -1790,9 +1808,9 @@ onBeforeUnmount(() => {
               <div class="min-w-0">
                 <p class="font-medium">{{ row.name }}</p>
                 <p data-test="annual-worker-failure-message">{{ row.reason }}</p>
-                <RouterLink to="/admin/support" :class="[btnOutlineSm('neutral'), 'mt-2']" data-test="annual-worker-support">
-                  <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.help" /></svg>
-                  {{ t('nav.support') }}
+                <RouterLink :to="row.link.to" :class="[btnOutlineSm('neutral'), 'mt-2']" data-test="annual-worker-support">
+                  <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="row.link.icon" /></svg>
+                  {{ row.link.label }}
                 </RouterLink>
                 <details v-if="row.technical" class="mt-2 text-xs" data-test="annual-worker-failure-technical">
                   <summary class="cursor-pointer">{{ t('payroll.documents.worker_failure_technical') }}</summary>
