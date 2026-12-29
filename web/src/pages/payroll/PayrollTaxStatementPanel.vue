@@ -341,6 +341,14 @@ onMounted(load)
 
     <p class="mt-3 text-xs text-neutral-500">{{ year < 2027 ? t('payroll.tax_statement.deadlines') : t('payroll.tax_statement.transition') }}</p>
 
+    <p
+      v-if="isAdditional"
+      class="mt-3 rounded-lg bg-warning-50 p-3 text-sm text-warning-800"
+      data-test="tax-statement-additional-difference"
+    >
+      {{ t('payroll.tax_statement.additional_difference') }}
+    </p>
+
     <div v-if="loading" class="mt-4 h-24 animate-pulse rounded-lg bg-neutral-100" />
     <p
       v-else-if="loadError"

@@ -196,11 +196,13 @@ describe('PayrollTaxStatementPanel', () => {
     const wrapper = mount(PayrollTaxStatementPanel, { props: { initialYear: 2026 } })
     await flushPromises()
     expect(wrapper.find('[data-test="tax-statement-discovered-on"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="tax-statement-additional-difference"]').exists()).toBe(false)
 
     await wrapper.get('[data-test="tax-statement-variant"]').setValue('D')
     await flushPromises()
 
     expect(wrapper.find('[data-test="tax-statement-discovered-on"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="tax-statement-additional-difference"]').exists()).toBe(true)
     expect(m.preview).toHaveBeenLastCalledWith(2025, 'D')
   })
 

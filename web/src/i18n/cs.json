@@ -5064,6 +5064,7 @@
       "variant_o": "Řádné-opravné",
       "variant_d": "Dodatečné",
       "variant_e": "Dodatečné-opravné",
+      "additional_difference": "Rozdíl proti původnímu vyúčtování aplikace nepočítá a ve staženém XML je u každého měsíce nula. Před podáním ho doplňte v EPO: u DPZVD6 do sloupce 10, u DPSVD2 do sloupce 9.",
       "discovered_on": "Datum zjištění důvodů",
       "deadlines": "DPZVD6 se podává do dvou měsíců po skončení roku, elektronicky do 20. března. DPSVD2 do tří měsíců. Lhůty nelze prodloužit.",
       "transition": "Od roku 2027 se zálohy vykazují v JMHZ. Do DPSVD2 patří i srážková daň z prosince 2026 sražená při výplatě v lednu 2027. Ověřte skutečný měsíc výplaty a odvedenou částku.",

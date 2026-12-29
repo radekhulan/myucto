@@ -168,6 +168,22 @@ final class TaxStatementXmlBuilderTest extends TestCase
         self::assertStringContainsString('kc_dpzi10="0"', $xml);
     }
 
+    public function testAdditionalStatementSaysThatTheDifferenceIsNotCalculated(): void
+    {
+        $builder = new TaxStatementXmlBuilder();
+        $mentions = static fn (array $result, string $column): bool => array_filter(
+            $result['warnings'],
+            static fn (string $warning): bool => str_contains($warning, $column) && str_contains($warning, 'doplňte v EPO'),
+        ) !== [];
+        $additional = DependentActivityStatement::TYP_DODATECNE;
+        $meta = ['d_zjist' => '2026-05-04'];
+
+        self::assertTrue($mentions($builder->buildDependentActivity($this->supplier(), $this->dependentActivity($additional), $meta), 'sloupec 10'));
+        self::assertTrue($mentions($builder->buildWithholdingTax($this->supplier(), $this->withholdingTax($additional), $meta), 'sloupec 9'));
+        self::assertFalse($mentions($builder->buildDependentActivity($this->supplier(), $this->dependentActivity()), 'sloupec'));
+        self::assertFalse($mentions($builder->buildWithholdingTax($this->supplier(), $this->withholdingTax()), 'sloupec'));
+    }
+
     public function testAdditionalStatementWithoutDiscoveryDateWarns(): void
     {
         $result = (new TaxStatementXmlBuilder())->buildDependentActivity(

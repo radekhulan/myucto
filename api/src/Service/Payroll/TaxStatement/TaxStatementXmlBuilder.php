@@ -76,6 +76,10 @@ final class TaxStatementXmlBuilder
         $vetaD->setAttribute('zdobd_od', sprintf('1.1.%d', $statement->year));
         $vetaD->setAttribute('zdobd_do', sprintf('31.12.%d', $statement->year));
         $this->applyDiscoveryDate($vetaD, $additional, $meta, $warnings);
+        if ($additional && $total->correctionDifference === 0) {
+            $warnings[] = 'Rozdíl proti původnímu vyúčtování (sloupec 10) aplikace nepočítá, v XML je nula. '
+                . 'Před podáním ho doplňte v EPO.';
+        }
 
         foreach ($statement->headcounts as $month => $headcount) {
             $vetaD->setAttribute('poc_zam' . $month, (string) $headcount);
@@ -219,6 +223,10 @@ final class TaxStatementXmlBuilder
         $vetaD->setAttribute('zdobd_od', sprintf('1.1.%d', $statement->year));
         $vetaD->setAttribute('zdobd_do', sprintf('31.12.%d', $statement->year));
         $this->applyDiscoveryDate($vetaD, $additional, $meta, $warnings);
+        if ($additional && $total->correctionDifferenceMinor === 0) {
+            $warnings[] = 'Rozdíl proti původnímu vyúčtování (sloupec 9) aplikace nepočítá, v XML je nula. '
+                . 'Před podáním ho doplňte v EPO.';
+        }
         if (!$additional) {
             // Část II. má jen tři obsazené řádky: 1 = mělo být sraženo,
             // 4 = bylo odvedeno, 5 = jejich rozdíl. Řádky 2 a 3 se od

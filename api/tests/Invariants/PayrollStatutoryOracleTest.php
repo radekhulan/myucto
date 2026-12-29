@@ -14,6 +14,7 @@ use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementCreditMonths;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementInput;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualTaxRates;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualTaxSettlementCalculator;
+use MyInvoice\Service\Payroll\Garnishment;
 use MyInvoice\Service\Payroll\HealthInsurance as Health;
 use MyInvoice\Service\Payroll\IncomeTax\EmploymentRelationshipKind;
 use MyInvoice\Service\Payroll\IncomeTax\EmploymentRelationshipTaxInput;
@@ -63,6 +64,9 @@ final class PayrollStatutoryOracleTest extends TestCase
             'student_month' => 0,        // § 35ba odst. 1 písm. f) ZDP, do 2026 neexistuje
             'separate_tax_rounds_up' => false,
             'hourly_bounds' => [28578, 42858, 85698], // § 192 odst. 2 ZP: denní hranice 1 633, 2 449 a 4 897 Kč × 0,175, haléře nahoru
+            'garnishment_base' => 1659000, // haléře: 4 860 + 9 430 + 2 300 Kč, § 1 odst. 1 NV 595/2006 Sb.
+            'garnishment_share' => 85,     // § 1 odst. 1 NV 595/2006 Sb., procenta
+            'garnishment_free_above' => 19, // § 2 NV 595/2006 Sb., desetiny násobku
         ],
         2027 => [
             'dpp_limit' => 12500,        // sdělení 184/2026 Sb.
@@ -76,6 +80,9 @@ final class PayrollStatutoryOracleTest extends TestCase
             'student_month' => 335,      // § 35ba ZDP ve znění od 1. 1. 2027
             'separate_tax_rounds_up' => true, // § 6 odst. 4 a § 38h ZDP ve znění od 1. 1. 2027
             'hourly_bounds' => [30153, 45220, 90423], // sdělení 185/2026 Sb.: 1 723, 2 584 a 5 167 Kč
+            'garnishment_base' => 1642032, // 5 500 + 8 620,32 (průměr okresů, sdělení 284/2026 Sb.) + 2 300 Kč
+            'garnishment_share' => 90,     // NV 297/2026 Sb.
+            'garnishment_free_above' => 20,
         ],
     ];
 
@@ -412,6 +419,117 @@ final class PayrollStatutoryOracleTest extends TestCase
             );
         }
         self::assertGreaterThan(self::CASES * 0.3, $crossed);
+    }
+
+    /**
+     * § 278 až 280 o. s. ř. a § 1 až 4 NV 595/2006 Sb. Rozhoduje rok výplaty, ne měsíc mzdy.
+     * Část nad hranicí se bere z nezaokrouhleného zbytku, stejně jako v metodice MPSV.
+     */
+    public function testGarnishmentMatchesIndependentCalculation(): void
+    {
+        $calculator = new Garnishment\GarnishmentCalculator($this->rulesets);
+        $years = array_keys(self::LAW);
+        for ($case = 0; $case < self::CASES; $case++) {
+            $year = $years[array_rand($years)];
+            $law = self::LAW[$year];
+            $people = mt_rand(0, 5);
+            $spouse = mt_rand(0, 1) === 1;
+            // Základ × podíl × (4 + osoby) / 4, nahoru na celé koruny až z výsledku.
+            $numerator = $law['garnishment_base'] * $law['garnishment_share'] * (4 + $people + ($spouse ? 1 : 0));
+            $protected = intdiv($numerator + 40000 - 1, 40000) * 100;
+            $limit = intdiv($law['garnishment_base'] * $law['garnishment_free_above'], 10);
+            $net = match (mt_rand(0, 3)) {
+                0 => mt_rand(0, 9000000),
+                1 => max(0, $protected + mt_rand(-500, 500)),
+                2 => $protected + $limit + mt_rand(-500, 500),
+                default => mt_rand(0, 90000) * 100,
+            };
+            $rest = max(0, $net - $protected);
+            $third = intdiv(min($rest, $limit), 300) * 100;
+            $free = max(0, $rest - $limit);
+
+            $priorityDebt = mt_rand(0, 2) === 0 ? 0 : mt_rand(1, 6000000);
+            $otherDebt = $priorityDebt === 0 || mt_rand(0, 1) === 1 ? mt_rand(1, 6000000) : 0;
+            $priorityFirst = mt_rand(0, 1) === 1;
+
+            // § 279 odst. 3: část nad hranicí doplní druhou třetinu, jen kolik přednostní pohledávka potřebuje.
+            $priorityPaid = min($priorityDebt, $third + $free);
+            $firstPool = $third + $free - max(0, $priorityPaid - $third);
+            $candidates = array_unique([min(5000, $firstPool), ...range(intdiv(min(5000, $firstPool), 100) * 100, 0, -100)]);
+            $prioritySecond = $priorityPaid;
+            foreach ($candidates as $fee) {
+                // § 279 odst. 1 o. s. ř.: náhrada plátce se bere před ostatními z první třetiny.
+                $left = $firstPool - $fee;
+                $priorityPaid = $prioritySecond;
+                $otherPaid = 0;
+                // § 280 odst. 1: zbytek přednostní pohledávky soutěží v první třetině podle pořadí.
+                foreach ($priorityFirst ? ['priority', 'other'] : ['other', 'priority'] as $claim) {
+                    $paid = min($left, $claim === 'priority' ? $priorityDebt - $priorityPaid : $otherDebt);
+                    $left -= $paid;
+                    $claim === 'priority' ? $priorityPaid += $paid : $otherPaid += $paid;
+                }
+                // § 4d a 4e vyhlášky 485/2000 Sb.: 50 Kč měsíčně, nejvýše třetina sražené částky na celé koruny nahoru.
+                $creditors = $priorityPaid + $otherPaid;
+                if ($fee === 0 || ($creditors > 0 && $fee <= intdiv($creditors + $fee + 299, 300) * 100)) {
+                    break;
+                }
+            }
+
+            $claims = [];
+            foreach (['priority' => $priorityDebt, 'other' => $otherDebt] as $id => $debt) {
+                if ($debt === 0) {
+                    continue;
+                }
+                $claims[] = new Garnishment\DeductionClaim(
+                    $id,
+                    Garnishment\DeductionLegalBasis::Statutory,
+                    $id === 'priority' ? Garnishment\ClaimCategory::OtherPriority : Garnishment\ClaimCategory::NonPriority,
+                    $debt,
+                    ($id === 'priority') === $priorityFirst ? '2026-01-01' : '2026-02-01',
+                    legalTitleVerified: true,
+                    orderOrNoticeDelivered: true,
+                    orderIssuedOn: '2025-06-01',
+                    priorityClassificationVerified: true,
+                    dueMonetaryClaimVerified: true,
+                    enforcementOrderId: $id,
+                );
+            }
+            // Mzda za prosinec vyplacená v lednu patří do nového roku.
+            $month = mt_rand(1, 12);
+            $period = $month === 1 ? ($year - 1) . '-12' : sprintf('%d-%02d', $year, $month - 1);
+            $result = $calculator->calculate(new Garnishment\GarnishmentInput(
+                $period,
+                sprintf('%d-%02d-12', $year, $month),
+                (new Garnishment\GarnishableIncomeResolver())->resolve([
+                    new Garnishment\GarnishableIncomeItem('net', Garnishment\GarnishableIncomeKind::Wage, $net, 'payer'),
+                ], evidenceComplete: true),
+                $claims,
+                $people,
+                true,
+                $spouse,
+                true,
+                Garnishment\PensionEvidence::None,
+                false,
+                null,
+                Garnishment\InsolvencyInstruction::none(),
+                false,
+                true,
+                Garnishment\SpousePensionEvidence::Documented,
+            ));
+
+            $context = json_encode(compact('year', 'net', 'people', 'spouse', 'priorityDebt', 'otherDebt', 'priorityFirst'));
+            self::assertSame(Garnishment\GarnishmentStatus::Supported, $result->status, $context . implode(',', $result->issues));
+            $paid = ['priority' => 0, 'other' => 0];
+            foreach ($result->allocations as $allocation) {
+                $paid[$allocation->claimId] = $allocation->firstPoolMinorUnits + $allocation->secondPoolMinorUnits;
+            }
+            self::assertSame(
+                [$protected, $third, $free, $fee, $priorityPaid, $otherPaid, $net - $fee - $priorityPaid - $otherPaid],
+                [$result->protectedAmountMinorUnits, $result->thirdMinorUnits, $result->fullyAttachableExcessMinorUnits,
+                    $result->employerFlatFeeMinorUnits, $paid['priority'], $paid['other'], $result->employeePaymentMinorUnits],
+                (string) $context,
+            );
+        }
     }
 
     /** § 213 a § 216 odst. 2 až 4 ZP. */

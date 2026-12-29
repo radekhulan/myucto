@@ -3541,7 +3541,9 @@ obcí, a co číselník nepokrývá, zůstane prázdné.
 - **Řádky „finanční úřad na žádost vrátil, převedl nebo použil“** podle § 35d
   odst. 5 a 9 zůstávají nulové ze stejného důvodu.
 - **Rozdíl u dodatečného vyúčtování** se nepočítá: musel by být znám obsah
-  původního podání jako celku, ne jen dnešní stav mezd. U dodatečné varianty
+  původního podání jako celku, ne jen dnešní stav mezd. V XML je u něj nula
+  a panel na to upozorní, před podáním rozdíl doplňte v EPO (DPZVD6
+  sloupec 10, DPSVD2 sloupec 9). U dodatečné varianty
   se navíc vynechává část II. a dva sloupce části I.
 
 **Výstup.** Každý dostupný tiskopis má vlastní tlačítko pro stažení XML pro EPO. Každé stažení

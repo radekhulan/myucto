@@ -5064,6 +5064,7 @@
       "variant_o": "Corrective",
       "variant_d": "Supplementary",
       "variant_e": "Supplementary corrective",
+      "additional_difference": "The application does not calculate the difference from the original statement, and the downloaded XML contains zero for every month. Fill it in EPO before filing: column 10 in DPZVD6, column 9 in DPSVD2.",
       "discovered_on": "Date the reasons were found",
       "deadlines": "DPZVD6 is due within two months after the year ends, or 20 March when filed electronically. DPSVD2 within three months. Neither deadline can be extended.",
       "transition": "From 2027, advances are reported via JMHZ. Include tax withheld in January 2027 on December 2026 wages in DPSVD2. Check the actual payment month and the amount remitted.",
