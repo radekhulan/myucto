@@ -674,6 +674,7 @@ výslovně zapsané, že podání proběhlo jinudy a kdy.
 |---|---|---|
 | Protokol ČSSZ hlásí chybu 103 (chybí pověření k e-službě) | U OSSZ není v registru podávajících zapsané pověření k e-službě (NEMPRI a HZUPN, nebo OZUSPOJ), nebo tam chybí certifikát, kterým je podání podepsané. Nejde o vadu podání. | Nechte pověření nebo certifikát zapsat na OSSZ ([§ 85.2.1](#8521-podani-pres-vrep-zmocneni-a-registrace-certifikatu)). Pak na záložce **K odeslání** klikněte na **Zahodit a podat znovu**. |
 | Podání zůstává **Převzato, čeká na protokol** a odpověď nepřichází | ČSSZ zprávu převzala, ale zpracovat ji odmítla (typicky certifikát není v registru podávajících) | Záložka **K odeslání**, **Zahodit a podat znovu** s odpovědí úřadu jako důvodem ([§ 85.14.4](#85144-fronta-k-odeslani)). |
+| **Zahodit a podat znovu** hlásí, že ČSSZ potvrdila převzetí a výsledek není doložený | ČSSZ JMHZ převzala, ale protokol do aplikace nedorazil. Bez něj se neví, jestli hlášení u ČSSZ neleží. | Stáhněte protokol z datové schránky nebo z ePortálu ČSSZ a na záložce **Odesláno** ho načtěte tlačítkem **Načíst protokol z datové schránky**. Dokládá-li zamítnutí, podání zahoďte a podejte znovu. Pokud ČSSZ hlášení přijala, použijte **Označit jako přijaté ručně** ([§ 85.11](#8511-krok-za-krokem-rucni-potvrzeni-prijeti-jmhz)). |
 | Pokus má stav **Možná doručeno** a **Odeslat** je nedostupné | Požadavek odešel, ale odpověď nedorazila; nedá se poznat, jestli ji ČSSZ převzala | Dohledejte protokol (**Otevřít datovou schránku**, ePortál) a načtěte ho tlačítkem **Načíst protokol**. Jen když nikde není, klikněte na **Potvrdit opakování**. |
 | U pokusu je **Originál podání je u ČSSZ** | ČSSZ na opakované odeslání odpověděla chybou 20022, shodné podání už má | Znovu neodesílejte. Doložte nebo načtěte protokol originálu. |
 | Červený štítek **Rozpor s protokolem** | Ověřený protokol ČSSZ nesouhlasí s ručním potvrzením přijetí | Zkontrolujte hlášení podle protokolu; stav podání se řídí protokolem. |
@@ -1160,7 +1161,7 @@ Jsou na to tři cesty a liší se tím, co po nich zůstane:
 <!-- cols: 26 26 48 -->
 | Akce | Kde | Co udělá |
 |---|---|---|
-| **Zahodit a podat znovu** | u podání na záložce **K odeslání** | Pokus dostane konečný stav a přestane blokovat další odeslání. V historii zůstane i s tím, co úřad odpověděl. |
+| **Zahodit a podat znovu** | u podání na záložce **K odeslání** | Pokus přestane blokovat další odeslání a v historii zůstane i s tím, co úřad odpověděl. Zamítnuté hlášení JMHZ dostane nový GUID (rozdělené do balíků ve všech balících naráz) a jde poslat přes VREP i datovou schránkou, i když původní zpráva už byla doručená. |
 | **Smazat pokus** | u pokusu v historii na záložce **Odesláno** | Řádek z historie zmizí úplně. Zůstane po něm jen záznam v auditním logu. |
 | **Potvrdit opakování** | u pokusu „Možná doručeno“ (fronta i **Odesláno**) | Po dohledání protokolu uvolní odeslání téhož dokumentu se stejným GUID. Pokus zůstane v historii i s důvodem. |
 

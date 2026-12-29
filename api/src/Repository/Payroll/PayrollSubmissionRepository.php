@@ -1812,11 +1812,63 @@ final class PayrollSubmissionRepository
     }
 
     /**
+     * Odchozí XML, které nahradilo novější XML téže součásti podání. Vzniká jen
+     * znovuzmrazením po zamítnutí
+     * ({@see \MyInvoice\Service\Payroll\Submission\Jmhz\JmhzRejectedSubmissionRefreezeService}).
+     * Alias `queued_artifact` musí dotaz dodat.
+     */
+    private const SUPERSEDED_ARTIFACT_SQL = 'EXISTS (
+                            SELECT 1
+                              FROM payroll_submission_artifacts refrozen
+                             WHERE refrozen.supplier_id = queued_artifact.supplier_id
+                               AND refrozen.environment = queued_artifact.environment
+                               AND refrozen.submission_id = queued_artifact.submission_id
+                               AND refrozen.part_id <=> queued_artifact.part_id
+                               AND refrozen.artifact_kind = "outbound_xml"
+                               AND refrozen.direction = "outbound"
+                               AND queued_artifact.artifact_kind = "outbound_xml"
+                               AND refrozen.id > queued_artifact.id
+                         )';
+
+    /**
+     * Zpráva, která odešla datovou schránkou a kterou úřad už definitivně
+     * odmítl, takže další odeslání podání nedrží. Dokládá to buď protokol
+     * zapsaný u zprávy (`acceptance_state = "rejected"`), nebo novější odchozí
+     * XML ({@see self::SUPERSEDED_ARTIFACT_SQL}).
+     *
+     * Zpráva s neznámým výsledkem odeslání (`sending`, `send_uncertain`) ani
+     * zařazená a neodeslaná (`ready`) uzavřená není nikdy.
+     *
+     * Aliasy `candidate` (odchozí fronta) a `queued_artifact` (její artefakt)
+     * musí dotaz dodat.
+     */
+    public const CLOSED_ISDS_OUTBOX_SQL = '(candidate.dispatch_state IN ("sent", "delivered")
+                    AND (candidate.acceptance_state = "rejected"
+                         OR ' . self::SUPERSEDED_ARTIFACT_SQL . '))';
+
+    /** Nahradilo tenhle odchozí dokument novější znění téhož podání? */
+    public function isSupersededOutboundXml(int $supplierId, string $environment, int $artifactId): bool
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT 1
+               FROM payroll_submission_artifacts queued_artifact
+              WHERE queued_artifact.supplier_id = ?
+                AND queued_artifact.environment = ?
+                AND queued_artifact.id = ?
+                AND ' . self::SUPERSEDED_ARTIFACT_SQL,
+        );
+        $statement->execute([$supplierId, $environment, $artifactId]);
+
+        return $statement->fetchColumn() !== false;
+    }
+
+    /**
      * Čeká podání v odchozí frontě datové schránky (nebo jí už odešlo)?
      *
      * Totéž zařazení, které ukazuje fronta podání
      * ({@see PayrollSubmissionQueueRepository}); zrušená nebo selhaná položka
-     * nic neblokuje. Druhý kanál (VREP) se nesmí otevřít nad podáním, které
+     * nic neblokuje, stejně jako zpráva uzavřená zamítnutím
+     * ({@see self::CLOSED_ISDS_OUTBOX_SQL}). Druhý kanál (VREP) se nesmí otevřít nad podáním, které
      * už jde datovou schránkou — u ČSSZ by vzniklo dvakrát.
      */
     public function hasActiveIsdsOutbox(
@@ -1839,6 +1891,7 @@ final class PayrollSubmissionRepository
                 AND candidate.environment = ?
                 AND candidate.channel = "isds"
                 AND candidate.artifact_kind = "payroll_submission"
+                AND NOT ' . self::CLOSED_ISDS_OUTBOX_SQL . '
                 AND (candidate.dispatch_state NOT IN ("failed", "cancelled")'
                 . ($includeIsdsEvidence ? '
                     OR candidate.sent_at IS NOT NULL
@@ -2100,6 +2153,9 @@ final class PayrollSubmissionRepository
      * zapsalo. Bez tohohle rozlišení by šlo zahodit a podat znovu i podání,
      * které úřad prokazatelně dostal, a účetní by u něj vyrobila duplicitu.
      *
+     * Odeslaná zpráva s dokumentem, který po zamítnutí nahradilo nové znění, se
+     * nepočítá: o aktuálním znění nic nedokládá.
+     *
      * Podání odeslané VREPem tady legitimně nemá nic; jeho stopa jsou pokusy
      * ({@see PayrollSubmissionTransportAttemptRepository}).
      *
@@ -2120,15 +2176,17 @@ final class PayrollSubmissionRepository
                     outbox.delivered_at, outbox.receipt_document_id,
                     outbox.external_message_id, outbox.recipient_box_id
                FROM submission_outbox outbox
-               JOIN payroll_submission_artifacts artifact
-                 ON artifact.supplier_id = outbox.supplier_id
-                AND artifact.environment = outbox.environment
-                AND artifact.id = outbox.artifact_id
+               JOIN payroll_submission_artifacts queued_artifact
+                 ON queued_artifact.supplier_id = outbox.supplier_id
+                AND queued_artifact.environment = outbox.environment
+                AND queued_artifact.id = outbox.artifact_id
               WHERE outbox.supplier_id = ?
                 AND outbox.environment = ?
                 AND outbox.channel = "isds"
                 AND outbox.artifact_kind = "payroll_submission"
-                AND artifact.submission_id = ?
+                AND queued_artifact.submission_id = ?
+                AND NOT (outbox.dispatch_state IN ("sent", "delivered")
+                         AND ' . self::SUPERSEDED_ARTIFACT_SQL . ')
               -- Nejnovější řádek: opakované zařazení do fronty (zrušený
               -- koncept, druhý pokus) zakládá další, a rozhoduje ten poslední.
               ORDER BY outbox.id DESC
@@ -2190,21 +2248,23 @@ final class PayrollSubmissionRepository
         }
         $placeholders = implode(', ', array_fill(0, count($submissionIds), '?'));
         $statement = $this->db->pdo()->prepare(
-            'SELECT artifact.submission_id, outbox.id, outbox.row_version,
+            'SELECT queued_artifact.submission_id, outbox.id, outbox.row_version,
                     outbox.dispatch_state, outbox.acceptance_state,
                     outbox.dispatch_mode, outbox.delivered_at,
                     outbox.receipt_document_id, outbox.external_message_id,
                     outbox.recipient_box_id
                FROM submission_outbox outbox
-               JOIN payroll_submission_artifacts artifact
-                 ON artifact.supplier_id = outbox.supplier_id
-                AND artifact.environment = outbox.environment
-                AND artifact.id = outbox.artifact_id
+               JOIN payroll_submission_artifacts queued_artifact
+                 ON queued_artifact.supplier_id = outbox.supplier_id
+                AND queued_artifact.environment = outbox.environment
+                AND queued_artifact.id = outbox.artifact_id
               WHERE outbox.supplier_id = ?
                 AND outbox.environment = ?
                 AND outbox.channel = "isds"
                 AND outbox.artifact_kind = "payroll_submission"
-                AND artifact.submission_id IN (' . $placeholders . ')
+                AND queued_artifact.submission_id IN (' . $placeholders . ')
+                AND NOT (outbox.dispatch_state IN ("sent", "delivered")
+                         AND ' . self::SUPERSEDED_ARTIFACT_SQL . ')
               -- Vzestupně, aby poslední zápis do mapy byl ten NEJNOVĚJŠÍ —
               -- stejné pravidlo jako u findDispatchOutboxForSubmission().
               ORDER BY outbox.id ASC',

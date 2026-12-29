@@ -8948,6 +8948,9 @@ export interface PayrollJmhzTransportAttempt {
   closed_at: string | null
   close_attempts: number
   close_error: string | null
+  /** Kdy a proč účetní uzavřený pokus uvolnila k novému odeslání zamítnutého podání. */
+  released_at?: string | null
+  released_reason?: string | null
   row_version: number
   created_by: number | null
   created_at: string

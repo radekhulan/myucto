@@ -11723,6 +11723,7 @@
       "transport": {
         "title": "Sent submissions and their status",
         "description": "Every dispatch attempt to ČSSZ, newest first. Sending happens when a submission is frozen — this screen tracks the status and fetches the result.",
+        "released": "The attempt was released on {at}, the submission can be sent again. Reason: {reason}",
         "load_failed": "The dispatch history could not be loaded.",
         "state_unknown": "Until the request succeeds the system does not know what was sent — please do not read this empty screen as proof that nothing went out.",
         "environment": {
@@ -16692,7 +16693,6 @@
         "jmhz_submission_run_missing": "The JMHZ document does not carry the payroll run it belongs to. Prepare the report again.",
         "jmhz_submission_snapshot_hash_missing": "The JMHZ document does not carry the fingerprint of the preparation it was built from. Prepare the report again.",
         "jmhz_submission_split_payload": "The report is split into partial packages and each package is handled separately. Open the packages in the submission detail.",
-        "jmhz_submission_split_refreeze_unsupported": "A report split into partial packages cannot be frozen again one package at a time. Discard the rejected submission and freeze the report again from the preparation.",
         "jmhz_submission_state_unknown": "The previous JMHZ submission's state is not defined in the application; this is a technical issue for support to investigate.",
         "jmhz_submission_type_invalid": "The frozen JMHZ submission does not have a supported type R, O or S. Freeze the report again from the preparation.",
         "jmhz_submission_type_unknown": "The JMHZ submission type is not defined in the application's rules; this is a technical issue for support to investigate.",

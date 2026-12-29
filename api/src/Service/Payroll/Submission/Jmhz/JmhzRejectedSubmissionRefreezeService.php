@@ -60,27 +60,31 @@ final readonly class JmhzRejectedSubmissionRefreezeService
         int $expectedRowVersion,
         ?int $createdBy,
     ): array {
-        // Zamítnuté rozdělené hlášení (zamítnutý první balík) se nezmrazuje
-        // znovu po jednom artefaktu: nový GUID musí nést všechny balíky naráz.
-        // Připraví se znovu z přípravy hlášení, tlačítkem Odeslat.
-        if ($this->repository->listPackageOutboundXmlArtifacts($supplierId, $environment, $submissionId) !== []) {
-            throw new JmhzXmlException(
-                'jmhz_submission_split_refreeze_unsupported',
-                'Hlášení rozdělené do dílčích balíků nejde znovu zmrazit s novým GUID po jednom balíku.'
-                    . ' Zahoďte zamítnuté podání a hlášení zmrazte znovu z přípravy.',
-            );
+        // Rozdělené hlášení má jednu datovou větu na dílčí balík a všechny nesou
+        // tentýž GUID podání i čas vyplnění, proto se znovu zmrazují naráz.
+        $artifactIds = array_column(
+            $this->repository->listPackageOutboundXmlArtifacts($supplierId, $environment, $submissionId),
+            'artifact_id',
+        );
+        if ($artifactIds === []) {
+            $artifactIds = [$this->repository->findOutboundXmlArtifactId($supplierId, $environment, $submissionId)];
         }
-        $artifactId = $this->repository->findOutboundXmlArtifactId($supplierId, $environment, $submissionId);
-        $artifact = $artifactId === null ? null : $this->repository->findArtifact($supplierId, $artifactId);
-        if ($artifact === null) {
-            throw new JmhzXmlException(
-                'jmhz_submission_frozen_payload_missing',
-                'Podání nemá uloženou zmrazenou datovou větu, takže ho nelze'
-                    . ' znovu zmrazit s novým GUID.',
-            );
+        $documents = [];
+        foreach ($artifactIds as $artifactId) {
+            $artifact = $artifactId === null ? null : $this->repository->findArtifact($supplierId, $artifactId);
+            if ($artifact === null) {
+                throw new JmhzXmlException(
+                    'jmhz_submission_frozen_payload_missing',
+                    'Podání nemá uloženou zmrazenou datovou větu, takže ho nelze'
+                        . ' znovu zmrazit s novým GUID.',
+                );
+            }
+            $documents[] = [
+                'artifact' => $artifact,
+                'xml' => $this->submissions->artifactBytes($supplierId, $artifactId),
+            ];
         }
-        $xml = $this->submissions->artifactBytes($supplierId, $artifactId);
-        $identity = JmhzFrozenSubmissionIdentity::read($xml);
+        $identity = JmhzFrozenSubmissionIdentity::read($documents[0]['xml']);
         $described = $this->frozen->describe($supplierId, $environment, $submissionId);
 
         $submissionGuid = $identity->submissionGuid;
@@ -114,43 +118,51 @@ final readonly class JmhzRejectedSubmissionRefreezeService
             ];
         }
 
-        $refrozen = $this->rewrite($xml, $identity->submissionGuid, $submissionGuid, $renewedForms);
-        $this->validator->validateFrozen($refrozen);
-        $check = JmhzFrozenSubmissionIdentity::read($refrozen);
-        if ($check->submissionGuid !== $submissionGuid
-            || $check->variableSymbol !== $identity->variableSymbol
-            || $check->month !== $identity->month
-            || $check->year !== $identity->year
-        ) {
-            throw new JmhzXmlException(
-                'jmhz_submission_refreeze_identity_mismatch',
-                'Znovu zmrazené podání nenese očekávaný GUID, variabilní symbol nebo období.',
-            );
-        }
+        $filledAt = PayrollSubmissionCalendar::filledAt($this->clock->now());
+        $firstArtifactId = null;
+        foreach ($documents as $document) {
+            $artifact = $document['artifact'];
+            $forms = array_intersect_key($renewedForms, JmhzFrozenPayloadReader::formBodiesByGuid($document['xml']));
+            $refrozen = $this->rewrite($document['xml'], $identity->submissionGuid, $submissionGuid, $forms, $filledAt);
+            $this->validator->validateFrozen($refrozen);
+            $check = JmhzFrozenSubmissionIdentity::read($refrozen);
+            if ($check->submissionGuid !== $submissionGuid
+                || $check->variableSymbol !== $identity->variableSymbol
+                || $check->month !== $identity->month
+                || $check->year !== $identity->year
+            ) {
+                throw new JmhzXmlException(
+                    'jmhz_submission_refreeze_identity_mismatch',
+                    'Znovu zmrazené podání nenese očekávaný GUID, variabilní symbol nebo období.',
+                );
+            }
 
-        $stored = $this->submissions->storeArtifact(
-            $supplierId,
-            $submissionId,
-            $expectedRowVersion,
-            $artifact['part_id'],
-            'outbound_xml',
-            'outbound',
-            'application/xml',
-            $refrozen,
-            $artifact['xsd_version'],
-            $artifact['catalog_version'],
-            $artifact['channel'],
-            'jmhz25-refreeze:' . $submissionId . ':' . $submissionGuid . ':' . hash('sha256', $refrozen),
-            $createdBy,
-        );
+            $stored = $this->submissions->storeArtifact(
+                $supplierId,
+                $submissionId,
+                $expectedRowVersion,
+                $artifact['part_id'],
+                'outbound_xml',
+                'outbound',
+                'application/xml',
+                $refrozen,
+                $artifact['xsd_version'],
+                $artifact['catalog_version'],
+                $artifact['channel'],
+                'jmhz25-refreeze:' . $submissionId . ':' . $submissionGuid . ':' . hash('sha256', $refrozen),
+                $createdBy,
+            );
+            $expectedRowVersion = (int) $stored['submission_row_version'];
+            $firstArtifactId ??= (int) $stored['id'];
+        }
 
         return [
             'refrozen' => true,
             'submission_guid' => $submissionGuid,
             'previous_submission_guid' => $identity->submissionGuid,
             'renewed_form_guids' => count($renewedForms),
-            'artifact_id' => (int) $stored['id'],
-            'submission_row_version' => (int) $stored['submission_row_version'],
+            'artifact_id' => $firstArtifactId,
+            'submission_row_version' => $expectedRowVersion,
         ];
     }
 
@@ -167,6 +179,7 @@ final readonly class JmhzRejectedSubmissionRefreezeService
         string $previousSubmissionGuid,
         string $submissionGuid,
         array $renewedForms,
+        string $filledAt,
     ): string {
         $replace = static function (string $xml, string $element, string $old, string $new): string {
             $count = 0;
@@ -194,7 +207,6 @@ final readonly class JmhzRejectedSubmissionRefreezeService
         foreach ($renewedForms as $old => $new) {
             $xml = $replace($xml, 'idFormulare', $old, $new);
         }
-        $filledAt = PayrollSubmissionCalendar::filledAt($this->clock->now());
         $count = 0;
         $xml = (string) preg_replace(
             '~(<(?:[A-Za-z_][\w.-]*:)?datumVyplneni>)[^<]*(</(?:[A-Za-z_][\w.-]*:)?datumVyplneni>)~',

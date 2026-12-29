@@ -68,7 +68,7 @@ final class PayrollSubmissionTransportAttemptRepository
                     response_http_status, error_code, error_message,
                     next_retry_at, poll_count, last_polled_at, last_poll_error,
                     sent_at, completed_at, closed_at, close_attempts,
-                    close_error, row_version,
+                    close_error, released_at, released_reason, row_version,
                     created_by, created_at, updated_at';
 
     /** VARCHAR(500) v utf8mb4 — limit je ve ZNACÍCH, ne v bajtech. */
@@ -556,6 +556,7 @@ final class PayrollSubmissionTransportAttemptRepository
                        AND candidate.channel = "isds"
                        AND candidate.agenda_code = obligation.agenda_code
                        AND candidate.artifact_kind = "payroll_submission"
+                       AND NOT ' . PayrollSubmissionRepository::CLOSED_ISDS_OUTBOX_SQL . '
                  )
               WHERE submission.supplier_id = ?
                 AND submission.environment = ?
@@ -635,7 +636,8 @@ final class PayrollSubmissionTransportAttemptRepository
     {
         return 'NOT (' . $alias . '.status = "failed" AND ' . $alias . '.sent_at IS NULL)
                 AND NOT (' . $alias . '.status = "expired"
-                         AND ' . $alias . '.error_code IN ("abandoned_by_user", "retry_confirmed_by_user"))';
+                         AND ' . $alias . '.error_code IN ("abandoned_by_user", "retry_confirmed_by_user"))
+                AND ' . $alias . '.released_at IS NULL';
     }
 
     /**
@@ -1125,6 +1127,31 @@ final class PayrollSubmissionTransportAttemptRepository
                  next_retry_at = NULL,
                  row_version = row_version + 1',
             [$errorCode, $message],
+            $attemptId,
+            $expectedVersion,
+        );
+    }
+
+    /**
+     * Uvolní uzavřený pokus k novému odeslání po zahození podání.
+     *
+     * Dokončený, propadlý ani selhaný pokus se nepřepisuje: stav, kód i text
+     * zůstávají jako důkaz a vedle nich se jednou zapíše, kdy a proč účetní
+     * pokus uvolnila (migrace 2556).
+     *
+     * @return array<string,mixed>
+     */
+    public function markReleased(int $attemptId, string $reason, int $expectedVersion): array
+    {
+        $message = trim($reason);
+        if ($message === '') {
+            throw new \DomainException('Uvolnění pokusu k novému odeslání musí nést důvod.');
+        }
+
+        return $this->mutate(
+            'SET released_at = UTC_TIMESTAMP(), released_reason = ?,
+                 row_version = row_version + 1',
+            [mb_substr($message, 0, self::ERROR_MESSAGE_MAX_LENGTH)],
             $attemptId,
             $expectedVersion,
         );

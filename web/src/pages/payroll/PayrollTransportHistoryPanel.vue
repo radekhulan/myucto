@@ -3034,6 +3034,17 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                 <p v-if="attempt.error_message" class="mt-1">{{ attempt.error_message }}</p>
               </div>
 
+              <p
+                v-if="attempt.released_at"
+                :data-test="`transport-released-${attempt.id}`"
+                class="mt-3 rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-sm text-neutral-700"
+              >
+                {{ t('payroll.submissions.transport.released', {
+                  at: formatUtcDateTime(attempt.released_at),
+                  reason: attempt.released_reason ?? '',
+                }) }}
+              </p>
+
               <!--
                 Požadavek odešel, odpověď nepřišla. Postup je tady celý: kde
                 protokol hledat, jak ho načíst a teprve pak vědomé potvrzení

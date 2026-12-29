@@ -11723,6 +11723,7 @@
       "transport": {
         "title": "Odeslaná podání a jejich stav",
         "description": "Přehled všech pokusů o odeslání na ČSSZ, od nejnovějšího. Odesílá se při zmrazení podání - tady se stav sleduje a dotahuje výsledek.",
+        "released": "Pokus byl {at} uvolněn, podání jde odeslat znovu. Důvod: {reason}",
         "load_failed": "Historii odeslání se nepodařilo načíst.",
         "state_unknown": "Dokud se načtení nepovede, systém neví, co bylo odesláno - neberte prosím prázdnou obrazovku jako důkaz, že podání neodešlo.",
         "environment": {
@@ -16692,7 +16693,6 @@
         "jmhz_submission_run_missing": "Dokument JMHZ nenese mzdový běh, ke kterému patří. Připravte hlášení znovu.",
         "jmhz_submission_snapshot_hash_missing": "Dokument JMHZ nenese otisk přípravy, ze které vznikl. Připravte hlášení znovu.",
         "jmhz_submission_split_payload": "Hlášení je rozdělené do dílčích balíků a s každým balíkem se pracuje zvlášť. Otevřete balíky v detailu podání.",
-        "jmhz_submission_split_refreeze_unsupported": "Hlášení rozdělené do dílčích balíků nejde znovu zmrazit po jednom balíku. Zahoďte zamítnuté podání a hlášení zmrazte znovu z přípravy.",
         "jmhz_submission_state_unknown": "Stav předchozího podání JMHZ není v aplikaci definovaný; jde o technickou chybu, kterou musí posoudit podpora.",
         "jmhz_submission_type_invalid": "Zmrazené podání JMHZ nemá podporovaný typ R, O nebo S. Zmrazte hlášení znovu z přípravy.",
         "jmhz_submission_type_unknown": "Typ podání JMHZ není v pravidlech aplikace definovaný; jde o technickou chybu, kterou musí posoudit podpora.",

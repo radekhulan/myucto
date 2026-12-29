@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Submission;
 
+use MyInvoice\Repository\Payroll\PayrollImportedJmhzProtocolRepository;
 use MyInvoice\Repository\Payroll\PayrollSubmissionRepository;
 use MyInvoice\Repository\Payroll\PayrollSubmissionTransportAttemptRepository;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzFrozenPayloadReader;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzRejectedSubmissionRefreezeService;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzXmlException;
+use MyInvoice\Service\Payroll\Submission\Jmhz\Transport\JmhzSubmissionStatus;
 
 /**
  * Zahození rozdělaného odeslání, aby šlo podat znovu.
@@ -43,8 +47,9 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
  * CO ZŮSTÁVÁ
  * ------------------------------------------------------------------------------
  * Zahozený pokus se z ledgeru NEMAŽE. Dostane terminální stav `expired` s kódem
- * `abandoned_by_user` a důvodem, takže v historii podání zůstane i s tím, co úřad
- * odpověděl; jen přestane blokovat další odeslání
+ * `abandoned_by_user` a důvodem; pokus, který už uzavřený je (dotažený protokol,
+ * vzdaný automatikou), se nepřepisuje a jen se uvolní. V historii podání zůstane
+ * i s tím, co úřad odpověděl; jen přestane blokovat další odeslání
  * ({@see PayrollDispatchGate::attemptAllowsRetry()}). Zmrazený artefakt se nemění,
  * s jedinou výjimkou: řádné podání JMHZ, které ČSSZ zpracovala a zamítla, se
  * znovu zmrazí s novým GUID ({@see JmhzRejectedSubmissionRefreezeService}).
@@ -62,8 +67,15 @@ final readonly class PayrollSubmissionAbandonService
      * {@see \MyInvoice\Tests\Unit\Payroll\Submission\PayrollSubmissionAbandonRulesTest}.
      */
     private const OPEN_ATTEMPT_STATUSES = [
-        'prepared', 'sent', 'awaiting_protocol', 'completed', 'possibly_delivered',
+        'prepared', 'sent', 'awaiting_protocol', 'possibly_delivered',
     ];
+
+    /**
+     * Uzavřené pokusy, které další odeslání blokují dál. Ledger je nedovolí
+     * přepsat, zahození je proto uvolní zvláštním záznamem
+     * ({@see PayrollSubmissionTransportAttemptRepository::markReleased()}).
+     */
+    private const CLOSED_ATTEMPT_STATUSES = ['completed', 'failed', 'expired'];
 
     /** Agendy, jejichž podání nese GUID podání podle pravidel JMHZ. */
     private const GUID_AGENDAS = ['JMHZ', ...JmhzSpecVersion::MONTHLY_AGENDA_CODES];
@@ -73,6 +85,8 @@ final readonly class PayrollSubmissionAbandonService
         private PayrollSubmissionTransportAttemptRepository $attempts,
         private PayrollSubmissionRepository $repository,
         private JmhzRejectedSubmissionRefreezeService $refreeze,
+        private PayrollImportedJmhzProtocolRepository $protocols,
+        private JmhzFrozenPayloadReader $frozen,
     ) {}
 
     /**
@@ -124,20 +138,25 @@ final readonly class PayrollSubmissionAbandonService
             throw new \DomainException('Podání nebylo nalezeno ve stejné firmě a prostředí.');
         }
         $obligation = $this->repository->findObligationOfSubmission($supplierId, $environment, $submissionId);
+        $rejected = $before['status'] === 'rejected';
         $dualDispatch = $obligation !== null && PayrollDispatchGate::allowsVrepAndIsds($obligation['agenda_code']);
         // Doložené doručení je STOPKA, a kontroluje se jako první — dřív, než
         // se sáhne na jediný pokus. Kdyby se pokusy uzavřely a teprve pak se
         // zjistilo, že zprávu úřad má, zůstalo by podání bez otevřeného pokusu
         // a tedy volné k dalšímu odeslání: přesně ta duplicita, které se
         // kontrola snaží zabránit.
-        $blocked = PayrollSubmissionDeliveryProof::abandonBlockedReason(
-            $this->repository->findDispatchOutboxForSubmission(
-                $supplierId,
-                $environment,
-                $submissionId,
-            ),
+        //
+        // U zamítnutého podání doručení nevadí: úřad ho zpracoval a nic podaného
+        // u něj není, takže duplicita nevznikne.
+        $outbox = $this->repository->findDispatchOutboxForSubmission(
+            $supplierId,
+            $environment,
+            $submissionId,
         );
-        if ($blocked !== null) {
+        $blocked = PayrollSubmissionDeliveryProof::abandonBlockedReason($outbox);
+        if ($blocked !== null
+            && (!$rejected || PayrollSubmissionDeliveryProof::reason($outbox) === 'accepted')
+        ) {
             throw new \DomainException($blocked);
         }
 
@@ -146,26 +165,43 @@ final readonly class PayrollSubmissionAbandonService
         // pokusem — tedy přesně stav, ve kterém hrozí druhé odeslání téhož.
         $abandoned = [];
         foreach ($this->attempts->listForSubmission($supplierId, $environment, $submissionId, forUpdate: true) as $attempt) {
-            if (!in_array((string) ($attempt['status'] ?? ''), self::OPEN_ATTEMPT_STATUSES, true)) {
+            $closed = in_array((string) ($attempt['status'] ?? ''), self::CLOSED_ATTEMPT_STATUSES, true);
+            if (PayrollDispatchGate::attemptAllowsRetry($attempt)
+                || (!$closed && !in_array((string) ($attempt['status'] ?? ''), self::OPEN_ATTEMPT_STATUSES, true))
+            ) {
                 continue;
             }
-            if ($dualDispatch && $before['status'] !== 'rejected' && $attempt['channel'] === 'vrep_apep') {
+            if ($dualDispatch && !$rejected && $attempt['channel'] === 'vrep_apep') {
                 if ($attempt['sent_at'] !== null || $attempt['correlation_reference'] !== null) {
-                    throw new \DomainException(
-                        'ČSSZ potvrdila převzetí podání přes VREP. Vyžádejte si protokol. Podání lze vrátit k odeslání po doloženém zamítnutí.',
-                    );
+                    // Zamítnutí může dokládat i protokol, který účetní načetla ručně.
+                    // U uzavřeného pokusu je to jediná cesta, na výsledek se
+                    // aplikace už nezeptá.
+                    if (!$this->importedProtocolRejects($supplierId, $environment, $submissionId)) {
+                        throw new \DomainException($closed
+                            ? 'ČSSZ potvrdila převzetí podání přes VREP, výsledek ale doložený není a aplikace se na něj'
+                                . ' už neptá. Stáhněte protokol z datové schránky nebo z ePortálu ČSSZ a načtěte ho'
+                                . ' na záložce Odesláno tlačítkem „Načíst protokol z datové schránky“. Dokládá-li'
+                                . ' zamítnutí, vraťte se sem a podání zahoďte. Pokud ČSSZ podání přijala, použijte'
+                                . ' na záložce Odesláno „Označit jako přijaté ručně“.'
+                            : 'ČSSZ potvrdila převzetí podání přes VREP. Vyžádejte si protokol. Podání lze vrátit k odeslání po doloženém zamítnutí.');
+                    }
+                    $rejected = true;
                 }
                 $reasonToWait = PayrollDispatchGate::possiblyDeliveredReason($attempt);
                 if ($reasonToWait !== null) {
                     throw new \DomainException($reasonToWait);
                 }
             }
-            $this->attempts->markExpired(
-                (int) $attempt['id'],
-                PayrollDispatchGate::ABANDONED_ERROR_CODE,
-                $reason,
-                (int) $attempt['row_version'],
-            );
+            if ($closed) {
+                $this->attempts->markReleased((int) $attempt['id'], $reason, (int) $attempt['row_version']);
+            } else {
+                $this->attempts->markExpired(
+                    (int) $attempt['id'],
+                    PayrollDispatchGate::ABANDONED_ERROR_CODE,
+                    $reason,
+                    (int) $attempt['row_version'],
+                );
+            }
             $abandoned[] = (int) $attempt['id'];
         }
 
@@ -184,7 +220,7 @@ final readonly class PayrollSubmissionAbandonService
         // (odesláno, zpracovává se) zůstává GUID stejný: kdyby originál u ČSSZ
         // přece jen byl, ohlásí ho kontrola 22, místo aby vznikla duplicita.
         $refreeze = null;
-        if ((string) $before['status'] === 'rejected'
+        if ($rejected
             && $obligation !== null
             && in_array((string) $obligation['agenda_code'], self::GUID_AGENDAS, true)
         ) {
@@ -203,5 +239,27 @@ final readonly class PayrollSubmissionAbandonService
             'abandoned_attempts' => $abandoned,
             'refreeze' => $refreeze,
         ];
+    }
+
+    /**
+     * Dokládá ručně načtený protokol, že ČSSZ zmrazené podání zamítla? Páruje
+     * se podle GUID podání; protokol s jiným než zamítavým výsledkem to vyvrací.
+     */
+    private function importedProtocolRejects(int $supplierId, string $environment, int $submissionId): bool
+    {
+        try {
+            $guid = $this->frozen->identity($supplierId, $environment, $submissionId)->submissionGuid;
+        } catch (JmhzXmlException) {
+            return false;
+        }
+        $outcomes = [];
+        foreach ($this->protocols->findBySubmissionGuid($supplierId, $environment, $guid) as $protocol) {
+            $outcome = JmhzSubmissionStatus::tryFrom((int) $protocol['status_code'])?->payrollRemoteStatus();
+            if ($outcome !== 'processing') {
+                $outcomes[] = $outcome;
+            }
+        }
+
+        return $outcomes !== [] && array_unique($outcomes) === ['rejected'];
     }
 }
