@@ -50,11 +50,11 @@ foreach (array_slice($argv, 1) as $arg) {
 
 $container = Bootstrap::buildContainer();
 
-/** @var DocumentRequestRepository $repo */
+/** @var \MyInvoice\Repository\DocumentRequestRepository $repo */
 $repo = $container->get(DocumentRequestRepository::class);
-/** @var Mailer $mailer */
+/** @var \MyInvoice\Service\Mail\Mailer $mailer */
 $mailer = $container->get(Mailer::class);
-/** @var ActivityLogger $logger */
+/** @var \MyInvoice\Service\ActivityLogger $logger */
 $logger = $container->get(ActivityLogger::class);
 /** @var \MyInvoice\Infrastructure\Database\Connection $conn */
 $conn = $container->get(\MyInvoice\Infrastructure\Database\Connection::class);

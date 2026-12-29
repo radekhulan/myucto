@@ -472,7 +472,7 @@ final class PostingService
      * Sestaví a zapíše vyvážený účetní zápis. Vrací id zápisu (existující při
      * re-postu, nový jinak).
      *
-     * @param 'invoice'|'purchase_invoice'|'bank'|'cash'|'asset'|'manual'|'closing'|'opening'|'payroll'|'vat_clearing' $sourceType
+     * @param 'invoice'|'purchase_invoice'|'bank'|'cash'|'asset'|'manual'|'closing'|'opening'|'payroll'|'payroll_payment'|'payroll_travel'|'payroll_accident_insurance'|'vat_clearing' $sourceType
      * @param list<array{account_code:string, side:'debit'|'credit', amount:float|int|string, cost_center?:?string}> $lines
      * @param array{
      *     entry_date:string, document_date?:?string, document_no?:?string, description?:?string,
@@ -6788,7 +6788,7 @@ final class PostingService
     /**
      * @param list<array{account_code:string, side:'debit'|'credit', amount:float|int|string, cost_center?:?string}> $lines
      * @param array<string, array{id:int, is_active:bool, account_type:string}> $codeMap
-     * @param 'invoice'|'purchase_invoice'|'bank'|'cash'|'asset'|'manual'|'closing'|'opening'|'payroll'|'vat_clearing' $sourceType
+     * @param 'invoice'|'purchase_invoice'|'bank'|'cash'|'asset'|'manual'|'closing'|'opening'|'payroll'|'payroll_payment'|'payroll_travel'|'payroll_accident_insurance'|'vat_clearing' $sourceType
      * @return list<array{account_id:int, side:'debit'|'credit', amount:string, cost_center:?string}>
      */
     private function resolveLines(int $supplierId, array $lines, array $codeMap, string $sourceType, string $entryDate, bool $currentRead = false): array

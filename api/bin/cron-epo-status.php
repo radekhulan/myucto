@@ -39,11 +39,11 @@ if (!CronPreflight::hasEpoWork($lightPdo)) {
 
 $container = Bootstrap::buildContainer();
 
-/** @var Connection $connection */
+/** @var \MyInvoice\Infrastructure\Database\Connection $connection */
 $connection = $container->get(Connection::class);
-/** @var EpoDirectSubmissionService $service */
+/** @var \MyInvoice\Service\Epo\EpoDirectSubmissionService $service */
 $service = $container->get(EpoDirectSubmissionService::class);
-/** @var CommercialFeatureAccess $commercialFeatures */
+/** @var \MyInvoice\Service\License\CommercialFeatureAccess $commercialFeatures */
 $commercialFeatures = $container->get(CommercialFeatureAccess::class);
 
 $run = CronRun::start($connection->pdo(), 'cron-epo-status');

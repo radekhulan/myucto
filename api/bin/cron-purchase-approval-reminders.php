@@ -42,15 +42,15 @@ foreach (array_slice($argv, 1) as $arg) {
 
 $container = Bootstrap::buildContainer();
 
-/** @var Config $config */
+/** @var \MyInvoice\Infrastructure\Config\Config $config */
 $config = $container->get(Config::class);
-/** @var Connection $conn */
+/** @var \MyInvoice\Infrastructure\Database\Connection $conn */
 $conn = $container->get(Connection::class);
-/** @var PurchaseInvoiceApprovalRepository $repo */
+/** @var \MyInvoice\Repository\PurchaseInvoiceApprovalRepository $repo */
 $repo = $container->get(PurchaseInvoiceApprovalRepository::class);
-/** @var PurchaseInvoiceApprovalService $service */
+/** @var \MyInvoice\Service\PurchaseInvoice\Approval\PurchaseInvoiceApprovalService $service */
 $service = $container->get(PurchaseInvoiceApprovalService::class);
-/** @var ActivityLogger $logger */
+/** @var \MyInvoice\Service\ActivityLogger $logger */
 $logger = $container->get(ActivityLogger::class);
 
 $run = CronRun::start($conn->pdo(), 'cron-purchase-approval-reminders');

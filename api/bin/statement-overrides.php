@@ -159,13 +159,13 @@ if ($yearArg !== null && preg_match('/^\d{4}$/', $yearArg) !== 1) {
 
 $container = Bootstrap::buildContainer();
 $pdo = $container->get(Connection::class)->pdo();
-/** @var StatementDefinitionRepository $definitions */
+/** @var \MyInvoice\Repository\StatementDefinitionRepository $definitions */
 $definitions = $container->get(StatementDefinitionRepository::class);
-/** @var StatementOverrideRepository $repository */
+/** @var \MyInvoice\Repository\StatementOverrideRepository $repository */
 $repository = $container->get(StatementOverrideRepository::class);
-/** @var StatementOverrideService $service */
+/** @var \MyInvoice\Service\Accounting\Reports\StatementOverrideService $service */
 $service = $container->get(StatementOverrideService::class);
-/** @var AccountingPeriodRepository $periods */
+/** @var \MyInvoice\Repository\AccountingPeriodRepository $periods */
 $periods = $container->get(AccountingPeriodRepository::class);
 
 if ($supplierArg !== null) {
@@ -199,7 +199,7 @@ try {
         if (!is_file($filed)) {
             soFail("Soubor {$filed} neexistuje.");
         }
-        /** @var StatementOverrideSuggester $suggester */
+        /** @var \MyInvoice\Service\Accounting\Reports\StatementOverrideSuggester $suggester */
         $suggester = $container->get(StatementOverrideSuggester::class);
         $result = $suggester->suggestFromXml($supplierId, (int) $period['id'], (string) file_get_contents($filed));
         if ($asJson) {

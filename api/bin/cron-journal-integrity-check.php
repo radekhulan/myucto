@@ -43,7 +43,7 @@ $container = Bootstrap::buildContainer();
 $conn = $container->get(\MyInvoice\Infrastructure\Database\Connection::class);
 $pdo = $conn->pdo();
 
-/** @var JournalIntegrityService $service */
+/** @var \MyInvoice\Service\Accounting\JournalIntegrityService $service */
 $service = $container->get(JournalIntegrityService::class);
 
 $run = CronRun::start($pdo, 'cron-journal-integrity-check');

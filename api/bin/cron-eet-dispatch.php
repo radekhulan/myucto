@@ -45,9 +45,9 @@ if (!CronPreflight::hasEetDispatchWork($lightPdo)) {
 
 $container = Bootstrap::buildContainer();
 
-/** @var Connection $connection */
+/** @var \MyInvoice\Infrastructure\Database\Connection $connection */
 $connection = $container->get(Connection::class);
-/** @var EetDispatchService $dispatch */
+/** @var \MyInvoice\Service\Eet\EetDispatchService $dispatch */
 $dispatch = $container->get(EetDispatchService::class);
 
 $run = CronRun::start($connection->pdo(), 'cron-eet-dispatch');

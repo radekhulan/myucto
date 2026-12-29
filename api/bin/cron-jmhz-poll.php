@@ -70,9 +70,9 @@ if (!CronPreflight::hasJmhzTransportWork($lightPdo)) {
 
 $container = Bootstrap::buildContainer();
 
-/** @var Connection $connection */
+/** @var \MyInvoice\Infrastructure\Database\Connection $connection */
 $connection = $container->get(Connection::class);
-/** @var JmhzTransportSweepService $sweep */
+/** @var \MyInvoice\Service\Payroll\Submission\Jmhz\Transport\JmhzTransportSweepService $sweep */
 $sweep = $container->get(JmhzTransportSweepService::class);
 
 $run = CronRun::start($connection->pdo(), 'cron-jmhz-poll');

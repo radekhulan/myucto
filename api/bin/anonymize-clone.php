@@ -73,7 +73,7 @@ if (isset($opts['help'])) {
 $string = static fn (string $key): ?string => is_string($opts[$key] ?? null) && $opts[$key] !== '' ? $opts[$key] : null;
 
 $container = Bootstrap::buildApp()->getContainer();
-/** @var Config $config */
+/** @var \MyInvoice\Infrastructure\Config\Config $config */
 $config = $container->get(Config::class);
 
 $source = $string('from') ?? (string) $config->get('db.name', '');

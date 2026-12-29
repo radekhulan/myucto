@@ -63,7 +63,7 @@ if ($sourceType !== null && !in_array($sourceType, JournalDescriptionBuilder::BU
 
 $app       = \MyInvoice\Bootstrap::buildApp();
 $container = $app->getContainer();
-/** @var JournalDescriptionRebuilder $rebuilder */
+/** @var \MyInvoice\Service\Accounting\JournalDescriptionRebuilder $rebuilder */
 $rebuilder = $container->get(JournalDescriptionRebuilder::class);
 
 // Dávka jede VŽDY po jedné firmě — rebuilder tenantovou podmínku vyžaduje, takže

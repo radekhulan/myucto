@@ -67,7 +67,7 @@ $container = Bootstrap::buildContainer();
 $conn = $container->get(\MyInvoice\Infrastructure\Database\Connection::class);
 $pdo = $conn->pdo();
 
-/** @var VatClearingService $service */
+/** @var \MyInvoice\Service\Accounting\Vat\VatClearingService $service */
 $service = $container->get(VatClearingService::class);
 
 $run = CronRun::start($pdo, 'cron-vat-clearing');

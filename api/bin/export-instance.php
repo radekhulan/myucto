@@ -86,9 +86,9 @@ if (isset($opts['help'])) {
 
 $app = Bootstrap::buildApp();
 $container = $app->getContainer();
-/** @var InstanceExportService $service */
+/** @var \MyInvoice\Service\Export\Instance\InstanceExportService $service */
 $service = $container->get(InstanceExportService::class);
-/** @var InstanceExportJobStore $jobs */
+/** @var \MyInvoice\Service\Export\Instance\InstanceExportJobStore $jobs */
 $jobs = $container->get(InstanceExportJobStore::class);
 
 set_time_limit(0);

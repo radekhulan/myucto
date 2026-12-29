@@ -1090,6 +1090,7 @@ function toggleBulkPage(): void {
  * stránek téhož filtru.
  */
 const BULK_SELECT_PAGE = 200
+const BULK_REQUEST_CHUNK = 1000
 const bulkSelectingAll = ref(false)
 
 async function selectAllMatching(): Promise<void> {
@@ -1134,17 +1135,17 @@ async function confirmBulkRequestStatus(): Promise<void> {
   pendingBulkStatus.value = null
   bulkRequestSaving.value = true
   try {
-    const response = await payrollApi.bulkSetAnnualSettlementRequestStatus(
-      year.value,
-      [...bulkSelected.value],
-      status,
-    )
-    if (sequence !== yearSequence) return
-    toast.success(t('payroll.annual_settlement.bulk_request.done', {
-      created: response.created,
-      updated: response.updated,
-    }))
-    bulkSelected.value = new Set()
+    const ids = [...bulkSelected.value]
+    const done = { created: 0, updated: 0 }
+    for (let index = 0; index < ids.length; index += BULK_REQUEST_CHUNK) {
+      const part = ids.slice(index, index + BULK_REQUEST_CHUNK)
+      const response = await payrollApi.bulkSetAnnualSettlementRequestStatus(year.value, part, status)
+      if (sequence !== yearSequence) return
+      done.created += response.created
+      done.updated += response.updated
+      bulkSelected.value = new Set(ids.slice(index + part.length))
+    }
+    toast.success(t('payroll.annual_settlement.bulk_request.done', done))
     await load()
     if (selectedEmployeeId.value !== null && !hasChanges.value && !editing.value) await select(selectedEmployeeId.value)
   } catch (error) {

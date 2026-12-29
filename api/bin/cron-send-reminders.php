@@ -136,7 +136,7 @@ if ($dryRun) {
     exit(0);
 }
 
-/** @var ReminderService $reminders */
+/** @var \MyInvoice\Service\Invoice\ReminderService $reminders */
 $reminders = $container->get(ReminderService::class);
 
 foreach ($candidates as $c) {

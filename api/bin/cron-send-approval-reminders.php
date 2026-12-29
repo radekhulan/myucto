@@ -53,21 +53,21 @@ foreach (array_slice($argv, 1) as $arg) {
 
 $container = Bootstrap::buildContainer();
 
-/** @var Config $config */
+/** @var \MyInvoice\Infrastructure\Config\Config $config */
 $config = $container->get(Config::class);
-/** @var Connection $conn */
+/** @var \MyInvoice\Infrastructure\Database\Connection $conn */
 $conn = $container->get(Connection::class);
-/** @var InvoiceRepository $repo */
+/** @var \MyInvoice\Repository\InvoiceRepository $repo */
 $repo = $container->get(InvoiceRepository::class);
-/** @var WorkReportPdfRenderer $renderer */
+/** @var \MyInvoice\Service\Pdf\WorkReportPdfRenderer $renderer */
 $renderer = $container->get(WorkReportPdfRenderer::class);
-/** @var Mailer $mailer */
+/** @var \MyInvoice\Service\Mail\Mailer $mailer */
 $mailer = $container->get(Mailer::class);
-/** @var ApprovalEmailVarsBuilder $varsBuilder */
+/** @var \MyInvoice\Service\Mail\ApprovalEmailVarsBuilder $varsBuilder */
 $varsBuilder = $container->get(ApprovalEmailVarsBuilder::class);
-/** @var ActivityLogger $logger */
+/** @var \MyInvoice\Service\ActivityLogger $logger */
 $logger = $container->get(ActivityLogger::class);
-/** @var PdfArchiveService $pdfArchive */
+/** @var \MyInvoice\Service\Pdf\PdfArchiveService $pdfArchive */
 $pdfArchive = $container->get(PdfArchiveService::class);
 /** @var \MyInvoice\Service\Mail\RecipientResolver $recipientResolver */
 $recipientResolver = $container->get(\MyInvoice\Service\Mail\RecipientResolver::class);

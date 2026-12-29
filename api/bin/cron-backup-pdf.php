@@ -94,7 +94,9 @@ $pdfs = \MyInvoice\Service\Backup\BackupFileCollector::collect(
     $sources,
     [],
     [],
-    static fn (string $abs): int => fprintf(STDERR, "  ✗ soubor mimo zdrojový adresář, přeskočen: %s\n", $abs),
+    static function (string $abs): void {
+        fprintf(STDERR, "  ✗ soubor mimo zdrojový adresář, přeskočen: %s\n", $abs);
+    },
 );
 
 if (count($pdfs) === 0) {

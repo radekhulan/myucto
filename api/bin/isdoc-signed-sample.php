@@ -66,6 +66,7 @@ if ($invoiceId <= 0) {
     exit(2);
 }
 
+/** @var \DI\Container $c */
 $c = Bootstrap::buildContainer();
 if ($xpathFilter) {
     $c->set(XmlDsigEnvelopedSigner::class, new XmlDsigEnvelopedSigner(xpathFilter: true));

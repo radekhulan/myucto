@@ -47,9 +47,9 @@ $pdo = $conn->pdo();
 
 $run = CronRun::start($pdo, 'cron-generate-recurring-invoices');
 
-/** @var RecurringTemplateRepository $repo */
+/** @var \MyInvoice\Repository\RecurringTemplateRepository $repo */
 $repo = $container->get(RecurringTemplateRepository::class);
-/** @var RecurringInvoiceGenerator $generator */
+/** @var \MyInvoice\Service\Invoice\RecurringInvoiceGenerator $generator */
 $generator = $container->get(RecurringInvoiceGenerator::class);
 
 $startedAt = microtime(true);

@@ -95,7 +95,7 @@ echo "{$prefix}Backfill bankovních transakcí — firma #{$supplierId}, {$scope
 echo "Pravidla (nespárované): {$rules}\n";
 echo "POZOR: spouštěj až PO backfill-accounting.php (předpisy dokladů musí být v deníku dřív).\n\n";
 
-/** @var BankPostingBackfill $runner */
+/** @var \MyInvoice\Service\Accounting\Bank\BankPostingBackfill $runner */
 $runner = $container->get(BankPostingBackfill::class);
 $report = $runner->run($supplierId, $from, $apply, $withRules, null, false, $honourPolicy);
 

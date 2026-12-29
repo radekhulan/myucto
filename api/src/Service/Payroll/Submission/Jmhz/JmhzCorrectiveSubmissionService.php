@@ -403,7 +403,7 @@ final readonly class JmhzCorrectiveSubmissionService
      *   id:int,status:string,row_version:int,request_fingerprint:string,
      *   source_snapshot_hash:string,submission_kind:string,channel:string,
      *   environment:string,obligation_id:int,corrects_submission_id:?int,
-     *   correlation_reference:?string,created:bool
+     *   correlation_reference:?string,created?:bool
      * } $submission
      * @return array{
      *   submission_id:int,part_id:int,artifact_id:int,status:string,

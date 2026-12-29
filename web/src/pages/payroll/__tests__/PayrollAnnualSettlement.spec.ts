@@ -816,6 +816,22 @@ describe('Roční zúčtování', () => {
     expect(m.listAnnualSettlements).toHaveBeenCalledTimes(2)
   })
 
+  it('výběr nad limit jedné žádosti pošle po částech', async () => {
+    m.routeQuery = { year: '2026', state: 'request_undecided', select: 'all' }
+    const people = Array.from({ length: 1001 }, (_, index) => person({ employee_id: index + 1 }))
+    m.listAnnualSettlements.mockResolvedValue(listResponse(people))
+    m.bulkSetAnnualSettlementRequestStatus.mockResolvedValue({ created: 1, updated: 0 })
+    const wrapper = mountPage()
+    await flushPromises()
+    m.routeQuery = {}
+    await wrapper.get('[data-test="annual-settlement-bulk-not-requested"]').trigger('click')
+    await flushPromises()
+    document.body.querySelector<HTMLButtonElement>('[data-test="annual-settlement-bulk-confirm-submit"]')!.click()
+    await flushPromises()
+
+    expect(m.bulkSetAnnualSettlementRequestStatus.mock.calls.map(call => call[1].length)).toEqual([1000, 1])
+  })
+
   /*
    * Po vyřešení všech žádostí ukázal filtr „Žádost nerozhodnuta" text „Firma
    * zatím nemá žádné zaměstnance". Prázdný výsledek filtru není prázdná firma.
