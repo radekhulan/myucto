@@ -174,7 +174,10 @@ describe('nabídka akcí detailu vydané faktury', () => {
     expect(buttons).toContain('bank.invoice_match.action')
   })
 
-  it.each([false, true])('hned po vystavení konceptu lze odeslat bez otevření nabídky (telefon %s)', async phone => {
+  it.each([
+    ['invoice', false], ['invoice', true], ['proforma', false], ['proforma', true],
+  ] as const)('hned po vystavení konceptu lze odeslat bez otevření nabídky (%s, telefon %s)', async (type, phone) => {
+    m.invoice.invoice_type = type
     m.phone = phone
     m.invoice.status = 'draft'
     m.invoice.items = [{ id: 1 }]
@@ -217,7 +220,10 @@ describe('nabídka akcí detailu vydané faktury', () => {
     if (!allowed) expect(buttons).not.toContain('invoice.send_to_client')
   })
 
-  it.each(['sent_at', 'permission'])('při zaznamenaném odeslání nebo bez oprávnění zůstává párování v liště (%s)', async mode => {
+  it.each([
+    ['invoice', 'sent_at'], ['invoice', 'permission'], ['proforma', 'sent_at'], ['proforma', 'permission'],
+  ])('při zaznamenaném odeslání nebo bez oprávnění zůstává párování v liště (%s, %s)', async (type, mode) => {
+    m.invoice.invoice_type = type
     m.invoice.status = 'issued'
     if (mode === 'sent_at') m.invoice.sent_at = '2026-10-01 09:00:00'
     else m.writable.delete('invoices.send')

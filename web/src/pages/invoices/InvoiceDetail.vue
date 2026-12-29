@@ -2684,7 +2684,7 @@ const invoiceActions = computed<ActionItem[]>(() => {
   const canApprovalPermission = auth.canWrite('invoices.approval')
   const b = busy.value !== null
   const approvalPending = requiresApproval.value && approvalStatus.value !== 'approved'
-  const firstSend = inv.invoice_type === 'invoice' && !inv.sent_at && canSend && !inv.calendar_id
+  const firstSend = (inv.invoice_type === 'invoice' || isProforma.value) && !inv.sent_at && canSend && !inv.calendar_id
     && (inv.status === 'issued' || inv.status === 'paid')
   const markPaidPrimary = !canSendReminder.value
   const groups = documentActionGroups(t)
