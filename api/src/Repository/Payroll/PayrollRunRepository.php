@@ -724,12 +724,9 @@ final class PayrollRunRepository
         ) {
             return PayrollRunDeletionDecision::blocked(
                 'payroll_run_has_working_revision',
-                'Mzdový běh má rozpracovanou revizi, protože už proběhlo '
-                    . '„Uzamknout vstupy“. Smazat ho nejde — použijte '
-                    . '„Zrušit běh“: zrušený běh nedrží vstupy ani uzávěrku '
-                    . 'roku, za období ale zůstává a pokračuje se v něm přes '
-                    . '„Začít znovu“. Špatné datum výplaty opravíte tlačítkem '
-                    . '„Změnit datum výplaty“.',
+                $row['status'] === 'cancelled'
+                    ? 'Zrušený běh s historií výpočtu nelze smazat. Vstupy jsou uvolněné a uzávěrku roku neblokuje. Po opravě zvolte „Začít z opravených vstupů“.'
+                    : 'Běh s historií výpočtu nelze smazat. Volba „Zrušit běh“ uvolní vstupy. Po opravě pokračujte přes „Začít z opravených vstupů“. Datum výplaty upravíte tlačítkem „Změnit datum výplaty“.',
             );
         }
         $status = (string) $row['status'];

@@ -608,6 +608,21 @@ final class PayrollMonthlyChecklistServiceTest extends TestCase
         self::assertSame(0, $service->checklist(11, 'production', self::PERIOD)['summary']['done']);
     }
 
+    public function testOneWithdrawnOfficeStaysVisibleUntilItsOwnReplacementIsReady(): void
+    {
+        $withdrawn = $this->submissionRow('JMHZ25', 'cancelled_in_time', 'cancelled', 'payroll_run:5:office:1');
+        $active = $this->submissionRow('JMHZ25', 'ready', 'prepared', 'payroll_run:5:office:2');
+        $active['id'] = 8;
+        $active['latest_submission']['id'] = 32;
+        $before = $this->service(submissionRows: [$withdrawn, $active])->checklist(11, 'test', self::PERIOD);
+        self::assertEqualsCanonicalizing([31, 32], array_column($before['items'], 'submission_id'));
+        $replacement = $this->submissionRow('JMHZ25', 'ready', 'prepared', 'payroll_run:5:office:1');
+        $replacement['id'] = 9;
+        $replacement['latest_submission']['id'] = 33;
+        $after = $this->service(submissionRows: [$replacement, $withdrawn, $active])->checklist(11, 'test', self::PERIOD);
+        self::assertEqualsCanonicalizing([32, 33], array_column($after['items'], 'submission_id'));
+    }
+
     /** Přijaté podání je splněné — to je jediná cesta k „Hotovo". */
     public function testAcceptedSubmissionIsDone(): void
     {

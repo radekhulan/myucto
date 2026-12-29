@@ -121,13 +121,16 @@ async function submit(): Promise<void> {
       <p class="text-neutral-600">
         {{ t(mode === 'discard'
           ? 'payroll.payments.batch_change.discard_body'
-          : 'payroll.payments.batch_change.reschedule_body') }}
+          : batch.channel === 'cash'
+            ? 'payroll.payments.batch_change.reschedule_cash_body'
+            : 'payroll.payments.batch_change.reschedule_body') }}
       </p>
       <PayrollPaymentDateChoice
         v-if="mode === 'reschedule'"
         v-model="choice"
         v-model:late-confirmed="lateConfirmed"
         :default-date="defaultDate"
+        :cash="batch.channel === 'cash'"
         :today="today"
         :disabled="busy"
         test-id="reschedule-date-choice"

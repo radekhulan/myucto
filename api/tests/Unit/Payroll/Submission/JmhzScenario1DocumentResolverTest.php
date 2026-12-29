@@ -452,6 +452,26 @@ final class JmhzScenario1DocumentResolverTest extends TestCase
         return $payload;
     }
 
+    public function testEmptyScenarioSetExplainsMissingActivityOnlyForSelectedOffice(): void
+    {
+        $base = $this->multiOfficePreparation();
+        $payload = $base->payload;
+        $payload['scope']['scenario_set'] = [];
+        $payload['readiness_issues'] = [
+            ['code' => 'jmhz_scenario_activity_code_missing', 'entity_type' => 'employment', 'entity_id' => 101, 'attribute_ids' => ['10239']],
+            ['code' => 'jmhz_scenario_activity_code_missing', 'entity_type' => 'employment', 'entity_id' => 102, 'attribute_ids' => ['10239']],
+        ];
+        $preparation = $this->withVersionedPayload(
+            $base, JmhzPreparationSnapshotBuilder::BUILDER_VERSION, $payload, ['status' => 'blocked'],
+        );
+        $resolution = (new JmhzScenario1DocumentResolver())->resolve($preparation, null, null, 5);
+        self::assertNull($resolution->candidate);
+        self::assertSame($base->periodStart, $resolution->blockedPeriodStart);
+        self::assertCount(1, $resolution->blockers);
+        self::assertSame('jmhz_scenario_activity_code_missing', $resolution->blockers[0]->code);
+        self::assertSame(102, $resolution->blockers[0]->entityId);
+    }
+
     public function testV11MixedScenarioPreparationCannotBecomeScenarioOneDocument(): void
     {
         $preparation = $this->preparation();
@@ -1813,6 +1833,7 @@ final class JmhzScenario1DocumentResolverTest extends TestCase
         JmhzVerifiedPreparationSnapshot $preparation,
         string $builderVersion,
         array $payload,
+        ?array $readiness = null,
     ): JmhzVerifiedPreparationSnapshot {
         return new JmhzVerifiedPreparationSnapshot(
             $preparation->id,
@@ -1829,7 +1850,7 @@ final class JmhzScenario1DocumentResolverTest extends TestCase
             $preparation->readinessSha256,
             $preparation->snapshotFingerprint,
             $preparation->manifest,
-            $preparation->readiness,
+            $readiness ?? $preparation->readiness,
             $payload,
         );
     }

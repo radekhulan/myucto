@@ -207,13 +207,14 @@ function obligation(preview: PayrollJmhzPvpojPreview): PayrollSubmissionOverview
   const officeReference = `payroll_run:${preview.run_id}:office:${preview.office.office_id}`
   const runReference = `payroll_run:${preview.run_id}`
 
-  return props.obligations.find(item =>
+  const current = props.obligations.filter(item =>
     item.agenda_code.toUpperCase().startsWith('JMHZ')
-      && item.subject_reference === officeReference,
-  ) ?? props.obligations.find(item =>
-    item.agenda_code.toUpperCase().startsWith('JMHZ')
-      && item.subject_reference === runReference,
-  ) ?? null
+    && !(item.status === 'cancelled' && item.latest_submission?.status === 'cancelled_in_time'
+      && item.latest_submission.submission_kind === 'regular'),
+  )
+  return current.find(item => item.subject_reference === officeReference)
+    ?? current.find(item => item.subject_reference === runReference)
+    ?? null
 }
 
 function unavailableReason(preview: PayrollJmhzPvpojPreview): string | null {

@@ -13,6 +13,7 @@ use MyInvoice\Service\Payroll\Submission\Eldp\EldpStatementService;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissionService;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPredecessorGapService;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPreparationGate;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSubmissionBridgeService;
 use MyInvoice\Service\Payroll\Submission\Ozuspoj\OzuspojSubmissionService;
 use MyInvoice\Service\Payroll\Submission\Registration\Change\PayrollRegistrationChangeDetectionService;
@@ -162,6 +163,7 @@ final readonly class PayrollMonthlyChecklistService
             0,
             null,
         )['items'];
+        $registered = self::currentMonthlyObligations($registered);
         $outsideHoz = $this->openHozOutsidePeriod($supplierId, $environment, $periodStart, $periodEnd);
 
         // Odchozí zprávy datové schránky k posledním podáním — JEDNÍM dotazem.
@@ -265,6 +267,46 @@ final readonly class PayrollMonthlyChecklistService
                 && isset($bulkNotified[(string) ($row['source_event_reference'] ?? '')])
             ),
         ));
+    }
+
+    private static function currentMonthlyObligations(array $rows): array
+    {
+        $current = [];
+        $activeOffices = [];
+        $withdrawnOffices = [];
+        foreach ($rows as $row) {
+            $agenda = $row['agenda_code'];
+            $subject = $row['subject_reference'];
+            $monthly = JmhzSpecVersion::isMonthlyAgenda($agenda);
+            $withdrawn = $row['status'] === 'cancelled'
+                && ($row['latest_submission']['status'] ?? null) === 'cancelled_in_time'
+                && ($row['latest_submission']['submission_kind'] ?? null) === 'regular'
+                && ($row['latest_submission']['submitted_at'] ?? null) === null;
+            if ($monthly && str_starts_with($subject, 'payroll_run:')) {
+                $run = $agenda . ':' . explode(':office:', $subject, 2)[0];
+                if ($withdrawn) {
+                    if (($withdrawnOffices[$run][$subject]['id'] ?? 0) < $row['id']) {
+                        $withdrawnOffices[$run][$subject] = $row;
+                    }
+                    continue;
+                }
+                $activeOffices[$run][$subject] = true;
+            }
+            if ($withdrawn && $agenda === HealthInsuranceSubmissionService::AGENDA_PAYMENT_OVERVIEW
+                && str_starts_with($subject, 'payroll_run:')) {
+                continue;
+            }
+            $current[] = $row;
+        }
+        foreach ($withdrawnOffices as $run => $offices) {
+            if (isset($activeOffices[$run])) {
+                foreach (array_diff_key($offices, $activeOffices[$run]) as $office) {
+                    $current[] = $office;
+                }
+            }
+        }
+
+        return $current;
     }
 
     /**

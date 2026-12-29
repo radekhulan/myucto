@@ -153,6 +153,21 @@ describe('HealthInsurerAccounts', () => {
     wrapper.unmount()
   })
 
+  it('u neplatného účtu zobrazí důvod ze serveru a ponechá formulář otevřený', async () => {
+    const message = 'Český bankovní účet neprošel kontrolou modulo 11.'
+    m.updateInstitutionAccount.mockRejectedValueOnce({
+      isAxiosError: true, response: { data: { error: { code: 'validation_failed', message } } },
+    })
+    const wrapper = await mountComponent()
+    await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
+    await wrapper.get('[data-testid="health-account-edit"]').findAll('button')
+      .find(button => button.text() === 'common.save')!.trigger('click')
+    await flushPromises()
+    expect(m.toastError).toHaveBeenCalledWith(message)
+    expect(wrapper.find('[data-testid="health-account-edit"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('uloží účet i s prázdnou referencí zdroje', async () => {
     m.updateInstitutionAccount.mockResolvedValue(account({ source_reference: '', row_version: 4 }))
     const wrapper = await mountComponent()

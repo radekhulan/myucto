@@ -400,7 +400,7 @@ function showSaveError(error: unknown, fallbackKey: string) {
     return
   }
   if (code === 'validation_failed') {
-    toast.error(t('payroll.employer.health_accounts.validation_failed'))
+    toast.error(errorMessage(error) ?? t('payroll.employer.health_accounts.validation_failed'))
     return
   }
   toast.error(t(fallbackKey))

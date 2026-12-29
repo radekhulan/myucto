@@ -524,6 +524,17 @@ describe('PayrollSubmissions', () => {
     setup()
   })
 
+  it('odkaz z karty vztahu odkryje výběr události HOZ i při sbalených podrobnostech', async () => {
+    m.routeParams = { tab: 'health' }
+    m.routeQuery = { period: '2027-01', hoz: '1', employment: '5', kind: 'employment_start', insurer: '111' }
+    const wrapper = mount(PayrollSubmissions, {
+      global: { stubs: { PayrollHealthNotificationPanel: true, PayrollSubmissionOverviewPanel: true, RouterLink: true } },
+    })
+    await flushPromises()
+    expect(wrapper.get('[data-test="submissions-details-health"]').attributes('open')).toBeDefined()
+    wrapper.unmount()
+  })
+
   it('lets transport history own its own filters and loads REGZEL only on that tab', async () => {
     m.routeParams = { tab: 'transport' }
     const wrapper = mount(PayrollSubmissions, { global: { stubs: { PayrollTransportHistoryPanel: true, RouterLink: true } } })

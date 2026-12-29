@@ -202,7 +202,6 @@ final class JmhzScenario1DocumentResolver
             $scenarioSet = $scope['scenario_set'] ?? null;
             if (!is_array($scenarioSet)
                 || !array_is_list($scenarioSet)
-                || $scenarioSet === []
                 || array_values(array_unique($scenarioSet)) !== $scenarioSet
                 || array_diff($scenarioSet, JmhzScenarioFormProfile::ordinaryDocumentScenarios()) !== []
             ) {
@@ -297,6 +296,22 @@ final class JmhzScenario1DocumentResolver
                     $workplaceMessage,
                 );
             }
+        }
+
+        if ($scenarioSet === []) {
+            $missingActivity = array_values(array_filter(
+                $blockers,
+                static fn (JmhzScenario1Blocker $issue): bool =>
+                    $issue->code === 'jmhz_scenario_activity_code_missing'
+                    && $issue->entityType === 'employment' && $issue->entityId !== null,
+            ));
+            return new JmhzScenario1Resolution(
+                null,
+                $missingActivity !== [] ? $this->normalizeBlockers($missingActivity) : [
+                    $this->blocker('jmhz_scenario1_scope_unsupported', 'preparation', $preparation->id),
+                ],
+                blockedPeriodStart: $preparation->periodStart,
+            );
         }
 
         $registration = $this->registration(

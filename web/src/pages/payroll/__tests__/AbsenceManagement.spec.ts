@@ -1058,6 +1058,8 @@ describe('AbsenceManagement', () => {
     await wrapper.get('[data-test="tab-averages"]').trigger('click')
 
     expect(wrapper.get('[data-test="average-suggestion-probable"]').text()).toContain('suggestion_probable')
+    expect(wrapper.find('[data-test="average-missing-time"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('payroll_absence.averages.source_worked_days')
     expect(wrapper.get('[data-test="average-suggestion-probable-reason"]').text())
       .toContain('payroll_absence.averages.probable_reason.intro')
     wrapper.unmount()

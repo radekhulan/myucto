@@ -458,8 +458,9 @@ async function openExternalRoot(payload: { submissionId: number; period: string 
 
 const focusOrdinaryEvidence = computed(() => route.hash === '#jmhz-ordinary-evidence')
 
-watch([requestedSubmissionId, activeTab, () => route.hash], ([id, tab, hash]) => {
-  if (id !== null || (tab === 'jmhz' && (focusOrdinaryEvidence.value || hash === '#external-submissions'))) {
+watch([requestedSubmissionId, activeTab, () => route.hash, () => route.query.hoz], ([id, tab, hash, hoz]) => {
+  if (id !== null || (tab === 'health' && hoz === '1')
+    || (tab === 'jmhz' && (focusOrdinaryEvidence.value || hash === '#external-submissions'))) {
     detailsOpen.value = { ...detailsOpen.value, [tab]: true }
   }
 }, { immediate: true })

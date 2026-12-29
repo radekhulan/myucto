@@ -2,16 +2,19 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { btnOutline } from '@/components/ui/buttonStyles'
-import { useJmhzReturn } from './jmhzFreezeBlockers'
+import { useRoute } from 'vue-router'
+import { safeReturnPath } from './jmhzFreezeBlockers'
 
-/**
- * Tlačítko zpět na přípravu JMHZ. Ukáže se jen na stránce otevřené odkazem
- * z blokace zmrazení hlášení (query `return`).
- */
-const props = defineProps<{ quickInputsReturn?: string | null }>()
 const { t } = useI18n()
-const { returnTarget } = useJmhzReturn()
-const target = computed(() => props.quickInputsReturn ?? returnTarget.value)
+const route = useRoute()
+const initialReturn = safeReturnPath(route.query.return)
+const target = computed(() => route.query.return === undefined ? initialReturn : safeReturnPath(route.query.return))
+const label = computed(() => {
+  const path = target.value?.split(/[?#]/, 1)[0]
+  if (path === '/payroll/quick-inputs') return t('payroll.worked_hours.back_to_quick_input')
+  if (path === '/payroll/runs') return t('payroll.people.run_finding.back')
+  return t('payroll.jmhz_gate.return_to_jmhz')
+})
 </script>
 
 <template>
@@ -24,7 +27,7 @@ const target = computed(() => props.quickInputsReturn ?? returnTarget.value)
       <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
         <path d="M10 19l-7-7m0 0l7-7m-7 7h18" />
       </svg>
-      {{ t(target.startsWith('/payroll/quick-inputs?') ? 'payroll.worked_hours.back_to_quick_input' : 'payroll.jmhz_gate.return_to_jmhz') }}
+      {{ label }}
     </RouterLink>
   </div>
 </template>

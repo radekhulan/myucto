@@ -11,6 +11,8 @@ use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzFrozenPayloadReader;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissionService;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceIsdsSubmissionService;
+use MyInvoice\Service\Payroll\Submission\PayrollMonthlyChecklistService;
+use MyInvoice\Service\Payroll\Submission\PayrollMonthlyAgendaDutyService;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionService;
 use MyInvoice\Tests\Support\PayrollFullFlowTrait;
 use PHPUnit\Framework\Attributes\Group;
@@ -137,6 +139,45 @@ final class PayrollE2eFix4WithdrawUnsentReportTest extends TestCase
         ));
     }
 
+    public function testWithdrawAndPrepareSameRevisionTwiceKeepsJustOneActiveReportPerAgenda(): void
+    {
+        [, $preparationId] = $this->frozenReportAndCorrectedPreparation();
+        $revisionId = (int) $this->scalar(
+            'SELECT source_revision_id FROM payroll_jmhz_preparation_snapshots WHERE supplier_id = ? AND id = ?',
+            [$this->supplierId, $preparationId],
+        );
+        $health = $this->container->get(HealthInsuranceSubmissionService::class);
+        $prepare = function () use ($preparationId, $revisionId, $health): array {
+            $jmhz = $this->freezeJmhzSubmission($preparationId, $this->officeId);
+            self::assertContains($jmhz['status'], [200, 201], CanonicalJson::encode($jmhz['body']));
+            $ppz = $health->preparePaymentOverview($this->supplierId, 'test', $revisionId, '111', $this->actors[0]);
+            self::assertSame('ready', $jmhz['body']['status']);
+            self::assertSame('ready', $ppz['status']);
+
+            return [(int) $jmhz['body']['submission_id'], (int) $ppz['submission_id']];
+        };
+        $ids = $prepare();
+        for ($round = 0; $round < 2; ++$round) {
+            foreach ($ids as $id) {
+                $response = $this->withdraw($id, [
+                    'row_version' => (int) $this->scalar('SELECT row_version FROM payroll_submissions WHERE supplier_id = ? AND id = ?', [$this->supplierId, $id]),
+                    'confirm_not_sent' => true,
+                    'reason' => 'Nová kontrola před odesláním.',
+                ]);
+                self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+                self::assertSame('cancelled_in_time', $this->submissionStatus($id));
+            }
+            $new = $prepare();
+            self::assertSame([], array_intersect($ids, $new));
+            self::assertSame($new, $prepare());
+            self::assertSame(2, (int) $this->scalar(
+                'SELECT COUNT(*) FROM payroll_submissions WHERE supplier_id = ? AND status = "ready"',
+                [$this->supplierId],
+            ));
+            $ids = $new;
+        }
+    }
+
     public function testSentReportCannotBeWithdrawn(): void
     {
         [$regularId] = $this->frozenReportAndCorrectedPreparation(function (int $regularId): void {
@@ -164,6 +205,23 @@ final class PayrollE2eFix4WithdrawUnsentReportTest extends TestCase
 
         self::assertSame('cancelled_in_time', $this->submissionStatus($regularId));
         self::assertSame('cancelled_in_time', $this->submissionStatus($healthId));
+        $checklist = $this->container->get(PayrollMonthlyChecklistService::class);
+        $duties = $this->container->get(PayrollMonthlyAgendaDutyService::class);
+        $codes = ['JMHZ25', 'PPZ_2026'];
+        $rows = fn (): array => array_values(array_filter(
+            $checklist->checklist($this->supplierId, 'test', self::PERIOD, $this->actors[0])['items'],
+            static fn (array $row): bool => in_array($row['agenda_code'], $codes, true),
+        ));
+        $due = fn (): array => $duties->unpreparedInWindow(
+            $this->supplierId, 'test', '2026-05-01', '2026-05-31', $codes,
+        );
+        self::assertEqualsCanonicalizing($codes, array_column($due(), 'agenda_code'));
+        $before = $rows();
+        self::assertEqualsCanonicalizing($codes, array_column($before, 'agenda_code'));
+        foreach ($before as $row) {
+            self::assertSame($row['agenda_code'], $row['action']['prepare']['agenda_code']);
+            self::assertSame(self::PERIOD, $row['action']['prepare']['period']);
+        }
         $refrozen = $this->freezeJmhzSubmission($preparationId, $this->officeId);
         self::assertSame(201, $refrozen['status'], CanonicalJson::encode($refrozen['body']));
         self::assertNotSame($regularId, (int) $refrozen['body']['submission_id']);
@@ -173,6 +231,10 @@ final class PayrollE2eFix4WithdrawUnsentReportTest extends TestCase
         self::assertSame('ready', $prepared['status']);
         self::assertNotSame($healthId, (int) $prepared['submission_id']);
         self::assertSame('regular', $this->scalar('SELECT submission_kind FROM payroll_submissions WHERE supplier_id = ? AND id = ?', [$this->supplierId, $prepared['submission_id']]));
+        self::assertSame([], $due());
+        $after = $rows();
+        self::assertEqualsCanonicalizing($codes, array_column($after, 'agenda_code'));
+        self::assertEqualsCanonicalizing([(int) $refrozen['body']['submission_id'], (int) $prepared['submission_id']], array_column($after, 'submission_id'));
         $event = $this->scalar('SELECT metadata_json FROM payroll_run_events WHERE supplier_id = ? AND revision_id = ? AND event_type = "unsent_submissions_cancelled"', [$this->supplierId, $revisionId]);
         self::assertEqualsCanonicalizing([$regularId, $healthId], json_decode((string) $event, true)['submission_ids']);
     }

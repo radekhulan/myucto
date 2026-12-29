@@ -25,6 +25,7 @@ const props = defineProps<{
   defaultDate: string | null
   today: string
   lateConfirmed: boolean
+  cash?: boolean
   disabled?: boolean
   testId?: string
 }>()
@@ -136,7 +137,7 @@ function setCustomDate(value: string): void {
       class="mt-2 text-sm text-warning-700"
       data-test="payment-date-statutory-past"
     >
-      {{ t('payroll.payments.payment_date.statutory_past', { date: formatDate(defaultDate) }) }}
+      {{ t(cash ? 'payroll.payments.payment_date.cash_due_passed' : 'payroll.payments.payment_date.statutory_past', { date: formatDate(defaultDate) }) }}
     </p>
     <p
       v-else-if="earlier"

@@ -65,6 +65,7 @@ const groups = computed<Group[]>(() => {
         ? pathWithReturn(blocker.revision_path, route.fullPath)
         : null
     }
+    if (blocker.entity_type === 'preparation' && !blocker.label && !blocker.remediation_path) return
     const key = `${blocker.entity_type}:${blocker.entity_id ?? index}`
     // Táž osoba nese nález za každé pole zvlášť, v seznamu se ukáže jednou.
     if (blocker.entity_id !== null && group.rows.some(row => row.key === key)) return
@@ -86,7 +87,7 @@ const groups = computed<Group[]>(() => {
     <p class="text-sm font-medium text-danger-700">
       {{ t('payroll.jmhz_gate.freeze_blockers.title') }}
     </p>
-    <p class="text-xs text-neutral-500">
+    <p v-if="groups.some(group => group.rows.some(row => row.path))" class="text-xs text-neutral-500">
       {{ t('payroll.jmhz_gate.freeze_blockers.hint') }}
     </p>
     <RouterLink
@@ -109,7 +110,7 @@ const groups = computed<Group[]>(() => {
       :data-test="`jmhz-freeze-blocker-group-${group.code}`"
     >
       <h4 class="text-sm font-semibold text-danger-800">{{ group.reason }}</h4>
-      <ul class="mt-2 space-y-2">
+      <ul v-if="group.rows.length" class="mt-2 space-y-2">
         <li
           v-for="row in group.rows"
           :key="row.key"

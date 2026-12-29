@@ -1050,6 +1050,8 @@ kontrolního opisu původní věty. V tiskovém dialogu můžete zvolit uložen�
 PDF. Náhled ani tisk nemění stav podání a nic neodesílá. K podání slouží
 uložené XML.
 
+Na kartě vztahu u připravené přihlášky klikněte na **Otevřít ve frontě**.
+Otevře se fronta ve stejném prostředí, ve kterém jste přihlášku připravili.
 Změnily-li se údaje před prvním odesláním, použijte u A1 **Zrušit přípravu**
 a uveďte důvod. Potvrzujete, že jste přihlášku nepodali ani mimo aplikaci
 ze staženého XML. Připravené podání s původním XML zůstane v historii.

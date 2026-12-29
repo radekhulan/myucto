@@ -859,6 +859,25 @@ describe('EmploymentRegistrationPanel', () => {
     expect(wrapper.find('[data-test="production-send-confirm"]').exists()).toBe(false)
   })
 
+  it('keeps test registration in the test queue and does not offer a duplicate after preview', async () => {
+    m.prepare.mockResolvedValue(preparedSubmission('test'))
+    const wrapper = mountPanel()
+    await wrapper.get('[data-test="registration-environment"]').setValue('test')
+    await flushPromises()
+    await wrapper.get('[data-test="registration-preview"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="registration-prepare"]').trigger('click')
+    await flushPromises()
+    expect(JSON.parse(wrapper.get('[data-test="registration-prepared-queue"]').attributes('data-to')!))
+      .toMatchObject({ params: { tab: 'queue' }, query: { environment: 'test' } })
+    m.current.mockResolvedValue({ submission_id: 12, status: 'ready', sent: false })
+    await wrapper.get('[data-test="registration-preview"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="registration-prepare"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="registration-open-queue"]').exists()).toBe(true)
+    expect(m.send).not.toHaveBeenCalled()
+  })
+
   it('sends to the test environment without a production confirmation', async () => {
     m.prepare.mockResolvedValue(preparedSubmission('test'))
     m.send.mockResolvedValue({
@@ -2415,7 +2434,7 @@ describe('EmploymentRegistrationPanel', () => {
     expect(m.current).toHaveBeenCalledWith(5, 'production')
     expect(wrapper.get('[data-test="registration-existing-ready"]').text()).toContain('"id":44')
     expect(wrapper.get('[data-test="registration-open-queue"]').attributes('data-to'))
-      .toBe(JSON.stringify({ name: 'payroll-submissions-tab', params: { tab: 'queue' } }))
+      .toBe(JSON.stringify({ name: 'payroll-submissions-tab', params: { tab: 'queue' }, query: { environment: 'production' } }))
     expect(wrapper.find('[data-test="registration-prepare"]').exists()).toBe(false)
   })
 
@@ -2432,7 +2451,8 @@ describe('EmploymentRegistrationPanel', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-test="registration-existing-sent"]').text()).toContain('existing_sent')
-    expect(wrapper.find('[data-test="registration-existing-link"]').exists()).toBe(true)
+    expect(JSON.parse(wrapper.get('[data-test="registration-existing-link"]').attributes('data-to')!))
+      .toMatchObject({ params: { tab: 'transport' }, query: { environment: 'production' } })
   })
 
   it('UI-27: náhled a příprava jsou dvě tlačítka, příprava až po náhledu', async () => {

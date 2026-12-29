@@ -5181,6 +5181,7 @@
         "select_payer": "Select payer account",
         "no_payer": "No suitable account",
         "no_payer_hint": "There is no valid active payer account for the selected currency and format in company settings.",
+        "cash_hint": "Cash payout. No bank file will be created for this batch.",
         "cash_payer": "Cash payroll payment",
         "format": {
           "abo": "ABO / KPC for a Czech bank",
@@ -5244,6 +5245,7 @@
         "today_with_date": "Today ({date})",
         "custom": "Custom date",
         "past": "The payment date cannot be in the past.",
+        "cash_due_passed": "The due date {date} has passed. Check the cash payout date.",
         "statutory_past": "The due date {date} has already passed. The bank will not accept a back-dated order; choose today.",
         "earlier_hint": "The payment goes out before the due date {date}. Paying early is always allowed.",
         "late_title": "Payment after the due date (last on-time date {date})",
@@ -5255,6 +5257,7 @@
         "discard_title": "Discard payroll payment order",
         "reschedule_title": "Change payment date",
         "discard_body": "The liabilities return to the What to pay tab and you can create a new order from them. The batch and its files stay in the history.",
+        "reschedule_cash_body": "The original batch stays in the history as discarded. A new cash payout batch is created for the same liabilities with the updated date.",
         "reschedule_body": "The batch is discarded and a new order with the new date is created from the same liabilities. The bank file is generated again.",
         "handover_downloaded": "The batch has already been downloaded.",
         "handover_submitted": "The batch has already been handed over to the bank.",
@@ -6095,7 +6098,7 @@
         "open": "Entered something wrong in the correction? Fix or delete the input and click “Refresh inputs”; if the inputs have not changed, no new revision is created. Don't want the correction at all? “Discard correction” returns the run to the approved revision.",
         "pending": "Requested the correction by mistake? “Withdraw correction request” returns the run to the state before the request; the approved revision, posting and payments stay unchanged."
       },
-      "cancel_hint": "The work-in-progress calculation of this unapproved run is discarded. Attendance, payroll inputs and components are kept, and you can bring the run back any time with “Start again”.",
+      "cancel_hint": "The calculation for this unapproved run will be discarded. Attendance, payroll inputs and components will be kept. After making corrections, select “Start from corrected inputs”.",
       "continue_steps": {
         "title": "How to continue",
         "intro_cancelled": "The run was cancelled because it could not be approved. Fix the inputs below and bring the run back with the last step - payroll is calculated right away. The steps can be done in any order.",
@@ -6604,8 +6607,8 @@
         "correction_discarded": "The correction is discarded, the run is back on the approved revision."
       },
       "coverage": {
-        "settled": "Payments evidenced by a statement: all {count} liabilities.",
-        "waiting": "Payments evidenced by a statement: {settled} of {total} liabilities. {amount} outstanding — it settles itself once the statement arrives and is matched.",
+        "settled": "All {count} liabilities have payment evidence.",
+        "waiting": "Payment evidence recorded for {settled} of {total} liabilities. {amount} outstanding. Match transfers to bank statements and cash payments to cash vouchers.",
         "open_payments": "Open payments"
       },
       "status": {
@@ -10840,8 +10843,9 @@
         "filing_state": {
           "prepare_needs_preview": "First click “See what will be filed” and check the preview.",
           "deadline_overdue": "The filing deadline passed on {due}. File as soon as possible; a late filing may be fined by ČSSZ.",
-          "existing_ready": "A registration for this employment is already prepared in the queue (filing no. {id}, {status}). Do not prepare another one; open it in the queue and send it.",
+          "existing_ready": "Registration no. {id} is in the queue ({status}). Review it there before sending. You can withdraw an unsent A1 and prepare it again after correcting the data.",
           "existing_sent": "A registration for this employment has already been sent to ČSSZ (filing no. {id}, {status}). Report changes with a change notice and errors with a correction.",
+          "open_history": "Open transmission history",
           "open_queue": "Open in queue"
         },
         "window": "Can be filed from {from}, no later than {to}.",
@@ -15821,7 +15825,7 @@
     "jmhz_gate": {
       "freeze_blockers": {
         "title": "The report cannot be frozen because these details are missing",
-        "hint": "For each employee you can jump straight to the field to fix. After saving, use Back to JMHZ preparation to return.",
+        "hint": "Select Fix to open the relevant details. After saving, use the back link at the top of the page.",
         "fix": "Fix",
         "fix_for": "Fix: {label}",
         "no_name": "Unnamed",
@@ -40782,8 +40786,9 @@
       "create": "Calculate snapshot",
       "suggestion_loading": "Looking for source data in closed payroll runs…",
       "suggestion_failed": "Average earning source data could not be loaded.",
-      "suggestion_ready": "Prefilled from closed payroll runs for the decisive period {from} to {to}.",
+      "suggestion_ready": "Proposed values for the reference period from {from} to {to}.",
       "suggestion_sources": "Qualifying earnings are the sum of average earning bases from approved run revisions; hours worked come from the confirmed attendance work summary and days worked are the days with a shift in the same records.",
+      "missing_time": "Working time information is missing for the reference period. Fill in the hours and days from your records or import the missing months and reload the suggestion before calculating.",
       "suggestion_confirm": "Check the numbers and confirm by submitting — the snapshot is created only then.",
       "suggestion_takeover": "Months {periods} were processed by the previous program: pay and hours come from the taken-over wages. Taken-over gross pay may include wage compensations (holiday, public holiday) that do not belong in average earnings — adjust it to the qualifying pay before confirming.",
       "below_minimum_wage": "The result is only {raw}/h, less than the hourly minimum wage {minimum}/h. Compensations are calculated at least from the minimum wage (§ 357(1) of the Labour Code), but such a low earning usually means an error in the source data: check the rate, the agreed wage and the hours worked.",

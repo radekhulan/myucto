@@ -248,7 +248,7 @@ final readonly class JmhzSubmissionBridgeService
                 $resolution->blockers,
                 $this->people,
                 $supplierId,
-                is_string($candidatePeriod) ? $candidatePeriod : null,
+                is_string($candidatePeriod) ? $candidatePeriod : $resolution->blockedPeriodStart,
             );
             $candidateRun = $resolution->candidate?->payload['scope']['run_id'] ?? null;
             if ($this->frozenSource !== null && is_int($candidateRun) && $candidateRun > 0) {
@@ -775,6 +775,14 @@ final readonly class JmhzSubmissionBridgeService
         }
         $window = $this->deadlines->forPeriod($periodStart);
         $officeKey = $officeId === null ? 'all' : (string) $officeId;
+        $withdrawnId = $this->submissionRepository->lastWithdrawnRegularSubmissionId(
+            $supplierId,
+            $environment,
+            self::AGENDA_CODE,
+            self::runReference($runId, $officeId),
+            self::sourceEventReference($preparationId),
+            $periodStart,
+        );
         $registered = $this->obligations->register(
             $supplierId,
             self::AGENDA_CODE,
@@ -793,7 +801,8 @@ final readonly class JmhzSubmissionBridgeService
             $window->rulesetId,
             $window->rulesetHash,
             "jmhz25-regular-obligation:{$supplierId}:{$environment}:"
-                . "{$preparationId}:{$officeKey}:{$snapshotHash}",
+                . "{$preparationId}:{$officeKey}:{$snapshotHash}"
+                . ($withdrawnId === null ? '' : ":after:{$withdrawnId}"),
             $createdBy,
             $createdBy,
             null,

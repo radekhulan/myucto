@@ -5181,6 +5181,7 @@
         "select_payer": "Vyberte účet plátce",
         "no_payer": "Žádný vhodný účet",
         "no_payer_hint": "Pro zvolenou měnu a formát není v nastavení firmy platný aktivní účet plátce.",
+        "cash_hint": "Hotovostní výplata. K této dávce se nevytváří soubor pro banku.",
         "cash_payer": "Hotovostní výplata",
         "format": {
           "abo": "ABO / KPC pro českou banku",
@@ -5244,6 +5245,7 @@
         "today_with_date": "Dnes ({date})",
         "custom": "Vlastní datum",
         "past": "Datum úhrady nemůže být v minulosti.",
+        "cash_due_passed": "Splatnost {date} už uplynula. Zkontrolujte datum hotovostní výplaty.",
         "statutory_past": "Splatnost {date} už uplynula. Banka příkaz se zpětným datem nepřijme, zvolte dnešní datum.",
         "earlier_hint": "Platba odejde dřív než ke splatnosti {date}. Zaplatit dřív můžete vždy.",
         "late_title": "Platba po splatnosti (poslední včasné datum {date})",
@@ -5255,6 +5257,7 @@
         "discard_title": "Zahodit mzdový příkaz",
         "reschedule_title": "Změnit datum úhrady",
         "discard_body": "Závazky z dávky se vrátí do záložky Co zaplatit a můžete z nich vytvořit nový příkaz. Dávka i její soubory zůstanou v historii.",
+        "reschedule_cash_body": "Původní dávka zůstane v historii jako zahozená. Ze stejných závazků vznikne nová dávka pro hotovostní výplatu s upraveným datem.",
         "reschedule_body": "Dávka se zahodí a ze stejných závazků vznikne nový příkaz s novým datem. Soubor pro banku se vytvoří znovu.",
         "handover_downloaded": "Dávka už byla stažena.",
         "handover_submitted": "Dávka už byla předána do banky.",
@@ -6095,7 +6098,7 @@
         "open": "Zadali jste v opravě něco špatně? Vstup opravte nebo smažte a klikněte na „Obnovit podklady“; když se podklady nezmění, nová revize nevznikne. Opravu nechcete vůbec? „Zahodit opravu“ vrátí běh na schválenou revizi.",
         "pending": "Opravu jste vyžádali omylem? „Vzít žádost o opravu zpět“ vrátí běh do stavu před žádostí; schválená revize, zaúčtování ani platby se nemění."
       },
-      "cancel_hint": "Zruší se rozpracovaný výpočet neschváleného běhu. Docházka, mzdové vstupy ani složky se nemažou a běh kdykoli vrátíte tlačítkem „Začít znovu“.",
+      "cancel_hint": "Zruší se výpočet neschváleného běhu. Docházka, mzdové vstupy a složky zůstanou uložené. Po opravě použijte „Začít z opravených vstupů“.",
       "continue_steps": {
         "title": "Jak pokračovat",
         "intro_cancelled": "Běh je zrušený, protože ho nešlo schválit. Opravte podklady níže a běh vraťte posledním krokem - mzdy se rovnou spočítají. Kroky jdou udělat v libovolném pořadí.",
@@ -6604,8 +6607,8 @@
         "correction_discarded": "Oprava je zahozená, běh se vrátil na schválenou revizi."
       },
       "coverage": {
-        "settled": "Úhrady doložené výpisem: všech {count} závazků.",
-        "waiting": "Úhrady doložené výpisem: {settled} z {total} závazků. Zbývá {amount} - doloží se samo, až dorazí a spáruje se výpis.",
+        "settled": "Doložené úhrady všech {count} závazků.",
+        "waiting": "Doložené úhrady u {settled} z {total} závazků. Zbývá {amount}. Převody spárujte s výpisem a hotovostní výplaty s pokladními doklady.",
         "open_payments": "Zobrazit platby"
       },
       "status": {
@@ -10840,8 +10843,9 @@
         "filing_state": {
           "prepare_needs_preview": "Nejdřív klikněte na „Zjistit, co se podá“ a zkontrolujte náhled.",
           "deadline_overdue": "Lhůta pro podání uplynula {due}. Podejte co nejdřív, podání po lhůtě může ČSSZ pokutovat.",
-          "existing_ready": "Přihláška k tomuto vztahu už je připravená ve frontě (podání č. {id}, {status}). Druhou nepřipravujte, otevřete ji ve frontě a odešlete.",
+          "existing_ready": "Přihláška č. {id} je ve frontě ({status}). Před odesláním ji tam můžete zkontrolovat. U neodeslané A1 lze zrušit přípravu a po opravě údajů vytvořit novou přihlášku.",
           "existing_sent": "Přihláška k tomuto vztahu už odešla na ČSSZ (podání č. {id}, {status}). Změny se hlásí změnovým hlášením, chyby opravným.",
+          "open_history": "Otevřít historii přenosů",
           "open_queue": "Otevřít ve frontě"
         },
         "window": "Podat lze od {from}, nejpozději {to}.",
@@ -15005,7 +15009,7 @@
         "insurer_placeholder": "Vyberte pojišťovnu",
         "pick_first": "Nejdřív vyberte pojišťovnu.",
         "valid": "Věta je platná",
-        "valid_hint": "HOZ pro pojišťovnu {insurer} obsahuje {count} vět a prošel ověřením proti připnutému XSD. Nejbližší lhůta zahrnuté povinnosti je {due}.",
+        "valid_hint": "HOZ pro pojišťovnu {insurer} prošlo kontrolou podle XSD. Počet vět je {count}. Nejbližší lhůta je {due}.",
         "blocked": "Věta má blokující výhradu",
         "blocked_hint": "Soubor vznikl a lze ho stáhnout, ale zůstal v konceptu s výhradou ve fázi ověření schématu.",
         "employer_street_required": "XML HOZ 4.0 vyžaduje ulici plátce. Zkontrolujte adresu v nastavení firmy. U sídla v obci bez ulice ověřte s pojišťovnou postup pro její webový formulář.",
@@ -15821,7 +15825,7 @@
     "jmhz_gate": {
       "freeze_blockers": {
         "title": "Hlášení nejde zmrazit, protože chybí tyto údaje",
-        "hint": "U každého zaměstnance se můžete rovnou prokliknout na pole k opravě. Po uložení se vrátíte tlačítkem Zpět na přípravu JMHZ.",
+        "hint": "Tlačítkem Opravit otevřete související údaje. Po uložení použijte odkaz zpět v horní části stránky.",
         "fix": "Opravit",
         "fix_for": "Opravit: {label}",
         "no_name": "Bez jména",
@@ -40782,8 +40786,9 @@
       "create": "Vypočítat snapshot",
       "suggestion_loading": "Hledám podklady v uzavřených mzdových bězích…",
       "suggestion_failed": "Podklady průměru se nepodařilo načíst.",
-      "suggestion_ready": "Předvyplněno z uzavřených mzdových běhů za rozhodné období {from} až {to}.",
+      "suggestion_ready": "Návrh pro rozhodné období od {from} do {to}.",
       "suggestion_sources": "Započitatelná mzda je součet základů průměrného výdělku ze schválených revizí běhů; odpracované hodiny jsou potvrzený pracovní souhrn docházky a odpracované dny jsou dny se směnou z téže evidence.",
+      "missing_time": "Za rozhodné období chybí údaje o odpracované době. Před výpočtem doplňte hodiny a dny podle evidence nebo převezměte chybějící měsíce a návrh načtěte znovu.",
       "suggestion_confirm": "Čísla zkontrolujte a potvrďte odesláním - snapshot vznikne až tím.",
       "suggestion_takeover": "Měsíce {periods} vedl předchozí program: mzda i hodiny jsou z převzatých mezd. Převzatá hrubá mzda může obsahovat náhrady mzdy (dovolená, svátek), které do průměrného výdělku nepatří - před potvrzením ji upravte na započitatelnou mzdu.",
       "below_minimum_wage": "Vyšlo jen {raw}/h, méně než hodinová minimální mzda {minimum}/h. Náhrady se počítají nejméně z minimální mzdy (§ 357 odst. 1 zákoníku práce), tak nízký výdělek ale bývá chybou v podkladech: zkontrolujte sazbu, sjednanou mzdu a odpracované hodiny.",

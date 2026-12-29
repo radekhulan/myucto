@@ -508,6 +508,32 @@ final class PayrollSubmissionRepository
         ];
     }
 
+    public function lastWithdrawnRegularSubmissionId(
+        int $supplierId,
+        string $environment,
+        string $agendaCode,
+        string $subjectReference,
+        string $sourceEventReference,
+        string $periodStart,
+    ): ?int {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT s.id
+               FROM payroll_obligations o
+               JOIN payroll_submissions s ON s.obligation_id = o.id
+                AND s.supplier_id = o.supplier_id AND s.environment = o.environment
+              WHERE o.supplier_id = ? AND o.environment = ? AND o.agenda_code = ?
+                AND o.subject_reference = ? AND o.source_event_reference = ? AND o.period_start = ?
+                AND o.obligation_kind = "regular" AND o.status = "cancelled"
+                AND s.submission_kind = "regular" AND s.status = "cancelled_in_time"
+                AND s.submitted_at IS NULL
+              ORDER BY s.id DESC LIMIT 1',
+        );
+        $statement->execute([$supplierId, $environment, $agendaCode, $subjectReference, $sourceEventReference, $periodStart]);
+        $id = $statement->fetchColumn();
+
+        return $id === false ? null : (int) $id;
+    }
+
     /**
      * Řádná povinnost období, ke které ještě NIKDY nevzniklo podání.
      *

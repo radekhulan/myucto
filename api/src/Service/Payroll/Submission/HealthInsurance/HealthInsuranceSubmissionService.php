@@ -724,6 +724,17 @@ final readonly class HealthInsuranceSubmissionService
                 'isds_attachment_rules' => $channel['isds_attachment_rules'],
                 'isds_attachment_format' => $isdsAttachmentFormat->value,
             ]));
+            $withdrawnId = $submissionKind === 'regular'
+                ? $this->submissionRepository->lastWithdrawnRegularSubmissionId(
+                    $supplierId,
+                    $environment,
+                    self::AGENDA_PAYMENT_OVERVIEW,
+                    $subjectReference,
+                    $sourceEventReference,
+                    $periodStart,
+                )
+                : null;
+            $attemptKey = $sourceHash . ($withdrawnId === null ? '' : ":after:{$withdrawnId}");
             $obligation = $this->obligations->register(
                 $supplierId,
                 self::AGENDA_PAYMENT_OVERVIEW,
@@ -741,13 +752,13 @@ final readonly class HealthInsuranceSubmissionService
                 $window->calendarBasis,
                 $window->rulesetId,
                 $window->rulesetHash,
-                'health-overview-obligation:' . $environment . ':' . $sourceHash,
+                'health-overview-obligation:' . $environment . ':' . $attemptKey,
                 null,
                 $createdBy,
                 null,
                 $environment,
             );
-            $keys = $this->idempotencyKeys($environment, $sourceHash);
+            $keys = $this->idempotencyKeys($environment, $attemptKey);
             $submission = $this->submissions->prepare(
                 $supplierId,
                 $obligation['id'],
@@ -2628,7 +2639,7 @@ final readonly class HealthInsuranceSubmissionService
             throw new HealthNotificationException(
                 'zp_payer_account_missing',
                 sprintf(
-                    '%s nemá k %s evidovaný platební účet. Založte ho v Mzdy → Nastavení '
+                    'Platební účet %s není k %s evidovaný. Založte ho v Mzdy → Nastavení '
                     . 'zaměstnavatele → Platební účty institucí (typ Zdravotní pojišťovna) '
                     . 'a do pole VS zaměstnavatele zadejte desetimístné číslo plátce, které '
                     . 'vám pojišťovna přidělila při registraci.',

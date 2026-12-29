@@ -17,6 +17,7 @@ final readonly class JmhzScenario1Resolution
         public array $blockers,
         public array $excludedBlockers = [],
         public ?JmhzFormExclusion $exclusion = null,
+        public ?string $blockedPeriodStart = null,
     ) {}
 
     public function status(): string

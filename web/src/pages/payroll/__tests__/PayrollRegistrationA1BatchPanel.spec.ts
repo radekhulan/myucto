@@ -140,6 +140,8 @@ describe('PayrollRegistrationA1BatchPanel', () => {
     await flushPromises()
 
     expect(m.prepare).toHaveBeenCalledWith({ environment: 'test', employment_ids: [5] })
+    expect(JSON.parse(wrapper.get('[data-test="registration-a1-queue-link"]').attributes('data-to')!))
+      .toMatchObject({ params: { tab: 'queue' }, query: { environment: 'test' } })
     expect(wrapper.get('[data-test="registration-a1-result-5"]').text())
       .toContain('payroll.registrationA1.result.prepared')
     expect(m.candidates).toHaveBeenCalledTimes(2)

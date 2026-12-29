@@ -17,6 +17,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { usePayrollServerMessage } from './payrollServerMessage'
+import { healthOverviewRemediation } from './payrollRemediation'
 import { apiErrorCode } from '@/api/errors'
 import { dataBoxApi, type GatewayStart } from '@/api/dataBox'
 import {
@@ -154,6 +155,9 @@ const prepareInsurer = ref<string | null>(null)
 const preparing = ref(false)
 const prepared = ref<HealthPreparedOverview | null>(null)
 const prepareError = ref('')
+const payerFix = ref<ReturnType<typeof healthOverviewRemediation>>(null)
+const bulkPayerFix = ref<ReturnType<typeof healthOverviewRemediation>>(null)
+const dutiesSection = ref<HTMLElement | null>(null)
 const downloading = ref(false)
 const downloadError = ref('')
 const isdsBusy = ref(false)
@@ -355,9 +359,10 @@ async function load() {
     })
     if (sequence !== loadSequence) return
     items.value = page.items
-    if (preselectEmployment && canWrite.value) {
+    if (preselectEmployment) {
       preselectEmployment = false
-      selectVisibleDuties('all')
+      if (canWrite.value) selectVisibleDuties('all')
+      void nextTick(() => dutiesSection.value?.scrollIntoView?.({ block: 'center' }))
     }
     total.value = page.total
     summary.value = page.summary
@@ -435,6 +440,7 @@ async function prepare() {
     // Konkrétní věta ze serveru, ne „nepodařilo se". Doména jich vydává celou
     // řadu (haléře v pojistném, chybějící IČO, neznámý kód pojišťovny) a
     // každá vede k jinému kroku.
+    payerFix.value = healthOverviewRemediation(apiErrorCode(exception))
     prepareError.value = serverErrorMessage(
       exception,
       t('payroll.health_notifications.prepare.failed'),
@@ -471,6 +477,7 @@ async function prepareBulk(correction = false, confirmAddressReview = false) {
     // HOZ za období už odešlo s jiným číslem pojištěnce: opravné HOZ (X + P)
     // se sestaví až na výslovné potvrzení účetní.
     const code = apiErrorCode(exception)
+    bulkPayerFix.value = healthOverviewRemediation(code)
     bulkCorrectionAvailable.value = code === 'zp_bulk_notification_correction_x_available'
     if (code === 'zp_bulk_notification_address_review_required') {
       bulkAddressReview.value = { correction }
@@ -872,7 +879,7 @@ onMounted(() => {
       </ul>
     </section>
 
-    <section class="overflow-hidden rounded-xl border border-neutral-200 bg-surface shadow-sm">
+    <section ref="dutiesSection" class="overflow-hidden rounded-xl border border-neutral-200 bg-surface shadow-sm">
       <div class="flex flex-wrap items-end gap-3 border-b border-neutral-200 p-4 sm:p-6">
         <label v-if="!embedded" class="block text-sm font-medium text-neutral-700">
           {{ t('payroll.health_notifications.filter.period') }}
@@ -1349,6 +1356,9 @@ onMounted(() => {
           data-test="health-prepare-error"
         >
           {{ prepareError }}
+          <RouterLink v-if="payerFix" :to="payerFix.path" class="mt-2 block font-medium underline">
+            {{ t(payerFix.actionKey) }}
+          </RouterLink>
         </p>
 
         <div
@@ -1588,6 +1598,9 @@ onMounted(() => {
           data-test="health-prepare-bulk-error"
         >
           {{ prepareBulkError }}
+          <RouterLink v-if="bulkPayerFix" :to="bulkPayerFix.path" class="mt-2 block font-medium underline">
+            {{ t(bulkPayerFix.actionKey) }}
+          </RouterLink>
         </p>
         <div v-if="bulkAddressReview && canWrite" class="mt-2 flex flex-wrap gap-2">
           <button

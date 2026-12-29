@@ -125,6 +125,24 @@ beforeEach(() => {
 })
 
 describe('PayrollJmhzDispatchPanel', () => {
+  const withdrawn = obligation({
+    status: 'cancelled',
+    latest_submission: {
+      id: 33, status: 'cancelled_in_time', submission_kind: 'regular', row_version: 2,
+      channel: 'vrep_apep', submitted_at: null, decided_at: null,
+    },
+  })
+
+  it('po zrušení neodeslané přípravy nepoužije starou povinnost', async () => {
+    const wrapper = mount(PayrollJmhzDispatchPanel, {
+      props: { environment: 'test', previews: [preview], obligations: [withdrawn] },
+    })
+    await wrapper.get('[data-test="jmhz-dispatch-isds-7:3"]').trigger('click')
+    await wrapper.get('[data-test="jmhz-dispatch-confirm-yes-7:3"]').trigger('click')
+    await flushPromises()
+    expect(m.freezeSubmission).toHaveBeenCalledWith(55, null, 'test', 3, false, false)
+  })
+
   it('zmrazí JMHZ, připraví ISDS zprávu a přesměruje až po potvrzení', async () => {
     const assign = vi.fn()
     Object.defineProperty(window, 'location', {
@@ -392,7 +410,7 @@ describe('PayrollJmhzDispatchPanel', () => {
       props: {
         environment: 'test',
         previews: [preview],
-        obligations: [obligation({
+        obligations: [withdrawn, obligation({
           environment: 'test',
           latest_submission: {
             id: 88,

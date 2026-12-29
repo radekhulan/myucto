@@ -1162,6 +1162,22 @@ describe('PayrollHealthNotificationPanel', () => {
     expect(result.text()).toContain('mk5ab8i')
   })
 
+  it('při chybějícím účtu HOZ vede do nastavení účtů institucí', async () => {
+    m.prepareBulk.mockRejectedValueOnce({
+      response: { data: { error: { code: 'zp_payer_account_missing', message: 'Chybí účet.' } } },
+    })
+    const wrapper = mount(PayrollHealthNotificationPanel, {
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+    })
+    await flushPromises()
+    pick(wrapper, 'health-prepare-bulk-insurer', '111')
+    await flushPromises()
+    await wrapper.get('[data-test="health-hoz-duty"]').setValue(true)
+    await wrapper.get('[data-test="health-prepare-bulk-action"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="health-prepare-bulk-error"] a').attributes('href')).toBe('/payroll/settings?tab=institutions')
+  })
+
   it('konkrétní důvod selhání sestavení HOZ se propíše na obrazovku', async () => {
     m.prepareBulk.mockRejectedValue({
       response: {

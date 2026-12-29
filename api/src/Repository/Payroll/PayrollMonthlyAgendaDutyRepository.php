@@ -191,6 +191,14 @@ final class PayrollMonthlyAgendaDutyRepository
                 AND obligation.environment = ?
                 AND obligation.period_start >= ?
                 AND obligation.period_start <= ?
+                AND NOT (obligation.status = "cancelled" AND obligation.obligation_kind = "regular"
+                         AND EXISTS (
+                             SELECT 1 FROM payroll_submissions s
+                              WHERE s.supplier_id = obligation.supplier_id AND s.obligation_id = obligation.id
+                                AND s.environment = obligation.environment
+                                AND s.submission_kind = "regular" AND s.status = "cancelled_in_time"
+                                AND s.submitted_at IS NULL
+                         ))
                 AND obligation.agenda_code IN (' . $placeholders . ')',
         );
         $statement->execute([

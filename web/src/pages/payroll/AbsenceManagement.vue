@@ -6,7 +6,6 @@ import { formatPayrollDuration, parsePayrollDuration } from './payrollDuration'
 import { personalNumberLabel } from './employmentLifecycleUi'
 import { useRoute, type RouteLocationRaw } from 'vue-router'
 import PayrollJmhzReturnBar from './PayrollJmhzReturnBar.vue'
-import { safeReturnPath } from './jmhzFreezeBlockers'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { btnFilled, btnOutline, btnOutlineSm, btnOutlineSmWrap, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
@@ -61,10 +60,6 @@ const emit = defineEmits<{ changed: [] }>()
 const { t, te } = useI18n()
 const { reasonText } = usePayrollServerMessage()
 const route = useRoute()
-const quickInputsReturn = computed(() => {
-  const target = safeReturnPath(route.query.return)
-  return target?.startsWith('/payroll/quick-inputs?') ? target : null
-})
 const toast = useToast()
 /*
  * Uzavřená roční uzávěrka blokuje zápis i tady, přestože o ní tahle obrazovka
@@ -455,6 +450,8 @@ const approvedAverages = computed(() => averages.value.filter(item => item.statu
  * účetní přepíše. Pak už neplatí a musí to být vidět — jinak by potvrzovala
  * původ, který ta hodnota nemá.
  */
+const missingAverageTime = computed(() => averagePrefill.value !== null
+  && (averageForm.worked_hours === '' || averageForm.worked_days === ''))
 const averageSuggestionEdited = computed(() => {
   const prefill = averagePrefill.value
   if (prefill === null) return false
@@ -1808,7 +1805,7 @@ onMounted(loadView)
 
 <template>
   <div class="space-y-6">
-    <PayrollJmhzReturnBar v-if="!inlineEntry" :quick-inputs-return="quickInputsReturn" />
+    <PayrollJmhzReturnBar v-if="!inlineEntry" />
     <header v-if="!inlineEntry" class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <h1 class="text-2xl font-semibold text-neutral-900">{{ t('payroll_absence.title') }}</h1>
@@ -2868,7 +2865,10 @@ onMounted(loadView)
               periods: (averageSuggestion.takeover_periods ?? []).join(', '),
             }) }}
           </p>
-          <p class="mt-1 text-xs text-success-700">{{ t('payroll_absence.averages.suggestion_confirm') }}</p>
+          <p v-if="missingAverageTime" data-test="average-missing-time" class="mt-2 text-sm font-medium text-warning-800">
+            {{ t('payroll_absence.averages.missing_time') }}
+          </p>
+          <p v-else class="mt-1 text-xs text-success-700">{{ t('payroll_absence.averages.suggestion_confirm') }}</p>
           <p
             v-if="averageSuggestionEdited"
             data-test="average-suggestion-edited"
@@ -2908,7 +2908,7 @@ onMounted(loadView)
           <label>
             <span class="form-label">{{ t('payroll_absence.averages.gross_minor') }}</span>
             <input v-model.number="averageForm.gross_earnings_czk" data-test="average-gross-czk" min="0" step="0.01" type="number" :class="fieldClass">
-            <span v-if="averagePrefill" class="mt-1 block text-xs text-neutral-500">{{ t('payroll_absence.averages.source_gross') }}</span>
+            <span v-if="averagePrefill && averageSuggestion?.gross_earnings_minor != null && averageForm.gross_earnings_czk === averagePrefill.gross" class="mt-1 block text-xs text-neutral-500">{{ t('payroll_absence.averages.source_gross') }}</span>
           </label>
           <label>
             <span class="form-label">{{ t('payroll_absence.averages.allocated_minor') }}</span>
@@ -2919,12 +2919,12 @@ onMounted(loadView)
             <span class="form-label">{{ t('payroll_absence.averages.worked_minutes') }}</span>
             <input v-model="averageForm.worked_hours" data-test="average-worked-hours" type="text" :class="fieldClass">
             <span class="mt-1 block text-xs text-neutral-500">{{ t('payroll_absence.averages.exact_hours_hint') }}</span>
-            <span v-if="averagePrefill" class="mt-1 block text-xs text-neutral-500">{{ t('payroll_absence.averages.source_worked_hours') }}</span>
+            <span v-if="averagePrefill && averagePrefill.hours !== '' && averageForm.worked_hours === averagePrefill.hours" class="mt-1 block text-xs text-neutral-500">{{ t('payroll_absence.averages.source_worked_hours') }}</span>
           </label>
           <label>
             <span class="form-label">{{ t('payroll_absence.averages.worked_days') }}</span>
             <input v-model.number="averageForm.worked_days" data-test="average-worked-days" min="0" step="1" type="number" :class="fieldClass">
-            <span v-if="averagePrefill" class="mt-1 block text-xs text-neutral-500">{{ t('payroll_absence.averages.source_worked_days') }}</span>
+            <span v-if="averagePrefill && averagePrefill.days !== '' && averageForm.worked_days === averagePrefill.days" class="mt-1 block text-xs text-neutral-500">{{ t('payroll_absence.averages.source_worked_days') }}</span>
           </label>
           <label v-if="averageProbableApplies" data-test="average-probable-field">
             <span class="form-label">{{ t('payroll_absence.averages.probable_minor') }}</span>

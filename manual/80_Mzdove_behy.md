@@ -514,7 +514,7 @@ hlášením najdete v [Přechodu mezd v průběhu roku](113_Prechod_mezd_v_prube
 | Datum výplaty se neuloží | Je později než poslední den následujícího měsíce (§ 141 odst. 1 zákoníku práce) | Zadejte skutečné datum výplaty v zákonné lhůtě. |
 | „Mzdový běh č. N za toto období už existuje s datem výplaty…“ | Za období už je běh (i zrušený) s jiným datem | V běhu č. N klikněte na **Změnit datum výplaty** ([§ 80.6b](#806b-krok-za-krokem-zmena-data-vyplaty)). |
 | Jedna osoba v ruční kontrole drží schválení celého běhu | Zákonný výpočet ukládá výsledky jen za všechny osoby běhu | **Vyřadit osobu z běhu** a doplatek opravou ([§ 80.6a](#806a-krok-za-krokem-vyrazeni-osoby-kterou-nejde-spocitat)). |
-| Na kartě běhu chybí **Zrušit běh**, **Začít znovu** nebo **Uzavřít** | Nemáte právo, které krok vyžaduje | Věta pod tlačítky jmenuje chybějící právo; požádejte správce firmy o jeho přidělení. |
+| Na kartě běhu chybí **Zrušit běh**, **Začít z opravených vstupů** nebo **Uzavřít** | Nemáte právo, které krok vyžaduje | Věta pod tlačítky jmenuje chybějící právo; požádejte správce firmy o jeho přidělení. |
 | „Nad tímto mzdovým během právě probíhá jiný požadavek“ | Souběžně běží výpočet, výjimka nebo obnova podkladů | Počkejte, až doběhne, a akci zopakujte; obrazovka data načte znovu. |
 | Vztah vypadl z běhu, ale jeho vstupy jsou zamčené | Vstupy zamkla předchozí revize | **Obnovit podklady**: vstupy vztahů, které nová revize nezná, se odemknou a jdou zrušit nebo přesunout. |
 | Rozpad daně ukazuje **Vyžaduje ruční kontrolu** | Prohlášení je vedené jako neověřené, u podepsaného chybí rezidence, nebo chybí nárok na dítě | Opravte podklad na kartě osoby a vytvořte novou revizi výpočtu. Chybějící záznam o prohlášení výpočet nezastaví ([§ 80.11.13](#801113-zakonne-vychozi-stavy-ve-vypoctu)). |
@@ -590,7 +590,7 @@ Prázdný technický běh smažete tlačítkem **Smazat prázdný běh**, i po j
 zrušení. Tlačítko se ukáže, jen když běh nemá revizi, uzamčené vstupy,
 výpočet, dokument, podání, platbu ani účetní stopu. Běh s věcnou evidencí
 zůstává kvůli auditu dohledatelný a jde jen zrušit. Zrušený běh za období
-zůstává a pokračuje se v něm přes **Začít znovu**; špatné datum výplaty
+zůstává a pokračuje se v něm přes **Začít z opravených vstupů**. Špatné datum výplaty
 opravíte tlačítkem **Změnit datum výplaty**. Zrušený převzatý běh založení
 nového běhu za stejné období nebrání.
 

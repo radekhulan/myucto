@@ -2036,7 +2036,10 @@ onMounted(load)
         @close="!creatingBatch && (batchEditorOpen = false)"
       >
         <p class="mb-4 text-sm font-medium text-neutral-800">{{ paymentSelectionSummary }}</p>
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2" data-test="payment-batch-editor">
+        <p v-if="selectionAnchor?.recipient_kind === 'cash'" data-test="payment-cash-batch" class="text-sm text-neutral-700">
+          {{ t('payroll.payments.batch.cash_hint') }}
+        </p>
+        <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-2" data-test="payment-batch-editor">
           <label class="block">
             <span class="mb-1 block text-sm font-medium text-neutral-700">
               {{ t('payroll.payments.batch.export_format') }}
@@ -2068,6 +2071,7 @@ onMounted(load)
           v-model:late-confirmed="latePaymentConfirmed"
           class="mt-4"
           :default-date="selectionDefaultDate"
+          :cash="selectionAnchor?.recipient_kind === 'cash'"
           :today="today"
           :disabled="creatingBatch"
           test-id="batch-payment-date"

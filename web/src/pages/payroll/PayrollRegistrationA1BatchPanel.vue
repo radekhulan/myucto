@@ -95,7 +95,7 @@ function cardTarget(item: { employee_id: number, employment_id: number }) {
   }
 }
 
-const queueTarget = { name: 'payroll-submissions-tab', params: { tab: 'queue' } }
+const queueTarget = computed(() => ({ name: 'payroll-submissions-tab', params: { tab: 'queue' }, query: { environment: environment.value } }))
 
 function profileBadge(item: PayrollRegistrationA1Candidate): string {
   if (item.profile_status === 'verified') return 'bg-success-50 text-success-700 ring-success-500/30'

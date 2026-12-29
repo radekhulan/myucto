@@ -55,6 +55,7 @@ import { fieldSelector, revealField } from '@/utils/revealField'
 import DateInput from '@/components/ui/DateInput.vue'
 import ProductionSendConfirmDialog from '@/components/payroll/ProductionSendConfirmDialog.vue'
 import { useProductionSendConfirm } from '@/composables/useProductionSendConfirm'
+import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { useSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
 
 const props = defineProps<{
@@ -1401,18 +1402,33 @@ const primaryAction = computed<'preview' | 'prepare' | 'done'>(() => {
  * stránky nevěděla, že podání už čeká ve frontě, a nabízela ho připravit znovu.
  */
 const currentRegistration = ref<PayrollRegistrationCurrent | null>(null)
-const QUEUE_ROUTE = { name: 'payroll-submissions-tab', params: { tab: 'queue' } } as const
+const queueRoute = computed(() => ({
+  name: 'payroll-submissions-tab',
+  params: { tab: 'queue' },
+  query: { environment: environment.value },
+}))
+let currentRequest = 0
 
 async function loadCurrentRegistration(): Promise<void> {
+  const request = ++currentRequest
+  const prepared = submission.value
+  const employmentId = props.employmentId
+  const target = environment.value
   try {
-    currentRegistration.value = await payrollApi.currentEmploymentRegistration(
-      props.employmentId,
-      environment.value,
-    )
+    const current = await payrollApi.currentEmploymentRegistration(employmentId, target)
+    if (request !== currentRequest || target !== environment.value || employmentId !== props.employmentId) return
+    currentRegistration.value = current
+    if (prepared && prepared === submission.value && !transportAttempt.value && !transportBusy.value
+      && ['direct_full_registration', 'full_registration_after_p1', 'limited_pre_registration'].includes(prepared.interaction)
+      && (current?.submission_id !== prepared.submission_id || current.sent)) {
+      resetPreparedFiling()
+    }
   } catch {
-    currentRegistration.value = null
+    if (request === currentRequest && target === environment.value) currentRegistration.value = null
   }
 }
+
+useWindowRefresh(loadCurrentRegistration, () => !busy.value && !transportBusy.value, { partial: true })
 
 /** Připravená přihláška čeká ve frontě: nová příprava se nenabízí. */
 const registrationInQueue = computed(() => submission.value === null
@@ -2061,6 +2077,7 @@ watch(() => props.masterDataVersion ?? 0, (version, previous) => {
 watch(environment, async () => {
   selectedEventId.value = null
   resetPreparedFiling()
+  currentRegistration.value = null
   await Promise.all([loadEvents(), loadChangeDetection(), loadCurrentRegistration()])
 })
 onMounted(() => {
@@ -2136,6 +2153,7 @@ async function run(action: 'preview' | 'prepare'): Promise<void> {
   staleSendRejected.value = false
   try {
     if (action === 'preview') {
+      if (submission.value && selectedEventId.value === null) await loadCurrentRegistration()
       submission.value = null
       transport.value = null
       transportMessage.value = ''
@@ -2424,7 +2442,7 @@ async function copyXml(): Promise<void> {
         </button>
         <RouterLink
           v-if="registrationInQueue && currentRegistration"
-          :to="QUEUE_ROUTE"
+          :to="queueRoute"
           :class="btnFilled('primary')"
           data-test="registration-open-queue"
         >
@@ -2495,12 +2513,12 @@ async function copyXml(): Promise<void> {
       </span>
       <RouterLink
         v-if="currentRegistration.sent"
-        :to="QUEUE_ROUTE"
+        :to="{ ...queueRoute, params: { tab: 'transport' } }"
         :class="btnOutline('neutral')"
         class="whitespace-nowrap"
         data-test="registration-existing-link"
       >
-        {{ t('payroll.people.registration.filing_state.open_queue') }}
+        {{ t('payroll.people.registration.filing_state.open_history') }}
       </RouterLink>
     </div>
 
@@ -5021,6 +5039,9 @@ async function copyXml(): Promise<void> {
         {{ t('payroll.people.registration.vintage_expired') }}
       </p>
 
+      <RouterLink v-if="!transportAttempt" :to="queueRoute" data-test="registration-prepared-queue" :class="btnOutline('neutral')" class="mt-2">
+        {{ t('payroll.people.registration.filing_state.open_queue') }}
+      </RouterLink>
       <div class="mt-3 border-t border-success-500/20 pt-3" data-test="registration-transport-actions">
         <ActionBar :actions="transportActions" />
       </div>

@@ -408,6 +408,20 @@ describe('PayrollPayments', () => {
       .toContain('"count":2')
   })
 
+  it('explains an overdue cash batch without bank instructions', async () => {
+    m.routeQuery = { period: '2026-08', run: '11', focus: 'bank-order' }
+    const base = (await m.liabilities()).items[0]
+    m.liabilities.mockResolvedValue(liabilityList([
+      { ...base, recipient_kind: 'cash', due_on: '2020-01-02' },
+    ]))
+    const wrapper = mount(PayrollPayments, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+    expect(wrapper.get('[data-test="payment-cash-batch"]').text()).toContain('cash_hint')
+    expect(wrapper.get('[data-test="payment-date-statutory-past"]').text()).toContain('cash_due_passed')
+    expect(wrapper.find('[data-test="payment-batch-editor"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="create-payroll-payment-batch"]').attributes('disabled')).toBeUndefined()
+  })
+
   it('preselects the compatible liabilities of the run across every page, not only the visible one', async () => {
     m.routeQuery = {
       period: '2026-08',
