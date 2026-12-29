@@ -1,3 +1,4 @@
+import { providePersonCardSave, type PersonCardSaveRegistry } from '@/pages/payroll/personCardSave'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
@@ -416,6 +417,33 @@ describe('PayrollPersonProfilePanel', () => {
     await flushPromises()
     expect(mocks.savePersonProfile.mock.calls[0]![1].identity_history[0].birth_surname)
       .toBe('Dvořáková')
+  })
+
+  /** Předvyplněné pole vypadalo uložené: štítek hlásil doplněno a Uložit se nenabídlo. */
+  it('návrh rodného příjmení přizná jako neuložený a po přijetí nabídne uložení', async () => {
+    const value = profile()
+    value.identity_history[0]!.birth_surname_masked = null
+    value.identity_history[0]!.registration_missing = ['identity.birth_surname']
+    mocks.personProfile.mockResolvedValue(value)
+    let registry!: PersonCardSaveRegistry
+    const wrapper = mount({
+      components: { PayrollPersonProfilePanel },
+      setup() { registry = providePersonCardSave() },
+      template: '<PayrollPersonProfilePanel :person-id="17" can-write />',
+    }, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } })
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="registration-identity-status"]').text())
+      .toBe('payroll.people.profile.registration_identity_missing')
+    expect(wrapper.get('[data-test="identity-birth-surname-prefilled"]').text())
+      .toBe('payroll.people.profile.birth_surname_suggestion_hint')
+    expect(registry.hasChanges.value).toBe(false)
+
+    await wrapper.get('[data-test="identity-birth-surname-accept"]').trigger('click')
+    expect(registry.hasChanges.value).toBe(true)
+    expect(wrapper.find('[data-test="identity-birth-surname-accept"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="registration-identity-status"]').text())
+      .toBe('payroll.people.profile.registration_identity_filled')
   })
 
   it('bez oprávnění na citlivé údaje tlačítko Zobrazit nenabídne', async () => {

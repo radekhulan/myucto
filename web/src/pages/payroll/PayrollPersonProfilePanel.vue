@@ -1353,7 +1353,8 @@ function registrationOutstanding(row: IdentityFormRow): string[] {
     switch (field) {
       case 'identity.first_name': return !filled(row.first_name)
       case 'identity.last_name': return !filled(row.last_name)
-      case 'identity.birth_surname': return !filled(row.birth_surname)
+      // Neuložený návrh z příjmení údaj nedoplňuje.
+      case 'identity.birth_surname': return !filled(row.birth_surname) || isBirthSurnameSuggestion(row)
       case 'identity.birth_place': return !filled(row.birth_place)
       case 'identity.citizenship_country_code': return !filled(row.citizenship_country_code)
       case 'identity.birth_date': return !filled(row.birth_date)
@@ -1368,6 +1369,14 @@ function registrationOutstandingLabel(row: IdentityFormRow): string {
   return registrationOutstanding(row)
     .map(field => registrationItemLabel({ field, label: field }, t).toLowerCase())
     .join(', ')
+}
+
+/** Pole u uložené verze jména ukazuje jen návrh z příjmení, na serveru údaj není. */
+function isBirthSurnameSuggestion(row: IdentityFormRow): boolean {
+  return row.id !== undefined
+    && row.birth_surname_masked === null
+    && row.birth_surname_prefilled
+    && row.birth_surname !== ''
 }
 
 /** Rodné příjmení jde s příjmením, dokud ho uživatel sám nepřepíše. */
@@ -1638,23 +1647,37 @@ onMounted(load)
                   příjmení" a nabízí příjmení: „Nové rodné příjmení" s nápovědou
                   „ponechte prázdné" mátlo při prvním zadání, kdy žádné staré není.
                 -->
-                <label v-if="canWrite" :class="[labelClass, 'lg:col-span-2']">
-                  {{ row.birth_surname_masked === null
-                    ? t('payroll.people.profile.birth_surname')
-                    : t('payroll.people.profile.new_birth_surname') }}
-                  <input
-                    v-model="row.birth_surname"
-                    autocomplete="off"
-                    :class="inputClass"
-                    :placeholder="row.birth_surname_masked === null ? '' : t('payroll.people.profile.keep_masked')"
-                    :data-a1-field="index === 0 ? 'identity.birth_surname' : undefined"
-                    data-test="identity-birth-surname"
-                    @input="onBirthSurnameInput(row)"
+                <div v-if="canWrite" class="lg:col-span-2">
+                  <label :class="labelClass">
+                    {{ row.birth_surname_masked === null
+                      ? t('payroll.people.profile.birth_surname')
+                      : t('payroll.people.profile.new_birth_surname') }}
+                    <input
+                      v-model="row.birth_surname"
+                      autocomplete="off"
+                      :class="inputClass"
+                      :placeholder="row.birth_surname_masked === null ? '' : t('payroll.people.profile.keep_masked')"
+                      :data-a1-field="index === 0 ? 'identity.birth_surname' : undefined"
+                      data-test="identity-birth-surname"
+                      @input="onBirthSurnameInput(row)"
+                    >
+                    <span v-if="row.birth_surname_masked === null && row.birth_surname_prefilled && row.birth_surname !== ''" class="mt-1 block text-xs font-normal text-neutral-500" data-test="identity-birth-surname-prefilled">
+                      {{ t(isBirthSurnameSuggestion(row)
+                        ? 'payroll.people.profile.birth_surname_suggestion_hint'
+                        : 'payroll.people.profile.birth_surname_prefilled_hint') }}
+                    </span>
+                  </label>
+                  <button
+                    v-if="isBirthSurnameSuggestion(row)"
+                    type="button"
+                    :class="[btnOutlineSm('success'), 'mt-1 whitespace-nowrap']"
+                    data-test="identity-birth-surname-accept"
+                    @click="onBirthSurnameInput(row)"
                   >
-                  <span v-if="row.birth_surname_masked === null && row.birth_surname_prefilled && row.birth_surname !== ''" class="mt-1 block text-xs font-normal text-neutral-500" data-test="identity-birth-surname-prefilled">
-                    {{ t('payroll.people.profile.birth_surname_prefilled_hint') }}
-                  </span>
-                </label>
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>
+                    {{ t('payroll.people.profile.birth_surname_accept') }}
+                  </button>
+                </div>
               </div>
               <details
                 class="group mt-3 rounded-md border border-payroll-200 bg-neutral-50"

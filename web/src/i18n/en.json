@@ -9353,6 +9353,8 @@
         "registration_identity_missing": "Missing: {fields}",
         "birth_surname": "Birth surname",
         "birth_surname_prefilled_hint": "Prefilled from the surname. If the person changed their surname (e.g. by marriage), correct it.",
+        "birth_surname_suggestion_hint": "Suggested from the surname, not stored yet. If it is correct, use it and save the card. If the person changed their surname (e.g. by marriage), correct it.",
+        "birth_surname_accept": "Use the suggestion",
         "registration_identity_effective_hint": "These details are stored in the same historical version and apply from the date above.",
         "title_prefix": "Title before name",
         "title_suffix": "Title after name",

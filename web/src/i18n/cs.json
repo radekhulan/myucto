@@ -9353,6 +9353,8 @@
         "registration_identity_missing": "Chybí: {fields}",
         "birth_surname": "Rodné příjmení",
         "birth_surname_prefilled_hint": "Předvyplněno z příjmení. Změnila-li osoba příjmení (např. sňatkem), opravte ho.",
+        "birth_surname_suggestion_hint": "Návrh podle příjmení, zatím není uložený. Pokud platí, použijte ho a kartu uložte. Změnila-li osoba příjmení (např. sňatkem), opravte ho.",
+        "birth_surname_accept": "Použít návrh",
         "registration_identity_effective_hint": "Údaje se uloží do stejné historické verze a platí od data uvedeného výše.",
         "title_prefix": "Titul před jménem",
         "title_suffix": "Titul za jménem",
