@@ -24,13 +24,13 @@ final class StudentPreschoolTaxCredits
      * Sleva na studenta (§ 35bc ZDP): dvanáctina roční částky za každý měsíc, na jehož
      * počátku poplatník splňoval podmínky (§ 35ba odst. 3) — soustavná příprava na budoucí
      * povolání do 26 let, prezenční doktorské studium do 28 let. Měsíce posoudí účetní.
-     * Daňový nerezident ji neuplatní (§ 35ba odst. 2 písm. f) nejmenuje).
+     * Na slevu podle písm. f) se omezení pro nerezidenty v § 35ba odst. 2 nevztahuje.
      */
     public static function student(int $year, int $months, bool $taxResident = true): float
     {
         $annual = TaxConstants::studentCreditAnnual($year);
         $months = max(0, min(12, $months));
-        if ($annual === null || $months === 0 || !$taxResident) {
+        if ($annual === null || $months === 0) {
             return 0.0;
         }
 

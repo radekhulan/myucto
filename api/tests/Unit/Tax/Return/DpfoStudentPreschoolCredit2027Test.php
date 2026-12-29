@@ -41,7 +41,7 @@ final class DpfoStudentPreschoolCredit2027Test extends TestCase
         self::assertSame(4020, TaxConstants::studentCreditAnnual(2027));
         self::assertNull(TaxConstants::studentCreditAnnual(2026));
         self::assertSame(3015.0, StudentPreschoolTaxCredits::student(2027, 9));
-        self::assertSame(0.0, StudentPreschoolTaxCredits::student(2027, 12, false), 'Nerezident slevu na studenta nemá.');
+        self::assertSame(4020.0, StudentPreschoolTaxCredits::student(2027, 12, false), '§ 35ba odst. 2 neomezuje písm. f) podle rezidence.');
     }
 
     public function testStudentCreditLowersTax2027(): void
