@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Payroll\TaxBonus;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\Payroll\PayrollTaxBonusClaimRepository;
+use MyInvoice\Service\Payroll\IncomeTax\SeparateTaxBaseRegime;
 use MyInvoice\Service\Report\EpoSupplierBlockBuilder;
 use MyInvoice\Service\Tax\Return\TaxRepresentationService;
 
@@ -35,6 +36,7 @@ final class TaxBonusRequestService
      * @return array{
      *   basis:array<string,mixed>,
      *   claims:array<string,array<string,mixed>>,
+     *   tax_overpayment:?array{total_minor:int,advances_minor:int,unapplied_minor:int},
      *   warnings:list<string>
      * }
      */
@@ -57,11 +59,15 @@ final class TaxBonusRequestService
                 'payment_date' => $basis->paymentDate,
                 'advance_tax_minor' => $basis->advanceTaxMinor,
                 'monthly_bonus_minor' => $basis->monthlyBonusMinor,
-                'annual_settlement_minor' => $basis->annualSettlementMinor,
+                'separate_advance_tax_minor' => $basis->separateAdvanceMinor,
+                'annual_settlement_minor' => $basis->annualSettlementMinor(),
+                'annual_bonus_minor' => $basis->annualBonusMinor,
+                'annual_tax_overpayment_minor' => $basis->annualTaxOverpaymentMinor,
                 'unapplied_offset_minor' => $basis->unappliedOffsetMinor(),
                 'revision_ids' => $basis->revisionIds,
             ],
             'claims' => $claims,
+            'tax_overpayment' => $result['tax_overpayment'],
             'warnings' => $result['warnings'],
         ];
     }
@@ -89,6 +95,16 @@ final class TaxBonusRequestService
             ),
         };
         if (!$claim instanceof TaxBonusClaim) {
+            if ($formCode === TaxBonusClaim::FORM_ANNUAL && $basis->annualBonusMinor === 0
+                && $basis->annualTaxOverpaymentMinor > 0
+            ) {
+                throw new \DomainException(
+                    'Z ročního zúčtování se vyplatil jen přeplatek na dani, ne doplatek na '
+                    . 'daňovém bonusu. Žádost DPZDB1 na něj podat nelze. Přeplatek odečtěte '
+                    . 'od dalších odvodů záloh, nebo požádejte finanční úřad o jeho vrácení '
+                    . '(§ 38ch odst. 5 ZDP).',
+                );
+            }
             throw new \DomainException(
                 'Za zvolené období není o co žádat — vyplacené bonusy se pokryly '
                 . 'ze sražených záloh, nebo mzdový běh nemá datum výplaty.',
@@ -120,15 +136,15 @@ final class TaxBonusRequestService
 
         $advance = 0;
         $monthly = 0;
-        $annual = 0;
+        $withholding = 0;
         $paymentDate = null;
         $revisionIds = [];
         foreach ($rows as $row) {
             $advance += $this->minor($row['advance_tax_minor'], 'úhrn záloh na daň');
             $monthly += $this->minor($row['monthly_bonus_minor'], 'úhrn měsíčních bonusů');
-            $annual += $this->minor(
-                $row['annual_settlement_minor'],
-                'úhrn doplatků ze zúčtování',
+            $withholding += $this->minor(
+                $row['withholding_tax_minor'],
+                'úhrn daně ze samostatného základu',
             );
             $revisionIds[] = (int) $row['revision_id'];
             $date = $row['payment_date'];
@@ -142,14 +158,84 @@ final class TaxBonusRequestService
             }
         }
 
+        $separateAdvance = $this->separateAdvance($supplierId, $revisionIds, $withholding);
+        [$bonus, $overpayment] = $this->annualSettlement($supplierId, $revisionIds);
+
         return new TaxBonusClaimBasis(
             sprintf('%04d-%02d-01', $year, $month),
             $paymentDate,
-            $advance,
+            $advance + $separateAdvance,
             $monthly,
-            $annual,
+            $bonus,
             $revisionIds,
+            $overpayment,
+            $separateAdvance,
         );
+    }
+
+    /**
+     * Zálohy ze samostatného základu podle § 6 odst. 4, které se odvádějí
+     * s ostatními zálohami. O tom, zda daň zálohou je, rozhoduje
+     * {@see SeparateTaxBaseRegime} stejně jako u závazku k odvodu.
+     *
+     * @param list<int> $revisionIds
+     */
+    private function separateAdvance(int $supplierId, array $revisionIds, int $expected): int
+    {
+        $total = 0;
+        $advance = 0;
+        foreach ($this->repository->separateBaseTaxes($supplierId, $revisionIds) as $row) {
+            $tax = $this->minor($row['withholding_tax_minor'], 'daň ze samostatného základu');
+            $total += $tax;
+            if (SeparateTaxBaseRegime::fromResultSnapshot($row)->isAdvance()) {
+                $advance += $tax;
+            }
+        }
+        if ($total !== $expected) {
+            throw new \DomainException(
+                'Daň ze samostatného základu (§ 6 odst. 4 ZDP) po zaměstnancích nesouhlasí '
+                . 's úhrnem mzdového běhu. Otevřete běh k opravě a přepočítejte ho.',
+            );
+        }
+
+        return $advance;
+    }
+
+    /**
+     * Rozdělí vyplacené doplatky ze zúčtování na doplatek na daňovém bonusu
+     * a přeplatek na dani (§ 35d odst. 7).
+     *
+     * Rozdíl na dani a na bonusu se navzájem započítávají, takže doplatek na
+     * bonusu nikdy nepřesáhne to, co zaměstnanec skutečně dostal.
+     *
+     * @param list<int> $revisionIds
+     * @return array{0:int,1:int}
+     */
+    private function annualSettlement(int $supplierId, array $revisionIds): array
+    {
+        $bonus = 0;
+        $overpayment = 0;
+        foreach ($this->repository->annualSettlementPayouts($supplierId, $revisionIds) as $row) {
+            $paid = $this->minor($row['paid_minor'], 'doplatek ze zúčtování');
+            $tax = (int) $row['tax_difference_minor'];
+            $topUp = (int) $row['bonus_difference_minor'];
+            if ($row['payable_minor'] === null
+                || (int) $row['payable_minor'] !== $paid
+                || $tax + $topUp !== $paid
+            ) {
+                throw new \DomainException(
+                    'Doplatek ze zúčtování vyplacený ve mzdě nesouhlasí s provedeným ročním '
+                    . "zúčtováním (zaměstnanec č. {$row['employee_id']}). Bez shody nejde určit, "
+                    . 'kolik z něj je daňový bonus. Zkontrolujte roční zúčtování a mzdový běh '
+                    . 'otevřete k opravě a přepočítejte.',
+                );
+            }
+            $bonusPart = min(max(0, $topUp), $paid);
+            $bonus += $bonusPart;
+            $overpayment += $paid - $bonusPart;
+        }
+
+        return [$bonus, $overpayment];
     }
 
     private function minor(mixed $value, string $label): int

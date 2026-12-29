@@ -7037,6 +7037,18 @@ export interface PayrollWithholdingTaxStatement {
   blockers?: string[]
   taken_over_months?: number[]
   takeover_gaps?: TakeoverGap[]
+  /** Daň ze mzdy vyplacené mimo aplikaci; `null` = vedení mezd v tomto roce nezačíná. */
+  prior_withholding?: {
+    suggested_month: number
+    month: number | null
+    amount_minor: number | null
+  } | null
+}
+
+/** Srážková daň, kterou do DPSVD2 doplní uživatel (mzda vyplacená mimo aplikaci). */
+export interface PayrollPriorWithholding {
+  month: number
+  amount_minor: number
 }
 
 export interface PayrollTaxStatementPreview {
@@ -7135,6 +7147,11 @@ export type PayrollAnnualSettlementBlocker =
   | 'ruleset_year_not_covered'
   | 'request_date_missing'
   | 'prior_documents_date_missing'
+  | 'late_declaration_incomplete'
+  | 'late_declaration_after_deadline'
+  | 'late_declaration_date_invalid'
+  | 'late_declaration_month_already_signed'
+  | 'late_declaration_month_without_employment'
   | 'annual_claims_inconsistent'
   | 'annual_claim_evidence_unverified'
   | 'spouse_credit_conditions_not_met'
@@ -7155,6 +7172,10 @@ export interface PayrollAnnualSettlementRequest {
   annual_claims_note: string | null
   other_household_caregiver_status: PayrollAnnualSettlementCaregiverStatus
   other_household_caregivers: PayrollAnnualSettlementCaregiver[]
+  /** § 38k odst. 7: dodatečné prohlášení k dani, měsíce jako maska „A"/„N" od ledna. */
+  late_declaration_signed_on?: string | null
+  late_declaration_months_mask?: string | null
+  late_declaration_evidence_reference?: string | null
   note: string | null
   row_version: number
 }
@@ -7501,6 +7522,10 @@ export interface PayrollAnnualSettlementRequestPayload {
   annual_claims_note: string | null
   other_household_caregiver_status: PayrollAnnualSettlementCaregiverStatus
   other_household_caregivers: PayrollAnnualSettlementCaregiver[]
+  /** § 38k odst. 7: dodatečné prohlášení k dani, měsíce jako maska „A"/„N" od ledna. */
+  late_declaration_signed_on: string | null
+  late_declaration_months_mask: string | null
+  late_declaration_evidence_reference: string | null
   note: string | null
   row_version?: number
 }
@@ -11361,9 +11386,17 @@ export const payrollApi = {
    * Podklad obou ročních vyúčtování naráz — DPZVD6 i DPSVD2 čerpají z jednoho
    * zmrazeného výsledku, takže je nemá smysl tahat dvěma dotazy.
    */
-  taxStatementPreview: (year: number, variant: PayrollTaxStatementVariant = 'B') =>
+  taxStatementPreview: (
+    year: number,
+    variant: PayrollTaxStatementVariant = 'B',
+    prior?: PayrollPriorWithholding,
+  ) =>
     api.get<PayrollTaxStatementPreview>('/payroll/reports/tax-statement/preview', {
-      params: { year, variant },
+      params: {
+        year,
+        variant,
+        ...(prior ? { prior_withholding_month: prior.month, prior_withholding_minor: prior.amount_minor } : {}),
+      },
     }).then(response => response.data),
   /** URL ke stažení XML jedné písemnosti; stahuje se přes `downloadApiFile`. */
   taxStatementXmlUrl: (
@@ -11371,9 +11404,14 @@ export const payrollApi = {
     form: PayrollTaxStatementForm,
     variant: PayrollTaxStatementVariant = 'B',
     discoveredOn?: string,
+    prior?: PayrollPriorWithholding,
   ) => {
     const params = new URLSearchParams({ year: String(year), form, variant })
     if (discoveredOn) params.set('d_zjist', discoveredOn)
+    if (prior) {
+      params.set('prior_withholding_month', String(prior.month))
+      params.set('prior_withholding_minor', String(prior.amount_minor))
+    }
     return `/payroll/reports/tax-statement?${params.toString()}`
   },
   generatePayrollSheet: (employeeId: number, year: number) =>

@@ -45,6 +45,14 @@ final readonly class TaxStatementBasis
          * @var list<array{employee_id:int,employee_name:string,missing_months:list<int>}>
          */
         public array $takeoverGaps = [],
+        /**
+         * Upozornění jen k srážkové dani (měsíc srážky se řídí výplatou, ne mzdou).
+         *
+         * @var list<string>
+         */
+        public array $withholdingWarnings = [],
+        /** Daň sražená v tomto roce ze mzdy, která v aplikaci není; `null` = nejde doplnit. */
+        public ?array $priorWithholding = null,
     ) {
         if (count($months) !== 12) {
             throw new \LogicException('Podklad vyúčtování musí mít dvanáct měsíců.');

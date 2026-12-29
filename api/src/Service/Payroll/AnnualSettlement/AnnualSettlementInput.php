@@ -66,6 +66,7 @@ final readonly class AnnualSettlementInput
          */
         public array $preschoolClaims = [],
         public ?AnnualSettlementDeclaredIncome $declaredIncome = null,
+        public ?AnnualSettlementLateDeclaration $lateDeclaration = null,
     ) {
         if ($taxYear < 2000 || $taxYear > 2199) {
             throw new \InvalidArgumentException('Rok ročního zúčtování není platný.');

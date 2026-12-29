@@ -26,6 +26,7 @@ final readonly class PayrollTaxpayerDeclarationRequest
         public string $from,
         public string $to,
         public array $claims,
+        public bool $late = false,
     ) {}
 
     public static function parse(mixed $body, string $operation): self
@@ -65,6 +66,10 @@ final readonly class PayrollTaxpayerDeclarationRequest
         if (!is_int($monthFrom) || !is_int($monthTo) || $monthFrom < 1 || $monthTo > 12 || $monthFrom > $monthTo) {
             throw new InvalidArgumentException('Zadejte platné pořadí počátečního a koncového měsíce v rozmezí 1 až 12.');
         }
+        $late = array_key_exists('late_declaration', $body) ? $body['late_declaration'] : false;
+        if (!is_bool($late)) {
+            throw new InvalidArgumentException('Příznak dodatečného prohlášení musí mít hodnotu ano nebo ne.');
+        }
         $claims = self::parseClaims(
             array_key_exists('claims', $body) ? $body['claims'] : [],
             $operation !== 'zip' && count($ids) === 1 ? $ids[0] : null,
@@ -80,6 +85,7 @@ final readonly class PayrollTaxpayerDeclarationRequest
             sprintf('%04d-%02d-01', $year, $monthFrom),
             (new DateTimeImmutable(sprintf('%04d-%02d-01', $year, $monthTo)))->format('Y-m-t'),
             $claims,
+            $late,
         );
     }
 

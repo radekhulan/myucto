@@ -16,6 +16,7 @@ use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementAnnualClaims;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementClaimsService;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementFilingObligation;
+use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementLateDeclaration;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementPriorEmployers;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementRequest;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementRequestStatus;
@@ -387,6 +388,11 @@ final class PayrollAnnualSettlementAction
                 $claims,
                 self::text($body['annual_claims_note'] ?? null),
                 self::text($body['note'] ?? null),
+                lateDeclaration: AnnualSettlementLateDeclaration::fromInput(
+                    self::date($body['late_declaration_signed_on'] ?? null),
+                    self::text($body['late_declaration_months_mask'] ?? null),
+                    self::text($body['late_declaration_evidence_reference'] ?? null),
+                ),
             );
         } catch (\InvalidArgumentException $exception) {
             return Json::error(
@@ -419,6 +425,11 @@ final class PayrollAnnualSettlementAction
                     'other_household_caregiver_status' => $caregiverStatus,
                     'other_household_caregivers' => $caregivers,
                     'note' => $candidate->note,
+                    ...array_intersect_key($candidate->toArray(), $body, [
+                        'late_declaration_signed_on' => true,
+                        'late_declaration_months_mask' => true,
+                        'late_declaration_evidence_reference' => true,
+                    ]),
                 ],
                 $expectedRowVersion,
                 $this->userId($request),

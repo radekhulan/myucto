@@ -19,6 +19,7 @@ export interface DeclarationRequest {
   year: number
   month_from: number
   month_to: number
+  late_declaration?: true
   claims?: (DeclarationClaims & { employee_id: number })[]
 }
 
@@ -60,6 +61,7 @@ export interface DeclarationPreview {
   month_from: number
   month_to: number
   pattern: number
+  late_declaration?: boolean
   items: DeclarationPerson[]
 }
 

@@ -371,26 +371,57 @@ final class AnnualSettlementClaimMonthsTest extends TestCase
         self::assertSame(range(7, 12), $result['children'][0]->toArray()['ztp_p_claimed_months']);
     }
 
-    /** Pořadí pro určení výše se v rámci roku nesmí měnit (§ 35c odst. 1). */
-    public function testChangingChildOrderWithinTheYearBlocks(): void
+    /** § 35c odst. 10: pořadí se posuzuje po měsících, mladší dítě po starším postoupí. */
+    public function testChildOrderMayChangeWithinTheYear(): void
     {
         $result = (new AnnualSettlementClaimMonths())->children(
             [
-                $this->childRow(
-                    'child-a',
-                    1,
-                    sprintf('%04d-01-01', self::YEAR),
-                    sprintf('%04d-06-30', self::YEAR),
-                ),
-                $this->childRow('child-a', 2, sprintf('%04d-07-01', self::YEAR), null),
+                $this->childRow('dependant-1', 1, '2020-01-01', sprintf('%04d-06-30', self::YEAR)),
+                $this->childRow('dependant-2', 2, '2020-01-01', sprintf('%04d-06-30', self::YEAR)),
+                $this->childRow('dependant-2', 1, sprintf('%04d-07-01', self::YEAR), null, ztpP: 1),
             ],
             self::YEAR,
         );
 
-        self::assertSame(
-            [AnnualSettlementBlocker::ChildClaimConflict->value],
-            self::codes($result['blockers']),
+        self::assertSame([], self::codes($result['blockers']));
+        [$older, $younger] = $result['children'];
+        self::assertSame([], $older->orderByMonth);
+        self::assertArrayNotHasKey('order_by_month', $older->toArray());
+        self::assertSame(2, $younger->order);
+        self::assertSame([2, 1], [$younger->orderInMonth(6), $younger->orderInMonth(7)]);
+        self::assertSame([
+            2 => ['months' => 6, 'ztp_p_months' => 0],
+            1 => ['months' => 6, 'ztp_p_months' => 6],
+        ], $younger->monthsByOrder());
+    }
+
+    /** @param list<array{0:string,1:int,2:string,3:?string}> $rows */
+    #[\PHPUnit\Framework\Attributes\DataProvider('conflictingMonthlyOrders')]
+    public function testMonthlyOrderMustFormASequenceInEveryMonth(array $rows): void
+    {
+        $result = (new AnnualSettlementClaimMonths())->children(
+            array_map(fn (array $row): array => $this->childRow(...$row), $rows),
+            self::YEAR,
         );
+
+        self::assertSame([AnnualSettlementBlocker::ChildClaimConflict->value], self::codes($result['blockers']));
+    }
+
+    public static function conflictingMonthlyOrders(): iterable
+    {
+        yield 'samotné druhé dítě od července' => [[
+            ['dependant-1', 1, '2020-01-01', self::YEAR . '-06-30'],
+            ['dependant-2', 2, '2020-01-01', null],
+        ]];
+        yield 'dvě první děti v červenci' => [[
+            ['dependant-1', 1, '2020-01-01', self::YEAR . '-07-31'],
+            ['dependant-2', 2, '2020-01-01', self::YEAR . '-06-30'],
+            ['dependant-2', 1, self::YEAR . '-07-01', null],
+        ]];
+        yield 'dvě pořadí téhož dítěte v měsíci' => [[
+            ['dependant-1', 1, '2020-01-01', null],
+            ['dependant-1', 2, self::YEAR . '-07-01', null],
+        ]];
     }
 
     /** Mezera v pořadí znamená, že se na dítě zapomnělo — částka by byla jiná. */

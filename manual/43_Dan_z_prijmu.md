@@ -363,7 +363,9 @@ Od zdaňovacího období 2027 lze v přiznání i v odhadu daně uplatnit dalš�
   stravného. Sleva se rovná výdajům, nejvýše **minimální mzdě** na dítě (pro rok 2027
   24 900 Kč, § 35bd ZDP). Strop počítá s tím, že dítě žije jen ve vaší domácnosti a slevu
   za něj neuplatňuje nikdo jiný; při sdílené péči je strop podílem a výpočet na to upozorní.
-  Výdaje uplatněné jako výdaj podnikání do slevy nepatří.
+  Výdaje uplatněné jako výdaj podnikání do slevy nepatří. Výpočet předpokládá daňového
+  rezidenta ČR. Nerezident má na slevu nárok jen jako rezident EU nebo EHP s nejméně 90 %
+  příjmů ze zdrojů v ČR (§ 35ba odst. 2 ZDP), systém na to upozorní.
 
 Obě slevy snižují daň nejvýše do její výše, před daňovým zvýhodněním na děti. Částky jsou
 tytéž, které používá roční zúčtování ve mzdách. Tiskopis přiznání za rok 2027 zatím není

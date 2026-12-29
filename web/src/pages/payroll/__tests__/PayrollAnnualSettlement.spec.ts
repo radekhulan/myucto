@@ -773,6 +773,61 @@ describe('Roční zúčtování', () => {
     )
   })
 
+  it('dodatečné prohlášení k dani jde z překážky zadat, uložit i zrušit', async () => {
+    m.saveAnnualSettlementRequest.mockResolvedValue({})
+    m.previewAnnualSettlement.mockResolvedValue(previewResponse({
+      result: result({ performed: false, outcome: null, blockers: ['declaration_not_signed'], payable_minor_units: 0 }),
+    }))
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.find('[data-test="annual-settlement-person"]').trigger('click')
+    await flushPromises()
+
+    const toggle = wrapper.get('[data-test="annual-settlement-late-declaration"]')
+    ;(toggle.element as HTMLInputElement).scrollIntoView = vi.fn()
+    await wrapper.get('[data-test="annual-settlement-blocker-link-declaration_not_signed"]').trigger('click')
+    expect((toggle.element as HTMLInputElement).scrollIntoView).toHaveBeenCalled()
+
+    await toggle.setValue(true)
+    await wrapper.get('[data-test="annual-settlement-late-declaration-month-2"]').setValue(true)
+    await wrapper.get('[data-test="annual-settlement-late-declaration-month-1"]').setValue(true)
+    await wrapper.get('[data-test="annual-settlement-late-declaration-evidence"]').setValue(' spis ')
+    await wrapper.find('[data-test="annual-settlement-save-request"]').trigger('click')
+    await flushPromises()
+    expect(m.saveAnnualSettlementRequest).toHaveBeenLastCalledWith(defaultYear, 7, expect.objectContaining({
+      late_declaration_signed_on: null,
+      late_declaration_months_mask: 'AANNNNNNNNNN',
+      late_declaration_evidence_reference: 'spis',
+    }))
+  })
+
+  it('uložené dodatečné prohlášení načte a po odškrtnutí smaže', async () => {
+    m.saveAnnualSettlementRequest.mockResolvedValue({})
+    m.previewAnnualSettlement.mockResolvedValue(previewResponse({
+      request: {
+        ...previewResponse().request,
+        late_declaration_signed_on: '2027-02-10',
+        late_declaration_months_mask: 'NNANNNNNNNNN',
+        late_declaration_evidence_reference: 'spis',
+      },
+    }))
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.find('[data-test="annual-settlement-person"]').trigger('click')
+    await flushPromises()
+    const month = wrapper.get('[data-test="annual-settlement-late-declaration-month-3"]')
+    expect((month.element as HTMLInputElement).checked).toBe(true)
+
+    await wrapper.get('[data-test="annual-settlement-late-declaration"]').setValue(false)
+    await wrapper.find('[data-test="annual-settlement-save-request"]').trigger('click')
+    await flushPromises()
+    expect(m.saveAnnualSettlementRequest).toHaveBeenLastCalledWith(defaultYear, 7, expect.objectContaining({
+      late_declaration_signed_on: null,
+      late_declaration_months_mask: null,
+      late_declaration_evidence_reference: null,
+    }))
+  })
+
   it('vynechá hotové zúčtování a po změně filtru zruší skrytý výběr', async () => {
     m.listAnnualSettlements.mockResolvedValue(listResponse([person(), person({ employee_id: 8, outcome_id: 23 })]))
     const wrapper = mountPage()

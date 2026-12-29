@@ -259,6 +259,9 @@ final class DpfoReturnCalculator
                 . ' Kč na dítě) předpokládá, že dítě žije jen ve vaší domácnosti a slevu za ně neuplatňuje jiný '
                 . 'poplatník (§ 35bd odst. 2 a 3 ZDP). Při sdílené péči je strop podílem; doklad je potvrzení '
                 . 'předškolního zařízení o výši výdajů.';
+            $warnings[] = 'Sleva za umístění dítěte je spočtená pro daňového rezidenta ČR. Nerezidentovi náleží, jen '
+                . 'když je rezidentem jiného státu EU nebo EHP a úhrn jeho příjmů ze zdrojů na území ČR činí nejméně 90 % všech jeho příjmů (§ 35ba odst. 2 ZDP). '
+                . 'Pokud tuto podmínku nesplňujete, slevu z daňového profilu odeberte.';
         }
         $slevy35ba = $creditTaxpayer + $creditSpouse + $creditDisability12 + $creditDisability3 + $creditZtpp
             + $salesEvidenceCredit + $studentCredit + $preschoolCredit;
