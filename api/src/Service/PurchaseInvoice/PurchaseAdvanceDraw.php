@@ -142,10 +142,12 @@ final class PurchaseAdvanceDraw
      * a zbytek. Záloha s DDKP má zbytek z DDKP (s DPH), záloha z počátečních stavů z celé
      * zálohy (s DPH), obojí po odpočtech ostatních faktur a čerpání převodu a saldokonta.
      * `shareable` = zálohu smí čerpat další faktura (zálohová faktura, ne samostatný DDKP
-     * už vyúčtovaný jinou fakturou).
+     * už vyúčtovaný jinou fakturou ani záloha, u které to brání {@see blocksNextDraw()}). `source_draw_unverified` = zálohu odečetl zdroj převodu, ale
+     * převzatý zápis nedokládá kolik ({@see TakenOverPurchaseAdvance::deduction()}); čerpání
+     * v `drawn` pak chybí a zbytek je nutné zkontrolovat.
      *
      * @param array<string,mixed> $advance řádek zálohy (id, status, total_with_vat, paid_amount_invoice_ccy, document_kind)
-     * @return array{paid:float, drawn:float, remaining:float, shareable:bool}
+     * @return array{paid:float, drawn:float, remaining:float, shareable:bool, source_draw_unverified:bool}
      */
     public function balance(int $supplierId, array $advance, int $finalId = 0): array
     {
@@ -161,8 +163,87 @@ final class PurchaseAdvanceDraw
             'paid'      => $paid,
             'drawn'     => $drawn,
             'remaining' => round(max(0.0, ($deductible > 0.0 ? $deductible : $paid) - $drawn), 2),
-            'shareable' => $stmt->fetchColumn() !== false,
+            'shareable' => $stmt->fetchColumn() !== false && !$this->blocksNextDraw($supplierId, $advanceId, $finalId),
+            'source_draw_unverified' => $this->sourceDrawUnverified($supplierId, $advanceId, $finalId),
         ];
+    }
+
+    /**
+     * Odečetla zálohu převzatá faktura (jiná než `$finalId`), jejíž zápis nedokládá kolik? Částku,
+     * kterou u ní zadal uživatel, bereme jako ověřenou.
+     */
+    public function sourceDrawUnverified(int $supplierId, int $advanceId, int $finalId): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT f.id FROM purchase_invoices f WHERE f.supplier_id = ? AND f.advance_purchase_invoice_id = ? AND f.id <> ?'
+        );
+        $stmt->execute([$supplierId, $advanceId, $finalId]);
+        $final = $stmt->fetchColumn();
+        return $final !== false && $this->ownDrawUnverified($supplierId, (int) $final);
+    }
+
+    /** Odečítá převzatá faktura `$finalId` svou zálohu z hlavičky, aniž její zápis dokládá kolik? */
+    public function ownDrawUnverified(int $supplierId, int $finalId): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT f.advance_purchase_invoice_id FROM purchase_invoices f
+              WHERE f.supplier_id = ? AND f.id = ? AND f.advance_purchase_invoice_id IS NOT NULL
+                AND NOT (f.advance_paid_amount > 0 AND f.advance_paid_amount_source <=> 'manual')"
+        );
+        $stmt->execute([$supplierId, $finalId]);
+        $advanceId = $stmt->fetchColumn();
+        if ($advanceId === false) {
+            return false;
+        }
+        $deduction = (new TakenOverPurchaseAdvance($this->db))->deduction($supplierId, (int) $advanceId, $finalId);
+        return $deduction !== null && $deduction['amount'] === null;
+    }
+
+    /**
+     * Má uživatel u převzaté faktury ověřit částku k úhradě ({@see needsReview()})? Částka, kterou
+     * u ní zadal nebo potvrdil, je jeho rozhodnutí, i když je nulová. Fakturu uhrazenou už ve zdroji
+     * záloha nemění ({@see LinkedAdvanceAmount::settledInSourceSql()}).
+     */
+    public function ownDeductionNeedsReview(int $supplierId, int $finalId): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT f.advance_purchase_invoice_id AS advance_id, f.advance_paid_amount AS amount, f.settled_outside_amount AS outside, f.total_with_vat AS total FROM purchase_invoices f
+              WHERE f.supplier_id = ? AND f.id = ? AND f.advance_purchase_invoice_id IS NOT NULL
+                AND NOT (f.advance_paid_amount_source <=> 'manual') AND NOT " . LinkedAdvanceAmount::settledInSourceSql('f')
+        );
+        $stmt->execute([$supplierId, $finalId]);
+        $final = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if ($final === false) {
+            return false;
+        }
+        $deduction = (new TakenOverPurchaseAdvance($this->db))->deduction($supplierId, (int) $final['advance_id'], $finalId);
+        return $deduction !== null && self::needsReview($deduction, (float) $final['amount'], (float) $final['outside'], (float) $final['total']);
+    }
+
+    /**
+     * Neodpovídá částka k úhradě převzaté faktury závazku v jejím zápisu? Hlavička odečítá víc zálohy,
+     * než zápis dovoluje, nebo to zápis nedokládá. Odečítá-li míň, čeká doložený odpočet jen na úhradu
+     * zálohy; nedoložený se sám nedoplní, proto ho musí zadat uživatel, ledaže ho už zahrnuje úhrada
+     * převzatá mimo evidenci (`$outside`): dohromady by přesáhly celou fakturu.
+     *
+     * @param array{net:?bool, amount:?float, header:?float} $deduction {@see TakenOverPurchaseAdvance::deduction()}
+     */
+    public static function needsReview(array $deduction, float $header, float $outside, float $total): bool
+    {
+        $allowed = $deduction['header'];
+        return $allowed === null || $header - $allowed >= 0.005
+            || ($deduction['amount'] === null && $allowed - $header >= 0.005 && !($outside > 0.0 && $outside + $allowed - $total >= 0.005));
+    }
+
+    /**
+     * Další faktuře by se z hlavičky odečetl zbytek, který po nedoloženém odpočtu nikdo nezná.
+     * Zálohu odečítanou řádky (DDKP, počáteční stavy) propojit jde: částku řádku určuje uživatel
+     * a bez vazby by se její DPH uplatnila podruhé.
+     */
+    public function blocksNextDraw(int $supplierId, int $advanceId, int $finalId): bool
+    {
+        return $this->sourceDrawUnverified($supplierId, $advanceId, $finalId)
+            && !(new PurchaseAdvanceDeduction($this->db))->requiresDeductionLine($supplierId, $advanceId);
     }
 
     /**

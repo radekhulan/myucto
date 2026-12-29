@@ -209,7 +209,27 @@ final class PurchaseAdvanceDeduction
     /** Odečítá se záloha odpočtovým řádkem (má živý DDKP, nebo je z počátečních stavů)? */
     public function requiresDeductionLine(int $supplierId, int $advanceId): bool
     {
-        return $this->taxDocuments($supplierId, $advanceId) !== [] || $this->isOpeningAdvance($supplierId, $advanceId);
+        return $this->requiringDeductionLine($supplierId, [$advanceId]) !== [];
+    }
+
+    /**
+     * Které ze záloh se odečítají odpočtovým řádkem ({@see requiresDeductionLine()})?
+     *
+     * @param list<int> $advanceIds
+     * @return list<int>
+     */
+    public function requiringDeductionLine(int $supplierId, array $advanceIds): array
+    {
+        if ($advanceIds === []) {
+            return [];
+        }
+        $in = implode(',', array_fill(0, count($advanceIds), '?'));
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT a.id FROM purchase_invoices a WHERE a.id IN ({$in}) AND a.supplier_id = ?
+                AND (" . self::advanceHasTaxDocumentSql('a') . ' OR ' . self::advanceFromOpeningSql('a') . ')'
+        );
+        $stmt->execute([...$advanceIds, $supplierId]);
+        return array_map(intval(...), $stmt->fetchAll(PDO::FETCH_COLUMN));
     }
 
     /**

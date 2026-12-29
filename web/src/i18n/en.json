@@ -28465,6 +28465,7 @@
       "settled_by": "Settled by invoice",
       "draw_more": "Draw with another invoice",
       "balance": "Paid {paid}, drawn by invoices {drawn}, remaining {remaining}.",
+      "source_draw_unverified": "The deducted advance does not match the imported journal entry of the invoice, or the entry does not prove it. Check the amount due on the invoice and the remaining advance against the documents.",
       "remaining": "{amount} remaining",
       "not_settled": "This advance is not yet settled by any invoice.",
       "modal_title": "Select an advance invoice to link",
@@ -28481,6 +28482,7 @@
       "candidate_ddkp": "Tax documents: {numbers}",
       "candidate_opening": "From opening balances, deducted with a line including VAT",
       "candidate_before_start": "Paid before accounting started, no tax document in MyÚčto, deducted with a line including VAT",
+      "candidate_unverified": "An imported invoice deducted part of this advance, but its entry does not show how much. Check the remainder",
       "candidate_header": "No tax document on payment, deducted in the header"
     },
     "advance_deduction": {

@@ -67,6 +67,7 @@ final class ActivityLogHashChain
         'journal_entry.reposted',
         'accounting.reversed',
         'purchase_invoice.transitioned',
+        'purchase_invoice.paid_decision',
         'bank_transfer.fx_residual',
         'invoice.sent',
         'invoice.send_failed',

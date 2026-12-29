@@ -336,6 +336,8 @@ export interface PurchaseInvoiceBrief {
   currency: string
   /** Kandidát k propojení: zbytek zálohy k čerpání v její měně (null = záloha odečítaná hlavičkou, zatím nečerpaná). */
   remaining?: number | null
+  /** Kandidát k propojení: `remaining` nezahrnuje odpočet ze zdroje převodu, jehož výši zápis nedokládá. */
+  source_draw_unverified?: boolean
   /**
    * Kandidát k propojení: jak ji faktura odečte. `tax_document` = řádky podle daňového dokladu
    * k platbě, `opening` = řádek s DPH (záloha z počátečních stavů), `header` = uhrazená záloha v hlavičce.
@@ -354,6 +356,8 @@ export interface PurchaseAdvanceBalance {
   remaining: number
   /** Zálohu smí čerpat další faktura (bez daňového dokladu k platbě a bez čerpání v saldokontu). */
   shareable: boolean
+  /** Zálohu odečetl zdroj převodu, ale převzatý zápis nedokládá kolik: čerpání v `drawn` chybí. */
+  source_draw_unverified?: boolean
 }
 
 export interface AiPostingSuggestion {
@@ -588,6 +592,8 @@ export interface PurchaseInvoice {
   settled_by?: PurchaseInvoiceBrief | null
   /** U zálohy: všechny konečné faktury, které ji čerpají. */
   settled_by_all?: PurchaseInvoiceBrief[]
+  /** Převzatý zápis konečné faktury odečítá zálohu, ale nedokládá kolik. */
+  source_deduction_unverified?: boolean
   /** U zálohy: uhrazeno, čerpáno fakturami a zbytek. */
   advance_balance?: PurchaseAdvanceBalance | null
   /** Bankovní úhrady dokladu (POSTED bank zápisy) — proklik na bankovní výpis. */

@@ -1554,6 +1554,45 @@ final class SyntheticAgenda
     }
 
     /**
+     * {@see filesWithPartialPayments()} a neuhrazená záloha ZF25090 (1 210 Kč, bez DDKP), kterou konečná
+     * FP25090 za 1 710 Kč odečítá položkou i zápisem 321/314. Doplatek je 500 Kč; sazby dokladu nesou
+     * buď jen doplatek, nebo plnou cenu.
+     *
+     * @return array<string,string>
+     */
+    public static function filesWithUnpaidDeductedAdvance(bool $fullPrice): array
+    {
+        $files = self::filesWithPartialPayments();
+        $append = static function (string $path, array $fields, array $rows) use (&$files): void {
+            $table = strtoupper(pathinfo($path, PATHINFO_FILENAME));
+            $existing = iterator_to_array(Ms3Table::fromString($files[$path], $table)->rows(), false);
+            $files[$path] = Ms3FixtureWriter::table($fields, array_merge($existing, $rows));
+        };
+        $line = ['Zdroj' => 'FP', 'Doklad' => 'FP25090', 'Datum' => '2025-11-20', 'ParSym' => '2025990', 'ParICO' => self::VENDOR_ICO];
+        $append('ROK.002/UcDenik.DAT', array_merge(self::JOURNAL_FIELDS, [['ParSym', 'C', 20]]), [
+            $line + ['Cislo' => 190, 'Popis' => 'Služby', 'UcMD' => '518000', 'UcD' => '321000', 'Castka' => 1710.0],
+            $line + ['Cislo' => 191, 'Popis' => 'Odpočet zálohy ZF25090', 'UcMD' => '321000', 'UcD' => '314000', 'Castka' => 1210.0],
+        ]);
+        $doc = static fn (int $cislo, string $druh, string $no, string $sym, string $date, float $base, float $total, float $advance): array => [
+            'D_ICO' => self::VENDOR_ICO, 'D_DIC' => 'CZ' . self::VENDOR_ICO, 'D_Nazev' => 'Dodavatel Alfa s.r.o.', 'D_Ulice' => 'Vzorová 1', 'D_Mesto' => 'Praha', 'D_Psc' => '110 00',
+            'KodDPH' => self::KOD_DPH_PURCHASE, 'Uhrada' => 'převodem', 'Cislo' => $cislo, 'Druh' => $druh, 'Doklad' => $no, 'PrijatDokl' => 'D-' . $no, 'VarSymbol' => $sym,
+            'Vystaveno' => $date, 'DatUcPr' => $date, 'PlnenoDPH' => $date, 'Splatno' => $date, 'Doruceno' => $date,
+            'Zaklad_0' => $base, 'CelkemSDPH' => $total, 'SumZaloha' => $advance, 'Popis' => 'Služby',
+        ];
+        $append('ROK.002/PFaktury.DAT', array_merge(self::PURCHASE_FIELDS, [['Cislo', 'L', 4], ['SumZaloha', 'E', 10]]), [
+            $doc(90, 'Z', 'ZF25090', '2025989', '2025-11-01', 1210.0, 1210.0, 0.0),
+            $doc(91, 'N', 'FP25090', '2025990', '2025-11-20', $fullPrice ? 1710.0 : 500.0, 1710.0, $fullPrice ? 0.0 : -1210.0),
+        ]);
+        $append('ROK.002/PFaktPol.DAT', [
+            ['Cislo', 'L', 4], ['Popis', 'C', 60], ['Cena', 'E', 10], ['PocetMJ', 'E', 10], ['Zaloha', 'B', 1], ['CisloZaFak', 'L', 4], ['RokZaFak', 'C', 3],
+        ], [
+            ['Cislo' => 91, 'Popis' => 'Služby', 'Cena' => 1710.0, 'PocetMJ' => 1.0],
+            ['Cislo' => 91, 'Popis' => 'Odpočet zálohy ZF25090', 'Cena' => -1210.0, 'PocetMJ' => 1.0, 'Zaloha' => 1, 'CisloZaFak' => 90],
+        ]);
+        return $files;
+    }
+
+    /**
      * Agenda s čerpáním poskytnutých záloh, které Money vede bez odkazu na zálohu (řádek
      * konečné faktury na 314 se symbolem a IČO faktury). Převádí se od roku 2025, počáteční
      * stav 314 Money vede bez IČO:

@@ -34,6 +34,7 @@ use MyInvoice\Service\Report\VatLedgerService;
 use MyInvoice\Tests\Fixtures\MoneyS3\SyntheticAgenda;
 use MyInvoice\Tests\Support\FakeCnbYearRateSource;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Slim\Psr7\Factory\ResponseFactory;
@@ -42,6 +43,8 @@ use Slim\Psr7\Factory\ServerRequestFactory;
 #[Group('integration')]
 final class MoneyS3ImportTest extends MoneyS3ImportTestCase
 {
+    use \MyInvoice\Tests\Support\PaysTakenOverAdvance;
+
     public function testRoundTripReconcilesToTheCent(): void
     {
         $supplierId = $this->supplier();
@@ -763,6 +766,41 @@ final class MoneyS3ImportTest extends MoneyS3ImportTestCase
         $again = $this->import($supplierId);
         self::assertFalse($again->hasErrors(), $this->explain($again));
         self::assertSame($before, $counts());
+    }
+
+    /** @return iterable<string,array{0:bool}> */
+    public static function deductedAdvanceSources(): iterable
+    {
+        yield 'samotný doplatek' => [false];
+        yield 'plná cena' => [true];
+    }
+
+    /** Úhrada zálohy spárovaná po převodu ji neodečte podruhé a další převod vazbu, částku ani úhradu nezmění. */
+    #[DataProvider('deductedAdvanceSources')]
+    public function testRerunAfterAdvancePaymentKeepsAmountToPay(bool $fullPrice): void
+    {
+        SyntheticAgenda::writeLzFiles($this->tmp . '/agenda.lz', SyntheticAgenda::filesWithUnpaidDeductedAdvance($fullPrice));
+        $supplierId = $this->supplier();
+        $first = $this->import($supplierId);
+        self::assertFalse($first->hasErrors(), $this->explain($first));
+        $ids = $this->db->pdo()->query("SELECT varsymbol, id FROM purchase_invoices WHERE supplier_id = {$supplierId} AND varsymbol IN ('ZF25090', 'FP25090')")->fetchAll(PDO::FETCH_KEY_PAIR);
+        [$advance, $final] = [(int) $ids['ZF25090'], (int) $ids['FP25090']];
+        $state = fn (): array => $this->takenOverAdvanceState($this->container, $supplierId, $advance, $final);
+        self::assertSame($advance, $state()['link'], $this->explain($first));
+
+        $this->payTakenOverAdvance($this->container, $supplierId, $this->userId, $advance, 1210.0, '2025-11-05');
+        $paid = $state();
+        self::assertSame([500.0, 1210.0, 0.0], [$paid['to_pay'], $paid['drawn'], $paid['remaining']]);
+
+        $again = $this->import($supplierId);
+        self::assertFalse($again->hasErrors(), $this->explain($again));
+        self::assertSame($paid, $state());
+
+        // Doplatek uhrazený v MyÚčtu: ani ten další převod nezmění.
+        $this->payTakenOverAdvance($this->container, $supplierId, $this->userId, $final, 500.0, '2025-11-28');
+        $settled = $state();
+        self::assertFalse($this->import($supplierId)->hasErrors());
+        self::assertSame($settled, $state());
     }
 
     /**

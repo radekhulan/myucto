@@ -411,6 +411,17 @@ function runAutoBackfills(\PDO $db, string $binDir, Connection $connection, bool
             'script'  => 'backfill-linked-advance-amount.php',
         ],
         [
+            // Převzaté faktury s částkou už po odpočtu zálohy, kterým ji úhrada spárovaná
+            // po převodu odečetla podruhé, viz TakenOverAdvanceRepair.
+            'name'    => 'taken-over-advance-amount',
+            'reason'  => 'převzatých faktur se zálohou odečtenou podruhé',
+            'count'   => static fn (): int => \MyInvoice\Bootstrap::buildApp()->getContainer()
+                ->get(\MyInvoice\Service\PurchaseInvoice\TakenOverAdvanceRepair::class)
+                ->pending(),
+            'script'  => 'backfill-linked-advance-amount.php',
+            'args'    => ['--taken-over'],
+        ],
+        [
             // Úhrady ostatních položek se splátkami přiřazené před migrací 2237 bez vazby
             // na splátku, viz OtherItemInstallmentBackfill.
             'name'    => 'other-item-installments',

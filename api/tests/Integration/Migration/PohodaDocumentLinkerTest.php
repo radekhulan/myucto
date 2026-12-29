@@ -11,6 +11,7 @@ use MyInvoice\Service\Migration\Pohoda\PohodaExport;
 use MyInvoice\Service\Migration\Pohoda\PohodaImporter;
 use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaExport as X;
 use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaMdbExport as Mdb;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
@@ -24,6 +25,8 @@ use PHPUnit\Framework\TestCase;
 #[Group('integration')]
 final class PohodaDocumentLinkerTest extends TestCase
 {
+    use \MyInvoice\Tests\Support\PaysTakenOverAdvance;
+
     private Connection $db;
     private PohodaImporter $importer;
     private string $tmp = '';
@@ -112,6 +115,42 @@ final class PohodaDocumentLinkerTest extends TestCase
         self::assertSame($before, $this->rows('purchase_advance_deductions'), 'Opakovaný převod čerpání nezdvojí.');
         self::assertArrayNotHasKey('advance_linked', self::stepCounts($again, 'link'));
         self::assertArrayNotHasKey('advance_deductions', self::stepCounts($again, 'link'));
+    }
+
+    /** @return iterable<string,array{0:bool}> */
+    public static function deductedAdvanceSources(): iterable
+    {
+        yield 'samotný doplatek' => [false];
+        yield 'plná cena' => [true];
+    }
+
+    /**
+     * Zálohu 800 čerpají dvě faktury po 400. Úhrada zálohy spárovaná po převodu ji první faktuře neodečte
+     * podruhé a další převod vazbu, částku ani úhradu nezmění.
+     */
+    #[DataProvider('deductedAdvanceSources')]
+    public function testRerunAfterAdvancePaymentKeepsAmountToPay(bool $fullPrice): void
+    {
+        $this->import(netFinal: $fullPrice ? null : X::LINK_FINAL_SPLIT[0]);
+        $container = Bootstrap::buildContainer();
+        $container->set(Connection::class, $this->db);
+        [$advance, $final] = [$this->purchase(X::LINK_ADVANCE_SPLIT), $this->purchase(X::LINK_FINAL_SPLIT[0])];
+        self::assertSame($fullPrice ? '1210.00' : '810.00', $this->column('purchase_invoices', 'total_with_vat', X::LINK_FINAL_SPLIT[0]));
+        $state = fn (): array => $this->takenOverAdvanceState($container, $this->supplierId, $advance, $final);
+        self::assertSame($advance, $state()['link']);
+
+        $this->payTakenOverAdvance($container, $this->supplierId, $this->userId, $advance, 800.0, '2026-01-10');
+        $paid = $state();
+        self::assertSame([810.0, 800.0, 0.0], [$paid['to_pay'], $paid['drawn'], $paid['remaining']]);
+
+        $this->import(false);
+        self::assertSame($paid, $state());
+
+        // Doplatek uhrazený v MyÚčtu: ani ten další převod nezmění.
+        $this->payTakenOverAdvance($container, $this->supplierId, $this->userId, $final, 810.0, '2026-01-28');
+        $settled = $state();
+        $this->import(false);
+        self::assertSame($settled, $state());
     }
 
     /** 7) linkTaxDocumentsToAdvances: vazba z exportu i z textu dokladu, ověřená partnerem a částkou. */
@@ -496,12 +535,20 @@ final class PohodaDocumentLinkerTest extends TestCase
         $this->protocol = $this->import(false);
     }
 
-    private function import(bool $fresh = true): ImportProtocol
+    /** `$netFinal` = faktura, které zdroj zálohu odečetl položkou s DPH: převod ji převezme v částce už po odpočtu. */
+    private function import(bool $fresh = true, ?string $netFinal = null): ImportProtocol
     {
         if ($fresh) {
             $this->supplierId = $this->supplier();
             $dir = X::write($this->tmp);
             X::withAdvancesAndSettlements($dir);
+            if ($netFinal !== null) {
+                $file = $dir . '/20_faktury_receivedInvoice.xml';
+                $xml = preg_replace('~(<typ:numberRequested>' . $netFinal . '</typ:numberRequested>.*?<inv:invoiceAdvancePaymentItem>.*?<typ:price>)-400(</typ:price><typ:priceVAT>)0(</typ:priceVAT>)~s',
+                    '${1}-330.58${2}-69.42${3}', (string) file_get_contents($file), 1, $count);
+                self::assertSame(1, $count);
+                file_put_contents($file, $xml);
+            }
             $this->exportDir = $dir;
         }
         $protocol = $this->importer->run($this->supplierId, $this->userId, PohodaExport::open($this->exportDir), false);
