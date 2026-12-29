@@ -170,6 +170,32 @@ Praktické důsledky:
   test, který bez opravy padá. Feature PR na takové opravě může stavět, ale nesmí ji nést
   v sobě: maintainer ji musí posoudit a případně vrátit nezávisle na feature.
 
+### Mzdová vrstva
+
+Pro mzdy platí obě pravidla výše. Opakované audity mezd po jednotlivých modulech nechaly
+v kódu chyby, které testy samy potvrzovaly jako správné chování. Proto navíc:
+
+1. **Očekávaná hodnota se odvozuje z předpisu, ne z kódu.** Zákonný výpočet má druhý,
+   nezávislý výpočet v `tests/Invariants/PayrollStatutoryOracleTest.php` s čísly opsanými
+   z předpisu a s citací. Nový výpočet nebo nový rok v rulesetu ho musí rozšířit.
+   Text „neověřeno“ v commitu nebo komentáři je otevřený nález.
+2. **Testuje se životní cyklus, ne jen modul.** Přelom roku, převzaté období, oprava po
+   schválení, nové provedení po zamítnutí, souběh a hranice mají pro každou oblast buňku
+   v `tests/Fixtures/Payroll/scenario-matrix.json`. Nová funkce doplní nebo zpřesní buňky,
+   zavřená mezera sníží `max_gaps`.
+3. **Scénář nesmí obejít službu přímým SQL.** Stav, který uživatel v aplikaci neumí
+   vytvořit, nedokazuje, že funkce jde použít. Přímý zápis je přípustný jen pro stav,
+   který vzniká mimo aplikaci, a test to řekne.
+4. **Každá nová blokace má dvojici testů:** zakázaný případ a nejbližší oprávněný.
+   A v UI vede k místu opravy.
+5. **Měníte-li význam veličiny, projděte všechny její čtenáře:** obrazovku, PDF, XML,
+   zaúčtování, platbu, export a kontroly.
+6. **Oprava z auditu se porovná se základem.** Dělte ji na malé commity podle nálezu
+   a u každého ověřte, že nový test na původním kódu padá a že sousední oprávněné
+   případy dávají stejný výsledek jako dřív.
+7. **Limit počtu položek na serveru má protějšek ve webu** (`PayrollBatchLimitContractTest`)
+   a skripty v `api/bin` prochází `php api/bin/check-runtime-types.php`.
+
 ## Opakované připomínky z review
 
 Body, které se v PR připomínkovaly nebo dodělávaly při integraci opakovaně. Zkontroluj je

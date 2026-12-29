@@ -66,6 +66,7 @@ SH);
             'full run overrides core failure of full suite' => [2, 0, 0, true, true, true, 0],
             'missing optional scripts are skipped' => [1, 0, 2, false, false, false, 0],
             'successful tests and data pass' => [1, 0, 0, false, false, true, 0],
+            'type error in scripts is failure' => [0, 0, 0, true, false, true, 1, 1],
         ];
         foreach (['ps1', 'sh'] as $extension) {
             foreach ($cases as $name => $case) {
@@ -84,6 +85,7 @@ SH);
         bool $full,
         bool $optional,
         int $expectedExit,
+        int $types = 0,
     ): void {
         $shell = $extension === 'ps1' ? 'pwsh' : (getenv('MYINVOICE_TEST_BASH_BIN') ?: 'bash');
         if ($extension === 'sh' && PHP_OS_FAMILY === 'Windows' && !getenv('MYINVOICE_TEST_BASH_BIN')) {
@@ -99,7 +101,7 @@ SH);
             }
             self::markTestSkipped('Optional audit shell is unavailable: ' . $shell);
         }
-        file_put_contents($this->fixture . '/scenario.json', json_encode(compact('green', 'tests', 'data'), JSON_THROW_ON_ERROR));
+        file_put_contents($this->fixture . '/scenario.json', json_encode(compact('green', 'tests', 'data', 'types'), JSON_THROW_ON_ERROR));
         if ($optional) {
             foreach (['compare_dph.php', 'checks_shape_sweep.php'] as $file) {
                 file_put_contents($this->fixture . '/private/scripts/' . $file, '<?php throw new RuntimeException("Must never execute");');
@@ -128,7 +130,9 @@ SH);
             file($this->fixture . '/calls.jsonl', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [],
         );
         $testCalls = array_values(array_filter($calls, static fn (array $call): bool => $call['script'] === 'test-parallel.php' && !$call['green_check']));
-        $dataCalls = array_values(array_filter($calls, static fn (array $call): bool => $call['script'] !== 'test-parallel.php'));
+        $dataCalls = array_values(array_filter($calls, static fn (array $call): bool => !in_array($call['script'], ['test-parallel.php', 'check-runtime-types.php'], true)));
+        $staticCalls = array_filter($calls, static fn (array $call): bool => $call['script'] === 'check-runtime-types.php');
+        self::assertCount(1, $staticCalls, $output);
         // green = výsledek --audit-check: 0 jádro bez pádu, 1 běh plné sady chybí, 2 jádro padlo.
         self::assertCount($full || $green === 1 ? 1 : 0, $testCalls, $output);
         if ($testCalls !== []) {

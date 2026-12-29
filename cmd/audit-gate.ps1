@@ -8,6 +8,8 @@
 #      Proběhla-li nad stejným kódem už plná sada (test-parallel.php bez přepínačů),
 #      krok se nespouští znovu: AuditCore je její podmnožina, takže brána jen přečte,
 #      zda v jádru něco padlo (test-parallel.php --audit-check).
+#      Zákonné výpočty mezd (PayrollStatutoryOracleTest) a matice mzdových scénářů
+#      jsou součástí L3 a L0. Navíc statická kontrola chyb typů ve skriptech a mzdách.
 #   2. invarianty nad DATY    — read-only, proti zvolené databázi
 #   3. křížové kontroly (L4)  — read-only, všechny firmy s uzavřeným obdobím
 #   4. struktura databáze proti migracím
@@ -87,6 +89,10 @@ else {
     Invoke-Step 'Testy účetního a daňového jádra (AuditCore)' {
         & $PhpBin (Join-Path $apiDir 'bin/test-parallel.php') --testsuite=AuditCore --rerun-failures
     }
+}
+
+Invoke-Step 'Chyby typů ve skriptech a mzdách' {
+    & $PhpBin (Join-Path $apiDir 'bin/check-runtime-types.php')
 }
 
 if (-not $SkipData) {

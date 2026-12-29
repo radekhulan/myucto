@@ -8,6 +8,8 @@
 #      sada a brány mezd). Padlé třídy se jednou zopakují sériově, flaky se vypíšou.
 #      Prošla-li nad stejným kódem už plná sada (test-parallel.php bez přepínačů),
 #      krok se přeskočí — její výsledek pokrývá vše.
+#      Zákonné výpočty mezd (PayrollStatutoryOracleTest) a matice mzdových scénářů
+#      jsou součástí L3 a L0. Navíc statická kontrola chyb typů ve skriptech a mzdách.
 #   2. invarianty nad DATY    — read-only, proti zvolené databázi
 #   3. křížové kontroly (L4)  — read-only, všechny firmy s uzavřeným obdobím
 #   4. struktura databáze proti migracím
@@ -89,6 +91,9 @@ else
     run_step 'Testy účetního a daňového jádra (AuditCore)' \
         "$PHP_BIN" "$API_DIR/bin/test-parallel.php" --testsuite=AuditCore --rerun-failures
 fi
+
+run_step 'Chyby typů ve skriptech a mzdách' \
+    "$PHP_BIN" "$API_DIR/bin/check-runtime-types.php"
 
 if [ "$SKIP_DATA" -eq 0 ]; then
     # Databázi pro data přepínáme až tady: testovací běh si zdroj bere z téže proměnné

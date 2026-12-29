@@ -40,6 +40,8 @@ final class AuditGateCoverageTest extends TestCase
         'LocaleParityGuardTest.php'           => 'cs.json a en.json mají identickou množinu klíčů',
         'PayrollEnumContractTest.php'         => 'mzdový číselník se nerozejde mezi PHP, TypeScriptem a slovníkem',
         'CzechHolidaySingleSourceTest.php'    => 'české svátky mají jediný zdroj pravdy',
+        'PayrollScenarioMatrixTest.php'       => 'mzdové oblasti × situace, ve kterých mzdy opakovaně selhávaly',
+        'PayrollBatchLimitContractTest.php'   => 'dávka ve webu nepřekročí limit počtu položek na serveru',
     ];
 
     /** Spustitelné artefakty auditu mimo testovou sadu. */
@@ -54,6 +56,8 @@ final class AuditGateCoverageTest extends TestCase
         'tests/Invariants/LedgerInvariantsTest.php'         => 'invarianty nad obsahem deníku',
         'tests/Invariants/InvoiceMathFuzzTest.php'          => 'fuzz nad výpočtem DPH',
         'tests/Integration/Accounting/PostingMatrixTest.php' => 'matice typ dokladu × účetní režim',
+        'tests/Invariants/PayrollStatutoryOracleTest.php'   => 'nezávislé zákonné výpočty mezd',
+        'bin/check-runtime-types.php'                       => 'chyby typů ve skriptech a mzdách',
         'bin/check-invariants.php'                          => 'CLI pro invarianty',
         'bin/cross-check.php'                               => 'CLI pro křížové kontroly',
     ];
@@ -119,7 +123,7 @@ final class AuditGateCoverageTest extends TestCase
         self::assertFileExists($workflow, 'CI workflow zmizel — brána by neexistovala.');
 
         $yaml = (string) file_get_contents($workflow);
-        foreach (['--testsuite Architecture', '--testsuite Invariants'] as $needle) {
+        foreach (['--testsuite Architecture', '--testsuite Invariants', 'api/bin/check-runtime-types.php'] as $needle) {
             self::assertStringContainsString(
                 $needle,
                 $yaml,
