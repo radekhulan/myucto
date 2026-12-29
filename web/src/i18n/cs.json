@@ -12872,6 +12872,11 @@
     },
     "regzel": {
       "description": "Bezpečně připraví pouze doplňující údaje zaměstnavatele. Prvotní registrace, změny životního cyklu a opravy zůstávají zablokované.",
+      "successor": {
+        "title": "Změna nebo oprava údajů zaměstnavatele (ZREZAM)",
+        "description": "Od 1. 1. 2027 ČSSZ přijímá změny a doplnění přes formulář ZREZAM na ePortálu nebo datovou schránkou. Dříve připravené soubory REGZELDOPL jsou ke stažení v historii.",
+        "open_portal": "Otevřít ZREZAM na ePortálu ČSSZ"
+      },
       "load_failed": "Podklady REGZEL se nepodařilo načíst.",
       "read_only": "REGZEL můžete prohlížet a stahovat, ale nemáte oprávnění připravit nový snapshot.",
       "download_failed": "REGZEL XML se nepodařilo stáhnout.",

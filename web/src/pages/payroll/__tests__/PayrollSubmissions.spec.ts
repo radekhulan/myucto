@@ -160,6 +160,7 @@ function setup() {
   })
   m.profile.mockResolvedValue({
     suggested_tax_office_workplace_code: null,
+    supplemental_preparation_available: true,
     profile: {
       supplier_id: 1,
       social_enterprise: false,
@@ -879,6 +880,56 @@ describe('PayrollSubmissions', () => {
     expect(wrapper.get('[data-test="regzel-error"]').text()).toContain(
       'Produkční VS nesmí být testovací.',
     )
+  })
+
+  it('po ukončení REGZELDOPL nabídne ZREZAM a ponechá stažení archivního XML', async () => {
+    m.profile.mockResolvedValue({ profile: null, supplemental_preparation_available: false })
+    const snapshot = {
+      id: 9,
+      environment: 'production',
+      office_id: 42,
+      xsd_version: '1.2',
+      created_at: '2026-12-29 12:00:00',
+      xml_byte_size: 123,
+    }
+    m.snapshots.mockResolvedValue({ items: [snapshot], total: 1 })
+
+    const wrapper = mount(PayrollSubmissions)
+    await flushPromises()
+    await clickTab(wrapper, 'regzel')
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="regzel-successor"]').attributes('href'))
+      .toBe('https://eportal.cssz.gov.cz/tiskopis-zrezam')
+    expect(wrapper.find('[data-test="regzel-prepare"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="submissions-period-bar"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('payroll.regzel.prepare.profile_required')
+
+    await wrapper.get('article button').trigger('click')
+    expect(m.download).toHaveBeenCalledWith(snapshot)
+
+    await wrapper.get('[data-test="regzel-environment"] [data-test="environment-switch-test"]').trigger('click')
+    await flushPromises()
+    expect(m.snapshots).toHaveBeenLastCalledWith('test', { limit: 25, offset: 0 })
+    expect(m.prepare).not.toHaveBeenCalled()
+  })
+
+  it('přepne už otevřený formulář na ZREZAM, když mezitím nastane termín ukončení', async () => {
+    m.prepare.mockRejectedValue({
+      isAxiosError: true,
+      response: { data: { error: { code: 'regzel_supplemental_discontinued' } } },
+    })
+
+    const wrapper = mount(PayrollSubmissions)
+    await flushPromises()
+    await clickTab(wrapper, 'regzel')
+    await flushPromises()
+    expect(wrapper.find('[data-test="regzel-successor"]').exists()).toBe(false)
+
+    await wrapper.get('[data-test="regzel-prepare"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="regzel-prepare"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="regzel-successor"]').exists()).toBe(true)
   })
 
   /**

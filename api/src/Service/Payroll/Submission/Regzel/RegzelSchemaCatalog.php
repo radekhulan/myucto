@@ -22,16 +22,21 @@ final class RegzelSchemaCatalog
      */
     public static function assertSupplementalAcceptedOn(\DateTimeInterface $moment): void
     {
-        $day = \DateTimeImmutable::createFromInterface($moment)
-            ->setTimezone(new \DateTimeZone('Europe/Prague'))
-            ->format('Y-m-d');
-        if ($day > self::SUPPLEMENTAL_LAST_ACCEPTED_DAY) {
+        if (!self::acceptsSupplementalOn($moment)) {
             throw new RegzelValidationException(
                 'regzel_supplemental_discontinued',
                 'ČSSZ od 1. 1. 2027 doplňující podání REGZELDOPL nepřijímá. Doplnění a změny'
                 . ' údajů zaměstnavatele podejte jako ZREZAM přes datovou schránku nebo ePortál ČSSZ.',
             );
         }
+    }
+
+    public static function acceptsSupplementalOn(\DateTimeInterface $moment): bool
+    {
+        $day = \DateTimeImmutable::createFromInterface($moment)
+            ->setTimezone(new \DateTimeZone('Europe/Prague'))
+            ->format('Y-m-d');
+        return $day <= self::SUPPLEMENTAL_LAST_ACCEPTED_DAY;
     }
 
     private const ENTRY_SHA256 =

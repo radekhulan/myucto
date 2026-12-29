@@ -21,7 +21,7 @@ final readonly class RegzelSubmissionBridgeService
         private RegzelSubmissionBridgeRepository $bridgeRepository,
         private PayrollSubmissionRepository $submissionRepository,
         private PayrollSubmissionService $submissions,
-        private ?ClockInterface $clock = null,
+        private ClockInterface $clock,
     ) {}
 
     /**
@@ -48,9 +48,7 @@ final readonly class RegzelSubmissionBridgeService
             );
         }
         // Snapshot připravený ještě v roce 2026 se po 31. 12. 2026 už nepodá.
-        RegzelSchemaCatalog::assertSupplementalAcceptedOn(
-            $this->clock?->now() ?? new \DateTimeImmutable(),
-        );
+        RegzelSchemaCatalog::assertSupplementalAcceptedOn($this->clock->now());
         $payload = $this->assembler->assemble(
             $supplierId,
             $snapshotId,

@@ -39,6 +39,7 @@ final class PayrollRegzelAction
         $profile = $this->service->profile($supplierId);
         return Json::ok($response, [
             'profile' => $profile,
+            'supplemental_preparation_available' => $this->service->canPrepareSupplementalInformation(),
             'suggested_tax_office_workplace_code' =>
                 ($profile['is_complete'] ?? false)
                     ? null

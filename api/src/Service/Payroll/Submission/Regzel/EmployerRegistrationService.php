@@ -17,7 +17,7 @@ final readonly class EmployerRegistrationService
         private RegzelXmlGenerator $generator,
         private RegzelXmlValidator $validator,
         private SecretEncryption $encryption,
-        private ?ClockInterface $clock = null,
+        private ClockInterface $clock,
     ) {}
 
     /**
@@ -33,6 +33,11 @@ final readonly class EmployerRegistrationService
     {
         $profile = $this->repository->profile($supplierId);
         return $profile === null ? null : $this->publicProfile($profile);
+    }
+
+    public function canPrepareSupplementalInformation(): bool
+    {
+        return RegzelSchemaCatalog::acceptsSupplementalOn($this->clock->now());
     }
 
     public function taxOfficeWorkplaceSuggestion(int $supplierId): ?string
@@ -140,9 +145,7 @@ final readonly class EmployerRegistrationService
             );
         }
 
-        RegzelSchemaCatalog::assertSupplementalAcceptedOn(
-            $this->clock?->now() ?? new \DateTimeImmutable(),
-        );
+        RegzelSchemaCatalog::assertSupplementalAcceptedOn($this->clock->now());
         $idempotencyHash = hash('sha256', $idempotencyKey);
 
         return $this->repository->transaction(function () use (

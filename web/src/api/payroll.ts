@@ -6189,6 +6189,7 @@ export interface PayrollRegzelProfilePayload {
 
 export interface PayrollRegzelProfileResponse {
   profile: PayrollRegzelProfile | null
+  supplemental_preparation_available: boolean
   suggested_tax_office_workplace_code: string | null
 }
 

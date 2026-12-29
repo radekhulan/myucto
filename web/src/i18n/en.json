@@ -12872,6 +12872,11 @@
     },
     "regzel": {
       "description": "Safely prepares supplemental employer information only. Initial registration, lifecycle changes and corrections remain blocked.",
+      "successor": {
+        "title": "Update or correct employer details (ZREZAM)",
+        "description": "From 1 January 2027, submit updates and additional information to the CSSA via the ZREZAM form on its ePortal or by data box. Previously prepared REGZELDOPL files are available to download from the history.",
+        "open_portal": "Open ZREZAM on the CSSA ePortal"
+      },
       "load_failed": "The REGZEL evidence could not be loaded.",
       "read_only": "You can view and download REGZEL, but you cannot prepare a new snapshot.",
       "download_failed": "The REGZEL XML could not be downloaded.",

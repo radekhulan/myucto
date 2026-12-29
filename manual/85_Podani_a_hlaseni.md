@@ -2035,23 +2035,26 @@ REGZELDOPL25 podle lokálně připnutého oficiálního XSD.
 
 > [!IMPORTANT]
 > ČSSZ přijímá REGZELDOPL jen do 31. 12. 2026. Od 1. 1. 2027 podání odmítá
-> a aplikace XML ani záznam podání už nepřipraví. Doplnění a změny údajů
-> zaměstnavatele podejte jako ZREZAM přes datovou schránku nebo ePortál ČSSZ. Vyberte produkční
-nebo testovací prostředí a konkrétní aktivní mzdovou účtárnu. Prostředí jsou
+> a záložka **Registrace zaměstnavatele** nabídne přímý odkaz na
+> [formulář ZREZAM na ePortálu ČSSZ](https://eportal.cssz.gov.cz/tiskopis-zrezam).
+> Doplnění a změny údajů můžete podat také datovou schránkou. Dříve
+> připravené soubory REGZELDOPL zůstávají v historii ke stažení.
+
+Při přípravě do konce roku 2026 vyberte produkční nebo testovací
+prostředí a aktivní mzdovou účtárnu. Prostředí jsou
 striktně oddělená: test vyžaduje fiktivní desetimístný variabilní symbol
-začínající `999`, zatímco produkce jej odmítne. Před každou přípravou XML
-znovu potvrďte aktuálnost prostředí, účtárny, identifikátorů i evidenčních
-příznaků.
+začínající `999`, zatímco produkce jej odmítne. Před přípravou zkontrolujte
+prostředí, účtárnu, identifikátory a evidenční příznaky. Evidenční údaje
+potvrzujete při uložení profilu zaměstnavatele v nastavení mezd.
 
 Příprava vytvoří neměnný šifrovaný snapshot a XML ověří proti lokálně
 připnutému oficiálnímu XSD. Historie se filtruje podle právě vybraného
 prostředí a XML lze znovu stáhnout. Při stažení aplikace ověří šifrovaný
 zdroj, tenant, prostředí, XSD i kryptografický otisk výsledného XML.
 
-Tato funkce XML pouze připraví a stáhne. Neodesílá je a neoznačuje
-registraci za přijatou. Prvotní registrace zaměstnavatele, přidání nebo
-ukončení účtárny a opravné scénáře nejsou bez odpovídajícího oficiálního XSD
-dostupné.
+Odeslání připraveného XML a ověření výsledku u ČSSZ provádíte samostatně.
+Pro prvotní registraci nebo odhlášení zaměstnavatele a pro změny mzdových
+účtáren použijte příslušný formulář [ePortálu ČSSZ](https://eportal.cssz.gov.cz/tiskopisy).
 
 Kód správy sociálního zabezpečení v nastavení zaměstnavatele musí být kód
 okresní správy ČSSZ z jejího číselníku (89 hodnot, například 110 pro

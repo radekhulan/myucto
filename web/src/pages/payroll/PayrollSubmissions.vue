@@ -97,6 +97,7 @@ const preparing = ref(false)
 const downloadingId = ref<number | null>(null)
 const settings = ref<PayrollEmployerSettings | null>(null)
 const profile = ref<PayrollRegzelProfile | null>(null)
+const supplementalPreparationAvailable = ref<boolean | null>(null)
 const snapshots = ref<PayrollRegzelSnapshot[]>([])
 const snapshotsPageSize = 25
 const snapshotsTotal = ref(0)
@@ -201,6 +202,7 @@ function goToSnapshotsPage(nextPage: number) {
 
 async function load() {
   loading.value = true
+  supplementalPreparationAvailable.value = null
   error.value = ''
   success.value = ''
   try {
@@ -210,6 +212,7 @@ async function load() {
     ])
     settings.value = employerSettings
     profile.value = regzelProfileResponse.profile
+    supplementalPreparationAvailable.value = regzelProfileResponse.supplemental_preparation_available
     officeId.value = employerSettings.offices.find(office => office.is_active)?.id ?? null
     await loadSnapshots()
   } catch (exception: unknown) {
@@ -258,7 +261,12 @@ async function prepare() {
       : t('payroll.regzel.prepare.replayed')
     await loadSnapshots()
   } catch (exception: unknown) {
-    error.value = apiMessage(exception, t('payroll.regzel.prepare.failed'))
+    if (isAxiosError<{ error?: { code?: string } }>(exception)
+      && exception.response?.data?.error?.code === 'regzel_supplemental_discontinued') {
+      supplementalPreparationAvailable.value = false
+    } else {
+      error.value = apiMessage(exception, t('payroll.regzel.prepare.failed'))
+    }
   } finally {
     preparing.value = false
   }
@@ -499,7 +507,7 @@ function rememberDetails(tab: string, event: Event) {
     </header>
 
     <div
-      v-if="!['transport', 'registration_a1', 'tax_statements'].includes(activeTab) && !absenceContext"
+      v-if="!['transport', 'registration_a1', 'tax_statements', 'regzel'].includes(activeTab) && !absenceContext"
       class="flex flex-wrap items-end gap-4"
       data-test="submissions-period-bar"
     >
@@ -790,6 +798,7 @@ function rememberDetails(tab: string, event: Event) {
       </div>
 
       <section
+        v-if="supplementalPreparationAvailable === true"
         class="rounded-xl border p-4 sm:p-6"
         :class="environment === 'production'
           ? 'border-warning-500/40 bg-warning-50'
@@ -819,7 +828,7 @@ function rememberDetails(tab: string, event: Event) {
         </p>
       </section>
 
-      <section class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm sm:p-6">
+      <section v-if="supplementalPreparationAvailable === true" class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm sm:p-6">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 class="text-lg font-semibold text-neutral-900">
@@ -910,14 +919,50 @@ function rememberDetails(tab: string, event: Event) {
         </p>
       </section>
 
-      <section class="rounded-xl border border-neutral-200 bg-surface shadow-sm">
-        <div class="border-b border-neutral-200 p-4 sm:p-6">
+      <section
+        v-else-if="supplementalPreparationAvailable === false"
+        class="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm sm:p-6"
+      >
+        <div>
           <h2 class="text-lg font-semibold text-neutral-900">
-            {{ t('payroll.regzel.history.title') }}
+            {{ t('payroll.regzel.successor.title') }}
           </h2>
-          <p class="mt-1 text-sm text-neutral-500">
-            {{ t('payroll.regzel.history.description') }}
+          <p class="mt-1 max-w-3xl text-sm text-neutral-600">
+            {{ t('payroll.regzel.successor.description') }}
           </p>
+        </div>
+        <a
+          href="https://eportal.cssz.gov.cz/tiskopis-zrezam"
+          target="_blank"
+          rel="noopener noreferrer"
+          :class="btnOutline('primary')"
+          data-test="regzel-successor"
+        >
+          <TabIcon name="link" />
+          {{ t('payroll.regzel.successor.open_portal') }}
+        </a>
+      </section>
+
+      <section class="rounded-xl border border-neutral-200 bg-surface shadow-sm">
+        <div class="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-200 p-4 sm:p-6">
+          <div>
+            <h2 class="text-lg font-semibold text-neutral-900">
+              {{ t('payroll.regzel.history.title') }}
+            </h2>
+            <p class="mt-1 text-sm text-neutral-500">
+              {{ t('payroll.regzel.history.description') }}
+            </p>
+          </div>
+          <div v-if="supplementalPreparationAvailable !== true && submissionTestAllowed">
+            <span class="mb-1 block text-sm font-medium text-neutral-700">
+              {{ t('payroll.regzel.environment.label') }}
+            </span>
+            <EnvironmentSwitch
+              v-model="environment"
+              data-test="regzel-environment"
+              :aria-label="t('payroll.regzel.environment.label')"
+            />
+          </div>
         </div>
 
         <div v-if="snapshots.length === 0" class="p-6 text-sm text-neutral-500">
