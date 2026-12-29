@@ -21,6 +21,7 @@ export function navigateToKbPlus(value: unknown): boolean {
 export function kbPlusErrorKey(code: string): string {
   const keys: Record<string, string> = {
     kb_plus_registration_invalid: 'registration_invalid',
+    kb_plus_registration_unavailable: 'registration_unavailable',
     kb_plus_onboarding_expired: 'expired', kb_plus_onboarding_used: 'used',
     kb_plus_onboarding_used_or_expired: 'expired', kb_plus_contact_missing: 'contact',
     kb_plus_account_not_found: 'account_not_found', kb_plus_account_ambiguous: 'account_ambiguous',

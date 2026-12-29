@@ -353,6 +353,8 @@ U účtu otevřete napojení KB+, vyplňte požadované údaje a zvolte **Pokra�
 
 **Hosting MyÚčto.cz a spravované instalace.** Na instalaci, kterou provozujeme (`*.myucto.online` a velké instalace, které spravujeme), je KB+ připravená bez klíčů a certifikátu. MyÚčto se u KB registruje jako svá vlastní aplikace, vy jen zvolíte variantu, případně hromadné platby, v KB+ schválíte registraci a udělíte souhlas. Certifikát a registrační klíč aplikace zůstávají na serveru MyÚčto.cz, pohyby i příkazy si instalace s KB vyměňuje přímo.
 
+Při hlášce **Registrační služba KB+ je dočasně nedostupná** se přihlášení do banky ještě neotevřelo. Zkuste připojení později tlačítkem **Pokračovat do KB+**. Pokud se chyba opakuje, pošlete správci přesný čas pokusu a adresu instalace. Správce spravované instalace může chybu u KB dohledat podle korelačního identifikátoru v logu služby.
+
 #### 30.11.5.5 Banka CREDITAS (2250)
 
 CREDITAS vyžaduje bezpečnostní klíč (**Bearer token**) pro konkrétní účet a jeho systémový identifikátor. Přístup pomocí ručně vygenerovaného klíče lze použít bez klientského certifikátu. Certifikát pro vzájemnou TLS autentizaci (**mTLS**) je volitelný, pokud jej banka vyžaduje pro konkrétní typ přístupu.

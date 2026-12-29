@@ -119,6 +119,15 @@ describe('KB+ onboarding', () => {
     expect(m.start).toHaveBeenCalledExactlyOnceWith(3, { payment_batches: false, register: true, api_plan: 'plus' })
   })
 
+  it('při nedostupné registraci zobrazí stav před přihlášením do banky', async () => {
+    m.start.mockRejectedValueOnce({ response: { data: { error: { code: 'kb_plus_registration_unavailable' } } } })
+    const wrapper = await open({ platform: true, required_fields: [], registration_fields: [] })
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('kb_plus.error_registration_unavailable')
+    expect(m.navigate).not.toHaveBeenCalled()
+  })
+
   it('sends only the chosen plan for an already registered application', async () => {
     const wrapper = await open({ required_fields: [] })
     expect(wrapper.text()).toContain('kb_plus.existing_client_hint')

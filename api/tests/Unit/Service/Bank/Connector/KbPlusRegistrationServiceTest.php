@@ -58,6 +58,7 @@ final class KbPlusRegistrationServiceTest extends TestCase
             );
             parse_str((string) parse_url($result['url'], PHP_URL_QUERY), $query);
             self::assertMatchesRegularExpression('/^[A-Za-z0-9]+$/D', $query['registrationRequest']);
+            self::assertStringNotContainsString('%', $result['url']);
             $afterDisclaimer = rawurldecode(rawurlencode(rawurlencode($query['registrationRequest'])));
             $json = base64_decode($afterDisclaimer, true);
             self::assertIsString($json);
@@ -68,6 +69,14 @@ final class KbPlusRegistrationServiceTest extends TestCase
             self::assertSame($result['encryption_key'], $request['encryptionKey']);
             self::assertSame(32, strlen(base64_decode($request['encryptionKey'], true)));
         }
+    }
+
+    public function testRejectsUnescapedControlBytesInRegistrationRedirects(): void
+    {
+        $application = $this->application();
+        $application['redirect_uris'] = [self::REDIRECT_URI . "?unexpected=\x7f"];
+        $this->expectException(BankConnectorException::class);
+        new KbPlusRegistrationService()->begin($this->softwareStatement(), $application, self::STATE);
     }
 
     public function testDecryptsAndValidatesCredentialCallbackWithEncryptedState(): void

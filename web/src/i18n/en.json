@@ -1998,6 +1998,7 @@
     "status_connected": "The KB+ account is connected.",
     "status_expired": "Previous verification has expired. Start a new verification.",
     "error_registration_invalid": "KB did not complete registration or returned invalid registration details. Check API keys, the certificate and bank application settings.",
+    "error_registration_unavailable": "KB+ registration is temporarily unavailable. The bank sign-in page has not opened yet. Try again later. If the error persists, tell your administrator the exact time of the attempt.",
     "error_expired": "The verification link expired. Start a new verification.",
     "error_used": "This verification link has already been used or replaced. Refresh the status and start again if needed.",
     "error_account_not_found": "The bank did not grant access to this account and currency. Check the account and consent scope granted at KB.",

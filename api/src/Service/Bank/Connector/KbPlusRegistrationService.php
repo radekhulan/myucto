@@ -48,6 +48,8 @@ final class KbPlusRegistrationService
                 16,
             );
             $json = str_replace(['?', '~'], ['\\u003f', '\\u007e'], $json);
+            // Přesměrování KB může hodnotu zakódovat dvakrát. Doplnění mezer
+            // za JSON zachová jeho obsah a v Base64 nevytvoří koncové '='.
             $encodedRequest = base64_encode($json . str_repeat(' ', (3 - strlen($json) % 3) % 3));
         } catch (\JsonException) {
             throw $this->invalid('Registrační požadavek KB+ nelze serializovat.');
@@ -230,7 +232,7 @@ final class KbPlusRegistrationService
 
     private function uri(mixed $value): string
     {
-        if (!is_string($value) || strlen($value) > 2048) {
+        if (!is_string($value) || strlen($value) > 2048 || preg_match('/[\x00-\x20\x7f]/', $value)) {
             throw $this->invalid('Registrační URI KB+ není platná.');
         }
         $parts = parse_url($value);

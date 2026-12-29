@@ -1998,6 +1998,7 @@
     "status_connected": "Účet KB+ je připojený.",
     "status_expired": "Předchozí ověření vypršelo. Zahajte nové ověření.",
     "error_registration_invalid": "KB registraci nedokončila nebo vrátila neplatné registrační údaje. Ověřte API klíče, certifikát a nastavení aplikace u banky.",
+    "error_registration_unavailable": "Registrační služba KB+ je dočasně nedostupná. Přihlášení do banky se ještě neotevřelo. Zkuste to později. Pokud chyba trvá, pošlete správci přesný čas pokusu.",
     "error_expired": "Ověřovací odkaz vypršel. Zahajte nové ověření.",
     "error_used": "Tento ověřovací odkaz už byl použit nebo nahrazen. Obnovte stav a případně zahajte nové ověření.",
     "error_account_not_found": "Banka nepovolila přístup k tomuto účtu a měně. Zkontrolujte účet a rozsah souhlasu uděleného v KB.",

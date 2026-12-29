@@ -9,6 +9,7 @@ use MyInvoice\Repository\BankConnectionRepository;
 use MyInvoice\Repository\KbPlusOAuthRepository;
 use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\Bank\Connector\BankConnectorCallGuard;
+use MyInvoice\Service\Bank\Connector\BankConnectorException;
 use MyInvoice\Service\Bank\Connector\BankConnectorOperationException;
 use MyInvoice\Service\Bank\Connector\KbPlusApiClient;
 use MyInvoice\Service\Bank\Connector\KbPlusCredentialVault;
@@ -104,6 +105,25 @@ final class KbPlusOnboardingServiceTest extends TestCase
         self::assertSame('not_registered', $status['status']);
         self::assertTrue($status['server_ready']);
         self::assertContains('certificate_p12', $status['required_fields']);
+    }
+
+    public function testSoftwareStatementFailureDoesNotCreateARegistrationSession(): void
+    {
+        $this->oauth->method('account')->willReturn($this->account());
+        $this->oauth->method('client')->willReturn(null);
+        $this->registrationClient->expects(self::once())->method('createSoftwareStatement')->willThrowException(
+            new BankConnectorException(BankConnectorException::REMOTE_UNAVAILABLE, 'Synthetic error', false, 500),
+        );
+        $this->registration->expects(self::never())->method('begin');
+        $this->oauth->expects(self::never())->method('cancelPending');
+        $this->flow->expects(self::never())->method('store');
+
+        try {
+            $this->service->start(7, 11, 5, $this->registrationInput() + ['api_plan' => 'basic']);
+            self::fail('Při výpadku služby nesmí registrace pokračovat.');
+        } catch (BankConnectorOperationException $e) {
+            self::assertSame('kb_plus_registration_unavailable', $e->errorCode);
+        }
     }
 
     public function testStartsRegistrationAndPersistsOnlyEncryptedSingleUseState(): void

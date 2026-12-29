@@ -168,7 +168,9 @@ final class KbPlusOnboardingService
                 $this->storeSession($authorization, $supplierId, $currencyId, $userId, 'registration', $secret, self::REGISTRATION_TTL);
                 return $this->started('registration_pending', $begin['url'], self::REGISTRATION_TTL);
             } catch (BankConnectorException $e) {
-                throw new BankConnectorOperationException($e->errorCode);
+                throw new BankConnectorOperationException(
+                    $e->errorCode === BankConnectorException::REMOTE_UNAVAILABLE ? 'kb_plus_registration_unavailable' : $e->errorCode,
+                );
             }
         });
     }
