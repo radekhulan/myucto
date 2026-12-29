@@ -1041,7 +1041,7 @@ final readonly class HealthInsuranceSubmissionService
         $requiresEmployerStreet = $documentType === HealthInsuranceSchemaCatalog::HOZ_VZP_4
             && trim($payload->employer->street) === '';
         $xml = $this->serializer->serializeBulkNotification($payload, $documentType);
-        $channel = $this->channelDescription($supplierId, $insurerCode, $preparedOn);
+        $channel = $this->channelDescription($supplierId, $insurerCode, $preparedOn, bulkNotification: true);
         $officialForm = $this->bulkPdfRenderer->decide($payload);
         $pdf = $this->bulkPdfRenderer->renderPayload(
             $payload,
@@ -1188,6 +1188,7 @@ final readonly class HealthInsuranceSubmissionService
                     'dispatch' => $this->dispatchDescription(
                         $supplierId,
                         $insurerCode,
+                        bulkNotification: true,
                     ),
                 ];
             }
@@ -1327,6 +1328,7 @@ final readonly class HealthInsuranceSubmissionService
                 'dispatch' => $this->dispatchDescription(
                     $supplierId,
                     $insurerCode,
+                    bulkNotification: true,
                 ),
             ];
         });
@@ -1343,6 +1345,7 @@ final readonly class HealthInsuranceSubmissionService
     private function dispatchDescription(
         int $supplierId,
         string $insurerCode,
+        bool $bulkNotification = false,
     ): array
     {
         try {
@@ -1355,6 +1358,7 @@ final readonly class HealthInsuranceSubmissionService
                 'channel' => $this->channelDescription(
                     $supplierId,
                     $insurerCode,
+                    bulkNotification: $bulkNotification,
                 ),
             ];
         }
@@ -1746,6 +1750,7 @@ final readonly class HealthInsuranceSubmissionService
             $channel = $this->channelDescription(
                 $supplierId,
                 $duty->insurerCode,
+                bulkNotification: true,
             );
         } catch (HealthNotificationException $exception) {
             $channel = [
@@ -1779,6 +1784,7 @@ final readonly class HealthInsuranceSubmissionService
             'dispatch' => $this->dispatchDescription(
                 $supplierId,
                 $duty->insurerCode,
+                bulkNotification: true,
             ),
         ];
     }
@@ -1788,11 +1794,14 @@ final readonly class HealthInsuranceSubmissionService
         int $supplierId,
         string $insurerCode,
         ?string $onDate = null,
+        bool $bulkNotification = false,
     ): array {
         $channel = $this->channels->forInsurer($insurerCode);
-        $recipient = $this->recipients->findVisibleByCode(
+        $recipient = $this->channels->findRecipient(
+            $this->recipients,
             $supplierId,
-            $this->channels->recipientCodeFor($insurerCode),
+            $insurerCode,
+            $bulkNotification,
         );
         if ($recipient !== null && !$recipient['is_active']) {
             $recipient = null;

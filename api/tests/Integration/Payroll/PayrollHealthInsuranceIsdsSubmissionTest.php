@@ -102,6 +102,7 @@ final class PayrollHealthInsuranceIsdsSubmissionTest extends TestCase
             new HealthInsurerChannelCatalog(),
             new \MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationHistory($repository, $this->submissions),
             new HealthBulkNotificationDispatchPolicy($this->clock),
+            new SubmissionOutboxRepository($connection),
         );
         $this->gatewayAction = $container->get(IsdsGatewayAction::class);
     }
@@ -360,7 +361,7 @@ final class PayrollHealthInsuranceIsdsSubmissionTest extends TestCase
         $rows = $this->db->pdo()->query(
             "SELECT code, business_id, address, isds_box_id
                FROM submission_recipients
-              WHERE supplier_id IS NULL AND kind = 'health_insurer'
+              WHERE supplier_id IS NULL AND kind = 'health_insurer' AND code <> 'zp_vozp_hoz_201'
               ORDER BY RIGHT(code, 3)",
         )->fetchAll(\PDO::FETCH_ASSOC);
 
@@ -408,7 +409,7 @@ final class PayrollHealthInsuranceIsdsSubmissionTest extends TestCase
         );
 
         $visible = $recipients->listVisible($this->supplierId, 'health_insurer');
-        self::assertCount(7, $visible);
+        self::assertCount(8, $visible);
         $overrides = array_values(array_filter(
             $visible,
             static fn (array $row): bool => $row['code'] === 'zp_cpzp_205',
@@ -536,6 +537,78 @@ final class PayrollHealthInsuranceIsdsSubmissionTest extends TestCase
         self::assertSame('application/pdf', $result['attachment']['mime']);
         self::assertSame('text_pdf', $result['attachment']['format']);
         self::assertSame(hash('sha256', self::PDF), $result['attachment']['sha256']);
+    }
+
+    public function testVozpBulkNotificationUsesTheCentralBox(): void
+    {
+        $submissionId = $this->readyBulkNotificationSubmission('vozp-hoz', '201', pdf: true);
+
+        $result = $this->isds->enqueue($this->supplierId, $submissionId, '201', null);
+
+        self::assertTrue($result['created']);
+        self::assertSame('p3aaext', $result['recipient']['box_id']);
+        self::assertSame('p3aaext', $result['row']['recipient_box_id']);
+    }
+
+    public function testVozpBulkNotificationPreservesCompanyRecipientOverrides(): void
+    {
+        $recipients = new SubmissionRecipientRepository($this->db);
+        $override = [
+            'code' => 'zp_vozp_201',
+            'name' => 'Firemní příjemce VoZP',
+            'kind' => 'health_insurer',
+            'isds_box_id' => 'abc1234',
+            'source_url' => null,
+            'source_note' => null,
+            'is_active' => true,
+        ];
+        $recipients->upsertForSupplier($this->supplierId, $override, null);
+        $firstId = $this->readyBulkNotificationSubmission('vozp-hoz-fallback', '201', pdf: true);
+        $first = $this->isds->enqueue($this->supplierId, $firstId, '201', null);
+        self::assertSame('abc1234', $first['recipient']['box_id']);
+
+        $override['code'] = 'zp_vozp_hoz_201';
+        $override['isds_box_id'] = 'def5678';
+        $recipients->upsertForSupplier($this->supplierId, $override, null);
+        $secondId = $this->readyBulkNotificationSubmission('vozp-hoz-explicit', '201', pdf: true);
+        $second = $this->isds->enqueue($this->supplierId, $secondId, '201', null);
+        self::assertSame('def5678', $second['recipient']['box_id']);
+
+        $ppzId = $this->readySubmission('vozp-ppz-override', '201');
+        $ppz = $this->isds->enqueue($this->supplierId, $ppzId, '201', null);
+        self::assertSame('abc1234', $ppz['recipient']['box_id']);
+    }
+
+    public function testVozpBulkNotificationDoesNotRetargetAnExistingMessage(): void
+    {
+        $submissionId = $this->readyBulkNotificationSubmission('vozp-hoz-old-route', '201', pdf: true);
+        $repository = new PayrollSubmissionRepository($this->db);
+        $artifactId = $repository->findOutboundPdfArtifactId($this->supplierId, 'production', $submissionId);
+        self::assertNotNull($artifactId);
+        $recipient = (new SubmissionRecipientRepository($this->db))->findVisibleByCode($this->supplierId, 'zp_vozp_201');
+        self::assertNotNull($recipient);
+        $subject = 'Historické HOZ VoZP';
+        $old = $this->outbox->enqueue(
+            $this->supplierId,
+            'production',
+            'isds',
+            HealthInsuranceSubmissionService::AGENDA_BULK_NOTIFICATION,
+            'payroll_submission',
+            $artifactId,
+            (int) $recipient['id'],
+            $subject,
+            null,
+        );
+
+        $result = $this->isds->enqueue($this->supplierId, $submissionId, '201', null);
+
+        self::assertFalse($result['created']);
+        self::assertSame((int) $old['row']['id'], $result['outbox_id']);
+        self::assertSame('uhff5yj', $result['recipient']['box_id']);
+        self::assertSame($subject, $result['subject']);
+        $sent = $this->outbox->markSentManually($this->supplierId, $result['outbox_id'], $this->userId, '123456789');
+        self::assertSame('sent', $sent['row']['dispatch_state']);
+        self::assertSame('uhff5yj', $sent['row']['recipient_box_id']);
     }
 
     public function testRbpUsesTheFrozenXmlAttachment(): void

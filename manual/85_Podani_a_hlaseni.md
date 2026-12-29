@@ -2857,7 +2857,7 @@ a datem přípravy. [Stanovisko VZP k JMHZ, HOZ a PPZ](https://www.vzp.cz/o-nas/
 | Kód | Pojišťovna | Formát připravený pro ISDS |
 |---|---|---|
 | 111 | VZP ČR | strojově čitelné PDF do 31. 12. 2026, od 1. 1. 2027 XML (HOZ 4.0, PPZ 11.0) |
-| 201 | VoZP ČR | strojově čitelné PDF do 31. 12. 2026, poté společné XML. Před odesláním ověřte formát a schránku podle typu podání |
+| 201 | VoZP ČR | strojově čitelné PDF do 31. 12. 2026, poté společné XML. Před odesláním ověřte formát u VoZP |
 | 205 | ČPZP | XML podle zveřejněného schématu |
 | 207 | OZP | XML podle zveřejněného schématu |
 | 209 | ZPŠ | strojově čitelné PDF do 31. 12. 2026, poté společné XML. Před odesláním XML datovou schránkou ověřte formát u ZPŠ |
@@ -2872,8 +2872,14 @@ připravujete prosincový PPZ. Před novou přípravou přehledu zrušte původn
 přípravu, pokud jste ji ještě neodeslali. Pokud má sídlo jen číslo popisné,
 ověřte u VZP vyplnění povinného pole Ulice nebo použijte formulář ve VZP Pointu.
 
-VoZP zveřejňuje datovou schránku pobočky Olomouc pro PPZ. Pro HOZ je k dispozici
-Klientský portál. U ZPŠ je pro HOZ a PPZ doložený Portál ZP. [VoZP](https://www.vozp.cz/formulare-zamestnavatele), [ZPŠ](https://www.zpskoda.cz/povinna-elektronicka-podani-od-1-1-2026)
+Pro oznámení zaměstnavatele (HOZ) VoZP používá MyÚčto schránku ústředí
+`p3aaext`. Pro přehled o platbě pojistného (PPZ) používá schránku pobočky
+Olomouc `uhff5yj`. Vlastní nastavení příjemce firmy má přednost. Už připravené
+zprávy ve Frontě podání mají původního příjemce. Pokud zpráva ještě neodešla
+a potřebujete změnit adresáta, nejprve ji zrušte ve frontě a pak ji zařaďte
+znovu z přehledu podání. [Pokyny pro HOZ na Portálu veřejné správy](https://portal.gov.cz/sluzby-vs/oznameni-zamestnavatele-o-nastupu-zamestnance-do-zamestnani-S686), [Pokyny VoZP pro PPZ](https://www.vozp.cz/formulare-zamestnavatele)
+
+U ZPŠ je pro HOZ a PPZ doložený Portál ZP. [ZPŠ](https://www.zpskoda.cz/povinna-elektronicka-podani-od-1-1-2026)
 
 XDP slouží k vyplnění PDF a XSD ke kontrole struktury XML. K datové zprávě
 přiložte pouze hotový formulář. U ČPZP posílejte každý formulář zvlášť jako

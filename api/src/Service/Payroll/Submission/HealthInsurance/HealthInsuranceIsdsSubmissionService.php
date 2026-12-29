@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Submission\HealthInsurance;
 
 use MyInvoice\Repository\Payroll\PayrollSubmissionRepository;
+use MyInvoice\Repository\Submission\SubmissionOutboxRepository;
 use MyInvoice\Repository\Submission\SubmissionRecipientRepository;
 use MyInvoice\Service\Submission\Channel\Isds\IsdsTransportAvailabilityResolver;
 use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
@@ -36,6 +37,7 @@ final readonly class HealthInsuranceIsdsSubmissionService
          */
         private HealthBulkNotificationHistory $bulkHistory,
         private HealthBulkNotificationDispatchPolicy $bulkDispatchPolicy,
+        private SubmissionOutboxRepository $outboxRepository,
         private ?IsdsTransportAvailabilityResolver $transportAvailability = null,
     ) {}
 
@@ -137,48 +139,50 @@ final readonly class HealthInsuranceIsdsSubmissionService
             );
         }
 
-        if ($agendaCode === HealthInsuranceSubmissionService::AGENDA_BULK_NOTIFICATION) {
+        $bulkNotification = $agendaCode === HealthInsuranceSubmissionService::AGENDA_BULK_NOTIFICATION;
+        if ($bulkNotification) {
             $this->bulkDispatchPolicy->assertCurrent($insurerCode, $mimeType, $artifact['xsd_version']);
             $this->assertNoDuplicateBulkLines($supplierId, $environment, $submissionId, (string) $obligation['subject_reference']);
         }
 
-        $recipient = $this->recipient($supplierId, $insurerCode);
-        $period = substr((string) $obligation['period_start'], 0, 7);
-        // Předmět zprávy nese label agendy, protože podklady u ní PPPZ
-        // výslovně žádají (viz `HealthInsurerChannelCatalog`); pro HOZ
-        // dokument doložený není, ale zaměnit ho za PPPZ by byla lež o tom,
-        // co zpráva nese.
-        $subjectLabel = $agendaCode === HealthInsuranceSubmissionService::AGENDA_BULK_NOTIFICATION
-            ? 'HOZ'
-            : 'PPPZ';
-        $subject = sprintf(
-            '%s %s — zdravotní pojišťovna %s',
-            $subjectLabel,
-            $period,
-            $insurerCode,
-        );
-        $enqueued = $this->outbox->enqueue(
-            $supplierId,
-            $environment,
-            self::CHANNEL,
-            $agendaCode,
-            self::ARTIFACT_KIND,
-            $artifactId,
-            (int) $recipient['id'],
-            $subject,
-            $userId,
-        );
-        $row = $enqueued['row'];
+        $row = $insurerCode === '201' && $bulkNotification
+            ? $this->findExistingVozpBulkMessage($supplierId, $environment, $submissionId)
+            : null;
+        if ($row === null) {
+            $recipient = $this->recipient($supplierId, $insurerCode, $bulkNotification);
+            $subject = sprintf(
+                '%s %s — zdravotní pojišťovna %s',
+                $bulkNotification ? 'HOZ' : 'PPPZ',
+                substr((string) $obligation['period_start'], 0, 7),
+                $insurerCode,
+            );
+            $enqueued = $this->outbox->enqueue(
+                $supplierId,
+                $environment,
+                self::CHANNEL,
+                $agendaCode,
+                self::ARTIFACT_KIND,
+                $artifactId,
+                (int) $recipient['id'],
+                $subject,
+                $userId,
+            );
+            $row = $enqueued['row'];
+            $created = $enqueued['created'];
+        } else {
+            $recipient = $this->recipients->findVisible($supplierId, (int) $row['recipient_id']);
+            $created = false;
+        }
 
         return [
             'outbox_id' => (int) $row['id'],
-            'created' => $enqueued['created'],
+            'created' => $created,
             'row' => $row,
             'recipient' => [
-                'box_id' => (string) $recipient['isds_box_id'],
-                'name' => (string) $recipient['name'],
+                'box_id' => (string) $row['recipient_box_id'],
+                'name' => (string) ($recipient['name'] ?? $row['recipient_box_id']),
             ],
-            'subject' => $subject,
+            'subject' => (string) $row['subject'],
             'attachment' => [
                 'filename' => (string) $row['artifact_filename'],
                 'mime' => (string) $artifact['mime_type'],
@@ -190,13 +194,25 @@ final readonly class HealthInsuranceIsdsSubmissionService
         ];
     }
 
-    /** @return array<string,mixed> */
-    private function recipient(int $supplierId, string $insurerCode): array
+    /** @return array<string,mixed>|null */
+    private function findExistingVozpBulkMessage(int $supplierId, string $environment, int $submissionId): ?array
     {
-        $recipientCode = $this->channels->recipientCodeFor($insurerCode);
-        $recipient = $this->recipients->findVisibleByCode(
+        $existing = $this->submissions->findDispatchOutboxForSubmission($supplierId, $environment, $submissionId);
+        if ($existing === null || $existing['dispatch_state'] === 'cancelled') {
+            return null;
+        }
+
+        return $this->outboxRepository->find($supplierId, $existing['id']);
+    }
+
+    /** @return array<string,mixed> */
+    private function recipient(int $supplierId, string $insurerCode, bool $bulkNotification): array
+    {
+        $recipient = $this->channels->findRecipient(
+            $this->recipients,
             $supplierId,
-            $recipientCode,
+            $insurerCode,
+            $bulkNotification,
         );
         if ($recipient === null || !$recipient['is_active']) {
             throw new SubmissionChannelException(

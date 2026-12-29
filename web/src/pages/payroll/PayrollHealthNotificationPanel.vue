@@ -307,10 +307,7 @@ const canQueueIsds = computed(() => Boolean(
 ))
 
 const preparedBulkChannel = computed(() => {
-  const insurerCode = preparedBulk.value?.insurer_code
-  return insurerCode
-    ? capability.value?.channels[insurerCode] ?? null
-    : null
+  return preparedBulk.value?.dispatch?.channel ?? null
 })
 
 /**

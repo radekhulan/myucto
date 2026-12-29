@@ -1258,6 +1258,23 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
         }
     }
 
+    public function testVozpBulkNotificationReturnsTheCentralRecipientOnPreparationAndReplay(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE payroll_person_health_coverage_history SET insurer_code = ? WHERE supplier_id = ?')
+            ->execute(['201', $this->supplierId]);
+        $this->healthInsurerAccount($pdo, '201');
+
+        $first = $this->service->prepareBulkNotification($this->supplierId, 'production', '2026-03', '201');
+        $replay = $this->service->prepareBulkNotification($this->supplierId, 'production', '2026-03', '201');
+
+        self::assertTrue($first['created']);
+        self::assertFalse($replay['created']);
+        self::assertSame('p3aaext', $first['dispatch']['channel']['data_box_id']);
+        self::assertSame('p3aaext', $replay['dispatch']['channel']['data_box_id']);
+        self::assertSame('uhff5yj', $this->service->capability($this->supplierId)['channels']['201']['data_box_id']);
+    }
+
     public function testPreparingTheSameBulkNotificationTwiceReplaysInsteadOfDuplicating(): void
     {
         $first = $this->service->prepareBulkNotification(

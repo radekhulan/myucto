@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Submission\HealthInsurance;
 
+use MyInvoice\Repository\Submission\SubmissionRecipientRepository;
+
 /**
  * Kanál podání po jednotlivých zdravotních pojišťovnách.
  *
@@ -31,6 +33,7 @@ final class HealthInsurerChannelCatalog
 
     /** Poslední den přechodného období pro dosavadní elektronické formáty. */
     private const LEGACY_FORMAT_TRANSITION_END = '2026-12-31';
+    private const VOZP_HOZ_RECIPIENT_CODE = 'zp_vozp_hoz_201';
 
     private const RECIPIENT_CODES = [
         '111' => 'zp_vzp_111',
@@ -69,6 +72,23 @@ final class HealthInsurerChannelCatalog
         $this->forInsurer($insurerCode);
 
         return self::RECIPIENT_CODES[$insurerCode];
+    }
+
+    /** @return array<string,mixed>|null */
+    public function findRecipient(
+        SubmissionRecipientRepository $recipients,
+        int $supplierId,
+        string $insurerCode,
+        bool $bulkNotification,
+    ): ?array {
+        $code = $this->recipientCodeFor($insurerCode);
+        if ($insurerCode === '201' && $bulkNotification) {
+            return $recipients->findByCode($supplierId, self::VOZP_HOZ_RECIPIENT_CODE)
+                ?? $recipients->findByCode($supplierId, $code)
+                ?? $recipients->findVisibleByCode($supplierId, self::VOZP_HOZ_RECIPIENT_CODE);
+        }
+
+        return $recipients->findVisibleByCode($supplierId, $code);
     }
 
     /**
@@ -116,9 +136,9 @@ final class HealthInsurerChannelCatalog
                 automatedDispatchDocumented: false,
                 undocumentedReasonCode:
                     self::REASON_PORTAL_GATEWAY_ON_REQUEST,
-                note: 'VoZP umožňuje podání v Klientském portálu. U PPZ uvádí '
-                    . 'také datovou schránku pobočky Olomouc. Před odesláním XML '
-                    . 'od roku 2027 ověřte formát a adresáta u pojišťovny.',
+                note: 'VoZP umožňuje podání v Klientském portálu. Výchozí '
+                    . 'datová schránka pro HOZ je ústředí VoZP (p3aaext), u PPZ pobočka Olomouc. '
+                    . 'Před odesláním XML od roku 2027 ověřte formát u pojišťovny.',
             ),
             new HealthInsurerChannel(
                 insurerCode: '205',
