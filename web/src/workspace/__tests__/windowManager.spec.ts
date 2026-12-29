@@ -429,6 +429,22 @@ describe('workspace window manager', () => {
     expect(harness.store.companySwitching).toBe(false)
   })
 
+  it.each([
+    ['odmítnutém', async () => false],
+    ['nezdařeném', async () => { throw new Error('síť') }],
+  ])('při %s přepnutí firmy zůstane okno v rámu viditelné', async (_label, switchSupplier) => {
+    vi.spyOn(HTMLIFrameElement.prototype, 'src', 'set').mockImplementation(() => undefined)
+    const harness = createHarness({ frames: true, supplier: { id: 1, name: 'Firma A' }, switchSupplier })
+    harness.attachPane('primary')
+    await harness.manager.open('/editor/1', 'primary')
+    const root = document.querySelector<HTMLIFrameElement>('iframe')!.closest<HTMLElement>('[style*="position"]')!
+    expect(root.hidden).toBe(false)
+    await harness.manager.switchCompany(2)
+    expect(harness.store.windows[0]!.paneId).toBe('primary')
+    expect(root.hidden).toBe(false)
+    expect(root.inert).toBe(false)
+  })
+
   it.each([1, 2] as const)('Shift navigace z posledního z %i panelů přidá pravý panel a zachová původní frame', async panes => {
     vi.spyOn(HTMLIFrameElement.prototype, 'src', 'set').mockImplementation(() => undefined)
     const harness = createHarness({ panes, frames: true, supplier: { id: 1, name: 'Firma A' } })

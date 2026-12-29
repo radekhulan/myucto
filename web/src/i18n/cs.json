@@ -2322,6 +2322,7 @@
     "choose_menu_item": "Vyberte položku menu, kterou chcete otevřít v tomto panelu.",
     "back": "Zpět",
     "forward": "Vpřed",
+    "company_switch_failed": "Na firmu se nepodařilo přepnout. Zkontrolujte připojení a zda k ní máte přístup, pak to zkuste znovu.",
     "load_error": "Obsah panelu se nepodařilo načíst.",
     "retry": "Zkusit znovu",
     "panel_number": "Panel {number}",

@@ -2322,6 +2322,7 @@
     "choose_menu_item": "Choose a menu item to open in this panel.",
     "back": "Back",
     "forward": "Forward",
+    "company_switch_failed": "Could not switch to the company. Check your connection and your access to it, then try again.",
     "load_error": "The panel content could not be loaded.",
     "retry": "Try again",
     "panel_number": "Panel {number}",

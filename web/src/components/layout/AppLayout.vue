@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { changesCompanyList } from '@/workspace/companySwitch'
 import { OPERATIONAL_SETTINGS_KEYS } from '@/security/permissions'
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount, defineAsyncComponent } from 'vue'
 import { useRouter } from 'vue-router'
@@ -1920,7 +1921,7 @@ watch([() => supplierStore.currentSupplierId, clientExperience, () => auth.canRe
 
 function refreshNavigationAfterMutation(supplierId: number, path: string) {
   if (supplierId !== supplierStore.currentSupplierId || clientExperience.value) return
-  if (path === '/settings/supplier') void auth.refresh({ reuseDomainContext: true })
+  if (path === '/settings/supplier' || changesCompanyList(path, supplierStore.currentSupplierId)) void auth.refresh({ reuseDomainContext: true })
   if ((auth.canRead('purchase_invoices.approve') || auth.canRead('purchase_invoices')) && /^\/(?:procurement\/(?:settings|documents\/\d+\/(?:submit|decide|cancel))|purchase-approval-workflow\/settings|purchase-invoice-approvals\/\d+\/decide|purchase-invoices\/\d+\/(?:transition|approvals\/(?:request|cancel)))$/.test(path)) {
     void approvalCount.refresh(true)
   }

@@ -6,7 +6,6 @@ import { useI18n } from 'vue-i18n'
 import { useSupplierStore } from '@/stores/supplier'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
-import { authApi } from '@/api/auth'
 import { shortcutAllowedInEditable, shouldHandleShortcut, useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { useTheme } from '@/composables/useTheme'
 import { useWorkspaceStore, type PaneId } from '@/stores/workspace'
@@ -15,6 +14,7 @@ import { authorizationGuard, applyAuthorizationMeta } from '@/router'
 import { createPaneRouter } from '@/router/createPaneRouter'
 import { getPaneRuntime } from '@/workspace/runtimeRegistry'
 import { createWindowManager } from '@/workspace/windowManager'
+import { switchWorkspaceCompany } from '@/workspace/companySwitch'
 import { documentWorkQuery } from '@/composables/documentAppearancePreferences'
 import { mirrorWindowLocation } from '@/workspace/windowHistory'
 import { resizePaneFractions } from '@/workspace/panelSizing'
@@ -53,17 +53,9 @@ const windows = createWindowManager({
   agendaFor: fullPath => props.agendaFor?.(fullPath) ?? '',
   currentSupplier: () => ({ id: supplier.currentSupplierId, name: supplier.currentSupplier?.company_name ?? '' }),
   switchSupplier: async id => {
-    if (supplier.domainLocked || !supplier.availableSuppliers.some(candidate => candidate.id === id)) return false
-    const previous = supplier.currentSupplierId
-    auth.clearPermissions()
-    supplier.setSupplier(id)
-    if (!await auth.refresh() || supplier.currentSupplierId !== id) {
-      supplier.setSupplier(previous)
-      await auth.refresh()
-      return false
-    }
-    if (!auth.isDemo) await authApi.setDefaultSupplier(id).catch(() => undefined)
-    return true
+    const switched = await switchWorkspaceCompany(id)
+    if (!switched) toast.error(t('workspace.company_switch_failed'))
+    return switched
   },
   appearance: fullPath => ({ theme: isDark.value ? 'dark' : 'light', locale: locale.value,
     accent: props.accentFor?.(fullPath) ?? 'primary',

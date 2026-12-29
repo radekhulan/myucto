@@ -172,16 +172,22 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
       park(runtime)
       workspace.updatePane(paneId, { fullPath: null, title: null, canGoBack: false, canGoForward: false })
     }
+    let switched = false
     try {
-      if (await options.switchSupplier(id)) return true
-      for (const { runtime, paneId } of assigned) {
-        if (runtimes.get(runtime.state.id) !== runtime) continue
-        runtime.state.paneId = paneId
-        if (!runtime.surface) targets.get(paneId)?.append(runtime.root)
-        syncPane(runtime)
+      switched = await options.switchSupplier(id)
+      return switched
+    } finally {
+      workspace.companySwitching = false
+      if (!switched) {
+        for (const { runtime, paneId } of assigned) {
+          if (runtimes.get(runtime.state.id) !== runtime) continue
+          runtime.state.paneId = paneId
+          if (!runtime.surface) targets.get(paneId)?.append(runtime.root)
+          syncPane(runtime)
+        }
+        positionSurfaces()
       }
-      return false
-    } finally { workspace.companySwitching = false }
+    }
   }
 
   function syncPane(runtime: WindowRuntime): void {
