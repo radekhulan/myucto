@@ -1226,6 +1226,23 @@ final class AnnualSettlementIntegrationTest extends TestCase
                 self::YEAR . '-03-01',
                 self::YEAR . '-08-31',
             ]);
+            // Mladší dítě je do srpna druhé, od září jediné.
+            $youngerId = $this->dependant($pdo, $supplierId, $employeeId, 'child_own', '2020-05-06');
+            $pdo->prepare('UPDATE payroll_dependants SET given_name = "Jan", family_name = "Syntetický" WHERE id = ?')
+                ->execute([$youngerId]);
+            foreach ([[2, '-03-01', '-08-31'], [1, '-09-01', '-12-31']] as [$order, $from, $to]) {
+                $pdo->prepare(
+                    'INSERT INTO payroll_person_tax_child_claims
+                        (supplier_id, employee_id, dependant_id, child_reference,
+                         child_order, ztp_p, evidence_status, evidence_reference,
+                         shared_household_confirmed, other_claimant_excluded,
+                         effective_from, effective_to)
+                     VALUES (?, ?, ?, ?, ?, 0, "verified", "synthetic-child", 1, 1, ?, ?)',
+                )->execute([
+                    $supplierId, $employeeId, $youngerId, 'dependant-' . $youngerId,
+                    $order, self::YEAR . $from, self::YEAR . $to,
+                ]);
+            }
             $request = $settlements->findRequest(
                 $supplierId,
                 $employeeId,
@@ -1269,6 +1286,10 @@ final class AnnualSettlementIntegrationTest extends TestCase
             );
             self::assertSame([], $preview['result']->blockerCodes());
             self::assertSame([3, 4, 5, 6, 7, 8], $preview['child_rows'][0]['claimed_months']);
+            self::assertArrayNotHasKey('order_by_month', $preview['child_rows'][0]);
+            self::assertSame('2. dítě v měsících 3-8, 1. dítě v měsících 9-12', $preview['child_rows'][1]['label']);
+            // § 35c odst. 1: 6 × 1 860 Kč jako druhé a 4 × 1 267 Kč jako první dítě.
+            self::assertSame(1_622_800, $preview['child_rows'][1]['amount_minor_units']);
 
             $built = $snapshots->build(
                 $supplierId,
@@ -1304,7 +1325,9 @@ final class AnnualSettlementIntegrationTest extends TestCase
                 $supplierId,
                 [$employeeId],
                 self::YEAR + 1,
-            )[$employeeId]['settlement']['child_rows'][0];
+            )[$employeeId]['settlement']['child_rows'];
+            self::assertSame('NN2222221111', $frozen[1]['order_months_mask']);
+            $frozen = $frozen[0];
             self::assertSame('Anna', $frozen['given_name']);
             self::assertSame('Syntetická', $frozen['family_name']);
             self::assertSame('2018-04-12', $frozen['birth_date']);

@@ -247,24 +247,18 @@ final class AnnualTaxSettlementCalculator
         $childBreakdown = [];
         $childEntitlement = 0;
         foreach ($input->childMonths as $child) {
-            $plain = $rates->childCreditForMonths(
-                $child->order,
-                $child->months - $child->ztpPMonths,
-                false,
-            );
-            $ztpP = $rates->childCreditForMonths(
-                $child->order,
-                $child->ztpPMonths,
-                true,
-            );
-            $amount = TaxIntegerMath::add($plain, $ztpP);
+            $amount = 0;
+            foreach ($child->monthsByOrder() as $order => $counts) {
+                $plain = $rates->childCreditForMonths(
+                    $order,
+                    $counts['months'] - $counts['ztp_p_months'],
+                    false,
+                );
+                $ztpP = $rates->childCreditForMonths($order, $counts['ztp_p_months'], true);
+                $amount = TaxIntegerMath::add($amount, TaxIntegerMath::add($plain, $ztpP));
+            }
             $childBreakdown[] = [
-                'child_reference' => $child->childReference,
-                'order' => $child->order,
-                'months' => $child->months,
-                'ztp_p_months' => $child->ztpPMonths,
-                'claimed_months' => $child->claimedMonths,
-                'ztp_p_claimed_months' => $child->ztpPClaimedMonths,
+                ...$child->toArray(),
                 'amount_minor_units' => $amount,
             ];
             $childEntitlement = TaxIntegerMath::add($childEntitlement, $amount);

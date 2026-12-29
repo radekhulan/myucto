@@ -191,10 +191,10 @@ enum AnnualSettlementBlocker: string
     case ChildEvidenceUnverified = 'child_evidence_unverified';
 
     /**
-     * Nároky na děti si v rámci roku odporují: mění se pořadí pro určení výše
-     * (§ 35c odst. 1), chybí potvrzení o společně hospodařící domácnosti, není
-     * vyloučeno souběžné uplatnění druhým poplatníkem (§ 35c odst. 9), nebo
-     * pořadí netvoří souvislou řadu od jedné.
+     * Nároky na děti si odporují: dítě má v jednom měsíci dvě různá pořadí,
+     * chybí potvrzení o společně hospodařící domácnosti, není vyloučeno souběžné
+     * uplatnění druhým poplatníkem (§ 35c odst. 9), nebo pořadí v některém
+     * měsíci netvoří souvislou řadu od jedné (§ 35c odst. 1 a 10).
      */
     case ChildClaimConflict = 'child_claim_conflict';
 

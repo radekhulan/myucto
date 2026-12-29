@@ -18,6 +18,7 @@ use MyInvoice\Service\Payroll\IncomeTax\TaxCreditKind;
 use MyInvoice\Service\Payroll\IncomeTax\TaxDeclarationStatus;
 use MyInvoice\Service\Payroll\IncomeTax\TaxEvidenceStatus;
 use MyInvoice\Service\Payroll\Migration\PayrollEmploymentMonths;
+use MyInvoice\Service\Payroll\Migration\PayrollTakeoverCoverage;
 use MyInvoice\Service\Payroll\Migration\PayrollTakeoverTaxEvidence;
 use MyInvoice\Service\Payroll\PayrollChildReference;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetDomain;
@@ -809,11 +810,12 @@ final class AnnualTaxSettlementService implements AnnualSettlementPerformer
                 continue;
             }
             $order = (int) ($child['order'] ?? 0);
+            $orderByMonth = is_array($child['order_by_month'] ?? null) ? $child['order_by_month'] : [];
             $ztpPMonths = (int) ($child['ztp_p_months'] ?? 0);
             $rows[] = [
                 'label' => sprintf(
-                    '%d. dítě%s',
-                    $order,
+                    '%s%s',
+                    self::childOrderLabel($order, $orderByMonth),
                     $ztpPMonths > 0
                         ? sprintf(' (průkaz ZTP/P %d měs.)', $ztpPMonths)
                         : '',
@@ -829,10 +831,30 @@ final class AnnualTaxSettlementService implements AnnualSettlementPerformer
                     $child['ztp_p_claimed_months'] ?? null,
                 ) ? array_values($child['ztp_p_claimed_months']) : [],
                 'amount_minor_units' => (int) ($child['amount_minor_units'] ?? 0),
+                // Klíč jen při změně pořadí během roku, ať se bez ní doklad nemění.
+                ...($orderByMonth === [] ? [] : ['order_by_month' => $orderByMonth]),
             ];
         }
 
         return $rows;
+    }
+
+    /** @param array<int,int> $orderByMonth */
+    private static function childOrderLabel(int $order, array $orderByMonth): string
+    {
+        if ($orderByMonth === []) {
+            return sprintf('%d. dítě', $order);
+        }
+        $parts = [];
+        foreach (array_unique($orderByMonth) as $value) {
+            $parts[] = sprintf(
+                '%d. dítě v měsících %s',
+                $value,
+                str_replace('–', '-', PayrollTakeoverCoverage::monthRanges(array_keys($orderByMonth, $value, true))),
+            );
+        }
+
+        return implode(', ', $parts);
     }
 
     /**

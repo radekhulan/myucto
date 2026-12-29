@@ -3258,7 +3258,7 @@ onMounted(async () => {
                       −{{ money(row.amount_minor_units) }}
                     </td>
                   </tr>
-                  <tr v-for="row in preview?.child_rows ?? []" :key="row.label">
+                  <tr v-for="(row, index) in preview?.child_rows ?? []" :key="index">
                     <td class="py-2 pl-4 text-neutral-500">
                       {{ row.label }} · {{ t('payroll.annual_settlement.months', { count: row.months }) }}
                     </td>

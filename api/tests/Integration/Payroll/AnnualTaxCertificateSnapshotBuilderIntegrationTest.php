@@ -526,14 +526,14 @@ final class AnnualTaxCertificateSnapshotBuilderIntegrationTest extends TestCase
                 $months[] = [
                     'month' => $month,
                     'social_assessment_base_minor_units' => 40_000_00,
-                    'advance_base_minor_units' => 40_000_00,
+                    'advance_base_minor_units' => 40_000_40,
                     'advance_tax_minor_units' => 1_000_00,
                     'withholding_base_minor_units' => 0,
                     'withholding_tax_minor_units' => 0,
                     'applied_non_refundable_credits_minor_units' => 4_000_00,
                     'applied_child_credit_minor_units' => 1_000_00,
                     'tax_bonus_minor_units' => 0,
-                    'bonus_qualifying_income_minor_units' => 40_000_00,
+                    'bonus_qualifying_income_minor_units' => 40_000_40,
                 ];
             }
             $openings->save($supplierId, $employeeId, 2026, $months, 'Sestava 1–9', null);
@@ -574,6 +574,8 @@ final class AnnualTaxCertificateSnapshotBuilderIntegrationTest extends TestCase
             )['document'];
 
             self::assertSame([10], $document->months);
+            // 9 × 40 000,40 + 100 000 = 460 003,60; zaokrouhluje se až roční úhrn.
+            self::assertSame(460_004_00, $document->accruedIncomeMinorUnits);
             self::assertSame('signed', $document->taxDeclarationStatus);
             self::assertSame(range(1, 10), $document->taxDeclarationSignedMonths);
             self::assertSame('1–10', $document->childTaxBenefits[0]['first_child_period']);

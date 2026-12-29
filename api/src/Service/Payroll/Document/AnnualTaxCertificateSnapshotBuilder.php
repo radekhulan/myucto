@@ -165,7 +165,10 @@ class AnnualTaxCertificateSnapshotBuilder
             'snapshot' => $carriedSnapshot,
             'manifest' => $carriedManifest,
         ] = $this->carriedAmounts($carried, $kind, $linked);
-        $incomeMinorUnits = $this->add($incomeMinorUnits, $carriedIncome);
+        // Tiskopis 25 5460 se vyplňuje v celých Kč. Směr zaokrouhlení příjmu
+        // předpis ani tiskopis neurčuje, proto se zaokrouhluje na nejbližší
+        // korunu, a to jednou z ročního úhrnu.
+        $incomeMinorUnits = intdiv($this->add($this->add($incomeMinorUnits, $carriedIncome), 50), 100) * 100;
         $taxMinorUnits = $this->add($taxMinorUnits, $carriedTax);
         $taxBonusMinorUnits = $this->add($taxBonusMinorUnits, $carriedTaxBonus);
         if ($carried !== null
@@ -538,7 +541,7 @@ class AnnualTaxCertificateSnapshotBuilder
                     );
                 }
                 $childClaimMonths[$child->childReference][$month] = [
-                    'order' => $child->order,
+                    'order' => $child->orderInMonth($month),
                     'ztp_p' => in_array($month, $child->ztpPClaimedMonths, true),
                 ];
                 $claimedCarried[$month] = $month;
@@ -684,8 +687,8 @@ class AnnualTaxCertificateSnapshotBuilder
             return $empty;
         }
         $bonus = $advance ? $carried->taxAmount('tax_bonus_minor_units') : 0;
+        // Haléře v příjmu nevadí, na celé Kč se zaokrouhluje až roční úhrn.
         foreach ([
-            'zdanitelný příjem' => $income,
             'sražená daň' => $tax,
             'daňový bonus' => $bonus,
         ] as $label => $amount) {
@@ -1071,7 +1074,6 @@ class AnnualTaxCertificateSnapshotBuilder
             }
             $this->assertNoBackpay($inputPerson, $periodYear);
             foreach ([
-                'zdanitelný příjem' => $income,
                 'skutečně sražená daň' => $taxAmount,
                 'daňový bonus' => $taxBonus,
             ] as $label => $amount) {
