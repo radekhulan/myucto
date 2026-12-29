@@ -426,8 +426,13 @@ describe('AbsenceManagement', () => {
     await checks[0].setValue(true)
     await checks[1].setValue(true)
     await wrapper.get('[data-test="dpn-reduction-kind"]').setValue('reduced_192_5')
-    await wrapper.get('[data-test="dpn-reduction-value"]').setValue('30')
     await wrapper.get('[data-test="dpn-reduction-reason"]').setValue('Syntetické porušení režimu.')
+    const decided = m.decide.mock.calls.length
+    await wrapper.get('[data-test="dpn-reduction-value"]').setValue('třicet')
+    await approve()
+    await flushPromises()
+    expect(m.decide).toHaveBeenCalledTimes(decided)
+    await wrapper.get('[data-test="dpn-reduction-value"]').setValue('30')
     await approve()
     await flushPromises()
     expect(m.decide).toHaveBeenLastCalledWith(44, {

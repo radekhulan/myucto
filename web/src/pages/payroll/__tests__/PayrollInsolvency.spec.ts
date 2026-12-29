@@ -223,6 +223,7 @@ describe('PayrollInsolvency', () => {
     const wrapper = mount(PayrollInsolvency)
     await flushPromises()
 
+    await wrapper.get('[data-test="insolvency-court-amount"]').setValue('5 000')
     expect(wrapper.get('[data-test="insolvency-employment"]').isVisible()).toBe(true)
     expect(wrapper.get('[data-test="insolvency-save"]').attributes('disabled')).toBeUndefined()
     await wrapper.get('[data-test="insolvency-save"]').trigger('click')

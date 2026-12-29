@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parsePayrollAmountField as amountMinor } from '@/pages/payroll/payrollComponentsUi'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -217,14 +218,6 @@ function minorToInput(value: number | null): string {
 function weeklyHoursLabel(value: string): string {
   const hours = Number(String(value).replace(',', '.'))
   return Number.isFinite(hours) ? formatNumber(hours, { maximumFractionDigits: 2 }) : value
-}
-
-function amountMinor(value: string): number | null {
-  const normalized = value.trim().replace(',', '.')
-  if (normalized === '') return null
-  const match = /^(\d{1,10})(?:\.(\d{1,2}))?$/.exec(normalized)
-  if (!match) return Number.NaN
-  return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))
 }
 
 function normalizeHours(value: string): string {

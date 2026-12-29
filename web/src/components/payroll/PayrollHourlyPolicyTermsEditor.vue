@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parsePayrollAmountField } from '@/pages/payroll/payrollComponentsUi'
 import { reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PayrollHourlyPolicyTerms, PayrollMinimumWagePolicy } from '@/api/payroll'
@@ -52,8 +53,7 @@ function publish() {
   for (const item of draft.premiums) {
     const hours = parsePayrollDurationDraft(item.hours, item.original?.scope_duration_units)
     const opening = parsePayrollDurationDraft(item.opening, item.original?.opening_used_duration_units)
-    const amount = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(item.rate.trim())
-    const rate = amount ? Number(amount[1]) * 100 + Number((amount[2] ?? '').padEnd(2, '0')) : null
+    const rate = parsePayrollAmountField(item.rate)
     if (hours == null || hours <= 0 || opening == null || opening > hours || rate == null || !Number.isSafeInteger(rate) || rate <= 0 || !item.reference.trim() || !item.openingReference.trim() || !item.asOf || !item.from || !item.to || item.from > item.to) {
       emit('valid', false); return
     }

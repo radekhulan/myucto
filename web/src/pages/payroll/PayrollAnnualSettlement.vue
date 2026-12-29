@@ -13,7 +13,7 @@
  *  - Odmítnuté zúčtování se nezobrazuje jako selhání. Vrací se z API jako
  *    normální odpověď a vypíše se seznam vět „co k tomu chybí".
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
 import {
@@ -41,6 +41,9 @@ import { apiErrorMessage } from '@/api/errors'
 import PayrollJmhzReturnBar from '@/pages/payroll/PayrollJmhzReturnBar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
+import PayrollAmountError from '@/components/payroll/PayrollAmountError.vue'
+import { isInvalidPayrollAmount, parsePayrollAmountField } from '@/pages/payroll/payrollComponentsUi'
 import { btnFilled, btnFilledSm, btnOutline, btnOutlineSm, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 import Modal from '@/components/ui/Modal.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
@@ -429,6 +432,24 @@ type Section = keyof typeof formSnapshot.value
 const savedSnapshot = ref(formSnapshot.value)
 const isDirty = (section: Section) => savedSnapshot.value[section] !== formSnapshot.value[section]
 const hasChanges = computed(() => preview.value !== null && (isDirty('request') || isDirty('certificates') || isDirty('claims')))
+const unsaved = useUnsavedGuard(hasChanges)
+const root = ref<HTMLElement | null>(null)
+
+/** Jiná osoba přepíše celý formulář, proto se u rozepsaných údajů napřed zeptá. */
+async function pickEmployee(employeeId: number): Promise<void> {
+  if (!await unsaved.confirmLeave()) return
+  await select(employeeId)
+}
+
+const yearInputKey = ref(0)
+async function changeYear(event: Event): Promise<void> {
+  const text = (event.target as HTMLInputElement).value
+  const next = Number(text)
+  if (text === '' || next === year.value) return
+  if (await unsaved.confirmLeave()) year.value = next
+  else yearInputKey.value++
+}
+
 const settleDisabledReason = computed(() => {
   if (!canSettle.value) return t('payroll.annual_settlement.settle_read_only')
   if (preview.value === null) return t('payroll.annual_settlement.select_employee')
@@ -878,6 +899,7 @@ function buildClaimsPayload(): PayrollAnnualClaimsSet {
 /** Ukládá se CELÁ sada za rok, stejně jako potvrzení. */
 async function saveClaims(): Promise<void> {
   if (selectedEmployeeId.value === null || editing.value || !preview.value) return
+  if (claimAmountsInvalid.value) return rejectInvalidAmounts()
   const sequence = previewSequence
   savingClaims.value = true
   try {
@@ -907,11 +929,23 @@ function amountToInput(value: number | null): string {
  * Koruny jako text → minor units. Prázdné pole je `null`, ne nula — a to je
  * celý rozdíl mezi „na potvrzení to není" a „na potvrzení je nula".
  */
-function inputToAmount(value: string): number | null {
-  const trimmed = value.trim().replace(',', '.')
-  if (trimmed === '') return null
-  const parsed = Number(trimmed)
-  return Number.isFinite(parsed) ? Math.round(parsed * 100) : null
+const inputToAmount = parsePayrollAmountField
+
+const certificateAmountsInvalid = computed(() => certificates.value.some(row =>
+  CERTIFICATE_AMOUNTS.some(field => isInvalidPayrollAmount(row[field]))))
+/** Jen částky, které se opravdu posílají; skryté pole nesmí zablokovat uložení. */
+const claimAmountsInvalid = computed(() =>
+  deductions.value.some(row => quantityRates.value[row.kind] === undefined && isInvalidPayrollAmount(row.amount))
+  || (spouse.value !== null && isInvalidPayrollAmount(spouse.value.spouse_income))
+  || preschool.value.some(row => isInvalidPayrollAmount(row.expenses)
+    || (row.households_count > 1 && isInvalidPayrollAmount(row.agreed_cap))
+    || (preschoolNeedsOtherConfirmation(row) && isInvalidPayrollAmount(row.other_taxpayer_claimed))))
+
+/** Nečitelná částka se neodešle; hláška je u pole a fokus skočí na první takové. */
+async function rejectInvalidAmounts(): Promise<void> {
+  toast.error(t('payroll.quick_inputs.validation.amount_format'))
+  await nextTick()
+  root.value?.querySelector<HTMLElement>('input[aria-invalid="true"]')?.focus()
 }
 
 function certificateForm(certificate: PayrollAnnualSettlementCertificate): CertificateForm {
@@ -965,6 +999,7 @@ function removeCertificate(index: number): void {
  */
 async function saveCertificates(): Promise<void> {
   if (selectedEmployeeId.value === null || editing.value || !preview.value) return
+  if (certificateAmountsInvalid.value) return rejectInvalidAmounts()
   const sequence = previewSequence
   savingCertificates.value = true
   try {
@@ -1442,7 +1477,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div ref="root" class="space-y-6">
     <PayrollJmhzReturnBar />
     <header class="flex flex-wrap items-start justify-between gap-4">
       <div>
@@ -1459,11 +1494,13 @@ onMounted(async () => {
             {{ t('payroll.annual_settlement.year') }}
           </span>
           <input
-            v-model.number="year"
+            :key="yearInputKey"
+            :value="year"
             type="number"
             min="2000"
             max="2199"
             data-test="annual-settlement-year"
+            @input="changeYear"
             class="h-9 w-28 rounded-md border border-neutral-300 bg-surface px-3 text-sm text-neutral-900 focus:border-payroll-500 focus:ring-payroll-500/20"
           >
         </label>
@@ -1534,7 +1571,7 @@ onMounted(async () => {
             <button
               type="button"
               class="font-medium text-payroll-700 hover:underline"
-              @click="select(row.employeeId)"
+              @click="pickEmployee(row.employeeId)"
             >
               {{ row.name }}
             </button>
@@ -1757,7 +1794,7 @@ onMounted(async () => {
               data-test="annual-settlement-person"
               class="cursor-pointer flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-neutral-50"
               :class="item.employee_id === selectedEmployeeId ? 'bg-primary-50' : ''"
-              @click="select(item.employee_id)"
+              @click="pickEmployee(item.employee_id)"
             >
               <span class="min-w-0">
                 <span class="block truncate text-sm font-medium text-neutral-900">
@@ -2291,6 +2328,7 @@ onMounted(async () => {
                   </span>
                   <input
                     v-model="certificate[field]"
+                    :aria-invalid="isInvalidPayrollAmount(certificate[field]) || undefined"
                     type="text"
                     inputmode="decimal"
                     :disabled="!canEditCertificates"
@@ -2298,6 +2336,7 @@ onMounted(async () => {
                     :data-test="`annual-settlement-certificate-${field}`"
                     class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-right text-sm tabular-nums text-neutral-900"
                   >
+                  <PayrollAmountError :value="certificate[field]" />
                 </label>
 
                 <label class="block">
@@ -2427,6 +2466,7 @@ onMounted(async () => {
                   </span>
                   <input
                     v-model="row.amount"
+                    :aria-invalid="isInvalidPayrollAmount(row.amount) || undefined"
                     type="text"
                     inputmode="decimal"
                     :disabled="!canEditCertificates"
@@ -2434,6 +2474,7 @@ onMounted(async () => {
                     data-test="annual-settlement-deduction-amount"
                     class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-right text-sm tabular-nums text-neutral-900"
                   >
+                  <PayrollAmountError :value="row.amount" />
                 </label>
                 <label v-else class="block">
                   <span class="mb-1 block text-xs font-medium text-neutral-600">
@@ -2700,6 +2741,7 @@ onMounted(async () => {
                     </span>
                     <input
                       v-model="spouse.spouse_income"
+                      :aria-invalid="isInvalidPayrollAmount(spouse.spouse_income) || undefined"
                       type="text"
                       inputmode="decimal"
                       :disabled="!canEditCertificates"
@@ -2707,6 +2749,7 @@ onMounted(async () => {
                       data-test="annual-settlement-spouse-income"
                       class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-right text-sm tabular-nums text-neutral-900"
                     >
+                    <PayrollAmountError :value="spouse.spouse_income" />
                     <span class="mt-1 block text-xs text-neutral-500">
                       {{ t('payroll.annual_settlement.claims.spouse_income_hint') }}
                     </span>
@@ -2849,6 +2892,7 @@ onMounted(async () => {
                     </span>
                     <input
                       v-model="row.expenses"
+                      :aria-invalid="isInvalidPayrollAmount(row.expenses) || undefined"
                       type="text"
                       inputmode="decimal"
                       :disabled="!canEditCertificates"
@@ -2856,6 +2900,7 @@ onMounted(async () => {
                       data-test="annual-settlement-preschool-expenses"
                       class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-right text-sm tabular-nums text-neutral-900"
                     >
+                    <PayrollAmountError :value="row.expenses" />
                     <span class="mt-1 block text-xs text-neutral-500">
                       {{ t('payroll.annual_settlement.claims.preschool_expenses_hint') }}
                     </span>
@@ -2883,12 +2928,14 @@ onMounted(async () => {
                     </span>
                     <input
                       v-model="row.agreed_cap"
+                      :aria-invalid="isInvalidPayrollAmount(row.agreed_cap) || undefined"
                       type="text"
                       inputmode="decimal"
                       :disabled="!canEditCertificates"
                       :placeholder="t('payroll.annual_settlement.certificate_amount_placeholder')"
                       class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-right text-sm tabular-nums text-neutral-900"
                     >
+                    <PayrollAmountError :value="row.agreed_cap" />
                     <span class="mt-1 block text-xs text-neutral-500">
                       {{ t('payroll.annual_settlement.claims.preschool_agreed_cap_hint') }}
                     </span>
@@ -2956,12 +3003,14 @@ onMounted(async () => {
                       </span>
                       <input
                         v-model="row.other_taxpayer_claimed"
+                        :aria-invalid="isInvalidPayrollAmount(row.other_taxpayer_claimed) || undefined"
                         type="text"
                         inputmode="decimal"
                         :disabled="!canEditCertificates"
                         :placeholder="t('payroll.annual_settlement.certificate_amount_placeholder')"
                         class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-right text-sm tabular-nums text-neutral-900"
                       >
+                      <PayrollAmountError :value="row.other_taxpayer_claimed" />
                     </label>
                     <label class="block">
                       <span class="mb-1 block text-xs font-medium text-neutral-600">

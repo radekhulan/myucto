@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parsePayrollAmountField as inputToMinor } from '@/pages/payroll/payrollComponentsUi'
 import { computed, nextTick, ref, watch } from 'vue'
 import { fieldSelector, revealField } from '@/utils/revealField'
 import { useMediaQuery } from '@vueuse/core'
@@ -470,15 +471,6 @@ function minorToInput(value: number | null): string {
   const whole = Math.trunc(value / 100)
   const fraction = Math.abs(value % 100)
   return fraction === 0 ? String(whole) : `${whole}.${String(fraction).padStart(2, '0')}`
-}
-
-/** `NaN` = uživatel napsal něco, co částka není; `null` = mzda není sjednaná. */
-function inputToMinor(value: string): number | null {
-  const normalized = value.trim().replace(',', '.')
-  if (normalized === '') return null
-  const match = /^(\d{1,10})(?:\.(\d{1,2}))?$/.exec(normalized)
-  if (!match) return Number.NaN
-  return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))
 }
 
 /**

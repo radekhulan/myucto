@@ -20,7 +20,7 @@ import PayrollCompensationRecalculationDialog from '@/components/payroll/Payroll
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import { apiErrorCode, apiErrorMessage } from '@/api/errors'
 import { usePayrollYearClosedToast } from '@/composables/usePayrollYearClosedToast'
-import { localPayrollPeriod, payrollQueryPeriod } from '@/pages/payroll/payrollComponentsUi'
+import { isInvalidPayrollAmount, localPayrollPeriod, parsePayrollAmountField, payrollQueryPeriod } from '@/pages/payroll/payrollComponentsUi'
 import {
   payrollAbsenceApi,
   type AbsenceBatchFilter,
@@ -1083,9 +1083,9 @@ function dpnDecisionExtras(review: (typeof dpnReviews)[number] | undefined): Dpn
     compensation_reduction_reason: review.reductionReason,
   }
   if (review.reduction === 'reduced_192_5') {
-    const value = Number(review.reductionValue.replace(',', '.'))
-    if (review.reductionMode === 'percent') extras.compensation_reduction_basis_points = Math.round(value * 100)
-    else extras.compensation_reduction_minor = Math.round(value * 100)
+    const value = parsePayrollAmountField(review.reductionValue) ?? 0
+    if (review.reductionMode === 'percent') extras.compensation_reduction_basis_points = value
+    else extras.compensation_reduction_minor = value
   }
   return extras
 }
@@ -1096,6 +1096,11 @@ async function decide(
   overdrawConfirmed = false,
 ) {
   const review = dpnReviews[item.id]
+  if (decision === 'approved' && review && !review.notEligible && review.reduction === 'reduced_192_5'
+    && isInvalidPayrollAmount(review.reductionValue)) {
+    toast.error(t('payroll_absence.dpn.reduction_value_invalid'))
+    return
+  }
   saving.value = true
   shiftsMissing.value = null
   try {

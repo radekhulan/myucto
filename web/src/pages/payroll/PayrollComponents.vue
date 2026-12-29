@@ -689,7 +689,7 @@ const calculationKindOptions = computed(() => selectOptions(calculationKinds, 'p
 const allocationRuleOptions = computed(() => selectOptions(allocationRules, 'payroll.components.allocation'))
 
 function parseScaledDecimal(value: string, scale: number): number | null {
-  const normalized = value.trim().replace(',', '.')
+  const normalized = value.replace(/\s/g, '').replace(',', '.')
   if (normalized === '') return null
   if (!/^-?(?:\d+|\d*\.\d+)$/.test(normalized)) return null
   const result = Number(normalized) * scale

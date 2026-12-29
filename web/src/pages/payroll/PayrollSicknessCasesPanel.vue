@@ -27,6 +27,8 @@
  * odeslání". Doložený kanál je datová schránka, takže tlačítko stojí přímo
  * u připraveného podání.
  */
+import PayrollAmountError from '@/components/payroll/PayrollAmountError.vue'
+import { isInvalidPayrollAmount, parsePayrollAmountField } from '@/pages/payroll/payrollComponentsUi'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatDate } from '@/composables/useFormat'
@@ -302,12 +304,7 @@ function suggestProbableIncome(): void {
 }
 
 /** Kč z textového pole („12 345,50“) na haléře; prázdné = `null`. */
-function czkToMinor(value: string): number | null {
-  const normalized = value.replace(/\s+/g, '').replace(',', '.')
-  if (normalized === '') return null
-  const amount = Number(normalized)
-  return Number.isFinite(amount) ? Math.round(amount * 100) : null
-}
+const czkToMinor = parsePayrollAmountField
 
 function minorToCzk(value: number | null | undefined): string {
   return typeof value === 'number' ? String(value / 100) : ''
@@ -566,6 +563,11 @@ function completeIntervals(intervals: PayrollSicknessWorkInterval[]): PayrollSic
 async function save(): Promise<void> {
   const item = editing.value
   if (!item || !canWrite.value) return
+  if (isInvalidPayrollAmount(draftSmallScopeIncomeCzk.value)
+    || draftDecisiveMonths.value.some(month => month.period !== '' && isInvalidPayrollAmount(month.income_czk))) {
+    error.value = t('payroll.quick_inputs.validation.amount_format')
+    return
+  }
   saving.value = true
   error.value = ''
   success.value = ''
@@ -1453,7 +1455,8 @@ onMounted(() => void load())
               </label>
               <label class="block text-sm">
                 <span class="mb-1 block text-neutral-700">{{ t('payroll.sicknessCases.form.smallScopeIncome') }}</span>
-                <input v-model="draftSmallScopeIncomeCzk" type="text" inputmode="decimal" class="w-full rounded-lg border border-neutral-300 p-2 text-sm" data-test="sickness-case-small-scope-income">
+                <input v-model="draftSmallScopeIncomeCzk" type="text" inputmode="decimal" class="w-full rounded-lg border border-neutral-300 p-2 text-sm" data-test="sickness-case-small-scope-income" :aria-invalid="isInvalidPayrollAmount(draftSmallScopeIncomeCzk) || undefined">
+                <PayrollAmountError :value="draftSmallScopeIncomeCzk" />
               </label>
             </div>
             <p class="mt-2 text-xs text-neutral-500">
@@ -1794,7 +1797,8 @@ onMounted(() => void load())
               </label>
               <label class="block text-sm">
                 <span class="mb-1 block text-neutral-700">{{ t('payroll.sicknessCases.form.countableIncome') }}</span>
-                <input v-model="month.income_czk" type="text" inputmode="decimal" class="w-36 rounded-lg border border-neutral-300 p-2 text-sm">
+                <input v-model="month.income_czk" type="text" inputmode="decimal" class="w-36 rounded-lg border border-neutral-300 p-2 text-sm" data-test="sickness-case-decisive-income" :aria-invalid="isInvalidPayrollAmount(month.income_czk) || undefined">
+                <PayrollAmountError :value="month.income_czk" />
               </label>
               <label class="block text-sm">
                 <span class="mb-1 block text-neutral-700">{{ t('payroll.sicknessCases.form.excludedDays') }}</span>

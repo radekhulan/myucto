@@ -1263,6 +1263,17 @@ describe('EmploymentCard', () => {
       .toBe(4500050)
   })
 
+  it.each(['46 000', '46\u00a0000,00'])('mzdu „%s" s oddělením tisíců přijme', async (typed) => {
+    vi.mocked(payrollApi.correctEmploymentTerms).mockResolvedValue({ employment: employment(), warnings: [] })
+    const wrapper = await mountCard()
+    await wrapper.get('[data-test="terms-monthly-gross"]').setValue(typed)
+    await wrapper.get('form[data-test="employment-terms"]').trigger('submit')
+    await flushPromises()
+
+    expect(vi.mocked(payrollApi.correctEmploymentTerms).mock.calls.at(-1)?.[2].monthly_gross_minor)
+      .toBe(4_600_000)
+  })
+
   /* Q8-11: úvazek se zadával jako 9375 místo 93,75 %. */
   it('úvazek ukáže i přijme v procentech s desetinnou čárkou', async () => {
     vi.mocked(payrollApi.correctEmploymentTerms).mockResolvedValue({ employment: employment(), warnings: [] })

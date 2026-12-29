@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parsePayrollAmountField } from '@/pages/payroll/payrollComponentsUi'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { personalNumberLabel } from './employmentLifecycleUi'
@@ -58,10 +59,8 @@ const hasApprovedInstruction = computed(() => storedInstructionId.value !== null
 const redirectsPayment = computed(() => evidence.value?.insolvency_mode === 'approved_standard'
   || evidence.value?.insolvency_mode === 'court_determined_amount')
 const courtAmountFilled = computed(() => {
-  const normalized = courtAmountCzk.value.trim().replace(',', '.')
-  if (normalized === '') return false
-  const amount = Number(normalized)
-  return Number.isFinite(amount) && amount > 0
+  const minor = parsePayrollAmountField(courtAmountCzk.value)
+  return minor !== null && minor > 0
 })
 const leavingApprovedInstruction = computed(() => hasApprovedInstruction.value
   && !redirectsPayment.value)
@@ -158,13 +157,12 @@ async function load() {
 }
 
 function minorUnits(value: string): number | null {
-  const normalized = value.trim().replace(',', '.')
-  if (normalized === '') return null
-  const amount = Number(normalized)
-  if (!Number.isFinite(amount) || amount <= 0) {
+  const minor = parsePayrollAmountField(value)
+  if (minor === null) return null
+  if (Number.isNaN(minor) || minor <= 0) {
     throw new Error(t('payroll.insolvency.invalid_amount'))
   }
-  return Math.round(amount * 100)
+  return minor
 }
 
 async function save() {

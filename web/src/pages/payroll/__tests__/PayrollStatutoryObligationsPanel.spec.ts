@@ -218,7 +218,7 @@ describe('PayrollStatutoryObligationsPanel', () => {
     await wrapper.get('[data-test="statutory-agenda-STATUTORY_ACCIDENT_INSURANCE"] button').trigger('click')
 
     expect(wrapper.find('[data-test="statutory-employee"]').exists()).toBe(false)
-    await wrapper.get('[data-test="statutory-payment-amount"]').setValue('1234,56')
+    await wrapper.get('[data-test="statutory-payment-amount"]').setValue('1 234,56')
     await wrapper.get('[data-test="statutory-case-reference"]').setValue('SYNTH-Q3-2026')
     await wrapper.get('[data-test="statutory-receipt-reference"]').setValue('SYNTH-PAYMENT-1')
     await wrapper.get('[data-test="statutory-completed-on"]').setValue('2026-08-20')

@@ -40896,6 +40896,7 @@
         "amount": "amount in CZK"
       },
       "reduction_value": "Reduction",
+      "reduction_value_invalid": "Enter the reduction as a number with at most two decimal places.",
       "reduction_reason": "Reason for the reduction",
       "reduction_hint": "The compensation must be reduced to one half when the incapacity arose in the cases of Section 31 of Act No. 187/2006 Coll. (a fight, drunkenness, addictive substances, an intentional crime or offence). For a breach of the regime the employer may reduce the compensation or not provide it at all (100 %). The reduction is applied to the exact compensation before rounding."
     },

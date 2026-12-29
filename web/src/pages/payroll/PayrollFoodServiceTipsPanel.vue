@@ -7,6 +7,8 @@
  * složky Spropitné. Proto je evidence po schválení spropitného v měsíci zamčená
  * a obrazovka to řekne větou místo zašedlých polí bez vysvětlení.
  */
+import PayrollAmountError from '@/components/payroll/PayrollAmountError.vue'
+import { isInvalidPayrollAmount, parsePayrollAmountField } from '@/pages/payroll/payrollComponentsUi'
 import { computed, ref, watch, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -50,12 +52,7 @@ function toInput(minor: number | null | undefined): string {
   return minor === null || minor === undefined ? '' : (minor / 100).toFixed(2)
 }
 
-function toMinor(value: string): number | null {
-  const trimmed = value.trim().replace(/\s/g, '').replace(',', '.')
-  if (trimmed === '') return null
-  const parsed = Number(trimmed)
-  return Number.isFinite(parsed) ? Math.round(parsed * 100) : null
-}
+const toMinor = parsePayrollAmountField
 
 function apply(data: FoodServiceTipView): void {
   view.value = data
@@ -87,6 +84,11 @@ async function load(): Promise<void> {
 
 async function save(): Promise<void> {
   if (saving.value) return
+  if (isInvalidPayrollAmount(revenue.value)
+    || (mode.value === 'employer_determined' && allocations.value.some(row => isInvalidPayrollAmount(row.cap)))) {
+    toast.error(t('payroll.quick_inputs.validation.amount_format'))
+    return
+  }
   saving.value = true
   try {
     apply(await payrollBenefitBasketsApi.saveFoodServiceTips(props.period, {
@@ -137,8 +139,10 @@ watch(() => props.period, () => { void load() }, { immediate: true })
             inputmode="decimal"
             :disabled="!canEdit"
             data-test="food-service-tips-revenue"
+            :aria-invalid="isInvalidPayrollAmount(revenue) || undefined"
             class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-right text-sm tabular-nums text-neutral-900"
           >
+          <PayrollAmountError :value="revenue" />
         </label>
         <label class="block">
           <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll.food_service_tips.mode') }}</span>
@@ -189,8 +193,10 @@ watch(() => props.period, () => { void load() }, { immediate: true })
               :disabled="!canEdit"
               :aria-label="t('payroll.food_service_tips.cap')"
               :placeholder="t('payroll.food_service_tips.cap')"
+              :aria-invalid="isInvalidPayrollAmount(row.cap) || undefined"
               class="h-9 w-40 rounded-md border border-neutral-300 bg-surface px-3 text-right text-sm tabular-nums text-neutral-900"
             >
+            <PayrollAmountError :value="row.cap" />
             <button
               type="button"
               :class="[btnOutline('danger'), 'whitespace-nowrap']"

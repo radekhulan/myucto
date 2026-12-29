@@ -40896,6 +40896,7 @@
         "amount": "částku v Kč"
       },
       "reduction_value": "Výše snížení",
+      "reduction_value_invalid": "Výši snížení zadejte jako číslo nejvýše se dvěma desetinnými místy.",
       "reduction_reason": "Důvod snížení",
       "reduction_hint": "Na polovinu se náhrada snižuje povinně, vznikla-li neschopnost v případech § 31 zák. č. 187/2006 Sb. (rvačka, opilost, návykové látky, úmyslný trestný čin nebo přestupek). Při porušení režimu smí zaměstnavatel náhradu snížit nebo neposkytnout (100 %). Snížení se počítá z přesné náhrady před zaokrouhlením."
     },

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parsePayrollAmountField } from '@/pages/payroll/payrollComponentsUi'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiErrorMessage } from '@/api/errors'
@@ -147,10 +148,7 @@ function rowIsEmpty(month: number): boolean {
 }
 
 function toMinor(value: string): number {
-  const normalized = value.trim().replace(',', '.')
-  if (normalized === '') return 0
-  const amount = Number(normalized)
-  return Number.isFinite(amount) ? Math.round(amount * 100) : Number.NaN
+  return parsePayrollAmountField(value) ?? 0
 }
 
 function toInput(minor: number): string {
