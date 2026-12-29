@@ -87,7 +87,7 @@
     "MyInvoice\\Tests\\Integration\\Payroll\\PayrollE2ePodaniHealthOverviewFlowTest::testInsurerChangeFromJulyMovesThePersonToTheNewInsurersOverview",
     "MyInvoice\\Tests\\Unit\\Payroll\\Submission\\HealthInsuranceXmlSerializerTest::testVzpHoz4KeepsTheAddressAndValidatesAgainstOfficialSchema",
     "MyInvoice\\Tests\\Integration\\Payroll\\PayrollHealthInsuranceSubmissionTest::testVzpHozRefreezesDecemberDataInV4AfterMidnight",
-    "MyInvoice\\Tests\\Integration\\Payroll\\PayrollHealthInsuranceIsdsSubmissionTest::testVzpHozQueuedInDecemberCannotBeSentAsPdfInJanuary",
+    "MyInvoice\\Tests\\Integration\\Payroll\\PayrollHealthInsuranceIsdsSubmissionTest::testHozQueuedInDecemberCannotBeSentAsPdfInJanuary",
     "MyInvoice\\Tests\\Integration\\Payroll\\PayrollHealthInsuranceSubmissionTest::testSelectedHozFreezesOnlyOneOfTwoStartsAndTheUnsentDeparture",
     "MyInvoice\\Tests\\Integration\\Payroll\\PayrollHealthInsuranceIsdsSubmissionTest::testHozQueueGuardsAgainstOverlappingDutiesButAllowsDisjointBatches",
     "MyInvoice\\Tests\\Unit\\Payroll\\Submission\\PayrollHealthOfficialFormTest::testOfficialPdfPlacesStreetAndNumberAtTheSameCoordinatesAsStructuredAddresses",
