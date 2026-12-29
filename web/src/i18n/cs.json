@@ -14517,6 +14517,7 @@
       "new_order": "Nový samostatný příkaz",
       "verified": "Ověřeno",
       "incomplete": "Neúplné",
+      "claim_missing": "Chybí: {items}. Doplňte přes Upravit.",
       "no_claims": "Případ zatím nemá žádnou pohledávku.",
       "timeline": "Auditní časová osa",
       "no_events": "Zatím bez změny stavu.",

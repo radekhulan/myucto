@@ -1794,7 +1794,7 @@ onMounted(() => {
           </dl>
           <p
             v-if="preparedBulk.official_form"
-            class="mt-3 rounded-lg border border-neutral-300 bg-white p-3 text-sm text-neutral-700"
+            class="mt-3 rounded-lg border border-neutral-300 bg-surface p-3 text-sm text-neutral-700"
             data-test="health-prepare-bulk-official-form"
           >
             <span class="font-medium text-neutral-900">

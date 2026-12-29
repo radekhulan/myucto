@@ -354,7 +354,7 @@ const TINT: Record<Accent, { tile: string; icon: string; ring: string }> = {
 
           <div class="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1">
             <RouterLink :to="s.to"
-              class="cursor-pointer inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-payroll-600 hover:bg-payroll-700 text-white text-sm font-medium whitespace-nowrap shadow-sm hover:shadow-md">
+              class="cursor-pointer inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-payroll-600 hover:bg-payroll-500 text-white text-sm font-medium whitespace-nowrap shadow-sm hover:shadow-md">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" :d="s.cta ? 'M12 6v6m0 0v6m0-6h6m-6 0H6' : 'M9 5l7 7-7 7'" />
               </svg>

@@ -14517,6 +14517,7 @@
       "new_order": "New separate order",
       "verified": "Verified",
       "incomplete": "Incomplete",
+      "claim_missing": "Missing: {items}. Add it via Edit.",
       "no_claims": "This case has no claims yet.",
       "timeline": "Audit timeline",
       "no_events": "No status changes yet.",

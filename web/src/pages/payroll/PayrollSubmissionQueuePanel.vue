@@ -527,7 +527,7 @@ async function detectChanges(): Promise<void> {
 
 function deadlineClass(item: PayrollSubmissionQueueItem): string {
   if (item.deadline.is_overdue) {
-    return 'bg-rose-100 text-rose-800'
+    return 'bg-danger-100 text-danger-800'
   }
   if (item.deadline.phase === 'due_today' || item.deadline.phase === 'due_soon') {
     return 'bg-amber-100 text-amber-800'
@@ -629,7 +629,7 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
       </div>
     </header>
 
-    <div v-if="error" class="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+    <div v-if="error" class="rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm text-danger-800">
       {{ error }}
     </div>
     <div
@@ -672,7 +672,7 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
       :class="[
         'rounded-lg border p-3 text-sm',
         batchResult.failed === 0
-          ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+          ? 'border-success-200 bg-success-50 text-success-800'
           : 'border-amber-200 bg-amber-50 text-amber-900',
       ]"
       data-test="queue-batch-result"
@@ -721,33 +721,33 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
     </div>
 
     <div v-if="!targetSubmission" class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      <div class="rounded-xl border border-neutral-200 bg-white p-3">
+      <div class="rounded-xl border border-neutral-200 bg-surface p-3">
         <div class="text-xs uppercase text-neutral-500">
           {{ t('payroll.submissions.queue.summary_total') }}
         </div>
         <div class="mt-1 text-2xl font-semibold text-neutral-900">{{ summary.total }}</div>
       </div>
-      <div class="rounded-xl border border-neutral-200 bg-white p-3">
+      <div class="rounded-xl border border-neutral-200 bg-surface p-3">
         <div class="text-xs uppercase text-neutral-500">
           {{ t('payroll.submissions.queue.summary_ready') }}
         </div>
-        <div class="mt-1 text-2xl font-semibold text-emerald-700">{{ summary.ready }}</div>
+        <div class="mt-1 text-2xl font-semibold text-success-800">{{ summary.ready }}</div>
       </div>
-      <div class="rounded-xl border border-neutral-200 bg-white p-3">
+      <div class="rounded-xl border border-neutral-200 bg-surface p-3">
         <div class="text-xs uppercase text-neutral-500">
           {{ t('payroll.submissions.queue.summary_blocked') }}
         </div>
         <div class="mt-1 text-2xl font-semibold text-neutral-700">{{ summary.blocked }}</div>
       </div>
-      <div class="rounded-xl border border-neutral-200 bg-white p-3">
+      <div class="rounded-xl border border-neutral-200 bg-surface p-3">
         <div class="text-xs uppercase text-neutral-500">
           {{ t('payroll.submissions.queue.summary_overdue') }}
         </div>
-        <div class="mt-1 text-2xl font-semibold text-rose-700">{{ summary.overdue }}</div>
+        <div class="mt-1 text-2xl font-semibold text-danger-700">{{ summary.overdue }}</div>
       </div>
     </div>
 
-    <div class="flex flex-wrap items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3">
+    <div class="flex flex-wrap items-center gap-3 rounded-xl border border-neutral-200 bg-surface p-3">
       <button v-if="targetSubmission" type="button" :class="btnOutlineSm('neutral')"
         data-test="queue-clear-target" :disabled="batch !== null" @click="emit('clear-target')">
         {{ t('payroll.submissions.queue.show_all_for_target', { id: targetSubmission }) }}
@@ -827,7 +827,7 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
           <tbody class="divide-y divide-neutral-100">
             <template v-for="item in items" :key="item.submission_id">
             <tr
-              :class="item.deadline.is_overdue ? 'bg-rose-50/50' : ''"
+              :class="item.deadline.is_overdue ? 'bg-danger-50/50' : ''"
               data-test="queue-row"
             >
               <td class="px-3 py-2 align-top">
@@ -901,7 +901,7 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
                 </p>
                 <p
                   v-if="item.attempt?.error_message"
-                  class="mt-1 max-w-md text-xs text-rose-700"
+                  class="mt-1 max-w-md text-xs text-danger-700"
                   data-test="queue-attempt-error"
                 >
                   {{ t('payroll.submissions.queue.last_attempt_failed', {
@@ -1073,7 +1073,7 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
         <article
           v-for="item in items"
           :key="item.submission_id"
-          class="rounded-xl border border-neutral-200 bg-white p-3"
+          class="rounded-xl border border-neutral-200 bg-surface p-3"
         >
           <div class="flex items-start justify-between gap-2">
             <label class="flex items-start gap-2">

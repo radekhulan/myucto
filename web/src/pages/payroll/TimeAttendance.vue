@@ -3820,7 +3820,7 @@ onMounted(async () => {
                     class="mt-1 max-w-prose leading-snug"
                     :data-test="`overtime-finding-${finding.code}`"
                   >
-                    <span class="mr-2 rounded bg-white/70 px-1.5 py-0.5 text-[11px] font-medium">{{ finding.provision }}</span>
+                    <span class="mr-2 rounded bg-surface/70 px-1.5 py-0.5 text-[11px] font-medium">{{ finding.provision }}</span>
                     {{ finding.code === 'overtime_manual_summary_review_required' ? t('payroll.time.overtime.manual_review') : finding.message }}
                   </p>
                   <p class="mt-1 text-xs">{{ overtimeYearSummary(item) }} {{ overtimeConsentSummary(item) }}</p>
@@ -3859,7 +3859,7 @@ onMounted(async () => {
                     class="mt-1 max-w-prose leading-snug"
                     :data-test="`juvenile-finding-${finding.code}`"
                   >
-                    <span class="mr-2 rounded bg-white/70 px-1.5 py-0.5 text-[11px] font-medium">{{ finding.provision }}</span>
+                    <span class="mr-2 rounded bg-surface/70 px-1.5 py-0.5 text-[11px] font-medium">{{ finding.provision }}</span>
                     {{ finding.message }}
                   </p>
                 </div>
@@ -3891,7 +3891,7 @@ onMounted(async () => {
               :key="finding.code + finding.scope_from"
               class="mt-1 leading-snug"
             >
-              <span class="mr-2 rounded bg-white/70 px-1.5 py-0.5 text-[11px] font-medium">{{ finding.provision }}</span>
+              <span class="mr-2 rounded bg-surface/70 px-1.5 py-0.5 text-[11px] font-medium">{{ finding.provision }}</span>
               {{ finding.code === 'overtime_manual_summary_review_required' ? t('payroll.time.overtime.manual_review') : finding.message }}
             </p>
             <p class="mt-1 text-xs">{{ overtimeYearSummary(item) }} {{ overtimeConsentSummary(item) }}</p>
@@ -3901,7 +3901,7 @@ onMounted(async () => {
             <p class="text-xs font-semibold uppercase tracking-wide">{{ t('payroll.time.juvenile.title') }}</p>
             <p class="mt-1 text-xs leading-snug">{{ t('payroll.time.juvenile.hint') }}</p>
             <p v-for="finding in item.juvenile_work_time" :key="finding.code + finding.scope_from" class="mt-1 leading-snug">
-              <span class="mr-2 rounded bg-white/70 px-1.5 py-0.5 text-[11px] font-medium">{{ finding.provision }}</span>
+              <span class="mr-2 rounded bg-surface/70 px-1.5 py-0.5 text-[11px] font-medium">{{ finding.provision }}</span>
               {{ finding.message }}
             </p>
           </div>
