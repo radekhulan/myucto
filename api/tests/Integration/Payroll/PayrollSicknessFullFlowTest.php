@@ -127,6 +127,58 @@ final class PayrollSicknessFullFlowTest extends TestCase
     }
 
     /**
+     * Dávka náleží z každého zaměstnání zvlášť (§ 5 a § 14 zák. č. 187/2006 Sb.):
+     * neschopnost jedné osoby dá dva případy a každá věta nese příjmy svého vztahu.
+     */
+    public function testConcurrentEmploymentsHaveTheirOwnCaseAndDecisiveIncome(): void
+    {
+        $person = $this->sicknessPerson(21, 'Jana Souběžná');
+        $second = $this->createEmployment(
+            $this->officeId,
+            $person['name'],
+            22,
+            'dpc',
+            'dpc',
+            40,
+            10_000,
+            existingEmployeeId: $person['employee_id'],
+        );
+        $this->completeJmhzEmployment($second, withIdentity: false);
+        $this->cashPayout($person['employee_id']);
+        $dpn = ['first_day_fully_worked' => false, 'insurance_eligibility_confirmed' => true, 'conflicting_benefit_excluded' => true];
+        $cases = $this->service(SicknessCaseService::class);
+        $xml = [];
+        $caseIds = [];
+        foreach ([[$person['employment_id'], 4_000_000, 'E1111111'], [$second['employment_id'], 1_500_000, 'E2222222']] as [$employmentId, $income, $decision]) {
+            $average = $this->createApprovedAverage($employmentId, 2);
+            $this->publishShifts($employmentId, self::workdays('2026-06'));
+            $approved = $this->approveAbsence($employmentId, 'dpn', '2026-06-08', '2026-06-26', (int) $average['id'], $dpn);
+            self::assertSame('created', $approved['sickness_case']['outcome'], json_encode($approved['sickness_case']) ?: '');
+            $caseId = (int) $approved['sickness_case']['case_id'];
+            $case = $cases->requireCase($this->supplierId, self::ENVIRONMENT, $caseId);
+            self::assertSame($employmentId, (int) $case['employment_id']);
+            $cases->update($this->supplierId, self::ENVIRONMENT, $caseId, (int) $case['row_version'], [
+                'decision_number' => $decision,
+                'daily_working_hours' => '8',
+                'decisive_months' => array_map(
+                    static fn (array $month): array => ['income_minor' => $income] + $month,
+                    self::manualMonths('2026-01', '2026-05'),
+                ),
+            ]);
+            $caseIds[] = $caseId;
+        }
+        self::assertCount(2, array_unique($caseIds));
+        foreach ($caseIds as $caseId) {
+            $xml[] = (string) $this->service(SicknessSubmissionService::class)
+                ->preview($this->supplierId, self::ENVIRONMENT, $caseId, SicknessDocumentKind::Nempri)['xml'];
+        }
+        self::assertStringContainsString('<zapocitatelnyPrijemCelkem>200000</zapocitatelnyPrijemCelkem>', $xml[0]);
+        self::assertStringContainsString('<zapocitatelnyPrijemCelkem>75000</zapocitatelnyPrijemCelkem>', $xml[1]);
+        self::assertStringContainsString('E1111111', $xml[0]);
+        self::assertStringNotContainsString('E1111111', $xml[1]);
+    }
+
+    /**
      * C-24: potvrzení „první směna celá odpracována" u schválené DPN se musí
      * propsat do případu jako „pracoval v den vzniku"; dřív NEMPRI hlásilo false.
      */

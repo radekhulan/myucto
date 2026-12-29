@@ -1,5 +1,5 @@
 {
-  "max_gaps": 5,
+  "max_gaps": 3,
   "axes": {
     "prelom_roku": "Událost, výplata nebo podání přes 31. 12. (pravidla dvou let, tiskopis dvou let)",
     "prevzato": "Období před začátkem vedení mezd v MyÚčtu nebo předchozí plátce",
@@ -248,7 +248,9 @@
           ]
         },
         "znovu_po_zamitnuti": {
-          "gap": "Opakované vystavení potvrzení po opravě mzdy zaměstnance, který už dřívější vydání dostal, nemá test."
+          "tests": [
+            "AnnualTaxCertificateSnapshotBuilderIntegrationTest::testBuildsAndArchivesBothImmutable2026Certificates"
+          ]
         },
         "soubeh": {
           "tests": [
@@ -428,7 +430,9 @@
           ]
         },
         "soubeh": {
-          "gap": "Dávka téže osoby ze dvou souběžných zaměstnání (dvě přílohy) nemá test celé cesty."
+          "tests": [
+            "PayrollSicknessFullFlowTest::testConcurrentEmploymentsHaveTheirOwnCaseAndDecisiveIncome"
+          ]
         },
         "hranice": {
           "tests": [
