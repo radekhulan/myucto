@@ -5404,6 +5404,11 @@
         "support_required": "Přípravu platby se nepodařilo dokončit. Obnovte přehled a zkuste ji znovu. Pokud se problém opakuje, předejte správci druh platby, revizi a technické podrobnosti níže. Schválenou mzdu kvůli této hlášce neměňte.",
         "open_institution_accounts": "Otevřít účty institucí",
         "open_person_accounts": "Otevřít výplatní účty zaměstnance",
+        "open_people": "Otevřít dotčené zaměstnance",
+        "open_accident_rate": "Otevřít sazbu zákonného pojištění",
+        "open_settings": "Otevřít nastavení mezd",
+        "open_enforcement_case": "Otevřít exekuční případ",
+        "open_insolvency": "Otevřít insolvence",
         "unknown_posting_reason": "Důvod nezaúčtování aplikace neumí vysvětlit. Požádejte správce o kontrolu a předejte mu technické podrobnosti níže."
       }
     },

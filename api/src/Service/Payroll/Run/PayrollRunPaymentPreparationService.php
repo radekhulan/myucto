@@ -177,10 +177,20 @@ final class PayrollRunPaymentPreparationService
         if ($people === []) {
             return;
         }
+        throw new PayrollRunSnapshotFixableException(
+            'payout_rule_missing',
+            self::missingPayoutRulesMessage($people),
+            self::missingPayoutRulesPath($people, $inputSnapshot),
+        );
+    }
+
+    /** @param list<array{entity_type:string,entity_id:int,label:string}> $people */
+    public static function missingPayoutRulesMessage(array $people): string
+    {
         $missing = array_column($people, 'label');
         sort($missing, SORT_STRING);
 
-        $message = sprintf(
+        return sprintf(
             count($missing) === 1
                 ? 'Platby nelze připravit: %s nemá nastavené výplatní pravidlo, '
                     . 'takže není kam poslat čistou mzdu. Na kartě zaměstnance '
@@ -193,11 +203,33 @@ final class PayrollRunPaymentPreparationService
                     . 'podkladů se nová pravidla dostanou až novou revizí.',
             implode(', ', $missing),
         );
-        $code = 'payout_rule_missing';
-        $guidance = PayrollRunIssueGuidance::describe($code, count($people) === 1 ? $people[0]['entity_id'] : null);
-        throw new PayrollRunSnapshotFixableException($code, $message, $guidance['remediation_path']);
     }
 
+    /**
+     * Jedna osoba vede na svou kartu, více osob na seznam zúžený právě na ně.
+     *
+     * @param list<array{entity_type:string,entity_id:int,label:string}> $people
+     * @param array<string,mixed> $inputSnapshot
+     */
+    public static function missingPayoutRulesPath(array $people, array $inputSnapshot): string
+    {
+        $periodStart = $inputSnapshot['period_start'] ?? null;
+        $paymentDate = $inputSnapshot['payment_date'] ?? null;
+        if (count($people) > 1 && is_string($periodStart) && is_string($paymentDate)) {
+            return PayrollRunIssueGuidance::peopleListPath('payout_rule_missing', $periodStart, $paymentDate);
+        }
+
+        return PayrollRunIssueGuidance::describe(
+            'payout_rule_missing',
+            count($people) === 1 ? $people[0]['entity_id'] : null,
+        )['remediation_path'];
+    }
+
+    /**
+     * @param array<string,mixed> $inputSnapshot
+     * @param array<int,true> $withoutPayout osoby, kterým se nic nevyplácí
+     * @return list<array{entity_type:string,entity_id:int,label:string}>
+     */
     public static function missingPayoutRules(array $inputSnapshot, array $withoutPayout = []): array
     {
         $people = $inputSnapshot['people'] ?? null;

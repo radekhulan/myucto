@@ -9,6 +9,7 @@ use MyInvoice\Service\Payroll\Net\PayoutAllocation;
 use MyInvoice\Service\Payroll\Net\PayoutAllocationRequest;
 use MyInvoice\Service\Payroll\Net\PayoutAllocationService;
 use MyInvoice\Service\Payroll\Net\PayrollPartnerSettlement;
+use MyInvoice\Service\Payroll\Run\PayrollRunPaymentPreparationService;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 
 final class PayrollNetWageLiabilityMaterializer
@@ -86,6 +87,7 @@ final class PayrollNetWageLiabilityMaterializer
                 );
             }
 
+            $this->assertPayoutRules($input, $storedPeople);
             $targets = [];
             foreach ($storedPeople as $employeeId => $stored) {
                 $personTargets = $this->personTargets(
@@ -341,6 +343,32 @@ final class PayrollNetWageLiabilityMaterializer
 
     /**
      * @param array<string,mixed> $input
+     * @param array<int,array{result:array<string,mixed>,hash:string}> $storedPeople
+     */
+    private function assertPayoutRules(array $input, array $storedPeople): void
+    {
+        $withoutPayout = array_map(
+            static fn (): bool => true,
+            array_filter(
+                $storedPeople,
+                static fn (array $stored): bool =>
+                    ($stored['result']['payable_after_enforcement_minor'] ?? 0) <= 0,
+            ),
+        );
+        $people = PayrollRunPaymentPreparationService::missingPayoutRules($input, $withoutPayout);
+        if ($people === []) {
+            return;
+        }
+        throw new PayrollPaymentPreparationException(
+            'payout_rule_missing',
+            PayrollRunPaymentPreparationService::missingPayoutRulesMessage($people),
+            count($people) === 1 ? $people[0]['entity_id'] : null,
+            PayrollRunPaymentPreparationService::missingPayoutRulesPath($people, $input),
+        );
+    }
+
+    /**
+     * @param array<string,mixed> $input
      * @return array<int,array<string,mixed>>
      */
     private function snapshotPeople(array $input): array
@@ -502,7 +530,8 @@ final class PayrollNetWageLiabilityMaterializer
             return [];
         }
         if (!array_key_exists('payout_accounts', $personSnapshot)) {
-            throw new \DomainException(
+            throw new PayrollPaymentPreparationException(
+                'revision_outdated',
                 "Revize osoby {$employeeId} neobsahuje zmrazené výplatní účty. "
                 . 'Pro platby vytvořte opravnou revizi z aktuálních podkladů.',
             );
@@ -515,7 +544,15 @@ final class PayrollNetWageLiabilityMaterializer
         $requests = $this->allocationRequests(
             $personSnapshot['payout_rules'] ?? null,
         );
-        $allocationResult = $this->allocations->allocate($payable, $requests);
+        try {
+            $allocationResult = $this->allocations->allocate($payable, $requests);
+        } catch (\InvalidArgumentException|\DomainException $exception) {
+            throw new PayrollPaymentPreparationException(
+                'payout_rule_invalid',
+                $exception->getMessage(),
+                $employeeId,
+            );
+        }
 
         $targets = [];
         foreach ($allocationResult->allocations as $allocation) {
@@ -792,10 +829,12 @@ final class PayrollNetWageLiabilityMaterializer
             if ($verifiedDate > PayrollInstitutionVerificationWindow::latestAcceptable(
                 $paymentDate,
             )) {
-                throw new \DomainException(
+                throw new PayrollPaymentPreparationException(
+                    'person_account_verified_late',
                     "Zmrazený účet {$id} je ověřen až po datu výplaty "
                     . "({$verifiedOn} > {$paymentDate}). Ověřte účet dřívějším "
                     . 'dokladem, nebo nejdřív dopočítejte starší období.',
+                    $employeeId,
                 );
             }
             $accounts[$id] = [
@@ -870,8 +909,10 @@ final class PayrollNetWageLiabilityMaterializer
         $accountId = (int) $match[1];
         $account = $accounts[$accountId] ?? null;
         if ($account === null) {
-            throw new \DomainException(
+            throw new PayrollPaymentPreparationException(
+                'payout_rule_invalid',
                 "Bankovní cíl account:{$accountId} není ve zmrazených účtech.",
+                $employeeId,
             );
         }
 

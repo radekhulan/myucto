@@ -11,6 +11,7 @@ use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\Payroll\PayrollPaymentLiabilityRepository;
 use MyInvoice\Service\Payroll\Net\PayoutAllocationService;
 use MyInvoice\Service\Payroll\Payment\PayrollNetWageLiabilityMaterializer;
+use MyInvoice\Service\Payroll\Payment\PayrollPaymentPreparationException;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Run\PayrollRunSnapshotBatchLoader;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
@@ -123,9 +124,11 @@ final class PayrollPayoutRuleNetWageGapTest extends TestCase
                 $this->userId,
             );
             self::fail('Bez výplatního pravidla nesmí závazek vzniknout.');
-        } catch (\InvalidArgumentException $exception) {
+        } catch (PayrollPaymentPreparationException $exception) {
+            self::assertSame('payout_rule_missing', $exception->reason);
+            self::assertSame($this->employeeId, $exception->employeeId);
             self::assertStringContainsString(
-                'alokační pravidla',
+                'nemá nastavené výplatní pravidlo',
                 $exception->getMessage(),
             );
         }

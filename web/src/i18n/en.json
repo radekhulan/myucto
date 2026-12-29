@@ -5404,6 +5404,11 @@
         "support_required": "The payment could not be prepared. Refresh the overview and try again. If the problem persists, share the payment type, revision and technical details below with your administrator. Do not change approved payroll because of this message.",
         "open_institution_accounts": "Open institution accounts",
         "open_person_accounts": "Open employee payout accounts",
+        "open_people": "Open the affected employees",
+        "open_accident_rate": "Open the statutory accident insurance rate",
+        "open_settings": "Open payroll settings",
+        "open_enforcement_case": "Open the enforcement case",
+        "open_insolvency": "Open insolvency cases",
         "unknown_posting_reason": "The application cannot explain why this payment was not posted. Ask your administrator to investigate and share the technical details below."
       }
     },
