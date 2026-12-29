@@ -1456,7 +1456,8 @@
         "2550_purchase_invoice_advance_amount_source.sql",
         "2551_payroll_vozp_hoz_recipient.sql",
         "2552_payroll_component_jmhz_catalog_1_4_2_12_revision.sql",
-        "2553_consumer_sale.sql"
+        "2553_consumer_sale.sql",
+        "2554_payroll_late_tax_declaration.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -13646,6 +13647,9 @@
                 "filing_obligation": "enum('unknown','none','required') NOT NULL DEFAULT 'unknown'",
                 "filing_obligation_reason": "varchar(500) NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "late_declaration_evidence_reference": "varchar(500) NULL DEFAULT NULL",
+                "late_declaration_months_mask": "char(12) NULL DEFAULT NULL",
+                "late_declaration_signed_on": "date NULL DEFAULT NULL",
                 "note": "varchar(1000) NULL DEFAULT NULL",
                 "other_household_caregiver_status": "enum('unknown','none','present') NOT NULL DEFAULT 'unknown'",
                 "prior_documents_received_on": "date NULL DEFAULT NULL",
@@ -13673,6 +13677,7 @@
                 "fk_payroll_annual_settlement_request_employee": "(supplier_id, employee_id) -> payroll_employees (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": {
+                "chk_payroll_annual_settlement_request_late_months": "`late_declaration_months_mask` is null or `late_declaration_months_mask` regexp '^[AN]{12}$' and `late_declaration_months_mask` like '%A%'",
                 "chk_payroll_annual_settlement_request_year": "`tax_year` between 2000 and 2199"
             }
         },

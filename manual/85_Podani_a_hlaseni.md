@@ -3479,8 +3479,9 @@ z dokončeného ročního zúčtování. Částka se z povinnosti znovu neodeč�
 pod ročním zúčtováním a roční uzávěrkou. Vybíráte rok (výchozí je loňský)
 a typ vyúčtování: řádné, řádné opravné, dodatečné nebo dodatečné opravné.
 U obou dodatečných variant se navíc zadává datum zjištění důvodů (§ 141
-odst. 5 daňového řádu). Víc se ručně vyplnit nedá: **žádnou částku ani řádek
-nelze přepsat**, podklad je průmět schválených mzdových běhů a v roce
+odst. 5 daňového řádu). Kromě srážkové daně z mezd vyplacených mimo aplikaci
+(viz níže) se víc ručně vyplnit nedá: **žádnou částku ani řádek nelze
+přepsat**, podklad je průmět schválených mzdových běhů a v roce
 přechodu i počátečních stavů za převzaté měsíce.
 
 Pokud jsou dostupné oba tiskopisy, panel ukazuje tři dlaždice (zálohy, které měly být sraženy, skutečně
@@ -3499,6 +3500,16 @@ a počáteční stav za ten měsíc chybí, vyúčtování se nesestaví: panel 
 komu a za které měsíce chybí, s odkazem na kartu zaměstnance. Jak převzaté
 měsíce doplnit, popisuje kapitola
 [Přechod mezd v průběhu roku](113_Prechod_mezd_v_prubehu_roku.md).
+
+**Srážková daň ze mzdy vyplacené mimo MyÚčto.** Srážková daň patří do měsíce
+výplaty. Začnete-li v MyÚčtu lednovou mzdou, prosincová mzda vyplacená v lednu
+z předchozího programu v podkladu chybí a panel na to upozorní. Doplňte pod
+tabulkou měsíc výplaty a sraženou daň a klikněte na **Doplnit do vyúčtování**.
+Pokud daň sražena nebyla, zadejte nulu. Částka se uvede i jako odvedená, proto
+ji ověřte proti osobnímu daňovému účtu. Údaj platí pro zobrazený náhled
+a stažené XML DPSVD2 a neukládá se. Při dalším stažení, třeba opravného
+vyúčtování, ho zadejte znovu. Je-li předchozí měsíc v MyÚčtu zpracovaný,
+doplnění se nenabízí.
 
 Podklad je vždy zmrazený výsledek schválených revizí nebo uložené počáteční
 stavy, nikdy nový výpočet. Do přílohy č. 1 se počítají zaměstnanci podle obce
@@ -3571,9 +3582,17 @@ Podklad je zmrazený výsledek schválených mzdových revizí za daný měsíc,
 sečtený přes všechny mzdové účtárny firmy; žádost jde na jeden finanční úřad
 za celou firmu. Druhý výpočet nevzniká. Rozdělení mezi obě žádosti
 potřebovalo pravidlo, které zákon nedává, a je zvolené takto: **sražené
-zálohy kryjí nejdřív měsíční bonusy, zbytek doplatky**. Obě žádosti musí dát
+zálohy kryjí nejdřív měsíční bonusy, pak doplatek na bonusu a nakonec
+přeplatek na dani**. Od roku 2027 se k zálohám počítají i zálohy ze
+samostatného základu podle § 6 odst. 4.
+
+**Přeplatek na dani z ročního zúčtování do žádosti nepatří.** Aplikace ho
+v náhledu uvede zvlášť. Přesáhne-li zálohy měsíce, odečtěte ho od dalších
+odvodů záloh, nejdéle do konce roku, nebo požádejte finanční úřad o vrácení
+přeplatku (§ 38ch odst. 5). Obě žádosti a nezapočtený přeplatek musí dát
 dohromady přesně tu částku, kterou aplikace zaúčtovala jako pohledávku za
-finančním úřadem; nesouhlas by podání zastavil. V jedenácti měsících v roce,
+finančním úřadem; nesouhlas by podání zastavil. Zastaví ho i neshoda mezi
+doplatkem ve mzdě a provedeným ročním zúčtováním. V jedenácti měsících v roce,
 kdy se roční zúčtování nevyplácí, na pořadí stejně nezáleží.
 
 Vyžaduje se zapnuté vedení mezd, oprávnění ke mzdovým sestavám a k exportu.

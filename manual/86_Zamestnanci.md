@@ -294,7 +294,13 @@ revizi, otevřete opravnou revizi mezd, aby převzala doplněný údaj.
    domácnosti. U uplatněných dětí zvolte pořadí 1, 2 nebo 3 pro třetí a další
    dítě. Pro neuplatněné dítě použijte **N**. Na tiskopisu je pět řádků.
    Údaje o druhém poplatníkovi v bodě c) na straně 2 doplňte ručně.
-5. Vytiskněte obě strany. Po kontrole a skutečném podpisu zapište datum
+5. Podepisuje-li zaměstnanec prohlášení až zpětně k ročnímu zúčtování,
+   zaškrtněte **Dodatečné prohlášení k ročnímu zúčtování (označení XD)**
+   a vyberte měsíce, za které ho činí. Tiskopis pak označí prohlášení, slevy
+   i děti značkou XD a doplní měsíce. U základní slevy se měsíce podle pokynů
+   na tiskopisu neuvádějí. Liší-li se nároky podle měsíců, vytiskněte pro
+   každé období samostatné prohlášení.
+6. Vytiskněte obě strany. Po kontrole a skutečném podpisu zapište datum
    a stav do zákonné evidence. Stažení ani tisk stav podpisu, slevy, děti
    ani vypočtené mzdy nezmění.
 

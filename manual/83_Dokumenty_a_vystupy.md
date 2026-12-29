@@ -307,6 +307,8 @@ pro příjmy zdaněné srážkou. Za rok 2027 se použije **25 5460 vzor 34** a 
 Druhý tiskopis v roce 2027 zachycuje příjmy se zálohou ze samostatného základu.
 Částky kontrolujte odděleně. Zálohové potvrzení uchovává stav prohlášení
 i měsíce podpisu. Jméno a příjmení systém z celého jména neodhaduje.
+Tiskopisy se vyplňují v celých Kč. Haléře v měsíčních příjmech vystavení nebrání,
+na nejbližší korunu se zaokrouhlí až roční úhrn příjmů.
 
 U studenta doplňte do řádku 13 vzoru 34 název školy podle potvrzení o studiu.
 Aplikace vyplní měsíce. Dokladový odkaz není názvem školy. Pokud podklady
