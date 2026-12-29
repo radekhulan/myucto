@@ -7135,6 +7135,11 @@ export type PayrollAnnualSettlementBlocker =
   | 'ruleset_year_not_covered'
   | 'request_date_missing'
   | 'prior_documents_date_missing'
+  | 'late_declaration_incomplete'
+  | 'late_declaration_after_deadline'
+  | 'late_declaration_date_invalid'
+  | 'late_declaration_month_already_signed'
+  | 'late_declaration_month_without_employment'
   | 'annual_claims_inconsistent'
   | 'annual_claim_evidence_unverified'
   | 'spouse_credit_conditions_not_met'
@@ -7155,6 +7160,10 @@ export interface PayrollAnnualSettlementRequest {
   annual_claims_note: string | null
   other_household_caregiver_status: PayrollAnnualSettlementCaregiverStatus
   other_household_caregivers: PayrollAnnualSettlementCaregiver[]
+  /** § 38k odst. 7: dodatečné prohlášení k dani, měsíce jako maska „A"/„N" od ledna. */
+  late_declaration_signed_on?: string | null
+  late_declaration_months_mask?: string | null
+  late_declaration_evidence_reference?: string | null
   note: string | null
   row_version: number
 }
@@ -7501,6 +7510,10 @@ export interface PayrollAnnualSettlementRequestPayload {
   annual_claims_note: string | null
   other_household_caregiver_status: PayrollAnnualSettlementCaregiverStatus
   other_household_caregivers: PayrollAnnualSettlementCaregiver[]
+  /** § 38k odst. 7: dodatečné prohlášení k dani, měsíce jako maska „A"/„N" od ledna. */
+  late_declaration_signed_on: string | null
+  late_declaration_months_mask: string | null
+  late_declaration_evidence_reference: string | null
   note: string | null
   row_version?: number
 }

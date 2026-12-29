@@ -132,6 +132,10 @@ const form = ref({
   annual_claims_note: '',
   other_household_caregiver_status: 'unknown' as PayrollAnnualSettlementCaregiverStatus,
   other_household_caregivers: [] as CaregiverForm[],
+  late_declaration: false,
+  late_declaration_signed_on: '',
+  late_declaration_months: [] as number[],
+  late_declaration_evidence_reference: '',
   note: '',
   row_version: 0,
 })
@@ -359,6 +363,7 @@ const priorEmployersField = ref<HTMLSelectElement | null>(null)
 const filingObligationField = ref<HTMLSelectElement | null>(null)
 const annualClaimsField = ref<HTMLSelectElement | null>(null)
 const caregiverStatusField = ref<HTMLSelectElement | null>(null)
+const lateDeclarationField = ref<HTMLInputElement | null>(null)
 
 const BLOCKER_FIELDS: Record<string, () => HTMLElement | null> = {
   request_date_missing: () => requestedOnField.value,
@@ -373,6 +378,12 @@ const BLOCKER_FIELDS: Record<string, () => HTMLElement | null> = {
   annual_only_claims_unsupported: () => annualClaimsField.value,
   annual_claims_inconsistent: () => annualClaimsField.value,
   child_jmhz_evidence_incomplete: () => caregiverStatusField.value,
+  declaration_not_signed: () => lateDeclarationField.value,
+  late_declaration_incomplete: () => lateDeclarationField.value,
+  late_declaration_after_deadline: () => lateDeclarationField.value,
+  late_declaration_date_invalid: () => lateDeclarationField.value,
+  late_declaration_month_already_signed: () => lateDeclarationField.value,
+  late_declaration_month_without_employment: () => lateDeclarationField.value,
 }
 
 /** Překážky, které se opravují v kartě zaměstnance (evidence dětí). */
@@ -615,6 +626,14 @@ async function select(employeeId: number, saved?: Section): Promise<void> {
         birth_date: row.birth_date,
         months: maskToMonths(row.months_mask),
       })),
+      late_declaration: Boolean(
+        response.request.late_declaration_signed_on
+        || response.request.late_declaration_months_mask
+        || response.request.late_declaration_evidence_reference,
+      ),
+      late_declaration_signed_on: response.request.late_declaration_signed_on ?? '',
+      late_declaration_months: maskToMonths(response.request.late_declaration_months_mask ?? ''),
+      late_declaration_evidence_reference: response.request.late_declaration_evidence_reference ?? '',
       note: response.request.note ?? '',
       row_version: response.request.row_version,
     }
@@ -1007,6 +1026,15 @@ async function saveRequest(): Promise<void> {
             months_mask: monthsToMask(row.months),
           }))
         : [],
+      late_declaration_signed_on: form.value.late_declaration
+        ? form.value.late_declaration_signed_on || null
+        : null,
+      late_declaration_months_mask: form.value.late_declaration && form.value.late_declaration_months.length > 0
+        ? monthsToMask(form.value.late_declaration_months)
+        : null,
+      late_declaration_evidence_reference: form.value.late_declaration
+        ? form.value.late_declaration_evidence_reference.trim() || null
+        : null,
       note: form.value.note || null,
       ...(form.value.row_version > 0 ? { row_version: form.value.row_version } : {}),
     })
@@ -2039,6 +2067,70 @@ onMounted(async () => {
                     {{ t('payroll.annual_settlement.caregiver_add') }}
                   </button>
                 </template>
+              </fieldset>
+
+              <fieldset
+                :disabled="!canWrite || Boolean(preview?.already_settled)"
+                class="sm:col-span-2 rounded-md border border-neutral-200 p-3"
+                data-test="annual-settlement-late-declaration-fields"
+              >
+                <label class="flex items-start gap-2 text-sm text-neutral-700">
+                  <input
+                    ref="lateDeclarationField"
+                    v-model="form.late_declaration"
+                    type="checkbox"
+                    class="mt-0.5"
+                    data-test="annual-settlement-late-declaration"
+                  >
+                  {{ t('payroll.annual_settlement.late_declaration') }}
+                </label>
+                <span class="mt-1 block text-xs text-neutral-500">
+                  {{ t('payroll.annual_settlement.late_declaration_hint', { year: year + 1 }) }}
+                </span>
+                <div v-if="form.late_declaration" class="mt-3 grid gap-3 sm:grid-cols-2">
+                  <label class="block">
+                    <span class="mb-1 block text-xs font-medium text-neutral-600">
+                      {{ t('payroll.annual_settlement.late_declaration_signed_on') }}
+                    </span>
+                    <DateInput
+                      v-model="form.late_declaration_signed_on"
+                      data-test="annual-settlement-late-declaration-signed-on"
+                      class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm text-neutral-900" />
+                  </label>
+                  <label class="block">
+                    <span class="mb-1 block text-xs font-medium text-neutral-600">
+                      {{ t('payroll.annual_settlement.late_declaration_evidence') }}
+                    </span>
+                    <input
+                      v-model="form.late_declaration_evidence_reference"
+                      type="text"
+                      maxlength="500"
+                      :placeholder="t('payroll.annual_settlement.late_declaration_evidence_placeholder')"
+                      data-test="annual-settlement-late-declaration-evidence"
+                      class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm text-neutral-900"
+                    >
+                  </label>
+                  <fieldset class="sm:col-span-2">
+                    <legend class="text-xs font-medium text-neutral-600">
+                      {{ t('payroll.annual_settlement.late_declaration_months') }}
+                    </legend>
+                    <div class="mt-2 flex flex-wrap gap-2">
+                      <label
+                        v-for="month in MONTHS"
+                        :key="month"
+                        class="inline-flex items-center gap-1 rounded-md border border-neutral-200 px-2 py-1 text-xs text-neutral-700"
+                      >
+                        <input
+                          v-model="form.late_declaration_months"
+                          type="checkbox"
+                          :value="month"
+                          :data-test="`annual-settlement-late-declaration-month-${month}`"
+                        >
+                        {{ monthLabel(month) }}
+                      </label>
+                    </div>
+                  </fieldset>
+                </div>
               </fieldset>
 
               <label class="block sm:col-span-2">
