@@ -440,7 +440,8 @@ function blockerGroupTarget(group: BlockerGroup, payrollRun: PayrollRun): RouteL
 function groupLabels(group: BlockerGroup): string[] {
   return group.entityIds
     .slice(0, 10)
-    .map((entityId, index) => remediationLabel(group.blocker, entityId, index))
+    .map(entityId => entityName(group.blocker, entityId))
+    .filter((name): name is string => name !== null)
 }
 
 /**
@@ -461,30 +462,27 @@ function entityIdPreview(entityIds: number[]): string {
   return entityIds.length > 10 ? `${visible}, …` : visible
 }
 
+/** Jméno dotčeného záznamu; `null` = nález na firmě nebo běhu, nebo záznam bez známého jména. */
+function entityName(blocker: PayrollJmhzXmlDryRunBlocker, entityId: number): string | null {
+  if (blocker.entity_type === 'component') return remediationComponents.value[entityId] ?? null
+  if (blocker.entity_type === 'employment') {
+    const employment = remediationEmployments.value.find(item => item.id === entityId)
+    return employment === undefined
+      ? null
+      : [employment.full_name, personalNumberLabel(t, employment.code)].filter(part => part !== '').join(' · ')
+  }
+  return ['person', 'employee'].includes(blocker.entity_type)
+    ? remediationEmployments.value.find(item => item.employee_id === entityId)?.full_name ?? null
+    : null
+}
+
 function remediationLabel(
   blocker: PayrollJmhzXmlDryRunBlocker,
   entityId: number,
   index: number,
 ): string {
-  if (blocker.entity_type === 'component') {
-    return remediationComponents.value[entityId]
-      ?? t('payroll.submissions.overview.jmhz_dry_run_actions.record', {
-        number: index + 1,
-      })
-  }
-  const employment = blocker.entity_type === 'employment'
-    ? remediationEmployments.value.find(item => item.id === entityId)
-    : ['person', 'employee'].includes(blocker.entity_type)
-      ? remediationEmployments.value.find(item => item.employee_id === entityId)
-      : undefined
-  if (employment !== undefined) {
-    return blocker.entity_type === 'employment'
-      ? [employment.full_name, personalNumberLabel(t, employment.code)].filter(part => part !== '').join(' · ')
-      : employment.full_name
-  }
-  return t('payroll.submissions.overview.jmhz_dry_run_actions.record', {
-    number: index + 1,
-  })
+  return entityName(blocker, entityId)
+    ?? t('payroll.submissions.overview.jmhz_dry_run_actions.record', { number: index + 1 })
 }
 
 interface ControlGroup {

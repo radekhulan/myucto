@@ -104,6 +104,130 @@ final class AnnualTaxCertificatePaymentEvidenceProvider
         string $cutoff,
         array $partnerSettlements = [],
     ): array {
+        try {
+            return $this->proveRevision(
+                $supplierId,
+                $employeeId,
+                $runId,
+                $revisionId,
+                $expectedNetMinorUnits,
+                $cutoff,
+                $partnerSettlements,
+            );
+        } catch (\DomainException $exception) {
+            $message = $this->periodLabel($supplierId, $runId) . $exception->getMessage();
+            throw $exception instanceof PayrollDocumentPaymentMissingException
+                ? new PayrollDocumentPaymentMissingException($message, 0, $exception)
+                : new \DomainException($message, 0, $exception);
+        }
+    }
+
+    private function periodLabel(int $supplierId, int $runId): string
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT period_start FROM payroll_runs WHERE supplier_id = ? AND id = ?',
+        );
+        $statement->execute([$supplierId, $runId]);
+        $periodStart = $statement->fetchColumn();
+
+        return is_string($periodStart)
+            ? 'Mzda za ' . substr($periodStart, 5, 2) . '/' . substr($periodStart, 0, 4) . ': '
+            : '';
+    }
+
+    /**
+     * Doloží, že schválená čistá mzda měsíce byla do mezního data skutečně
+     * vyplacena nebo vypořádána (§ 5 odst. 4 ZDP).
+     *
+     * Čistá mzda se vypořádává dvěma cestami a obě se tu sčítají do téže
+     * částky `$expectedNetMinorUnits`:
+     *
+     *  1. výplata — závazek `net_wage` se spárovanou platební událostí
+     *     (bankovní nebo pokladní důkaz s datem skutečné úhrady);
+     *  2. zápočet na účet společníka
+     *     ({@see \MyInvoice\Service\Payroll\Net\PayrollPartnerSettlement}) —
+     *     závazek `net_wage` pro něj záměrně nevzniká, protože se nic
+     *     neplatí. Částky předává volající ze zmrazené revize přes
+     *     {@see \MyInvoice\Service\Payroll\Posting\PayrollPartnerSettlementResolver},
+     *     tedy z téhož SSOT, ze kterého účtuje mzdový můstek.
+     *
+     * Důkazem zápočtu je ZAÚČTOVANÝ mzdový předpis revize: dávka
+     * `payroll_posting_batches` ve stavu posted/no_change, jejíž cílové alokace
+     * nesou přesně tutéž částku zápočtu na tentýž účet, a deníkový zápis, který
+     * ji do účetnictví propsal. Datem vypořádání je `journal_entries.entry_date`
+     * toho zápisu. Proč právě tohle:
+     *
+     *  - Zápočet je zánik závazku ze mzdy započtením (§ 1982 OZ) a v účetnictví
+     *    se projeví jedině přeúčtováním 331/366 → 365. Jiná stopa než účetní
+     *    zápis neexistuje — žádný výpis, žádný pokladní doklad.
+     *  - Datum účetního případu (§ 11 ZoÚ) je okamžik, ke kterému účetní
+     *    jednotka vypořádání vykázala; mzdový můstek ho bere z konce mzdového
+     *    období, případně z nejbližšího otevřeného data.
+     *  - Mzdový deníkový zápis je neměnný: přepis i storno účtovací služba
+     *    odmítá (`payroll_rewrite_forbidden`, `payroll_reversal_forbidden`),
+     *    takže důkaz se po vydání potvrzení nemůže tiše změnit.
+     *  - Dávka `no_change` deníkový zápis nemá (cílový stav se nezměnil);
+     *    datem je pak nejbližší dřívější zaúčtovaná dávka v řetězu. To je
+     *    datum POZDĚJŠÍ nebo stejné jako skutečný zápočet, tedy směrem
+     *    k meznímu datu bezpečné.
+     *
+     * Nezaúčtovaný běh (žádná dávka, rozpracovaná dávka, zápis bez data
+     * zaúčtování nebo stornovaný zápis) zápočet NEDOKLÁDÁ a potvrzení se
+     * nevydá. Zápočet zaúčtovaný až po mezním datu do období nepatří stejně
+     * jako pozdní úhrada.
+     *
+     * Bez zápočtu (`$partnerSettlements === []`) je chování i výstup doslova
+     * stejné jako dřív, včetně verze schématu.
+     *
+     * @param list<array{
+     *   allocation_reference:string,
+     *   account_code:string,
+     *   amount_minor:int
+     * }> $partnerSettlements
+     * @return array{
+     *   schema_version:string,
+     *   run_id:int,
+     *   revision_id:int,
+     *   expected_net_minor_units:int,
+     *   cutoff:string,
+     *   last_payment_date:string,
+     *   liabilities:list<array{
+     *     liability_id:int,
+     *     revision_id:int,
+     *     revision_no:int,
+     *     direction:string,
+     *     amount_minor_units:int,
+     *     settled_minor_units:int,
+     *     events:list<array{
+     *       match_id:int,
+     *       event_kind:string,
+     *       amount_minor_units:int,
+     *       actual_payment_date:string,
+     *       evidence_fact_hash:string
+     *     }>
+     *   }>,
+     *   partner_settlement?:array{
+     *     amount_minor_units:int,
+     *     settlement_date:string,
+     *     posting_batch_id:int,
+     *     journal_entry_id:int,
+     *     settlements:list<array{
+     *       allocation_reference_hash:string,
+     *       account_code:string,
+     *       amount_minor_units:int
+     *     }>
+     *   }
+     * }
+     */
+    private function proveRevision(
+        int $supplierId,
+        int $employeeId,
+        int $runId,
+        int $revisionId,
+        int $expectedNetMinorUnits,
+        string $cutoff,
+        array $partnerSettlements,
+    ): array {
         $pdo = $this->db->pdo();
         if (!$pdo->inTransaction()) {
             throw new \LogicException(
@@ -166,9 +290,10 @@ final class AnnualTaxCertificatePaymentEvidenceProvider
         ]);
         $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
         if ($rows === [] && $settlementTotal === 0) {
-            throw new \DomainException(
-                'Skutečnou výplatu nelze doložit: pro schválenou revizi '
-                . 'neexistuje neměnný závazek čisté mzdy.',
+            throw new PayrollDocumentPaymentMissingException(
+                'Skutečnou výplatu nelze doložit, protože ke schválenému běhu '
+                . 'není připravená výplata čisté mzdy. V Mzdy > Platby zvolte '
+                . 'tento měsíc, připravte platby a spárujte úhradu.',
             );
         }
 
@@ -276,7 +401,7 @@ final class AnnualTaxCertificatePaymentEvidenceProvider
             if ($liability['settled_minor_units']
                 !== $liability['amount_minor_units']
             ) {
-                throw new \DomainException(sprintf(
+                throw new PayrollDocumentPaymentMissingException(sprintf(
                     'Čistá mzda nebyla podle neměnné evidence plně vyplacena '
                     . 'do %s. V Mzdy > Platby > Spárování úhrad vyberte '
                     . 'platbu zaměstnance a spárujte skutečnou úhradu '

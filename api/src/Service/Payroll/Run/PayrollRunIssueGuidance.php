@@ -140,6 +140,18 @@ final class PayrollRunIssueGuidance
         'health_coverage_evidence_missing|health_coverage_evidence_invalid|health_coverage_evidence_conflict|health_insurer_evidence_unverified|health_insurer_snapshot_unverified|health_jurisdiction_evidence_unverified|health_insurance_jurisdiction_unverified|foreign_regime_requires_non_applicable_czech_insurer_snapshot' => 'health_coverages',
     ];
 
+    /**
+     * Místo opravy, když zaúčtování běhu odmítne účet mimo účtovou osnovu.
+     *
+     * @return array{remediation_path?:string}
+     */
+    public static function postingErrorLink(string $errorCode): array
+    {
+        return in_array($errorCode, ['unknown_account', 'account_inactive'], true)
+            ? ['remediation_path' => '/accounting/accounts']
+            : [];
+    }
+
     /** Seznam zaměstnanců zúžený na osoby jednoho nálezu běhu. */
     public static function peopleListPath(string $code, string $periodStart, string $paymentDate): string
     {

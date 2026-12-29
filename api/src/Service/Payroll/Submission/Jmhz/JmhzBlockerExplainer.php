@@ -570,7 +570,29 @@ final class JmhzBlockerExplainer
             }
         }
 
-        return self::ACTIONS[$code] ?? self::fallbackAction($entityType);
+        return self::ACTIONS[$code]
+            ?? self::agendaAction(JmhzBlockerCatalog::remediationFor($code, $entityType, $attributeIds)['kind'])
+            ?? self::fallbackAction($entityType);
+    }
+
+    /**
+     * Krok podle agendy, kam vede tlačítko nálezu. Druh záznamu sám nestačí:
+     * nález na revizi běhu se často opravuje mimo mzdový běh.
+     */
+    private static function agendaAction(string $kind): ?string
+    {
+        return match ($kind) {
+            'employer_annual' => self::ACTIONS['jmhz_employer_annual_collective_agreement_missing'],
+            'ordinary_evidence' => 'Otevřete Mzdová podání → JMHZ a potvrďte právní skutečnosti.',
+            'components' => 'Otevřete Mzdy → Mzdové složky a zkontrolujte zvýrazněná pole.',
+            'absences' => 'Otevřete Mzdy → Absence a průměry a zkontrolujte nepřítomnosti za měsíc hlášení.',
+            'averages' => 'Otevřete Mzdy → Absence a průměry → Průměrný výdělek a zkontrolujte průměr za čtvrtletí.',
+            'time' => 'Otevřete Mzdy → Pracovní doba a zkontrolujte měsíc hlášení.',
+            'annual_settlement' => 'Otevřete Mzdy → Roční zúčtování a zkontrolujte žádost nebo výsledek zúčtování.',
+            'takeover' => 'Otevřete Mzdy → Importy → Převzaté mzdy a doplňte chybějící údaj.',
+            'office' => self::fallbackAction('office'),
+            default => null,
+        };
     }
 
     private static function fallbackAction(string $entityType): string

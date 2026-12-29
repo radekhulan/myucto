@@ -5195,6 +5195,7 @@
         "select_payer": "Select payer account",
         "no_payer": "No suitable account",
         "no_payer_hint": "There is no valid active payer account for the selected currency and format in company settings.",
+        "no_payer_link": "Open bank accounts",
         "cash_hint": "Cash payout. No bank file will be created for this batch.",
         "cash_payer": "Cash payroll payment",
         "format": {
@@ -8011,7 +8012,8 @@
       },
       "worker_failure": "The document or archive could not be completed. The exact cause has not been identified. You can retry; if the error persists, contact support and include the technical details below.",
       "worker_failure_technical": "Technical details for support",
-      "open_company_settings": "Open company settings"
+      "open_company_settings": "Open company settings",
+      "open_payments": "Open payroll payments"
     },
     "annual_settlement": {
       "unsaved_changes": "Save changes before settling. The preview will then be recalculated.",

@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Integration\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Payroll\Document\AnnualTaxCertificatePaymentEvidenceProvider;
+use MyInvoice\Service\Payroll\Document\PayrollDocumentPaymentMissingException;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
@@ -59,6 +60,33 @@ final class AnnualTaxCertificatePaymentEvidenceProviderTest extends TestCase
             ))->prove(
                 $fixture['supplier_id'],
                 $fixture['employee_id'],
+                $fixture['run_id'],
+                $fixture['revision_id'],
+                42_000_000,
+                '2027-01-31',
+            );
+        } finally {
+            $this->rollback($connection);
+        }
+    }
+
+    public function testMissingPreparedPaymentNamesTheMonthAndTheNextStep(): void
+    {
+        [$connection, $fixture] = $this->fixture('2026-02-15', 42_000_000);
+        try {
+            $period = (string) $connection->pdo()->query(
+                'SELECT DATE_FORMAT(period_start, "%m/%Y") FROM payroll_runs WHERE id = ' . $fixture['run_id'],
+            )->fetchColumn();
+            $this->expectException(PayrollDocumentPaymentMissingException::class);
+            $this->expectExceptionMessageMatches(
+                '~^Mzda za ' . preg_quote($period, '~') . ': .*není připravená výplata čisté mzdy.*Mzdy > Platby~u',
+            );
+
+            (new AnnualTaxCertificatePaymentEvidenceProvider(
+                $connection,
+            ))->prove(
+                $fixture['supplier_id'],
+                $fixture['employee_id'] + 1_000_000,
                 $fixture['run_id'],
                 $fixture['revision_id'],
                 42_000_000,

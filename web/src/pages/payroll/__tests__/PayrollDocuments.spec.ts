@@ -1008,6 +1008,7 @@ describe('PayrollDocuments', () => {
 
   it.each([
     ['render_payroll_document_employer_data_missing_exception', 'Pro mzdový dokument chybí DIČ firmy.', 'Pro mzdový dokument chybí DIČ firmy.', '/admin/settings'],
+    ['render_payroll_document_payment_missing_exception', 'Mzda za 02/2026: není připravená výplata.', 'Mzda za 02/2026: není připravená výplata.', '/payroll/payments'],
     ['render_unexpected_value_exception', 'Databázový řádek není objekt.', 'payroll.documents.worker_failure', '/admin/support'],
   ])('dávka u chyby %s ukáže známý důvod a místo opravy', async (code, message, shown, to) => {
     const source = await m.annualDocumentBatchItems()
@@ -1401,7 +1402,7 @@ describe('PayrollDocuments', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-test="payroll-focus-notice"]').text()).toContain(
-      'payroll.agendas.focus.missing_named:{"name":"Testovací Zaměstnanec"}',
+      'payroll.agendas.focus.empty_named:{"name":"Testovací Zaměstnanec"}',
     )
   })
 

@@ -303,12 +303,15 @@ function workerFailure(item: { last_error_code: string | null; last_error_messag
 } {
   const code = item.last_error_code ?? ''
   const employerData = code.endsWith('_payroll_document_employer_data_missing_exception')
-  const known = (employerData || code.endsWith('_domain_exception')) && !!item.last_error_message
+  const paymentMissing = code.endsWith('_payroll_document_payment_missing_exception')
+  const known = (employerData || paymentMissing || code.endsWith('_domain_exception')) && !!item.last_error_message
   return {
     reason: known ? item.last_error_message! : t('payroll.documents.worker_failure'),
     link: employerData
       ? { to: '/admin/settings', label: t('payroll.documents.open_company_settings'), icon: ICONS.link }
-      : { to: '/admin/support', label: t('nav.support'), icon: ICONS.help },
+      : paymentMissing
+        ? { to: '/payroll/payments', label: t('payroll.documents.open_payments'), icon: ICONS.link }
+        : { to: '/admin/support', label: t('nav.support'), icon: ICONS.help },
   }
 }
 /**
@@ -1520,7 +1523,8 @@ onBeforeUnmount(() => {
     <PayrollFocusNotice
       v-if="activeTab !== 'archive' && focusMissing"
       :name="focusName ?? t('payroll.agendas.focus.unknown_person')"
-      missing
+      :missing="focusPersonName === null"
+      :empty="focusPersonName !== null"
       named
       @clear="clearFocus"
     />
