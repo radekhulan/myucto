@@ -112,7 +112,8 @@ final class PublicReceiptAction
         // Zápis v rejstříku v jazyce dokladu, stejně jako PDF (#486).
         $supplier = \MyInvoice\Service\Supplier\SupplierCommercialRegister::forLanguage($supplier, $invoice['language'] ?? null);
         $isVatPayer = (bool) ($supplier['is_vat_payer'] ?? true);
-        $hideClient = !empty($client['is_walk_in']) || SimplifiedDocumentPolicy::hidesCustomer($invoice, $supplier);
+        $isConsumerSale = !empty($invoice['is_consumer_sale']);
+        $hideClient = $isConsumerSale || !empty($client['is_walk_in']) || SimplifiedDocumentPolicy::hidesCustomer($invoice, $supplier);
 
         return [
             'receipt' => [
@@ -120,6 +121,7 @@ final class PublicReceiptAction
                 'issue_date' => $invoice['issue_date'] ?? null,
                 'tax_date' => $invoice['tax_date'] ?? null,
                 'is_simplified' => !empty($invoice['is_simplified']) && $isVatPayer,
+                'is_consumer_sale' => $isConsumerSale,
                 'language' => ($invoice['language'] ?? 'cs') === 'en' ? 'en' : 'cs',
                 'currency' => $invoice['currency'] ?? 'CZK',
                 'currency_decimals' => $invoice['currency_decimals'] ?? 2,

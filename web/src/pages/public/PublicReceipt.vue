@@ -26,6 +26,7 @@ function tr(key: string, params: Record<string, unknown> = {}): string {
 }
 
 const docLabel = computed(() => {
+  if (rcpt.value?.is_consumer_sale) return tr('publicReceipt.doc_consumer_sale')
   if (!isVatPayer.value) return tr('publicReceipt.doc_receipt')
   return rcpt.value?.is_simplified ? tr('publicReceipt.doc_simplified') : tr('publicReceipt.doc_tax')
 })
@@ -144,11 +145,15 @@ onMounted(async () => {
               </div>
             </div>
             <div class="mt-4 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-              <div>
+              <div v-if="rcpt.is_consumer_sale">
+                <span class="text-neutral-500 text-xs block">{{ tr('publicReceipt.purchase_date') }}</span>
+                {{ fmtDate(rcpt.tax_date || rcpt.issue_date) }}
+              </div>
+              <div v-else>
                 <span class="text-neutral-500 text-xs block">{{ tr('publicReceipt.issue_date') }}</span>
                 {{ fmtDate(rcpt.issue_date) }}
               </div>
-              <div v-if="isVatPayer && rcpt.tax_date">
+              <div v-if="isVatPayer && rcpt.tax_date && !rcpt.is_consumer_sale">
                 <span class="text-neutral-500 text-xs block">{{ tr('publicReceipt.tax_date') }}</span>
                 {{ fmtDate(rcpt.tax_date) }}
               </div>

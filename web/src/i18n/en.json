@@ -31764,6 +31764,8 @@
       "unpaid": "unpaid"
     },
     "simplified_document_short": "Simplified tax document",
+    "consumer_sale": "Proof of purchase",
+    "consumer_refund": "Refund for a purchase",
     "doc_options_more": "More document options",
     "doc_options": "More document settings",
     "refs_section": "Document number and references",
@@ -36857,7 +36859,7 @@
         "A1": "Supplies made under the domestic reverse charge",
         "A2": "Supplies received where the recipient declares the tax",
         "A4": "Supplies made over CZK 10,000 and selected corrections of any amount",
-        "A5": "Supplies made up to CZK 10,000 (aggregated)",
+        "A5": "Other taxable supplies made (aggregated)",
         "B1": "Supplies received under the domestic reverse charge",
         "B2": "Supplies received over CZK 10,000 and selected deduction corrections of any amount",
         "B3": "Supplies received up to CZK 10,000 (aggregated)",
@@ -53411,6 +53413,8 @@
     "invalid_title": "Link not valid",
     "invalid_message": "The receipt link does not exist, has expired or was revoked. Please ask the seller for a new receipt.",
     "doc_simplified": "Simplified tax document",
+    "doc_consumer_sale": "Proof of purchase",
+    "doc_consumer_refund": "Refund for proof of purchase",
     "doc_tax": "Tax document",
     "doc_receipt": "Receipt",
     "paid": "Paid",
@@ -53421,6 +53425,7 @@
     "download_pdf": "Download PDF",
     "issue_date": "Issue date",
     "tax_date": "Tax point date",
+    "purchase_date": "Purchase date",
     "supplier": "Seller",
     "customer": "Customer",
     "ic": "Company ID",
@@ -55371,6 +55376,14 @@
       "load_failed": "Could not load customers.",
       "choose": "Select customer",
       "required": "Select a customer to issue an invoice over CZK 10,000."
+    },
+    "consumer_sale": {
+      "title": "Proof of purchase",
+      "choose": "Select a customer for the invoice or confirm a consumer sale.",
+      "confirm": "Domestic consumer sale without customer details",
+      "hint": "Proof of purchase will be issued. Take payment in cash or by card.",
+      "items_required": "To issue proof of purchase, give each item a product or service name and a VAT rate of 12% or 21%.",
+      "saved": "Proof of purchase {number}"
     },
     "terminal": {
       "waiting": "Payment on the terminal",

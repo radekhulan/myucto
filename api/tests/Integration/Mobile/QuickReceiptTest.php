@@ -838,6 +838,174 @@ final class QuickReceiptTest extends TestCase
     }
 
     /** Nad limit zjednodušeného dokladu bez odběratele: 422, žádný zápis ani spálené číslo. */
+    private function consumerSale(): array
+    {
+        return ['channel' => 'cash', 'consumer_sale' => true, 'items' => [
+            ['description' => 'Dubový stůl', 'quantity' => 1, 'unit_price' => '30000', 'vat_rate' => 21],
+        ]];
+    }
+
+    public function testConsumerSalePostsVatOnceAndRecordsOnePaymentAndSale(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry', auto_post_invoices = 1 WHERE id = ?")->execute([$this->supplierId]);
+        $this->container->get(AccountingPeriodRepository::class)->create($this->supplierId, 2026, '2026-01-01', '2026-12-31');
+        $sale = $this->consumerSale();
+        $response = $this->container->get(QuickReceiptAction::class)(
+            $this->request('POST', $sale, ['Idempotency-Key' => 'consumer-cash-001'])->withAttribute('api.versioned', true),
+            new Psr7Response(),
+        );
+        self::assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+        $result = $this->json($response);
+        $invoice = $result['invoice'];
+        self::assertTrue($invoice['is_consumer_sale']);
+        self::assertSame('/api/v1/invoices/' . $invoice['id'] . '/pdf', $invoice['pdf_url']);
+        self::assertFalse($invoice['is_simplified']);
+        self::assertSame('paid', $invoice['status']);
+        self::assertSame('24793.39', $invoice['total_without_vat']);
+        self::assertSame('5206.61', $invoice['total_vat']);
+        self::assertSame('30000.00', $invoice['total_with_vat']);
+        self::assertSame('confirmed', $result['states']['eet']);
+        self::assertSame('30000.00', $this->scalar('SELECT total_amount FROM eet_records WHERE supplier_id = ?', [$this->supplierId]));
+        $stmt = $pdo->prepare("SELECT LEFT(a.account_code, 3), SUM(IF(l.side = 'debit', l.amount, -l.amount))
+            FROM journal_entries e JOIN journal_entry_lines l ON l.supplier_id = e.supplier_id AND l.entry_id = e.id
+            JOIN chart_of_accounts a ON a.supplier_id = l.supplier_id AND a.id = l.account_id
+            WHERE e.supplier_id = ? AND e.source_type = 'invoice' AND e.source_id = ? AND e.posted_at IS NOT NULL
+            GROUP BY LEFT(a.account_code, 3) ORDER BY 1");
+        $stmt->execute([$this->supplierId, $invoice['id']]);
+        self::assertSame([311 => '30000.00', 343 => '-5206.61', 602 => '-24793.39'], $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
+        $report = $this->container->get(\MyInvoice\Service\Report\KontrolniHlaseniBuilder::class)->build($this->supplierId, 2026, 11);
+        $kh = (new \SimpleXMLElement($report['xml']))->DPHKH1;
+        self::assertCount(0, $kh->VetaA4);
+        self::assertSame('24793.39', (string) $kh->VetaA5['zakl_dane1']);
+        self::assertSame('5206.61', (string) $kh->VetaA5['dan1']);
+        self::assertSame($invoice['id'], $this->json($this->post($sale, 'consumer-cash-001'))['invoice']['id']);
+        self::assertSame(409, $this->post(['consumer_sale' => false] + $sale, 'consumer-cash-001')->getStatusCode());
+        foreach (['invoices', 'cash_documents', 'invoice_payments', 'payment_events', 'eet_records'] as $table) {
+            self::assertSame(1, $this->rows($table), $table);
+        }
+    }
+
+    public function testConsumerSaleSurvivesTerminalPreflightAndCapture(): void
+    {
+        $key = '2794eb27-aa06-4544-8895-7e8298e67b72';
+        $terminal = $this->terminalFixture(new MockHandler([
+            self::terminalJson(['code' => 0, 'transId' => 'MOCK-CARD-658']),
+            self::terminalJson(['code' => 0, 'transId' => 'MOCK-CARD-658', 'refId' => $key, 'price' => 3000000,
+                'curr' => 'CZK', 'tip' => 0, 'reversed' => false, 'status' => 'PAID']),
+        ]));
+        $sale = ['channel' => 'card_terminal', 'device_id' => $this->deviceId] + $this->consumerSale();
+        $started = $terminal->start($this->supplierId, $this->userId, $key, $sale, true);
+        self::assertSame(3000000, $started['amount_cents']);
+        self::assertSame(0, $this->rows('invoices'));
+        $paid = $terminal->sync($this->supplierId, $this->userId, $key, true);
+        self::assertTrue($paid['receipt']['invoice']['is_consumer_sale']);
+        self::assertSame('card_terminal', $paid['receipt']['payment']['channel']);
+        self::assertSame(1, $this->rows('eet_records'));
+        self::assertSame(0, $this->rows('cash_documents'));
+    }
+
+    public function testConsumerSaleCardReturnKeepsDocumentKindAndReversesSale(): void
+    {
+        $sale = $this->json($this->post(['channel' => 'card_terminal'] + $this->consumerSale(), 'consumer-return-001'));
+        $action = $this->container->get(PosReceiptReturnAction::class);
+        [$args, $credit] = $this->prepareTerminalReturn($action, $sale);
+        $completed = $action->complete($this->request('POST', ['device_id' => $this->deviceId]), new Psr7Response(), $args + ['credit' => $credit]);
+        self::assertSame(200, $completed->getStatusCode(), (string) $completed->getBody());
+        self::assertSame('-30000.00', $this->json($completed)['eet_amount']);
+        $refund = $this->row('SELECT * FROM invoices WHERE id = ?', [$credit]);
+        self::assertSame(1, (int) $refund['is_consumer_sale']);
+        self::assertSame(0, (int) $refund['is_simplified']);
+        self::assertSame('-5206.61', $refund['total_vat']);
+    }
+
+    public function testConsumerSaleStockPriceApprovalKeepsDocumentKind(): void
+    {
+        [$item, $level, $warehouse] = $this->posPricingFixture();
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry', auto_post_invoices = 1 WHERE id = ?")->execute([$this->supplierId]);
+        $pdo->prepare("UPDATE stock_items SET revenue_account_code = '604' WHERE supplier_id = ? AND id = ?")->execute([$this->supplierId, $item]);
+        $this->container->get(AccountingPeriodRepository::class)->create($this->supplierId, 2026, '2026-01-01', '2026-12-31');
+        $this->assignPosWarehouse($warehouse);
+        $this->container->get(StockItemRepository::class)->setSalePrice($this->supplierId, $item, '20000');
+        $action = $this->container->get(\MyInvoice\Action\Mobile\PosPriceQuotesAction::class);
+        $quote = $action->quote($this->request('POST', [
+            'price_level_id' => $level,
+            'items' => [['stock_item_id' => $item, 'quantity' => '1', 'key' => 'table']],
+        ]), new Psr7Response());
+        $args = ['quote' => $this->json($quote)['token']];
+        $request = ['channel' => 'card_terminal', 'device_id' => $this->deviceId];
+        $approved = $action->authorize($this->request('POST', $request + ['consumer_sale' => true]), new Psr7Response(), $args);
+        self::assertSame(200, $approved->getStatusCode(), (string) $approved->getBody());
+        self::assertTrue($this->json($approved)['consumer_sale']);
+        self::assertSame(409, $action->authorize($this->request('POST', $request), new Psr7Response(), $args)->getStatusCode());
+        $paid = $action->complete($this->request('POST', ['received_at' => '2026-11-02T10:00:00+01:00']), new Psr7Response(), $args);
+        self::assertSame(201, $paid->getStatusCode(), (string) $paid->getBody());
+        self::assertTrue($this->json($paid)['invoice']['is_consumer_sale']);
+        self::assertSame('19360.00', $this->json($paid)['payment']['amount']);
+        self::assertSame(9000, $this->container->get(StockLevelService::class)->current($this->supplierId, $warehouse, $item)['qtyT']);
+        self::assertSame('16000.00', $this->scalar("SELECT SUM(l.amount)
+            FROM journal_entries e JOIN journal_entry_lines l ON l.supplier_id = e.supplier_id AND l.entry_id = e.id
+            JOIN chart_of_accounts a ON a.supplier_id = l.supplier_id AND a.id = l.account_id
+            WHERE e.supplier_id = ? AND e.source_type = 'invoice' AND e.source_id = ? AND e.posted_at IS NOT NULL
+            AND a.account_code = '604' AND l.side = 'credit'", [$this->supplierId, $this->json($paid)['invoice']['id']]));
+    }
+
+    public function testConsumerSaleRecoveryAcrossMonthBoundaryKeepsVatPeriod(): void
+    {
+        $this->clock->modify('+28 days');
+        $body = ['channel' => 'card_terminal'] + $this->consumerSale();
+        $body['items'][] = ['description' => 'Potraviny', 'quantity' => 1, 'unit_price' => '1120', 'vat_rate' => 12];
+        $received = ['payment_received' => true, 'confirmed_amount' => '31120.00', 'received_at' => '2026-11-30T09:55:00+01:00'];
+        $blocked = $this->container->get(QuickReceiptService::class)->create($this->supplierId, $this->userId,
+            'consumer-month-end', $received + $body, true, documentBlock: new QuickReceiptException('period_closed', 'Uzavřeno', 409));
+        self::assertNull($blocked['invoice']);
+        $this->clock->modify('+1 day');
+        $done = $this->post(['resume_receipt_id' => $blocked['receipt_id']] + $body, 'consumer-month-resume');
+        self::assertSame(201, $done->getStatusCode(), (string) $done->getBody());
+        $id = $this->json($done)['invoice']['id'];
+        self::assertSame('2026-11-30', $this->scalar('SELECT tax_date FROM invoices WHERE id = ?', [$id]));
+        self::assertSame(1, $this->rows('payment_events'));
+        self::assertSame(1, $this->rows('eet_records'));
+        $report = $this->container->get(\MyInvoice\Service\Report\KontrolniHlaseniBuilder::class)->build($this->supplierId, 2026, 11);
+        $kh = (new \SimpleXMLElement($report['xml']))->DPHKH1;
+        self::assertSame('5206.61', (string) $kh->VetaA5['dan1']);
+        self::assertSame('120.00', (string) $kh->VetaA5['dan2']);
+    }
+
+    public function testConsumerSaleOneCentOverLimitCanRoundDownToLimitInCash(): void
+    {
+        $this->db->pdo()->prepare("UPDATE supplier SET default_rounding_mode = 'auto' WHERE id = ?")->execute([$this->supplierId]);
+        $sale = $this->consumerSale();
+        $sale['items'][0]['unit_price'] = '10000.01';
+        $response = $this->post($sale, 'consumer-sale-rounded');
+        self::assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+        self::assertTrue($this->json($response)['invoice']['is_consumer_sale']);
+        self::assertSame('10000.00', $this->json($response)['payment']['amount']);
+        $sale['items'][0]['unit_price'] = '10000.00';
+        unset($sale['consumer_sale']);
+        $regular = $this->json($this->post($sale, 'consumer-sale-limit'));
+        self::assertTrue($regular['invoice']['is_simplified']);
+        self::assertFalse($regular['invoice']['is_consumer_sale']);
+    }
+
+    public function testConsumerSaleCannotBeUsedForOtherTransactions(): void
+    {
+        $sale = $this->consumerSale();
+        foreach ([
+            ['consumer_sale' => 'false'], ['client_id' => $this->client()], ['channel' => 'stored_value'],
+            ['channel' => 'qr_in_person'], ['contact_context' => 'remote'],
+            ['items' => [['description' => 'Volná položka'] + $sale['items'][0]]],
+            ['items' => [['vat_rate' => 0] + $sale['items'][0]]],
+            ['items' => [['unit_price' => '10000'] + $sale['items'][0]]],
+        ] as $i => $change) {
+            $response = $this->post($change + $sale, 'consumer-invalid-' . $i);
+            self::assertSame(422, $response->getStatusCode(), (string) $response->getBody());
+        }
+        self::assertSame(0, $this->rows('invoices'));
+        self::assertSame(0, $this->rows('payment_events'));
+    }
+
     public function testOverSimplifiedLimitWithoutClientRequiresClient(): void
     {
         $body = ['channel' => 'card_terminal', 'items' => [['description' => 'Kolo', 'quantity' => 1, 'unit_price' => '12100', 'vat_rate' => 21]]];
@@ -1543,6 +1711,36 @@ final class QuickReceiptTest extends TestCase
         self::assertSame(200, $a4->getStatusCode(), (string) $a4->getBody());
         [, $a4Text] = $this->thermalPdfText((string) $a4->getBody(), 210);
         self::assertStringNotContainsString('TEST-POK-0001-ff', $a4Text);
+    }
+
+    public function testConsumerPurchasePrintsFromPosAndPublicReceiptLink(): void
+    {
+        $response = $this->post($this->consumerSale(), 'pos-pdf-proof-of-purchase');
+        self::assertSame(201, $response->getStatusCode(), (string) $response->getBody());
+        $sale = $this->json($response);
+        $invoiceId = (int) $sale['invoice']['id'];
+        $token = $this->tokenFrom((string) $sale['public_receipt_url']);
+
+        $public = $this->container->get(PublicReceiptAction::class);
+        $action = $this->container->get(\MyInvoice\Action\Invoice\PdfAction::class);
+        $args = ['id' => (string) $invoiceId];
+        $responses = [
+            [$action($this->request('GET'), new Psr7Response(), $args), 210],
+            [$action($this->request('GET', query: ['paper' => '58']), new Psr7Response(), $args), 58],
+            [$action($this->request('GET', query: ['paper' => '80']), new Psr7Response(), $args), 80],
+            [$public->pdf($this->publicRequest(), new Psr7Response(), ['token' => $token]), 210],
+        ];
+        foreach ($responses as [$printed, $width]) {
+            self::assertSame(200, $printed->getStatusCode(), (string) $printed->getBody());
+            $bytes = (string) $printed->getBody();
+            [, $text] = $this->thermalPdfText($bytes, $width);
+            foreach (['Doklad o zakoupení', 'Synthetic Účtenky s.r.o.', '2. 11. 2026', 'Dubový stůl', '30 000,00 CZK'] as $required) {
+                self::assertStringContainsString($required, $text);
+            }
+            self::assertStringNotContainsString('daňový doklad', $text);
+            self::assertStringNotContainsString('Odběratel', $text);
+            self::assertStringNotContainsString('/EmbeddedFiles', $bytes);
+        }
     }
 
     public function testPosThermalReceiptBreaksLongDocumentsAndReloadsConfirmation(): void

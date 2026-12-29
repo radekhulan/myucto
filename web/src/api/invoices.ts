@@ -597,6 +597,7 @@ export interface Invoice {
   reverse_charge: boolean
   /** Zjednodušený daňový doklad plátce nebo doklad neplátce s volitelným odběratelem. */
   is_simplified: boolean
+  is_consumer_sale?: boolean
   supplier_snapshot?: string | null
   /** Zjednodušený doklad bez údajů odběratele na PDF a webové faktuře (migrace 2037). */
   hide_customer_on_pdf?: boolean
@@ -831,6 +832,7 @@ export interface InvoiceListItem {
   is_zero_invoice?: boolean
   nothing_to_pay?: boolean
   is_simplified?: boolean
+  is_consumer_sale?: boolean
   tags?: EntityTag[]
   country?: string | null
   note_above_items?: string | null

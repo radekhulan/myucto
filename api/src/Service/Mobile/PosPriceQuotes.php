@@ -108,6 +108,7 @@ final class PosPriceQuotes
         }
         $request = [
             'channel' => $method,
+            ...(array_key_exists('consumer_sale', $input) ? ['consumer_sale' => $input['consumer_sale']] : []),
             'cash_register_id' => $method === 'cash' ? self::id($input['cash_register_id'] ?? null, 'cash_register_id') : null,
             'device_id' => isset($input['device_id']) ? self::id($input['device_id'], 'device_id') : null,
         ];
@@ -312,6 +313,7 @@ final class PosPriceQuotes
     private function presentApproval(array $approval): array
     {
         return ['channel' => $approval['request']['channel'], 'amount' => $approval['amount'],
+            ...(!empty($approval['request']['consumer_sale']) ? ['consumer_sale' => true] : []),
             'approved_at' => $approval['approved_at'], 'expires_at' => $approval['expires_at'],
             'server_at' => self::iso($this->clock->now())];
     }

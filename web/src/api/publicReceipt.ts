@@ -47,6 +47,7 @@ export interface PublicReceiptData {
     issue_date: string | null
     tax_date: string | null
     is_simplified: boolean
+    is_consumer_sale?: boolean
     language: 'cs' | 'en'
     currency: string
     currency_decimals: number

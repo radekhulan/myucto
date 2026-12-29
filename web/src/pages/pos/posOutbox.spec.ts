@@ -32,6 +32,7 @@ describe('Offline POS sales', () => {
   it('refuses other channels, a cash sale lacking its station, and a pending online checkout', () => {
     const desk = { ...emptyDesk(), lines: [line] }
     expect(queueCashSale(desk, 'card', { ...body, channel: 'card_terminal' })).toBeNull()
+    expect(queueCashSale(desk, 'consumer', { ...body, consumer_sale: true })).toBeNull()
     expect(queueCashSale(desk, 'missing-device', { ...body, device_id: undefined })).toBeNull()
     expect(queueCashSale({ ...desk, pending: { key: 'online', body } }, 'pending', body)).toBeNull()
   })

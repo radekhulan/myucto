@@ -38,12 +38,16 @@ th { font-size: 7.5pt; }
   {% if supplier.dic %}<p>{{ t('DIČ', 'VAT ID') }} {{ supplier.dic }}</p>{% endif %}
 </div>
 <div class="block">
-  <h2>{{ is_return ? t('Vratka', 'Refund') : t('Účtenka', 'Receipt') }}</h2>
+  <h2>{{ is_consumer_sale ? doc_type_label : (is_return ? t('Vratka', 'Refund') : t('Účtenka', 'Receipt')) }}</h2>
   <p class="number">{{ invoice.varsymbol }}</p>
-  <p>{{ doc_type_label }}</p>
+  {% if not is_consumer_sale %}<p>{{ doc_type_label }}</p>{% endif %}
   {% if parent_varsymbol %}<p>{{ t('Původní doklad', 'Original document') }} {{ parent_varsymbol }}</p>{% endif %}
-  {% if invoice.issue_date %}<p>{{ t('Vystaveno', 'Issued') }} {{ invoice.issue_date|date(date_format) }}</p>{% endif %}
-  {% if supplier.is_vat_payer and invoice.tax_date and invoice.tax_date != invoice.issue_date %}
+  {% if is_consumer_sale and not is_return %}
+    <p>{{ t('Datum nákupu', 'Purchase date') }} {{ (invoice.tax_date ?: invoice.issue_date)|date(date_format) }}</p>
+  {% elseif invoice.issue_date %}
+    <p>{{ t('Vystaveno', 'Issued') }} {{ invoice.issue_date|date(date_format) }}</p>
+  {% endif %}
+  {% if not is_consumer_sale and supplier.is_vat_payer and invoice.tax_date and invoice.tax_date != invoice.issue_date %}
     <p>{{ t('DUZP', 'Tax date') }} {{ invoice.tax_date|date(date_format) }}</p>
   {% endif %}
   {% if not hide_customer and not client.is_walk_in and (client.company_name or client.first_name or client.last_name) %}

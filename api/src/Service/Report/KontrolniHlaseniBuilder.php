@@ -31,8 +31,8 @@ use MyInvoice\Service\Vat\CounterpartyDic;
  *     i dodavatel bez EU DIČ (3. země, neplátce z EU) — jen s prázdnou identifikací,
  *     viz komentář u emisního bloku VetaA2.
  *   - **A.3** Plnění uskutečněná § 92a/b (dodání investičního zlata)
- *   - **A.4** Tuzemská plnění s DPH nad 10 000 Kč (vystavené)
- *   - **A.5** Tuzemská plnění s DPH **do** 10 000 Kč (sumace)
+ *   - **A.4** Tuzemská plnění s DIČ odběratele nad 10 000 Kč a vybrané opravy
+ *   - **A.5** Ostatní uskutečněná tuzemská zdanitelná plnění (sumace)
  *   - **B.1** Plnění v režimu přenesené daňové povinnosti (odběratel)
  *   - **B.2** Tuzemská přijatá plnění s DPH nad 10 000 Kč
  *   - **B.3** Tuzemská přijatá plnění s DPH **do** 10 000 Kč (sumace)
@@ -340,7 +340,7 @@ final class KontrolniHlaseniBuilder
             $dphkh->appendChild($v);
         }
 
-        // VetaA5 — tuzemská plnění do 10 000 Kč (sumace, 1 řádek)
+        // VetaA5 — ostatní uskutečněná tuzemská zdanitelná plnění (sumace, 1 řádek)
         if ($a5['count'] > 0) {
             $v = $dom->createElement('VetaA5');
             $v->setAttribute('zakl_dane1', $this->formatAmount($a5['base21']));

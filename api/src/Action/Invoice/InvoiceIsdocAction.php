@@ -43,6 +43,9 @@ final class InvoiceIsdocAction
         if (!SupplierGuard::owns($request, $invoice)) {
             return Json::error($response, 'not_found', 'Faktura nenalezena.', 404);
         }
+        if (!empty($invoice['is_consumer_sale'])) {
+            return Json::error($response, 'invalid_state', 'Doklad o zakoupení lze stáhnout v PDF.', 409);
+        }
         // Draft nemá číslo (varsymbol) — ISDOC dává smysl až pro vystavený doklad.
         if (($invoice['status'] ?? '') === 'draft') {
             return Json::error($response, 'validation_failed', 'Koncept nelze exportovat do ISDOC — nejdřív fakturu vystavte.', 400);

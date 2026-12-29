@@ -289,6 +289,7 @@ final class InvoicePdfRenderer
      */
     private function shouldEmbedIsdoc(array $invoice): bool
     {
+        if (!empty($invoice['is_consumer_sale'])) return false;
         $currency = strtoupper((string) ($invoice['currency'] ?? ''));
         if ($currency !== 'CZK') return false;
         if (empty($invoice['varsymbol'])) return false;
@@ -474,12 +475,14 @@ final class InvoicePdfRenderer
             $workReport['materials'] = self::withUnitLabels((array) ($workReport['materials'] ?? []), $unitLabels);
         }
 
+        $isConsumerSale = !empty($invoice['is_consumer_sale']);
         $vars = [
             'invoice'           => $invoice,
             'supplier'          => $supplierData,
             'client'            => $clientData,
             // Zjednodušený doklad s volbou „netisknout odběratele" (migrace 2037).
-            'hide_customer'     => SimplifiedDocumentPolicy::hidesCustomer($invoice, $supplierData),
+            'hide_customer'     => $isConsumerSale || SimplifiedDocumentPolicy::hidesCustomer($invoice, $supplierData),
+            'is_consumer_sale'  => $isConsumerSale,
             // IBAN se ukládá bez mezer (QR platba výše ho tak potřebuje), na dokladu se tiskne po čtveřicích.
             'bank'              => $bankData === null ? null : ['iban' => \MyInvoice\Service\Bank\CurrencyBankAccountFields::displayIban(
                 isset($bankData['iban']) ? (string) $bankData['iban'] : null)] + $bankData,
@@ -515,7 +518,7 @@ final class InvoicePdfRenderer
             // reálně je — bez loga se název ukazuje vždy (textový brand-name fallback).
             'logo_show_name'    => $logoPath !== null && !empty($supplierData['pdf_logo_show_name']),
             'issued_by_label'   => $this->issuedByLabel($invoice),
-            'isdoc_attachment'  => $hasIsdocAttachment, // bool — badge gate
+            'isdoc_attachment'  => $hasIsdocAttachment && !$isConsumerSale, // bool — badge gate
             'hide_pdf_czk_recap'=> $hidePdfCzkRecap,
             'pdf_czk_vat'       => $pdfCzkVat,
             // Doložka o odvodu daně v režimu OSS (§ 110a a násl. ZDPH). Doklad s cizí
@@ -1277,6 +1280,11 @@ final class InvoicePdfRenderer
 
     private function docTypeLabel(array $invoice, string $locale, array $supplier = []): string
     {
+        if (!empty($invoice['is_consumer_sale'])) {
+            return ($invoice['invoice_type'] ?? '') === 'credit_note'
+                ? ($locale === 'en' ? 'Refund for proof of purchase' : 'Vratka k dokladu o zakoupení')
+                : ($locale === 'en' ? 'Proof of purchase' : 'Doklad o zakoupení');
+        }
         // Identifikovaná osoba (§ 6g–6l, #94): její RC faktura do EU JE daňový
         // doklad (povinnost ho vystavit do 15 dnů od konce měsíce, § 28) —
         // label „daňový doklad" si zaslouží stejně jako plátcovská.
@@ -1331,6 +1339,9 @@ final class InvoicePdfRenderer
     private function docTitle(array $invoice, array $supplier): string
     {
         $vs = $invoice['varsymbol'] ?? ('DRAFT-' . $invoice['id']);
+        if (!empty($invoice['is_consumer_sale'])) {
+            return $this->docTypeLabel($invoice, (string) ($invoice['language'] ?? 'cs'), $supplier) . ' ' . $vs;
+        }
         $t = match ($invoice['invoice_type']) {
             'proforma'     => 'Zálohová faktura',
             'credit_note'  => 'Dobropis',
@@ -1583,12 +1594,12 @@ final class InvoicePdfRenderer
         $vs = preg_replace('/[^A-Za-z0-9_-]/', '_', (string) $vs);
         $type = match ($invoice['invoice_type']) {
             'proforma'     => 'Proforma',
-            'credit_note'  => 'Dobropis',
+            'credit_note'  => !empty($invoice['is_consumer_sale']) ? 'Vratka' : 'Dobropis',
             'cancellation' => 'Storno',
             'tax_document' => 'DanovyDoklad',
             'payment_calendar', 'advance_calendar' => 'PlatebniKalendar',
             'rent_calendar' => 'SplatkovyKalendar',
-            default        => 'Faktura',
+            default        => !empty($invoice['is_consumer_sale']) ? 'DokladOZakoupeni' : 'Faktura',
         };
         return "$dir/$type-$vs.pdf";
     }

@@ -120,7 +120,7 @@ final class TaxSubmissionPrintout
         'VetaA2' => 'A.2 Přijatá plnění, u kterých je povinen přiznat daň příjemce',
         'VetaA3' => 'A.3 Uskutečněná plnění v režimu zvláštního postupu (investiční zlato)',
         'VetaA4' => 'A.4 Uskutečněná plnění nad 10 000 Kč a vybrané opravy bez ohledu na limit',
-        'VetaA5' => 'A.5 Uskutečněná plnění do 10 000 Kč (souhrnně)',
+        'VetaA5' => 'A.5 Ostatní uskutečněná zdanitelná plnění (souhrnně)',
         'VetaB1' => 'B.1 Přijatá plnění v režimu přenesení daňové povinnosti',
         'VetaB2' => 'B.2 Přijatá plnění nad 10 000 Kč a vybrané opravy odpočtu bez ohledu na limit',
         'VetaB3' => 'B.3 Přijatá plnění do 10 000 Kč (souhrnně)',

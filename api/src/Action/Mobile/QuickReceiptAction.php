@@ -106,6 +106,9 @@ final class QuickReceiptAction
         } catch (StockException $e) {
             return Json::error($response, 'stock.error.' . $e->errorCode, $e->getMessage(), $e->httpStatus, ['items' => $e->details]);
         }
+        if ($request->getAttribute('api.versioned') && !empty($result['invoice']['is_consumer_sale'])) {
+            $result['invoice']['pdf_url'] = '/api/v1/invoices/' . $result['invoice']['id'] . '/pdf';
+        }
         return Json::ok($response, $result, $result['idempotent_replay'] ? 200 : 201);
     }
 }

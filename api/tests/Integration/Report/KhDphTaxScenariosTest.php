@@ -1505,6 +1505,51 @@ final class KhDphTaxScenariosTest extends TestCase
         self::assertSame('17.18', (string) $kh2->DPHKH1->VetaB3['dan1'], 'KH B.3 daň = 17,18 (koeficient)');
     }
 
+    #[DataProvider('walkInVatIds')]
+    public function testConsumerSaleOfThirtyThousandIsSummarizedInKhA5(?string $walkInVatId): void
+    {
+        $date = sprintf('%04d-%02d-10', self::YEAR, self::MONTH);
+        $walkIn = $this->client('Koncový zákazník', $this->czId, $walkInVatId, customer: true);
+        $company = $this->client('Firemní odběratel', $this->czId, 'CZ11111119', customer: true);
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE clients SET is_walk_in = 1 WHERE id = ?')->execute([$walkIn]);
+
+        $this->sale('B2C-30000', $walkIn, '1', false, $date, $date, [[24793.39, 5206.61, 21]]);
+        $pdo->prepare('UPDATE invoices SET is_consumer_sale = 1, is_simplified = 0 WHERE supplier_id = ? AND varsymbol = ?')
+            ->execute([$this->supplierId, 'B2C-30000']);
+        $this->sale('B2B-12100', $company, '1', false, $date, $date, [[10000, 2100, 21]]);
+
+        $crossCheck = Bootstrap::buildContainer()->get(VatCrossCheckService::class);
+        self::assertSame([], $crossCheck->khCheck($this->supplierId, self::YEAR, self::MONTH, 'monthly'));
+
+        $kh = (new \SimpleXMLElement($this->kh->build($this->supplierId, self::YEAR, self::MONTH)['xml']))->DPHKH1;
+        self::assertCount(1, $kh->VetaA4);
+        self::assertSame('B2B-12100', (string) $kh->VetaA4[0]['c_evid_dd']);
+        self::assertSame('11111119', (string) $kh->VetaA4[0]['dic_odb']);
+        self::assertCount(1, $kh->VetaA5);
+        self::assertSame('24793.39', (string) $kh->VetaA5[0]['zakl_dane1']);
+        self::assertSame('5206.61', (string) $kh->VetaA5[0]['dan1']);
+
+        $book = $this->book->build($this->supplierId, self::YEAR, self::MONTH, 'monthly');
+        $domestic = array_column($book['sections'], 'rows', 'key');
+        $khByDoc = array_column($domestic['36.001'] ?? [], 'kh_section', 'doc_number');
+        self::assertSame('A.5', $khByDoc['B2C-30000'] ?? null);
+        self::assertSame('A.4', $khByDoc['B2B-12100'] ?? null);
+
+        $dp = (new \SimpleXMLElement($this->dph->build($this->supplierId, self::YEAR, self::MONTH, 'monthly')['xml']))->DPHDP3;
+        self::assertSame('34793', (string) $dp->Veta1['obrat23']);
+        self::assertSame('7307', (string) $dp->Veta1['dan23']);
+    }
+
+    public static function walkInVatIds(): array
+    {
+        return [
+            'anonymní karta' => [null],
+            'DIČ omylem vyplněné na systémové kartě' => ['CZ11111119'],
+            'neplatné DIČ na systémové kartě' => ['CZ123'],
+        ];
+    }
+
     /**
      * Override daňových konstant (tabulka tax_constants) reálně řídí výkazy a
      * bere se per ROK OBDOBÍ výkazu: limit KH snížený na 5 000 Kč pro rok 2097

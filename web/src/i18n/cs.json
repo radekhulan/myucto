@@ -31764,6 +31764,8 @@
       "unpaid": "neuhrazeno"
     },
     "simplified_document_short": "Zjednodušený daňový doklad",
+    "consumer_sale": "Doklad o zakoupení",
+    "consumer_refund": "Vratka k dokladu o zakoupení",
     "doc_options_more": "Další volby dokladu",
     "doc_options": "Další nastavení dokladu",
     "refs_section": "Číslo dokladu a reference",
@@ -36857,7 +36859,7 @@
         "A1": "Uskutečněná plnění v režimu přenesení daňové povinnosti",
         "A2": "Přijatá plnění, u kterých daň přiznává příjemce",
         "A4": "Uskutečněná plnění nad 10 000 Kč a vybrané opravy bez ohledu na limit",
-        "A5": "Uskutečněná plnění do 10 000 Kč (souhrnně)",
+        "A5": "Ostatní uskutečněná zdanitelná plnění (souhrnně)",
         "B1": "Přijatá plnění v režimu přenesení daňové povinnosti",
         "B2": "Přijatá plnění nad 10 000 Kč a vybrané opravy odpočtu bez ohledu na limit",
         "B3": "Přijatá plnění do 10 000 Kč (souhrnně)",
@@ -53411,6 +53413,8 @@
     "invalid_title": "Odkaz není platný",
     "invalid_message": "Odkaz na účtenku neexistuje, vypršela jeho platnost, nebo byl zrušen. Pro novou účtenku se obraťte na prodejce.",
     "doc_simplified": "Zjednodušený daňový doklad",
+    "doc_consumer_sale": "Doklad o zakoupení",
+    "doc_consumer_refund": "Vratka k dokladu o zakoupení",
     "doc_tax": "Daňový doklad",
     "doc_receipt": "Účtenka",
     "paid": "Zaplaceno",
@@ -53421,6 +53425,7 @@
     "download_pdf": "Stáhnout PDF",
     "issue_date": "Datum vystavení",
     "tax_date": "Datum zdanitelného plnění",
+    "purchase_date": "Datum nákupu",
     "supplier": "Prodávající",
     "customer": "Kupující",
     "ic": "IČ",
@@ -55371,6 +55376,14 @@
       "load_failed": "Odběratele se nepodařilo načíst.",
       "choose": "Vybrat odběratele",
       "required": "Nad 10 000 Kč vyberte odběratele pro vystavení faktury."
+    },
+    "consumer_sale": {
+      "title": "Doklad o zakoupení",
+      "choose": "Vyberte odběratele pro fakturu nebo potvrďte prodej spotřebiteli.",
+      "confirm": "Tuzemský prodej spotřebiteli bez údajů odběratele",
+      "hint": "Vystaví se doklad o zakoupení. Platbu přijměte v hotovosti nebo kartou.",
+      "items_required": "Pro doklad o zakoupení uveďte u každé položky název zboží nebo služby a sazbu DPH 12 % nebo 21 %.",
+      "saved": "Doklad o zakoupení {number}"
     },
     "terminal": {
       "waiting": "Platba na terminálu",

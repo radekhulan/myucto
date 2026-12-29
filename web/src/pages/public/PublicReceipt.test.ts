@@ -31,6 +31,27 @@ function receipt(playground: boolean, pok: string | null) {
 }
 
 describe('public receipt', () => {
+  it('shows proof of purchase with the original purchase date and VAT summary', async () => {
+    const data = receipt(false, null)
+    api.get.mockResolvedValue({
+      ...data,
+      receipt: { ...data.receipt, issue_date: '2026-11-03', is_simplified: false, is_consumer_sale: true },
+    })
+    const wrapper = mount(PublicReceipt, { global: { plugins: [createI18n({ legacy: false, locale: 'cs', messages: { cs, en } })] } })
+    await flushPromises()
+    try {
+      expect(document.title).toContain('Doklad o zakoupení U2026001')
+      expect(wrapper.text()).toContain('Datum nákupu 2. 11. 2026')
+      expect(wrapper.text()).toContain('Základ + DPH 21 %')
+      expect(wrapper.text()).toContain('Synthetic s.r.o.')
+      expect(wrapper.text()).toContain('Káva')
+      expect(wrapper.text()).not.toContain('Daňový doklad')
+      expect(wrapper.text()).not.toContain('Kupující')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('shows simplified document, VAT recap and EET data with playground label', async () => {
     api.get.mockResolvedValue(receipt(true, 'TEST-POK-0001-ff'))
     const wrapper = mount(PublicReceipt, { global: { plugins: [createI18n({ legacy: false, locale: 'cs', messages: { cs, en } })] } })

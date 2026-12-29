@@ -709,8 +709,8 @@ Právnická osoba podává KH měsíčně, fyzická osoba podle svého zdaňovac
 
 - **A.1** je plnění v režimu přenesené daňové povinnosti (dodavatel). Doklad, který nese víc režimů § 92 najednou (např. stavební práce a odpad na jedné faktuře), dá větu za každý kód předmětu plnění, jak to vyžaduje XSD i párování s protistranou. Kód předmětu plnění nese klasifikace řádku (`25s` = 4 stavební práce, `25s5` = 5 odpad a šrot, `25s3` = 3 nemovitá věc).
 - **A.2** je pořízení zboží z jiného členského státu a přijaté služby od osoby neusazené v tuzemsku podle § 24, včetně třetích zemí. Typicky kód `23`, `24` nebo jeho zahraniční varianta.
-- **A.4** jsou tuzemská plnění s DPH nad 10 000 Kč (individuálně).
-- **A.5** jsou tuzemská plnění s DPH do 10 000 Kč (sumace).
+- **A.4** zahrnuje tuzemská plnění nad 10 000 Kč s DIČ odběratele a vybrané opravy. Doklady se vykazují jednotlivě.
+- **A.5** shrnuje ostatní uskutečněná tuzemská zdanitelná plnění. Patří sem i anonymní prodej spotřebiteli nad 10 000 Kč.
 - **B.1** je přenesená daňová povinnost (odběratel). Rozpad na věty podle kódu předmětu plnění platí stejně jako u A.1. Kódy nesou klasifikace `5`, `5c`, `5d`.
 - **B.2** jsou přijatá tuzemská plnění nad 10 000 Kč.
 - **B.3** jsou přijatá tuzemská plnění do 10 000 Kč (sumace).
@@ -722,8 +722,8 @@ Pravidla zařazení dokladů do sekcí odpovídají metodice GFŘ:
 |---|---|
 | **Období** | DUZP, jinak datum vystavení, v daném měsíci. Doklad bez DUZP se zařadí podle data vystavení a nevypadne. |
 | **Stav** | Bez konceptů a stornovaných dokladů. Storno je součást auditní stopy, do KH nepatří. |
-| **Práh 10 000 Kč** | Porovnává se absolutní hodnota celkové částky včetně DPH. Záporný dobropis nad limit (např. -25 000 Kč) jde tedy správně do A.4 / B.2 jednotlivě, ne do sumace. |
-| **DIČ protistrany** | Do A.4 / B.2 patří jen plnění nad limit a s DIČ plátce. Plnění bez DIČ (B2C, doklad od neplátce) jde do sumace A.5 / B.3 bez ohledu na částku. |
+| **Práh 10 000 Kč** | Porovnává se absolutní hodnota celkové částky včetně DPH. Při splnění ostatních podmínek se proto v A.4 nebo B.2 vykazuje jednotlivě i záporný dobropis nad limit (např. -25 000 Kč). |
+| **DIČ protistrany** | U běžných dokladů se plnění nad limit vykazuje jednotlivě v A.4 nebo B.2 s DIČ protistrany. Tuzemský prodej spotřebiteli bez DIČ se vykazuje souhrnně v A.5 bez ohledu na částku. |
 | **Jen zdanitelná plnění** | Do A.4, A.5, B.2 a B.3 patří jen plnění se zdanitelným základem 21 / 12 %. Osvobozená plnění, EU dodání, vývoz a reverse charge (kde je uložená sazba 0) se sem nezařazují, netvoří nulové řádky. |
 
 Kam který doklad patří:

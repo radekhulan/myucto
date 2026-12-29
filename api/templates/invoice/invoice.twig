@@ -64,6 +64,7 @@
 {% set compact_header = supplier.invoice_pdf_compact_header|default(false) %}
 {% set hc = compact_header ? ' hc' : '' %}
 {% set ic_sep = compact_header ? ' · ' : '<br>' %}
+{% set parent_label = is_consumer_sale ? t('Původní doklad', 'Original document') : t('k faktuře', 'to invoice') %}
 {% if compact_header %}
 <table class="head head-compact{% if invoice.invoice_type == 'credit_note' %} credit-note{% elseif invoice.invoice_type == 'cancellation' %} cancellation{% endif %}">
   <tr>
@@ -77,7 +78,7 @@
       {# Řádek se smí zalomit jen mezi celky (označení, odkaz na fakturu, ISDOC), uvnitř
          nich drží nezlomitelné mezery. Bez zalomení by mPDF zmenšilo celou hlavičku. #}
       <span class="doc-type hc">{{ doc_type_label|e|replace({' ': '&nbsp;'})|raw }}</span>
-      {% if parent_varsymbol %}<span class="parent-ref hc"> · {{ (t('k faktuře', 'to invoice') ~ ' ' ~ parent_varsymbol)|e|replace({' ': '&nbsp;'})|raw }}</span>{% endif %}
+      {% if parent_varsymbol %}<span class="parent-ref hc"> · {{ (parent_label ~ ' ' ~ parent_varsymbol)|e|replace({' ': '&nbsp;'})|raw }}</span>{% endif %}
       {% if isdoc_attachment %} <span class="isdoc-badge hc">ISDOC</span>{% endif %}
     </td>
     {% if invoice.varsymbol %}
@@ -109,7 +110,7 @@
         <div class="varsymbol-big">{{ invoice.varsymbol }}</div>
       {% endif %}
       {% if parent_varsymbol %}
-        <div class="parent-ref">{{ t('k faktuře', 'to invoice') }} {{ parent_varsymbol }}</div>
+        <div class="parent-ref">{{ parent_label }} {{ parent_varsymbol }}</div>
       {% endif %}
       {% if isdoc_attachment %}
         {# Vizuální badge — samotný embedded ISDOC soubor přidává mPDF přes
@@ -127,7 +128,7 @@
 <table class="parties{% if compact_header %} parties-compact{% endif %}">
   <tr>
     <td>
-      <h2{% if compact_header %} class="hc"{% endif %}>{{ t('Dodavatel', 'Supplier') }}</h2>
+      <h2{% if compact_header %} class="hc"{% endif %}>{{ is_consumer_sale ? t('Prodávající', 'Seller') : t('Dodavatel', 'Supplier') }}</h2>
       <div class="spacer-3{{ hc }}">&nbsp;</div>
       <div class="party-name{{ hc }}">{{ supplier.company_name }}</div>
       {% if supplier.display_name and supplier.display_name != supplier.company_name %}
@@ -194,20 +195,23 @@
    přebytek delšího sloupce se přesune na konec kratšího. Celoširoké řádky jdou až za něj. #}
 {% set _is_calendar = invoice.invoice_type in ['rent_calendar', 'advance_calendar'] %}
 {% set _show_calendar_ref = supplier.is_vat_payer and _is_calendar and invoice.calendar_contract_ref %}
-{% set _show_duzp = supplier.is_vat_payer and not _is_calendar and invoice.tax_date and invoice.invoice_type != 'proforma' %}
+{% set _show_duzp = supplier.is_vat_payer and not is_consumer_sale and not _is_calendar and invoice.tax_date and invoice.invoice_type != 'proforma' %}
 {% set _show_ks = supplier.is_vat_payer and (_is_calendar or _show_duzp) %}
 {% set _order_in_note = invoice.supplier_order_number and ('Objednávka: ' ~ invoice.supplier_order_number) in invoice.note_below_items|default('') %}
+{% set _is_consumer_purchase = is_consumer_sale and invoice.invoice_type != 'credit_note' %}
 {% set _meta_left = [
-  {label: t('Vystaveno', 'Issued'), value: invoice.issue_date|date(date_format)},
+  _is_consumer_purchase
+    ? {label: t('Datum nákupu', 'Purchase date'), value: (invoice.tax_date ?: invoice.issue_date)|date(date_format)}
+    : {label: t('Vystaveno', 'Issued'), value: invoice.issue_date|date(date_format)},
   _show_calendar_ref ? {label: t('Smlouva', 'Contract'), value: invoice.calendar_contract_ref} : null,
   _show_duzp ? {label: t('DUZP', 'Tax point'), value: invoice.tax_date|date(date_format)} : null,
-  {label: t('Splatnost', 'Due'), value: invoice.due_date|date(date_format)},
+  not is_consumer_sale ? {label: t('Splatnost', 'Due'), value: invoice.due_date|date(date_format)} : null,
   {label: t('Úhrada', 'Payment'), value: payment_method_label|default('')},
   invoice.project_number ? {label: t('Vaše číslo', 'Your order no.'), value: invoice.project_number, mono: true} : null,
   invoice.supplier_order_number and not _order_in_note ? {label: t('Objednávka', 'Order no.'), value: invoice.supplier_order_number, mono: true} : null,
 ] %}
 {% set _meta_right = [
-  {label: t('Var. symbol', 'Var. symbol'), value: payment_varsymbol|default(invoice.varsymbol)|default('—'), mono: true},
+  not is_consumer_sale ? {label: t('Var. symbol', 'Var. symbol'), value: payment_varsymbol|default(invoice.varsymbol)|default('—'), mono: true} : null,
   _show_ks ? {label: t('KS', 'Const. symbol'), value: '0308', mono: true} : null,
   {label: t('Měna', 'Currency'), value: invoice.currency, mono: true},
   invoice.project_name ? {label: t('Zakázka', 'Project'), value: invoice.project_name} : null,
@@ -609,7 +613,9 @@
               <div class="spacer-3">&nbsp;</div>
               <div class="bank-value">{{ 0|number_format(2, decimal_sep, thousand_sep) }} {{ invoice.currency }}</div>
               <div class="spacer-2">&nbsp;</div>
-              <div class="bank-meta-line">{{ t('Na faktuře není co platit.', 'There is nothing to pay on this invoice.') }}</div>
+              {% if not is_consumer_sale %}
+                <div class="bank-meta-line">{{ t('Na faktuře není co platit.', 'There is nothing to pay on this invoice.') }}</div>
+              {% endif %}
             {% elseif is_paid %}
               <div class="bank-label paid-mark" style="margin-bottom:1.5mm;">{{ t('UHRAZENO', 'PAID') }}</div>
               <div class="bank-value paid-mark">

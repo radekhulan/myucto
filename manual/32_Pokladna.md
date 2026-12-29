@@ -21,10 +21,22 @@ V **Nastavení EET → Pokladní zařízení** použijte u svého zařízení **
 V úpravě zařízení zvolte **Předvolbu pokladny**. **Rychlý prodej** otevře kalkulačku, **Maloobchod** katalog a čtečku, **Gastro** přehled stolů a **Kuchyně** čekající bony s tiskem a označením k výdeji. **Běžné nastavení** otevře naposledy použitý pohled v prohlížeči. Předvolbu uložte samostatně pro každý tablet nebo stanici. Prodejní sklad se přiřazuje zvlášť, takže ho lze použít i v gastru. Oprávnění obsluhy se řídí jejím účtem. Kuchyňská stanice používá oprávnění **Kuchyňské objednávky** a otevírá se tlačítkem **Otevřít kuchyň**. Jako výchozí pro EET zvolte prodejní zařízení. Chcete-li výchozí zařízení změnit na kuchyň, nejdřív nastavte jiné zařízení jako výchozí. Před přepnutím do kuchyně uzavřete pokladní směnu a dokončete rozpracované platby a storna na terminálu.
 
 1. Pro běžný prodej načtěte kód čtečkou nastavenou jako klávesnice s potvrzením klávesou Enter. Kód můžete také zapsat do pole **Načtěte nebo zadejte kód** nebo položku vyhledat v **Katalogu**. Opakované načtení stejného produktu zvýší množství. Podle nastavení firmy katalog nabídne kategorie skladových karet nebo kategorie vyplněné na ceníkových položkách v poli **Kategorie v pokladně**. Hvězdičkou u položky ji zařadíte mezi oblíbené pro svůj účet a tuto firmu. Hvězdička ve vyhledávací liště ukáže jen oblíbené.
-2. Pro prodej bez katalogové položky zvolte **Částka**, zadejte cenu včetně DPH nebo ji sečtěte na kalkulačce a u plátce zkontrolujte sazbu DPH. Popis přidáte ikonou tužky. Stiskněte **Přidat do účtu**. V účtu upravíte množství nebo prodej odložíte. U prodeje plátce nad 10 000 Kč vyberte v pokladně fakturačního odběratele. Pokladna použije řádný doklad.
+2. Pro prodej bez katalogové položky zvolte **Částka**, zadejte cenu včetně DPH nebo ji sečtěte na kalkulačce a u plátce zkontrolujte sazbu DPH. Popis přidáte ikonou tužky. Stiskněte **Přidat do účtu**. V účtu upravíte množství nebo prodej odložíte. U plátce nad 10 000 Kč vyberte odběratele pro fakturu nebo potvrďte tuzemský prodej spotřebiteli.
 3. Zvolte **Hotovost**, **Karta** nebo **Další způsoby platby**. Při hotovosti lze vybrat **Přesně**, nabízenou bankovku nebo zadat přijatou částku a zkontrolovat částku k vrácení. Korunovou účetní pokladnu převezme prodej z přiřazeného zařízení. U zařízení bez přiřazení lze pokladnu nastavit pod ozubeným kolem. Kartu potvrďte až po schválení na externím terminálu. U QR platby můžete obnovit stav a zkontrolovat, jestli se pohyb z banky už spároval. Potvrzením spárované platby použije pokladna existující bankovní úhradu. Při ručním potvrzení pokladna dál čeká na bankovní párování.
 4. Výsledek otevřete jako PDF pro tisk nebo použijte odkaz pro zákazníka, pokud je ve firmě povolený. Stav evidence tržby se řídí [nastavením EET](121_EET.md).
 5. Pokud se výsledek platby nepodaří ověřit, použijte **Zkusit znovu** u rozpracovaného prodeje. Je-li platba uložená a doklad čeká na dořešení, nejprve odstraňte uvedenou příčinu a zvolte **Dokončit doklad**.
+
+### Prodej spotřebiteli nad 10 000 Kč bez osobních údajů
+
+Zákazník si na prodejně kupuje stůl za 30 000 Kč pro soukromou potřebu. Pokud prodáváte jako český plátce DPH, postupujte v **Prodejní pokladně** takto.
+
+1. Vyberte zboží z katalogu nebo pojmenujte ručně zadanou položku, například **Dubový stůl**. Zkontrolujte cenu a sazbu DPH.
+2. Bez výběru odběratele zaškrtněte **Tuzemský prodej spotřebiteli bez údajů odběratele**. Po změně košíku prodej znovu potvrďte. Při nákupu pro podnikání vyberte odběratele a vystavte fakturu.
+3. Přijměte celou úhradu hotově nebo kartou na terminálu. Doklad o zakoupení vytiskněte nebo zákazníkovi nabídněte odkaz na účtenku. Při vrácení zboží otevřete původní prodej v **Účtenkách** a zadejte vratku.
+
+Na dokladu jsou údaje prodávajícího, datum nákupu, položky, ceny a rekapitulace DPH. Při sazbě 21 % činí základ 24 793,39 Kč a daň 5 206,61 Kč. Prodej se vykáže souhrnně v A.5 kontrolního hlášení. EET se řídí nastavením firmy. V seznamu vydaných faktur najdete prodej pod označením **Doklad o zakoupení**. ISDOC se k němu nevytváří.
+
+Volba je dostupná při připojení k internetu pro běžný tuzemský prodej v Kč se základní nebo sníženou sazbou DPH. Platbu nelze rozdělit ani použít QR, poukaz nebo účet stolu v režimu Gastro. Prodeje do 10 000 Kč včetně dál vyřídíte bez této volby.
 
 ### Hotovostní prodej při výpadku připojení
 

@@ -159,6 +159,43 @@ final class InvoicePdfCompactHeaderTest extends TestCase
         self::assertMatchesRegularExpression('~<div class="ic-dic hc">\s*IČO: 87654321\s*</div>~u', $html);
     }
 
+    public function testConsumerPurchaseUsesOriginalSaleDateAndOmitsCustomerOnBothPdfFormats(): void
+    {
+        $invoice = [
+            'is_consumer_sale' => true,
+            'status' => 'paid',
+            'payment_method' => 'cash',
+            'tax_date' => '2026-06-30',
+            'vat_breakdown' => [['rate' => 21.0, 'base' => 200.0, 'vat' => 42.0, 'total' => 242.0]],
+        ] + $this->invoice();
+        $invoice['totals']['amount_to_pay'] = 242.0;
+        $thermal = ['channel' => 'cash', 'parts' => []];
+        foreach ([null, $thermal] as $posPayment) {
+            $html = $this->renderer->renderHtml($invoice, includeCss: false, hasIsdocAttachment: true, posPayment: $posPayment);
+
+            self::assertStringContainsString('Doklad o zakoupení', $html);
+            self::assertStringContainsString('Datum nákupu', $html);
+            self::assertStringContainsString('30. 6. 2026', $html);
+            self::assertStringContainsString('Zkušební 1', $html);
+            self::assertStringContainsString('12345679', $html);
+            self::assertStringContainsString('Řetězová sada', $html);
+            self::assertStringContainsString('42,00', $html);
+            self::assertStringContainsString('242,00', $html);
+            self::assertStringNotContainsString('Testovací odběratel', $html);
+            self::assertStringNotContainsString('Odběratel', $html);
+            self::assertStringNotContainsString('daňový doklad', $html);
+            self::assertStringNotContainsString('ISDOC', $html);
+        }
+
+        $credit = ['invoice_type' => 'credit_note'] + $invoice;
+        foreach ([null, $thermal] as $posPayment) {
+            $html = $this->renderer->renderHtml($credit, includeCss: false, posPayment: $posPayment);
+            self::assertStringContainsString('Vratka k dokladu o zakoupení', $html);
+            self::assertStringNotContainsString('Opravný daňový doklad', $html);
+            self::assertStringNotContainsString('Odběratel', $html);
+        }
+    }
+
     /**
      * Země se k PSČ a městu připojí čárkou jen tehdy, když je obojí na co navázat:
      * bez země ani bez PSČ a města čárka nevisí.

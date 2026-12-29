@@ -21,7 +21,7 @@ final class InvoiceIsdocService
 
     public static function isExportable(array $invoice): bool
     {
-        return !in_array($invoice['status'] ?? '', ['draft', 'cancelled'], true);
+        return empty($invoice['is_consumer_sale']) && !in_array($invoice['status'] ?? '', ['draft', 'cancelled'], true);
     }
 
     public static function filename(array $invoice): string

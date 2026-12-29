@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Unit\Action\Invoice;
 
 use MyInvoice\Action\Invoice\PublicInvoiceGetAction;
+use MyInvoice\Action\Invoice\PublicReceiptAction;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -197,5 +198,24 @@ final class PublicInvoicePayloadTest extends TestCase
         self::assertNull($p['bank']);
         self::assertNull($p['qr_data_uri']);
         self::assertSame([], $p['attachments']);
+    }
+
+    public function testConsumerPurchaseIsIdentifiedOnBothPublicPagesWithoutExposingCustomer(): void
+    {
+        $invoice = ['is_consumer_sale' => 1, 'is_simplified' => 0] + $this->invoiceRow();
+        $supplier = ['company_name' => 'Zkušební prodejce', 'is_vat_payer' => 1];
+        $client = ['company_name' => 'Zkušební kupující', 'dic' => 'CZ00000019'];
+
+        $receipt = PublicReceiptAction::buildPayload($invoice, $supplier, $client, [], '2027-01-31');
+        self::assertTrue($receipt['receipt']['is_consumer_sale']);
+        self::assertFalse($receipt['receipt']['is_simplified']);
+        self::assertNull($receipt['client']);
+        self::assertSame($invoice['vat_breakdown'], $receipt['receipt']['vat_breakdown']);
+
+        $webInvoice = PublicInvoiceGetAction::buildPayload($invoice, $supplier, $client, null, null, isdocAvailable: true);
+        self::assertTrue($webInvoice['invoice']['is_consumer_sale']);
+        self::assertNull($webInvoice['client']);
+        self::assertFalse($webInvoice['isdoc_available']);
+        self::assertSame($invoice['vat_breakdown'], $webInvoice['invoice']['vat_breakdown']);
     }
 }

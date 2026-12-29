@@ -105,6 +105,9 @@ final class InvoiceCreditNoteDraft
             if (\MyInvoice\Service\Invoice\InvoiceIssueTaxGate::creditNoteInheritsSimplified($invoice)) {
                 $pdo->prepare('UPDATE invoices SET is_simplified = 1 WHERE id = ?')->execute([$creditNoteId]);
             }
+            if (!empty($invoice['is_consumer_sale'])) {
+                $pdo->prepare('UPDATE invoices SET is_consumer_sale = 1 WHERE id = ?')->execute([$creditNoteId]);
+            }
 
             // Zkopíruj položky se zápornými quantities — zachovává vat_classification_code
             // (dobropis má jít na stejné DPH řádky jako originální faktura, ale se zápornými hodnotami)

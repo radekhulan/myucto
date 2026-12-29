@@ -47,7 +47,7 @@ final class PosTerminalService
         if ($deviceId === false || $deviceId === null || ($input['channel'] ?? null) !== 'card_terminal') {
             throw QuickReceiptException::validation('Vyberte zařízení s platebním terminálem a platbu kartou.', 'device_id');
         }
-        $sale = array_intersect_key($input, array_flip(['channel', 'device_id', 'client_id', 'items', 'public_link', 'stock_warehouse_token']));
+        $sale = array_intersect_key($input, array_flip(['channel', 'device_id', 'client_id', 'consumer_sale', 'items', 'public_link', 'stock_warehouse_token']));
         $hash = PaymentEventService::requestHash('pos.terminal.sale', $sale);
         $existing = $this->find($supplierId, $key);
         if ($existing !== null) {

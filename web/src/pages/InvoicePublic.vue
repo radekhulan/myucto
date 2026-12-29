@@ -20,6 +20,8 @@ const loadError = ref<string>('')
 const lang = computed(() => data.value?.invoice.language || 'cs')
 const inv = computed(() => data.value?.invoice ?? null)
 const isVatPayer = computed(() => !!data.value?.supplier.is_vat_payer)
+const isConsumerSale = computed(() => !!inv.value?.is_consumer_sale)
+const isConsumerPurchase = computed(() => isConsumerSale.value && inv.value?.invoice_type !== 'credit_note')
 
 function tt(cs: string, en: string): string {
   return lang.value === 'en' ? en : cs
@@ -32,6 +34,10 @@ const ossCountryNames = computed(() =>
     .join(', '))
 
 const typeLabel = computed(() => {
+  if (isConsumerSale.value) {
+    const key = isConsumerPurchase.value ? 'publicReceipt.doc_consumer_sale' : 'publicReceipt.doc_consumer_refund'
+    return t(key, {}, { locale: lang.value })
+  }
   switch (inv.value?.invoice_type) {
     case 'proforma':     return tt('Zálohová faktura', 'Proforma invoice')
     case 'credit_note':  return tt('Opravný daňový doklad', 'Credit note')
@@ -42,6 +48,9 @@ const typeLabel = computed(() => {
     default:            return isVatPayer.value ? tt('Faktura — daňový doklad', 'Invoice — tax document') : tt('Faktura', 'Invoice')
   }
 })
+const viewLabel = computed(() => isConsumerSale.value
+  ? t('publicReceipt.header', {}, { locale: lang.value })
+  : tt('Online náhled faktury', 'Online invoice view'))
 
 // is_paid počítá server stejně jako PDF a e-mail (InvoicePaidState) — zaplacená
 // faktura s dodatečně přidanými položkami má doplatek. Status je jen fallback.
@@ -195,7 +204,7 @@ onMounted(async () => {
         <div class="w-8 h-8 bg-primary-600 rounded-md flex items-center justify-center text-white font-bold">M</div>
         <div class="text-sm">
           <div class="font-semibold">My<span class="text-primary-700">Účto</span><span class="brand-tld">.cz</span></div>
-          <div class="text-xs text-neutral-500">{{ tt('Online náhled faktury', 'Online invoice view') }}</div>
+          <div class="text-xs text-neutral-500">{{ viewLabel }}</div>
         </div>
       </div>
     </header>
@@ -245,15 +254,19 @@ onMounted(async () => {
               </div>
             </div>
             <div class="mt-4 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1 text-sm">
-              <div>
+              <div v-if="isConsumerPurchase">
+                <span class="text-neutral-500 text-xs block">{{ t('publicReceipt.purchase_date', {}, { locale: lang }) }}</span>
+                {{ fmtDate(inv.tax_date || inv.issue_date) }}
+              </div>
+              <div v-else>
                 <span class="text-neutral-500 text-xs block">{{ tt('Datum vystavení', 'Issue date') }}</span>
                 {{ fmtDate(inv.issue_date) }}
               </div>
-              <div v-if="isVatPayer && inv.tax_date && inv.invoice_type !== 'proforma'">
+              <div v-if="!isConsumerSale && isVatPayer && inv.tax_date && inv.invoice_type !== 'proforma'">
                 <span class="text-neutral-500 text-xs block">{{ tt('Datum zdan. plnění', 'Tax date') }}</span>
                 {{ fmtDate(inv.tax_date) }}
               </div>
-              <div>
+              <div v-if="!isConsumerSale">
                 <span class="text-neutral-500 text-xs block">{{ tt('Datum splatnosti', 'Due date') }}</span>
                 <span :class="isOverdue ? 'text-danger-500 font-semibold' : ''">{{ fmtDate(inv.due_date) }}</span>
               </div>
@@ -267,7 +280,9 @@ onMounted(async () => {
           <!-- Dodavatel / odběratel -->
           <div class="bg-surface border border-neutral-200 rounded-xl shadow-sm grid sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-neutral-200">
             <div class="p-6">
-              <h2 class="text-xs font-semibold uppercase tracking-wide text-neutral-500 mb-2">{{ tt('Dodavatel', 'Supplier') }}</h2>
+              <h2 class="text-xs font-semibold uppercase tracking-wide text-neutral-500 mb-2">
+                {{ isConsumerSale ? t('publicReceipt.supplier', {}, { locale: lang }) : tt('Dodavatel', 'Supplier') }}
+              </h2>
               <div class="font-semibold text-neutral-900">{{ partyName(data.supplier) }}</div>
               <div class="text-sm text-neutral-600">
                 <div v-for="line in partyLines(data.supplier)" :key="line">{{ line }}</div>
@@ -307,7 +322,7 @@ onMounted(async () => {
               <div class="flex-1 w-full">
                 <template v-if="inv.nothing_to_pay">
                   <h2 class="text-lg font-semibold text-success-600 mb-1">{{ fmtMoney(0) }}</h2>
-                  <p class="text-sm text-neutral-600">{{ tt('Na faktuře není co platit.', 'There is nothing to pay on this invoice.') }}</p>
+                  <p v-if="!isConsumerSale" class="text-sm text-neutral-600">{{ tt('Na faktuře není co platit.', 'There is nothing to pay on this invoice.') }}</p>
                 </template>
                 <template v-else-if="isPaid">
                   <h2 class="text-lg font-semibold text-success-600 mb-1">✓ {{ tt('Uhrazeno', 'Paid') }}</h2>
@@ -468,7 +483,7 @@ onMounted(async () => {
                   <span class="font-mono">−{{ fmtMoney(inv.totals.advance_paid_amount, 2) }}</span>
                 </div>
                 <div class="flex justify-between items-baseline pt-2 border-t border-neutral-200 font-semibold text-neutral-900">
-                  <span>{{ tt('Celkem k úhradě', 'Total due') }}</span>
+                  <span>{{ isConsumerSale ? t('publicReceipt.total', {}, { locale: lang }) : tt('Celkem k úhradě', 'Total due') }}</span>
                   <span class="font-mono text-lg">{{ fmtMoney(inv.totals.amount_to_pay) }}</span>
                 </div>
                 <!-- Pozastávka: stejné rozdělení jako v PDF. -->
@@ -518,7 +533,7 @@ onMounted(async () => {
 
           <!-- Kontakt na dodavatele -->
           <div v-if="data.supplier.email || supplierWebHref" class="text-center text-xs text-neutral-500">
-            {{ tt('Dotazy k faktuře', 'Invoice questions') }}:
+            <template v-if="!isConsumerSale">{{ tt('Dotazy k faktuře', 'Invoice questions') }}:</template>
             <a v-if="data.supplier.email" :href="`mailto:${data.supplier.email}`" class="text-primary-700 hover:underline">{{ data.supplier.email }}</a>
             <template v-if="data.supplier.email && supplierWebHref"> · </template>
             <a v-if="supplierWebHref" :href="supplierWebHref" target="_blank" rel="noopener" class="text-primary-700 hover:underline">{{ data.supplier.web }}</a>
@@ -528,7 +543,7 @@ onMounted(async () => {
     </main>
 
     <footer class="border-t border-neutral-200 bg-surface px-4 py-3 text-center text-xs text-neutral-500">
-      MyÚčto.cz · {{ tt('Online náhled faktury', 'Online invoice view') }}
+      MyÚčto.cz · {{ viewLabel }}
     </footer>
   </div>
 </template>

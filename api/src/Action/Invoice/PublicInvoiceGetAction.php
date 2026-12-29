@@ -121,6 +121,7 @@ final class PublicInvoiceGetAction
             array_intersect_key($src, array_flip($keys));
         // Zápis v rejstříku v jazyce dokladu, stejně jako PDF (#486).
         $supplier = \MyInvoice\Service\Supplier\SupplierCommercialRegister::forLanguage($supplier, $invoice['language'] ?? null);
+        $isConsumerSale = !empty($invoice['is_consumer_sale']);
 
         $publicInvoice = $pick($invoice, [
             'varsymbol', 'payment_varsymbol', 'invoice_type', 'status', 'payment_status', 'language',
@@ -134,6 +135,7 @@ final class PublicInvoiceGetAction
         // „Zaplaceno" stejně jako PDF a e-mail; holý status 'paid' by u faktury
         // s dodatečně přidanými položkami zatajil doplatek.
         $publicInvoice['is_paid'] = \MyInvoice\Service\Invoice\InvoicePaidState::isEffectivelyPaid($invoice);
+        $publicInvoice['is_consumer_sale'] = $isConsumerSale;
         $publicInvoice['nothing_to_pay'] = \MyInvoice\Service\Invoice\InvoicePaidState::nothingToPay($invoice);
         // Pozastávka: stejné rozdělení úhrady jako v PDF (Celkem, pozastávka, K úhradě nyní).
         $publicInvoice['retention'] = \MyInvoice\Service\Invoice\InvoiceRetention::has($invoice)
@@ -149,7 +151,7 @@ final class PublicInvoiceGetAction
 
         return [
             'invoice'  => $publicInvoice,
-            'isdoc_available' => $isdocAvailable,
+            'isdoc_available' => $isdocAvailable && !$isConsumerSale,
             // Podmnožina polí, která tiskne PDF šablona (api/templates/invoice/invoice.twig)
             'supplier' => $pick($supplier, [
                 'company_name', 'street', 'city', 'zip',
@@ -158,7 +160,7 @@ final class PublicInvoiceGetAction
             ]),
             // Koncový zákazník zjednodušeného dokladu (§ 30) se nezobrazuje, stejně jako v PDF.
             // Totéž platí pro zjednodušený doklad s volbou „netisknout odběratele".
-            'client'   => !empty($client['is_walk_in'])
+            'client'   => $isConsumerSale || !empty($client['is_walk_in'])
                     || \MyInvoice\Service\Invoice\SimplifiedDocumentPolicy::hidesCustomer($invoice, $supplier)
                 ? null : $pick($client, [
                 'company_name', 'first_name', 'last_name', 'street', 'city', 'zip',

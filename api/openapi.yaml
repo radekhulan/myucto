@@ -6518,7 +6518,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Stornovanou fakturu nelze exportovat do ISDOC
+          description: Stornovanou fakturu ani doklad o zakoupení nelze exportovat do ISDOC
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -7342,10 +7342,11 @@ paths:
       - in: query
         name: paper
         schema: { type: string, enum: ['58', '80'] }
-        description: Šířka papíru v mm pro uhrazenou POS účtenku nebo dokončenou POS vratku. Dostupné s přihlášením obsluhy. Bez parametru se vrátí běžné PDF faktury.
+        description: Šířka papíru v mm pro uhrazenou POS účtenku nebo dokončenou POS vratku. Dostupné s přihlášením obsluhy. Bez parametru se vrátí PDF formátu A4.
     get:
       tags: [Invoices]
-      summary: PDF faktury
+      summary: PDF vydaného dokladu
+      description: Anonymní spotřebitelský prodej se vykreslí jako Doklad o zakoupení a jeho vratka jako Vratka k dokladu o zakoupení. PDF uvádí prodávajícího bez údajů o kupujícím.
       parameters:
         - { in: query, name: download, schema: { type: integer, enum: [0, 1] } }
       responses:
@@ -8249,8 +8250,12 @@ paths:
 
         - při běžném tuzemském prodeji bez `client_id` vystaví plátce DPH
           zjednodušený daňový doklad (§ 30 ZDPH) a neplátce účtenku bez DPH.
-          U plátce nad limit 10 000 Kč vrátí API 422 `client_required`
-          (vyberte odběratele, vystaví se běžný daňový doklad),
+          U plátce nad limit 10 000 Kč vrátí API bez další volby 422 `client_required`.
+          Pro běžnou fakturu zadejte odběratele.
+        - U tuzemského prodeje spotřebiteli nad tento limit lze místo výběru
+          odběratele výslovně potvrdit `consumer_sale: true`. Vznikne doklad
+          o zakoupení, který vstupuje do A.5 kontrolního hlášení. PDF získáte
+          na `GET /api/v1/invoices/{id}/pdf` podle `invoice.id`.
         - číslo z řady dokladů (vlastní řada zjednodušených dokladů, je-li
           nastavená), DPH a rekapitulace z řádků, sazby z číselníku k dnešku,
         - `cash` s pokladnou (`cash_register_id`, jinak pokladna zařízení EET):
@@ -47607,7 +47612,15 @@ components:
         contact_context: { type: string, enum: [in_person, on_premises, in_vehicle, remote, unknown], default: in_person }
         device_id: { type: [integer, "null"], format: int64, description: "Pokladní zařízení EET; výchozí zařízení firmy. Zařízení s pověřením eviduje tržbu v pověření jiného poplatníka." }
         cash_register_id: { type: [integer, "null"], format: int64, description: "Pokladna pro hotovost; výchozí pokladna zařízení" }
-        client_id: { type: [integer, "null"], format: int64, description: "Odběratel; bez něj zjednodušený doklad na koncového zákazníka" }
+        client_id: { type: [integer, "null"], format: int64, description: "Odběratel. Při prodeji spotřebiteli s consumer_sale vynechte." }
+        consumer_sale:
+          type: boolean
+          default: false
+          description: |
+            Potvrzení osobního prodeje českého plátce DPH spotřebiteli bez údajů odběratele
+            nad limit zjednodušeného dokladu. Jen CZK, běžné tuzemské zdanitelné položky
+            s konkrétním popisem, in_person, cash nebo card_terminal. Nelze spojit
+            s dělenou úhradou ani offline hotovostí.
         currency: { type: string, enum: [CZK], default: CZK }
         received_amount: { type: [number, string, "null"], description: "Přijatá hotovost do firemní pokladny bez spropitného předaného přímo obsluze (jen cash)." }
         staff_cash_tip: { type: [number, string, "null"], description: "Dobrovolné hotovostní spropitné předané přímo obsluze mimo pokladnu. Kladná částka vyžaduje cash, payment_received: true a received_amount. Při dokončení rozpracovaného dokladu zachovejte původní hodnotu nebo pole vynechejte." }
@@ -47630,6 +47643,7 @@ components:
             id: { type: integer, format: int64 }
             number: { type: string }
             is_simplified: { type: boolean }
+            is_consumer_sale: { type: boolean, description: "Doklad o zakoupení pro spotřebitele." }
             issue_date: { type: string, format: date }
             status: { type: string }
             currency: { type: string }
@@ -63266,6 +63280,7 @@ components:
         client_company_name: { type: string, description: "Denormalizováno z klienta pro pohodlí výpisů" }
         client_main_email: { type: [string, "null"], format: email }
         is_simplified: { type: boolean, description: "Zjednodušený doklad v seznamu i detailu. Typ invoice_type zůstává beze změny." }
+        is_consumer_sale: { type: boolean, readOnly: true, description: "Doklad o zakoupení nebo jeho vratka z pokladny. Vystavení přes POST /api/v1/mobile/receipts." }
         client_is_walk_in: { type: boolean, description: "Odběratelem je systémový koncový zákazník (zjednodušený doklad bez údajů o odběrateli, § 30 ZDPH)." }
         client_simplified_only: { type: boolean, description: "Odběratel je drobný zákazník bez adresy (`Client.simplified_only`), vystavit lze jen zjednodušený daňový doklad do limitu § 30 ZDPH." }
         project_id: { type: [integer, "null"] }

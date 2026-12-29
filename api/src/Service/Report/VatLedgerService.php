@@ -792,11 +792,10 @@ final class VatLedgerService
     }
 
     /**
-     * SQL výraz DIČ odběratele u VYDANÉHO dokladu (EPIC VH-04): preferuje snapshot
-     * z dokladu (`client_snapshot.dic` = stav v okamžiku vystavení) s fallbackem na
-     * živé `dic` klienta — pozdější změna DIČ na kartě klienta se nesmí zpětně
-     * propsat do výkazů. Doklady bez snapshotu (legacy/import) nebo se snapshotem
-     * bez DIČ padají na živý join, tj. dosavadní chování.
+     * SQL výraz DIČ odběratele u vydaného dokladu. Anonymní spotřebitelský prodej
+     * nemá DIČ odběratele. U ostatních dokladů má přednost stav v okamžiku vystavení
+     * (`client_snapshot.dic`). Živá karta slouží jako fallback, pokud snapshot chybí
+     * nebo v něm vůbec není klíč DIČ (starší importy).
      *
      * MariaDB JSON_VALUE vrací nequotovaný skalár; SQLite (unit testy) má ekvivalent
      * json_extract. `hasColumn` kryje minimalistická testovací schémata bez sloupce.
@@ -808,24 +807,22 @@ final class VatLedgerService
     public static function saleCounterpartyDicExpr(Connection $db, string $invoiceAlias, string $clientAlias): string
     {
         if (!$db->hasColumn('invoices', 'client_snapshot')) {
-            return "{$clientAlias}.dic";
-        }
-
-        // Živé DIČ jen jako fallback pro doklady BEZ snapshotu (drafty) nebo se stub
-        // snapshotem bez klíče dic (staré importy). Snapshot s klíčem dic — byť
-        // prázdným — znamená „odběratel DIČ v okamžiku vystavení neměl" a později
-        // přidělené živé DIČ nesmí historický výkaz změnit (žádná resurekce).
-        if ($db->pdo()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'sqlite') {
-            return "CASE WHEN {$invoiceAlias}.client_snapshot IS NULL THEN {$clientAlias}.dic
+            $dic = "{$clientAlias}.dic";
+        } elseif ($db->pdo()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            $dic = "CASE WHEN {$invoiceAlias}.client_snapshot IS NULL THEN {$clientAlias}.dic
                          WHEN json_type({$invoiceAlias}.client_snapshot, '$.dic') IS NOT NULL
                               THEN NULLIF(json_extract({$invoiceAlias}.client_snapshot, '$.dic'), '')
                          ELSE {$clientAlias}.dic END";
+        } else {
+            $dic = "CASE WHEN {$invoiceAlias}.client_snapshot IS NULL THEN {$clientAlias}.dic
+                         WHEN JSON_CONTAINS_PATH({$invoiceAlias}.client_snapshot, 'one', '$.dic')
+                              THEN NULLIF(JSON_VALUE({$invoiceAlias}.client_snapshot, '$.dic'), '')
+                         ELSE {$clientAlias}.dic END";
         }
 
-        return "CASE WHEN {$invoiceAlias}.client_snapshot IS NULL THEN {$clientAlias}.dic
-                     WHEN JSON_CONTAINS_PATH({$invoiceAlias}.client_snapshot, 'one', '$.dic')
-                          THEN NULLIF(JSON_VALUE({$invoiceAlias}.client_snapshot, '$.dic'), '')
-                     ELSE {$clientAlias}.dic END";
+        return $db->hasColumn('invoices', 'is_consumer_sale')
+            ? "CASE WHEN {$invoiceAlias}.is_consumer_sale = 1 THEN NULL ELSE {$dic} END"
+            : $dic;
     }
 
     /**

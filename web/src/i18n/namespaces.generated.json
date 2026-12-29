@@ -279,7 +279,8 @@
       "payrollDocumentAccess"
     ],
     "invoice-public": [
-      "payment_method"
+      "payment_method",
+      "publicReceipt"
     ],
     "receipt-public": [
       "payment_method",

@@ -73,9 +73,20 @@ export function emptyDesk(): PosDesk {
 
 export const posOutboxLimit = 50
 
+export function consumerSaleChannel(channel: PosChannel): boolean {
+  return channel === 'cash' || channel === 'card_terminal'
+}
+
+export function consumerSaleItems(lines: Pick<PosLine, 'description' | 'vatRate'>[]): boolean {
+  return lines.length > 0 && lines.every(({ description, vatRate }) => {
+    const name = description.trim().normalize().toLowerCase()
+    return !!name && name !== 'volná položka' && name !== 'open-price item' && (vatRate === 12 || vatRate === 21)
+  })
+}
+
 export function queueCashSale(desk: PosDesk, key: string, body: PosReceiptRequest): PosDesk | null {
   const outbox = desk.outbox ?? []
-  if (desk.pending || desk.pricing || !desk.lines.length || outbox.length >= posOutboxLimit
+  if (desk.pending || desk.pricing || body.consumer_sale || !desk.lines.length || outbox.length >= posOutboxLimit
       || body.channel !== 'cash' || !body.cash_register_id || !body.device_id
       || body.payment_received !== true || !body.received_at || !body.deferred_cash) return null
   return { ...desk, lines: [], outbox: [...outbox, { id: key, key, body, queuedAt: body.received_at }] }

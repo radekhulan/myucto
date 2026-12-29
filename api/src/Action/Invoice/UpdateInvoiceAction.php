@@ -133,6 +133,10 @@ final class UpdateInvoiceAction
         $isForce = $request->getQueryParams()['force'] ?? null;
         $canEditIssued = RequestAuthorization::canEditIssuedInvoice($request);
 
+        if (!empty($existing['is_consumer_sale'])) {
+            return Json::error($response, 'consumer_sale_locked', 'Doklad o zakoupení opravte vratkou v prodejní pokladně.', 409);
+        }
+
         // Splátka sedí na řádek vytištěného kalendáře, opravuje se dobropisem.
         if (!empty($existing['calendar_id'])) {
             return Json::error($response, 'calendar_instalment_locked', 'Doklad splátky kalendáře nejde upravit. Opravte ho dobropisem.', 409);

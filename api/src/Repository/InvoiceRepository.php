@@ -1455,11 +1455,12 @@ final class InvoiceRepository
         }
 
         $simplified = $this->supportsSimplified() ? 'i.is_simplified' : '0 AS is_simplified';
+        $consumerSale = $this->db->hasColumn('invoices', 'is_consumer_sale') ? 'i.is_consumer_sale' : '0 AS is_consumer_sale';
         $description = $this->supportsInvoiceDescription() ? 'i.invoice_description' : 'NULL AS invoice_description';
         $internalNote = $this->supportsInternalNote() ? 'i.internal_note' : 'NULL AS internal_note';
         $sql = "SELECT $ossReviewSelect
                        i.id, i.varsymbol, i.payment_variable_symbol, i.supplier_order_number, {$description}, {$internalNote},
-                       i.invoice_type, {$simplified}, i.parent_invoice_id, i.calendar_id, i.recurring_template_id,
+                       i.invoice_type, {$simplified}, {$consumerSale}, i.parent_invoice_id, i.calendar_id, i.recurring_template_id,
                        i.client_id, i.project_id, i.supplier_id,
                        i.issue_date, i.tax_date, i.due_date,
                        i.currency_id, cur.code AS currency, cur.symbol AS currency_symbol, cur.decimals AS currency_decimals,
@@ -1755,7 +1756,7 @@ final class InvoiceRepository
         return $out;
     }
 
-    public function createDraft(array $data, int $userId): int
+    public function createDraft(array $data, int $userId, bool $consumerSale = false): int
     {
         $pdo = $this->db->pdo();
 
@@ -1853,6 +1854,7 @@ final class InvoiceRepository
             . ($hasExempt ? ' income_tax_exempt, income_tax_exempt_reason,' : '')
             . ($hasReminders ? ' auto_send_reminders,' : '')
             . ($hasSimplified ? ' is_simplified,' : '')
+            . ($consumerSale ? ' is_consumer_sale,' : '')
             . ($hasHideCustomer ? ' hide_customer_on_pdf,' : '')
             . ($hasPriceLevel ? ' price_level_id,' : '')
             . ($hasDescription ? ' invoice_description,' : '')
@@ -1862,6 +1864,7 @@ final class InvoiceRepository
             . ($hasExempt ? ' ?, ?,' : '')
             . ($hasReminders ? ' ?,' : '')
             . ($hasSimplified ? ' ?,' : '')
+            . ($consumerSale ? ' 1,' : '')
             . ($hasHideCustomer ? ' ?,' : '')
             . ($hasPriceLevel ? ' ?,' : '')
             . ($hasDescription ? ' ?,' : '')
@@ -3582,6 +3585,7 @@ final class InvoiceRepository
         // Vždy klíč vrátit, i na instalaci bez migrace 1170 — editor by jinak checkbox
         // po načtení dokladu tiše zrušil (undefined → false → uložení jako běžný doklad).
         $row['is_simplified']       = isset($row['is_simplified']) ? (bool) $row['is_simplified'] : false;
+        $row['is_consumer_sale']    = !empty($row['is_consumer_sale']);
         $row['hide_customer_on_pdf'] = isset($row['hide_customer_on_pdf']) ? (bool) $row['hide_customer_on_pdf'] : false;
         $row['price_level_id']      = isset($row['price_level_id']) ? (int) $row['price_level_id'] : null;
         $row['prices_include_vat']  = isset($row['prices_include_vat']) ? (bool) $row['prices_include_vat'] : false;

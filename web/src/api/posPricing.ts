@@ -37,6 +37,7 @@ export interface PosPriceQuote {
 
 export interface PosPriceApproval {
   channel: 'cash' | 'card_terminal'
+  consumer_sale?: boolean
   amount: string
   approved_at: string
   expires_at: string
@@ -51,9 +52,10 @@ export const posPricingApi = {
   quote: (company: number, level: number, lines: PosPricingLineInput[], buyer: number | undefined, signal: AbortSignal) =>
     api.post<PosPriceQuote>('/stock/pos-pricing/quotes', { price_level_id: level, client_id: buyer, items: lines },
       { headers: scope(company), signal }).then(response => response.data),
-  authorize: (company: number, quote: string, method: 'cash' | 'card_terminal', device?: number, register?: number) =>
+  authorize: (company: number, quote: string, method: 'cash' | 'card_terminal', device?: number, register?: number, consumerSale?: true) =>
     api.post<PosPriceApproval>(`/stock/pos-pricing/quotes/${quote}/authorize`, {
       channel: method, device_id: device, cash_register_id: register,
+      ...(consumerSale ? { consumer_sale: true } : {}),
     }, { headers: scope(company) }).then(response => response.data),
   complete: (company: number, quote: string, body: PosReceiptRequest) =>
     api.post<PosReceipt>(`/pos/pricing/quotes/${quote}/complete`, {

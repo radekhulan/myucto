@@ -15,6 +15,7 @@ export type PosCapabilities = EetCapabilities & {
 export interface PosReceiptRequest {
   channel: PosChannel
   client_id?: number
+  consumer_sale?: true
   device_id?: number
   cash_register_id?: number
   received_amount?: string
@@ -40,7 +41,7 @@ export interface PosReceiptRequest {
 
 export interface PosReceipt {
   receipt_id: number
-  invoice: { id: number; number: string; pdf_url: string } | null
+  invoice: { id: number; number: string; pdf_url: string; is_simplified?: boolean; is_consumer_sale?: boolean } | null
   document_issue?: { code: string; message: string }
   payment: {
     amount: string
@@ -143,7 +144,10 @@ const scope = (supplierId: number, key?: string) => ({
 export function normalizePosReceipt(data: PosReceipt): PosReceipt {
   return {
     receipt_id: data.receipt_id,
-    invoice: data.invoice && { id: data.invoice.id, number: data.invoice.number, pdf_url: data.invoice.pdf_url },
+    invoice: data.invoice && {
+      id: data.invoice.id, number: data.invoice.number, pdf_url: data.invoice.pdf_url,
+      is_simplified: data.invoice.is_simplified, is_consumer_sale: data.invoice.is_consumer_sale,
+    },
     payment: {
       amount: data.payment.amount,
       change_amount: data.payment.change_amount,

@@ -1959,7 +1959,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                 </td>
                 <td v-else-if="c.key === 'client_ic'" :data-custom-color="!!colors.color('client_ic')" :style="colors.cellStyle('client_ic')" class="px-3 py-2.5 font-mono text-xs text-neutral-600 whitespace-nowrap">{{ inv.client_ic || '—' }}</td>
                 <td v-else-if="c.key === 'client_dic'" :data-custom-color="!!colors.color('client_dic')" :style="colors.cellStyle('client_dic')" class="px-3 py-2.5 font-mono text-xs text-neutral-600 whitespace-nowrap">{{ inv.client_dic || '—' }}</td>
-                <td v-else-if="c.key === 'type'" :data-custom-color="!!colors.color('type')" :style="colors.cellStyle('type')" class="px-3 py-2.5 text-center text-xs text-neutral-600">{{ invoiceTypeLabel(inv.invoice_type, inv.is_simplified) }}</td>
+                <td v-else-if="c.key === 'type'" :data-custom-color="!!colors.color('type')" :style="colors.cellStyle('type')" class="px-3 py-2.5 text-center text-xs text-neutral-600">{{ invoiceTypeLabel(inv.invoice_type, inv.is_simplified, inv.is_consumer_sale) }}</td>
                 <td v-else-if="c.key === 'issue_date'" :data-custom-color="!!colors.color('issue_date')" :style="colors.cellStyle('issue_date')" class="px-3 py-2.5 text-center text-xs text-neutral-600">{{ formatDate(inv.issue_date) }}</td>
                 <td v-else-if="c.key === 'issued'" :data-custom-color="!!colors.color('issued')" :style="colors.cellStyle('issued')" class="px-3 py-2.5 text-center text-xs">
                   <span :class="taxDateClass(inv.tax_date, inv.issue_date)">{{ formatDate(inv.tax_date || inv.issue_date) }}</span>
@@ -2151,7 +2151,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                       <span v-else class="text-neutral-400">{{ rowNumber(inv) }}</span>
                     </RouterLink>
                     <span class="text-neutral-400"> · </span>
-                    <span :data-custom-color="!!colors.color('type')" :style="colors.cellStyle('type')">{{ invoiceTypeLabel(inv.invoice_type, inv.is_simplified) }}</span>
+                    <span :data-custom-color="!!colors.color('type')" :style="colors.cellStyle('type')">{{ invoiceTypeLabel(inv.invoice_type, inv.is_simplified, inv.is_consumer_sale) }}</span>
                     <span v-if="inv.calendar_id" class="ml-1 px-1 py-0.5 rounded bg-neutral-100 text-neutral-600 text-[10px] font-semibold whitespace-nowrap">{{ t('invoice.calendar.instalment_badge') }}</span>
                     <template v-if="invoiceListSubtitle(inv)">
                       <span class="text-neutral-400"> · </span>

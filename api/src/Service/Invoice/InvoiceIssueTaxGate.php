@@ -70,7 +70,7 @@ final class InvoiceIssueTaxGate
     }
 
     /**
-     * Koncový zákazník bez údajů smí být odběratelem jen zjednodušeného dokladu (§ 30).
+     * Prodej spotřebiteli na pokladně může být doložen dokladem o zakoupení (§ 16 ZOS).
      * Běžný daňový doklad musí nést jméno a adresu odběratele (§ 29 odst. 1 písm. c).
      *
      * @param array<string,mixed> $invoice
@@ -78,6 +78,9 @@ final class InvoiceIssueTaxGate
      */
     public function walkInRejection(array $invoice): ?array
     {
+        if (!empty($invoice['is_consumer_sale'])) {
+            return $this->consumerSaleRejection($invoice);
+        }
         if (!empty($invoice['is_simplified'])) {
             return null;
         }
@@ -91,6 +94,38 @@ final class InvoiceIssueTaxGate
             'Doklad bez odběratele lze vystavit jen jako zjednodušený daňový doklad (§ 30 ZDPH). '
                 . 'Vyberte odběratele, nebo zaškrtněte zjednodušený daňový doklad.',
         );
+    }
+
+    private function consumerSaleRejection(array $invoice): ?array
+    {
+        $invalid = self::rejection('consumer_sale_invalid', 'Doklad o zakoupení vyžaduje tuzemský prodej spotřebiteli bez uvedení odběratele a běžné zdanitelné položky.');
+        if (empty($invoice['client_is_walk_in']) || !empty($invoice['is_simplified'])
+            || !empty($invoice['reverse_charge']) || $invoice['currency'] !== 'CZK') {
+            return $invalid;
+        }
+        if ($invoice['invoice_type'] === 'credit_note') {
+            $stmt = $this->db->pdo()->prepare("SELECT 1 FROM invoices WHERE id = ? AND supplier_id = ? AND client_id = ?
+                AND is_consumer_sale = 1 AND invoice_type = 'invoice' AND status NOT IN ('draft', 'cancelled')");
+            $stmt->execute([$invoice['parent_invoice_id'], $invoice['supplier_id'], $invoice['client_id']]);
+            return $stmt->fetchColumn() ? null : $invalid;
+        }
+        if ($invoice['invoice_type'] !== 'invoice' || !in_array($invoice['payment_method'], ['cash', 'card'], true)
+            || !$this->isVatPayerForDocument($invoice)) {
+            return $invalid;
+        }
+        $gross = (float) $invoice['total_with_vat'];
+        $beforeRounding = round($gross - (float) $invoice['rounding'], 2);
+        if (max($gross, $beforeRounding) <= $this->simplifiedLimit($invoice)) {
+            return self::rejection('consumer_sale_below_limit', 'Do limitu včetně použijte zjednodušený daňový doklad.');
+        }
+        $constants = $this->taxConstants->forYear((int) substr(self::vatStatusDate($invoice), 0, 4));
+        $rates = [1 => (float) $constants['vat_rate_standard'], 2 => (float) $constants['vat_rate_reduced']];
+        foreach ($invoice['items'] as $item) {
+            if (!empty($item['oss_applicable']) || ($rates[$item['vat_classification_code'] ?? ''] ?? null) !== (float) $item['vat_rate_snapshot']) {
+                return $invalid;
+            }
+        }
+        return null;
     }
 
     /**

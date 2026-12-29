@@ -47,8 +47,8 @@ use Psr\Clock\ClockInterface;
 /**
  * Rychlá účtenka (`POST /api/mobile/receipts`): prodej bez předchozí faktury.
  *
- * V JEDNÉ transakci vznikne vystavený daňový doklad s položkami (bez odběratele
- * zjednodušený daňový doklad § 30 na systémového koncového zákazníka), jeho okamžitá
+ * V JEDNÉ transakci vznikne vystavený doklad s položkami (bez odběratele
+ * zjednodušený doklad nebo potvrzený prodej spotřebiteli), jeho okamžitá
  * úhrada a případná tržba EET. Nic z toho nepočítá ani nečísluje samo:
  *
  *  - sazby a OSS položek: {@see OssItemPlanner::planIssuedItems()} (jako ostatní kanály),
@@ -308,8 +308,18 @@ final class QuickReceiptService
 
         $today = $now->format('Y-m-d');
         $saleDate = $in['verified_sale_date'] ?? $today;
-        if (!empty($in['deferred_cash'])) {
+        if (!empty($in['consumer_sale']) && $original !== null) {
+            $paymentDate = $pdo->prepare('SELECT paid_on FROM payment_events WHERE supplier_id = ? AND id = ?');
+            $paymentDate->execute([$supplierId, $original['payment_event_id']]);
+            $saleDate = $paymentDate->fetchColumn();
+            if (!$saleDate) {
+                throw new QuickReceiptException('receipt_payment_changed', 'Původní datum úhrady se nepodařilo ověřit.', 409);
+            }
+        } elseif (!empty($in['deferred_cash']) || (!empty($in['consumer_sale']) && isset($in['received_at']) && !isset($in['verified_sale_date']))) {
             $saleDate = EetValues::clientTime($in['received_at'], $now, 'received_at', allowLate: true)->format('Y-m-d');
+        }
+        if (!empty($in['consumer_sale']) && $saleDate > $today) {
+            throw QuickReceiptException::validation('Datum prodeje nesmí být v budoucnosti.', 'received_at');
         }
         if ($saleDate !== $today) {
             $lock = $this->documentLocks->forDate($supplierId, $saleDate);
@@ -431,9 +441,7 @@ final class QuickReceiptService
             'prices_include_vat' => $in['prices_include_vat'],
             'reverse_charge' => false,
             'payment_method' => $method,
-            // Bez odběratele i pro drobného zákazníka bez adresy (#310) zjednodušený doklad
-            // (§ 30); brány níže ho odmítnou nad limit.
-            'is_simplified' => $walkIn || !empty($client['simplified_only']),
+            'is_simplified' => ($walkIn && empty($in['consumer_sale'])) || !empty($client['simplified_only']),
             // Účtenka je zaplacená hned, upomínky nemají smysl.
             'auto_send_reminders' => 0,
             'items' => $items,
@@ -458,7 +466,7 @@ final class QuickReceiptService
         $this->vatClassification->apply($body, $supplierId);
 
         try {
-            $invoiceId = $this->invoices->createDraft($body, $userId);
+            $invoiceId = $this->invoices->createDraft($body, $userId, consumerSale: !empty($in['consumer_sale']));
             $this->invoices->replaceItems($invoiceId, (array) $body['items']);
         } catch (\InvalidArgumentException $e) {
             throw QuickReceiptException::validation($e->getMessage(), 'items');
@@ -758,6 +766,9 @@ final class QuickReceiptService
         $content = ['items' => $in['items'], 'prices_include_vat' => $in['prices_include_vat']];
         if ($includeClient) {
             $content['client_id'] = $in['client_id'];
+            if (!empty($in['consumer_sale'])) {
+                $content['consumer_sale'] = true;
+            }
         }
         if (!empty($in['deferred_cash'])) {
             $content['deferred_cash'] = [
@@ -837,7 +848,6 @@ final class QuickReceiptService
                 continue;
             }
             if ($walkIn && $rejected['code'] === 'simplified_document_not_allowed') {
-                // Nad limit zjednodušeného dokladu musí účtenka nést odběratele (§ 29).
                 throw new QuickReceiptException('client_required',
                     $rejected['message'] . ' Vyberte odběratele, vystaví se běžný daňový doklad.', 422, ['field' => 'client_id']);
             }
@@ -971,6 +981,7 @@ final class QuickReceiptService
                 'id' => $invoiceId,
                 'number' => $invoice['varsymbol'] ?? null,
                 'is_simplified' => !empty($invoice['is_simplified']),
+                'is_consumer_sale' => !empty($invoice['is_consumer_sale']),
                 'issue_date' => $invoice['issue_date'] ?? null,
                 'status' => $invoice['status'] ?? null,
                 'currency' => $invoice['currency'] ?? 'CZK',
@@ -1029,6 +1040,15 @@ final class QuickReceiptService
             throw new QuickReceiptException('currency_unsupported', 'Rychlá účtenka se vystavuje jen v Kč.', 422, ['field' => 'currency']);
         }
         $rawItems = $input['items'] ?? null;
+        $consumerSale = array_key_exists('consumer_sale', $input) ? $input['consumer_sale'] : false;
+        if (!is_bool($consumerSale)) {
+            throw QuickReceiptException::validation('Volba prodeje spotřebiteli musí být true nebo false.', 'consumer_sale');
+        }
+        if ($consumerSale && (isset($input['client_id']) || $context !== 'in_person'
+            || !in_array($channel, ['cash', 'card_terminal'], true) || isset($input['payment_parts'])
+            || !empty($input['deferred_cash']) || $this->planner->domesticCountry($supplierId) !== 'CZ')) {
+            throw QuickReceiptException::validation('Doklad o zakoupení je určen pro tuzemský prodej spotřebiteli bez odběratele, placený na místě hotově nebo kartou.', 'consumer_sale');
+        }
         if (!is_array($rawItems) || $rawItems === [] || count($rawItems) > self::MAX_ITEMS || !array_is_list($rawItems)) {
             throw QuickReceiptException::validation('Účtenka musí mít 1 až ' . self::MAX_ITEMS . ' položek.', 'items');
         }
@@ -1066,6 +1086,9 @@ final class QuickReceiptService
             }
             if ($description === '') {
                 throw QuickReceiptException::validation('Položka č. ' . ($i + 1) . ' musí mít popis nebo skladovou kartu.', 'items.' . $i . '.description');
+            }
+            if ($consumerSale && in_array(mb_strtolower(trim($description)), ['volná položka', 'open-price item'], true)) {
+                throw QuickReceiptException::validation('Na dokladu o zakoupení uveďte název výrobku nebo služby.', 'items.' . $i . '.description');
             }
             $items[] = [
                 'stock_item_id' => $stockItemId,
@@ -1149,6 +1172,7 @@ final class QuickReceiptService
             'device_id' => $deviceId,
             'cash_register_id' => $cashRegisterId,
             'client_id' => self::positiveInt($input['client_id'] ?? null, 'client_id'),
+            ...($consumerSale ? ['consumer_sale' => true] : []),
             'prices_include_vat' => (bool) $gross,
             'items' => $items,
             'received_amount' => $received,

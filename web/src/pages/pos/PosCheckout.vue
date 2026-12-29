@@ -40,7 +40,7 @@ import { choosePosDevice, posDeviceAvailable, posDeviceId } from '@/utils/posEet
 import { useSupplierStore } from '@/stores/supplier'
 import { useSessionSecurityStore } from '@/stores/sessionSecurity'
 import {
-  amountDue, emptyDesk, lineCents, maxLines, moneyInput,
+  amountDue, consumerSaleChannel, consumerSaleItems, emptyDesk, lineCents, maxLines, moneyInput,
   posOutboxLimit, priceCartKey, queueCashSale, receiptLimitCents, recordQueuedReceipt, saleRequest, storeUnitPrice, unitPriceForSale,
   type GastroCheckout, type PendingSale, type PosDesk, type PosLine, type PosProduct,
 } from './posModel'
@@ -113,6 +113,7 @@ watch(() => pricing.value?.approval?.approved_at, (approvedAt, _, onCleanup) => 
   onCleanup(() => window.clearInterval(timer))
 }, { immediate: true })
 const buyer = ref<{ value: number, label: string, secondary?: string }>()
+const consumerSaleConfirmed = ref(false)
 const history = ref<'receipts' | 'refund'>()
 const gastroOpen = ref(false)
 const gastroInitialOrder = ref<number>()
@@ -358,14 +359,29 @@ const paymentMethods: { id: PosChannel, icon: string }[] = [
   { id: 'cash', icon: ICONS.coin }, { id: 'card_terminal', icon: 'M3 6h18v12H3zM3 10h18m-14 4h3' },
   { id: 'qr_in_person', icon: ICONS.qr }, { id: 'stored_value', icon: ICONS.tag },
 ]
-const visiblePaymentMethods = computed(() => desk.value.gastro
-  ? paymentMethods.filter(method => method.id === 'cash' || method.id === 'card_terminal') : paymentMethods)
-const canPay = computed(() => !checkoutBlocked.value && !cartLocked.value && subtotal.value > 0
-  && (!requiresBuyer.value || !needsBuyer.value))
-const saleCardControlsLocked = computed(() => cartLocked.value || checkout.value || !!history.value || !!desk.value.gastro)
-const requiresBuyer = computed(() => !!supplier.value?.is_vat_payer
+const overSimplifiedLimit = computed(() => !!supplier.value?.is_vat_payer
   && (subtotal.value > receiptLimitCents || payable.value > receiptLimitCents))
-const needsBuyer = computed(() => requiresBuyer.value && (!buyer.value || !online.value || !!desk.value.gastro))
+const hasBuyer = computed(() => !!buyer.value && online.value && !desk.value.gastro)
+const consumerSaleAvailable = computed(() => overSimplifiedLimit.value && !buyer.value
+  && online.value && !checkoutBlocked.value && !desk.value.gastro && !pricing.value?.approval && !security.privacyCurtain
+  && paymentMethods.some(method => consumerSaleChannel(method.id) && channelAllowed(method.id)))
+const consumerSaleHasNamedItems = computed(() => consumerSaleItems(pricedRows.value))
+const canConfirmConsumerSale = computed(() => consumerSaleAvailable.value && consumerSaleHasNamedItems.value
+  && (!checkout.value || (consumerSaleChannel(channel.value) && !splitActive.value)))
+const consumerSale = computed(() => pricing.value?.approval?.consumer_sale === true
+  || (consumerSaleConfirmed.value && canConfirmConsumerSale.value))
+const visiblePaymentMethods = computed(() => desk.value.gastro || consumerSale.value
+  ? paymentMethods.filter(method => consumerSaleChannel(method.id)) : paymentMethods)
+const needsBuyer = computed(() => overSimplifiedLimit.value && !hasBuyer.value && !consumerSale.value)
+const canPay = computed(() => !checkoutBlocked.value && !cartLocked.value && subtotal.value > 0 && !needsBuyer.value)
+const saleCardControlsLocked = computed(() => cartLocked.value || checkout.value || !!history.value || !!desk.value.gastro)
+watch([storageKey, () => JSON.stringify(desk.value.lines), () => pricing.value?.quote.token,
+  () => device.value?.id, registerId, canConfirmConsumerSale], () => {
+  consumerSaleConfirmed.value = false
+}, { flush: 'sync' })
+watch(checkout, (open) => {
+  if (!open) consumerSaleConfirmed.value = false
+}, { flush: 'sync' })
 watch([storageKey, () => desk.value.lines.length], ([, lines], [oldKey]) => {
   if (!lines || storageKey.value !== oldKey) buyer.value = undefined
 })
@@ -859,9 +875,10 @@ function openCheckout(method?: PosChannel) {
   if (!canPay.value) return
   const candidate = method ?? visiblePaymentMethods.value.find(entry => channelAllowed(entry.id))?.id
   if (!candidate || !channelAllowed(candidate)
+      || (consumerSale.value && !consumerSaleChannel(candidate))
       || (supplier.value?.is_vat_payer
         && amountDue(subtotal.value, candidate, supplier.value.default_rounding_mode) > receiptLimitCents
-        && (!buyer.value || !online.value || desk.value.gastro))) return
+        && !hasBuyer.value && !consumerSale.value)) return
   channel.value = candidate
   section.value = 'cart'
   cashPad.value = false
@@ -906,11 +923,14 @@ async function selectBuyer(next: typeof buyer.value) {
 function authorizePricing() {
   const method = channel.value
   if (method !== 'cash' && method !== 'card_terminal') return
+  const quoteToken = pricing.value?.quote.token
+  const confirmedConsumer = consumerSale.value || undefined
   void runSale(async (id, key) => {
     const current = readDesk(key)
     const active = current.pricing
-    if (!active || current.pending || active.approval || active.cart !== priceCartKey(current.lines)) return
-    const approval = await posPricingApi.authorize(id, active.quote.token, method, device.value?.id, registerId.value)
+    if (!active || current.pending || active.approval || active.quote.token !== quoteToken
+        || active.cart !== priceCartKey(current.lines) || (confirmedConsumer && !consumerSale.value)) return
+    const approval = await posPricingApi.authorize(id, quoteToken, method, device.value?.id, registerId.value, confirmedConsumer)
     updateDesk({ ...current, pricing: { ...active, approval: { ...approval, observedAt: Date.now() } } }, key)
   })
 }
@@ -1038,7 +1058,7 @@ function requestDeskReceipt(company: number, sale: PendingSale, gastro?: GastroC
 }
 
 function submit() {
-  if (pending.value || checkoutBlocked.value) return
+  if (pending.value || checkoutBlocked.value || needsBuyer.value) return
   if (pricing.value && !pricingPayment.value) {
     if (!pricing.value.approval) authorizePricing()
     return
@@ -1057,6 +1077,7 @@ function submit() {
     ?? (approval ? Date.parse(approval.server_at) + Math.max(0, Date.now() - approval.observedAt) : Date.now())
   const body = saleRequest(pricedRows.value, { channel: channel.value, amount: payable.value, received: cashReceived.value,
     deviceId: device.value?.id, registerId: registerId.value, receivedAt: new Date(paidAt).toISOString() })
+  if (consumerSale.value && !approval) body.consumer_sale = true
   if (channel.value === 'cash' && staffCashTipCents.value) {
     body.staff_cash_tip = (staffCashTipCents.value / 100).toFixed(2)
   }
@@ -1079,6 +1100,7 @@ function submit() {
       error.value = t('pos.other_tab')
       return
     }
+    if (body.consumer_sale && !consumerSale.value) return
     const requestId = crypto.randomUUID()
     if (deferred) {
       if (!canQueueCash.value || !(Date.parse(device.value?.offline_cash_token_expires_at ?? '') > Date.now())) {
@@ -1493,7 +1515,8 @@ async function switchOperator() {
       <section v-if="!kitchenOnly && selectedReceipt && !history" class="overflow-y-auto rounded-xl border border-success-200 bg-surface p-4" aria-live="polite">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 class="font-semibold">{{ t('pos.receipt_saved', { number: selectedReceipt.invoice?.number ?? selectedReceipt.receipt_id }) }}</h2>
+            <h2 class="font-semibold">{{ t(selectedReceipt.invoice?.is_consumer_sale ? 'pos.consumer_sale.saved' : 'pos.receipt_saved',
+              { number: selectedReceipt.invoice?.number ?? selectedReceipt.receipt_id }) }}</h2>
             <div class="mt-1 flex flex-wrap items-center gap-2 text-sm text-neutral-600">
               <span>{{ t(selectedReceipt.states.money === 'settled' ? 'pos.paid' : 'pos.payment_confirmed') }}</span>
               <EetRecordBadge :status="receiptEetRecord" :empty-key="receiptEetDecision" />
@@ -1753,7 +1776,7 @@ async function switchOperator() {
                 </div>
                 <div class="flex flex-wrap items-start gap-1.5">
                   <PosStaffCashTip v-model="staffCashTip" :disabled="busy" />
-                  <button v-if="!pricing && (online || splitPayment)" type="button" class="pos-cash-chip"
+                  <button v-if="!pricing && !consumerSale && (online || splitPayment)" type="button" class="pos-cash-chip"
                     :aria-label="t('pos.split.toggle')" :aria-pressed="splitPayment" :disabled="!online"
                     @click="splitPayment = !splitPayment">{{ t('pos.split.short') }}</button>
                 </div>
@@ -1775,21 +1798,36 @@ async function switchOperator() {
             {{ t('pos.warehouse_offline_unverified') }}
           </p>
           <div v-if="!pending && pricing" class="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg bg-primary-50 px-2 py-1 text-sm text-primary-800">
-            <span class="min-w-0 break-words font-semibold">{{ pricing.quote.campaign_name || pricing.quote.price_level_name }}<template v-if="pricing.buyerLabel"> · {{ pricing.buyerLabel }}</template></span>
+            <span class="min-w-0 break-words font-semibold">
+              {{ pricing.quote.campaign_name || pricing.quote.price_level_name }}
+              <template v-if="pricing.buyerLabel"> · {{ pricing.buyerLabel }}</template>
+              <template v-else-if="pricing.approval?.consumer_sale"> · {{ t('pos.consumer_sale.title') }}</template>
+            </span>
             <button type="button" :class="[btnOutline('neutral'), 'min-h-11']" :disabled="busy"
               @click="pricing.approval ? clearPriceConfirmation = true : clearPricing()">{{ t('pos.pricing.clear') }}</button>
           </div>
-          <div v-if="!pending && requiresBuyer && !pricing?.approval" class="flex shrink-0 flex-wrap items-center justify-between gap-1 rounded-lg bg-warning-50 p-2 text-xs text-warning-800">
-            <p role="status" class="min-w-0 break-words">{{ buyer?.label ?? t(online && !desk.gastro && auth.canRead('clients') ? 'pos.buyer.required' : 'pos.over_limit') }}</p>
-            <button v-if="online && !desk.gastro && auth.canRead('clients')" type="button" class="pos-header-action"
-              @click="buyerOpen = true">{{ t('pos.buyer.choose') }}</button>
+          <div v-if="!pending && overSimplifiedLimit && !pricing?.approval" class="shrink-0 rounded-lg bg-warning-50 p-2 text-xs text-warning-800">
+            <div class="flex flex-wrap items-center justify-between gap-1">
+              <p v-if="!consumerSale" role="status" class="min-w-0 break-words">{{ buyer?.label ?? t(canConfirmConsumerSale ? 'pos.consumer_sale.choose'
+                : online && !desk.gastro && auth.canRead('clients') ? 'pos.buyer.required' : 'pos.over_limit') }}</p>
+              <button v-if="online && !desk.gastro && auth.canRead('clients')" type="button" class="pos-header-action"
+                @click="buyerOpen = true">{{ t('pos.buyer.choose') }}</button>
+            </div>
+            <label v-if="canConfirmConsumerSale" class="flex min-h-11 items-center gap-2 p-1.5">
+              <input id="pos-consumer-sale" v-model="consumerSaleConfirmed" type="checkbox" class="size-4 shrink-0 accent-primary-600" />
+              <span>
+                <span class="block font-semibold">{{ t('pos.consumer_sale.confirm') }}</span>
+                <span class="block">{{ t('pos.consumer_sale.hint') }}</span>
+              </span>
+            </label>
+            <p v-else-if="consumerSaleAvailable && !consumerSaleHasNamedItems" class="mt-1">{{ t('pos.consumer_sale.items_required') }}</p>
           </div>
           <div v-if="!pending" class="pos-total shrink-0">
             <div class="flex min-w-0 items-center justify-between gap-2">
               <span class="text-xs font-semibold">{{ t('pos.total') }}</span>
               <strong class="truncate text-2xl font-bold tabular-nums sm:text-3xl">{{ currency(checkout ? payable : subtotal) }}</strong>
             </div>
-            <button v-if="checkout" type="button" class="pos-confirm mt-2 w-full" :disabled="busy || checkoutBlocked || (pricing && !pricingPayment ? !!pricing.approval : !validPayment)" @click="submit">
+            <button v-if="checkout" type="button" class="pos-confirm mt-2 w-full" :disabled="busy || checkoutBlocked || needsBuyer || (pricing && !pricingPayment ? !!pricing.approval : !validPayment)" @click="submit">
               <svg class="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="channel === 'qr_in_person' ? ICONS.qr : ICONS.check" /></svg>
               {{ t(pricing && !pricingPayment ? 'pos.pricing.authorize' : terminalCheckout ? 'pos.terminal.start' : !online && channel === 'cash'
                 ? 'pos.offline_queue.save_payment' : channel === 'qr_in_person' ? 'pos.generate_qr' : 'pos.confirm_sale') }}

@@ -92,7 +92,7 @@ final class ExportAction
 
         // Najdi faktury za období + supplier scope.
         try {
-            $ids = $this->findInvoiceIds($sid, $period, $dateBy, $type);
+            $ids = $this->findInvoiceIds($sid, $period, $dateBy, $type, $format === 'isdoc');
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 400);
         }
@@ -155,7 +155,7 @@ final class ExportAction
     }
 
     /** @return int[] */
-    private function findInvoiceIds(int $sid, ExportPeriod $period, string $dateBy, string $type): array
+    private function findInvoiceIds(int $sid, ExportPeriod $period, string $dateBy, string $type, bool $isdoc = false): array
     {
         if (!in_array($dateBy, ['issue', 'tax'], true)) {
             throw new \InvalidArgumentException('Parametr date_by musí být issue nebo tax.');
@@ -166,6 +166,9 @@ final class ExportAction
         if ($type !== '' && in_array($type, ['invoice', 'proforma', 'credit_note', 'cancellation'], true)) {
             $typeFilter = ' AND invoice_type = ?';
             $params[] = $type;
+        }
+        if ($isdoc && $this->db->hasColumn('invoices', 'is_consumer_sale')) {
+            $typeFilter .= ' AND is_consumer_sale = 0';
         }
         $sql = "SELECT id FROM invoices
                  WHERE supplier_id = ?

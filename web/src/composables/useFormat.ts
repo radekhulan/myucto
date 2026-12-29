@@ -239,7 +239,8 @@ export function statusLabel(status: string): string {
   return v === key ? status : v
 }
 
-export function invoiceTypeLabel(type: string, simplified = false): string {
+export function invoiceTypeLabel(type: string, simplified = false, consumerSale = false): string {
+  if (consumerSale) return i18n.global.t(type === 'credit_note' ? 'invoice.consumer_refund' : 'invoice.consumer_sale')
   return type === 'invoice' && simplified ? i18n.global.t('invoice.simplified_document_short') : typeLabel(type)
 }
 

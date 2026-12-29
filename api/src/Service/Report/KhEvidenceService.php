@@ -21,7 +21,7 @@ final class KhEvidenceService
         'A.1'  => 'Uskutečněná plnění v režimu přenesení daňové povinnosti',
         'A.2'  => 'Přijatá plnění, u kterých daň přiznává příjemce',
         'A.4'  => 'Uskutečněná plnění nad 10 000 Kč a vybrané opravy bez ohledu na limit',
-        'A.5'  => 'Uskutečněná plnění do 10 000 Kč (souhrnně)',
+        'A.5'  => 'Ostatní uskutečněná zdanitelná plnění (souhrnně)',
         'B.1'  => 'Přijatá plnění v režimu přenesení daňové povinnosti',
         'B.2'  => 'Přijatá plnění nad 10 000 Kč a vybrané opravy odpočtu bez ohledu na limit',
         'B.3'  => 'Přijatá plnění do 10 000 Kč (souhrnně)',

@@ -90,6 +90,12 @@ u nájemních a zálohových kalendářů ji najdete na jednotlivých vydaných 
 Soubor má název `Faktura-<číslo faktury>.isdoc`; pokud je zapnutý podpis výstupu
 **Vydaná faktura**, export použije stejný podpisový profil.
 
+Anonymní spotřebitelský prodej se v PDF, na termotisku i na odkazu pro zákazníka
+zobrazuje jako **Doklad o zakoupení**. Uvádí prodávajícího, datum nákupu, položky,
+celkovou částku a u plátce rekapitulaci DPH. Údaje o kupujícím a příloha ISDOC
+se do zákaznického PDF nevkládají. Související vratka má označení
+**Vratka k dokladu o zakoupení**.
+
 ## 16.5 Krok za krokem: Zaevidovat platbu nebo částečnou úhradu
 
 1. Otevřete detail faktury.

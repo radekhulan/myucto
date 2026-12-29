@@ -10,6 +10,36 @@ vi.mock('@/i18n', () => ({ ensureLocaleLoaded: vi.fn().mockResolvedValue(undefin
 vi.mock('vue-router', () => ({ useRoute: () => ({ params: { token: 'synthetic' } }) }))
 vi.mock('@/api/publicInvoice', () => ({ publicInvoiceApi: { get: api.get, pdfUrl: (token: string) => `/api/public/invoice/${token}/pdf?download=1`, isdocUrl: (token: string) => `/api/public/invoice/${token}/isdoc`, attachmentUrl: () => '' } }))
 
+describe('public consumer sale', () => {
+  it.each([
+    { type: 'invoice', label: 'Doklad o zakoupení', date: 'Datum nákupu 2. 11. 2026' },
+    { type: 'credit_note', label: 'Vratka k dokladu o zakoupení', date: 'Datum vystavení 3. 11. 2026' },
+  ])('shows $label through the public invoice link', async ({ type, label, date }) => {
+    api.get.mockResolvedValue({
+      invoice: {
+        invoice_type: type, is_consumer_sale: true, status: 'paid', varsymbol: '20260042', language: 'cs', currency: 'CZK',
+        issue_date: '2026-11-03', tax_date: '2026-11-02', due_date: '2026-11-03', payment_method: 'cash',
+        amount_to_pay: 12100, paid_total: 12100, totals: { without_vat: 10000, vat: 2100, with_vat: 12100, amount_to_pay: 12100 },
+        vat_breakdown: [{ rate: 21, base: 10000, vat: 2100, total: 12100 }], items: [],
+      },
+      supplier: { company_name: 'Zkušební prodejce', is_vat_payer: true }, client: null, bank: null, attachments: [],
+    })
+    const wrapper = mount(InvoicePublic, { global: { plugins: [createI18n({ legacy: false, locale: 'cs', messages: { cs, en } })] } })
+    await flushPromises()
+    try {
+      expect(document.title).toContain(`${label} 20260042`)
+      expect(wrapper.text()).toContain(date)
+      expect(wrapper.text()).toContain('Zkušební prodejce')
+      expect(wrapper.text()).toContain('DPH 21 %')
+      expect(wrapper.text()).not.toContain('Datum splatnosti')
+      expect(wrapper.text().toLowerCase()).not.toContain('daňový doklad')
+      expect(wrapper.text()).not.toContain('Odběratel')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
+
 describe('public invoice time presentation', () => {
   it.each([
     { minutes: 1, quantity: 0.017, rate: 1000, base: 16.67, gross: false, duration: '0:01', price: '1,000.00 CZK' },

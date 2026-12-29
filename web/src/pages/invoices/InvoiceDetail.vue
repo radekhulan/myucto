@@ -2662,6 +2662,9 @@ function eetHistoryMessage(e: unknown): string | null {
 // na sekundární; jinak je primární Uhradit.
 // Vystavený kalendář jde jen poslat, vytisknout a celý stornovat; zbytek se děje na splátkách.
 const ISSUED_CALENDAR_ACTIONS = new Set(['send', 'send-test', 'view-pdf', 'print', 'pdf', 'cancel', 'client'])
+const CONSUMER_SALE_ACTIONS = new Set([
+  'ask-assistant', 'view-pdf', 'print', 'pdf', 'public-link', 'post', 'journal', 'posting-rule', 'wr', 'bank-match',
+])
 // Doklady splátek odběratel nedostává (PDF je kalendář) a rozpisu na vytištěném kalendáři se
 // nesmí rozejít: žádná úprava, kopie ani odeslání. Úhrady, upomínky a dobropis zůstávají.
 const CALENDAR_DOCUMENT_HIDDEN_ACTIONS = new Set([
@@ -2843,11 +2846,12 @@ const invoiceActions = computed<ActionItem[]>(() => {
   const ordered = inv.status === 'paid' ? actions
     : prioritizeAfterPayment(actions, ['mark-paid', 'eet-accept'], firstSend ? 'send' : 'bank-match')
   if (isCalendar.value && !isDraft.value) return [...ordered.filter(a => ISSUED_CALENDAR_ACTIONS.has(a.key)), ...messageActions.value]
+  if (inv.is_consumer_sale) return ordered.filter(a => CONSUMER_SALE_ACTIONS.has(a.key))
   if (inv.calendar_id) return [...ordered.filter(a => !CALENDAR_DOCUMENT_HIDDEN_ACTIONS.has(a.key)), ...messageActions.value]
   return [...ordered, ...messageActions.value]
 })
 useWindowTitle(
-  () => invoice.value ? [invoiceTypeLabel(invoice.value.invoice_type, !!invoice.value.is_simplified), invoice.value.varsymbol].filter(Boolean).join(' ') : null,
+  () => invoice.value ? [invoiceTypeLabel(invoice.value.invoice_type, !!invoice.value.is_simplified, invoice.value.is_consumer_sale), invoice.value.varsymbol].filter(Boolean).join(' ') : null,
   () => invoice.value?.client_company_name ?? null,
 )
 useWindowRefresh(async () => {
@@ -2901,7 +2905,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
             {{ statusLabel(invoiceStatus) }}
           </span>
           <span class="text-xs px-2 py-0.5 rounded font-normal bg-neutral-100 text-neutral-600" data-test="invoice-type-badge">
-            {{ invoiceTypeLabel(invoice.invoice_type, !!invoice.is_simplified) }}
+            {{ invoiceTypeLabel(invoice.invoice_type, !!invoice.is_simplified, invoice.is_consumer_sale) }}
           </span>
           <PostingBadge v-if="invoice.locked?.journal_entry_id"
             :booked-at="invoice.booked_at" :journal-entry-id="invoice.locked.journal_entry_id" />
