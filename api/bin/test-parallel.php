@@ -605,7 +605,6 @@ try {
         $paraTest,
         '--configuration=' . $parallelConfig,
         '--processes=' . $processes,
-        '--max-batch-size=250',
         '--order-by=duration-descending',
         ...$selection['arguments'],
         '--exclude-group=http-integration',

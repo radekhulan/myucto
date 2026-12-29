@@ -145,7 +145,13 @@ final class CompositeFirmUnchangedTest extends TestCase
 
         foreach ($outputs as $file => $content) {
             self::assertFileExists(self::GOLDEN_DIR . '/' . $file);
-            self::assertSame(file_get_contents(self::GOLDEN_DIR . '/' . $file), $content, 'Výstup ' . $file . ' firmy bez jednoduchého zápisu se změnil.');
+            $expected = file_get_contents(self::GOLDEN_DIR . '/' . $file);
+            $message = 'Výstup ' . $file . ' firmy bez jednoduchého zápisu se změnil.';
+            if (str_ends_with($file, '.xlsx.xml')) {
+                self::assertSame(hash('sha256', $expected), hash('sha256', $content), $message);
+            } else {
+                self::assertSame($expected, $content, $message);
+            }
         }
 
         $budget = json_decode((string) file_get_contents(self::GOLDEN_DIR . '/queries.json'), true, 8, JSON_THROW_ON_ERROR);
