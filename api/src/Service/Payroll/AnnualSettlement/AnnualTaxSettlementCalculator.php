@@ -400,6 +400,9 @@ final class AnnualTaxSettlementCalculator
                         'months' => $separate->months,
                     ]]
                     : []),
+                ...($input->lateDeclaration !== null
+                    ? ['late_declaration' => $input->lateDeclaration->toArray()]
+                    : []),
                 'rate_steps' => [
                     $lowStep->jsonSerialize(),
                     $highStep->jsonSerialize(),

@@ -155,6 +155,8 @@ final class AnnualSettlementEligibility
     /**
      * @param list<ExternalEmployerTaxCertificate> $certificates
      * @param list<array{start_date:?string,end_date:?string}> $employments
+     * @param list<int> $withoutConflict měsíce, jejichž souběh s předchozím plátcem zúčtování nebrání:
+     *        jen příjmy podle § 6 odst. 4 bez prohlášení, nebo žádný zúčtovaný příjem
      * @return list<AnnualSettlementBlocker>
      */
     public function priorEmployerBlockers(
@@ -162,7 +164,7 @@ final class AnnualSettlementEligibility
         array $certificates,
         array $employments,
         DateTimeImmutable $today,
-        array $separateOnly = [],
+        array $withoutConflict = [],
     ): array {
         if ($request->priorEmployers === AnnualSettlementPriorEmployers::AllDocumented && $certificates === []) {
             return [AnnualSettlementBlocker::PriorEmployerDocumentsMissing];
@@ -202,7 +204,7 @@ final class AnnualSettlementEligibility
                 $overlap = PayrollEmploymentMonths::covered(
                     [['start_date' => $start, 'end_date' => $end]], $request->taxYear,
                 );
-                if (array_diff($overlap, $separateOnly) !== []) {
+                if (array_diff($overlap, $withoutConflict) !== []) {
                     $blockers[] = AnnualSettlementBlocker::PriorEmployerDocumentsInconsistent;
                     break;
                 }

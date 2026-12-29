@@ -33,6 +33,18 @@ final readonly class AnnualSettlementDeclaredIncome
         return array_values(array_diff(array_keys($only), $signedMonths));
     }
 
+    /**
+     * Měsíce, ve kterých podle schválených výsledků nebyl u plátce zúčtovaný
+     * žádný příjem. Měsíc bez výsledku mezi ně nepatří, o jeho příjmu se nic neví.
+     */
+    public static function withoutIncomeMonths(array $state): array
+    {
+        return array_keys(array_filter(self::monthRows($state, []), static fn (array $row): bool =>
+            ($row['advance_base_minor_units'] ?? null) === 0
+            && ($row['withholding_base_minor_units'] ?? null) === 0
+            && ($row['bonus_qualifying_income_minor_units'] ?? 0) === 0));
+    }
+
     public static function unroundedIncome(array $groups): ?int
     {
         $total = 0;

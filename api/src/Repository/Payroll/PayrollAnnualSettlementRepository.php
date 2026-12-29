@@ -25,6 +25,12 @@ final class PayrollAnnualSettlementRepository
     public const LIST_MAX_LIMIT = 200;
     public const LIST_STATES = ['all', 'requested', 'settled', 'unsettled', 'request_undecided'];
 
+    private const LATE_DECLARATION_FIELDS = [
+        'late_declaration_signed_on',
+        'late_declaration_months_mask',
+        'late_declaration_evidence_reference',
+    ];
+
     public function __construct(private readonly Connection $db) {}
 
     public function withholdingRevisions(int $supplierId, int $paymentYear): iterable
@@ -117,12 +123,21 @@ final class PayrollAnnualSettlementRepository
 
         try {
             $existing = $this->findRequest($supplierId, $employeeId, $taxYear, true);
-            if (($existing['request_status'] ?? null) !== $values['request_status']
+            $late = [];
+            foreach (self::LATE_DECLARATION_FIELDS as $field) {
+                $late[$field] = array_key_exists($field, $values)
+                    ? $values[$field]
+                    : ($existing[$field] ?? null);
+            }
+            $statusChanged = ($existing['request_status'] ?? null) !== $values['request_status'];
+            $lateChanged = array_any($late, static fn (mixed $value, string $field): bool =>
+                $value !== ($existing[$field] ?? null));
+            if (($statusChanged || $lateChanged)
                 && $this->findOutcome($supplierId, $employeeId, $taxYear, true) !== null
             ) {
-                throw new PayrollAnnualSettlementConflictException(
-                    'Zúčtování již proběhlo. Stav žádosti nelze zpětně změnit.',
-                );
+                throw new PayrollAnnualSettlementConflictException($statusChanged
+                    ? 'Zúčtování již proběhlo. Stav žádosti nelze zpětně změnit.'
+                    : 'Zúčtování již proběhlo. Dodatečné prohlášení k dani nelze zpětně změnit.');
             }
             $caregiverStatus = (string) (
                 $values['other_household_caregiver_status']
@@ -146,8 +161,10 @@ final class PayrollAnnualSettlementRepository
                          prior_documents_received_on, filing_obligation,
                          filing_obligation_reason, annual_claims, annual_claims_note,
                          other_household_caregiver_status,
+                         late_declaration_signed_on, late_declaration_months_mask,
+                         late_declaration_evidence_reference,
                          note, created_by, updated_by)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
                 );
                 try {
                     $statement->execute([
@@ -164,6 +181,7 @@ final class PayrollAnnualSettlementRepository
                         $values['annual_claims'],
                         $values['annual_claims_note'],
                         $caregiverStatus,
+                        ...array_values($late),
                         $values['note'],
                         $actorUserId,
                         $actorUserId,
@@ -191,6 +209,9 @@ final class PayrollAnnualSettlementRepository
                             annual_claims = ?,
                             annual_claims_note = ?,
                             other_household_caregiver_status = ?,
+                            late_declaration_signed_on = ?,
+                            late_declaration_months_mask = ?,
+                            late_declaration_evidence_reference = ?,
                             note = ?,
                             updated_by = ?,
                             row_version = row_version + 1
@@ -208,6 +229,7 @@ final class PayrollAnnualSettlementRepository
                     $values['annual_claims'],
                     $values['annual_claims_note'],
                     $caregiverStatus,
+                    ...array_values($late),
                     $values['note'],
                     $actorUserId,
                     $supplierId,
