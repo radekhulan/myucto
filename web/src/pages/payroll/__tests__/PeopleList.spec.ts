@@ -1781,4 +1781,47 @@ describe('PeopleList toolbar and shared employee creation', () => {
     await flushPromises()
     expect(save).toHaveBeenCalledTimes(1)
   })
+
+  it.each([
+    ['Na kartě chybí: hlavní kontakt.', 'Na kartě chybí: hlavní kontakt.'],
+    ['Vyplňte telefon', 'Vyplňte telefon.'],
+    ['', null],
+  ])('hláška o zastaveném uložení řekne důvod sekce (%s)', async (problem, reason) => {
+    m.person.mockResolvedValue({ ...person(1, 'test', true, true), employments: [] })
+    const FailingSection = defineComponent({
+      props: ['personId', 'canWrite'],
+      setup() {
+        usePersonCardSaveSection({
+          label: () => 'Osobní údaje',
+          dirty: () => true,
+          save: async () => false,
+          discard: () => {},
+          problem: () => problem,
+        })
+        return () => null
+      },
+    })
+    const wrapper = mount(PeopleList, {
+      global: {
+        stubs: {
+          ActionBar: true,
+          RouterLink: { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' },
+          EmploymentCard: true,
+          PayrollPersonQuickEdit: FailingSection,
+          PayrollPersonProfilePanel: true,
+          PayrollPersonStatutoryEvidencePanel: true,
+        },
+      },
+    })
+    await flushPromises()
+    await wrapper.get('[data-test="edit-employee-1"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="person-card-save"]').trigger('click')
+    await flushPromises()
+
+    expect(m.toastError).toHaveBeenCalledTimes(1)
+    expect(m.toastError).toHaveBeenCalledWith(reason === null
+      ? `payroll.people.card_save.stopped:${JSON.stringify({ section: 'Osobní údaje' })}`
+      : `payroll.people.card_save.stopped_reason:${JSON.stringify({ section: 'Osobní údaje', reason })}`)
+  })
 })

@@ -51,7 +51,7 @@ vi.mock('@/composables/useToast', () => ({
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
-    t: (key: string) => key,
+    t: (key: string, params?: { items?: string }) => params?.items ? `${key}:${params.items}` : key,
     locale: { value: 'cs' },
   }),
 }))
@@ -417,6 +417,38 @@ describe('PayrollPersonProfilePanel', () => {
     await flushPromises()
     expect(mocks.savePersonProfile.mock.calls[0]![1].identity_history[0].birth_surname)
       .toBe('Dvořáková')
+  })
+
+  it('společnému uložení řekne, že na kartě chybí kontakt, a doskočí na upozornění', async () => {
+    mocks.personProfile.mockResolvedValue({ ...profile(), profile_status: 'ready' })
+    mocks.savePersonProfile.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { data: { error: { profile_missing_sections: ['contacts'] } } },
+    })
+    const reasons: Array<string | undefined> = []
+    let registry!: PersonCardSaveRegistry
+    const wrapper = mount({
+      components: { PayrollPersonProfilePanel },
+      setup() {
+        registry = providePersonCardSave({ onStopped: section => reasons.push(section.problem?.()) })
+      },
+      template: '<PayrollPersonProfilePanel :person-id="17" can-write />',
+    }, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } })
+    await flushPromises()
+    const scrolled: Element[] = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { scrolled.push(this) }
+    try {
+      await wrapper.get('[data-panel-anchor="addresses"]').findAll('label')
+        .find(label => label.text().includes('payroll.people.profile.street'))!.get('input').setValue('Zkušební 12')
+      expect(await registry.saveAll()).toBe(false)
+      await flushPromises()
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+
+    expect(reasons).toEqual(['payroll.people.profile.ready_missing:payroll.people.profile.ready_missing_contact'])
+    expect(scrolled).toEqual([wrapper.get('[data-test="profile-missing-sections"]').element])
   })
 
   /** Předvyplněné pole vypadalo uložené: štítek hlásil doplněno a Uložit se nenabídlo. */

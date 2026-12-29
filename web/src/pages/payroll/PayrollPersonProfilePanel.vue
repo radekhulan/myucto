@@ -310,6 +310,12 @@ const readyChecklistLabels = {
   identifiers: 'ready_check_identifier',
 } as const
 type ReadyChecklistSection = keyof typeof readyChecklistLabels
+const readyMissingLabels: Record<ReadyChecklistSection, string> = {
+  registration_identity: 'ready_missing_identity',
+  addresses: 'ready_missing_address',
+  contacts: 'ready_missing_contact',
+  identifiers: 'ready_missing_identifier',
+}
 const missingReadySections = ref<ReadyChecklistSection[]>([])
 
 function showProfileError(error: unknown) {
@@ -703,6 +709,7 @@ function rulesFingerprint(): string {
 }
 
 const root = ref<HTMLElement | null>(null)
+const missingSectionsAlert = ref<HTMLElement | null>(null)
 const formBaseline = ref('')
 const rulesBaseline = ref('')
 const dirty = computed(() => !loading.value
@@ -724,7 +731,22 @@ const { managed } = usePersonCardSaveSection({
     payoutRuleRows.value = payoutRules.value.map(toPayoutRuleRow)
     rulesBaseline.value = rulesFingerprint()
   },
-  focus: () => root.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }),
+  problem: () => missingReadySections.value.length === 0
+    ? ''
+    : t('payroll.people.profile.ready_missing', {
+        items: missingReadySections.value
+          .map(section => t(`payroll.people.profile.${readyMissingLabels[section]}`))
+          .join(', '),
+      }),
+  focus: () => {
+    void nextTick(() => {
+      if (missingSectionsAlert.value) {
+        missingSectionsAlert.value.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+      } else {
+        root.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+      }
+    })
+  },
 })
 
 /**
@@ -1545,7 +1567,7 @@ onMounted(load)
         <p v-if="!managed" class="mt-1 text-xs text-neutral-500">{{ t('payroll.people.profile.save_scope') }}</p>
       </div>
     </header>
-    <div v-if="missingReadySections.length > 0" role="alert" class="mx-4 mt-4 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm text-warning-900" data-test="profile-missing-sections">
+    <div v-if="missingReadySections.length > 0" ref="missingSectionsAlert" role="alert" class="mx-4 mt-4 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm text-warning-900" data-test="profile-missing-sections">
       <p class="font-medium">{{ t('payroll.people.profile.ready_check_title') }}</p>
       <div class="mt-2 flex flex-wrap gap-2">
         <button v-for="section in missingReadySections" :key="section" type="button" :class="btnOutlineSm('warning')" @click="focusSection(section)">

@@ -272,6 +272,7 @@ const { managed } = usePersonCardSaveSection({
   dirty: () => dirty.value,
   save,
   discard: cancelEdit,
+  problem: () => saveError.value,
   focus: () => root.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }),
 })
 

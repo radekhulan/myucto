@@ -934,9 +934,13 @@ describe('PayrollPersonQuickEdit na kartě osoby (společné Uložit)', () => {
     await wrapper.get('[data-test="weekly-hours"]').setValue('20')
     expect(registry!.dirtySections.value.map(section => section.label())).toEqual(['payroll.people.quick_edit.title'])
 
+    mocks.savePersonQuickEdit.mockRejectedValueOnce(new Error('offline'))
+    expect(await registry!.saveAll()).toBe(false)
+    expect(registry!.failedSection.value?.problem?.()).toBe(wrapper.get('[role="alert"]').text())
+
     expect(await registry!.saveAll()).toBe(true)
     await flushPromises()
-    expect(mocks.savePersonQuickEdit).toHaveBeenCalledTimes(1)
+    expect(mocks.savePersonQuickEdit).toHaveBeenCalledTimes(2)
     expect(registry!.hasChanges.value).toBe(false)
   })
 })

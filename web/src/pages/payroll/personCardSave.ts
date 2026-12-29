@@ -22,6 +22,8 @@ export interface PersonCardSaveSection {
   /** Uloží sekci; false = uložení neprošlo a chybu ukazuje panel sám. */
   save: () => Promise<boolean>
   discard: () => void
+  /** Celá věta, proč poslední uložení sekce neprošlo; prázdné = důvod ukazuje jen panel. */
+  problem?: () => string
   /** Doskočení na sekci, u které se ukládání zastavilo. */
   focus?: () => void
 }

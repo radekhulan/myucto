@@ -687,7 +687,15 @@ const quickEditSection = ref<HTMLElement | null>(null)
  * neuložená práce — dřív tiše zmizela.
  */
 const cardSave = providePersonCardSave({
-  onStopped: section => toast.error(t('payroll.people.card_save.stopped', { section: section.label() })),
+  onStopped: (section) => {
+    const reason = section.problem?.().trim() ?? ''
+    toast.error(reason === ''
+      ? t('payroll.people.card_save.stopped', { section: section.label() })
+      : t('payroll.people.card_save.stopped_reason', {
+          section: section.label(),
+          reason: /[.!?]$/.test(reason) ? reason : `${reason}.`,
+        }))
+  },
 })
 const statutoryPanel = ref<InstanceType<typeof PayrollPersonStatutoryEvidencePanel> | null>(null)
 const selectedEmploymentStartOn = computed(() => {
