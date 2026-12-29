@@ -722,7 +722,7 @@ describe('PayrollQuickInputs', () => {
     expect(drawer.find('[data-test="worked-hours-wage-preview"]').exists()).toBe(true)
     expect(drawer.element.closest('table')).toBeNull()
     expect(wrapper.get('[data-testid="quick-hours-cell-12"]').element).toBe(hourlyCell.element)
-    await drawer.get('button[aria-label="Close"]').trigger('click')
+    await drawer.get('button[aria-label="common.close"]').trigger('click')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
   })
 

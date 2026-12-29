@@ -675,6 +675,26 @@ describe('PayrollSicknessCasesPanel', () => {
     expect(payload.work_days).toEqual([{ from: '2026-08-10', to: '2026-08-11' }])
   })
 
+  it('nečitelnou částku neuloží jako prázdnou, odmítne ji u pole', async () => {
+    m.update.mockResolvedValue(sicknessCase())
+    const wrapper = await mountPanel()
+    await wrapper.findAll('button').find(button => button.text().includes('actions.edit'))!.trigger('click')
+    await flushPromises()
+    const field = '[data-test="sickness-case-small-scope-income"]'
+    const save = () => wrapper.findAll('button')
+      .find(button => button.text().includes('actions.save'))!.trigger('click')
+    await wrapper.get(field).setValue('5 tis.')
+    await save()
+    await flushPromises()
+    expect(m.update).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="payroll-amount-error"]').exists()).toBe(true)
+
+    await wrapper.get(field).setValue('5 000,50')
+    await save()
+    await flushPromises()
+    expect(m.update.mock.calls[0][3].small_scope_income_minor).toBe(500_050)
+  })
+
   /**
    * Přijetí se nesmí zapsat bez dne DORUČENÍ z protokolu — povinnost je
    * splněná předáním ČSSZ, ne kliknutím.

@@ -191,6 +191,59 @@ final class PayrollRegistrationA1BatchTest extends TestCase
         );
     }
 
+    /** V seznamu žádný formulář není, hlášky proto vedou na kartu, ne „do tohohle formuláře". */
+    public function testListMessagesPointToTheCardInsteadOfAMissingForm(): void
+    {
+        [$employeeId, $draft] = $this->person('Rozpracovaná', 'Hláška', 13, 'employment');
+        $this->setBirthSurname($employeeId, null);
+        $profile = $this->a1Profile();
+        $profile['facts']['highest_education_code'] = null;
+        $this->saveA1Profile($draft, $profile, 'draft');
+
+        $messages = implode("\n", array_column($this->candidate($draft)['problems'], 'message'));
+
+        self::assertStringContainsString('v profilu registrace (A1) na kartě pracovního vztahu', $messages);
+        self::assertStringContainsString('kartě osoby', $messages);
+        self::assertStringNotContainsString('tomhle formuláři', $messages);
+    }
+
+    /**
+     * Rodné příjmení se doplňuje na kartě osoby, obsah profilu se tím nemění.
+     * Uložení beze změny formuláře ho přesto musí povýšit na úplný.
+     */
+    public function testUnchangedDraftBecomesVerifiedOnceThePersonCardIsCompleted(): void
+    {
+        [$employeeId, $employmentId] = $this->person('Doplněná', 'Karta', 15, 'employment');
+        $this->setBirthSurname($employeeId, null);
+        $this->saveA1Profile($employmentId, $this->a1Profile(), 'draft');
+        self::assertNotSame([], $this->candidate($employmentId)['problems']);
+
+        $this->setBirthSurname($employeeId, 'Karta');
+        self::assertSame('draft', $this->candidate($employmentId)['profile_status']);
+        self::assertSame([], $this->candidate($employmentId)['problems']);
+
+        $this->saveA1Profile($employmentId, $this->a1Profile(), 'verified');
+        self::assertTrue($this->candidate($employmentId)['complete']);
+    }
+
+    private function setBirthSurname(int $employeeId, ?string $surname): void
+    {
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_person_identity_history SET birth_surname = ?
+              WHERE supplier_id = ? AND employee_id = ?',
+        )->execute([$surname, $this->supplierId, $employeeId]);
+    }
+
+    /** @return array<string,mixed> */
+    private function candidate(int $employmentId): array
+    {
+        return array_column(
+            $this->batch->candidates($this->supplierId, 'test', null, null)['items'],
+            null,
+            'employment_id',
+        )[$employmentId];
+    }
+
     /**
      * Druhá otevřená DPP téže osoby, která už ID PPV má, je nejspíš tentýž
      * vztah založený dvakrát. Seznam ho nabídne, ale varuje.

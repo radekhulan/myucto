@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parsePayrollAmountField } from '@/pages/payroll/payrollComponentsUi'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -167,15 +168,11 @@ function percent(basisPoints: number | null): string {
 }
 
 function toMinor(value: string, required: boolean): number | null {
-  const normalized = value.trim().replace(/\s/g, '').replace(',', '.')
-  if (!normalized) {
-    if (required) throw new Error(t('payroll.deductions.validation.amount'))
-    return null
-  }
-  if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) {
+  const minor = parsePayrollAmountField(value)
+  if (Number.isNaN(minor) || (required && minor === null)) {
     throw new Error(t('payroll.deductions.validation.amount'))
   }
-  return Math.round(Number(normalized) * 100)
+  return minor
 }
 
 function toBasisPoints(value: string): number {

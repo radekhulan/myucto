@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Payroll;
 
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\Payroll\PayrollRegistrationChangeProposalRepository;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
@@ -206,6 +207,65 @@ final class PayrollRegistrationChangeProposalRepositoryTest extends TestCase
         );
         $stored->execute([$this->supplierId, 'test', $this->employmentId]);
         self::assertSame(str_repeat('c', 64), (string) $stored->fetchColumn());
+    }
+
+    /**
+     * Kartu téže osoby otevřou dvě záložky naráz: obě přečtou vodoznak, první ho
+     * zapíše a potvrdí. Druhá transakce má starší snímek a MariaDB ji odvolá
+     * chybou 1020; dřív to skončilo odpovědí 500.
+     */
+    public function testConcurrentDetectionOfTheSameEmploymentIsRetriedWithFreshSnapshot(): void
+    {
+        $this->db->pdo()->commit();
+        $config = \MyInvoice\Tests\Support\PayrollTestContainer::build()->get(Config::class);
+        $first = Connection::withoutSharedTestConnection(static fn (): Connection => new Connection($config));
+        $second = Connection::withoutSharedTestConnection(static fn (): Connection => new Connection($config));
+        try {
+            $first->pdo()->exec('SET SESSION innodb_snapshot_isolation = 1');
+            $firstTab = new PayrollRegistrationChangeProposalRepository($first);
+            $secondTab = new PayrollRegistrationChangeProposalRepository($second);
+            $attempts = 0;
+
+            $result = $firstTab->transaction(function () use ($firstTab, $secondTab, &$attempts): string {
+                ++$attempts;
+                $watermark = $firstTab->watermark($this->supplierId, $this->employmentId);
+                if ($attempts === 1) {
+                    $secondTab->rememberScan(
+                        $this->supplierId,
+                        'test',
+                        $this->employmentId,
+                        str_repeat('d', 64),
+                        null,
+                    );
+                }
+                $firstTab->rememberScan($this->supplierId, 'test', $this->employmentId, $watermark, null);
+
+                return $watermark;
+            });
+
+            self::assertSame(2, $attempts);
+            $stored = $second->pdo()->prepare(
+                'SELECT source_watermark FROM payroll_registration_change_scans
+                  WHERE supplier_id = ? AND environment = ? AND employment_id = ?',
+            );
+            $stored->execute([$this->supplierId, 'test', $this->employmentId]);
+            self::assertSame([$result], $stored->fetchAll(PDO::FETCH_COLUMN));
+        } finally {
+            if ($first->pdo()->inTransaction()) {
+                $first->pdo()->rollBack();
+            }
+            foreach ([
+                'DELETE FROM payroll_registration_change_scans WHERE supplier_id IN (?, ?)',
+                'DELETE FROM payroll_employments WHERE supplier_id IN (?, ?)',
+                'DELETE FROM payroll_employees WHERE supplier_id IN (?, ?)',
+                'DELETE FROM supplier_vat_status_history WHERE supplier_id IN (?, ?)',
+                'DELETE FROM supplier WHERE id IN (?, ?)',
+            ] as $sql) {
+                $second->pdo()->prepare($sql)->execute([$this->supplierId, $this->otherSupplierId]);
+            }
+            $first->close();
+            $second->close();
+        }
     }
 
     /** @param array<string,mixed> $overrides @return array<string,mixed> */

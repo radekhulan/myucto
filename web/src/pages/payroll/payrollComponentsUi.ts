@@ -188,8 +188,24 @@ export function parsePayrollAmountToMinor(value: string): number | null {
   return match[1] === '-' ? -minor : minor
 }
 
+/**
+ * Nezáporná částka z formulářového pole: `null` = prázdné pole, `NaN` = napsaný
+ * text částkou není. Prázdno a chyba se nesmí slít, jinak se překlep uloží jako
+ * „nevyplněno".
+ */
+export function parsePayrollAmountField(value: string | number | null | undefined): number | null {
+  const text = String(value ?? '').trim()
+  if (text === '') return null
+  const minor = parsePayrollAmountToMinor(text)
+  return minor === null || minor < 0 ? Number.NaN : minor
+}
+
+export function isInvalidPayrollAmount(value: string | number | null | undefined): boolean {
+  return Number.isNaN(parsePayrollAmountField(value))
+}
+
 export function parsePayrollHoursToMilli(value: string): number | null {
-  const normalized = value.trim().replace(',', '.')
+  const normalized = value.replace(/\s/g, '').replace(',', '.')
   const match = /^(\d+)(?:\.(\d{1,3}))?$/.exec(normalized)
   if (!match) return null
   const whole = Number(match[1])

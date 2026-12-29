@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { inject, onMounted, onBeforeUnmount, watch } from 'vue'
+import { inject, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { usePaneActivity, usePaneId } from '@/workspace/paneActivity'
 import { lockBodyScroll, unlockBodyScroll } from '@/utils/bodyScrollLock'
 import WorkspaceTeleport from '@/components/workspace/WorkspaceTeleport.vue'
 import { closesOnEscape, pushModal, removeModal } from './modalStack'
+import { useCloseLabel, useDialogFocus } from './dialogFocus'
 import { confirmDiscardChanges } from '@/composables/useConfirmDialog'
 import { registerUnsavedChanges } from '@/workspace/unsavedChanges'
 import { windowContextKey } from '@/workspace/windowContext'
@@ -37,6 +38,9 @@ let scrollLocked = false
 /** Drawer je v pořadí oken jako Modal: Escape zavře jen nejvrchnější a ne, když ho spotřeboval prvek uvnitř. */
 const stackId = Symbol('drawer')
 pushModal(stackId, () => paneId.value, () => paneActive.value)
+const dialog = ref<HTMLElement | null>(null)
+useDialogFocus(dialog, stackId, paneActive)
+const closeLabel = useCloseLabel()
 
 /**
  * Zavření křížkem, Escapem nebo podkladem. S rozepsaným formulářem (`dirty`) se nejdřív zeptá.
@@ -114,7 +118,9 @@ void props
         leave-to-class="translate-x-full"
       >
         <aside
-          class="ml-auto flex h-full w-full flex-col bg-surface-raised shadow-2xl ring-1 ring-neutral-200"
+          ref="dialog"
+          tabindex="-1"
+          class="ml-auto flex h-full w-full flex-col bg-surface-raised shadow-2xl ring-1 ring-neutral-200 focus:outline-none"
           :class="widthClass"
           role="dialog"
           aria-modal="true"
@@ -126,7 +132,7 @@ void props
             </div>
             <div class="flex items-center gap-2 shrink-0">
               <slot name="header-actions" />
-              <button type="button" @click="requestClose()" aria-label="Close"
+              <button type="button" @click="requestClose()" :aria-label="closeLabel()"
                 class="cursor-pointer w-8 h-8 inline-flex items-center justify-center rounded-md text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900">
                 <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />

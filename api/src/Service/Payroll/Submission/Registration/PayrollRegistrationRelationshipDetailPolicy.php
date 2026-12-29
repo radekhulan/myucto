@@ -139,7 +139,7 @@ final class PayrollRegistrationRelationshipDetailPolicy
             ) . " se u druhu činnosti „{$activityCode}“ "
                 . "nevyplňuje, teď je „{$value}“. "
                 . ($place === null
-                    ? 'Vymažte ho přímo v tomhle formuláři.'
+                    ? 'Vymažte ho ' . PayrollRegistrationFieldVocabulary::IN_FORM . '.'
                     : "Vymažte ho na {$place}."),
         );
     }

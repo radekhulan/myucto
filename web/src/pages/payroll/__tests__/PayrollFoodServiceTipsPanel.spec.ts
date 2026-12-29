@@ -64,6 +64,17 @@ describe('PayrollFoodServiceTipsPanel', () => {
     })
   })
 
+  it('nečitelné tržby neuloží jako nulu, odmítne je u pole', async () => {
+    m.foodServiceTips.mockResolvedValue(view())
+    const wrapper = mount(PayrollFoodServiceTipsPanel, { props: { period: '2027-03' } })
+    await flushPromises()
+    await wrapper.find('[data-test="food-service-tips-revenue"]').setValue('sto tisíc')
+    await wrapper.find('[data-test="food-service-tips-save"]').trigger('click')
+    await flushPromises()
+    expect(m.saveFoodServiceTips).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="payroll-amount-error"]').exists()).toBe(true)
+  })
+
   it('zamčený měsíc řekne proč a uložení nepustí', async () => {
     m.foodServiceTips.mockResolvedValue(view({ locked: true, approved_recipients: [7] }))
     const wrapper = mount(PayrollFoodServiceTipsPanel, { props: { period: '2027-03' } })

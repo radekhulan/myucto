@@ -966,6 +966,7 @@ Doporučení:
 | Nová osoba vznikla jako pracovní poměr s úvazkem 40 h | Chyběl sloupec **Druh vztahu** | Opravte vztah na kartě a ve šabloně sloupec vyplňujte. |
 | Rodné číslo z Excelu se nepoužilo | Uložené jako číslo, ztratilo úvodní nulu a nejde jednoznačně doplnit | Nastavte sloupec jako text a nahrajte znovu. |
 | Běh hlásí „pracovní vztah nemá v období žádnou schválenou mzdovou složku“ u desítek dohod | Dohody trvají, ale v měsíci se nepracovalo | **Dohody bez příjmu v měsíci** a **Uložit a schválit 0 Kč (N)**, pak **Obnovit podklady**. |
+| Kontrola hlásí „pracovní poměr má v období jen vedlejší mzdové složky, základní mzda chybí“ | Osoba má v měsíci třeba jen odměnu nebo stravné a odpracované hodiny, ale ne mzdu | Otevřete odkaz u osoby a zadejte mzdu, nebo ji nejdřív sjednejte v podmínkách vztahu. Nenáleží-li, zapište u základní složky 0 Kč. |
 | Běh blokuje vstupy s haléři | Částka složky zařazené do JMHZ není v celých korunách | **Zaokrouhlit vstupy na celé koruny nahoru**. |
 | Jedna osoba drží schválení celého běhu | Ruční kontrola zákonného výpočtu (chybí pojišťovna, podmínky, srážky) | **Vyřadit osobu z běhu**, ostatním schválit, osobu doplatit opravou. |
 | Stovky varování „chybí registrace u ČSSZ“ | Dohody přihlášené mimo aplikaci, nebo vůbec | Nepřihlášené přihlaste hromadně; přihlášené jinde označte v **Zákonné termíny** jako splněné. |

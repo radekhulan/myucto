@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
 use PDO;
 use PDOException;
 
@@ -70,22 +71,32 @@ final readonly class PayrollRegistrationChangeProposalRepository
 
     public function __construct(private Connection $db) {}
 
+    /**
+     * Detekci spouští i pouhé otevření karty, takže dvě záložky téže osoby zapíšou
+     * vodoznak naráz. Pozdější transakci MariaDB odvolá (1020/1213); tady je její
+     * vlastník, proto se tady i opakuje nad čerstvým snímkem.
+     */
     public function transaction(callable $callback): mixed
     {
         $pdo = $this->db->pdo();
         if ($pdo->inTransaction()) {
             return $callback();
         }
-        $pdo->beginTransaction();
-        try {
-            $result = $callback();
-            $pdo->commit();
-        } catch (\Throwable $exception) {
-            $pdo->rollBack();
-            throw $exception;
-        }
 
-        return $result;
+        return TransactionFailure::retrying($pdo, static function () use ($pdo, $callback): mixed {
+            $pdo->beginTransaction();
+            try {
+                $result = $callback();
+                $pdo->commit();
+            } catch (\Throwable $exception) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $exception;
+            }
+
+            return $result;
+        });
     }
 
     /**

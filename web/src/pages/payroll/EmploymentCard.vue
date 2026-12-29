@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parsePayrollAmountField as inputToMinor } from '@/pages/payroll/payrollComponentsUi'
 import { computed, nextTick, ref, watch } from 'vue'
 import { fieldSelector, revealField } from '@/utils/revealField'
 import { useMediaQuery } from '@vueuse/core'
@@ -355,8 +356,16 @@ async function focusSection(panel: string, field?: string): Promise<void> {
   revealField(selector, root)
 }
 
+/** Odkaz jen na vztah, bez konkrétní sekce: rozbalí kartu a doskočí na její záhlaví. */
+async function focusCard(): Promise<void> {
+  expanded.value = true
+  await nextTick()
+  if (cardRoot.value) revealField('[data-panel-anchor="employment"]', cardRoot.value)
+}
+
 defineExpose({
   focusSection,
+  focusCard,
   employmentId: computed(() => props.employment.id),
   isPrimary: computed(() => props.employment.is_primary === true),
   holdsOpeningBalances: computed(() => holdsOpeningBalances.value),
@@ -470,15 +479,6 @@ function minorToInput(value: number | null): string {
   const whole = Math.trunc(value / 100)
   const fraction = Math.abs(value % 100)
   return fraction === 0 ? String(whole) : `${whole}.${String(fraction).padStart(2, '0')}`
-}
-
-/** `NaN` = uživatel napsal něco, co částka není; `null` = mzda není sjednaná. */
-function inputToMinor(value: string): number | null {
-  const normalized = value.trim().replace(',', '.')
-  if (normalized === '') return null
-  const match = /^(\d{1,10})(?:\.(\d{1,2}))?$/.exec(normalized)
-  if (!match) return Number.NaN
-  return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))
 }
 
 /**
@@ -1979,7 +1979,7 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
 
 <template>
   <article ref="cardRoot" :data-employment-id="employment.id" class="rounded-lg border border-l-4 border-neutral-200 bg-surface p-3 sm:p-4" :class="accentClass">
-    <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="flex flex-wrap items-start justify-between gap-3" data-panel-anchor="employment">
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-2">
           <h3 class="font-semibold text-neutral-900">{{ relationLabel() }}</h3>

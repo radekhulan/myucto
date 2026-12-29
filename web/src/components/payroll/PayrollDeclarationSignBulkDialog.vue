@@ -23,8 +23,11 @@ import { todayIso } from './payrollPaymentDate'
 const props = withDefaults(defineProps<{
   /** `null` = osoby, kterým v roce trvá pracovní vztah. */
   employeeIds?: number[] | null
+  /** Období `RRRR-MM`, ze kterého se dialog otevřel; určuje předvyplněný rok. */
+  period?: string
 }>(), {
   employeeIds: null,
+  period: undefined,
 })
 
 const emit = defineEmits<{
@@ -36,7 +39,7 @@ const { t } = useI18n()
 const toast = useToast()
 
 const today = todayIso()
-const year = ref(Number(today.slice(0, 4)))
+const year = ref(Number((props.period ?? today).slice(0, 4)))
 const signedOn = ref(today)
 const preview = ref<PayrollDeclarationSignPreview | null>(null)
 const selected = ref<Set<number>>(new Set())
