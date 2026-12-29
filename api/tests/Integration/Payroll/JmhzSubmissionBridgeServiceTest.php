@@ -691,6 +691,29 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
         self::assertContains('jmhz_december_ozp_annual_source_missing', $codes);
     }
 
+    public function testDecemberDoesNotRepeatAnnualSourcesAlreadyNamedByPreparation(): void
+    {
+        $payload = $this->payloadForPeriod('2026-12-01', '2026-12-31');
+        $payload['readiness_issues'] = JmhzPreparationSnapshotBuilder::employerAnnualIssues(7, '2026-12-01', null);
+        $codes = array_map(
+            static fn (JmhzScenario1Blocker $blocker): string => $blocker->code,
+            $this->resolutionFor(
+                $this->pvpoj(period: '2026-12'),
+                $payload,
+                periodStart: '2026-12-01',
+                periodEnd: '2026-12-31',
+            )->blockers,
+        );
+
+        self::assertContains('jmhz_employer_annual_collective_agreement_missing', $codes);
+        self::assertContains('jmhz_employer_annual_ownership_missing', $codes);
+        self::assertContains('jmhz_employer_annual_ozp_summary_missing', $codes);
+        self::assertSame([], array_values(array_filter(
+            $codes,
+            static fn (string $code): bool => str_starts_with($code, 'jmhz_december_'),
+        )));
+    }
+
     public function testDecemberSerializesFrozenEmployerAnnualEvidence(): void
     {
         $payload = $this->payloadForPeriod('2026-12-01', '2026-12-31');
@@ -3419,7 +3442,7 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
             [],
             [
                 'schema_reference' => 'payroll-jmhz-preparation-readiness.v1',
-                'status' => 'source_ready',
+                'status' => ($payload['readiness_issues'] ?? []) === [] ? 'source_ready' : 'blocked',
                 'issue_count' => 0,
                 'issues' => [],
                 'official_submission_supported' => false,

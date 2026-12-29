@@ -205,6 +205,17 @@ describe('DeductionAgreements', () => {
     wrapper.unmount()
   })
 
+  it('platnost a doručení dohody ukazuje jako česká data', async () => {
+    m.agreementsPage.mockResolvedValue(page([summary({ valid_from: '2026-12-01', delivered_on: '2026-11-28' })]))
+    const wrapper = mount(DeductionAgreements)
+    await flushPromises()
+
+    expect(wrapper.text()).toMatch(/0?1\.\s?12\.\s?2026/)
+    expect(wrapper.text()).toMatch(/28\.\s?11\.\s?2026/)
+    expect(wrapper.text()).not.toMatch(/\d{4}-\d{2}-\d{2}/)
+    wrapper.unmount()
+  })
+
   it('hides the pager when a single page holds everything', async () => {
     const wrapper = mount(DeductionAgreements)
     await flushPromises()

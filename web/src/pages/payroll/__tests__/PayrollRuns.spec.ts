@@ -1065,6 +1065,40 @@ describe('PayrollRuns', () => {
     expect(group.text()).toContain('Pracovní vztah nemá za období')
   })
 
+  it('u osoby s více vztahy řekne, kterého vztahu se nález týká', async () => {
+    const forRelation = (id: number, relation: string, overrides: Partial<PayrollRunValidation> = {}) => validation({
+      id,
+      code: 'employment_social_registration_missing',
+      entity_id: id,
+      employment_code: String(id),
+      employment_relation_type: relation,
+      message: 'Syntetická Osoba: Chybí registrace u ČSSZ.',
+      remediation_path: `/payroll/people?employment=${id}`,
+      requires_override: false,
+      ...overrides,
+    })
+    m.runs.mockResolvedValue([run({
+      status: 'calculated',
+      can_delete: false,
+      validations: [
+        forRelation(1, 'employment'),
+        forRelation(2, 'dpp'),
+        forRelation(3, 'employment', { code: 'employment_health_registration_missing', requires_override: true }),
+        forRelation(4, 'dpc', { code: 'employment_health_registration_missing', requires_override: true }),
+      ],
+    })])
+
+    const wrapper = mount(PayrollRuns)
+    await flushPromises()
+    await wrapper.get('[data-testid="payroll-run-15-validation-scope-all"]').trigger('click')
+
+    const warnings = wrapper.get('[data-test="payroll-validation-group-warning-employment_social_registration_missing"]').text()
+    expect(warnings).toContain('Syntetická Osoba (payroll.people.relations.employment, payroll.common.personal_number_short)')
+    expect(warnings).toContain('Syntetická Osoba (payroll.people.relations.dpp, payroll.common.personal_number_short)')
+    const overrides = wrapper.get('[data-test="payroll-validation-group-override-employment_health_registration_missing-pending"]').text()
+    expect(overrides).toContain('Syntetická Osoba (payroll.people.relations.dpc')
+  })
+
   it('osobu ve skupině jde schválit i odvolat jednotlivě', async () => {
     m.runs.mockResolvedValue([run({
       status: 'calculated',

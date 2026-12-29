@@ -1488,11 +1488,28 @@ final class PayrollRunRepository
      * Jméno schvalovatele se dotahuje JOINem: samotné `overridden_by` je číslo,
      * které na kartě běhu nikomu nic neřekne — a věta „schválil Jan Novák" je
      * celý smysl toho, že se schvalovatel eviduje.
+     *
+     * Osobní číslo a druh vztahu se vrací jen u osoby s více vztahy: text nálezu
+     * nese pouze jméno a sám se měnit nesmí, protože podle něj se přenášejí
+     * schválené výjimky ({@see self::carryOverOverrides()}).
      */
     private const VALIDATION_SELECT =
-        'SELECT validation.*, actor.name AS overridden_by_name
+        'SELECT validation.*, actor.name AS overridden_by_name,
+                employment.code AS employment_code,
+                employment.relation_type AS employment_relation_type
            FROM payroll_run_validations validation
-      LEFT JOIN users actor ON actor.id = validation.overridden_by';
+      LEFT JOIN users actor ON actor.id = validation.overridden_by
+      LEFT JOIN payroll_employments employment
+             ON validation.entity_type = "employment"
+            AND employment.supplier_id = validation.supplier_id
+            AND employment.id = validation.entity_id
+            AND EXISTS (
+                SELECT 1
+                  FROM payroll_employments sibling
+                 WHERE sibling.supplier_id = employment.supplier_id
+                   AND sibling.employee_id = employment.employee_id
+                   AND sibling.id <> employment.id
+            )';
 
     /** @return list<array<string,mixed>> */
     public function validations(int $supplierId, int $revisionId): array

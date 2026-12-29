@@ -1197,7 +1197,7 @@ onMounted(() => void load())
       />
     </div>
 
-    <div v-if="error" ref="errorSection" class="scroll-mt-24 rounded-lg bg-red-50 p-3 text-sm text-red-700" data-test="sickness-case-error-box">
+    <div v-if="error" ref="errorSection" class="scroll-mt-24 rounded-lg bg-danger-50 p-3 text-sm text-danger-700" data-test="sickness-case-error-box">
       <p class="whitespace-pre-line" data-test="sickness-case-error">{{ error }}</p>
       <div v-if="errorFix" class="mt-2 flex flex-wrap items-center gap-2" data-test="sickness-case-error-fix">
         <span class="text-xs">
@@ -1227,7 +1227,7 @@ onMounted(() => void load())
         />
       </div>
     </div>
-    <p v-if="success" class="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700" data-test="sickness-case-success">
+    <p v-if="success" class="rounded-lg bg-success-50 p-3 text-sm text-success-800" data-test="sickness-case-success">
       {{ success }}
     </p>
 
@@ -1255,7 +1255,7 @@ onMounted(() => void load())
             </span>
           </div>
           <span class="text-xs text-neutral-500">
-            {{ item.incapacity_from }} – {{ item.incapacity_to || '…' }}
+            {{ formatDate(item.incapacity_from) }} – {{ item.incapacity_to ? formatDate(item.incapacity_to) : '…' }}
             · {{ t(`payroll.sicknessCases.statuses.${item.status}`) }}
           </span>
         </div>
@@ -1313,7 +1313,7 @@ onMounted(() => void load())
           class="mt-2 rounded-lg bg-warning-50 p-2 text-xs text-warning-800"
           :data-test="`sickness-case-ltc-refused-${item.id}`"
         >
-          {{ t('payroll.sicknessCases.longTermCare.refusedBadge', { date: item.long_term_care_consent_on ?? '' }) }}
+          {{ t('payroll.sicknessCases.longTermCare.refusedBadge', { date: formatDate(item.long_term_care_consent_on) }) }}
         </p>
         <p
           v-if="item.absence_id"

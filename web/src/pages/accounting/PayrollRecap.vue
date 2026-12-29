@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   accountingApi,
   type PayrollPreview, type PayrollTaxpayerType, type PayrollEmploymentType,
@@ -10,7 +10,7 @@ import {
 import { payrollApi } from '@/api/payroll'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
-import { formatMoney, formatPeriod } from '@/composables/useFormat'
+import { formatMoney, formatPeriod, formatPeriodNumeric } from '@/composables/useFormat'
 import Modal from '@/components/ui/Modal.vue'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import DateInput from '@/components/ui/DateInput.vue'
@@ -24,6 +24,7 @@ import DateInput from '@/components/ui/DateInput.vue'
  */
 
 const { t } = useI18n()
+const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const auth = useAuthStore()
@@ -33,9 +34,17 @@ const now = new Date()
 // Default = předchozí měsíc: mzda se zpravidla účtuje zpětně.
 const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1)
 
+// Odkaz z mzdových přehledů nese měsíc v adrese (`?period=RRRR-MM`).
+function requestedPeriod(): { year: number; month: number } | null {
+  const raw = Array.isArray(route.query.period) ? route.query.period[0] : route.query.period
+  const match = /^(20\d{2})-(0[1-9]|1[0-2])$/.exec(raw ?? '')
+  return match ? { year: Number(match[1]), month: Number(match[2]) } : null
+}
+const initial = requestedPeriod() ?? { year: prev.getFullYear(), month: prev.getMonth() + 1 }
+
 const form = reactive({
-  year: prev.getFullYear(),
-  month: prev.getMonth() + 1,
+  year: initial.year,
+  month: initial.month,
   gross: null as number | null,
   taxpayer_type: 'employee' as PayrollTaxpayerType,
   // Volitelné — jen když má rekapitulace navíc vytvořit podklad pro mzdový list (§38j).
@@ -48,6 +57,13 @@ const form = reactive({
   child_count: 0,
 })
 
+watch(() => route.query.period, () => {
+  // Skrytý panel sdílí aktuální adresu, cizí `period` se ho netýká.
+  if (route.path !== '/accounting/payroll') return
+  const next = requestedPeriod()
+  if (next) Object.assign(form, next)
+})
+
 const preview = ref<PayrollPreview | null>(null)
 const loading = ref(false)
 const saving = ref(false)
@@ -55,7 +71,7 @@ const error = ref('')
 
 const years = computed(() => {
   const y = now.getFullYear()
-  return [y + 1, y, y - 1, y - 2, y - 3]
+  return [...new Set([y + 1, y, y - 1, y - 2, y - 3, form.year])].sort((a, b) => b - a)
 })
 const months = Array.from({ length: 12 }, (_, i) => i + 1)
 
@@ -580,7 +596,7 @@ const remittanceRows = computed(() => {
         <div>
           <h2 class="text-sm font-semibold text-neutral-900">{{ t('accounting.payroll.module_active_title') }}</h2>
           <p class="mt-1 text-sm text-warning-800">
-            {{ t('accounting.payroll.module_active_hint', { period: formatPeriod(payrollModuleFrom) }) }}
+            {{ t('accounting.payroll.module_active_hint', { period: formatPeriodNumeric(payrollModuleFrom) }) }}
           </p>
           <RouterLink to="/payroll" class="mt-2 inline-flex text-sm font-medium text-warning-800 underline">
             {{ t('nav.section_payroll') }}
@@ -592,35 +608,35 @@ const remittanceRows = computed(() => {
     <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-5 space-y-4">
       <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
         <div>
-          <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.payroll.year') }}</label>
-          <select v-model.number="form.year" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm bg-surface">
+          <label for="payroll-recap-field-1" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.payroll.year') }}</label>
+          <select id="payroll-recap-field-1" v-model.number="form.year" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm bg-surface">
             <option v-for="y in years" :key="y" :value="y">{{ y }}</option>
           </select>
         </div>
         <div>
-          <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.payroll.month') }}</label>
-          <select v-model.number="form.month" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm bg-surface">
+          <label for="payroll-recap-field-2" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.payroll.month') }}</label>
+          <select id="payroll-recap-field-2" v-model.number="form.month" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm bg-surface">
             <option v-for="m in months" :key="m" :value="m">{{ t(`accounting.payroll.months.${m}`) }}</option>
           </select>
         </div>
         <div>
-          <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.payroll.taxpayer_type') }}</label>
-          <select v-model="form.taxpayer_type" :disabled="creditsLocked"
+          <label for="payroll-recap-field-3" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.payroll.taxpayer_type') }}</label>
+          <select id="payroll-recap-field-3" v-model="form.taxpayer_type" :disabled="creditsLocked"
             class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm bg-surface disabled:opacity-50">
             <option value="employee">{{ t('accounting.payroll.type.employee') }}</option>
             <option value="managing_partner">{{ t('accounting.payroll.type.managing_partner') }}</option>
           </select>
         </div>
         <div>
-          <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.payroll.gross') }}</label>
-          <input v-model.number="form.gross" type="number" min="0" step="1" inputmode="decimal"
+          <label for="payroll-recap-field-4" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.payroll.gross') }}</label>
+          <input id="payroll-recap-field-4" v-model.number="form.gross" type="number" min="0" step="1" inputmode="decimal"
             class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm text-right font-mono" />
         </div>
       </div>
 
       <div>
-        <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.payroll.employee') }}</label>
-        <select v-model="form.employee_id" class="w-full sm:w-1/2 h-10 px-3 border border-neutral-300 rounded-md text-sm bg-surface">
+        <label for="payroll-recap-field-5" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.payroll.employee') }}</label>
+        <select id="payroll-recap-field-5" v-model="form.employee_id" class="w-full sm:w-1/2 h-10 px-3 border border-neutral-300 rounded-md text-sm bg-surface">
           <option :value="null">{{ t('accounting.payroll.employee_none') }}</option>
           <option v-for="e in activeEmployees" :key="e.id" :value="e.id">{{ e.full_name }}</option>
         </select>
@@ -638,8 +654,8 @@ const remittanceRows = computed(() => {
           <p class="text-xs text-neutral-500 mt-1">{{ t('accounting.payroll.taxpayer_credit_hint') }}</p>
         </div>
         <div>
-          <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.payroll.child_count') }}</label>
-          <input v-model.number="form.child_count" type="number" min="0" max="20" step="1"
+          <label for="payroll-recap-field-6" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.payroll.child_count') }}</label>
+          <input id="payroll-recap-field-6" v-model.number="form.child_count" type="number" min="0" max="20" step="1"
             :disabled="creditsLocked"
             class="w-24 h-10 px-3 border border-neutral-300 rounded-md text-sm text-right font-mono bg-surface disabled:opacity-50" />
         </div>
@@ -842,15 +858,15 @@ const remittanceRows = computed(() => {
       <p class="text-sm text-neutral-500 mt-0.5 mb-3">{{ t('accounting.payroll.sheet.subtitle') }}</p>
       <div class="flex flex-wrap items-end gap-3">
         <div>
-          <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.employee') }}</label>
-          <select v-model="sheetEmployeeId" class="w-56 h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
+          <label for="payroll-recap-field-7" class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.employee') }}</label>
+          <select id="payroll-recap-field-7" v-model="sheetEmployeeId" class="w-56 h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
             <option :value="null">{{ t('accounting.payroll.employee_none') }}</option>
             <option v-for="e in employees" :key="e.id" :value="e.id">{{ e.full_name }}</option>
           </select>
         </div>
         <div>
-          <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.year') }}</label>
-          <select v-model.number="sheetYear" class="w-28 h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
+          <label for="payroll-recap-field-8" class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.year') }}</label>
+          <select id="payroll-recap-field-8" v-model.number="sheetYear" class="w-28 h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
             <option v-for="y in years" :key="y" :value="y">{{ y }}</option>
           </select>
         </div>
@@ -865,23 +881,23 @@ const remittanceRows = computed(() => {
     <Modal v-if="showEmployeeForm" :title="editingEmployeeId === null ? t('accounting.payroll.employees.new') : t('accounting.payroll.employees.edit')" @close="showEmployeeForm = false">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div class="sm:col-span-2">
-          <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.employees.form_name') }} *</label>
-          <input v-model="employeeForm.full_name" class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface" />
+          <label for="payroll-recap-field-9" class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.employees.form_name') }} *</label>
+          <input id="payroll-recap-field-9" v-model="employeeForm.full_name" class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface" />
         </div>
         <div>
-          <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.employees.form_birth_date') }}</label>
-          <DateInput v-model="employeeForm.birth_date" class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface" />
+          <label for="payroll-recap-field-10" class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.employees.form_birth_date') }}</label>
+          <DateInput id="payroll-recap-field-10" v-model="employeeForm.birth_date" class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface" />
         </div>
         <div>
-          <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.taxpayer_type') }}</label>
-          <select v-model="employeeForm.taxpayer_type" class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
+          <label for="payroll-recap-field-11" class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.taxpayer_type') }}</label>
+          <select id="payroll-recap-field-11" v-model="employeeForm.taxpayer_type" class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
             <option value="employee">{{ t('accounting.payroll.type.employee') }}</option>
             <option value="managing_partner">{{ t('accounting.payroll.type.managing_partner') }}</option>
           </select>
         </div>
         <div>
-          <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.employees.form_employment_type') }}</label>
-          <select :value="employeeForm.employment_type" @change="onEmploymentTypeChange"
+          <label for="payroll-recap-field-12" class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.employees.form_employment_type') }}</label>
+          <select id="payroll-recap-field-12" :value="employeeForm.employment_type" @change="onEmploymentTypeChange"
                   class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
             <option v-for="e in EMPLOYMENT_TYPES" :key="e" :value="e">
               {{ t(`accounting.payroll.employment.${e}`) }}
@@ -892,18 +908,18 @@ const remittanceRows = computed(() => {
           </p>
         </div>
         <div>
-          <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.employees.form_child_count') }}</label>
-          <input v-model.number="employeeForm.child_count" type="number" min="0" max="20" step="1"
+          <label for="payroll-recap-field-13" class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.employees.form_child_count') }}</label>
+          <input id="payroll-recap-field-13" v-model.number="employeeForm.child_count" type="number" min="0" max="20" step="1"
                  class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm text-right bg-surface" />
         </div>
         <div>
-          <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.employees.form_monthly_gross') }}</label>
-          <input v-model.number="employeeForm.monthly_gross" type="number" min="0" step="1" inputmode="numeric"
+          <label for="payroll-recap-field-14" class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.employees.form_monthly_gross') }}</label>
+          <input id="payroll-recap-field-14" v-model.number="employeeForm.monthly_gross" type="number" min="0" step="1" inputmode="numeric"
                  class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm text-right font-mono bg-surface" />
         </div>
         <div class="sm:col-span-2">
-          <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.employees.form_net_settlement') }}</label>
-          <select v-model="employeeForm.net_settlement_account_code"
+          <label for="payroll-recap-field-15" class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.payroll.employees.form_net_settlement') }}</label>
+          <select id="payroll-recap-field-15" v-model="employeeForm.net_settlement_account_code"
                   class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
             <option :value="null">{{ t('accounting.payroll.employees.form_net_settlement_none') }}</option>
             <option v-for="a in settlementAccountOptions" :key="a.account_code" :value="a.account_code">

@@ -6804,7 +6804,7 @@ final class PostingService
             if (!isset($codeMap[$code])) {
                 throw new PostingException(
                     'unknown_account',
-                    'Účet ' . $code . ' není v účtové osnově — zkontroluj kód nebo naseeduj osnovu.',
+                    'Účet ' . $code . ' není v účtové osnově. Založte ho v Účetnictví > Účtová osnova, nebo v nastavení účtování zvolte jiný účet.',
                 );
             }
             $account = $codeMap[$code];

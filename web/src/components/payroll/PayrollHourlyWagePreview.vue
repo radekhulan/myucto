@@ -130,10 +130,10 @@ const minimumTopUp = computed(() => {
       </ul>
     </div>
     <div v-for="(allocation, index) in value.included_allocations" :key="index" class="mt-2 text-neutral-600" data-test="hourly-preview-included">
-      {{ t('payroll.hourly_preview.included') }} · {{ purposeLabel(allocation.purpose) }} · {{ allocation.date_from }} – {{ allocation.date_to }} · {{ allocation.ready ? formatPayrollDuration(allocation.duration_units) : t('payroll.hourly_preview.claim_incomplete') }}
+      {{ t('payroll.hourly_preview.included') }} · {{ purposeLabel(allocation.purpose) }} · {{ formatDate(allocation.date_from) }} – {{ formatDate(allocation.date_to) }} · {{ allocation.ready ? formatPayrollDuration(allocation.duration_units) : t('payroll.hourly_preview.claim_incomplete') }}
     </div>
     <div v-for="(entitlement, index) in value.entitlements" :key="index" class="mt-2 text-neutral-600" data-test="hourly-preview-entitlement">
-      {{ t(entitlement.kind === 'overtime_time_off_accrual' ? 'payroll.hourly_preview.overtime_time_off' : entitlement.kind === 'holiday_time_off_allocation' ? 'payroll.hourly_preview.holiday_time_off_allocation' : 'payroll.hourly_preview.holiday_time_off') }} · {{ entitlement.work_date }} · {{ entitlement.ready ? formatPayrollDuration(entitlement.duration_units) : t('payroll.hourly_preview.claim_incomplete') }}
+      {{ t(entitlement.kind === 'overtime_time_off_accrual' ? 'payroll.hourly_preview.overtime_time_off' : entitlement.kind === 'holiday_time_off_allocation' ? 'payroll.hourly_preview.holiday_time_off_allocation' : 'payroll.hourly_preview.holiday_time_off') }} · {{ formatDate(entitlement.work_date) }} · {{ entitlement.ready ? formatPayrollDuration(entitlement.duration_units) : t('payroll.hourly_preview.claim_incomplete') }}
       <span v-if="entitlement.due_on"> · {{ t('payroll.hourly_preview.due_on', { date: formatDate(entitlement.due_on) }) }}</span>
       <span v-if="entitlement.granted_on"> · {{ formatDate(entitlement.granted_on) }}</span>
     </div>

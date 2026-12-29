@@ -1,3 +1,4 @@
+import { formatDate } from '@/composables/useFormat'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type {
@@ -360,7 +361,7 @@ describe('PayrollRulesets', () => {
     expect(provenance.text())
       .toContain('Finanční správa: zaměstnanci a zaměstnavatelé 2026')
     expect(provenance.text())
-      .toContain('payroll.rulesets.provenance.retrieved:{"date":"2026-08-03"}')
+      .toContain(`payroll.rulesets.provenance.retrieved:{"date":"${formatDate('2026-08-03')}"}`)
 
     const link = provenance.get('a')
     expect(link.attributes('href'))
@@ -376,7 +377,7 @@ describe('PayrollRulesets', () => {
 
     const row = wrapper.get('[data-test="parameter-total.rate"]')
     expect(row.text()).toContain('Finanční správa: zaměstnanci a zaměstnavatelé 2026')
-    expect(row.text()).toContain('payroll.rulesets.provenance.retrieved:{"date":"2026-08-03"}')
+    expect(row.text()).toContain(`payroll.rulesets.provenance.retrieved:{"date":"${formatDate('2026-08-03')}"}`)
   })
 
   it('does not invent per-parameter provenance when the version has several sources', async () => {

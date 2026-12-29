@@ -110,6 +110,14 @@ final class PayslipDocumentSnapshotMapperTest extends TestCase
                 $result,
             )['people'][0]['payslip_document'];
             $labels[] = $document['other_deduction_lines'][0]['label'];
+            $data = (new \MyInvoice\Service\Payroll\Document\PayslipDocumentSnapshotHydrator())
+                ->hydrate($document, 'rev-synthetic', str_repeat('a', 64), $regime === null ? '2026-07' : '2027-01');
+            self::assertSame(4_274_300, $data->netWageMinorUnits(), 'Čistá na pásce je po celé dani jako v běhu.');
+            $template = $data->toTemplateData();
+            self::assertSame(['Syntetická srážka'], array_column($template['wage_deduction_lines'], 'label'));
+            $html = (new \MyInvoice\Service\Payroll\Document\PayslipPdfRenderer())->renderHtml($data);
+            self::assertStringNotContainsString('Srážka: ' . $labels[array_key_last($labels)], $html);
+            self::assertStringContainsString($labels[array_key_last($labels)], $html);
             self::assertSame(10_000, $document['other_deduction_lines'][0]['amount_minor_units']);
         }
 

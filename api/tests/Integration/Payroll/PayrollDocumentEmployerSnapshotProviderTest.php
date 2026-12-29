@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Payroll\Document\PayrollDocumentEmployerDataMissingException;
 use MyInvoice\Service\Payroll\Document\PayrollDocumentEmployerSnapshotProvider;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PHPUnit\Framework\Attributes\Group;
@@ -125,7 +126,7 @@ final class PayrollDocumentEmployerSnapshotProviderTest extends TestCase
             'UPDATE supplier SET dic = NULL WHERE id = ?'
         )->execute([$this->supplierId]);
 
-        $this->expectException(\DomainException::class);
+        $this->expectException(PayrollDocumentEmployerDataMissingException::class);
         $this->expectExceptionMessage('DIČ firmy (Firma → Nastavení firmy)');
         ($this->provider)($this->supplierId);
     }

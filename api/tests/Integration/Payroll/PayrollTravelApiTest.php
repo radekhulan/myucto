@@ -399,6 +399,94 @@ final class PayrollTravelApiTest extends TestCase
             $trip['row_version'] ?? null,
             'row_version',
         ));
+        $this->closePayrollMonth((string) $approved['settlement_period_start']);
+
+        $response = $this->travel->materialize(
+            $this->approverRequest('POST', "/api/payroll/travel/trips/{$tripId}/materialize"),
+            new Response(),
+            ['id' => (string) $tripId],
+        );
+
+        self::assertSame(409, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame('payroll_run_closed', $this->errorCode($response));
+        self::assertSame([], $this->travelInputs());
+    }
+
+    /** Schválená cesta v uzavřeném měsíci má průchozí cestu: přesun do otevřeného měsíce. */
+    public function testApprovedTripMovesToOpenMonthAndMaterializesThere(): void
+    {
+        $trip = $this->createTrip($this->tripPayload(mealRateBand1: '200'));
+        $tripId = PayrollTimeValue::int($trip['id'] ?? null, 'trip_id');
+        $approved = $this->approveTrip($tripId, PayrollTimeValue::int($trip['row_version'] ?? null, 'row_version'));
+        $version = PayrollTimeValue::int($approved['row_version'] ?? null, 'row_version');
+        $this->closePayrollMonth('2026-06-01');
+
+        $stale = $this->moveTrip($tripId, '2026-07', $version - 1);
+        self::assertSame(409, $stale->getStatusCode());
+        self::assertSame('row_version_conflict', $this->errorCode($stale));
+
+        $moved = $this->moveTrip($tripId, '2026-07', $version);
+        self::assertSame(200, $moved->getStatusCode(), (string) $moved->getBody());
+        $movedTrip = PayrollTimeValue::row($this->json($moved)['trip'] ?? null, 'trip');
+        self::assertSame('2026-07-01', $movedTrip['settlement_period_start']);
+        self::assertSame($approved['entitlement_total_minor'], $movedTrip['entitlement_total_minor']);
+
+        self::assertSame('2026-07', $this->materialize($tripId)['period']);
+        self::assertNotSame([], $this->travelInputs());
+
+        $settled = $this->moveTrip($tripId, '2026-08', $version + 2);
+        self::assertSame(409, $settled->getStatusCode());
+        self::assertSame('trip_state_conflict', $this->errorCode($settled));
+        self::assertStringContainsString('novým mzdovým vstupem', (string) $settled->getBody());
+    }
+
+    public function testApprovedTripCannotMoveIntoClosedMonth(): void
+    {
+        $trip = $this->createTrip($this->tripPayload());
+        $tripId = PayrollTimeValue::int($trip['id'] ?? null, 'trip_id');
+        $approved = $this->approveTrip($tripId, PayrollTimeValue::int($trip['row_version'] ?? null, 'row_version'));
+        $this->closePayrollMonth('2026-07-01');
+
+        $response = $this->moveTrip(
+            $tripId,
+            '2026-07',
+            PayrollTimeValue::int($approved['row_version'] ?? null, 'row_version'),
+        );
+
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame('payroll_run_closed', $this->errorCode($response));
+    }
+
+    public function testMissingExpenseDescriptionNamesTheFieldInCzech(): void
+    {
+        $payload = $this->tripPayload();
+        $payload['items'] = [[
+            'item_kind' => 'transport',
+            'spent_on' => '2026-06-10',
+            'description' => '',
+            'amount' => '100',
+        ]];
+        $response = $this->travel->create(
+            $this->request('POST', '/api/payroll/travel/trips')->withParsedBody($payload),
+            new Response(),
+        );
+
+        self::assertSame(422, $response->getStatusCode());
+        self::assertSame('Vyplňte pole „Popis výdaje".', $this->json($response)['error']['message'] ?? null);
+    }
+
+    private function moveTrip(int $tripId, string $period, int $rowVersion): ResponseInterface
+    {
+        return $this->travel->movePeriod(
+            $this->approverRequest('POST', "/api/payroll/travel/trips/{$tripId}/move-period")
+                ->withParsedBody(['period' => $period, 'row_version' => $rowVersion]),
+            new Response(),
+            ['id' => (string) $tripId],
+        );
+    }
+
+    private function closePayrollMonth(string $periodStart): void
+    {
         $pdo = $this->db->pdo();
         $pdo->prepare(
             'INSERT INTO payroll_runs
@@ -406,8 +494,8 @@ final class PayrollTravelApiTest extends TestCase
              VALUES (?, ?, ?, "closed", 1, 1)'
         )->execute([
             $this->supplierId,
-            $approved['settlement_period_start'],
-            $approved['settlement_period_start'],
+            $periodStart,
+            $periodStart,
         ]);
         $runId = (int) $pdo->lastInsertId();
         $pdo->prepare(
@@ -428,16 +516,6 @@ final class PayrollTravelApiTest extends TestCase
             $this->employmentId,
             str_repeat('c', 64),
         ]);
-
-        $response = $this->travel->materialize(
-            $this->approverRequest('POST', "/api/payroll/travel/trips/{$tripId}/materialize"),
-            new Response(),
-            ['id' => (string) $tripId],
-        );
-
-        self::assertSame(409, $response->getStatusCode(), (string) $response->getBody());
-        self::assertSame('payroll_run_closed', $this->errorCode($response));
-        self::assertSame([], $this->travelInputs());
     }
 
     public function testTenantIsolationHidesForeignTripsFromListAndDetail(): void

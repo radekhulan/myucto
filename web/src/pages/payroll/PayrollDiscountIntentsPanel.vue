@@ -494,7 +494,7 @@ onMounted(async () => {
     </div>
 
     <div class="space-y-4 rounded-xl border border-neutral-200 bg-surface p-4">
-      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div class="block text-sm">
           <span class="mb-1 block font-medium text-neutral-700">
             {{ t('payroll.discountIntents.person') }}

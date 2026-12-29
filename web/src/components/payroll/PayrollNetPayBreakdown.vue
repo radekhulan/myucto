@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { separateTaxKey } from '@/utils/separateTaxBase'
 import type { PayrollRunResultPerson } from '@/api/payroll'
 import { payrollDeductionsApi, type NetResultBreakdown } from '@/api/payrollDeductions'
 import { protectedAmountIsUnattested } from '@/pages/payroll/enforcementEvidenceScope'
@@ -11,7 +12,10 @@ const props = withDefaults(defineProps<{
   approved: boolean
   people: PayrollRunResultPerson[]
   personNames?: Record<number, string>
+  /** Období běhu `YYYY-MM`; řídí se jím název daně podle § 6 odst. 4 ZDP. */
+  period?: string
 }>(), {
+  period: '',
   personNames: () => ({}),
 })
 
@@ -181,7 +185,7 @@ watch(
             <dd class="font-medium tabular-nums">− {{ money(breakdown.tax.advance_minor) }}</dd>
           </div>
           <div v-if="breakdown.tax.withholding_minor" class="flex flex-wrap justify-between gap-2 border-b border-neutral-100 pb-2">
-            <dt class="text-neutral-600">{{ t('payroll.runs.net.withholding_tax') }}</dt>
+            <dt class="text-neutral-600">{{ t(separateTaxKey('payroll.runs.net.withholding_tax', period)) }}</dt>
             <dd class="font-medium tabular-nums">− {{ money(breakdown.tax.withholding_minor) }}</dd>
           </div>
           <div v-if="breakdown.tax.bonus_minor" class="flex flex-wrap justify-between gap-2 border-b border-neutral-100 pb-2">

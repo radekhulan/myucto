@@ -429,7 +429,8 @@ final class PayrollHealthInsuranceLiabilityMaterializer
             ) !== 1
             || $account['bank_account_hash'] === str_repeat('0', 64)
         ) {
-            throw new \DomainException(
+            throw new PayrollPaymentPreparationException(
+                'institution_account_unverified',
                 'Účet instituce nemá úplné a účinné ověření.',
             );
         }

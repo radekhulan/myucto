@@ -28,6 +28,38 @@ final class BusinessTripValidator
      */
     private const MAX_TRIP_DAYS = 366;
 
+    /** Popisky polí tak, jak je uživatel vidí ve formuláři. */
+    private const LABELS = [
+        'employee_id' => 'Zaměstnanec',
+        'employment_id' => 'Pracovní vztah',
+        'country_code' => 'Země',
+        'departure_at' => 'Odjezd',
+        'arrival_at' => 'Návrat',
+        'timezone' => 'Časová zóna',
+        'origin_place' => 'Místo odjezdu',
+        'destination_place' => 'Místo výkonu práce',
+        'purpose' => 'Účel cesty',
+        'transport_mode' => 'Dopravní prostředek',
+        'meal_rate_band_1' => 'Stravné 5–12 h',
+        'meal_rate_band_2' => 'Stravné nad 12 do 18 h',
+        'meal_rate_band_3' => 'Stravné nad 18 h',
+        'advance' => 'Poskytnutá záloha',
+        'settlement_period' => 'Období vyúčtování',
+        'documents_submitted_on' => 'Doklady předloženy dne',
+        'item_kind' => 'Druh výdaje',
+        'spent_on' => 'Datum výdaje',
+        'description' => 'Popis výdaje',
+        'document_reference' => 'Odkaz na doklad',
+        'amount' => 'Částka výdaje',
+        'vehicle_kind' => 'Druh vozidla',
+        'fuel_kind' => 'Druh paliva',
+        'distance_km' => 'Ujeto',
+        'consumption_per_100km' => 'Spotřeba na 100 km',
+        'documented_fuel_price' => 'Doložená cena PHM',
+        'meal_date' => 'Datum bezplatného jídla',
+        'meal_count' => 'Počet jídel',
+    ];
+
     /**
      * @param array<string,mixed> $input
      * @return array<string,mixed>
@@ -146,7 +178,7 @@ final class BusinessTripValidator
     private function items(mixed $value): array
     {
         if (!is_array($value)) {
-            throw new \InvalidArgumentException('Pole items musí být seznam položek.');
+            throw new \InvalidArgumentException('Doložené výdaje musí být seznam položek.');
         }
         if (count($value) > self::MAX_ITEMS) {
             throw new \InvalidArgumentException(
@@ -226,7 +258,7 @@ final class BusinessTripValidator
     private function freeMeals(mixed $value): array
     {
         if (!is_array($value)) {
-            throw new \InvalidArgumentException('Pole free_meals musí být seznam.');
+            throw new \InvalidArgumentException('Bezplatná jídla musí být seznam.');
         }
         $meals = [];
         foreach ($value as $raw) {
@@ -252,7 +284,7 @@ final class BusinessTripValidator
     {
         $result = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         if ($result === false) {
-            throw new \InvalidArgumentException("Pole {$field} musí být kladné celé číslo.");
+            throw new \InvalidArgumentException('Pole ' . self::label($field) . ' musí být kladné celé číslo.');
         }
         return (int) $result;
     }
@@ -274,16 +306,16 @@ final class BusinessTripValidator
     {
         $text = $this->numericText($value, $field);
         if (preg_match('/^(-?)([0-9]+)(?:\.([0-9]*))?$/D', $text, $matches) !== 1) {
-            throw new \InvalidArgumentException("Pole {$field} musí být číslo.");
+            throw new \InvalidArgumentException('Pole ' . self::label($field) . ' musí být číslo.');
         }
         $fraction = $matches[3] ?? '';
         if (strlen(rtrim($fraction, '0')) > strlen((string) $scale) - 1) {
-            throw new \InvalidArgumentException("Pole {$field} má příliš mnoho desetinných míst.");
+            throw new \InvalidArgumentException('Pole ' . self::label($field) . ' má příliš mnoho desetinných míst.');
         }
         $digits = $matches[2] . str_pad(substr($fraction, 0, strlen((string) $scale) - 1), strlen((string) $scale) - 1, '0');
         $result = (int) $digits * ($matches[1] === '-' ? -1 : 1);
         if ($result < 0 || ($positive && $result <= 0)) {
-            throw new \InvalidArgumentException("Pole {$field} musí být kladné.");
+            throw new \InvalidArgumentException('Pole ' . self::label($field) . ' musí být kladné.');
         }
         return $result;
     }
@@ -302,7 +334,7 @@ final class BusinessTripValidator
                 ? rtrim(rtrim($formatted, '0'), '.')
                 : $formatted;
         }
-        throw new \InvalidArgumentException("Pole {$field} musí být číslo.");
+        throw new \InvalidArgumentException('Pole ' . self::label($field) . ' musí být číslo.');
     }
 
     /**
@@ -327,7 +359,7 @@ final class BusinessTripValidator
     {
         $code = strtoupper($this->text($value, 'country_code', 2));
         if (preg_match('/^[A-Z]{2}$/D', $code) !== 1) {
-            throw new \InvalidArgumentException('Pole country_code musí být dvoupísmenný ISO kód.');
+            throw new \InvalidArgumentException('Země musí být dvoupísmenný kód ISO, například CZ.');
         }
         return $code;
     }
@@ -336,7 +368,7 @@ final class BusinessTripValidator
     private function enum(mixed $value, string $enum, string $field): string
     {
         if (!is_string($value) || $enum::tryFrom($value) === null) {
-            throw new \InvalidArgumentException("Pole {$field} má nepodporovanou hodnotu.");
+            throw new \InvalidArgumentException('Pole ' . self::label($field) . ' má nepodporovanou hodnotu.');
         }
         return $value;
     }
@@ -382,7 +414,7 @@ final class BusinessTripValidator
         $normalized = substr($this->text($value, $field, 10), 0, 10);
         $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $normalized);
         if ($parsed === false || $parsed->format('Y-m-d') !== $normalized) {
-            throw new \InvalidArgumentException("Pole {$field} musí být datum YYYY-MM-DD.");
+            throw new \InvalidArgumentException('Pole ' . self::label($field) . ' musí být platné datum.');
         }
         return $normalized;
     }
@@ -390,24 +422,32 @@ final class BusinessTripValidator
     private function month(mixed $value, string $field): string
     {
         if (!is_string($value)) {
-            throw new \InvalidArgumentException("Pole {$field} musí být měsíc YYYY-MM.");
+            throw new \InvalidArgumentException('Pole ' . self::label($field) . ' musí být měsíc a rok.');
         }
         $normalized = trim($value);
         $parsed = \DateTimeImmutable::createFromFormat('!Y-m', $normalized);
         if ($parsed === false || $parsed->format('Y-m') !== $normalized) {
-            throw new \InvalidArgumentException("Pole {$field} musí být měsíc YYYY-MM.");
+            throw new \InvalidArgumentException('Pole ' . self::label($field) . ' musí být měsíc a rok.');
         }
         return $normalized . '-01';
     }
 
     private function text(mixed $value, string $field, int $max): string
     {
+        if ($value === null) {
+            throw new \InvalidArgumentException('Vyplňte pole ' . self::label($field) . '.');
+        }
         if (!is_string($value)) {
-            throw new \InvalidArgumentException("Pole {$field} musí být text.");
+            throw new \InvalidArgumentException('Pole ' . self::label($field) . ' musí být text.');
         }
         $normalized = trim($value);
-        if ($normalized === '' || mb_strlen($normalized) > $max) {
-            throw new \InvalidArgumentException("Pole {$field} není platné.");
+        if ($normalized === '') {
+            throw new \InvalidArgumentException('Vyplňte pole ' . self::label($field) . '.');
+        }
+        if (mb_strlen($normalized) > $max) {
+            throw new \InvalidArgumentException(
+                'Pole ' . self::label($field) . " může mít nejvýše {$max} znaků.",
+            );
         }
         return $normalized;
     }
@@ -415,6 +455,11 @@ final class BusinessTripValidator
     private function optionalText(mixed $value, string $field, int $max): ?string
     {
         return $value === null || $value === '' ? null : $this->text($value, $field, $max);
+    }
+
+    private static function label(string $field): string
+    {
+        return '„' . (self::LABELS[$field] ?? $field) . '"';
     }
 
     private static function nullableInt(mixed $value): ?int

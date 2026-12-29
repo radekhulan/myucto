@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDateTime } from '@/composables/useFormat'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { isAxiosError } from 'axios'
 import { useI18n } from 'vue-i18n'
@@ -340,7 +341,7 @@ onMounted(load)
             {{ t('payroll.regzel.profile.confirmed_at') }}
           </dt>
           <dd class="mt-1 font-medium text-neutral-900">
-            {{ profile.evidence_confirmed_at }}
+            {{ formatDateTime(profile.evidence_confirmed_at) }}
           </dd>
         </div>
         <div class="rounded-lg bg-neutral-50 p-3">

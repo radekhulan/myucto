@@ -31,6 +31,8 @@ final class PayrollMonthlyOverviewService
         'pensioner_discount_minor',
         'employee_health_minor',
         'tax_minor',
+        'bonus_minor',
+        'non_cash_minor',
         'reimbursements_minor',
         'deductions_minor',
         'wage_advance_minor',
@@ -150,6 +152,12 @@ final class PayrollMonthlyOverviewService
                 $deductions += $line['amount_minor_units'];
             }
         }
+        // Páska vede mezi ostatními srážkami i daň ze samostatného základu
+        // a nepeněžní plnění; tady mají vlastní sloupec, mezi srážky ze mzdy
+        // by se započetly podruhé.
+        $separateTax = self::int($net, 'withholding_tax_minor_units') ?? 0;
+        $nonCash = self::int($net, 'non_cash_income_minor_units') ?? 0;
+        $deductions -= $separateTax + $nonCash;
         $name = is_string($payslip['employee_display_name'] ?? null)
             ? $payslip['employee_display_name']
             : (string) ($input['employee']['full_name'] ?? '');
@@ -167,7 +175,11 @@ final class PayrollMonthlyOverviewService
             'employee_health_minor' => (self::int($payslip, 'employee_health_minor_units') ?? 0)
                 + (self::int($payslip, 'health_minimum_top_up_minor_units') ?? 0),
             'tax_minor' => (self::int($payslip, 'tax_after_credits_minor_units') ?? 0)
-                + (self::int($net, 'withholding_tax_minor_units') ?? 0),
+                + $separateTax,
+            'bonus_minor' => (self::int($payslip, 'tax_bonus_minor_units') ?? 0)
+                + (self::int($payslip, 'annual_settlement_minor_units') ?? 0)
+                + (self::int($payslip, 'rounding_adjustment_minor_units') ?? 0),
+            'non_cash_minor' => $nonCash,
             'reimbursements_minor' => $groups['reimbursements'],
             'deductions_minor' => $deductions,
             'wage_advance_minor' => null,
@@ -254,6 +266,8 @@ final class PayrollMonthlyOverviewService
                 'tax_minor' => is_int($item['advance_tax_minor']) || is_int($item['withholding_tax_minor'])
                     ? (int) $item['advance_tax_minor'] + (int) $item['withholding_tax_minor']
                     : null,
+                'bonus_minor' => $item['tax_bonus_minor'],
+                'non_cash_minor' => null,
                 'reimbursements_minor' => null,
                 'deductions_minor' => $item['deductions_minor'],
                 'wage_advance_minor' => null,

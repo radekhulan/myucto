@@ -8051,6 +8051,9 @@ export interface PayrollRunValidation {
   code: string
   entity_type: string
   entity_id: number | null
+  /** Osobní číslo a druh vztahu; server je posílá jen u osoby s více vztahy. */
+  employment_code?: string | null
+  employment_relation_type?: string | null
   message: string
   remediation_path: string | null
   requires_override: boolean

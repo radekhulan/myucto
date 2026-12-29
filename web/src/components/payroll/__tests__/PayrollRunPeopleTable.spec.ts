@@ -89,7 +89,7 @@ const breakdownStub = (name: string) => ({
   template: `<div data-stub="${name}">{{ people.length }}|{{ personNames[people[0]?.employee_id] }}|{{ revisionId }}|{{ approved }}</div>`,
 })
 
-function mountTable(props: Partial<{ approved: boolean, refreshKey: number, canRepair: boolean }> = {}) {
+function mountTable(props: Partial<{ approved: boolean, refreshKey: number, canRepair: boolean, period: string }> = {}) {
   return mount(PayrollRunPeopleTable, {
     props: { runId: 15, revisionId: 9, period: '2026-04', approved: true, ...props },
     global: {
@@ -182,6 +182,16 @@ describe('PayrollRunPeopleTable', () => {
     expect(wrapper.get('[data-testid="payroll-run-people-count"]').text()).toBe('payroll.runs.people_table.count:3')
     // Stejné osoby i jako mobilní karty.
     expect(wrapper.findAll('[data-testid^="payroll-run-person-mobile-"]')).toHaveLength(3)
+  })
+
+  it('od roku 2027 pojmenuje daň podle § 6 odst. 4 jako zálohu ze samostatného základu', async () => {
+    m.runPeople.mockResolvedValue(page({ items: [
+      person({ advance_tax_minor: 0, withholding_tax_minor: 54_000 }),
+    ] }))
+    const wrapper = mountTable({ period: '2027-01' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('payroll.runs.people_table.tax_kind.withholding_from2027')
+    wrapper.unmount()
   })
 
   it('sorts on the server: amounts descending first, then ascending, then back to the default', async () => {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDate } from '@/composables/useFormat'
 import { computed, onMounted, ref } from 'vue'
 import { isAxiosError } from 'axios'
 import { useI18n } from 'vue-i18n'
@@ -717,7 +718,7 @@ onMounted(async () => {
           <tbody class="divide-y divide-neutral-200">
             <tr v-for="policy in policies" :key="policy.id">
               <td class="px-3 py-3">
-                {{ policy.valid_from }} – {{ policy.valid_to ?? '∞' }}
+                {{ formatDate(policy.valid_from) }} – {{ policy.valid_to ? formatDate(policy.valid_to) : '∞' }}
               </td>
               <td v-if="tbl.isVisible('payday')" class="px-3 py-3">
                 {{ t('payroll.employer.policies.payday_value', {
@@ -772,7 +773,7 @@ onMounted(async () => {
           <div class="flex items-start justify-between gap-3">
             <div>
               <p class="font-medium text-neutral-900">
-                {{ policy.valid_from }} – {{ policy.valid_to ?? '∞' }}
+                {{ formatDate(policy.valid_from) }} – {{ policy.valid_to ? formatDate(policy.valid_to) : '∞' }}
               </p>
               <p class="mt-1 text-sm text-neutral-500">
                 {{ t('payroll.employer.policies.payday_value', {

@@ -10,7 +10,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { btnFilled, btnOutline, btnOutlineSm, btnOutlineSmWrap, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
-import { formatDate, formatMoneyMinor as money, formatPeriod } from '@/composables/useFormat'
+import { formatDate, formatMoneyMinor as money, formatPeriod, formatPeriodNumeric } from '@/composables/useFormat'
 import { payrollPersonOptions } from '@/components/payroll/payrollPersonOptions'
 import PayrollPersonSearchSelect from '@/components/payroll/PayrollPersonSearchSelect.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
@@ -516,7 +516,7 @@ const leaveEntryTypeOptions = computed(() => leaveEntryTypes.value.map(type => (
     ? t('payroll_absence.leave.historic_taken_option')
     : t(`payroll_absence.leave.types.${type}`),
   ...(type === 'taken'
-    ? { secondary: t('payroll_absence.leave.historic_taken_option_note', { period: payrollStartPeriod.value ?? '' }) }
+    ? { secondary: t('payroll_absence.leave.historic_taken_option_note', { period: formatPeriodNumeric(payrollStartPeriod.value) }) }
     : {}),
 })))
 const isHistoricTakenEntry = computed(() => entryForm.entry_type === 'taken')
@@ -3166,7 +3166,7 @@ onMounted(loadView)
                 data-test="leave-historic-taken-hint"
                 class="rounded-lg border border-payroll-200 bg-payroll-50 p-3 text-sm text-neutral-700 sm:col-span-2"
               >
-                {{ t('payroll_absence.leave.historic_taken_hint', { period: payrollStartPeriod ?? '' }) }}
+                {{ t('payroll_absence.leave.historic_taken_hint', { period: formatPeriodNumeric(payrollStartPeriod) }) }}
               </p>
               <label class="sm:col-span-2">
                 <span class="form-label">{{ t('payroll_absence.leave.source_reference') }}</span>

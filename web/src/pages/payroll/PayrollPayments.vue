@@ -2088,6 +2088,7 @@ onMounted(load)
           class="mt-3 text-sm text-warning-700"
         >
           {{ t('payroll.payments.batch.no_payer_hint') }}
+          <RouterLink to="/bank?tab=accounts" class="font-medium underline" data-test="batch-no-payer-link">{{ t('payroll.payments.batch.no_payer_link') }}</RouterLink>
         </p>
         <template #footer>
           <button type="button" :class="btnOutline('neutral')" :disabled="creatingBatch" @click="batchEditorOpen = false">{{ t('common.close') }}</button>

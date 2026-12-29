@@ -3358,6 +3358,12 @@ final class JmhzScenario1DocumentResolver
         if ($month !== 12) {
             return null;
         }
+        // Tutéž příčinu už po jednotlivých údajích jmenují nálezy přípravy.
+        foreach ($blockers as $existing) {
+            if ($existing->code === 'jmhz_employer_annual_ownership_missing') {
+                return null;
+            }
+        }
         $evidence = $this->object($value);
         $types = $evidence['collective_agreement_types'] ?? null;
         $validTypes = self::validCollectiveAgreementTypes($types);

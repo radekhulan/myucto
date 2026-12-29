@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDate, formatDateTime } from '@/composables/useFormat'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
@@ -245,7 +246,7 @@ watch(selectedCaseId, resetResponse)
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-0">
               <h3 class="truncate font-medium text-neutral-900">{{ candidate.subject || candidate.original_name }}</h3>
-              <p class="mt-1 text-xs text-neutral-500">{{ candidate.sender_name || candidate.sender_box_id }} · {{ candidate.delivered_at || candidate.fetched_at }}</p>
+              <p class="mt-1 text-xs text-neutral-500">{{ candidate.sender_name || candidate.sender_box_id }} · {{ formatDateTime(candidate.delivered_at || candidate.fetched_at) }}</p>
               <p class="mt-1 text-xs text-neutral-500">{{ candidate.original_name }} · {{ Math.ceil(candidate.size_bytes / 1024) }} kB</p>
             </div>
             <button data-test="xmlzam-import" :class="btnFilled('primary')" :disabled="!canWrite || busy" @click="importCandidate(candidate)">
@@ -265,7 +266,7 @@ watch(selectedCaseId, resetResponse)
         <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <div><dt class="text-xs text-neutral-500">{{ t('payroll.enforcement_cooperation.employee') }}</dt><dd class="font-medium text-neutral-900">{{ requestDetail.employee.full_name }}</dd></div>
           <div><dt class="text-xs text-neutral-500">{{ t('payroll.enforcement_cooperation.case_reference') }}</dt><dd class="font-medium text-neutral-900">{{ requestDetail.case_reference }}</dd></div>
-          <div><dt class="text-xs text-neutral-500">{{ t('payroll.enforcement_cooperation.issued_on') }}</dt><dd class="font-medium text-neutral-900">{{ requestDetail.issued_on }}</dd></div>
+          <div><dt class="text-xs text-neutral-500">{{ t('payroll.enforcement_cooperation.issued_on') }}</dt><dd class="font-medium text-neutral-900">{{ formatDate(requestDetail.issued_on) }}</dd></div>
           <div><dt class="text-xs text-neutral-500">{{ t('payroll.enforcement_cooperation.source_document') }}</dt><dd><RouterLink class="text-primary-700 hover:underline" :to="`/documents/${requestDetail.source.document_id}`">#{{ requestDetail.source.document_id }}</RouterLink></dd></div>
         </dl>
         <div class="mt-3 flex flex-wrap gap-2">

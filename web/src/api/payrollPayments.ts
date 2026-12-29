@@ -73,7 +73,7 @@ export interface PayrollPaymentPreparationIssue {
   reason: string
   message: string
   remediation_path?: string | null
-  remediation_action?: 'open_institution_accounts' | 'open_person_accounts' | 'open_runs' | 'open_takeover_wages' | 'contact_support'
+  remediation_action?: 'open_institution_accounts' | 'open_person_accounts' | 'open_people' | 'open_accident_rate' | 'open_settings' | 'open_enforcement_case' | 'open_insolvency' | 'open_runs' | 'open_takeover_wages' | 'contact_support'
   technical_detail?: string | null
 }
 

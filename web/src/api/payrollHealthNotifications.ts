@@ -114,6 +114,8 @@ export interface HealthDutyItem {
   employment_id: number
   employee_id: number
   full_name: string
+  employment_code?: string
+  relation_type?: string
   kind: HealthDutyKind
   label: string
   insurer_code: string
@@ -146,6 +148,8 @@ export interface HealthDutyItem {
 export interface HealthUnresolvedEmployment {
   employment_id: number
   full_name: string
+  employment_code?: string
+  relation_type?: string
   reason_code: string
   reason: string
 }

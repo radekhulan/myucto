@@ -17,7 +17,7 @@ import {
 import { apiErrorMessage } from '@/api/errors'
 import { useToast } from '@/composables/useToast'
 import { BTN_DISABLED_NOTE, btnFilled, btnOutline, btnOutlineSm, disabledTitle, ICONS } from '@/components/ui/buttonStyles'
-import { formatMoneyMinor, formatPeriod, formatPeriodNumeric } from '@/composables/useFormat'
+import { formatDate, formatMoneyMinor, formatPeriod, formatPeriodNumeric } from '@/composables/useFormat'
 import { adoptableWageChanges, uniqueRefreshRuns, upgradeMatchesProfile } from './attendanceWages'
 import ImportFilesDropzone from './ImportFilesDropzone.vue'
 import AttendancePersonsStep from './AttendancePersonsStep.vue'
@@ -611,7 +611,7 @@ async function approveTimeMonths() {
               <p>{{ t('payroll_imports.attendance.source_checks.other_sources', { period: formatPeriod(sourceChecks.period.selected) }) }}</p>
               <ul class="mt-1 list-disc space-y-0.5 pl-5 text-xs">
                 <li v-for="source in sourceChecks.other_sources" :key="`${source.input_import_id}-${source.attendance_import_id ?? 0}`">
-                  {{ t('payroll_imports.attendance.source_checks.other_source', { files: source.files.join(', '), count: source.active_inputs, date: source.created_at.slice(0, 10) }) }}
+                  {{ t('payroll_imports.attendance.source_checks.other_source', { files: source.files.join(', '), count: source.active_inputs, date: formatDate(source.created_at) }) }}
                 </li>
               </ul>
             </div>

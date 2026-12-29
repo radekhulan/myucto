@@ -2539,7 +2539,7 @@ final class PayrollInputRepository
             throw new PayrollInputCancellationException(
                 'input_has_movement',
                 'Vstup je navázaný na vyúčtování pracovní cesty, proto ho tady nelze změnit ani zrušit. '
-                . 'Opravte vyúčtování cesty; vstup se podle něj upraví.',
+                . PayrollBusinessTripDeletionRepository::CORRECTION_HINT,
             );
         }
 

@@ -2,6 +2,7 @@
 import DateInput from '@/components/ui/DateInput.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { separateTaxKey } from '@/utils/separateTaxBase'
 import { useRoute } from 'vue-router'
 import { payrollApi, type PayrollPersonOption } from '@/api/payroll'
 import {
@@ -176,7 +177,7 @@ function payload(): PayrollTakeoverManualRow[] | null {
       if (minor === null) {
         error.value = t('payroll.takeover_manual.amount_invalid', {
           month: draft.month,
-          field: t(`payroll.takeover_manual.field.${field}`),
+          field: fieldLabel(field),
         })
         return null
       }
@@ -250,7 +251,7 @@ async function fillFromFiledForms(): Promise<void> {
     prefillNote.value = t('payroll.takeover_manual.prefill_done', { count: suggestion.rows.length })
       + (derived.length > 0
         ? ' ' + t('payroll.takeover_manual.prefill_derived', {
-          fields: derived.map(field => t(`payroll.takeover_manual.field.${field}`)).join(', '),
+          fields: derived.map(field => fieldLabel(field)).join(', '),
         })
         : '')
       + (suggestion.missing_months.length > 0
@@ -270,6 +271,11 @@ function employeeFromRoute(): number | null {
 }
 
 watch(employeeId, () => { void load() })
+function fieldLabel(field: string): string {
+  const key = `payroll.takeover_manual.field.${field}`
+  return t(field.startsWith('withholding_') ? separateTaxKey(key, props.year) : key)
+}
+
 watch(() => props.year, () => { void load() })
 watch(() => route?.query.employee, () => {
   const requested = employeeFromRoute()
@@ -349,7 +355,7 @@ onMounted(async () => {
                 <th class="py-1 pr-2 font-medium">{{ t('payroll.takeover_manual.employment') }}</th>
                 <template v-for="group in GROUPS" :key="`head-${group.key}`">
                   <th v-for="field in group.fields" :key="field" class="px-1 py-1 font-medium">
-                    {{ t(`payroll.takeover_manual.field.${field}`) }}
+                    {{ fieldLabel(field) }}
                   </th>
                   <th v-if="group.key === 'wage'" class="px-1 py-1 font-medium">{{ t('payroll.takeover_manual.field.payout_date') }}</th>
                 </template>

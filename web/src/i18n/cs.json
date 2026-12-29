@@ -4751,7 +4751,9 @@
         "advance_base_minor": "Základ zálohové daně",
         "advance_tax_minor": "Záloha na daň",
         "withholding_base_minor": "Základ srážkové daně",
+        "withholding_base_minor_from2027": "Samostatný základ zálohy (§ 6 odst. 4)",
         "withholding_tax_minor": "Srážková daň",
+        "withholding_tax_minor_from2027": "Záloha ze samostatného základu",
         "applied_credits_minor": "Uplatněné slevy",
         "applied_child_credit_minor": "Sleva na děti",
         "tax_bonus_minor": "Daňový bonus",
@@ -5193,6 +5195,7 @@
         "select_payer": "Vyberte účet plátce",
         "no_payer": "Žádný vhodný účet",
         "no_payer_hint": "Pro zvolenou měnu a formát není v nastavení firmy platný aktivní účet plátce.",
+        "no_payer_link": "Otevřít bankovní účty",
         "cash_hint": "Hotovostní výplata. K této dávce se nevytváří soubor pro banku.",
         "cash_payer": "Hotovostní výplata",
         "format": {
@@ -5404,6 +5407,11 @@
         "support_required": "Přípravu platby se nepodařilo dokončit. Obnovte přehled a zkuste ji znovu. Pokud se problém opakuje, předejte správci druh platby, revizi a technické podrobnosti níže. Schválenou mzdu kvůli této hlášce neměňte.",
         "open_institution_accounts": "Otevřít účty institucí",
         "open_person_accounts": "Otevřít výplatní účty zaměstnance",
+        "open_people": "Otevřít dotčené zaměstnance",
+        "open_accident_rate": "Otevřít sazbu zákonného pojištění",
+        "open_settings": "Otevřít nastavení mezd",
+        "open_enforcement_case": "Otevřít exekuční případ",
+        "open_insolvency": "Otevřít insolvence",
         "unknown_posting_reason": "Důvod nezaúčtování aplikace neumí vysvětlit. Požádejte správce o kontrolu a předejte mu technické podrobnosti níže."
       }
     },
@@ -5766,7 +5774,9 @@
       "declaration_on": "Podpis se tím nevytváří. Až zaměstnanec prohlášení podepíše, zapište to na jeho kartě.",
       "declaration_signed_link": "Podepsaná prohlášení hromadně",
       "withholding_title": "Riziko srážkové daně ({count})",
+      "withholding_title_from2027": "Riziko zdanění samostatným základem ({count})",
       "withholding_hint": "Bez podepsaného prohlášení se v měsíci, kdy úhrn příjmů od vás nedosáhne rozhodné částky, sráží srážková daň. Týká se každého druhu vztahu, i pracovního poměru, nejen dohod. Zkontrolujte je před zápisem.",
+      "withholding_hint_from2027": "Bez podepsaného prohlášení se v měsíci, kdy úhrn příjmů od vás nedosáhne rozhodné částky, počítá záloha ze samostatného základu podle § 6 odst. 4 bez slev. Týká se každého druhu vztahu, i pracovního poměru, nejen dohod. Zkontrolujte je před zápisem.",
       "and_more": "a dalších {count}",
       "person_fallback": "Osoba č. {id}",
       "apply": "Doplnit údaje ({count} osob)",
@@ -6080,7 +6090,9 @@
         "tax_kind": {
           "advance": "záloha",
           "withholding": "srážková daň",
-          "mixed": "záloha a srážková daň"
+          "withholding_from2027": "záloha ze samostatného základu",
+          "mixed": "záloha a srážková daň",
+          "mixed_from2027": "záloha a záloha ze samostatného základu"
         },
         "tax_bonus": "daňový bonus {amount}",
         "finding": {
@@ -6379,6 +6391,7 @@
         "health": "Zdravotní pojištění zaměstnance",
         "advance_tax": "Zálohová daň",
         "withholding_tax": "Srážková daň",
+        "withholding_tax_from2027": "Záloha ze samostatného základu (§ 6 odst. 4)",
         "bonus": "Daňový bonus",
         "correction": "Korekce",
         "before_deductions": "Čistá mzda před srážkami",
@@ -6580,7 +6593,9 @@
         "regime": {
           "advance": "Zálohová daň",
           "withholding": "Srážková daň",
+          "withholding_from2027": "Záloha ze samostatného základu (§ 6 odst. 4)",
           "mixed": "Zálohová i srážková daň",
+          "mixed_from2027": "Záloha i záloha ze samostatného základu",
           "manual_review": "Režim vyžaduje kontrolu"
         },
         "manual_review_title": "Výsledek nelze bezpečně uzavřít automaticky",
@@ -6591,6 +6606,7 @@
         "tax_before_credits": "Daň před slevami",
         "tax_after_credits": "Daň po slevách a dětech",
         "withholding_tax": "Srážková daň",
+        "withholding_tax_from2027": "Záloha ze samostatného základu (§ 6 odst. 4)",
         "tax_bonus": "Daňový bonus",
         "bonus_eligibility": {
           "title": "Kontrola měsíčního daňového bonusu",
@@ -6626,6 +6642,7 @@
           "statutory-body": "Odměna za výkon funkce"
         },
         "withholding_groups_title": "Skupiny srážkové daně",
+        "withholding_groups_title_from2027": "Samostatné základy zálohy (§ 6 odst. 4)",
         "withholding_group": {
           "dpp": "Dohody o provedení práce",
           "other": "Ostatní příjmy pod rozhodnou částkou"
@@ -7863,6 +7880,7 @@
       "payroll_sheet_hint": "List vznikne pouze ze schválených měsíčních revizí. Identita a adresa se uloží do šifrovaného neměnného ročního snapshotu.",
       "generate_tax_certificate_advance": "Potvrzení se zálohovou daní",
       "generate_tax_certificate_withholding": "Potvrzení se srážkovou daní",
+      "generate_tax_certificate_withholding_from2027": "Potvrzení o příjmech podle § 6 odst. 4",
       "batch_annual": {
         "scope_label": "Rozsah vystavení ročních dokumentů",
         "scope": {
@@ -7942,6 +7960,7 @@
         "payroll_sheet": "Mzdový list",
         "taxable_income_advance_certificate": "Potvrzení o příjmech se zálohovou daní",
         "taxable_income_withholding_certificate": "Potvrzení o příjmech se srážkovou daní",
+        "taxable_income_withholding_certificate_from2027": "Potvrzení o příjmech podle § 6 odst. 4",
         "employment_certificate": "Potvrzení o zaměstnání",
         "average_earnings_certificate": "Potvrzení pro Úřad práce",
         "average_earnings_statement": "Potvrzení o průměrném výdělku",
@@ -7992,7 +8011,9 @@
         }
       },
       "worker_failure": "Dokument nebo archiv se nepodařilo dokončit. Přesný důvod zatím není určen. Můžete zkusit opakování; pokud chyba přetrvává, obraťte se na podporu a přiložte technické podrobnosti níže.",
-      "worker_failure_technical": "Technické podrobnosti pro podporu"
+      "worker_failure_technical": "Technické podrobnosti pro podporu",
+      "open_company_settings": "Otevřít nastavení firmy",
+      "open_payments": "Otevřít platby mezd"
     },
     "annual_settlement": {
       "unsaved_changes": "Před zúčtováním uložte změny. Náhled se pak přepočítá.",
@@ -9880,7 +9901,9 @@
           "advance_base_minor_units": "Základ zálohové daně",
           "advance_tax_minor_units": "Záloha na daň",
           "withholding_base_minor_units": "Základ srážkové daně",
+          "withholding_base_minor_units_from2027": "Samostatný základ zálohy (§ 6 odst. 4)",
           "withholding_tax_minor_units": "Srážková daň",
+          "withholding_tax_minor_units_from2027": "Záloha ze samostatného základu",
           "applied_non_refundable_credits_minor_units": "Uplatněné slevy",
           "applied_child_credit_minor_units": "Daňové zvýhodnění",
           "tax_bonus_minor_units": "Vyplacený bonus",
@@ -14506,6 +14529,7 @@
       "new_order": "Nový samostatný příkaz",
       "verified": "Ověřeno",
       "incomplete": "Neúplné",
+      "claim_missing": "Chybí: {items}. Doplňte přes Upravit.",
       "no_claims": "Případ zatím nemá žádnou pohledávku.",
       "timeline": "Auditní časová osa",
       "no_events": "Zatím bez změny stavu.",
@@ -36538,6 +36562,8 @@
       "search_placeholder": "Hledat formulář, období, podací číslo nebo hash…",
       "filter_all_statuses": "Všechny stavy",
       "filter_all_forms": "Všechny formuláře",
+      "filter_status_label": "Filtr podle stavu",
+      "filter_form_label": "Filtr podle formuláře",
       "lifecycle": "Stav",
       "actions": "Akce",
       "lifecycle_draft": "Koncept",
@@ -40573,11 +40599,18 @@
     "subtitle": "Evidence tuzemských pracovních cest, výpočet náhrad z účinné vyhlášky a rozpad na nezdaňovanou a nadlimitní část.",
     "period": "Období vyúčtování",
     "empty": "Pro zvolené období zatím není žádná pracovní cesta.",
+    "cancel_confirm": "Opravdu zrušit schválenou cestu zaměstnance {name}? Zůstane v evidenci jako zrušená a do mzdy se nepromítne. Zrušení nejde vrátit.",
+    "settled_hint": "Rozdíl opravte novým mzdovým vstupem na složce cestovní náhrady v měsíci, jehož mzdy ještě nejsou schválené.",
     "actions": {
       "new": "Nová pracovní cesta",
       "preview": "Přepočítat náhled",
       "approve": "Schválit vyúčtování",
-      "materialize": "Promítnout do mzdy"
+      "materialize": "Promítnout do mzdy",
+      "move": "Přesunout do jiného měsíce",
+      "move_submit": "Přesunout",
+      "cancel": "Zrušit cestu",
+      "open_inputs": "Otevřít mzdové vstupy",
+      "open_run": "Otevřít mzdový běh"
     },
     "status": {
       "draft": "Rozpracovaná",
@@ -40687,6 +40720,11 @@
       "posting_skipped": "Nezdaněnou část se nepodařilo zaúčtovat ({reason}). Promítněte vyúčtování znovu, až bude účetní období otevřené.",
       "posting_failed": "Nezdaněnou část se nepodařilo zaúčtovat: {message} Po opravě nastavení ji zaúčtujte ručním zápisem v deníku."
     },
+    "move": {
+      "title": "Přesunout vyúčtování do jiného měsíce",
+      "intro": "Vyberte měsíc, jehož mzdy ještě nejsou schválené. Schválený výpočet náhrad se přesunem nemění.",
+      "correction": "Má-li se náhrada vyplatit v původním měsíci {period}, nebo pracovní vztah mezitím skončil, vyžádejte místo přesunu opravu mzdového běhu."
+    },
     "messages": {
       "load_failed": "Pracovní cesty se nepodařilo načíst.",
       "preview_failed": "Náhled výpočtu se nepodařilo spočítat.",
@@ -40697,6 +40735,10 @@
       "updated": "Pracovní cesta byla uložena.",
       "approved": "Vyúčtování bylo schváleno.",
       "materialized": "Promítnuto do mzdy: {created} nových, {replayed} beze změny.",
+      "moved": "Vyúčtování bylo přesunuto do {period}. Teď ho můžete promítnout do mzdy.",
+      "move_failed": "Vyúčtování se nepodařilo přesunout.",
+      "cancelled": "Pracovní cesta byla zrušena.",
+      "cancel_failed": "Pracovní cestu se nepodařilo zrušit.",
       "load_failed_hint": "Pracovní cesty za toto období se nenačetly. Zkuste to prosím znovu.",
       "save_blocked_readonly": "Nemáte oprávnění měnit pracovní cesty, můžete si je jen prohlížet.",
       "invalid_moment": "Zadaný čas odjezdu nebo příjezdu v této časové zóně neexistuje (hodina přechodu na letní čas). Zvolte prosím jiný čas."
@@ -45000,6 +45042,7 @@
         },
         "months_count": "Měsíců: {count}",
         "withholding": "srážková daň: základ {base}, daň {tax}",
+        "withholding_from2027": "samostatný základ zálohy: {base}, záloha {tax}",
         "quarter_label": "{quarter}. čtvrtletí {year}",
         "average_detail": "{gross} za {hours} h",
         "opening_status": {

@@ -464,7 +464,8 @@ final class PayrollSocialInsuranceLiabilityMaterializer
         }
         $office = $this->databaseRow($raw, 'mzdovou účtárnu');
         if (!$this->boolean($office, 'is_active')) {
-            throw new \DomainException(
+            throw new PayrollPaymentPreparationException(
+                'office_invalid',
                 'Zmrazená mzdová účtárna není aktivní.',
             );
         }
@@ -478,7 +479,8 @@ final class PayrollSocialInsuranceLiabilityMaterializer
             'social_security_variable_symbol',
         );
         if (preg_match('/^[0-9]{1,10}$/D', $variableSymbol) !== 1) {
-            throw new \DomainException(
+            throw new PayrollPaymentPreparationException(
+                'office_invalid',
                 'Mzdová účtárna nemá platný zaměstnavatelský VS.',
             );
         }
@@ -490,7 +492,8 @@ final class PayrollSocialInsuranceLiabilityMaterializer
             '/^[A-Z0-9][A-Z0-9._-]{0,31}$/D',
             $officeCode,
         ) !== 1) {
-            throw new \DomainException(
+            throw new PayrollPaymentPreparationException(
+                'office_invalid',
                 'Kód správy sociálního zabezpečení není platný.',
             );
         }
@@ -616,7 +619,8 @@ final class PayrollSocialInsuranceLiabilityMaterializer
                 $account['bank_account_hash'],
             ) !== 1
         ) {
-            throw new \DomainException(
+            throw new PayrollPaymentPreparationException(
+                'institution_account_unverified',
                 'Účet správy sociálního zabezpečení není ověřený.',
             );
         }

@@ -120,7 +120,7 @@ final class PayslipHourlyDetailTest extends TestCase
         self::assertStringContainsString('Úplný splatný nárok', $html);
         self::assertStringContainsString('Korunové zaokrouhlení nároku', $html);
         $pdf = $renderer->render($document);
-        self::assertSame('mz-16-payslip-v5', $pdf->rendererVersion);
+        self::assertSame('mz-16-payslip-v7', $pdf->rendererVersion);
         self::assertStringStartsWith('%PDF-', $pdf->pdfBytes);
         $path = getenv('MYINVOICE_HOURLY_PAYSLIP_QA_OUTPUT');
         if (is_string($path) && $path !== '') file_put_contents($path, $pdf->pdfBytes);
@@ -202,8 +202,8 @@ final class PayslipHourlyDetailTest extends TestCase
 
     public function testLegacyRendererVersionIsUnchangedAndHourlyIsDistinct(): void
     {
-        self::assertSame('mz-16-payslip-v4', PayslipPdfRenderer::versionFor(SyntheticPayslipFixture::document()));
+        self::assertSame('mz-16-payslip-v6', PayslipPdfRenderer::versionFor(SyntheticPayslipFixture::document()));
         self::assertSame('3080460e77d07f0452ec26865044ca902f6cdeea8d424ca93a78d1e3372e98bb', hash('sha256', (new PayslipPdfRenderer())->renderHtml(SyntheticPayslipFixture::document())));
-        self::assertSame('mz-16-payslip-v5', PayslipPdfRenderer::versionFor(Fixture::document()));
+        self::assertSame('mz-16-payslip-v7', PayslipPdfRenderer::versionFor(Fixture::document()));
     }
 }

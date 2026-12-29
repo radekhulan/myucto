@@ -1038,7 +1038,7 @@ onMounted(async () => {
 
       <template v-if="activeTab === 'institutions'">
         <HealthInsurerAccounts :can-write="canWrite" />
-        <AccidentInsuranceRateSettings class="mt-6" :can-write="canWrite" />
+        <AccidentInsuranceRateSettings id="payroll-accident-insurance-rate" class="mt-6 scroll-mt-24" :can-write="canWrite" />
       </template>
 
       <section

@@ -58,7 +58,7 @@ import {
   payrollQueryPeriod,
 } from '@/pages/payroll/payrollComponentsUi'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
-import { formatMoneyMinor, formatPeriod } from '@/composables/useFormat'
+import { formatMoneyMinor, formatPeriod, formatPeriodNumeric } from '@/composables/useFormat'
 import { addMonthsIso } from '@/utils/date'
 import { formatPayrollDuration } from './payrollDuration'
 
@@ -2250,7 +2250,7 @@ onMounted(() => {
     >
       <p class="font-medium text-neutral-900">{{ t('payroll.historical.title') }}</p>
       <p class="mt-1">
-        {{ t('payroll.historical.quick_inputs', { period: formatPeriod(payrollStartPeriod ?? '') }) }}
+        {{ t('payroll.historical.quick_inputs', { period: formatPeriodNumeric(payrollStartPeriod ?? '') }) }}
       </p>
     </div>
 

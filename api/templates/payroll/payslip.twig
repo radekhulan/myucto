@@ -184,6 +184,21 @@
         {{ ui.empty(true) }}
     </tr>
     {% endif %}
+    {%~ if separate_tax_line or non_cash_line %}
+    <tr>
+        {% if separate_tax_line %}
+        {{ ui.pair(separate_tax_line.label, separate_tax_line.amount_minor_units|minor_money, false, true) }}
+        {% else %}
+        {{ ui.empty() }}
+        {% endif %}
+        {{ ui.empty() }}
+        {% if non_cash_line %}
+        {{ ui.pair('Nepeněžní plnění mimo výplatu', non_cash_line.amount_minor_units|minor_money, true) }}
+        {% else %}
+        {{ ui.empty(true) }}
+        {% endif %}
+    </tr>
+    {%~ endif %}
     <tr>
         {{ ui.pair('Záloha na daň', tax_after_credits_minor_units|minor_money, false, true) }}
         {{ ui.pair('Daňový bonus', tax_bonus_minor_units|minor_money) }}
@@ -197,7 +212,7 @@
         <td>Čistá mzda</td>
         <td class="v">{{ net_wage_minor_units|minor_money }} {{ money }}</td>
     </tr>
-    {% for line in other_deduction_lines %}
+    {% for line in wage_deduction_lines %}
     <tr>
         <td>Srážka: {{ line.label }}</td>
         <td class="v">-{{ line.amount_minor_units|minor_money }} {{ money }}</td>

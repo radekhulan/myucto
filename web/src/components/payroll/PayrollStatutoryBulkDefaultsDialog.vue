@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { separateTaxKey } from '@/utils/separateTaxBase'
 import { RouterLink } from 'vue-router'
 import {
   payrollApi,
@@ -352,9 +353,9 @@ onMounted(loadPreview)
           >
             <p class="flex items-start gap-1.5 font-semibold">
               <svg class="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.bell" /></svg>
-              {{ t('payroll.statutory_bulk.withholding_title', { count: preview.unsigned_declaration_withholding_risk.length }) }}
+              {{ t(separateTaxKey('payroll.statutory_bulk.withholding_title', period), { count: preview.unsigned_declaration_withholding_risk.length }) }}
             </p>
-            <p class="mt-1">{{ t('payroll.statutory_bulk.withholding_hint') }}</p>
+            <p class="mt-1">{{ t(separateTaxKey('payroll.statutory_bulk.withholding_hint', period)) }}</p>
             <p class="mt-1 max-h-24 overflow-y-auto font-medium">{{ namesSummary(preview.unsigned_declaration_withholding_risk, 40) }}</p>
           </div>
         </section>

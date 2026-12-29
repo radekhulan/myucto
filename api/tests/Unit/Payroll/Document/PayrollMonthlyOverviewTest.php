@@ -32,6 +32,55 @@ final class PayrollMonthlyOverviewTest extends TestCase
         self::assertSame(3_290_800, $row['payable_minor']);
     }
 
+    /**
+     * Dohoda 9 000 Kč pod limitem: srážková daň 1 350 Kč patří do sloupce Daň
+     * a sloupce musí dát částku k výplatě.
+     */
+    public function testSeparateBaseTaxIsNotCountedAmongWageDeductions(): void
+    {
+        $row = self::separateBaseRow();
+
+        self::assertSame(135_000, $row['tax_minor']);
+        self::assertSame(20_000, $row['deductions_minor']);
+        self::assertSame(100_000, $row['non_cash_minor']);
+        self::assertSame(30_000, $row['bonus_minor']);
+        self::assertSame(
+            $row['payable_minor'],
+            $row['gross_minor'] - $row['employee_social_minor'] - $row['employee_health_minor']
+                - $row['tax_minor'] - $row['non_cash_minor'] - $row['deductions_minor'] + $row['bonus_minor'],
+        );
+        self::assertSame($row['payable_minor'], PayrollMonthlyOverviewService::totals([$row])['payable_minor']);
+        self::assertSame(20_000, PayrollMonthlyOverviewService::totals([$row])['deductions_minor']);
+    }
+
+    /** @return array<string,mixed> */
+    private static function separateBaseRow(): array
+    {
+        $result = self::resultPerson();
+        $result['statutory']['net_pay'] = [
+            'withholding_tax_minor_units' => 135_000,
+            'non_cash_income_minor_units' => 100_000,
+        ];
+
+        return PayrollMonthlyOverviewService::computedRow(self::inputPerson(), $result, [
+            'employee_display_name' => 'Testovací Dohodář',
+            'gross_minor_units' => 1_000_000,
+            'employee_social_minor_units' => 0,
+            'employee_health_minor_units' => 0,
+            'health_minimum_top_up_minor_units' => 0,
+            'tax_after_credits_minor_units' => 0,
+            'tax_bonus_minor_units' => 0,
+            'annual_settlement_minor_units' => 30_000,
+            'rounding_adjustment_minor_units' => 0,
+            'other_deduction_lines' => [
+                ['label' => 'Nepeněžní plnění', 'amount_minor_units' => 100_000],
+                ['label' => 'Srážková daň', 'amount_minor_units' => 135_000],
+                ['label' => 'Syntetická srážka', 'amount_minor_units' => 20_000],
+            ],
+            'net_minor_units' => 775_000,
+        ]);
+    }
+
     public function testRowsShowSurnameFirstInCzechAlphabeticalOrder(): void
     {
         $rows = PayrollMonthlyOverviewService::ordered(array_map(
@@ -64,9 +113,28 @@ final class PayrollMonthlyOverviewTest extends TestCase
             self::resultPerson(),
             self::payslip(),
         );
-        $html = (new PayrollMonthlyOverviewPdfRenderer())->renderHtml([
-            'period' => '2026-09',
-            'period_label' => '09/2026',
+        $html = self::overviewHtml($row, '2026-09');
+
+        self::assertStringContainsString('Přehled mezd', $html);
+        self::assertStringContainsString('Testovací Zaměstnanec', $html);
+        self::assertStringContainsString('42 000', $html);
+        self::assertStringContainsString('32 908', $html);
+        self::assertStringContainsString('Osobní náklady celkem', $html);
+        self::assertStringContainsString('56 200', $html);
+        self::assertStringContainsString('srážková daň (DPP)', $html);
+        self::assertStringNotContainsString('samostatný základ', $html);
+
+        $html2027 = self::overviewHtml($row, '2027-01');
+        self::assertStringNotContainsString('srážkov', $html2027);
+        self::assertStringContainsString('záloha ze samostatného základu', $html2027);
+    }
+
+    /** @param array<string,mixed> $row */
+    private static function overviewHtml(array $row, string $period): string
+    {
+        return (new PayrollMonthlyOverviewPdfRenderer())->renderHtml([
+            'period' => $period,
+            'period_label' => substr($period, 5) . '/' . substr($period, 0, 4),
             'source' => 'calculated',
             'employer' => ['name' => 'Ukázková společnost s.r.o.', 'identification_number' => '00000000'],
             'rows' => [$row],
@@ -81,13 +149,6 @@ final class PayrollMonthlyOverviewTest extends TestCase
                 'deductions_minor', 'payout_account_minor', 'payout_cash_minor', 'gross_minor',
             ], null) + ['personal_costs_minor' => 5_620_000],
         ]);
-
-        self::assertStringContainsString('Přehled mezd', $html);
-        self::assertStringContainsString('Testovací Zaměstnanec', $html);
-        self::assertStringContainsString('42 000', $html);
-        self::assertStringContainsString('32 908', $html);
-        self::assertStringContainsString('Osobní náklady celkem', $html);
-        self::assertStringContainsString('56 200', $html);
     }
 
     /** @return array<string,mixed> */

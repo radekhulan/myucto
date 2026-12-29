@@ -23,6 +23,7 @@ const m = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   canWrite: vi.fn(() => true),
+  route: { path: '/accounting/payroll', query: {} as Record<string, string> },
 }))
 
 vi.mock('@/api/accounting', () => ({
@@ -45,11 +46,13 @@ vi.mock('@/composables/useToast', () => ({
 vi.mock('@/composables/useFormat', () => ({
   formatMoney: (value: number) => String(value),
   formatPeriod: (value: string) => value,
+  formatPeriodNumeric: (value: string) => value,
 }))
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ locale: { value: 'cs' }, t: (key: string) => key }),
 }))
 vi.mock('vue-router', () => ({
+  useRoute: () => m.route,
   useRouter: () => ({ push: vi.fn() }),
   RouterLink: { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' },
 }))
@@ -150,6 +153,49 @@ describe('PayrollRecap — legacy karta zaměstnance', () => {
     const wrapper = await mountPage()
 
     expect(wrapper.text()).toContain('—')
+    wrapper.unmount()
+  })
+})
+
+describe('PayrollRecap - měsíc z adresy a popisky polí', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    m.route.query = {}
+    m.listPayrollEmployees.mockResolvedValue([employee()])
+    m.listAccounts.mockResolvedValue([])
+    m.capabilities.mockResolvedValue({ state: { status: 'inactive', start_period: null } })
+  })
+
+  function periodFields(wrapper: Awaited<ReturnType<typeof mountPage>>) {
+    const [year, month] = wrapper.findAll('select')
+    return [(year.element as HTMLSelectElement).value, (month.element as HTMLSelectElement).value]
+  }
+
+  it('otevře měsíc z parametru period, i když je mimo běžnou nabídku let', async () => {
+    m.route.query = { period: '2019-04' }
+    const wrapper = await mountPage()
+    expect(periodFields(wrapper)).toEqual(['2019', '4'])
+    wrapper.unmount()
+  })
+
+  it('neplatný parametr period nechá předchozí měsíc', async () => {
+    m.route.query = { period: '2026-13' }
+    const wrapper = await mountPage()
+    const previous = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)
+    expect(periodFields(wrapper)).toEqual([String(previous.getFullYear()), String(previous.getMonth() + 1)])
+    wrapper.unmount()
+  })
+
+  it('každé pole stránky i karty zaměstnance má popisek', async () => {
+    const wrapper = await mountPage()
+    await openEmployeeForm(wrapper)
+    const unlabeled = wrapper.findAll('select, input:not([type=date])').filter((field) => {
+      const id = field.attributes('id')
+      return !field.element.closest('label')
+        && !field.attributes('aria-label')
+        && !(id && wrapper.find(`label[for="${id}"]`).exists())
+    })
+    expect(unlabeled.map(field => field.html())).toEqual([])
     wrapper.unmount()
   })
 })

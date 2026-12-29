@@ -280,14 +280,18 @@ final class PayrollEnforcementLiabilityMaterializer
                 continue;
             }
             if ($row['case_status'] !== 'remit') {
-                throw new \DomainException(
+                throw new PayrollPaymentPreparationException(
+                    'enforcement_case_incomplete',
                     "Případ {$caseId} není ve stavu odesílání; sražená částka "
                     . 'zůstává v depozitu a nelze ji zařadit do platební dávky.',
+                    remediationPath: "/payroll/enforcement?case={$caseId}",
                 );
             }
             if (!$row['recipient_verified']) {
-                throw new \DomainException(
+                throw new PayrollPaymentPreparationException(
+                    'enforcement_case_incomplete',
                     "Případ {$caseId} nemá ověřeného příjemce srážky.",
+                    remediationPath: "/payroll/enforcement?case={$caseId}",
                 );
             }
             $instruction = $this->enforcement->documentedRecipientForPayment(
@@ -296,18 +300,22 @@ final class PayrollEnforcementLiabilityMaterializer
                 $dueOn,
             );
             if ($instruction === null) {
-                throw new \DomainException(
+                throw new PayrollPaymentPreparationException(
+                    'enforcement_case_incomplete',
                     "Případ {$caseId} nemá doloženou instrukci příjemce; "
-                    . 'historický případ vyžaduje explicitní backfill.',
+                    . 'v agendě Exekuce ho doplňte podle doručeného rozhodnutí.',
+                    remediationPath: "/payroll/enforcement?case={$caseId}",
                 );
             }
             if (!$instruction['authority_current']
                 || !$instruction['beneficiary_current']
                 || !$instruction['recipient_party_current']
                 || $instruction['institution_type'] !== self::INSTITUTION_TYPE) {
-                throw new \DomainException(
+                throw new PayrollPaymentPreparationException(
+                    'enforcement_case_incomplete',
                     "Případ {$caseId} nemá aktuální doloženou právní stranu "
                     . 'pro příjemce platby.',
+                    remediationPath: "/payroll/enforcement?case={$caseId}",
                 );
             }
             $institutionCode = $instruction['institution_code'];
@@ -315,9 +323,11 @@ final class PayrollEnforcementLiabilityMaterializer
                 '/^[A-Z0-9][A-Z0-9._-]{0,31}$/D',
                 $institutionCode,
             ) !== 1) {
-                throw new \DomainException(
+                throw new PayrollPaymentPreparationException(
+                    'enforcement_case_incomplete',
                     "Kód příjemce srážky u případu {$caseId} obsahuje znaky, "
                     . 'které nelze bezpečně použít v platební referenci.',
+                    remediationPath: "/payroll/enforcement?case={$caseId}",
                 );
             }
             $accounts = $this->institutions->lockEffectivePaymentTargets(
@@ -328,19 +338,23 @@ final class PayrollEnforcementLiabilityMaterializer
                 $dueOn,
             );
             if (count($accounts) !== 1) {
-                throw new \DomainException(
+                throw new PayrollPaymentPreparationException(
+                    'enforcement_case_incomplete',
                     count($accounts) === 0
                         ? "Příjemce srážky případu {$caseId} nemá k datu výplaty "
                             . 'ověřený účet.'
                         : "Příjemce srážky případu {$caseId} má k datu výplaty "
                             . 'nejednoznačný účet.',
+                    remediationPath: "/payroll/enforcement?case={$caseId}",
                 );
             }
             $account = $accounts[0];
             if ($account['id'] !== $instruction['payment_account_id']) {
-                throw new \DomainException(
+                throw new PayrollPaymentPreparationException(
+                    'enforcement_case_incomplete',
                     "Doložený účet příjemce případu {$caseId} není k datu "
                     . 'výplaty aktuálním jednoznačným účtem katalogu.',
+                    remediationPath: "/payroll/enforcement?case={$caseId}",
                 );
             }
             $this->assertVerifiedAccount($supplierId, $dueOn, $account);
@@ -458,8 +472,10 @@ final class PayrollEnforcementLiabilityMaterializer
             if ($account === null
                 || ($account['institution_type'] ?? null) !== self::INSTITUTION_TYPE
             ) {
-                throw new \DomainException(
+                throw new PayrollPaymentPreparationException(
+                    'enforcement_case_incomplete',
                     "Účet insolvenčního správce u případu {$caseId} není v katalogu příjemců.",
+                    remediationPath: "/payroll/enforcement?case={$caseId}",
                 );
             }
             $institutionCode = (string) $account['institution_code'];
@@ -477,8 +493,10 @@ final class PayrollEnforcementLiabilityMaterializer
                     $candidate['id'] === $row['recipient_account_id'],
             ));
             if (count($matching) !== 1) {
-                throw new \DomainException(
+                throw new PayrollPaymentPreparationException(
+                    'enforcement_case_incomplete',
                     "Účet insolvenčního správce u případu {$caseId} není ke dni vydání účinný.",
+                    remediationPath: "/payroll/enforcement?case={$caseId}",
                 );
             }
             $locked = $matching[0];
@@ -619,7 +637,8 @@ final class PayrollEnforcementLiabilityMaterializer
             ) !== 1
             || $account['bank_account_hash'] === str_repeat('0', 64)
         ) {
-            throw new \DomainException(
+            throw new PayrollPaymentPreparationException(
+                'institution_account_unverified',
                 'Účet příjemce srážky nemá úplné a účinné ověření.',
             );
         }

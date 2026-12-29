@@ -221,7 +221,7 @@ final readonly class HealthInsuranceSubmissionService
      * @return array{
      *   period:string,items:list<array<string,mixed>>,total:int,
      *   limit:int,offset:int,summary:array<string,int>,
-     *   unresolved_employments:list<array{employment_id:int,full_name:string,reason_code:string,reason:string}>
+     *   unresolved_employments:list<array{employment_id:int,full_name:string,employment_code:string,relation_type:string,reason_code:string,reason:string}>
      * }
      */
     public function dutiesForPeriod(
@@ -246,6 +246,8 @@ final readonly class HealthInsuranceSubmissionService
                 $duty,
                 $entry['full_name'],
             ) + [
+                'employment_code' => $entry['employment_code'],
+                'relation_type' => $entry['relation_type'],
                 // Událost před prvním mzdovým obdobím v MyÚčtu oznamoval
                 // předchozí program; není po lhůtě a nic se k ní nepodává.
                 'handled_by_predecessor' => PayrollPredecessorObligationScope::eventHandledByPredecessor(
@@ -1503,8 +1505,8 @@ final readonly class HealthInsuranceSubmissionService
 
     /**
      * @return array{
-     *   duties:list<array{duty:HealthNotificationDuty,full_name:string}>,
-     *   unresolved:list<array{employment_id:int,full_name:string,reason_code:string,reason:string}>
+     *   duties:list<array{duty:HealthNotificationDuty,full_name:string,employment_code:string,relation_type:string}>,
+     *   unresolved:list<array{employment_id:int,full_name:string,employment_code:string,relation_type:string,reason_code:string,reason:string}>
      * }
      */
     private function periodDutySet(int $supplierId, string $period): array
@@ -1528,6 +1530,8 @@ final readonly class HealthInsuranceSubmissionService
                 $unresolved[] = [
                     'employment_id' => $row['employment_id'],
                     'full_name' => $row['full_name'],
+                    'employment_code' => $row['employment_code'],
+                    'relation_type' => $row['relation_type'],
                     'reason_code' => $exception->errorCode,
                     'reason' => $exception->getMessage(),
                 ];
@@ -1558,6 +1562,8 @@ final readonly class HealthInsuranceSubmissionService
                 $resolved[] = [
                     'duty' => $duty,
                     'full_name' => $row['full_name'],
+                    'employment_code' => $row['employment_code'],
+                    'relation_type' => $row['relation_type'],
                 ];
             }
         }

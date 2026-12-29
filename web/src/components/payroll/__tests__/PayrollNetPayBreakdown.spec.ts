@@ -76,13 +76,24 @@ function fixture(overrides: Partial<NetResultBreakdown> = {}): NetResultBreakdow
   }
 }
 
-function mountBreakdown() {
+function mountBreakdown(period = '2026-04') {
   return mount(PayrollNetPayBreakdown, {
-    props: { revisionId: 9, approved: true, people: people() },
+    props: { revisionId: 9, approved: true, people: people(), period },
   })
 }
 
 describe('PayrollNetPayBreakdown', () => {
+  it.each([
+    ['2026-12', 'payroll.runs.net.withholding_tax−'],
+    ['2027-01', 'payroll.runs.net.withholding_tax_from2027−'],
+  ])('daň podle § 6 odst. 4 pojmenuje podle období %s', async (period, label) => {
+    netResultMock.mockResolvedValue(fixture({ tax: { advance_minor: 0, withholding_minor: 135_000, bonus_minor: 0 } }))
+    const wrapper = mountBreakdown(period)
+    await flushPromises()
+    expect(wrapper.text().replace(/\s/g, '')).toContain(label)
+    wrapper.unmount()
+  })
+
   /*
    * „Nevešlo se to do nezabavitelné částky" a „nezabavitelná částka není
    * doložená, takže se nesráží nic" vypadají v částkách stejně, ale řeší se
