@@ -51,7 +51,7 @@
 **Jak poznáte, že je hotovo:** Období je v tabulce se stavem **Otevřené**.
 
 **Změna účetního roku.** Přechod z kalendářního roku na hospodářský, návrat zpět i změnu začátku hospodářského roku provede
-správce u posledního otevřeného období akcí **Změnit účetní rok**:
+správce u posledního otevřeného období v nabídce **… → Změnit účetní rok**.
 
 1. V poli **Poslední den období před změnou** vyberte konec měsíce. Období může být zkrácené, nebo naopak delší než dvanáct měsíců (nejvýš 23), pak je jedním zdaňovacím obdobím (§ 21a písm. d) zákona o daních z příjmů).
 2. Zkontrolujte náhled obou období a potvrďte. Zápisy po zvoleném dni přejdou do navazujícího účetního roku beze změny, čísla dokladů zůstanou.
@@ -66,7 +66,7 @@ Převod z Premieru, Money S3, ABRA Flexi a Stereo NX umí jen jedno účetní ob
 změnu nejprve vraťte, spusťte převod a změnu proveďte znovu.
 Fyzická osoba účetní rok změnit nemůže, jejím zdaňovacím obdobím je vždy kalendářní rok (§ 16b zákona o daních z příjmů).
 
-**Vstup do likvidace.** Akcí **Vstup do likvidace** u otevřeného období zadejte den vstupu. Období skončí dnem předtím, zbytek účetního
+**Vstup do likvidace.** U otevřeného období vyberte **… → Vstup do likvidace** a zadejte den vstupu. Období skončí dnem předtím, zbytek účetního
 roku je samostatné období a firma dostane v nastavení stav **V likvidaci**. Ke dni před vstupem uzavřete knihy a sestavte účetní závěrku,
 zahajovací rozvahu sestavte ke dni vstupu (§ 17 zákona o účetnictví). Za část roku před vstupem se podává přiznání typu **B** do 30 dnů
 ode dne vstupu (§ 240c daňového řádu), za zbytek roku typ **C**. Přiznání o likvidačním zůstatku aplikace nesestavuje.

@@ -16,6 +16,7 @@ import { useToast } from '@/composables/useToast'
 import { useHotkey } from '@/composables/useHotkey'
 import { formatDate } from '@/composables/useFormat'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
+import RowActionsMenu, { type RowAction } from '@/components/ui/RowActionsMenu.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import DateInput from '@/components/ui/DateInput.vue'
@@ -299,6 +300,14 @@ function yearActions(p: ClosingPeriod): YearAction[] {
 /** Vrácení má vlastní texty podle toho, co se vrací. */
 function yearTextKey(p: ClosingPeriod, action: YearAction): string {
   return action === 'undo' ? (p.year_change?.role === 'before_liquidation' ? 'undo_liquidation' : 'undo_year_change') : action
+}
+
+function yearMenu(p: ClosingPeriod): RowAction[] {
+  return yearActions(p).map(kind => ({
+    key: `period-${kind}`,
+    label: t(`accounting.periods.year_change.${yearTextKey(p, kind)}.button`),
+    run: () => openYearDialog(p, kind),
+  }))
 }
 
 function openYearDialog(p: ClosingPeriod, action: YearAction) {
@@ -586,10 +595,6 @@ function statusBadge(status: string): string {
                     class="cursor-pointer text-xs px-2 py-1 rounded-md border border-neutral-300 text-neutral-700 hover:bg-neutral-50 font-medium">
                     {{ t('accounting.periods.change_start') }}
                   </button>
-                  <button v-for="kind in yearActions(p)" :key="kind" type="button" @click="openYearDialog(p, kind)" :data-test="`period-${kind}`"
-                    class="cursor-pointer whitespace-nowrap text-xs px-2 py-1 rounded-md border border-neutral-300 text-neutral-700 hover:bg-neutral-50 font-medium">
-                    {{ t(`accounting.periods.year_change.${yearTextKey(p, kind)}.button`) }}
-                  </button>
                   <template v-if="auth.canWrite('accounting.periods.close')">
                     <button v-if="p.status === 'closed'" @click="openStatusDialog(p, 'approve')"
                       class="cursor-pointer text-xs px-2 py-1 rounded-md border border-warning-500/50 text-warning-600 hover:bg-warning-50 font-medium">
@@ -615,6 +620,8 @@ function statusBadge(status: string): string {
                     <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg>
                     {{ t('accounting.periods.delete') }}
                   </button>
+                  <RowActionsMenu v-if="yearActions(p).length" :actions="yearMenu(p)" :inline-count="0"
+                    :menu-label="`${t('common.more_actions')} · ${fiscalPeriodLabel(p.fiscal_year)}`" />
                 </div>
               </td>
             </tr>
@@ -641,10 +648,6 @@ function statusBadge(status: string): string {
               class="cursor-pointer text-xs px-2 py-1 rounded-md border border-neutral-300 text-neutral-700 hover:bg-neutral-50 font-medium">
               {{ t('accounting.periods.change_start') }}
             </button>
-            <button v-for="kind in yearActions(p)" :key="kind" type="button" @click="openYearDialog(p, kind)"
-              class="cursor-pointer whitespace-nowrap text-xs px-2 py-1 rounded-md border border-neutral-300 text-neutral-700 hover:bg-neutral-50 font-medium">
-              {{ t(`accounting.periods.year_change.${yearTextKey(p, kind)}.button`) }}
-            </button>
             <template v-if="auth.canWrite('accounting.periods.close')">
               <button v-if="p.status === 'closed'" @click="openStatusDialog(p, 'approve')"
                 class="cursor-pointer text-xs px-2 py-1 rounded-md border border-warning-500/50 text-warning-600 hover:bg-warning-50 font-medium">
@@ -668,6 +671,8 @@ function statusBadge(status: string): string {
               <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg>
               {{ t('accounting.periods.delete') }}
             </button>
+            <RowActionsMenu v-if="yearActions(p).length" :actions="yearMenu(p)" :inline-count="0"
+              :menu-label="`${t('common.more_actions')} · ${fiscalPeriodLabel(p.fiscal_year)}`" />
           </div>
         </div>
       </div>
