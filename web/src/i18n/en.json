@@ -14488,6 +14488,7 @@
       "document_permission_required": "This action also requires permission to read Documents.",
       "claim_category": "Claim category",
       "outstanding_czk": "Original claim amount (CZK)",
+      "outstanding_hint": "For an enforcement already being deducted in another program or by a previous payer, enter the amount still to be withheld as of the first month processed in MyÚčto. The application does not know about earlier deductions and will not subtract them.",
       "maintenance_weight_czk": "Current monthly maintenance (CZK)",
       "priority_date": "Priority date",
       "first_payer_delivered_on": "Delivered to the first payer",

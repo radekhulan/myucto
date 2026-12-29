@@ -189,6 +189,9 @@ Money S3 a počet osob odpovídá sestavě.
 4. Pro první čtvrtletí po přechodu zkontrolujte a schvalte návrh průměrného
    výdělku u každého vztahu (`Mzdy → Absence a dovolená`, záložka
    **Průměrný výdělek**).
+5. Rozběhnuté exekuce založte v `Mzdy → Zaměstnanci → Srážky → Srážky a exekuce`
+   s částkou, která **zbývá srazit** k prvnímu měsíci v MyÚčtu, a s původním dnem
+   doručení prvnímu plátci ([§ 88.3](88_Srazky_a_exekuce.md#883-krok-za-krokem-nova-exekuce)).
 
 **Jak poznáte, že je hotovo:** Potvrzení o zdanitelných příjmech jde vystavit
 a první měsíční hlášení z MyÚčta navazuje na převzaté identifikátory.

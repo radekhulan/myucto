@@ -1,5 +1,5 @@
 {
-  "max_gaps": 6,
+  "max_gaps": 5,
   "axes": {
     "prelom_roku": "Událost, výplata nebo podání přes 31. 12. (pravidla dvou let, tiskopis dvou let)",
     "prevzato": "Období před začátkem vedení mezd v MyÚčtu nebo předchozí plátce",
@@ -162,7 +162,9 @@
           ]
         },
         "prevzato": {
-          "gap": "Převzatá exekuce s částí dluhu sraženou předchozím programem nemá test od převzetí po první srážku."
+          "tests": [
+            "PayrollEnforcementReceivedCaseRunTest::testTakenOverClaimIsWithheldOnlyUpToTheRemainingDebt"
+          ]
         },
         "oprava_po_schvaleni": {
           "tests": [

@@ -14488,6 +14488,7 @@
       "document_permission_required": "Tato akce vyžaduje také právo číst Dokumenty.",
       "claim_category": "Kategorie pohledávky",
       "outstanding_czk": "Původní výše pohledávky (Kč)",
+      "outstanding_hint": "U exekuce, kterou už srážel předchozí program nebo plátce, zadejte částku, která zbývá srazit k prvnímu měsíci zpracovanému v MyÚčtu. Srážky provedené dříve aplikace nezná a neodečte je.",
       "maintenance_weight_czk": "Běžná měsíční výše výživného (Kč)",
       "priority_date": "Den pořadí",
       "first_payer_delivered_on": "Doručeno prvnímu plátci",
