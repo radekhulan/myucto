@@ -133,6 +133,18 @@ final class RateLimitMiddlewareTest extends TestCase
         self::assertGreaterThanOrEqual(10, $checked);
     }
 
+    public function testFormerDefaultsCopiedIntoOldConfigDoNotThrottleTheUser(): void
+    {
+        $read = $this->request('GET', '/api/payroll/people/1', str_repeat('a', 64));
+        $write = $this->request('POST', '/api/payroll/people/1', str_repeat('a', 64));
+        $limit = fn (ServerRequestInterface $request, array $limits): int => $this->rule($request, 0, $limits)[1];
+
+        self::assertSame(1200, $limit($read, ['read_per_min_per_user' => 300]));
+        self::assertSame(120, $limit($write, ['mutation_per_min_per_user' => 60]));
+        self::assertSame(200, $limit($read, ['read_per_min_per_user' => 200]), 'Vlastní hodnota platí.');
+        self::assertSame(5000, $limit($read, ['read_per_min_per_user' => 5000]));
+    }
+
     /** @return array<string,mixed> */
     private function sampleRateLimits(): array
     {
@@ -144,11 +156,12 @@ final class RateLimitMiddlewareTest extends TestCase
     }
 
     /**
+     * @param array<string,int> $limits
      * @return array{0:string,1:int,2:int}
      */
-    private function rule(ServerRequestInterface $request, int $tokenId = 0): array
+    private function rule(ServerRequestInterface $request, int $tokenId = 0, array $limits = []): array
     {
-        $config = new Config([]);
+        $config = new Config($limits === [] ? [] : ['rate_limits' => $limits]);
         $middleware = new RateLimitMiddleware(
             $config,
             new RedisFactory($config),

@@ -874,8 +874,8 @@ final class PayrollQuickInputRepository
                           FROM payroll_person_identifiers identifier
                          WHERE identifier.supplier_id = employment.supplier_id
                            AND identifier.employee_id = employment.employee_id
-                           AND identifier.identifier_type = "birth_number"
-                         ORDER BY identifier.id DESC
+                           AND identifier.identifier_type IN ("birth_number", "ecp", "vcp")
+                         ORDER BY FIELD(identifier.identifier_type, "birth_number", "ecp", "vcp"), identifier.id DESC
                          LIMIT 1
                     ) AS birth_number_masked,
                     average.id AS overtime_average_snapshot_id,

@@ -512,10 +512,10 @@ final class RateLimitMiddleware implements MiddlewareInterface
         // Generic per-user mutation/read limit (jen pro přihlášené, mimo public)
         if ($userId > 0 && !str_starts_with($path, '/api/auth/')) {
             if (in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
-                return ['rl:mut:user:' . $userId, (int) ($rl['mutation_per_min_per_user'] ?? 120), 60];
+                return ['rl:mut:user:' . $userId, $this->interactiveLimit((int) ($rl['mutation_per_min_per_user'] ?? 120), 60, 120), 60];
             }
             if ($method === 'GET') {
-                return ['rl:read:user:' . $userId, (int) ($rl['read_per_min_per_user'] ?? 1200), 60];
+                return ['rl:read:user:' . $userId, $this->interactiveLimit((int) ($rl['read_per_min_per_user'] ?? 1200), 300, 1200), 60];
             }
         }
 
@@ -679,5 +679,16 @@ final class RateLimitMiddleware implements MiddlewareInterface
         if ($packed === false) return sha1($ip);
         if (strlen($packed) === 4) return bin2hex(substr($packed, 0, 3)); // /24
         return bin2hex(substr($packed, 0, 8)); // /64
+    }
+
+    /**
+     * Starší instalace mají v cfg.php opsané tehdejší výchozí limity. Karta
+     * zaměstnance si načte přes 40 zdrojů, takže 300 čtení za minutu vyčerpala
+     * účetní, která otevřela sedm karet po sobě. Hodnota shodná se starým
+     * výchozím limitem se proto bere jako dnešní výchozí; jiná platí beze změny.
+     */
+    private function interactiveLimit(int $configured, int $formerDefault, int $default): int
+    {
+        return $configured === $formerDefault ? $default : $configured;
     }
 }
