@@ -17267,7 +17267,8 @@ paths:
         Samostatný DDKP se nenabízí, když ho už něco vyúčtovalo nebo když má dodavatel zálohovou fakturu bez DDKP
         na stejnou částku (patří k ní). Položka: `id`, `varsymbol`, `vendor_invoice_number`, `document_kind`
         (`advance` / `tax_document`), `status`, `issue_date`, `total_with_vat`, `currency`, `remaining` (zbytek
-        k čerpání v měně zálohy; null u zálohy odečítané hlavičkou, kterou zatím nic nečerpá), `deduction_mode`
+        k čerpání v měně zálohy; null u zálohy odečítané hlavičkou, kterou zatím nic nečerpá), `source_draw_unverified` (zbytek nezahrnuje
+        odpočet ze zdroje převodu, jehož výši převzatý zápis nedokládá), `deduction_mode`
         (`tax_document` = odpočtové řádky podle DDKP, `opening` = řádek s DPH u zálohy z počátečních stavů,
         `header` = uhrazená záloha v hlavičce), `opening_reason` (`opening_entry` / `before_accounting_start` / null)
         a `tax_document_numbers` (čísla DDKP zálohové faktury, nebo null).
@@ -17393,7 +17394,7 @@ paths:
       responses:
         '200': { description: 'OK (aktualizovaná faktura vč. linked_advance a linked_advances)' }
         '404': { description: Doklad nenalezen }
-        '409': { description: "Propojení selhalo: `advance_settled` (záloha je celá čerpaná jinými fakturami, nebo zálohu s daňovým dokladem k platbě už vyúčtovává jiná faktura), storno, koncept, zaúčtovaná faktura" }
+        '409': { description: "Propojení selhalo: `advance_settled` (záloha je celá čerpaná jinými fakturami, nebo zálohu s daňovým dokladem k platbě už vyúčtovává jiná faktura), `advance_draw_unverified` (zálohu odečetla převzatá faktura, jejíž zápis nedokládá kolik), storno, koncept, zaúčtovaná faktura" }
         '422': { description: "Záloha jiného dodavatele nebo v jiné měně, doklad, který zálohy nevyúčtovává" }
     delete:
       tags: [Purchase invoices]
@@ -67330,6 +67331,16 @@ components:
           description: "Briefy všech záloh, které konečná faktura vyúčtovává (stejný tvar jako `linked_advance`). Jedna záloha se váže hlavičkou (`advance_purchase_invoice_id`), faktura s víc zálohami hlavičku nemá (`null`) a vazbu nese seznam."
         advance_link_suggestion: { type: [object, "null"], description: "Brief AI-navržené zálohy k propojení" }
         settled_by: { type: [object, "null"], description: "Jen u zálohy — brief finální faktury, která ji vyúčtovává" }
+        advance_balance:
+          type: [object, "null"]
+          description: "Jen u zálohové faktury: její čerpání konečnými fakturami v měně zálohy."
+          properties:
+            paid: { type: number, description: "Uhrazeno." }
+            drawn: { type: number, description: "Čerpáno konečnými fakturami včetně odpočtu, který dokládá převzatý zápis." }
+            remaining: { type: number, description: "Zbytek k čerpání." }
+            shareable: { type: boolean, description: "Zálohu smí čerpat další faktura." }
+            source_draw_unverified: { type: boolean, description: "Zálohu odečetla převzatá faktura, její zápis ale nedokládá kolik; tato část v `drawn` chybí." }
+        source_deduction_unverified: { type: boolean, description: "Konečná faktura převzatá z jiného programu: její zápis nedokládá výši odečtené zálohy, nebo faktura odečítá víc. Částku k úhradě je nutné ověřit. U faktury uhrazené bez odečtené zálohy je vždy false." }
         has_advance_candidates: { type: boolean }
         has_settlement_candidates: { type: boolean }
         advance_deduction_missing:

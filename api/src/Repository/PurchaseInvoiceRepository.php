@@ -310,6 +310,10 @@ final class PurchaseInvoiceRepository
         $row['advance_deduction_missing'] = $documentKind === 'invoice' && $row['linked_advances'] !== []
             && (new \MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDeduction($this->db))->finalMissingDeduction($supplierId, $id);
 
+        // Převzatý zápis odečtenou zálohu nedokládá: částku k úhradě musí ověřit uživatel.
+        $row['source_deduction_unverified'] = $documentKind === 'invoice' && $row['advance_purchase_invoice_id'] !== null
+            && (new PurchaseAdvanceDraw($this->db))->ownDeductionNeedsReview($supplierId, $id);
+
         $row['unsettled_notice'] = null;
         if ($isAdvanceLike && $row['status'] !== 'cancelled' && $row['settled_by'] === null) {
             $paid = $this->paidAdvanceAmount($id, $supplierId);
@@ -3912,6 +3916,9 @@ final class PurchaseInvoiceRepository
         $stmt = $this->db->pdo()->prepare($sql);
         $stmt->execute($params);
 
+        if (in_array($newStatus, ['received', 'booked'], true) && $stmt->rowCount() > 0) {
+            (new \MyInvoice\Service\PurchaseInvoice\AdvanceCoveredPaidStatus($this->db))->expirePaidDecision($supplierId, $id);
+        }
         if ($wasCancelled && $stmt->rowCount() > 0) {
             (new LinkedAdvanceAmount($this->db))->onRestored($supplierId, $id);
         }
@@ -4068,14 +4075,19 @@ final class PurchaseInvoiceRepository
         $reset = false;
         if ($final !== null && $linkedId > 0 && (float) ($final['advance_paid_amount'] ?? 0) > 0) {
             $adv = $this->db->pdo()->prepare(
-                'SELECT id, status, total_with_vat, paid_amount_invoice_ccy FROM purchase_invoices WHERE id = ? AND supplier_id = ?'
+                "SELECT a.id, a.status, a.total_with_vat, a.paid_amount_invoice_ccy, f.advance_paid_amount_source
+                   FROM purchase_invoices a JOIN purchase_invoices f ON f.id = ? AND f.supplier_id = a.supplier_id
+                  WHERE a.id = ? AND a.supplier_id = ?"
             );
-            $adv->execute([$linkedId, $supplierId]);
+            $adv->execute([$finalId, $linkedId, $supplierId]);
             $advance = $adv->fetch(PDO::FETCH_ASSOC);
             if ($advance !== false) {
                 $linked = (new \MyInvoice\Service\PurchaseInvoice\LinkedAdvanceAmount($this->db))
                     ->forFinal($supplierId, $advance, (float) $final['total_with_vat'], $finalId);
-                $reset = $linked > 0 && abs((float) $final['advance_paid_amount'] - $linked) < 0.005;
+                // Částka s původem `linked` je z propojení vždy, i když ji dnešní výpočet dá jinou
+                // (převzatý zápis, který ji omezoval, už je stornovaný).
+                $reset = $advance['advance_paid_amount_source'] === 'linked'
+                    || ($advance['advance_paid_amount_source'] === null && $linked > 0 && abs((float) $final['advance_paid_amount'] - $linked) < 0.005);
             }
         }
 
@@ -4139,7 +4151,8 @@ final class PurchaseInvoiceRepository
      * Každý kandidát nese druh dokladu, způsob odpočtu (`deduction_mode`: `tax_document` =
      * řádky podle DDKP, `opening` = řádek s DPH u zálohy z počátečních stavů, `header` =
      * uhrazená záloha v hlavičce), čísla navázaných DDKP a zbytek k čerpání (`remaining`;
-     * null u zálohy odečítané hlavičkou, kterou zatím nic nečerpá).
+     * null u zálohy odečítané hlavičkou, kterou zatím nic nečerpá). `source_draw_unverified` =
+     * zbytek nezahrnuje odpočet ze zdroje převodu, jehož výši zápis nedokládá.
      *
      * @return list<array<string,mixed>>
      */
@@ -4185,9 +4198,10 @@ final class PurchaseInvoiceRepository
             // řádky (DDKP, počáteční stavy); nezaplacenou nevyúčtovanou zálohu odečítanou
             // hlavičkou lze navázat i předem.
             $remaining = null;
+            $unverified = false;
             if ((int) $r['partially_drawn'] === 1) {
-                $remaining = $draws->balance($supplierId, $r, $excludeId)['remaining'];
-                if ($remaining <= 0.005) {
+                ['remaining' => $remaining, 'shareable' => $shareable, 'source_draw_unverified' => $unverified] = $draws->balance($supplierId, $r, $excludeId);
+                if ($remaining <= 0.005 || !$shareable) {
                     continue;
                 }
             } elseif ($mode !== 'header') {
@@ -4203,6 +4217,7 @@ final class PurchaseInvoiceRepository
                 'total_with_vat'        => (float) $r['total_with_vat'],
                 'currency'              => (string) $r['currency'],
                 'remaining'             => $remaining,
+                'source_draw_unverified' => $unverified,
                 'deduction_mode'        => $mode,
                 'opening_reason'        => $mode === 'opening' ? $deduction->openingAdvanceReason($supplierId, (int) $r['id']) : null,
                 'tax_document_numbers'  => $r['tax_document_numbers'] !== null && (string) $r['document_kind'] === 'advance'

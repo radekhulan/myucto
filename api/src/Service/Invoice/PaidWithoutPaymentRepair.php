@@ -214,6 +214,18 @@ final class PaidWithoutPaymentRepair
         return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     }
 
+    /** Úhradu přijaté faktury `$pi` (alias) zadal uživatel: platební příkaz, karta, ruční označení. */
+    public static function manuallyPaidPurchaseSql(string $pi): string
+    {
+        return "({$pi}.payment_ordered_at IS NOT NULL
+                 OR (({$pi}.card_last4 IS NOT NULL OR {$pi}.payment_method = 'card') AND {$pi}.idoklad_id IS NULL AND {$pi}.fakturoid_id IS NULL)
+                 OR EXISTS (SELECT 1 FROM activity_log al
+                             WHERE al.entity_type = 'purchase_invoice' AND al.entity_id = {$pi}.id
+                               AND (al.supplier_id IS NULL OR al.supplier_id = {$pi}.supplier_id)
+                               AND al.action = '" . self::PURCHASE_AUDIT_ACTION . "'
+                               AND JSON_VALUE(al.payload, '$.to') = 'paid'))";
+    }
+
     /** @return list<array<string,mixed>> */
     private function purchaseCandidates(int $supplierId, int $afterId): array
     {
@@ -227,12 +239,7 @@ final class PaidWithoutPaymentRepair
                        ({$settled}) AS settled,
                        0 AS linked_unrecorded,
                        (" . TakenOverRecord::documentSql('purchase_invoice', 'pi') . ") AS taken_over,
-                       (pi.payment_ordered_at IS NOT NULL
-                        OR ((pi.card_last4 IS NOT NULL OR pi.payment_method = 'card') AND pi.idoklad_id IS NULL AND pi.fakturoid_id IS NULL)
-                        OR EXISTS (SELECT 1 FROM activity_log al
-                                    WHERE al.entity_type = 'purchase_invoice' AND al.entity_id = pi.id
-                                      AND al.action = '" . self::PURCHASE_AUDIT_ACTION . "'
-                                      AND JSON_VALUE(al.payload, '$.to') = 'paid')) AS manual,
+                       " . self::manuallyPaidPurchaseSql('pi') . " AS manual,
                        (COALESCE((SELECT m.accounting_mode FROM supplier_accounting_modes m
                                    WHERE m.supplier_id = pi.supplier_id AND m.effective_from <= COALESCE(pi.paid_at, pi.issue_date)
                                    ORDER BY m.effective_from DESC LIMIT 1), s.accounting_mode) = 'tax_evidence') AS tax_evidence,
@@ -264,11 +271,7 @@ final class PaidWithoutPaymentRepair
     {
         $rate = (string) $doc['currency'] === 'CZK' ? 1.0 : ((float) $doc['exchange_rate'] > 0 ? (float) $doc['exchange_rate'] : 1.0);
         $missing = round((float) $doc['amount_to_pay'] - (float) $doc['settled'], 2);
-        $ledgerState = match (true) {
-            $ledger['posted'] < 0.005 => 'not_posted',
-            $ledger['paired'] || $ledger['posted'] - $ledger['settled'] <= self::LEDGER_TOLERANCE_CZK => 'closed',
-            default => 'open',
-        };
+        $ledgerState = self::ledgerState($ledger) === self::LEDGER_CLOSED ? 'closed' : self::ledgerState($ledger);
         $locked = $lock !== null && ($lock->inClosedPeriod || $lock->inClosingPeriod || $lock->dateLocked);
         $origin = self::origin($doc);
         $flags = [
@@ -409,6 +412,28 @@ final class PaidWithoutPaymentRepair
         return 'reset';
     }
 
+    /**
+     * Přijaté doklady, jejichž závazek je v deníku vyrovnaný (kategorie `ledger_closed`).
+     *
+     * @param list<int> $ids
+     * @return list<int>
+     */
+    public function closedPurchases(int $supplierId, array $ids): array
+    {
+        return $ids === [] ? [] : array_keys(array_filter($this->ledger($supplierId, 'purchase_invoice', $ids, ['321', '325', '379', '479']),
+            static fn (array $l): bool => self::ledgerState($l) === self::LEDGER_CLOSED));
+    }
+
+    /** @param array{posted:float,settled:float,paired:bool} $ledger */
+    private static function ledgerState(array $ledger): string
+    {
+        return match (true) {
+            $ledger['posted'] < 0.005 => 'not_posted',
+            $ledger['paired'] || $ledger['posted'] - $ledger['settled'] <= self::LEDGER_TOLERANCE_CZK => self::LEDGER_CLOSED,
+            default => 'open',
+        };
+    }
+
     /** @param array<string,mixed> $doc */
     private function resetPurchase(int $supplierId, array $doc): string
     {
@@ -525,7 +550,7 @@ final class PaidWithoutPaymentRepair
     }
 
     /**
-     * Stav pohledávky (311, 315) nebo závazku (321, 325) dokladu v deníku, v Kč.
+     * Stav pohledávky (311, 315) nebo závazku (321, 325) dokladu v deníku, v Kč; `$accounts` určí jiné účty.
      *
      * `posted` = předpis z vlastního zaúčtování dokladu (i skupiny zaúčtování po řádcích),
      * `settled` = vyrovnání zápisy, které k dokladu patří: bankovní pohyby a pokladní doklady
@@ -535,13 +560,15 @@ final class PaidWithoutPaymentRepair
      * položek). Stornované zápisy a jejich storna se nepočítají.
      *
      * @param list<int> $ids
+     * @param list<string>|null $accounts
      * @return array<int,array{posted:float,settled:float,paired:bool}>
      */
-    private function ledger(int $supplierId, string $docType, array $ids): array
+    private function ledger(int $supplierId, string $docType, array $ids, ?array $accounts = null): array
     {
         $pdo = $this->db->pdo();
         $in = implode(',', array_map('intval', $ids));
         [$prefixes, $side] = $docType === 'invoice' ? [['311', '315'], 'debit'] : [['321', '325'], 'credit'];
+        $prefixes = $accounts ?? $prefixes;
         $settleSide = $side === 'debit' ? 'credit' : 'debit';
         $account = implode(' OR ', array_map(static fn (string $p): string => LinkedManualSettlementSql::accountPrefixPredicate($p), $prefixes));
         $active = static fn (string $e): string => "{$e}.supplier_id = {$supplierId} AND {$e}.posted_at IS NOT NULL AND {$e}.reversed_by IS NULL

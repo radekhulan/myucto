@@ -27,7 +27,8 @@ use PDO;
  *
  * Konečná faktura, která zálohu odečítá odpočtovým řádkem ({@see PurchaseAdvanceDeduction}),
  * má zálohu odečtenou už v celkové částce. Hlavička ji pak neodečítá (0), jinak by
- * `amount_to_pay` zálohu odečetl podruhé.
+ * `amount_to_pay` zálohu odečetl podruhé. Totéž platí pro převzatou fakturu, které zálohu
+ * odečetl už zdroj převodu ({@see TakenOverPurchaseAdvance::deduction()}).
  *
  * Faktura s víc zálohami ({@see PurchaseAdvanceLinks}) nese v hlavičce součet uhrazených
  * záloh bez DDKP; ten skládá {@see PurchaseAdvanceLinks::sync()} z {@see forFinal()}
@@ -44,14 +45,61 @@ final class LinkedAdvanceAmount
      */
     public function forFinal(int $supplierId, array $advance, float $finalTotal, ?int $finalId = null): float
     {
-        if ($finalId !== null && ($this->finalDeductsAdvance($finalId, (int) $advance['id'])
-            || (new TakenOverPurchaseAdvance($this->db))->deductedAmount($supplierId, (int) $advance['id'], $finalId) > 0.0)) {
+        $advanceId = (int) $advance['id'];
+        if ($finalId !== null && $this->finalDeductsAdvance($finalId, $advanceId)) {
+            return 0.0;
+        }
+        $source = $finalId !== null ? (new TakenOverPurchaseAdvance($this->db))->deduction($supplierId, $advanceId, $finalId) : null;
+        // Faktura už po odpočtu ze zdroje, odpočet, jehož výši zápis nedokládá, nebo faktura uhrazená ve zdroji.
+        if ($source !== null && ($source['net'] || $source['amount'] === null || !$this->openInSource($supplierId, $finalId ?? 0, $source['amount']))) {
             return 0.0;
         }
         // Zálohu sdílenou víc fakturami čerpá tahle jen ze zbytku po ostatních.
-        $base = $this->paidBase($supplierId, $advance)
-            - (new PurchaseAdvanceDraw($this->db))->drawnByOthers($supplierId, (int) $advance['id'], $finalId ?? 0);
+        $base = $this->paidBase($supplierId, $advance) - (new PurchaseAdvanceDraw($this->db))->drawnByOthers($supplierId, $advanceId, $finalId ?? 0);
+        // Fakturu převzatou v plné ceně snižuje záloha nejvýš o odpočet, který nese její převzatý zápis.
+        if ($source !== null) {
+            $base = min($base, $source['amount']);
+        }
         return max(0.0, min($base, $finalTotal));
+    }
+
+    /**
+     * Zbývá na faktuře převzaté v plné ceně k úhradě odpočet zálohy, nebo ho už hlavička odečítá?
+     * Fakturu, kterou zdroj převzal jako uhrazenou (stavem, nebo částkou mimo evidenci, která
+     * odpočet už zahrnuje), záloha nesnižuje. Uhrazená, na které podle úhrad něco zbývá nebo ji označil
+     * uživatel, uhrazená ze zdroje není ({@see paidInFullSql()}). Mimo evidenci zapisuje převod skutečné platby
+     * dokladu: odpočet v nich může být, jen když by s ním přesáhly celou fakturu.
+     */
+    private function openInSource(int $supplierId, int $finalId, float $deducted): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT 1 FROM purchase_invoices f WHERE f.supplier_id = ? AND f.id = ?
+                AND (f.advance_paid_amount > 0
+                     OR (NOT (f.settled_outside_amount > 0 AND f.settled_outside_amount + ? > f.amount_to_pay + 0.005) AND (f.advance_paid_amount_source = 'linked' OR NOT " . self::paidInFullSql('f') . ')))'
+        );
+        $stmt->execute([$supplierId, $finalId, round($deducted, 2)]);
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /**
+     * Faktura `$alias` je celá uhrazená, aniž hlavička odečítá zálohu: typicky už ze zdroje (částkou mimo
+     * evidenci, stavem nebo převzatou platbou). Na částce k úhradě pak není co ověřovat a záloha ji nemění.
+     */
+    public static function settledInSourceSql(string $alias): string
+    {
+        return "({$alias}.advance_paid_amount = 0 AND (({$alias}.settled_outside_amount > 0 AND {$alias}.settled_outside_amount >= {$alias}.amount_to_pay - 0.005)
+                  OR (" . self::paidInFullSql($alias) . " AND NOT ({$alias}.advance_paid_amount_source <=> 'linked'))))";
+    }
+
+    /**
+     * Doklad uhrazený ze zdroje, kterému evidované úhrady (jsou-li jaké) nenechávají zbytek, stejně jako v seznamu
+     * faktur. Označí-li fakturu za uhrazenou uživatel, o zahrnutí zálohy to nic neříká.
+     */
+    private static function paidInFullSql(string $alias): string
+    {
+        $currency = "(SELECT pc.code FROM currencies pc WHERE pc.id = {$alias}.currency_id AND pc.supplier_id = {$alias}.supplier_id)";
+        return "({$alias}.status = 'paid' AND NOT " . PurchaseSettledExpr::paidShortfallCondition($alias, $currency)
+            . ' AND NOT (' . AdvanceCoveredPaidStatus::paidDecisionSql($alias) . " <=> 'paid'))";
     }
 
     /**
@@ -71,16 +119,17 @@ final class LinkedAdvanceAmount
                 : (($advance['status'] ?? '') === 'paid' ? (float) $advance['total_with_vat'] : 0.0));
     }
 
+    /** Původ `linked` dostane jen částka, kterou vazba opravdu doplnila (viz {@see openInSource()}). */
     public function setHeaderLink(int $supplierId, int $finalId, int $advanceId, float $amount): void
     {
         $automatic = self::automaticSql('purchase_invoices');
         $this->db->pdo()->prepare(
             "UPDATE purchase_invoices
                 SET advance_purchase_invoice_id = ?, advance_link_suggested_id = NULL,
-                    advance_paid_amount_source = IF({$automatic}, 'linked', advance_paid_amount_source),
+                    advance_paid_amount_source = IF({$automatic} AND ? > 0, 'linked', advance_paid_amount_source),
                     advance_paid_amount = IF({$automatic}, ?, advance_paid_amount)
               WHERE id = ? AND supplier_id = ?"
-        )->execute([$advanceId, round($amount, 2), $finalId, $supplierId]);
+        )->execute([$advanceId, round($amount, 2), round($amount, 2), $finalId, $supplierId]);
     }
 
     /**
@@ -115,10 +164,13 @@ final class LinkedAdvanceAmount
         }
         $remaining = $row['status'] === 'cancelled'
             ? 0.0 : $this->forFinal($supplierId, $row, (float) $row['final_total'], $finalId);
-        $amount = $row['advance_paid_amount_source'] === 'linked'
+        // Nula bez původu je automatická stejně jako v automaticSql(): záloha se uhradila až po propojení.
+        $automatic = $row['advance_paid_amount_source'] === 'linked'
+            || ($row['advance_paid_amount_source'] === null && (float) $row['advance_paid_amount'] === 0.0);
+        $amount = $automatic
             ? $remaining : min((float) $row['advance_paid_amount'], $remaining);
-        $this->db->pdo()->prepare('UPDATE purchase_invoices SET advance_paid_amount = ? WHERE id = ? AND supplier_id = ?')
-            ->execute([round($amount, 2), $finalId, $supplierId]);
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET advance_paid_amount = ?, advance_paid_amount_source = IF(?, 'linked', advance_paid_amount_source) WHERE id = ? AND supplier_id = ?")
+            ->execute([round($amount, 2), (int) ($automatic && round($amount, 2) > 0.0), $finalId, $supplierId]);
     }
 
     /**

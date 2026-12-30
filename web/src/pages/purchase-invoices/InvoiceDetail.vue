@@ -1505,6 +1505,9 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
             remaining: formatMoney(invoice.advance_balance.remaining, invoice.currency),
           }) }}
         </p>
+        <p v-if="invoice.advance_balance?.source_draw_unverified" class="text-warning-700 text-xs" data-test="advance-draw-unverified">
+          {{ t('purchase_invoice.advance_link.source_draw_unverified') }}
+        </p>
       </div>
       <!-- Vyúčtovací faktura → odkazy na započtené zálohy (+ odpojení jednotlivé, přidání další) -->
       <div v-else-if="linkedAdvances.length > 0"
@@ -1533,6 +1536,9 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
             </button>
           </li>
         </ul>
+        <p v-if="invoice.source_deduction_unverified" class="text-warning-700 text-xs" data-test="source-deduction-unverified">
+          {{ t('purchase_invoice.advance_link.source_draw_unverified') }}
+        </p>
       </div>
       <!-- Záloha s DDKP, ale faktura zálohu neodečítá → dvojí odpočet DPH, doklad nejde zaúčtovat -->
       <div v-if="linkedAdvances.length > 0 && invoice.advance_deduction_missing"

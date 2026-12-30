@@ -75,6 +75,9 @@ watch(() => props.open, async (open) => {
                 <span v-else-if="cand.deduction_mode === 'header' && cand.document_kind === 'advance'" class="block text-xs text-neutral-500">
                   {{ t('purchase_invoice.advance_link.candidate_header') }}
                 </span>
+                <span v-if="cand.source_draw_unverified" class="block text-xs text-warning-700" data-test="advance-candidate-unverified">
+                  {{ t('purchase_invoice.advance_link.candidate_unverified') }}
+                </span>
               </span>
               <span class="text-sm text-neutral-500 text-right whitespace-nowrap">
                 {{ cand.issue_date ? formatDate(cand.issue_date) : '' }} · {{ formatMoney(cand.total_with_vat, cand.currency) }}

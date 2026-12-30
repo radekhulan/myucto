@@ -7,7 +7,9 @@ namespace MyInvoice\Service\PurchaseInvoice;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\DocumentPostingGroup;
 use MyInvoice\Service\Accounting\TakenOverRecord;
+use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Bank\FxPaymentSettlement;
+use MyInvoice\Service\Invoice\PaidWithoutPaymentRepair;
 use MyInvoice\Support\Sql\PurchaseSettledExpr;
 use PDO;
 
@@ -52,6 +54,12 @@ use PDO;
  */
 final class AdvanceCoveredPaidStatus
 {
+    /**
+     * Rozhodnutí o uhrazení převzaté faktury bez ohledu na úhradu zálohy: `to` = `paid` začalo platit (tak ji
+     * převzal převod), `open` skončilo (faktura se mezitím vrátila mezi neuhrazené).
+     */
+    public const PAID_DECISION_ACTION = 'purchase_invoice.paid_decision';
+
     public function __construct(private readonly Connection $db) {}
 
     /**
@@ -70,6 +78,9 @@ final class AdvanceCoveredPaidStatus
             $doc = $this->document($supplierId, $id);
             if ($doc === null) {
                 continue;
+            }
+            if ((string) $doc['document_kind'] === 'invoice') {
+                $this->expirePaidDecision($supplierId, $id);
             }
             // Záloha uhrazená až po propojení: konečná faktura ji dosud neodečítala.
             if ((string) $doc['document_kind'] === 'advance') {
@@ -174,7 +185,9 @@ final class AdvanceCoveredPaidStatus
         $row = $rows[0] ?? false;
         // Jen faktura krytá zálohou CELÁ a bez vlastní úhrady: zbytek k doplacení nebo
         // úhrada přímo na faktuře o stavu rozhodují samy (párování, pokladna).
+        // U převzaté faktury platí rozhodnutí uživatele i tady, stejně jako u částečného krytí ({@see syncOwnPayments()}).
         if ($row === false
+            || ($row['status'] === 'paid' && $this->paidByDecision($supplierId, $finalId) && (new TakenOverRecord($this->db))->isDocumentOrItsEntry($supplierId, 'purchase_invoice', $finalId))
             || abs((float) $row['amount_to_pay']) > 0.005
             || (float) $row['total_with_vat'] <= 0.0
             || abs((float) $row['own_settled']) >= 0.005) {
@@ -218,12 +231,93 @@ final class AdvanceCoveredPaidStatus
         }
         $restored = $this->hasLivePosting($supplierId, $finalId) ? 'booked' : 'received';
         if ($apply) {
-            $this->db->pdo()->prepare(
-                "UPDATE purchase_invoices SET status = ?, paid_at = NULL WHERE id = ? AND supplier_id = ? AND status = 'paid'"
-            )->execute([$restored, $finalId, $supplierId]);
+            $this->reopen($supplierId, $finalId);
         }
         return ['final_id' => $finalId, 'from_status' => $status, 'to_status' => $restored,
             'from_paid_at' => $paidAt, 'to_paid_at' => null];
+    }
+
+    /** Vrátí uhrazenou fakturu mezi neuhrazené (zaúčtovaná → `booked`, jinak `received`). */
+    public function reopen(int $supplierId, int $finalId): void
+    {
+        $this->db->pdo()->prepare(
+            "UPDATE purchase_invoices SET status = ?, paid_at = NULL WHERE id = ? AND supplier_id = ? AND status = 'paid'"
+        )->execute([$this->hasLivePosting($supplierId, $finalId) ? 'booked' : 'received', $finalId, $supplierId]);
+    }
+
+    /** Kryjí fakturu celou její vlastní úhrady spolu se zálohou v hlavičce? */
+    public function coveredByOwnPayments(int $supplierId, int $finalId): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT 1 FROM purchase_invoices f JOIN currencies c ON c.id = f.currency_id
+              WHERE f.supplier_id = ? AND f.id = ? AND f.status IN ('received', 'booked', 'paid') AND ABS(" . PurchaseSettledExpr::settled('f') . ") >= 0.005
+                AND (" . PurchaseSettledExpr::unsettledAmount('f') . ") * (CASE WHEN c.code = 'CZK' THEN 1 ELSE COALESCE(NULLIF(f.exchange_rate, 0), 1) END) <= " . FxPaymentSettlement::AMOUNT_TOLERANCE
+        );
+        $stmt->execute([$supplierId, $finalId]);
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /**
+     * Stav faktury s vlastní úhradou po změně zálohy v hlavičce: přestala-li být krytá (`$covered` = byla
+     * před změnou), je znovu k úhradě, a naopak ({@see syncFinal()} takovou fakturu vynechává).
+     * Fakturu, kterou za uhrazenou označil uživatel nebo ji tak převzal převod, změna zálohy mezi neuhrazené nevrací.
+     *
+     * @return bool stala se tím uhrazenou
+     */
+    public function syncOwnPayments(int $supplierId, int $finalId, bool $covered): bool
+    {
+        $now = $this->coveredByOwnPayments($supplierId, $finalId);
+        if ($covered && !$now) {
+            if (!$this->paidByDecision($supplierId, $finalId)) {
+                $this->reopen($supplierId, $finalId);
+            }
+        } elseif (!$covered && $now) {
+            $stmt = $this->db->pdo()->prepare(
+                "UPDATE purchase_invoices f LEFT JOIN purchase_invoices a ON a.id = f.advance_purchase_invoice_id AND a.supplier_id = f.supplier_id
+                    SET f.status = 'paid', f.paid_at = COALESCE(?, a.paid_at) WHERE f.id = ? AND f.supplier_id = ? AND f.status IN ('received', 'booked')"
+            );
+            $stmt->execute([$this->lastPaymentDate($supplierId, $finalId), $finalId, $supplierId]);
+            if ($stmt->rowCount() > 0) {
+                return true;
+            }
+            // Uhrazená byla už předtím, i když ji evidované úhrady nekryly. Po zrušení úhrady zálohy se to jinak nepozná.
+            if (!$this->paidByDecision($supplierId, $finalId)) {
+                (new ActivityLogger($this->db))->log(self::PAID_DECISION_ACTION, null, 'purchase_invoice', $finalId, ['to' => 'paid', 'note' => 'Faktura byla uhrazená dřív než její záloha.'], null, null, $supplierId);
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Kdo rozhodl, že je faktura `$alias` uhrazená: poslední změna stavu uživatelem, nebo úhrada převzatá ze zdroje,
+     * kterou zapamatovala {@see syncOwnPayments()}. Bez záznamu NULL.
+     */
+    public static function paidDecisionSql(string $alias): string
+    {
+        return "(SELECT JSON_VALUE(pd.payload, '$.to') FROM activity_log pd FORCE INDEX (idx_al_entity)
+                  WHERE pd.entity_type = 'purchase_invoice' AND pd.entity_id = {$alias}.id AND (pd.supplier_id IS NULL OR pd.supplier_id = {$alias}.supplier_id)
+                    AND pd.action IN ('" . PaidWithoutPaymentRepair::PURCHASE_AUDIT_ACTION . "', '" . self::PAID_DECISION_ACTION . "')
+                  ORDER BY pd.id DESC LIMIT 1)";
+    }
+
+    /**
+     * Vrátila-li se převzatá faktura mezi neuhrazené (zrušené párování, zápočet, storno pokladny),
+     * dřívější rozhodnutí už pro další úhrady neplatí. Opravy dat a ruční přechod zapisují nový stav samy (`transitioned`).
+     */
+    public function expirePaidDecision(int $supplierId, int $finalId): void
+    {
+        $stmt = $this->db->pdo()->prepare("SELECT 1 FROM purchase_invoices f WHERE f.supplier_id = ? AND f.id = ? AND f.status IN ('received', 'booked') AND " . self::paidDecisionSql('f') . " = 'paid'");
+        $stmt->execute([$supplierId, $finalId]);
+        if ($stmt->fetchColumn() !== false && (new TakenOverRecord($this->db))->isDocumentOrItsEntry($supplierId, 'purchase_invoice', $finalId)) {
+            (new ActivityLogger($this->db))->log(self::PAID_DECISION_ACTION, null, 'purchase_invoice', $finalId, ['to' => 'open', 'note' => 'Faktura se vrátila mezi neuhrazené.'], null, null, $supplierId);
+        }
+    }
+
+    private function paidByDecision(int $supplierId, int $finalId): bool
+    {
+        $stmt = $this->db->pdo()->prepare("SELECT 1 FROM purchase_invoices f WHERE f.supplier_id = ? AND f.id = ? AND f.status = 'paid' AND " . self::paidDecisionSql('f') . " = 'paid'");
+        $stmt->execute([$supplierId, $finalId]);
+        return $stmt->fetchColumn() !== false;
     }
 
     /**

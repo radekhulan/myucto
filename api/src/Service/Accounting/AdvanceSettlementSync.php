@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Service\PurchaseInvoice\AdvanceCoveredPaidStatus;
 use MyInvoice\Service\PurchaseInvoice\LinkedAdvanceAmount;
+use MyInvoice\Service\PurchaseInvoice\TakenOverPurchaseAdvance;
 use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Service\ActivityLogger;
@@ -143,9 +144,31 @@ final class AdvanceSettlementSync
                 $result = $this->stale($supplierId, 'purchase_invoice', $finalId, $result['entry_id'], 'refund_in_later_period', $userId)
                     + $result;
             }
-            if ($result['action'] !== 'skipped'
-                && (new LinkedAdvanceAmount($this->db))->fillFinalsOfAdvance($supplierId, $advanceId, $finalId) !== []) {
-                (new AdvanceCoveredPaidStatus($this->db))->syncFinal($supplierId, $finalId);
+        }
+        if ($side === 'purchase') {
+            // Převzatý zápis se nedorovnává. Odečítá-li ale zálohu z plné ceny už sám, je s ní
+            // srovnaný a částka k úhradě se doplní jako po dorovnání.
+            $settled = in_array($result['action'], ['synced', 'in_sync'], true);
+            $takenOver = ($result['reason'] ?? '') === 'taken_over';
+            if ($takenOver) {
+                $source = (new TakenOverPurchaseAdvance($this->db))->deduction($supplierId, $advanceId, $finalId);
+                $settled = $source !== null && $source['net'] === false && $source['amount'] !== null;
+            }
+            if ($settled) {
+                // Zrušená úhrada: fakturu krytou celou zálohou jde poznat jen před snížením hlavičky.
+                $status = new AdvanceCoveredPaidStatus($this->db);
+                $advance = $this->db->pdo()->prepare('SELECT status FROM purchase_invoices WHERE id = ? AND supplier_id = ?');
+                $advance->execute([$advanceId, $supplierId]);
+                if ($advance->fetchColumn() !== 'paid') {
+                    $status->syncFinal($supplierId, $finalId);
+                }
+                $covered = $takenOver && $status->coveredByOwnPayments($supplierId, $finalId);
+                if ((new LinkedAdvanceAmount($this->db))->fillFinalsOfAdvance($supplierId, $advanceId, $finalId) !== []) {
+                    $status->syncFinal($supplierId, $finalId);
+                    if ($takenOver) {
+                        $status->syncOwnPayments($supplierId, $finalId, $covered);
+                    }
+                }
             }
         }
         return ['final_id' => $finalId] + $result;

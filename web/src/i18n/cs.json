@@ -28519,6 +28519,7 @@
       "settled_by": "Vyúčtováno fakturou",
       "draw_more": "Čerpat další fakturou",
       "balance": "Uhrazeno {paid}, čerpáno fakturami {drawn}, zbývá {remaining}.",
+      "source_draw_unverified": "Odečtená záloha neodpovídá převzatému účetnímu zápisu faktury, nebo ji zápis nedokládá. Ověřte podle dokladů částku k úhradě faktury i zbytek zálohy.",
       "remaining": "zbývá {amount}",
       "not_settled": "Tato záloha zatím není vyúčtována žádnou fakturou.",
       "modal_title": "Vyberte zálohovou fakturu k propojení",
@@ -28535,6 +28536,7 @@
       "candidate_ddkp": "DDKP: {numbers}",
       "candidate_opening": "Z počátečních stavů, odečte se řádkem s DPH",
       "candidate_before_start": "Uhrazená před začátkem účetnictví bez DDKP v MyÚčtu, odečte se řádkem s DPH",
+      "candidate_unverified": "Část zálohy odečetla převzatá faktura, její zápis nedokládá kolik. Zbytek ověřte",
       "candidate_header": "Bez daňového dokladu k platbě, odečte se v hlavičce"
     },
     "advance_deduction": {

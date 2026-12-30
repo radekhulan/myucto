@@ -11,6 +11,7 @@ use MyInvoice\Service\Accounting\DocumentLockService;
 use MyInvoice\Service\Accounting\FxSettlementPosting;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Pdf\InvoicePdfRenderer;
+use MyInvoice\Service\PurchaseInvoice\AdvanceCoveredPaidStatus;
 use MyInvoice\Service\Stats\StatsRecomputer;
 use MyInvoice\Support\Sql\PurchaseSettledExpr;
 use PDO;
@@ -284,9 +285,9 @@ final class CreditNoteOffsetService
                     continue;
                 }
                 $pdo->prepare('DELETE FROM credit_note_offsets WHERE id = ?')->execute([(int) $row['id']]);
-                self::reopenPurchase($pdo, $supplierId, $creditNoteId);
+                $this->reopenPurchase($pdo, $supplierId, $creditNoteId);
                 if ($this->purchaseRemaining($pdo, $invoiceId) > self::TOLERANCE) {
-                    self::reopenPurchase($pdo, $supplierId, $invoiceId);
+                    $this->reopenPurchase($pdo, $supplierId, $invoiceId);
                 }
             }
             if ($own) {
@@ -640,13 +641,14 @@ final class CreditNoteOffsetService
         return round((float) $stmt->fetchColumn(), 2);
     }
 
-    private static function reopenPurchase(PDO $pdo, int $supplierId, int $id): void
+    private function reopenPurchase(PDO $pdo, int $supplierId, int $id): void
     {
         $pdo->prepare(
             "UPDATE purchase_invoices
                 SET status = IF(booked_at IS NOT NULL, 'booked', 'received'), paid_at = NULL
               WHERE id = ? AND supplier_id = ? AND status = 'paid'"
         )->execute([$id, $supplierId]);
+        (new AdvanceCoveredPaidStatus($this->db))->expirePaidDecision($supplierId, $id);
     }
 
     /** @param list<int> $invoiceIds */

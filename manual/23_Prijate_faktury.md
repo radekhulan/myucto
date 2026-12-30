@@ -295,8 +295,31 @@ upozornění u zúčtování a dořešte účetní zápis před další úhradou
 se znovu uplatní nejvýš část zálohy, kterou mezitím nevyčerpala jiná faktura.
 
 U propojení převzatého z jiného programu může detail zálohy započíst doložený odpočet z původního
-živého předpisu. Deník ani původní propojení se tím nemění a stejná část zálohy se nenabídne
+živého předpisu, ať zálohu vede na účtu 314, nebo na účtech záloh na majetek a zásoby (051, 052, 053,
+151, 152, 153). Deník ani původní propojení se tím nemění a stejná část zálohy se nenabídne
 další faktuře. U cizí měny doloží čerpání pouze částky v měně zálohy zachované v deníku.
+
+Faktura převzatá už po odpočtu zálohy zůstane k úhradě v celé výši doplatku, i když úhradu zálohy
+spárujete nebo zálohu navážete až v MyÚčtu. U faktury převzaté v plné ceně se po úhradě zálohy odečte
+částka, kterou nese převzatý zápis; stav faktury převzaté jako uhrazené úhrada zálohy nemění.
+
+Zápis někdy nedokládá, kolik ze zálohy faktura odečetla: cizí měna bez částek v měně zálohy, jeden zápis
+odečítající víc záloh nebo účtovaný na víc účtů závazku, záloha s daňovým dokladem k platbě. Detail zálohy
+na to upozorní a částka se sama nedopočítá. Zbytek zálohy ověřte podle dokladů:
+
+- Zálohu s daňovým dokladem k platbě a zálohu z počátečních stavů k další faktuře propojte a v odpočtovém
+  řádku zadejte jen částku, která opravdu zbývá. DPH zálohy se tak neuplatní dvakrát.
+- Ostatní zálohy k další faktuře propojit nejde. Fakturu zaúčtujte v plné výši a zbytek zálohy u ní
+  odečtěte úhradou způsobem **Zápočet proti účtu**. Zvolte účet, na kterém zálohu vedete (zpravidla 314).
+  Sníží se tím částka k úhradě i závazek v deníku. U faktury v cizí měně se závazek odúčtuje jejím kurzem;
+  liší-li se od kurzu zálohy, zůstane na účtu zálohy kurzový rozdíl k doúčtování.
+
+Neodpovídá-li částka k úhradě převzaté faktury závazku v jejím zápisu, nebo to zápis nedokládá, upozorní na to
+detail faktury. Částku, kterou prokazatelně doplnilo propojení, srovná aktualizace sama. Ostatní faktury vypíše správci
+serveru příkaz `php api/bin/backfill-linked-advance-amount.php --taken-over`. Podle dokladů ověřte, kolik uhrazené
+zálohy má faktura odečítat (u faktury převzaté už po odpočtu nic), a částku zadejte přes
+`--final=ID --advance=ČÁSTKA --apply`. Upozornění tím u faktury zmizí, zadaná částka se už sama nezmění a převzatý účetní
+zápis zůstane, jak je. U zálohy upozornění zůstane, je-li ověřená částka nula: kolik z ní faktura odečetla, tím doložené není.
 
 Zálohy můžete navázat i přímo v editoru finální faktury: v boxu pod druhem dokladu klikněte na **Spárovat se zálohou**,
 další přidáte tlačítkem **Přidat zálohu**. U nové faktury se vazby uloží spolu s dokladem.
@@ -2168,6 +2191,8 @@ Akce s přijatými fakturami jsou logované v aktivním logu (`Systém → Log`)
 - `purchase_invoice.transitioned` (s údaji o původním a novém stavu)
 - `purchase_invoice.extraction_warning_dismissed`
 - `purchase_invoice.advance_linked` / `advance_unlinked` (propojení se zálohou)
+- `purchase_invoice.paid_decision` (převzatá faktura zůstává uhrazená bez ohledu na úhradu zálohy, nebo to přestalo platit)
+- `purchase_invoice.advance_amount_repaired` (oprava zálohy odečtené podruhé u převzaté faktury)
 - `purchase_invoice.advance_suggestion_dismissed` (zamítnutý AI návrh propojení)
 - `purchase_invoice.deleted`
 - `purchase_invoice.pdf_uploaded` / `pdf_downloaded`

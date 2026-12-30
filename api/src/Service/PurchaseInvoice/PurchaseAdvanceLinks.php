@@ -471,6 +471,15 @@ final class PurchaseAdvanceLinks
                 409,
             );
         }
+        if ((new PurchaseAdvanceDraw($this->db))->blocksNextDraw($supplierId, $advanceId, $finalId)) {
+            throw new PurchaseAdvanceLinkException(
+                'advance_draw_unverified',
+                'Zálohu ' . $advance['doc_no'] . ' odečetla už převzatá faktura, její účetní zápis ale nedokládá kolik. '
+                    . 'Zbytek zálohy si ověřte podle dokladů a po zaúčtování této faktury ho u ní odečtěte '
+                    . 'úhradou Zápočet proti účtu, na kterém zálohu vedete.',
+                409,
+            );
+        }
         $remaining = $deduction->requiresDeductionLine($supplierId, $advanceId)
             ? (new PurchaseAdvanceDraw($this->db))->balance($supplierId, $advance, $finalId)['remaining']
             : (new LinkedAdvanceAmount($this->db))->forFinal($supplierId, $advance, PHP_FLOAT_MAX, $finalId);

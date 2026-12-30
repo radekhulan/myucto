@@ -734,6 +734,29 @@ describe('InvoiceDetail.vue — záloha čerpaná víc fakturami', () => {
     expect(wrapper.text()).toContain('FA-803')
   })
 
+  it('upozorní na odpočet ze zdroje převodu, jehož výši zápis nedokládá', async () => {
+    for (const unverified of [true, false]) {
+      m.get.mockResolvedValue(makeInvoice({
+        document_kind: 'advance',
+        settled_by: final(801),
+        settled_by_all: [final(801)],
+        advance_balance: { paid: 1210, drawn: 0, remaining: 1210, shareable: true, source_draw_unverified: unverified },
+      }))
+      const wrapper = mount(InvoiceDetail, { global: { stubs } })
+      await flushPromises()
+      expect(wrapper.find('[data-test="advance-draw-unverified"]').exists()).toBe(unverified)
+    }
+  })
+
+  it('stejné upozornění ukáže i na faktuře, které se týká', async () => {
+    for (const unverified of [true, false]) {
+      m.get.mockResolvedValue(makeInvoice({ linked_advances: [final(258)], source_deduction_unverified: unverified }))
+      const wrapper = mount(InvoiceDetail, { global: { stubs } })
+      await flushPromises()
+      expect(wrapper.find('[data-test="source-deduction-unverified"]').exists()).toBe(unverified)
+    }
+  })
+
   it('vyčerpaná záloha další čerpání nenabízí', async () => {
     m.get.mockResolvedValue(makeInvoice({
       document_kind: 'advance',
