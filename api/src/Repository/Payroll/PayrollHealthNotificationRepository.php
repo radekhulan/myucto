@@ -27,6 +27,34 @@ final readonly class PayrollHealthNotificationRepository
         private ?PayrollRulesetProvider $rulesets,
     ) {}
 
+    /** Formát přílohy datové zprávy zvolený firmou; null = výchozí formát pojišťovny. */
+    public function isdsAttachmentFormat(int $supplierId, string $insurerCode): ?string
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT attachment_format FROM payroll_health_isds_formats WHERE supplier_id = ? AND insurer_code = ?'
+        );
+        $statement->execute([$supplierId, $insurerCode]);
+        $format = $statement->fetchColumn();
+
+        return $format === false ? null : (string) $format;
+    }
+
+    public function saveIsdsAttachmentFormat(int $supplierId, string $insurerCode, ?string $format, ?int $userId): void
+    {
+        if ($format === null) {
+            $this->db->pdo()->prepare(
+                'DELETE FROM payroll_health_isds_formats WHERE supplier_id = ? AND insurer_code = ?'
+            )->execute([$supplierId, $insurerCode]);
+
+            return;
+        }
+        $this->db->pdo()->prepare(
+            'INSERT INTO payroll_health_isds_formats (supplier_id, insurer_code, attachment_format, updated_by)
+             VALUES (?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE attachment_format = VALUES(attachment_format), updated_by = VALUES(updated_by)'
+        )->execute([$supplierId, $insurerCode, $format, $userId]);
+    }
+
     /**
      * @return array{
      *   business_id:?string,name:string,street:?string,house_number:?string,

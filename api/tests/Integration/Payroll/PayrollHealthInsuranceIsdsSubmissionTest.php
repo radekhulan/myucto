@@ -829,7 +829,7 @@ final class PayrollHealthInsuranceIsdsSubmissionTest extends TestCase
         self::assertNull($repository->findDispatchOutboxForSubmission($this->supplierId, 'production', $submission));
     }
 
-    public function testVzpPpzFromBeforeTheSchemaChangeRequiresReviewAndKeepsTheOriginalPdf(): void
+    public function testVzpPpzPreparedInDecemberStaysTheSamePdfInJanuary(): void
     {
         $this->clock->modify('2026-12-31 23:59:59');
         $legacy = $this->readySubmission('vzp-ppz-decem-pdf', '111');
@@ -839,7 +839,7 @@ final class PayrollHealthInsuranceIsdsSubmissionTest extends TestCase
         $frozen = $this->outbox->artifactFor($this->supplierId, $id);
         $this->clock->sleep(1);
         $review = $this->isds->enqueue($this->supplierId, $legacy, '111', null);
-        self::assertTrue($review['attachment']['review_required']);
+        self::assertFalse($review['attachment']['review_required']);
         self::assertFalse($review['created']);
         self::assertSame($id, $review['outbox_id']);
         self::assertSame($frozen, $this->outbox->artifactFor($this->supplierId, $id));
@@ -849,36 +849,77 @@ final class PayrollHealthInsuranceIsdsSubmissionTest extends TestCase
         self::assertFalse($queued['attachment']['review_required']);
     }
 
-    public function testVzpHozWithDecemberPdfRequiresReprepareWhenEnqueuedInJanuary(): void
+    public function testVzpHozTakesPdfInJanuaryButNotXmlAlone(): void
     {
-        $draft = $this->readyBulkNotificationSubmission('december-pdf', '111', xml: self::XML, pdf: true);
+        $pdf = $this->readyBulkNotificationSubmission('december-pdf', '111', pdf: true);
         $this->clock->modify('2027-01-01');
+        self::assertSame('text_pdf', $this->isds->enqueue($this->supplierId, $pdf, '111', null)['attachment']['format']);
 
-        try {
-            $this->isds->enqueue($this->supplierId, $draft, '111', null);
-            self::fail('Příloha HOZ musí odpovídat formátu účinnému v den zařazení.');
-        } catch (SubmissionChannelException $e) {
-            self::assertSame('health_submission_reprepare_required', $e->errorCode);
-        }
-        $fresh = $this->readyBulkNotificationSubmission('january-xml', '111', xml: self::XML, vzp4: true);
-        $ready = $this->isds->enqueue($this->supplierId, $fresh, '111', null);
-        self::assertSame('xml', $ready['attachment']['format']);
+        $xmlOnly = $this->readyBulkNotificationSubmission('xml-alone', '111', vzp4: true);
+        $this->expectExceptionObject(new SubmissionChannelException(
+            'health_submission_reprepare_required',
+            'Pojišťovna teď přijímá HOZ v jiném formátu přílohy, než v jakém je tato příprava.'
+                . ' Na záložce Zdravotní pojišťovny vyberte události a sestavte nové hromadné oznámení (HOZ).'
+                . ' Původní přípravu můžete zrušit ve frontě podání.',
+            409,
+        ));
+        $this->isds->enqueue($this->supplierId, $xmlOnly, '111', null);
     }
 
-    #[\PHPUnit\Framework\Attributes\TestWith(['201'])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['209'])]
-    public function testHozWithDecemberPdfRequiresReprepareForOtherInsurersToo(string $insurer): void
+    public function testPdfWithXmlInTheOldSchemaIsNotDispatched(): void
     {
-        $draft = $this->readyBulkNotificationSubmission('december-pdf', $insurer, xml: self::XML, pdf: true);
         $this->clock->modify('2027-01-04');
+        $stale = $this->readyBulkNotificationSubmission('stale-xml', '111', pdf: true, both: true);
 
         try {
-            $this->isds->enqueue($this->supplierId, $draft, $insurer, null);
-            self::fail('Příloha HOZ musí odpovídat formátu účinnému v den zařazení.');
+            $this->isds->enqueue($this->supplierId, $stale, '111', null);
+            self::fail('Ani druhá příloha nesmí odejít ve staré struktuře.');
         } catch (SubmissionChannelException $e) {
             self::assertSame('health_submission_reprepare_required', $e->errorCode);
-            self::assertStringContainsString('Zdravotní pojišťovny', $e->getMessage());
+            self::assertStringContainsString('4.0', $e->getMessage());
         }
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['111'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['201'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['209'])]
+    public function testPdfAndXmlLeaveInOneMessage(string $insurer): void
+    {
+        $this->clock->modify('2027-01-04');
+        $submission = $this->readyBulkNotificationSubmission('both', $insurer, pdf: true, vzp4: $insurer === '111', both: true);
+        $queued = $this->isds->enqueue($this->supplierId, $submission, $insurer, $this->userId);
+        $id = (int) $queued['outbox_id'];
+        self::assertSame('text_pdf_and_xml', $queued['attachment']['format']);
+        self::assertFalse($queued['attachment']['review_required']);
+
+        $listed = array_column($this->outbox->listPageForSupplier($this->supplierId, 'production', 50, 0)['items'], null, 'id')[$id];
+        $pdf = $this->outbox->artifactFor($this->supplierId, $id);
+        $xml = $this->outbox->artifactFor($this->supplierId, $id, true);
+        self::assertSame($queued['attachment']['companion_filename'], $listed['companion_filename']);
+        self::assertSame($listed['companion_filename'], $xml['filename']);
+
+        $transport = new FakeIsdsTransport();
+        $result = $this->dispatchByIsds($transport, $id);
+
+        self::assertTrue($result['dispatched'], (string) ($result['row']['last_error_message'] ?? ''));
+        self::assertCount(1, $transport->sentMessages);
+        self::assertSame([
+            ['filename' => $pdf['filename'], 'mime' => 'application/pdf', 'bytes' => self::PDF],
+            ['filename' => $xml['filename'], 'mime' => 'application/xml', 'bytes' => self::XML],
+        ], $transport->sentMessages[0]['files']);
+        self::assertStringEndsWith('.pdf', $pdf['filename']);
+        self::assertStringEndsWith('.xml', $xml['filename']);
+    }
+
+    public function testSingleAttachmentHasNoCompanion(): void
+    {
+        $id = (int) $this->isds->enqueue($this->supplierId, $this->readySubmission('single', '211'), '211', $this->userId)['outbox_id'];
+        $transport = new FakeIsdsTransport();
+        self::assertTrue($this->dispatchByIsds($transport, $id)['dispatched']);
+        self::assertCount(1, $transport->sentMessages[0]['files']);
+
+        $this->expectException(SubmissionChannelException::class);
+        $this->outbox->artifactFor($this->supplierId, $id, true);
     }
 
     public function testHozFormatThatDoesNotChangeStaysSendableInJanuary(): void
@@ -894,24 +935,18 @@ final class PayrollHealthInsuranceIsdsSubmissionTest extends TestCase
     #[\PHPUnit\Framework\Attributes\TestWith(['111'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['201'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['209'])]
-    public function testHozQueuedInDecemberCannotBeSentAsPdfInJanuary(string $insurer): void
+    public function testHozQueuedInDecemberAsPdfStillLeavesInJanuary(string $insurer): void
     {
         $this->clock->modify('2026-12-31 23:59:59');
-        $submission = $this->readyBulkNotificationSubmission('queued-december-pdf', $insurer, xml: self::XML, pdf: true);
+        $submission = $this->readyBulkNotificationSubmission('queued-december-pdf', $insurer, pdf: true);
         $id = (int) $this->isds->enqueue($this->supplierId, $submission, $insurer, $this->userId)['outbox_id'];
-        $frozen = $this->outbox->artifactFor($this->supplierId, $id);
-        self::assertSame('application/pdf', $frozen['mime']);
 
         $this->clock->sleep(1);
         $transport = new FakeIsdsTransport();
-        $result = $this->dispatchByIsds($transport, $id);
-        self::assertFalse($result['dispatched']);
-        self::assertSame('health_submission_reprepare_required', $result['row']['last_error_code']);
-        self::assertSame([], $transport->sentMessages);
-        self::assertSame($frozen, $this->outbox->artifactFor($this->supplierId, $id));
+        self::assertTrue($this->dispatchByIsds($transport, $id)['dispatched']);
+        self::assertSame(['application/pdf'], array_column($transport->sentMessages[0]['files'], 'mime'));
     }
 
-    #[\PHPUnit\Framework\Attributes\TestWith(['111'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['201'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['209'])]
     public function testHozPreparedInJanuaryIsDispatchedAsXml(string $insurer): void
@@ -1062,6 +1097,7 @@ final class PayrollHealthInsuranceIsdsSubmissionTest extends TestCase
         string $xml = self::XML,
         bool $pdf = false,
         bool $vzp4 = false,
+        bool $both = false,
     ): int {
         $obligation = $this->obligations->register(
             $this->supplierId,
@@ -1102,7 +1138,7 @@ final class PayrollHealthInsuranceIsdsSubmissionTest extends TestCase
             'application/xml',
             $xml,
             $vzp4 ? 'vzp-hoz-4.0' : '2026.1',
-            $vzp4 || in_array($insurer, ['205', '207', '213'], true) || (!$pdf && in_array($insurer, ['201', '209'], true))
+            $both || $vzp4 || in_array($insurer, ['205', '207', '213'], true) || (!$pdf && in_array($insurer, ['201', '209'], true))
                 ? 'health-isds-attachment.v1:xml'
                 : null,
             'health_portal',

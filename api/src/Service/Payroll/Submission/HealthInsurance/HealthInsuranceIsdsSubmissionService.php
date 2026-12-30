@@ -45,7 +45,7 @@ final readonly class HealthInsuranceIsdsSubmissionService
      * @return array{
      *   outbox_id:int,created:bool,row:array<string,mixed>,
      *   recipient:array{box_id:string,name:string},subject:string,
-     *   attachment:array{filename:string,mime:string,sha256:string,bytes:int,format:string,review_required:bool},
+     *   attachment:array{filename:string,mime:string,sha256:string,bytes:int,format:string,review_required:bool,companion_filename:?string},
      *   transport:array{automatic:bool,channel:string,reason:?string}
      * }
      */
@@ -127,19 +127,19 @@ final readonly class HealthInsuranceIsdsSubmissionService
             );
         }
 
-        [$format, $artifactKind, $artifactId] = $this->frozenAttachment(
+        [$format, $xmlId, $pdfId] = $this->frozenAttachment(
             $supplierId,
             $environment,
             $submissionId,
         );
-        $mimeType = match ($format) {
-            HealthInsurerIsdsAttachmentFormat::Xml => 'application/xml',
-            HealthInsurerIsdsAttachmentFormat::TextPdf => 'application/pdf',
-            HealthInsurerIsdsAttachmentFormat::None => throw new \LogicException(
-                'MIME přílohy ISDS nebylo určeno.',
-            ),
-        };
+        // Fronta nese hlavní přílohu. Druhou podobu dohledá odeslání u téhož podání.
+        [$artifactId, $artifactKind, $mimeType] = $pdfId !== null
+            ? [$pdfId, 'outbound_pdf', 'application/pdf']
+            : [(int) $xmlId, 'outbound_xml', 'application/xml'];
         $artifact = $this->submissions->findArtifact($supplierId, $artifactId);
+        $xmlXsdVersion = $xmlId === null
+            ? null
+            : ($this->submissions->findArtifact($supplierId, $xmlId)['xsd_version'] ?? null);
         if ($artifact === null
             || (string) $artifact['environment'] !== $environment
             || (string) $artifact['artifact_kind'] !== $artifactKind
@@ -155,7 +155,7 @@ final readonly class HealthInsuranceIsdsSubmissionService
 
         $bulkNotification = $agendaCode === HealthInsuranceSubmissionService::AGENDA_BULK_NOTIFICATION;
         if ($bulkNotification) {
-            $this->bulkDispatchPolicy->assertCurrent($insurerCode, $mimeType, $artifact['xsd_version']);
+            $this->bulkDispatchPolicy->assertCurrent($insurerCode, $format, $xmlXsdVersion);
             $this->assertNoDuplicateBulkLines($supplierId, $environment, $submissionId, (string) $obligation['subject_reference']);
         }
 
@@ -222,7 +222,10 @@ final readonly class HealthInsuranceIsdsSubmissionService
                 'bytes' => (int) $artifact['byte_size'],
                 'format' => $format->value,
                 'review_required' => !$bulkNotification
-                    && $this->bulkDispatchPolicy->paymentOverviewNeedsReview($channel, $format, $artifact['xsd_version']),
+                    && $this->bulkDispatchPolicy->paymentOverviewNeedsReview($channel, $format, $xmlXsdVersion),
+                'companion_filename' => $pdfId !== null && $xmlId !== null
+                    ? SubmissionOutboxRepository::companionFilename((string) $row['artifact_filename'])
+                    : null,
             ],
             'transport' => $this->transportAvailability($supplierId, $environment, $userId),
         ];
@@ -308,42 +311,25 @@ final readonly class HealthInsuranceIsdsSubmissionService
         }
     }
 
-    /** @return array{HealthInsurerIsdsAttachmentFormat,string,int} */
+    /** @return array{HealthInsurerIsdsAttachmentFormat,?int,?int} formát, ID XML, ID PDF */
     private function frozenAttachment(
         int $supplierId,
         string $environment,
         int $submissionId,
     ): array {
-        /** @var list<array{0:HealthInsurerIsdsAttachmentFormat,1:string}> $candidates */
-        $candidates = [
-            [HealthInsurerIsdsAttachmentFormat::Xml, 'outbound_xml'],
-            [HealthInsurerIsdsAttachmentFormat::TextPdf, 'outbound_pdf'],
-        ];
-        /** @var list<array{0:HealthInsurerIsdsAttachmentFormat,1:string,2:int}> $frozen */
-        $frozen = [];
-        foreach ($candidates as [$format, $artifactKind]) {
-            $artifactId = $this->submissions->findOutboundArtifactIdByCatalogVersion(
+        $find = fn (HealthInsurerIsdsAttachmentFormat $part, string $kind): ?int =>
+            $this->submissions->findOutboundArtifactIdByCatalogVersion(
                 $supplierId,
                 $environment,
                 $submissionId,
-                $artifactKind,
-                HealthInsuranceSubmissionService::isdsAttachmentCatalogVersion(
-                    $format,
-                ),
+                $kind,
+                HealthInsuranceSubmissionService::isdsAttachmentCatalogVersion($part),
             );
-            if ($artifactId !== null) {
-                $frozen[] = [$format, $artifactKind, $artifactId];
-            }
-        }
-        if (count($frozen) === 1) {
-            return $frozen[0];
-        }
-        if (count($frozen) > 1) {
-            throw new SubmissionChannelException(
-                'health_submission_attachment_ambiguous',
-                'Připravené podání má více zmrazených formátů přílohy ISDS.',
-                409,
-            );
+        $xmlId = $find(HealthInsurerIsdsAttachmentFormat::Xml, 'outbound_xml');
+        $pdfId = $find(HealthInsurerIsdsAttachmentFormat::TextPdf, 'outbound_pdf');
+        $format = HealthInsurerIsdsAttachmentFormat::fromParts($pdfId !== null, $xmlId !== null);
+        if ($format !== HealthInsurerIsdsAttachmentFormat::None) {
+            return [$format, $xmlId, $pdfId];
         }
 
         throw new SubmissionChannelException(

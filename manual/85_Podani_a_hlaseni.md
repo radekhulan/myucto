@@ -2857,14 +2857,14 @@ pojmenuje; uvidíte ho u výsledku sestavení (**Vyplněn úřední tiskopis**,
 nebo **Vlastní čitelná sestava**) i v patce vytištěného dokumentu, nikdy se
 nezamlčí.
 
-Pro HOZ u VZP (111) MyÚčto od 1. 1. 2027 používá XML 4.0 i pro prosincové
-události, které se teprve budou podávat. Zkontrolujte v archivu, zda starší
-PDF již odešlo. Pokud stále čeká ve frontě, zrušte neodeslanou zprávu a
-sestavte HOZ znovu ze stejných událostí. Podklady dřívějších příprav i
-odeslaných oznámení zůstanou v historii.
-Stejně postupujte u VoZP (201) a ZPŠ (209), které od 1. 1. 2027 místo PDF
-přijímají XML. HOZ v dřívějším formátu aplikace neodešle a vyzve k nové
-přípravě.
+XML pro HOZ u VZP (111) připravuje MyÚčto od 1. 1. 2027 ve verzi 4.0,
+i pro prosincové události, které se teprve budou podávat. Do datové schránky
+VZP ale dál odchází PDF. XML stáhnete tlačítkem **Stáhnout XML** a nahrajete
+ho sami ve VZP Pointu. Podejte vždy jen jednou z těchto cest.
+
+HOZ v PDF připravené v prosinci pro VZP, VoZP (201) nebo ZPŠ (209) můžete
+odeslat i v lednu. Kdyby příprava byla ve formátu, který pojišťovna už
+nepřijímá, aplikace ji neodešle a vyzve k nové.
 [Metodika VZP k předávání dat](https://www.vzp.cz/platci/informace/povinnosti-platcu-metodika/3-8-predavani-dat-pres-portal-vzp)
 
 HOZ i PPZ se podávají přímo zdravotní pojišťovně i po zavedení JMHZ. Tento
@@ -2874,13 +2874,29 @@ a datem přípravy. [Stanovisko VZP k JMHZ, HOZ a PPZ](https://www.vzp.cz/o-nas/
 <!-- cols: 12 28 60 -->
 | Kód | Pojišťovna | Formát připravený pro ISDS |
 |---|---|---|
-| 111 | VZP ČR | strojově čitelné PDF do 31. 12. 2026, od 1. 1. 2027 XML (HOZ 4.0, PPZ 11.0) |
-| 201 | VoZP ČR | strojově čitelné PDF do 31. 12. 2026, poté společné XML. Před odesláním ověřte formát u VoZP |
-| 205 | ČPZP | XML podle zveřejněného schématu |
-| 207 | OZP | XML, od 1. 1. 2027 MyÚčto připravuje HOZ 4.0 a PPZ 11.0 |
-| 209 | ZPŠ | strojově čitelné PDF do 31. 12. 2026, poté společné XML. Před odesláním XML datovou schránkou ověřte formát u ZPŠ |
-| 211 | ZP MV ČR | strojově čitelné PDF; nový XML/B2B kanál je oddělený |
-| 213 | RBP | XML podle zveřejněného schématu |
+| 111 | VZP ČR | strojově čitelné PDF. Od 1. 1. 2027 lze zvolit PDF i XML |
+| 201 | VoZP ČR | PDF do 31. 12. 2026, od 1. 1. 2027 PDF i XML. Lze zvolit jen PDF nebo jen XML |
+| 205 | ČPZP | jen XML podle zveřejněného schématu, bez dalších příloh |
+| 207 | OZP | jen XML, od 1. 1. 2027 HOZ 4.0 a PPZ 11.0 |
+| 209 | ZPŠ | PDF do 31. 12. 2026, od 1. 1. 2027 PDF i XML. Lze zvolit jen PDF nebo jen XML |
+| 211 | ZP MV ČR | jen strojově čitelné PDF; nový XML/B2B kanál je oddělený |
+| 213 | RBP | XML podle zveřejněného schématu. Lze zvolit PDF nebo PDF i XML |
+
+**Změna formátu.** Na záložce **Zdravotní pojišťovny** najdete v části
+**Možnosti elektronického podání** u pojišťovny pole **Příloha datové
+zprávy**. Volba platí pro celou firmu a pro nově připravená podání. Pole
+chybí tam, kde pojišťovna jinou možnost nepřipouští. Změňte ho, když vám
+pojišťovna sama sdělí, který formát chce.
+
+Při volbě **PDF i XML v jedné zprávě** je PDF hlavní příloha a XML druhá.
+Obě mají stejný obsah. Posíláte-li zprávu ručně, stáhněte z fronty oba
+soubory a přiložte je k téže zprávě.
+
+VZP v pokynech e-Podatelny doporučuje pro PPZ i HOZ dokument PDF. Přijetí XML
+datovou schránkou nezveřejnila, od roku 2027 ho uvádí pro VZP Point.
+[e-Podatelna VZP](https://www.vzp.cz/e-vzp/epodatelna) VoZP a ZPŠ závazný
+formát pro rok 2027 jednoznačně neuvádějí, proto k nim odchází obojí.
+[Elektronická komunikace s VoZP](https://www.vozp.cz/elektronicka-komunikace), [ZPŠ pro zaměstnavatele](https://www.zpskoda.cz/zamestnavatele-zamestnanci)
 
 ZP MV ČR pro datovou schránku v roce 2027 uvádí PDF. Nová datová věta XML,
 ruční eKomunikace a přímé B2B mají vlastní postupy. [Pokyny ZP MV ČR od 1. 1. 2027](https://www.zpmvcr.cz/o-nas/aktuality/aktualni-informace-pro-zamestnavatele-a-osvc-prechod-na-nove-elektronicke-formaty)
@@ -2896,8 +2912,9 @@ připravujete prosincový PPZ. Neodeslanou přípravu ve starém formátu nahrad
 nová příprava sama; původní zůstane v historii jako **Včas zrušeno**. Čeká-li
 přehled ve frontě datové schránky, nejdřív tam neodeslanou zprávu zrušte.
 Přehled, který už odešel, se znovu nepřipravuje a tlačítko pro stažení vrátí
-soubor, který pojišťovna dostala. Pokud má sídlo jen číslo popisné,
-ověřte u VZP vyplnění povinného pole Ulice nebo použijte formulář ve VZP Pointu.
+soubor, který pojišťovna dostala. Má-li sídlo jen číslo popisné bez ulice,
+odešlete VZP datovou schránkou PDF. Nové XML ulici vyžaduje, ve VZP Pointu
+proto v takovém případě použijte webový formulář.
 
 Pro oznámení zaměstnavatele (HOZ) VoZP používá MyÚčto schránku ústředí
 `p3aaext`. Pro přehled o platbě pojistného (PPZ) používá schránku pobočky

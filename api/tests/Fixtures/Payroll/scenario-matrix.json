@@ -377,7 +377,7 @@
       "cells": {
         "prelom_roku": {
           "tests": [
-            "PayrollHealthInsuranceIsdsSubmissionTest::testHozWithDecemberPdfRequiresReprepareForOtherInsurersToo"
+            "PayrollHealthInsuranceIsdsSubmissionTest::testHozQueuedInDecemberAsPdfStillLeavesInJanuary"
           ]
         },
         "prevzato": {

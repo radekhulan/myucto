@@ -344,6 +344,7 @@ final readonly class SubmissionOutboxService
             artifactBytes: $artifact['bytes'],
             artifactSha256: $currentSha,
             correlationReference: (string) $claimed['correlation_reference'],
+            companions: $artifact['companions'] ?? [],
         );
 
         $result = $channel->send($submission, $context);
@@ -1259,7 +1260,7 @@ final readonly class SubmissionOutboxService
      *
      * @return array{filename:string,mime:string,bytes:string,sha256:string,claimed_sha256:string}
      */
-    public function artifactFor(int $supplierId, int $id): array
+    public function artifactFor(int $supplierId, int $id, bool $companion = false): array
     {
         $row = $this->outbox->find($supplierId, $id);
         if ($row === null) {
@@ -1282,6 +1283,17 @@ final readonly class SubmissionOutboxService
                 'Soubor podání se nepodařilo načíst. Vygenerujte podklad znovu.',
                 409,
             );
+        }
+        if ($companion) {
+            $file = $artifact['companions'][0] ?? throw new SubmissionChannelException(
+                'artifact_missing',
+                'Tato zpráva má jen jednu přílohu.',
+                404,
+            );
+            $sha = hash('sha256', $file['bytes']);
+
+            // Druhá příloha je zmrazená u podání a její otisk ověřilo už čtení.
+            return $file + ['sha256' => $sha, 'claimed_sha256' => $sha];
         }
 
         return [

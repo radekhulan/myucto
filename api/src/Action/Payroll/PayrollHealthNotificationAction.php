@@ -8,6 +8,7 @@ use MyInvoice\Http\Json;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Payroll\PayrollModuleAccess;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceOverviewException;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissionService;
@@ -29,6 +30,7 @@ final class PayrollHealthNotificationAction
     public function __construct(
         private readonly HealthInsuranceSubmissionService $service,
         private readonly PayrollModuleAccess $access,
+        private readonly ActivityLogger $logger,
     ) {}
 
     /** Schopnosti agendy: schémata, kanály po pojišťovnách, katalog povinností. */
@@ -44,6 +46,47 @@ final class PayrollHealthNotificationAction
             $response,
             $this->service->capability($this->currentSupplierId($request)),
         );
+    }
+
+    /**
+     * Formát přílohy datové zprávy pro jednu pojišťovnu.
+     *
+     * @param array{insurerCode:string} $args
+     */
+    public function saveIsdsFormat(
+        Request $request,
+        Response $response,
+        array $args,
+    ): Response {
+        if (!$this->guard($request, $response, AccessLevel::WRITE, $error)) {
+            return $this->guardFailure($error);
+        }
+        $body = $request->getParsedBody();
+        $format = is_array($body) && is_string($body['format'] ?? null) ? $body['format'] : '';
+        $supplierId = $this->currentSupplierId($request);
+
+        try {
+            $result = $this->service->saveIsdsAttachmentFormat(
+                $supplierId,
+                $args['insurerCode'],
+                $format,
+                $this->userId($request),
+            );
+        } catch (HealthNotificationException $exception) {
+            return Json::error($response, $exception->errorCode, $exception->getMessage(), 422);
+        }
+        $this->logger->log(
+            'payroll_health_isds_format_changed',
+            $this->userId($request),
+            'supplier',
+            $supplierId,
+            ['insurer_code' => $args['insurerCode'], 'from' => $result['previous'], 'to' => $format],
+            null,
+            null,
+            $supplierId,
+        );
+
+        return Json::ok($response, ['channel' => $result['channel']]);
     }
 
     /** @param array{employmentId:string} $args */

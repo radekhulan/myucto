@@ -74,15 +74,36 @@ final class HealthInsurerChannelCatalogTest extends TestCase
         }
     }
 
-    /**
-     * Přechodné období pro dosavadní formáty končí 31. 12. 2026, potom zůstává
-     * jen jednotná datová věta. Od ledna 2027 tak u žádné pojišťovny nesmí
-     * chybět formát přílohy, jinak by nešlo vyrobit ani PPZ za 12/2026.
-     */
-    public function testLegacyPdfTransitionEndsWithTheSharedXmlFrom2027(): void
+    public function testCompanyMayChooseOnlyWhatTheInsurerDoesNotExclude(): void
     {
         $catalog = new HealthInsurerChannelCatalog();
-        foreach (['111', '201', '209'] as $insurerCode) {
+        $options = [];
+        foreach ($catalog->channels() as $code => $channel) {
+            $options[$code] = array_column($channel->isdsAttachmentOptionsOn('2027-01-01'), 'value');
+        }
+        self::assertSame([
+            '111' => ['text_pdf', 'text_pdf_and_xml'],
+            '201' => ['text_pdf_and_xml', 'text_pdf', 'xml'],
+            // ČPZP další přílohy zakazuje, OZP přijímá jen XML, ZP MV datovou schránkou jen PDF.
+            '205' => ['xml'],
+            '207' => ['xml'],
+            '209' => ['text_pdf_and_xml', 'text_pdf', 'xml'],
+            '211' => ['text_pdf'],
+            '213' => ['xml', 'text_pdf', 'text_pdf_and_xml'],
+        ], $options);
+        self::assertSame([HealthInsurerIsdsAttachmentFormat::TextPdf], $catalog->forInsurer('111')->isdsAttachmentOptionsOn('2026-12-31'));
+
+        $both = HealthInsurerIsdsAttachmentFormat::TextPdfAndXml;
+        self::assertSame($both, $catalog->forInsurer('111')->isdsAttachmentFormatOn('2027-01-01', $both));
+        self::assertSame(HealthInsurerIsdsAttachmentFormat::Xml, $catalog->forInsurer('205')->isdsAttachmentFormatOn('2027-01-01', $both));
+    }
+
+    /** Od ledna 2027 nesmí u žádné pojišťovny chybět formát přílohy, jinak by nešlo vyrobit ani PPZ za 12/2026. */
+    public function testDefaultAttachmentFrom2027FollowsTheInsurerInstructions(): void
+    {
+        $catalog = new HealthInsurerChannelCatalog();
+        foreach (['111' => 'text_pdf', '201' => 'text_pdf_and_xml', '209' => 'text_pdf_and_xml'] as $insurerCode => $january) {
+            $insurerCode = (string) $insurerCode;
             $channel = $catalog->forInsurer($insurerCode);
             self::assertSame(
                 HealthInsurerIsdsAttachmentFormat::TextPdf,
@@ -90,8 +111,8 @@ final class HealthInsurerChannelCatalogTest extends TestCase
                 $insurerCode,
             );
             self::assertSame(
-                HealthInsurerIsdsAttachmentFormat::Xml,
-                $channel->isdsAttachmentFormatOn('2027-01-01'),
+                $january,
+                $channel->isdsAttachmentFormatOn('2027-01-01')->value,
                 $insurerCode,
             );
         }

@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Integration\Payroll;
 
 use MyInvoice\Action\Payroll\PayrollHealthInsuranceOverviewAction;
 use MyInvoice\Action\Payroll\PayrollHealthNotificationAction;
+use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\Payroll\PayrollComponentJmhzMappingRepository;
 use MyInvoice\Repository\Payroll\PayrollInstitutionAccountRepository;
 use MyInvoice\Repository\Payroll\PayrollSubmissionRepository;
@@ -135,6 +136,36 @@ final class PayrollE2ePodaniHealthOverviewFlowTest extends TestCase
         self::assertSame(200, $hoz->getStatusCode(), (string) $hoz->getBody());
         $hozBody = $this->json($hoz);
         self::assertTrue($hozBody['schema_validated'] ?? null, CanonicalJson::encode($hozBody));
+    }
+
+    public function testIsdsFormatEndpointKeepsTheInsurerLimitsAndRequiresWriteAccess(): void
+    {
+        $action = $this->container->get(PayrollHealthNotificationAction::class);
+        self::assertInstanceOf(PayrollHealthNotificationAction::class, $action);
+        $path = '/api/payroll/submissions/health-notifications/insurers/205/isds-format';
+        $request = $this->request('PUT', $path);
+
+        $saved = $action->saveIsdsFormat($request->withParsedBody(['format' => 'xml']), new Response(), ['insurerCode' => '205']);
+        self::assertSame(200, $saved->getStatusCode(), (string) $saved->getBody());
+        self::assertSame('xml', $this->json($saved)['channel']['isds_attachment_format']);
+
+        foreach (['text_pdf_and_xml', 'none', '', ['xml']] as $format) {
+            $rejected = $action->saveIsdsFormat($request->withParsedBody(['format' => $format]), new Response(), ['insurerCode' => '205']);
+            self::assertSame(422, $rejected->getStatusCode());
+            self::assertSame('zp_isds_attachment_option_unavailable', $this->json($rejected)['error']['code']);
+        }
+        self::assertSame(422, $action->saveIsdsFormat(
+            $request->withParsedBody(['format' => 'xml']),
+            new Response(),
+            ['insurerCode' => '999'],
+        )->getStatusCode());
+
+        $reader = $request->withAttribute(AuthMiddleware::ATTR_USER, ['id' => 0, 'role' => 'readonly']);
+        self::assertSame(403, $action->saveIsdsFormat(
+            $reader->withParsedBody(['format' => 'xml']),
+            new Response(),
+            ['insurerCode' => '205'],
+        )->getStatusCode());
     }
 
     /**

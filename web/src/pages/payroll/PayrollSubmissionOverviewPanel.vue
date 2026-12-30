@@ -652,19 +652,21 @@ async function prepareHealth(overview: PayrollHealthPaymentOverview, target: Hea
   return result
 }
 
-async function officialHealthArtifact(prepared: HealthPreparedOverview) {
+async function officialHealthArtifacts(prepared: HealthPreparedOverview) {
   const format = prepared.attachment_format ?? prepared.dispatch.channel.isds_attachment_format
-  const artifactId = format === 'text_pdf'
-    ? prepared.pdf_artifact_id
-    : prepared.artifact_id
-  const mimeType = format === 'text_pdf' ? 'application/pdf' : 'application/xml'
   const detail = await payrollApi.submissionDetail(prepared.submission_id)
-  const artifact = (artifactId !== undefined
-    ? detail.artifacts.find(candidate => candidate.id === artifactId)
-    : undefined)
-    ?? detail.artifacts.find(candidate => candidate.mime_type === mimeType)
-  if (!artifact) throw new Error('health_submission_artifact_missing')
-  return artifact
+  const pick = (artifactId: number | undefined, mimeType: string) => {
+    const artifact = (artifactId !== undefined
+      ? detail.artifacts.find(candidate => candidate.id === artifactId)
+      : undefined)
+      ?? detail.artifacts.find(candidate => candidate.mime_type === mimeType)
+    if (!artifact) throw new Error('health_submission_artifact_missing')
+    return artifact
+  }
+  return [
+    ...(format === 'text_pdf' || format === 'text_pdf_and_xml' ? [pick(prepared.pdf_artifact_id, 'application/pdf')] : []),
+    ...(format !== 'text_pdf' ? [pick(prepared.artifact_id, 'application/xml')] : []),
+  ]
 }
 
 async function downloadHealth(overview: PayrollHealthPaymentOverview) {
@@ -676,9 +678,11 @@ async function downloadHealth(overview: PayrollHealthPaymentOverview) {
   try {
     const prepared = await prepareHealth(overview, healthTarget(overview))
     if (version !== healthScopeVersion) return
-    const artifact = await officialHealthArtifact(prepared)
-    if (version !== healthScopeVersion) return
-    await payrollApi.downloadSubmissionArtifact(prepared.submission_id, artifact)
+    const artifacts = await officialHealthArtifacts(prepared)
+    for (const artifact of artifacts) {
+      if (version !== healthScopeVersion) return
+      await payrollApi.downloadSubmissionArtifact(prepared.submission_id, artifact)
+    }
   } catch (exception) {
     if (version !== healthScopeVersion) return
     healthError.value = apiErrorMessage(

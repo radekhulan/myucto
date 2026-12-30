@@ -17,8 +17,10 @@ use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
  * Portálem ZP, VZP a ZP MV ČR mají vlastní cestu.
  *
  * **Katalog je fail-closed pro přímé portálové API.** ISDS je samostatná,
- * uživatelem potvrzovaná cesta. Příloha se volí podle účinnosti: společné XML
- * nebo vytěžitelné PDF, nikdy odhadem.
+ * uživatelem potvrzovaná cesta. Každá pojišťovna má podle dne přípravy výchozí
+ * přílohu a výčet dalších, které její pokyny nevylučují; firma volí jen z nich.
+ * Kde pokyny další přílohy zakazují nebo připouštějí jediný formát (205, 207,
+ * 211), volba není.
  *
  * Co katalog naopak umožňuje: vyrobit soubor a nechat ho účetní odeslat
  * doloženou cestou — datovou schránkou nebo ručním nahráním do portálu.
@@ -147,69 +149,65 @@ final class HealthInsurerChannelCatalog
                 insurerCode: '111',
                 kind: HealthInsurerChannelKind::OwnPortal,
                 portalUrl: 'https://point.vzp.cz',
-                isdsAttachmentRules: self::pdfUntilTransitionEndThenXml(),
+                isdsAttachmentRules: self::pdfIn2026Then(HealthInsurerIsdsAttachmentFormat::TextPdf, [HealthInsurerIsdsAttachmentFormat::TextPdfAndXml]),
                 automatedDispatchDocumented: false,
                 undocumentedReasonCode:
                     self::REASON_PORTAL_DISPATCH_UNAVAILABLE,
-                note: 'VZP zveřejňuje jednotné vydání tiskopisů 2026 '
-                    . '(UNI 73.51 a UNI 76.51) i XDP šablonu pro hromadné '
-                    . 'vyplnění z účetních systémů. Pro datovou schránku '
-                    . 'MyÚčto do konce roku 2026 vyplní přímo připnutý úřední '
-                    . 'tiskopis a jeho integritu ověří proti připnutému otisku; '
-                    . 'od roku 2027 připraví HOZ podle XSD 4.0 a PPZ podle XSD 11.0.',
+                note: 'VZP pro datovou schránku doporučuje přehled i oznámení v PDF. '
+                    . 'Nové XML (HOZ 4.0, PPZ 11.0) přijímá od roku 2027 ve VZP Pointu, '
+                    . 'kam soubor nahrajete ručně. K PDF ho lze do zprávy přiložit.',
             ),
             new HealthInsurerChannel(
                 insurerCode: '201',
                 kind: HealthInsurerChannelKind::SharedPortal,
                 portalUrl: 'https://portal.vozp.cz',
-                isdsAttachmentRules: self::pdfUntilTransitionEndThenXml(),
+                isdsAttachmentRules: self::pdfIn2026Then(HealthInsurerIsdsAttachmentFormat::TextPdfAndXml, [HealthInsurerIsdsAttachmentFormat::TextPdf, HealthInsurerIsdsAttachmentFormat::Xml]),
                 automatedDispatchDocumented: false,
                 undocumentedReasonCode:
                     self::REASON_PORTAL_GATEWAY_ON_REQUEST,
-                note: 'VoZP umožňuje podání v Klientském portálu. Výchozí '
-                    . 'datová schránka pro HOZ je ústředí VoZP (p3aaext), u PPZ pobočka Olomouc. '
-                    . 'Před odesláním XML od roku 2027 ověřte formát u pojišťovny.',
+                note: 'VoZP přijímá datovou schránkou PDF i XML a závazný formát pro rok 2027 '
+                    . 'nezveřejnila, proto MyÚčto posílá obojí. Schránka pro HOZ je '
+                    . 'ústředí VoZP (p3aaext), pro PPZ pobočka Olomouc.',
             ),
             new HealthInsurerChannel(
                 insurerCode: '205',
                 kind: HealthInsurerChannelKind::SharedPortal,
                 portalUrl: 'https://portal.cpzp.cz',
-                isdsAttachmentRules: [self::xmlSince('2026-01-01')],
+                isdsAttachmentRules: [self::rule('2026-01-01', null, HealthInsurerIsdsAttachmentFormat::Xml)],
                 automatedDispatchDocumented: false,
                 undocumentedReasonCode:
                     self::REASON_PORTAL_GATEWAY_ON_REQUEST,
                 note: 'XML lze podat E-přepážkou nebo datovou schránkou. '
-                    . 'Předmět datové zprávy má obsahovat PPPZ a zpráva nemá '
+                    . 'Předmět datové zprávy má obsahovat PPPZ a zpráva nesmí '
                     . 'obsahovat další přílohy.',
             ),
             new HealthInsurerChannel(
                 insurerCode: '207',
                 kind: HealthInsurerChannelKind::SharedPortal,
                 portalUrl: 'https://portal.ozp.cz',
-                isdsAttachmentRules: [self::xmlSince('2026-01-01')],
+                isdsAttachmentRules: [self::rule('2026-01-01', null, HealthInsurerIsdsAttachmentFormat::Xml)],
                 automatedDispatchDocumented: false,
                 undocumentedReasonCode:
                     self::REASON_PORTAL_GATEWAY_ON_REQUEST,
-                note: 'XML lze podat Portálem ZP nebo datovou schránkou OZP. '
+                note: 'OZP za elektronické podání považuje jen XML. Lze ho podat Portálem ZP nebo datovou schránkou. '
                     . 'MyÚčto od roku 2027 připravuje HOZ ve verzi 4.0 a PPZ ve verzi 11.0 podle formulářů OZP.',
             ),
             new HealthInsurerChannel(
                 insurerCode: '209',
                 kind: HealthInsurerChannelKind::SharedPortal,
                 portalUrl: 'https://portal.zpskoda.cz',
-                isdsAttachmentRules: self::pdfUntilTransitionEndThenXml(),
+                isdsAttachmentRules: self::pdfIn2026Then(HealthInsurerIsdsAttachmentFormat::TextPdfAndXml, [HealthInsurerIsdsAttachmentFormat::TextPdf, HealthInsurerIsdsAttachmentFormat::Xml]),
                 automatedDispatchDocumented: false,
                 undocumentedReasonCode:
                     self::REASON_SHARED_MESSAGE_UNCONFIRMED,
-                note: 'ZPŠ uvádí Portál ZP a přijímání dosavadních příloh ve '
-                    . 'formátu PDF do konce roku 2026. Před odesláním XML '
-                    . 'datovou schránkou od roku 2027 ověřte formát u pojišťovny.',
+                note: 'ZPŠ uvádí pro datovou schránku PDF, dosavadní formáty ale výslovně '
+                    . 'zaručuje jen do konce roku 2026. MyÚčto proto od roku 2027 posílá PDF i XML.',
             ),
             new HealthInsurerChannel(
                 insurerCode: '211',
                 kind: HealthInsurerChannelKind::OwnPortal,
                 portalUrl: 'https://eforms.zpmvcr.cz',
-                isdsAttachmentRules: [self::pdfSince('2026-01-01')],
+                isdsAttachmentRules: [self::rule('2026-01-01', null, HealthInsurerIsdsAttachmentFormat::TextPdf)],
                 automatedDispatchDocumented: false,
                 undocumentedReasonCode: self::REASON_PORTAL_DISPATCH_UNAVAILABLE,
                 note: 'ZP MV přijímá přes datovou schránku strojově čitelné '
@@ -221,12 +219,12 @@ final class HealthInsurerChannelCatalog
                 insurerCode: '213',
                 kind: HealthInsurerChannelKind::SharedPortal,
                 portalUrl: 'https://portal.rbp-zp.cz',
-                isdsAttachmentRules: [self::xmlSince('2026-01-01')],
+                isdsAttachmentRules: [self::rule('2026-01-01', null, HealthInsurerIsdsAttachmentFormat::Xml, [HealthInsurerIsdsAttachmentFormat::TextPdf, HealthInsurerIsdsAttachmentFormat::TextPdfAndXml])],
                 automatedDispatchDocumented: false,
                 undocumentedReasonCode:
                     self::REASON_SHARED_MESSAGE_UNCONFIRMED,
-                note: 'Přehled lze podat Portálem ZP, aplikací my213 nebo '
-                    . 'datovou schránkou ve formátu XML.',
+                note: 'RBP přijímá datovou schránkou nebo aplikací my213 XML '
+                    . 'i strojově čitelné PDF.',
             ),
         ];
 
@@ -238,52 +236,39 @@ final class HealthInsurerChannelCatalog
         return $indexed;
     }
 
-    /** @return array{from:string,to:null,format:HealthInsurerIsdsAttachmentFormat} */
-    private static function xmlSince(string $from): array
-    {
-        return [
-            'from' => $from,
-            'to' => null,
-            'format' => HealthInsurerIsdsAttachmentFormat::Xml,
-        ];
-    }
-
-    /** @return array{from:string,to:null,format:HealthInsurerIsdsAttachmentFormat} */
-    private static function pdfSince(string $from): array
-    {
-        return [
-            'from' => $from,
-            'to' => null,
-            'format' => HealthInsurerIsdsAttachmentFormat::TextPdf,
-        ];
-    }
-
-    /** @return array{from:string,to:string,format:HealthInsurerIsdsAttachmentFormat} */
-    private static function pdfBetween(string $from, string $to): array
-    {
+    /**
+     * @param list<HealthInsurerIsdsAttachmentFormat> $alternatives
+     * @return array{from:string,to:?string,format:HealthInsurerIsdsAttachmentFormat,options:list<HealthInsurerIsdsAttachmentFormat>}
+     */
+    private static function rule(
+        string $from,
+        ?string $to,
+        HealthInsurerIsdsAttachmentFormat $format,
+        array $alternatives = [],
+    ): array {
         return [
             'from' => $from,
             'to' => $to,
-            'format' => HealthInsurerIsdsAttachmentFormat::TextPdf,
+            'format' => $format,
+            'options' => [$format, ...$alternatives],
         ];
     }
 
     /**
-     * Dosavadní elektronické formáty (PDF s čitelnou textovou vrstvou) se
-     * přijímají jen v přechodném období do 31. 12. 2026; potom zůstává jen
-     * nový jednotný formát (ČPZP Změny 2026, oddíl Přechod na nové formáty).
-     * Jednotnou datovou větou je XSD sedmi pojišťoven (autor VZP), takže od
-     * 1. 1. 2027 se příloha přepne na společné XML. Bez navazujícího pravidla
-     * by od ledna 2027 nešel vyrobit ani soubor pro ruční podání.
+     * Do konce roku 2026 PDF s textovou vrstvou, protože nová datová věta se
+     * přijímá až od 1. 1. 2027. Potom výchozí formát podle pojišťovny a další,
+     * které její pokyny nevylučují.
      *
-     * @return list<array{from:string,to:?string,format:HealthInsurerIsdsAttachmentFormat}>
+     * @param list<HealthInsurerIsdsAttachmentFormat> $alternatives
+     * @return list<array{from:string,to:?string,format:HealthInsurerIsdsAttachmentFormat,options:list<HealthInsurerIsdsAttachmentFormat>}>
      */
-    private static function pdfUntilTransitionEndThenXml(): array
-    {
+    private static function pdfIn2026Then(
+        HealthInsurerIsdsAttachmentFormat $format,
+        array $alternatives,
+    ): array {
         return [
-            self::pdfBetween('2026-01-01', self::LEGACY_FORMAT_TRANSITION_END),
-            self::xmlSince('2027-01-01'),
+            self::rule('2026-01-01', self::LEGACY_FORMAT_TRANSITION_END, HealthInsurerIsdsAttachmentFormat::TextPdf),
+            self::rule('2027-01-01', null, $format, $alternatives),
         ];
     }
-
 }

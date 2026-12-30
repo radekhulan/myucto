@@ -63,7 +63,7 @@
     "MyInvoice\\Tests\\Unit\\Payroll\\Submission\\HealthInsuranceXmlSerializerTest::testZeroEmployeeOverviewIsRefusedWithAnExplanation",
     "MyInvoice\\Tests\\Unit\\Payroll\\Submission\\HealthInsurerChannelCatalogTest::testAttachmentMatrixHasExplicitStartAndEndBoundaries",
     "MyInvoice\\Tests\\Unit\\Payroll\\Submission\\HealthInsurerChannelCatalogTest::testCurrentAttachmentMatrixCoversAllSevenInsurers",
-    "MyInvoice\\Tests\\Unit\\Payroll\\Submission\\HealthInsurerChannelCatalogTest::testLegacyPdfTransitionEndsWithTheSharedXmlFrom2027",
+    "MyInvoice\\Tests\\Unit\\Payroll\\Submission\\HealthInsurerChannelCatalogTest::testDefaultAttachmentFrom2027FollowsTheInsurerInstructions",
     "MyInvoice\\Tests\\Unit\\Payroll\\Submission\\HealthInsurerChannelCatalogTest::testZpMvKeepsPdfForIsdsAfterThe2026Transition",
     "MyInvoice\\Tests\\Unit\\Payroll\\Submission\\HealthNotificationDutyTest::testCorrectivePaymentOverviewRunsFromTheDayTheErrorWasFound",
     "MyInvoice\\Tests\\Unit\\Payroll\\Submission\\HealthNotificationDutyTest::testCorrectivePaymentOverviewShiftsToWorkingDay",
@@ -83,7 +83,7 @@
     "MyInvoice\\Tests\\Integration\\Payroll\\PayrollE2ePodaniHealthOverviewFlowTest::testCorrectionAfterFiledOverviewProducesCorrectiveOverview",
     "MyInvoice\\Tests\\Integration\\Payroll\\PayrollE2ePodaniHealthOverviewFlowTest::testMissingInsurerAccountStopsPreparationWithActionableReason",
     "MyInvoice\\Tests\\Integration\\Payroll\\PayrollHealthInsuranceSubmissionTest::testOzpOverviewUsesVersion11ForNewPreparationsAndKeepsArchivedXml",
-    "MyInvoice\\Tests\\Integration\\Payroll\\PayrollHealthInsuranceIsdsSubmissionTest::testVzpPpzFromBeforeTheSchemaChangeRequiresReviewAndKeepsTheOriginalPdf",
+    "MyInvoice\\Tests\\Integration\\Payroll\\PayrollHealthInsuranceIsdsSubmissionTest::testVzpPpzPreparedInDecemberStaysTheSamePdfInJanuary",
     "MyInvoice\\Tests\\Integration\\Payroll\\PayrollHealthInsuranceIsdsSubmissionTest::testInvalidPpzUnderItsStoredSchemaCannotEnterIsdsOutbox"
   ],
   "requirements": [

@@ -136,6 +136,7 @@ final class SubmissionOutboxAction
             $artifact = $this->outbox->artifactFor(
                 SupplierGuard::currentId($request),
                 (int) ($args['id'] ?? 0),
+                ($request->getQueryParams()['companion'] ?? '') === '1',
             );
         } catch (SubmissionChannelException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);

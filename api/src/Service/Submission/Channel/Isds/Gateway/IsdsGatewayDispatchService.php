@@ -1118,6 +1118,7 @@ final readonly class IsdsGatewayDispatchService
             artifactBytes: $artifact['bytes'],
             artifactSha256: (string) $row['artifact_sha256'],
             correlationReference: (string) $row['correlation_reference'],
+            companions: $artifact['companions'] ?? [],
         ));
         $message->assertValid();
 

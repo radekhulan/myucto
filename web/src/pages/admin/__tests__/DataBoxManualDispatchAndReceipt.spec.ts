@@ -24,6 +24,7 @@ const m = vi.hoisted(() => ({
   receiptCandidates: vi.fn(),
   matchReceipt: vi.fn(),
   markSentManually: vi.fn(),
+  downloadArtifact: vi.fn().mockResolvedValue(undefined),
   downloadReceiptsBatch: vi.fn(),
   downloadReceiptsBatchWithPassword: vi.fn(),
   choices: vi.fn().mockResolvedValue([]),
@@ -47,6 +48,7 @@ vi.mock('@/api/dataBox', () => ({
     receiptCandidates: m.receiptCandidates,
     matchReceipt: m.matchReceipt,
     markSentManually: m.markSentManually,
+    downloadArtifact: m.downloadArtifact,
     downloadReceiptsBatch: m.downloadReceiptsBatch,
     downloadReceiptsBatchWithPassword: m.downloadReceiptsBatchWithPassword,
   },
@@ -195,6 +197,19 @@ describe('DataBox — ruční odeslání a doručenka', () => {
     expect(podklad.text()).toContain('dphdp3.xml')
     // Bez značky se doručenka nespáruje sama — musí být vidět, ne schovaná.
     expect(text).toContain('DPHDP3-20260815-ABCDEF')
+  })
+
+  it('u zprávy se dvěma přílohami dá stáhnout obě', async () => {
+    const wrapper = await mountWith([submission({ artifact_filename: 'ppz.pdf', companion_filename: 'ppz.xml' })])
+    await wrapper.get('[data-test="outbox-artifact-download-step"]').trigger('click')
+    await flushPromises()
+    expect(m.downloadArtifact).toHaveBeenLastCalledWith(10, 'ppz.pdf')
+    await wrapper.get('[data-test="outbox-artifact-download-step-companion"]').trigger('click')
+    await flushPromises()
+    expect(m.downloadArtifact).toHaveBeenLastCalledWith(10, 'ppz.xml', true)
+
+    const single = await mountWith([submission()])
+    expect(single.find('[data-test="outbox-artifact-download-step-companion"]').exists()).toBe(false)
   })
 
   it('nabídne „označit jako odesláno“ i nahrání doručenky', async () => {

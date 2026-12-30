@@ -26,6 +26,8 @@ import {
   type HealthDutyItem,
   type HealthDutyKind,
   type HealthDutySummary,
+  type HealthInsurerChannel,
+  type HealthIsdsAttachmentFormat,
   type HealthPreparedOverview,
   type HealthPreparedBulkNotification,
   type HealthIsdsEnqueueResult,
@@ -727,13 +729,12 @@ function continueIsdsGateway() {
  * když podání zůstalo v `draft` s blokující výhradou — a právě tam ho účetní
  * potřebuje vidět, aby poznala, co se vyrobilo a proč to neprošlo.
  */
-async function downloadArtifact() {
+async function downloadArtifact(format: 'xml' | 'text_pdf') {
   // Výsledek se čte JEDNOU do lokální proměnné. Změna období `prepared`
   // vynuluje, a kdyby se ref četl znovu až po `await`, spadlo by stahování
   // na null uprostřed běhu.
   const result = prepared.value
   if (!result) return
-  const format = result.attachment_format ?? preparedChannel.value?.isds_attachment_format ?? 'xml'
   const artifactId = format === 'text_pdf'
     ? result.pdf_artifact_id
     : result.artifact_id
@@ -769,6 +770,50 @@ async function downloadArtifact() {
     )
   } finally {
     downloading.value = false
+  }
+}
+
+const FORMAT_LABELS: Record<HealthIsdsAttachmentFormat, string> = {
+  xml: 'payroll.health_notifications.isds_xml_supported',
+  text_pdf: 'payroll.health_notifications.isds_pdf_supported',
+  text_pdf_and_xml: 'payroll.health_notifications.isds_both_supported',
+  none: 'payroll.health_notifications.alternative_route',
+}
+
+const savingFormat = ref<string | null>(null)
+const formatError = ref<{ insurer: string; message: string } | null>(null)
+const formatSaved = ref<string | null>(null)
+
+function formatOptions(channel: HealthInsurerChannel) {
+  return (channel.isds_attachment_options ?? []).map(value => ({
+    value,
+    label: t(`payroll.health_notifications.isds_format.${value}`)
+      + (value === channel.isds_attachment_default
+        ? ` ${t('payroll.health_notifications.isds_format.default_suffix')}`
+        : ''),
+  }))
+}
+
+async function saveIsdsFormat(channel: HealthInsurerChannel, format: HealthIsdsAttachmentFormat | null) {
+  if (!format || format === channel.isds_attachment_format || savingFormat.value !== null) return
+  const code = channel.insurer_code
+  const source = capability.value
+  savingFormat.value = code
+  formatError.value = null
+  formatSaved.value = null
+  try {
+    const saved = await payrollHealthNotificationApi.saveIsdsFormat(code, format)
+    if (capability.value !== source || !source) return
+    source.channels[code] = saved
+    formatSaved.value = code
+  } catch (exception) {
+    if (capability.value !== source) return
+    formatError.value = {
+      insurer: code,
+      message: serverErrorMessage(exception, t('payroll.health_notifications.isds_format.failed')),
+    }
+  } finally {
+    savingFormat.value = null
   }
 }
 
@@ -1389,7 +1434,7 @@ onMounted(() => {
         </ul>
 
         <div v-if="capability" class="mt-4 grid grid-cols-1 gap-2 md:grid-cols-2">
-          <p
+          <div
             v-for="channel in Object.values(capability.channels)"
             :key="channel.insurer_code"
             class="rounded-lg border border-warning-500/30 bg-surface/60 p-3 text-xs text-neutral-700"
@@ -1403,11 +1448,7 @@ onMounted(() => {
                 ? 'bg-success-100 text-success-800'
                 : 'bg-neutral-100 text-neutral-700'"
             >
-              {{ t(channel.isds_attachment_format === 'xml'
-                ? 'payroll.health_notifications.isds_xml_supported'
-                : channel.isds_attachment_format === 'text_pdf'
-                  ? 'payroll.health_notifications.isds_pdf_supported'
-                  : 'payroll.health_notifications.alternative_route') }}
+              {{ t(FORMAT_LABELS[channel.isds_attachment_format]) }}
             </span>
             <span class="mt-1 block text-neutral-500">
               {{ channel.note }}
@@ -1425,7 +1466,33 @@ onMounted(() => {
               rel="noopener noreferrer"
               class="mt-1 block text-payroll-600 underline"
             >{{ channel.portal_url }}</a>
-          </p>
+            <label
+              v-if="canWrite && (channel.isds_attachment_options?.length ?? 0) > 1"
+              class="mt-2 block font-medium text-neutral-700"
+            >
+              {{ t('payroll.health_notifications.isds_format.label') }}
+              <SearchableSelect
+                :model-value="channel.isds_attachment_format"
+                class="mt-1"
+                :data-test="`health-isds-format-${channel.insurer_code}`"
+                :options="formatOptions(channel)"
+                :clearable="false"
+                :disabled="savingFormat !== null"
+                accent="payroll"
+                @update:model-value="saveIsdsFormat(channel, $event as HealthIsdsAttachmentFormat | null)"
+              />
+            </label>
+            <span
+              v-if="formatSaved === channel.insurer_code"
+              class="mt-1 block text-success-700"
+              role="status"
+            >{{ t('payroll.health_notifications.isds_format.saved') }}</span>
+            <span
+              v-if="formatError?.insurer === channel.insurer_code"
+              class="mt-1 block text-danger-700"
+              role="alert"
+            >{{ formatError.message }}</span>
+          </div>
         </div>
       </section>
 
@@ -1632,14 +1699,28 @@ onMounted(() => {
               :class="btnOutlineSm('neutral')"
               :disabled="downloading"
               data-test="health-prepare-download"
-              @click="downloadArtifact"
+              @click="downloadArtifact('xml')"
             >
               <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path :d="ICONS.download" />
               </svg>
               {{ downloading
                 ? t('payroll.health_notifications.prepare.downloading')
-                : t('payroll.health_notifications.prepare.download') }}
+                : t('payroll.health_notifications.prepare_bulk.download') }}
+            </button>
+            <button
+              type="button"
+              :class="btnOutlineSm('neutral')"
+              :disabled="downloading"
+              data-test="health-prepare-download-pdf"
+              @click="downloadArtifact('text_pdf')"
+            >
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path :d="ICONS.download" />
+              </svg>
+              {{ downloading
+                ? t('payroll.health_notifications.prepare.downloading')
+                : t('payroll.health_notifications.prepare_bulk.download_pdf') }}
             </button>
             <button
               type="button"

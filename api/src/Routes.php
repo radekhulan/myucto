@@ -2757,6 +2757,10 @@ final class Routes
                 '/submissions/health-notifications/capability',
                 [PayrollHealthNotificationAction::class, 'capability'],
             );
+            $g->put(
+                '/submissions/health-notifications/insurers/{insurerCode:[0-9]{3}}/isds-format',
+                [PayrollHealthNotificationAction::class, 'saveIsdsFormat'],
+            );
             // Přehled za období musí stát PŘED variantou s ID vztahu —
             // jinak by ji router považoval za neúplnou adresu detailu.
             $g->get(

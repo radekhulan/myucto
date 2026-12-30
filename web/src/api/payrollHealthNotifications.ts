@@ -38,7 +38,7 @@ export type HealthDutyKind =
 
 /** Jak je pravidlo doložené. `external_unverified` = ne textem zákona. */
 export type HealthSourceStatus = 'statute_verified' | 'external_unverified'
-export type HealthIsdsAttachmentFormat = 'xml' | 'text_pdf' | 'none'
+export type HealthIsdsAttachmentFormat = 'xml' | 'text_pdf' | 'text_pdf_and_xml' | 'none'
 
 export interface HealthInsurerChannel {
   insurer_code: string
@@ -49,7 +49,11 @@ export interface HealthInsurerChannel {
   address?: string | null
   recipient_source?: 'system' | 'company' | 'missing'
   portal_url?: string | null
+  /** Formát platný pro firmu: její volba, jinak výchozí formát pojišťovny. */
   isds_attachment_format: HealthIsdsAttachmentFormat
+  isds_attachment_default?: HealthIsdsAttachmentFormat
+  /** Mezi čím smí firma volit; jediná položka = pojišťovna volbu nepřipouští. */
+  isds_attachment_options?: HealthIsdsAttachmentFormat[]
   isds_attachment_rules: Array<{
     from: string
     to: string | null
@@ -330,6 +334,7 @@ export interface HealthIsdsEnqueueResult {
     bytes: number
     format: HealthIsdsAttachmentFormat
     review_required: boolean
+    companion_filename?: string | null
   }
   transport: {
     automatic: boolean
@@ -348,6 +353,12 @@ export const payrollHealthNotificationApi = {
   capability: () =>
     api.get<HealthCapability>('/payroll/submissions/health-notifications/capability')
       .then(response => response.data),
+
+  saveIsdsFormat: (insurerCode: string, format: HealthIsdsAttachmentFormat) =>
+    api.put<{ channel: HealthInsurerChannel }>(
+      `/payroll/submissions/health-notifications/insurers/${insurerCode}/isds-format`,
+      { format },
+    ).then(response => response.data.channel),
 
   /** Přehled povinností za období. Filtr i stránka jdou na SERVER. */
   duties: (period: string, filters: HealthDutyFilters = {}) =>

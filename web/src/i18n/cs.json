@@ -15046,10 +15046,20 @@
       "data_box": "Datová schránka: {id}",
       "isds_xml_supported": "XML lze připravit do ISDS",
       "isds_pdf_supported": "Vytěžitelné PDF lze připravit do ISDS",
+      "isds_both_supported": "PDF i XML lze připravit do ISDS",
+      "isds_format": {
+        "label": "Příloha datové zprávy",
+        "text_pdf": "PDF",
+        "xml": "XML",
+        "text_pdf_and_xml": "PDF i XML v jedné zprávě",
+        "default_suffix": "(výchozí)",
+        "saved": "Uloženo. Platí pro nově připravená podání.",
+        "failed": "Formát přílohy se nepodařilo uložit."
+      },
       "alternative_route": "Formát přílohy ISDS nedoložen",
       "limits": {
         "title": "Možnosti elektronického podání",
-        "no_transport": "Do odchozí fronty ISDS lze zařadit PPZ i HOZ, ale jen tam, kde je pro danou pojišťovnu doložený formát přílohy - společné XML nebo vytěžitelné PDF. Odeslání vždy výslovně potvrzuje uživatel - bránou, nebo po potvrzení v Mobilním klíči.",
+        "no_transport": "Do odchozí fronty ISDS lze zařadit PPZ i HOZ, ale jen tam, kde je pro danou pojišťovnu doložený formát přílohy - XML, vytěžitelné PDF, nebo obojí v jedné zprávě. Odeslání vždy výslovně potvrzuje uživatel - bránou, nebo po potvrzení v Mobilním klíči.",
         "manual_delivery": "Bez doloženého formátu přílohy nebo bez ID datové schránky pojišťovny zůstává i u PPZ a HOZ jen stažení a ruční podání. Stažený soubor podejte pojišťovně ručně a splnění potvrďte v inboxu povinností.",
         "undocumented_codes": "U těchto druhů povinnosti neplyne z připnutého schématu jediný kód změny, takže se nevydá vůbec: {kinds}. Odhadnout ho by znamenalo podat větu s kódem, který neplyne z ničeho.",
         "capability_failed": "Seznam kanálů pojišťoven se nepodařilo načíst. Omezení výše platí i tak - nezmizela, jen k nim chybí detail."
@@ -15132,7 +15142,7 @@
       "prepare": {
         "scope_mismatch": "Výsledek neodpovídá aktuálnímu výběru. Sestavte podání znovu.",
         "title": "Sestavení přehledu o platbě pojistného",
-        "description": "Zmrazí přehled o platbě za schválenou revizi, vytvoří společné XML i vytěžitelné PDF a XML ověří proti připnutému XSD. Pro ISDS se podle pojišťovny vybere doložený formát přílohy.",
+        "description": "Zmrazí přehled o platbě za schválenou revizi, vytvoří společné XML i vytěžitelné PDF a XML ověří proti připnutému XSD. Pro datovou schránku se použije formát přílohy nastavený u pojišťovny.",
         "action": "Sestavit větu",
         "revision": "Schválená revize",
         "revision_placeholder": "Vyberte revizi",
@@ -15149,7 +15159,6 @@
         "period": "Období",
         "due_on": "Lhůta",
         "fingerprint": "Otisk souboru",
-        "download": "Stáhnout podklad",
         "downloading": "Stahuji…",
         "download_failed": "Artefakt se nepodařilo stáhnout.",
         "artifact_missing": "K podání není uložený žádný soubor ke stažení.",
@@ -17181,6 +17190,7 @@
       "zp_insurer_code_missing": "Zaměstnanec nemá evidovanou zdravotní pojišťovnu, takže oznámení nemá komu odejít. Doplňte ji v kartě zaměstnance.",
       "zp_insurer_code_unknown": "Kód zdravotní pojišťovny není v jednotné datové větě.",
       "zp_internal_reference_invalid": "Interní identifikace podání smí obsahovat jen bezpečné znaky.",
+      "zp_isds_attachment_option_unavailable": "Tento formát přílohy datové zprávy pojišťovna nepřipouští. Vyberte některý z nabízených formátů.",
       "zp_isds_attachment_undocumented": "Pro tuto zdravotní pojišťovnu není k dnešnímu dni doložený formát přílohy datové zprávy.",
       "zp_official_form_changed": "Úřední tiskopis neodpovídá připnutému otisku. Použijte ověřenou verzi souboru, nebo otisk aktualizujte spolu s ním.",
       "zp_official_form_unavailable": "Úřední tiskopis chybí v této instalaci. Kontaktujte podporu.",

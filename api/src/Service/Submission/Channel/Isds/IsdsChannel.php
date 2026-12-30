@@ -118,11 +118,7 @@ final readonly class IsdsChannel implements SubmissionChannel, SubmissionInboxCh
                 $submission->recipientBoxId,
                 $submission->subject,
                 $submission->correlationReference,
-                [[
-                    'filename' => $submission->artifactFilename,
-                    'mime' => $submission->artifactMimeType,
-                    'bytes' => $submission->artifactBytes,
-                ]],
+                $submission->files(),
             );
         } catch (IsdsTransportTimeout $e) {
             return DispatchResult::uncertain(

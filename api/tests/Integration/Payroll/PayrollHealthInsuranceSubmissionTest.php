@@ -788,11 +788,7 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
         self::assertStringStartsWith('%PDF-', $download['bytes']);
     }
 
-    /**
-     * Po konci přechodného období (31. 12. 2026) VZP nedostane PDF tiskopis,
-     * ale jednotnou datovou větu. Dřív tu příprava i stažení končily
-     * chybou `zp_isds_attachment_undocumented`.
-     */
+    /** VZP dostane datovou schránkou dál PDF, XML 11.0 je připravené pro VZP Point. */
     public function testVzpOverviewUsesVersion11FromJanuaryEvenForAnEarlierPeriod(): void
     {
         $december = $this->serviceAt('2026-12-31 23:59:59 Europe/Prague');
@@ -812,13 +808,8 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
             $this->revisionId,
             '111',
         );
-        self::assertSame('xml', $download['format']);
-        self::assertStringContainsString('xmlns="http://vzp.cz/prehledPlatbyZamestnavatele/11"', $download['bytes']);
-        self::assertStringContainsString('<rokHlaseni>2026</rokHlaseni>', $download['bytes']);
-        self::assertStringContainsString(
-            '<kodZdravotniPojistovny>111</kodZdravotniPojistovny>',
-            $download['bytes'],
-        );
+        self::assertSame('text_pdf', $download['format']);
+        self::assertStringStartsWith('%PDF-', $download['bytes']);
 
         $prepared = $service->preparePaymentOverview(
             $this->supplierId,
@@ -830,9 +821,12 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
         self::assertTrue($prepared['schema_validated']);
         $artifact = $this->repository->findArtifact($this->supplierId, $prepared['artifact_id']);
         self::assertNotNull($artifact);
-        self::assertStringEndsWith('xml', $artifact['catalog_version']);
+        self::assertNull($artifact['catalog_version']);
         self::assertSame(HealthInsuranceSchemaCatalog::VZP_PPZ_XSD_VERSION, $artifact['xsd_version']);
-        self::assertSame($download['sha256'], $artifact['artifact_sha256']);
+        $xml = $this->submissions->artifactBytes($this->supplierId, $prepared['artifact_id']);
+        self::assertStringContainsString('xmlns="http://vzp.cz/prehledPlatbyZamestnavatele/11"', $xml);
+        self::assertStringContainsString('<rokHlaseni>2026</rokHlaseni>', $xml);
+        self::assertStringContainsString('<kodZdravotniPojistovny>111</kodZdravotniPojistovny>', $xml);
         self::assertSame($legacyPdf, $this->submissions->artifactBytes($this->supplierId, $legacy['pdf_artifact_id']));
     }
 
@@ -937,7 +931,7 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
 
         self::assertTrue($fresh['created']);
         self::assertSame('ready', $fresh['status']);
-        self::assertSame('xml', $fresh['attachment_format']);
+        self::assertSame('text_pdf', $fresh['attachment_format']);
         self::assertNotSame($old['submission_id'], $fresh['submission_id']);
         self::assertSame($fresh['submission_id'], $replay['submission_id']);
         self::assertSame(['cancelled_in_time', 'ready'], $this->overviewStatuses());
@@ -1082,14 +1076,6 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
 
             return;
         }
-        if ($oldFormat && $agenda === 'HOZ' && $state === 'ready') {
-            try {
-                $enqueue($id);
-                self::fail('HOZ ve starém formátu nesmí odejít.');
-            } catch (SubmissionChannelException $error) {
-                self::assertSame('health_submission_reprepare_required', $error->errorCode);
-            }
-        }
         if ($action === 'cancel_and_prepare_again' && $agenda === 'PPZ') {
             self::assertSame($id, $prepare()['submission_id'], 'Zařazenou zprávu nová příprava nenahrazuje.');
         }
@@ -1122,7 +1108,7 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
         self::assertSame('ready', $this->repository->findSubmission($this->supplierId, $id)['status']);
         $message = $enqueue($id);
         self::assertTrue($message['created']);
-        self::assertSame('xml', $message['attachment']['format']);
+        self::assertSame('text_pdf', $message['attachment']['format']);
         $outbox->markSentManually($this->supplierId, (int) $message['outbox_id'], $userId, '700100201');
         self::assertSame('submitted', $this->repository->findSubmission($this->supplierId, $id)['status']);
     }
@@ -1731,7 +1717,7 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
         self::assertSame('ready', $fresh['status']);
         $newXml = $this->repository->findArtifact($this->supplierId, $fresh['artifact_id']);
         self::assertSame(HealthInsuranceSchemaCatalog::VZP_HOZ_XSD_VERSION, $newXml['xsd_version']);
-        self::assertSame('health-isds-attachment.v1:xml', $newXml['catalog_version']);
+        self::assertNull($newXml['catalog_version']);
         $artifact = $this->submissions->artifactBytes($this->supplierId, $fresh['artifact_id']);
         self::assertStringContainsString('<datumZmeny>2026-12-30</datumZmeny>', $artifact);
         self::assertSame($artifact, $after->bulkNotificationDownload($this->supplierId, '2026-12', '111')['bytes']);
@@ -1751,10 +1737,45 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
 
         $after = $this->serviceAt('2027-01-01 12:00:00 Europe/Prague');
         $result = $after->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111');
+        self::assertSame('ready', $result['status']);
+        self::assertFalse($result['requires_employer_street']);
+        $overview = $after->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '111');
+        self::assertSame(['ready', 'text_pdf'], [$overview['status'], $overview['attachment_format']]);
+
+        $after->saveIsdsAttachmentFormat($this->supplierId, '111', 'text_pdf_and_xml', null);
+        $result = $after->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111');
         self::assertFalse($result['schema_validated']);
         self::assertTrue($result['requires_employer_street']);
         self::assertGreaterThan(0, $result['pdf_artifact_id']);
         self::assertTrue($after->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111')['requires_employer_street']);
+    }
+
+    public function testCompanyChoosesTheAttachmentAndNewPreparationFollowsIt(): void
+    {
+        $january = $this->serviceAt('2027-01-05 12:00:00 Europe/Prague');
+        $default = $january->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '111');
+        self::assertSame('text_pdf', $default['attachment_format']);
+
+        $saved = $january->saveIsdsAttachmentFormat($this->supplierId, '111', 'text_pdf_and_xml', null);
+        self::assertSame('text_pdf', $saved['previous']);
+        self::assertSame('text_pdf_and_xml', $saved['channel']['isds_attachment_format']);
+        self::assertSame('text_pdf', $saved['channel']['isds_attachment_default']);
+
+        $both = $january->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '111');
+        self::assertSame('text_pdf_and_xml', $both['attachment_format']);
+        self::assertNotSame($default['submission_id'], $both['submission_id']);
+        self::assertSame(['cancelled_in_time', 'ready'], $this->overviewStatuses());
+        self::assertSame('health-isds-attachment.v1:xml', $this->repository->findArtifact($this->supplierId, $both['artifact_id'])['catalog_version']);
+        self::assertSame('health-isds-attachment.v1:text_pdf', $this->repository->findArtifact($this->supplierId, $both['pdf_artifact_id'])['catalog_version']);
+
+        $january->saveIsdsAttachmentFormat($this->supplierId, '111', 'text_pdf', null);
+        self::assertSame(0, (int) $this->db->pdo()->query('SELECT COUNT(*) FROM payroll_health_isds_formats WHERE supplier_id = ' . $this->supplierId)->fetchColumn());
+        try {
+            $january->saveIsdsAttachmentFormat($this->supplierId, '205', 'text_pdf_and_xml', null);
+            self::fail('ČPZP další přílohy k XML zakazuje.');
+        } catch (HealthNotificationException $e) {
+            self::assertSame('zp_isds_attachment_option_unavailable', $e->errorCode);
+        }
     }
 
     public function testOzpHozRefreezesDecemberDataInV4AndKeepsTheOriginalXml(): void

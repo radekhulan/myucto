@@ -15,18 +15,14 @@ final readonly class HealthBulkNotificationDispatchPolicy
         private HealthInsurerChannelCatalog $channels = new HealthInsurerChannelCatalog(),
     ) {}
 
-    public function assertCurrent(string $insurerCode, string $mime, ?string $xsdVersion): void
+    /** @param ?string $xsdVersion verze schématu XML přílohy, u samotného PDF null */
+    public function assertCurrent(string $insurerCode, HealthInsurerIsdsAttachmentFormat $format, ?string $xsdVersion): void
     {
         $today = PayrollSubmissionCalendar::today($this->clock->now());
-        $format = $this->channels->forInsurer($insurerCode)->isdsAttachmentFormatOn($today);
-        $requiredMime = match ($format) {
-            HealthInsurerIsdsAttachmentFormat::Xml => 'application/xml',
-            HealthInsurerIsdsAttachmentFormat::TextPdf => 'application/pdf',
-            HealthInsurerIsdsAttachmentFormat::None => null,
-        };
-        $vzp4 = HealthInsuranceSchemaCatalog::bulkNotificationType($insurerCode, $today)
+        $accepted = in_array($format, $this->channels->forInsurer($insurerCode)->isdsAttachmentOptionsOn($today), true);
+        $vzp4 = $format->hasXml() && HealthInsuranceSchemaCatalog::bulkNotificationType($insurerCode, $today)
             === HealthInsuranceSchemaCatalog::HOZ_VZP_4;
-        if ($mime === $requiredMime
+        if ($accepted
             && (!$vzp4 || $xsdVersion === HealthInsuranceSchemaCatalog::VZP_HOZ_XSD_VERSION)
         ) {
             return;
@@ -34,7 +30,7 @@ final readonly class HealthBulkNotificationDispatchPolicy
 
         throw new SubmissionChannelException(
             'health_submission_reprepare_required',
-            ($vzp4
+            ($accepted
                 ? 'Pro tuto pojišťovnu se nyní používá XML HOZ podle schématu 4.0.'
                 : 'Pojišťovna teď přijímá HOZ v jiném formátu přílohy, než v jakém je tato příprava.')
                 . ' Na záložce Zdravotní pojišťovny vyberte události a sestavte nové hromadné oznámení (HOZ).'
@@ -50,8 +46,8 @@ final readonly class HealthBulkNotificationDispatchPolicy
     ): bool {
         $today = PayrollSubmissionCalendar::today($this->clock->now());
 
-        return $channel->isdsAttachmentFormatOn($today) !== $format
-            || ($format === HealthInsurerIsdsAttachmentFormat::Xml
+        return !in_array($format, $channel->isdsAttachmentOptionsOn($today), true)
+            || ($format->hasXml()
                 && HealthInsuranceSchemaCatalog::paymentOverviewType($channel->insurerCode, $today) === HealthInsuranceSchemaCatalog::PPZ_VZP_11
                 && $xsdVersion !== HealthInsuranceSchemaCatalog::VZP_PPZ_XSD_VERSION);
     }

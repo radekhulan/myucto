@@ -300,6 +300,7 @@ final class GlobalSeedTables
         'payroll_agreement_templates',
         'payroll_posting_map_proposals', 'payroll_dimensions', 'payroll_agenda_matrix',
         'payroll_retention_policies', 'payroll_import_profiles', 'payroll_submission_signing_profiles',
+        'payroll_health_isds_formats',
         // Trvale skrytá varování mzdových běhů — rozhodnutí účetní o tom, co je
         // ve firmě v pořádku, ne výsledek výpočtu.
         'payroll_warning_suppressions',

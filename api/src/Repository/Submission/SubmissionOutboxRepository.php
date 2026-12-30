@@ -70,7 +70,54 @@ final class SubmissionOutboxRepository
      */
     private const RECEIPT_OPEN_STATES = ['ready', 'sending', 'send_uncertain', 'sent'];
 
+    /**
+     * Druhá příloha téže zprávy: hlavní PDF a k němu XML, oba označené při přípravě
+     * podání zdravotní pojišťovně. Spojuje aliasy `artifact` a `companion`.
+     */
+    public const COMPANION_JOIN_SQL = 'companion.supplier_id = artifact.supplier_id
+                AND companion.environment = artifact.environment
+                AND companion.submission_id = artifact.submission_id
+                AND companion.direction = "outbound"
+                AND artifact.catalog_version = "health-isds-attachment.v1:text_pdf"
+                AND companion.catalog_version = "health-isds-attachment.v1:xml"';
+
     public function __construct(private readonly Connection $db) {}
+
+    /** Obě podoby téhož podání se liší jen příponou. */
+    public static function companionFilename(string $filename): string
+    {
+        return preg_replace('/\.pdf$/D', '', $filename) . '.xml';
+    }
+
+    /**
+     * @param list<array<string,mixed>> $rows
+     * @return list<array<string,mixed>>
+     */
+    private function withCompanionFilenames(int $supplierId, array $rows): array
+    {
+        $ids = [];
+        foreach ($rows as $row) {
+            if ($row['artifact_kind'] === 'payroll_submission') {
+                $ids[] = (int) $row['artifact_id'];
+            }
+        }
+        $paired = [];
+        if ($ids !== []) {
+            $statement = $this->db->pdo()->prepare(
+                'SELECT artifact.id FROM payroll_submission_artifacts artifact
+                   JOIN payroll_submission_artifacts companion ON ' . self::COMPANION_JOIN_SQL . '
+                  WHERE artifact.supplier_id = ? AND artifact.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+            );
+            $statement->execute([$supplierId, ...$ids]);
+            $paired = array_flip(array_map(intval(...), $statement->fetchAll(PDO::FETCH_COLUMN)));
+        }
+
+        return array_map(static fn (array $row): array => $row + [
+            'companion_filename' => $row['artifact_kind'] === 'payroll_submission' && isset($paired[(int) $row['artifact_id']])
+                ? self::companionFilename((string) $row['artifact_filename'])
+                : null,
+        ], $rows);
+    }
 
     public function isAvailable(): bool
     {
@@ -478,7 +525,10 @@ final class SubmissionOutboxRepository
         $stmt->execute($params);
 
         return [
-            'items' => array_map(self::normalize(...), $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []),
+            'items' => $this->withCompanionFilenames(
+                $supplierId,
+                array_map(self::normalize(...), $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []),
+            ),
             'total' => (int) $countStatement->fetchColumn(),
             'years' => $this->availableYears($supplierId, $environment),
         ];

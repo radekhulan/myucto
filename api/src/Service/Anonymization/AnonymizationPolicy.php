@@ -631,6 +631,7 @@ final class AnonymizationPolicy
         'payroll_external_jmhz_submission_forms' => ['form_guid' => 'keep', 'form_type' => 'keep', 'payload_ciphertext' => 'sealed:external_jmhz_payload:payload_hash:-:id', 'payload_hash' => 'sealed_companion', 'payload_sha256' => 'keep', 'source_relation_ref' => 'keep'],
         'payroll_external_jmhz_submissions' => ['corrected_source_key' => 'keep', 'file_name' => 'file_name', 'note' => 'text', 'payload_ciphertext' => 'sealed:external_jmhz_payload:payload_hash:-:id', 'payload_hash' => 'sealed_companion', 'payload_sha256' => 'keep', 'period' => 'keep', 'program' => 'keep', 'source_key' => 'keep', 'submission_guid' => 'keep', 'submission_type' => 'keep'],
         'payroll_generated_documents' => ['document_kind' => 'keep', 'file_sha256' => 'keep', 'idempotency_key_hash' => 'keep', 'manifest_json' => 'json', 'mime_type' => 'keep', 'renderer_version' => 'keep', 'revision_snapshot_hash' => 'keep', 'source_snapshot_hash' => 'keep', 'storage_key' => 'keep', 'suggested_filename' => 'file_name', 'template_version' => 'keep'],
+        'payroll_health_isds_formats' => ['attachment_format' => 'keep', 'insurer_code' => 'keep'],
         'payroll_identity_resolution_tasks' => ['reason_code' => 'keep', 'resolution_evidence_hash' => 'keep'],
         'payroll_import_links' => ['external_key' => 'text', 'source_system' => 'keep'],
         'payroll_import_profiles' => ['components_json' => 'json', 'name' => 'text', 'rules_json' => 'json', 'sample_key' => 'keep', 'sample_rules_sha256' => 'keep', 'source_system' => 'keep'],

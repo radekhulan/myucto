@@ -28,5 +28,17 @@ final readonly class OutboundSubmission
         public string $artifactBytes,
         public string $artifactSha256,
         public string $correlationReference,
+        /** @var list<array{filename:string,mime:string,bytes:string}> Další přílohy téže zprávy. */
+        public array $companions = [],
     ) {}
+
+    /** @return list<array{filename:string,mime:string,bytes:string}> První je hlavní příloha. */
+    public function files(): array
+    {
+        return [[
+            'filename' => $this->artifactFilename,
+            'mime' => $this->artifactMimeType,
+            'bytes' => $this->artifactBytes,
+        ], ...$this->companions];
+    }
 }

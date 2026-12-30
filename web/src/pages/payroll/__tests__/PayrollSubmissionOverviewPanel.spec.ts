@@ -149,9 +149,10 @@ describe('PayrollSubmissionOverviewPanel — odvození období', () => {
   })
 
   it.each([
-    ['dnešní příprava', undefined, 'text_pdf'],
-    ['odeslaný přehled po změně formátu', 'text_pdf', 'xml'],
-  ])('pro VZP připraví a stáhne PDF artefakt místo interního JSON (%s)', async (_label, attachmentFormat, currentFormat) => {
+    ['dnešní příprava', undefined, 'text_pdf', [81]],
+    ['odeslaný přehled po změně formátu', 'text_pdf', 'xml', [81]],
+    ['PDF i XML v jedné zprávě', 'text_pdf_and_xml', 'text_pdf', [81, 80]],
+  ])('pro VZP připraví a stáhne úřední přílohy místo interního JSON (%s)', async (_label, attachmentFormat, currentFormat, expected) => {
     m.runs.mockResolvedValue([{
       revision_status: 'approved',
       revision_id: 12,
@@ -217,8 +218,8 @@ describe('PayrollSubmissionOverviewPanel — odvození období', () => {
     await flushPromises()
 
     expect(m.prepareHealthOverview).toHaveBeenCalledWith(12, '111', 'production')
-    expect(m.downloadSubmissionArtifact).toHaveBeenCalledWith(57, pdfArtifact)
-    expect(m.downloadSubmissionArtifact).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ mime_type: 'application/json' }))
+    expect(m.downloadSubmissionArtifact.mock.calls.map(([submission, artifact]) => [submission, artifact.id]))
+      .toEqual(expected.map(id => [57, id]))
   })
 
   /*

@@ -61,11 +61,7 @@ final readonly class IsdsConceptMessage
             recipientBoxId: strtolower(trim($submission->recipientBoxId)),
             annotation: $submission->subject,
             senderIdent: $submission->correlationReference,
-            files: [[
-                'filename' => $submission->artifactFilename,
-                'mime' => $submission->artifactMimeType,
-                'bytes' => $submission->artifactBytes,
-            ]],
+            files: $submission->files(),
         );
     }
 

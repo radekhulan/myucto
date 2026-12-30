@@ -1459,7 +1459,8 @@
         "2553_consumer_sale.sql",
         "2554_payroll_late_tax_declaration.sql",
         "2555_payroll_takeover_absence_correction_pending.sql",
-        "2556_payroll_transport_attempt_release.sql"
+        "2556_payroll_transport_attempt_release.sql",
+        "2557_payroll_health_isds_formats.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -16657,6 +16658,28 @@
                 "chk_payroll_document_revision_no": "`document_revision_no` > 0",
                 "chk_payroll_document_size": "`size_bytes` > 0",
                 "manifest_json": "`manifest_json` is null or json_valid(`manifest_json`)"
+            }
+        },
+        "payroll_health_isds_formats": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "attachment_format": "varchar(20) NOT NULL",
+                "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "insurer_code": "char(3) NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()",
+                "updated_by": "int(10) unsigned NULL DEFAULT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, insurer_code)"
+            },
+            "foreign_keys": {
+                "fk_payroll_health_isds_formats_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_payroll_health_isds_formats_format": "`attachment_format` in ('xml','text_pdf','text_pdf_and_xml')"
             }
         },
         "payroll_hourly_evidence_revisions": {

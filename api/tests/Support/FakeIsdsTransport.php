@@ -26,7 +26,7 @@ use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
  */
 final class FakeIsdsTransport implements IsdsTransport
 {
-    /** @var list<array{sender_ident:string,message_id:string,recipient:string}> */
+    /** @var list<array{sender_ident:string,message_id:string,recipient:string,files:list<array{filename:string,mime:string,bytes:string}>}> */
     public array $sentMessages = [];
 
     /** @var list<string> */
@@ -118,6 +118,7 @@ final class FakeIsdsTransport implements IsdsTransport
                     'sender_ident' => $senderIdent,
                     'message_id' => $this->nextMessageId,
                     'recipient' => $recipientBoxId,
+                    'files' => $files,
                 ];
                 throw new IsdsTransportTimeout('isds_timeout', 'Spojení vypršelo.');
 
@@ -131,6 +132,7 @@ final class FakeIsdsTransport implements IsdsTransport
                     'sender_ident' => $senderIdent,
                     'message_id' => $this->nextMessageId,
                     'recipient' => $recipientBoxId,
+                    'files' => $files,
                 ];
                 throw new \Error('Typed property DataMessageResponse::$dmStatus must not be accessed before initialization');
 
@@ -140,6 +142,7 @@ final class FakeIsdsTransport implements IsdsTransport
                     'sender_ident' => $senderIdent,
                     'message_id' => $messageId,
                     'recipient' => $recipientBoxId,
+                    'files' => $files,
                 ];
                 if ($this->incrementMessageIds) {
                     $this->nextMessageId = 'DM-' . ((int) substr($messageId, 3) + 1);

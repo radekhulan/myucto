@@ -15046,6 +15046,16 @@
       "data_box": "Data box: {id}",
       "isds_xml_supported": "XML can be prepared for ISDS",
       "isds_pdf_supported": "Extractable PDF can be prepared for ISDS",
+      "isds_both_supported": "PDF and XML can be prepared for ISDS",
+      "isds_format": {
+        "label": "Data message attachment",
+        "text_pdf": "PDF",
+        "xml": "XML",
+        "text_pdf_and_xml": "PDF and XML in one message",
+        "default_suffix": "(default)",
+        "saved": "Saved. Applies to newly prepared submissions.",
+        "failed": "The attachment format could not be saved."
+      },
       "alternative_route": "ISDS attachment format undocumented",
       "limits": {
         "title": "Electronic filing options",
@@ -15149,7 +15159,6 @@
         "period": "Period",
         "due_on": "Deadline",
         "fingerprint": "File fingerprint",
-        "download": "Download attachment",
         "downloading": "Downloading…",
         "download_failed": "The artifact could not be downloaded.",
         "artifact_missing": "No downloadable file is stored for this submission.",
@@ -17181,6 +17190,7 @@
       "zp_insurer_code_missing": "The employee has no health insurer on record, so the notification has nowhere to go. Fill it in on the employee's record.",
       "zp_insurer_code_unknown": "The health insurer code is not in the unified data record.",
       "zp_internal_reference_invalid": "The internal submission reference may only contain safe characters.",
+      "zp_isds_attachment_option_unavailable": "The insurer does not accept this data message attachment format. Choose one of the formats offered.",
       "zp_isds_attachment_undocumented": "For this health insurer there is currently no documented data-message attachment format.",
       "zp_official_form_changed": "The official form does not match the pinned fingerprint. Use the verified version of the file, or update the fingerprint together with it.",
       "zp_official_form_unavailable": "The official form is missing from this installation. Contact support.",

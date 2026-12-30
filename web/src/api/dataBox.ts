@@ -156,6 +156,8 @@ export interface OutboxSubmission {
   artifact_kind: 'payroll_submission' | 'tax_submission' | 'document'
   artifact_id: number
   artifact_filename: string
+  /** Druhá příloha téže zprávy (XML k PDF u zdravotní pojišťovny). */
+  companion_filename?: string | null
   payroll_can_verify_not_sent?: boolean
   dispatch_state: DispatchState
   acceptance_state: AcceptanceState
@@ -815,8 +817,8 @@ export const dataBoxApi = {
    * člověk přikládá do zprávy sám, takže musí být po ruce přímo u podání —
    * ne dohledávaný v dokumentech, kde se dá snadno sáhnout po jiném měsíci.
    */
-  downloadArtifact: (id: number, filename: string) =>
-    downloadApiFile(`/submissions/outbox/${id}/artifact`, filename),
+  downloadArtifact: (id: number, filename: string, companion = false) =>
+    downloadApiFile(`/submissions/outbox/${id}/artifact${companion ? '?companion=1' : ''}`, filename),
 
   confirm: (id: number, environment: string) =>
     api.post<{ row: OutboxSubmission; dispatched: boolean }>(

@@ -1430,11 +1430,13 @@ async function finishInboxPoll(result: InboxPollResult) {
 // než co ve schránce skutečně leží.
 const downloadingArtifact = ref<number | null>(null)
 
-async function downloadArtifact(row: OutboxSubmission) {
+async function downloadArtifact(row: OutboxSubmission, companion = false) {
   if (downloadingArtifact.value !== null) return
   downloadingArtifact.value = row.id
   try {
-    await dataBoxApi.downloadArtifact(row.id, row.artifact_filename)
+    await (companion && row.companion_filename
+      ? dataBoxApi.downloadArtifact(row.id, row.companion_filename, true)
+      : dataBoxApi.downloadArtifact(row.id, row.artifact_filename))
   } catch (e) {
     // Server odmítne vydat soubor, který se od zařazení do fronty změnil.
     // Tuhle hlášku je potřeba ukázat doslova — je to věcný důvod, ne porucha.
@@ -2494,6 +2496,16 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
                 data-test="outbox-artifact-download"
                 @click="downloadArtifact(row)"
               >{{ row.artifact_filename }}</button>
+              <template v-if="row.companion_filename">
+                +
+                <button
+                  type="button"
+                  class="cursor-pointer underline decoration-dotted underline-offset-2 hover:text-primary-700 disabled:cursor-default disabled:no-underline disabled:opacity-60"
+                  :disabled="downloadingArtifact === row.id"
+                  data-test="outbox-artifact-download-companion"
+                  @click="downloadArtifact(row, true)"
+                >{{ row.companion_filename }}</button>
+              </template>
               <span v-if="row.recipient_box_id"> · <code>{{ row.recipient_box_id }}</code></span>
             </div>
             <div class="mt-1 text-xs text-neutral-400">
@@ -2616,6 +2628,16 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
                 data-test="outbox-artifact-download-step"
                 @click="downloadArtifact(row)"
               >{{ row.artifact_filename }}</button>
+              <template v-if="row.companion_filename">
+                +
+                <button
+                  type="button"
+                  class="cursor-pointer font-medium text-primary-700 underline underline-offset-2 hover:text-primary-800 disabled:cursor-default disabled:no-underline disabled:opacity-60"
+                  :disabled="downloadingArtifact === row.id"
+                  data-test="outbox-artifact-download-step-companion"
+                  @click="downloadArtifact(row, true)"
+                >{{ row.companion_filename }}</button>
+              </template>
             </li>
             <li>
               {{ t('databox.manual.step2', { box: row.recipient_box_id ?? '—' }) }}

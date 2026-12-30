@@ -17,6 +17,7 @@ use MyInvoice\Service\Payroll\Garnishment\Xmlzam\XmlzamCooperationArtifactStore;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationDispatchPolicy;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissionService;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsurerChannelCatalog;
+use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsurerIsdsAttachmentFormat;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceXmlValidator;
 use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthNotificationException;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionService;
@@ -217,6 +218,8 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
             'SELECT artifact.artifact_kind, artifact.direction,
                     artifact.mime_type, artifact.submission_id,
                     artifact.xsd_version,
+                    companion.id AS companion_id, companion.mime_type AS companion_mime_type,
+                    companion.xsd_version AS companion_xsd_version,
                     submission.environment, submission.status,
                     submission.channel, obligation.agenda_code, obligation.subject_reference
                FROM payroll_submission_artifacts artifact
@@ -228,6 +231,8 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
                  ON obligation.supplier_id = submission.supplier_id
                 AND obligation.environment = submission.environment
                 AND obligation.id = submission.obligation_id
+          LEFT JOIN payroll_submission_artifacts companion
+                 ON ' . SubmissionOutboxRepository::COMPANION_JOIN_SQL . '
               WHERE artifact.id = ? AND artifact.supplier_id = ?'
         );
         $stmt->execute([$id, $supplierId]);
@@ -238,7 +243,15 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
     private function assertPayrollFormatCurrent(array $row): void
     {
         if ($row['agenda_code'] === HealthInsuranceSubmissionService::AGENDA_BULK_NOTIFICATION) {
-            $this->bulkDispatchPolicy->assertCurrent(self::insurerCode($row), (string) $row['mime_type'], $row['xsd_version']);
+            $mimes = [$row['mime_type'], $row['companion_mime_type']];
+            $this->bulkDispatchPolicy->assertCurrent(
+                self::insurerCode($row),
+                HealthInsurerIsdsAttachmentFormat::fromParts(
+                    in_array('application/pdf', $mimes, true),
+                    in_array('application/xml', $mimes, true),
+                ),
+                $row['mime_type'] === 'application/xml' ? $row['xsd_version'] : $row['companion_xsd_version'],
+            );
         }
     }
 
@@ -251,6 +264,7 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
     /**
      * @return array{
      *   filename:string,mime:string,bytes:string,
+     *   companions:list<array{filename:string,mime:string,bytes:string}>,
      *   authority:array{
      *     kind:string,environment:string,agenda_code:string,status:string,
      *     channel:string,artifact_kind:string,direction:string
@@ -271,6 +285,9 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
             // Dešifrování i kontrola otisku zůstávají tam, kde už jsou —
             // druhá implementace téhož by se rozešla.
             $bytes = $this->payroll->artifactBytes($supplierId, $id);
+            $companion = $row['companion_id'] === null
+                ? null
+                : $this->payroll->artifactBytes($supplierId, (int) $row['companion_id']);
         } catch (\Throwable $e) {
             $this->logger->warning('Payroll artifact could not be read for submission outbox', [
                 'supplier_id' => $supplierId,
@@ -281,10 +298,14 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
         }
 
         if ($forDispatch && $row['agenda_code'] === HealthInsuranceSubmissionService::AGENDA_PAYMENT_OVERVIEW
-            && $row['mime_type'] === 'application/xml'
+            && ($row['mime_type'] === 'application/xml' || $row['companion_mime_type'] === 'application/xml')
         ) {
             try {
-                $this->healthXml->validateStoredPaymentOverview($bytes, $row['xsd_version']);
+                $this->healthXml->validateStoredPaymentOverview(
+                    ...$row['mime_type'] === 'application/xml'
+                        ? [$bytes, $row['xsd_version']]
+                        : [(string) $companion, $row['companion_xsd_version']],
+                );
             } catch (HealthNotificationException $e) {
                 throw new SubmissionChannelException(
                     'health_submission_reprepare_required',
@@ -302,9 +323,16 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
             default => 'xml',
         };
 
+        $filename = $this->payroll->artifactFilename($supplierId, $id)
+            ?? 'mzdove-podani-' . (int) $row['submission_id'] . '-' . $id . '.' . $extension;
+
         return [
-            'filename' => $this->payroll->artifactFilename($supplierId, $id)
-                ?? 'mzdove-podani-' . (int) $row['submission_id'] . '-' . $id . '.' . $extension,
+            'filename' => $filename,
+            'companions' => $companion === null ? [] : [[
+                'filename' => SubmissionOutboxRepository::companionFilename($filename),
+                'mime' => (string) $row['companion_mime_type'],
+                'bytes' => $companion,
+            ]],
             'mime' => $mime !== '' ? $mime : 'application/xml',
             'bytes' => $bytes,
             'authority' => [

@@ -17,6 +17,7 @@ interface SubmissionArtifactResolver
     /**
      * @return array{
      *   filename:string,mime:string,bytes:string,
+     *   companions?:list<array{filename:string,mime:string,bytes:string}>,
      *   authority?:array{
      *     kind:string,environment:string,agenda_code:string,status:string,
      *     channel:string,artifact_kind:string,direction:string
@@ -30,7 +31,10 @@ interface SubmissionArtifactResolver
      * Tytéž bajty pro zápis toho, co už odešlo, a pro stažení z fronty: BEZ kontroly, zda se podklad
      * ještě smí odeslat. K odeslání používej výhradně {@see resolve()}.
      *
-     * @return array{filename:string,mime:string,bytes:string}|null null = artefakt už neexistuje
+     * @return array{
+     *   filename:string,mime:string,bytes:string,
+     *   companions?:list<array{filename:string,mime:string,bytes:string}>
+     * }|null null = artefakt už neexistuje
      */
     public function resolveForRecord(int $supplierId, string $artifactKind, int $artifactId): ?array;
 

@@ -60,7 +60,7 @@ use Psr\Clock\ClockInterface;
  */
 final readonly class HealthInsuranceSubmissionService
 {
-    /** Namespaced immutable metadata of the one PPZ artifact selected for ISDS. */
+    /** Neměnná značka artefaktu, který jde do datové zprávy; u volby PDF i XML ji nesou oba. */
     public const ISDS_ATTACHMENT_CATALOG_VERSION_PREFIX =
         'health-isds-attachment.v1:';
     public const AGENDA_BULK_NOTIFICATION = HealthInsuranceSchemaCatalog::HOZ;
@@ -180,6 +180,35 @@ final readonly class HealthInsuranceSubmissionService
             'verification_reference' =>
                 HealthNotificationDutyCatalog::VERIFICATION_REFERENCE,
         ];
+    }
+
+    /**
+     * Uloží, v jakém formátu firma posílá podání pojišťovně datovou schránkou.
+     * Platí pro nově připravená podání; výchozí volba odchylku smaže, aby firma
+     * dál sledovala výchozí formát katalogu.
+     *
+     * @return array{channel:array<string,mixed>,previous:string}
+     */
+    public function saveIsdsAttachmentFormat(int $supplierId, string $insurerCode, string $format, ?int $userId): array
+    {
+        $previous = (string) $this->channelDescription($supplierId, $insurerCode)['isds_attachment_format'];
+        $today = $this->today();
+        $channel = $this->channels->forInsurer($insurerCode);
+        $chosen = HealthInsurerIsdsAttachmentFormat::tryFrom($format);
+        if ($chosen === null || !in_array($chosen, $channel->isdsAttachmentOptionsOn($today), true)) {
+            throw new HealthNotificationException(
+                'zp_isds_attachment_option_unavailable',
+                'Tento formát přílohy pojišťovna pro datovou schránku nepřipouští. Vyberte některý z nabízených.',
+            );
+        }
+        $this->facts->saveIsdsAttachmentFormat(
+            $supplierId,
+            $insurerCode,
+            $chosen === $channel->isdsAttachmentFormatOn($today) ? null : $chosen->value,
+            $userId,
+        );
+
+        return ['channel' => $this->channelDescription($supplierId, $insurerCode), 'previous' => $previous];
     }
 
     /**
@@ -504,8 +533,7 @@ final readonly class HealthInsuranceSubmissionService
             $insurerCode,
             $preparedOn,
         );
-        $format = $this->channels->forInsurer($insurerCode)
-            ->isdsAttachmentFormatOn($preparedOn);
+        $format = HealthInsurerIsdsAttachmentFormat::from((string) $source['channel']['isds_attachment_format']);
         if ($format === HealthInsurerIsdsAttachmentFormat::Xml) {
             $bytes = $this->serializer->serializePaymentOverview(
                 $source['payload'],
@@ -518,7 +546,7 @@ final readonly class HealthInsuranceSubmissionService
             );
             $mimeType = 'application/xml';
             $extension = 'xml';
-        } elseif ($format === HealthInsurerIsdsAttachmentFormat::TextPdf) {
+        } elseif ($format->hasPdf()) {
             $bytes = $this->pdfRenderer->renderPayload(
                 $source['payload'],
                 is_string($source['channel']['insurer_name'] ?? null)
@@ -587,9 +615,6 @@ final readonly class HealthInsuranceSubmissionService
                 'Pro tuto zdravotní pojišťovnu není k dnešnímu dni doložený formát přílohy datové zprávy.',
             );
         }
-        $isdsAttachmentCatalogVersion = self::isdsAttachmentCatalogVersion(
-            $isdsAttachmentFormat,
-        );
         $regularDocuments = null;
         if ($overview->revisionKind === 'correction') {
             $regularPayload = $this->payload(
@@ -650,7 +675,6 @@ final readonly class HealthInsuranceSubmissionService
             $periodEnd,
             $channel,
             $isdsAttachmentFormat,
-            $isdsAttachmentCatalogVersion,
             $regularDocuments,
             $createdBy,
         ): array {
@@ -864,8 +888,8 @@ final readonly class HealthInsuranceSubmissionService
                 'application/xml',
                 $xml,
                 $xsdVersion,
-                $isdsAttachmentFormat === HealthInsurerIsdsAttachmentFormat::Xml
-                    ? $isdsAttachmentCatalogVersion
+                $isdsAttachmentFormat->hasXml()
+                    ? self::isdsAttachmentCatalogVersion(HealthInsurerIsdsAttachmentFormat::Xml)
                     : null,
                 self::CHANNEL,
                 $keys['xml_artifact'],
@@ -891,8 +915,8 @@ final readonly class HealthInsuranceSubmissionService
                 'application/pdf',
                 $pdf,
                 null,
-                $isdsAttachmentFormat === HealthInsurerIsdsAttachmentFormat::TextPdf
-                    ? $isdsAttachmentCatalogVersion
+                $isdsAttachmentFormat->hasPdf()
+                    ? self::isdsAttachmentCatalogVersion(HealthInsurerIsdsAttachmentFormat::TextPdf)
                     : null,
                 self::CHANNEL,
                 $keys['pdf_artifact'],
@@ -979,6 +1003,19 @@ final readonly class HealthInsuranceSubmissionService
         });
     }
 
+    /**
+     * Nová XML pojišťoven vyžadují ulici. Odchází-li jen PDF, nesmí na ní podání
+     * firmy se sídlem v obci bez ulic uvíznout: archivní XML zůstane ve společné
+     * struktuře, která prázdnou ulici připouští.
+     *
+     * @param array<string,mixed> $channel
+     */
+    private static function hasNoStreetForPdf(array $channel, string $street): bool
+    {
+        return $channel['isds_attachment_format'] === HealthInsurerIsdsAttachmentFormat::TextPdf->value
+            && trim($street) === '';
+    }
+
     private static function paymentOverviewReference(int $revisionId, string $insurerCode): string
     {
         return 'payroll_health_payment_overview:' . $revisionId . ':' . $insurerCode;
@@ -1043,15 +1080,15 @@ final readonly class HealthInsuranceSubmissionService
             );
         }
         // Podání z doby před zmrazováním formátu značku nemá, rozhoduje den odeslání.
-        $format = match (true) {
-            $xml['catalog_version'] === self::isdsAttachmentCatalogVersion(HealthInsurerIsdsAttachmentFormat::Xml)
-                => HealthInsurerIsdsAttachmentFormat::Xml,
-            $pdf['catalog_version'] === self::isdsAttachmentCatalogVersion(HealthInsurerIsdsAttachmentFormat::TextPdf)
-                => HealthInsurerIsdsAttachmentFormat::TextPdf,
-            default => $this->channels->forInsurer($insurerCode)->isdsAttachmentFormatOn(
+        $format = HealthInsurerIsdsAttachmentFormat::fromParts(
+            $pdf['catalog_version'] === self::isdsAttachmentCatalogVersion(HealthInsurerIsdsAttachmentFormat::TextPdf),
+            $xml['catalog_version'] === self::isdsAttachmentCatalogVersion(HealthInsurerIsdsAttachmentFormat::Xml),
+        );
+        if ($format === HealthInsurerIsdsAttachmentFormat::None) {
+            $format = $this->channels->forInsurer($insurerCode)->isdsAttachmentFormatOn(
                 PayrollSubmissionCalendar::dayOfUtc($stored['submitted_at']) ?? $this->today(),
-            ),
-        };
+            );
+        }
 
         return ['xml' => $xml, 'pdf' => $pdf, 'format' => $format];
     }
@@ -1063,7 +1100,7 @@ final readonly class HealthInsuranceSubmissionService
     private function filedPaymentOverview(int $supplierId, string $insurerCode, array $stored): array
     {
         $artifacts = $this->storedPaymentOverviewArtifacts($supplierId, 'production', $insurerCode, $stored);
-        $artifact = $artifacts['format'] === HealthInsurerIsdsAttachmentFormat::TextPdf
+        $artifact = $artifacts['format']->hasPdf()
             ? $artifacts['pdf']
             : $artifacts['xml'];
         $id = (int) $artifact['id'];
@@ -1129,9 +1166,9 @@ final readonly class HealthInsuranceSubmissionService
      * {@see preparePaymentOverview()} — kterou z obou příloh datová schránka
      * u konkrétní pojišťovny přijímá, říká
      * {@see HealthInsurerChannelCatalog}. Bez zmrazeného PDF by odeslání
-     * u pojišťoven s doloženým PDF formátem (111, 201, 209, 211) nemělo co
+     * u pojišťoven, kam odchází PDF, nemělo co
      * poslat: {@see \MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceIsdsSubmissionService::enqueue()}
-     * hledá právě jeden zmrazený kandidát podle formátu, ne podle typu podání.
+     * hledá zmrazené přílohy podle formátu, ne podle typu podání.
      */
     public function prepareBulkNotification(
         int $supplierId,
@@ -1163,11 +1200,13 @@ final readonly class HealthInsuranceSubmissionService
             $this->assertBulkPrintAddressesReviewed($payload->changes);
         }
         $window = $bundle['window'];
-        $documentType = HealthInsuranceSchemaCatalog::bulkNotificationType($insurerCode, $preparedOn);
+        $channel = $this->channelDescription($supplierId, $insurerCode, $preparedOn, bulkNotification: true);
+        $documentType = self::hasNoStreetForPdf($channel, $payload->employer->street)
+            ? HealthInsuranceSchemaCatalog::HOZ
+            : HealthInsuranceSchemaCatalog::bulkNotificationType($insurerCode, $preparedOn);
         $requiresEmployerStreet = $documentType === HealthInsuranceSchemaCatalog::HOZ_VZP_4
             && trim($payload->employer->street) === '';
         $xml = $this->serializer->serializeBulkNotification($payload, $documentType);
-        $channel = $this->channelDescription($supplierId, $insurerCode, $preparedOn, bulkNotification: true);
         $officialForm = $this->bulkPdfRenderer->decide($payload);
         $pdf = $this->bulkPdfRenderer->renderPayload(
             $payload,
@@ -1353,8 +1392,8 @@ final readonly class HealthInsuranceSubmissionService
                 'application/xml',
                 $xml,
                 $this->schemas->manifestFor($documentType)['xsd_version'],
-                $isdsAttachmentFormat === HealthInsurerIsdsAttachmentFormat::Xml
-                    ? self::isdsAttachmentCatalogVersion($isdsAttachmentFormat)
+                $isdsAttachmentFormat->hasXml()
+                    ? self::isdsAttachmentCatalogVersion(HealthInsurerIsdsAttachmentFormat::Xml)
                     : null,
                 self::CHANNEL,
                 'health-bulk-notification-xml-artifact:' . $attemptKey,
@@ -1385,8 +1424,8 @@ final readonly class HealthInsuranceSubmissionService
                 'application/pdf',
                 $pdf,
                 null,
-                $isdsAttachmentFormat === HealthInsurerIsdsAttachmentFormat::TextPdf
-                    ? self::isdsAttachmentCatalogVersion($isdsAttachmentFormat)
+                $isdsAttachmentFormat->hasPdf()
+                    ? self::isdsAttachmentCatalogVersion(HealthInsurerIsdsAttachmentFormat::TextPdf)
                     : null,
                 self::CHANNEL,
                 'health-bulk-notification-pdf-artifact:' . $attemptKey,
@@ -1950,7 +1989,11 @@ final readonly class HealthInsuranceSubmissionService
             $recipient = null;
         }
 
-        return $channel->toArray($recipient, $onDate ?? $this->today());
+        return $channel->toArray(
+            $recipient,
+            $onDate ?? $this->today(),
+            HealthInsurerIsdsAttachmentFormat::tryFrom((string) $this->facts->isdsAttachmentFormat($supplierId, $insurerCode)),
+        );
     }
 
     /**
@@ -2731,7 +2774,9 @@ final readonly class HealthInsuranceSubmissionService
             'overview' => $overview,
             'payload' => $payload,
             'channel' => $channel,
-            'document_type' => HealthInsuranceSchemaCatalog::paymentOverviewType($insurerCode, $preparedOn),
+            'document_type' => self::hasNoStreetForPdf($channel, $payload->employer->street)
+                ? HealthInsuranceSchemaCatalog::PPZ
+                : HealthInsuranceSchemaCatalog::paymentOverviewType($insurerCode, $preparedOn),
         ];
     }
 
@@ -2916,8 +2961,9 @@ final readonly class HealthInsuranceSubmissionService
             HealthInsurerIsdsAttachmentFormat::Xml,
             HealthInsurerIsdsAttachmentFormat::TextPdf =>
                 self::ISDS_ATTACHMENT_CATALOG_VERSION_PREFIX . $format->value,
+            HealthInsurerIsdsAttachmentFormat::TextPdfAndXml,
             HealthInsurerIsdsAttachmentFormat::None => throw new \InvalidArgumentException(
-                'Nedoložený formát přílohy ISDS nelze zmrazit.',
+                'Značku přílohy ISDS nese právě jeden soubor, XML nebo PDF.',
             ),
         };
     }
