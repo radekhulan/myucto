@@ -1634,8 +1634,9 @@ final class JournalDocumentPackageTest extends TestCase
             array_map(static fn (int $r): ?string => $payments->getCell('Q' . $r)->getValue(), [6, 7, 8]));
 
         // Kdo k Dokumentům nesmí, nedostane upozornění na soubor, který by se stejně nepřiložil.
-        [, $sheet] = $this->packed(self::QUERY, ['documents' => 0] + self::BANK);
+        [, $sheet, $payments] = $this->packed(self::QUERY, ['documents' => 0] + self::BANK);
         self::assertSame('Souhrn z evidované úhrady', $sheet->getCell('S9')->getValue());
+        self::assertSame(array_fill(0, 3, 'nezaúčtováno'), array_map(static fn (int $r): ?string => $payments->getCell('Q' . $r)->getValue(), [6, 7, 8]));
 
         // Starší originál bez uloženého otisku.
         $this->db->pdo()->prepare('UPDATE purchase_invoices SET pdf_hash = NULL WHERE id = ?')->execute([$doc]);
@@ -2100,6 +2101,23 @@ final class JournalDocumentPackageTest extends TestCase
         }
     }
 
+    /** Výpis jen v Dokumentech u zápisu platby kartou: bez práva k Dokumentům zůstane důvod, název ne. */
+    public function testStatementReasonStaysWithoutTheDocumentsRight(): void
+    {
+        $tx = $this->bankTransaction(-10.00);
+        $this->db->pdo()->prepare('UPDATE bank_statements SET pdf_hash = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')
+            ->execute([hash('sha256', '%PDF-1.4 vypis karty'), $tx]);
+        $entry = $this->posting->postDocument($this->supplierId, 'card_settlement', $tx, self::lines([['568', 'debit', 10.00], ['379', 'credit', 10.00]]),
+            ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        $this->dmsDocument('tajny-vypis.pdf', '%PDF-1.4 vypis karty', 'journal_entry', $entry);
+        foreach ([0, 1] as $documents) {
+            [$entries, , , $checklist, $text] = $this->packed(self::QUERY, ['documents' => $documents] + self::BANK, false);
+            self::assertSame(['soupiska.xlsx'], $entries);
+            self::assertSame(1, $checklist['Bankovní pohyby: výpis z banky se nepřikládá (obsahuje i jiné pohyby), doložte potvrzením o platbě'][0]);
+            self::assertStringNotContainsString('tajny-vypis', $text);
+        }
+    }
+
     public function testUnreadableFileHashMatchesNothing(): void
     {
         $attachment = ['sha256' => 'a', 'document' => null];
@@ -2131,6 +2149,7 @@ final class JournalDocumentPackageTest extends TestCase
         $add();
         $count(1);
         $one = $count(1);
+        self::assertGreaterThan(3, $one);
         for ($i = 0; $i < 11; $i++) {
             $add();
         }
