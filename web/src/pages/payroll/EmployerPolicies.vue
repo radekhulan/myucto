@@ -585,6 +585,12 @@ onMounted(async () => {
   } finally {
     loadingStartDate.value = false
   }
+  // Prázdný formulář první politiky se otevírá sám a mohl načtení předběhnout.
+  if (payrollStartDate.value !== null && requestedDate.value === null && editorOpen.value
+    && editingId.value === null && policies.value.length === 0
+    && form.value.valid_from === effectiveOn.value) {
+    form.value.valid_from = payrollStartDate.value
+  }
 })
 </script>
 

@@ -2020,9 +2020,8 @@ s oprávněním zápisu podání (`payroll.submissions`).
 ### 85.14.15 Registrace zaměstnavatele (REGZEL)
 
 V `Mzdy → Nastavení mezd`, záložce **Podání**, nejprve potvrďte evidenční
-profil pro REGZEL. Zadejte čtyřmístný kód finančního úřadu `kodFU`
-z číselníku finanční správy a čtyřmístný kód jeho územního pracoviště
-`kodPracovisteFU`. Kód pracoviště smí zůstat prázdný jen u Specializovaného
+profil pro REGZEL. Vyberte finanční úřad (`kodFU`) a jeho územní pracoviště
+(`kodPracovisteFU`). Pracoviště smí zůstat prázdné jen u Specializovaného
 finančního úřadu (`kodFU` 4000). Nejde o tříčíselný kód EPO, například 451;
 aplikace tyto dva číselníky záměrně neslučuje. Pokud správce daně firmě
 přidělil vlastní číslo plátce (VČP), zadejte jeho devět číslic začínajících

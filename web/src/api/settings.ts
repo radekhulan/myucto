@@ -1204,6 +1204,7 @@ export type TaxOfficeAccountKind = 'vat' | 'dppo' | 'dpfo' | 'employment' | 'wit
 export interface TaxOffice {
   code: string
   name: string
+  regzel_code?: string
   data_box: string | null
   accounts: Partial<Record<TaxOfficeAccountKind, string>>
 }
