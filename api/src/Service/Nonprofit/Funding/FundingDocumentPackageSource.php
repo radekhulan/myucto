@@ -88,7 +88,7 @@ final class FundingDocumentPackageSource
         $request = $userId === null ? null : $this->authorization->backgroundRequestFor($userId, $supplierId);
         if ($request !== null) {
             if (!$this->availableFor($supplierId)) {
-                throw new ReportException('framework_changed', 'Firma už neúčtuje podle vyhlášky 504/2002 Sb., podklady zdroje v Grantech proto nejde připravit.', 403);
+                throw new ReportException('framework_changed', 'Firma už nemá přístup ke Grantům, podklady zdroje proto nejde připravit. Agenda je jen pro nevýdělečné organizace a firmy účtující podle vyhlášky 504/2002 Sb.', 403);
             }
             $request = RequestAuthorization::asSessionStartedJob($request);
             if (RequestAuthorization::allows($request, 'accounting', AccessLevel::READ)

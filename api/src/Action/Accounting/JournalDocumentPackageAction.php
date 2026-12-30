@@ -117,7 +117,7 @@ final class JournalDocumentPackageAction
         $this->reap($supplierId);
         $existing = $this->jobs->activeForCreatorAnyCompany(JournalDocumentPackageService::SOURCE, $userId, $supplierId);
         if ($existing !== null) {
-            return $this->alreadyRunning($request, $response, $existing, $supplierId);
+            return $this->alreadyRunning($request, $response, $existing, $supplierId, $funding !== null);
         }
         if ($this->tooMany($supplierId, $userId)) {
             return $this->tooManyResponse($request, $response, $supplierId, $userId);
@@ -147,7 +147,7 @@ final class JournalDocumentPackageAction
         try {
             $existing = $this->jobs->activeForCreatorAnyCompany(JournalDocumentPackageService::SOURCE, $userId, $supplierId);
             if ($existing !== null) {
-                return $this->alreadyRunning($request, $response, $existing, $supplierId);
+                return $this->alreadyRunning($request, $response, $existing, $supplierId, $funding !== null);
             }
             if ($this->tooMany($supplierId, $userId)) {
                 return $this->tooManyResponse($request, $response, $supplierId, $userId);
@@ -198,7 +198,7 @@ final class JournalDocumentPackageAction
     }
 
     /** @param array<string,mixed> $existing */
-    private function alreadyRunning(Request $request, Response $response, array $existing, int $supplierId): Response
+    private function alreadyRunning(Request $request, Response $response, array $existing, int $supplierId, bool $fromFunding): Response
     {
         if ($existing['supplier_id'] !== $supplierId) {
             // Úloha z jiné firmy: odkaz na ni by v této firmě vedl na 404.
@@ -212,7 +212,8 @@ final class JournalDocumentPackageAction
             // Číslo úlohy, kterou token nevidí, by vedlo na 404.
             return Json::error($response, 'already_running', 'Balíček podkladů se už připravuje v aplikaci. Zkuste to znovu, až doběhne.', 409);
         }
-        return Json::error($response, 'already_running', "Balíček podkladů už se připravuje (úloha #{$existing['id']}).", 409,
+        return Json::error($response, 'already_running', $fromFunding ? 'Balíček podkladů už se připravuje. Jeho průběh ukazuje seznam balíčků.'
+            : "Balíček podkladů už se připravuje (úloha #{$existing['id']}).", 409,
             ['existing_job_id' => $existing['id']]);
     }
 

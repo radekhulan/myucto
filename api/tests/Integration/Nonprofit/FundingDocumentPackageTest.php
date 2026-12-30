@@ -19,11 +19,13 @@ use MyInvoice\Security\RoutePermissionMap;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\DocumentPostingGroup;
 use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Service\Accounting\Reports\JournalDocumentListService;
 use MyInvoice\Service\Accounting\Reports\JournalDocumentPackageService;
 use MyInvoice\Service\Accounting\Reports\ReportException;
 use MyInvoice\Service\Import\PurchaseInvoicePdfArchiver;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Nonprofit\Funding\FundingDocumentListService;
 use MyInvoice\Service\Nonprofit\Funding\FundingDocumentPackageSource;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
@@ -202,6 +204,20 @@ final class FundingDocumentPackageTest extends TestCase
         $this->assertFailed($job, $message);
     }
 
+    /** E6: přístup ke Grantům dává i právní forma bez rámce 504; po její změně platí stejná hláška. */
+    public function testLosingTheNonprofitLegalFormStopsTheWorker(): void
+    {
+        [, , $cost] = $this->cost('PF-16', 100);
+        $source = $this->source();
+        $this->allocate($source, [$cost => 10000]);
+        $this->pdo->prepare("UPDATE supplier_accounting_frameworks SET accounting_framework = 'cz_500' WHERE supplier_id = ?")->execute([$this->supplier]);
+        $this->pdo->prepare("UPDATE supplier SET legal_form = '706' WHERE id = ?")->execute([$this->supplier]);
+        self::assertTrue($this->c->get(FundingDocumentPackageSource::class)->availableFor($this->supplier));
+        $job = (int) $this->json($this->start($source))['job_id'];
+        $this->pdo->prepare("UPDATE supplier SET legal_form = '112' WHERE id = ?")->execute([$this->supplier]);
+        $this->assertFailed($job, self::lostRights()['mimo 504'][2]);
+    }
+
     /** @return array<string,array{0:string,1:string,2?:string}> */
     public static function lostRights(): array
     {
@@ -211,7 +227,7 @@ final class FundingDocumentPackageTest extends TestCase
             'bez účetnictví'     => ["DELETE FROM role_permissions WHERE permission_key = 'accounting' AND role_id = ?", 'role'],
             'bez dokumentů'      => ["DELETE FROM role_permissions WHERE permission_key = 'documents' AND role_id = ?", 'role'],
             'mimo 504'           => ["UPDATE supplier_accounting_frameworks SET accounting_framework = 'cz_500' WHERE supplier_id = ?", 'supplier',
-                'Firma už neúčtuje podle vyhlášky 504/2002 Sb., podklady zdroje v Grantech proto nejde připravit.'],
+                'Firma už nemá přístup ke Grantům, podklady zdroje proto nejde připravit. Agenda je jen pro nevýdělečné organizace a firmy účtující podle vyhlášky 504/2002 Sb.'],
         ];
     }
 
@@ -261,7 +277,15 @@ final class FundingDocumentPackageTest extends TestCase
         self::assertSame([409, 'too_many_packages'], [$full->getStatusCode(), $this->json($full)['error']['code']]);
         self::assertStringNotContainsString('secret', (string) $full->getBody());
         self::assertStringContainsString('jen v aplikaci', (string) $this->json($full)['error']['message']);
-        self::assertSame(409, $this->start($source)->getStatusCode(), 'Limit je společný pro Deník i zdroje.');
+        $limit = $this->start($source);
+        self::assertSame(409, $limit->getStatusCode(), 'Limit je společný pro Deník i zdroje.');
+        $this->pdo->prepare("UPDATE import_jobs SET status = 'queued', finished_at = NULL WHERE id = ?")->execute([$id]);
+        $running = $this->start($source);
+        self::assertSame($id, $this->json($running)['error']['existing_job_id'] ?? $this->json($running)['existing_job_id'] ?? null, (string) $running->getBody());
+        foreach ([$limit, $running] as $response) {
+            $message = (string) $this->json($response)['error']['message'];
+            self::assertNotSame($message, ErrorCatalog::lookup($message, 'en'), 'Odmítnutí ze zdroje má anglický překlad.');
+        }
         self::assertNotNull($this->jobs->find($id, $this->supplier));
     }
 
@@ -326,7 +350,13 @@ final class FundingDocumentPackageTest extends TestCase
             } catch (ReportException $e) {
                 self::assertSame($code, $e->errorCode);
                 self::assertStringNotContainsString('filtr', $e->getMessage());
-                self::assertStringContainsString('soupisku', $e->getMessage());
+                self::assertStringContainsStringIgnoringCase('soupisku', $e->getMessage());
+                if ($code === 'too_many_rows') {
+                    foreach ([JournalDocumentListService::MAX_DOCUMENTS, FundingDocumentListService::MAX_LINKS] as $limit) {
+                        self::assertStringContainsString(number_format($limit, 0, ',', ' '), $e->getMessage());
+                        self::assertStringContainsString(number_format($limit), ErrorCatalog::lookup($e->getMessage(), 'en'));
+                    }
+                }
                 self::assertSame($payments, str_contains($e->getMessage(), 'volitelných'), 'Vynechat jde jen zvolené doklady.');
                 self::assertMatchesRegularExpression('/^The .* (Package document limit|Limit in MB): \d+$/', ErrorCatalog::lookup($e->getMessage(), 'en'));
             }

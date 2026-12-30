@@ -23969,7 +23969,7 @@
         "source_confirmed": "source {title} (confirmed source)",
         "more_filters": "more filters",
         "download_error": {
-          "framework_changed": "The package comes from a source in Grants, available only to organisations accounting under Decree 504/2002 Coll. The company no longer does.",
+          "framework_changed": "The package comes from a source in Grants, which the company can no longer access. The section is only for nonprofit organisations and companies accounting under Decree 504/2002 Coll.",
           "access_changed": "Your access to the documents has changed since the package was prepared. Prepare the package again.",
           "file_unavailable": "The package file is no longer available. Prepare the package again.",
           "not_ready": "The package is not ready to download yet."
