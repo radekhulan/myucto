@@ -10,7 +10,7 @@ use PDO;
 trait InsertsPayrollPaymentMatch
 {
     /** Mzdový běh neexistuje, volající proto na dobu zápisu vypíná `foreign_key_checks`. */
-    private function insertPayrollPaymentMatch(PDO $pdo, int $supplierId, ?int $tx, int $runId, string $paidOn, ?int $cash = null): int
+    private function insertPayrollPaymentMatch(PDO $pdo, int $supplierId, ?int $tx, int $runId, string $paidOn, ?int $cash = null, int $amountMinor = 10000): int
     {
         $exec = static function (string $sql, array $params) use ($pdo): int {
             $pdo->prepare($sql)->execute($params);
@@ -26,7 +26,19 @@ trait InsertsPayrollPaymentMatch
         $statement = $pdo->prepare('SELECT statement_id FROM bank_transactions WHERE id = ?');
         $statement->execute([$tx]);
         return $exec("INSERT INTO payroll_payment_matches (supplier_id, liability_id, bank_statement_id, bank_transaction_id, cash_document_id, event_kind, amount_minor, idempotency_key_hash)
-                      VALUES (?, ?, ?, ?, ?, 'matched', 10000, ?)", [$supplierId, $liability, $tx !== null ? (int) $statement->fetchColumn() : null, $tx, $cash, random_bytes(32)]);
+                      VALUES (?, ?, ?, ?, ?, 'matched', ?, ?)", [$supplierId, $liability, $tx !== null ? (int) $statement->fetchColumn() : null, $tx, $cash, $amountMinor, random_bytes(32)]);
+    }
+
+    /** Úhrada jednoho závazku po částech stejným pohybem; `$amounts` jsou haléře (závazek je 100 Kč). @return list<int> */
+    private function insertSplitPayrollPaymentMatches(PDO $pdo, int $supplierId, int $tx, int $runId, string $paidOn, array $amounts): array
+    {
+        $first = $this->insertPayrollPaymentMatch($pdo, $supplierId, $tx, $runId, $paidOn, null, array_shift($amounts));
+        $row = $pdo->query("SELECT liability_id, bank_statement_id FROM payroll_payment_matches WHERE id = {$first}")->fetch(PDO::FETCH_NUM);
+        return [$first, ...array_map(static function (int $amount) use ($pdo, $supplierId, $tx, $row): int {
+            $pdo->prepare("INSERT INTO payroll_payment_matches (supplier_id, liability_id, bank_statement_id, bank_transaction_id, event_kind, amount_minor, idempotency_key_hash) VALUES (?, ?, ?, ?, 'matched', ?, ?)")
+                ->execute([$supplierId, $row[0], $row[1], $tx, $amount, random_bytes(32)]);
+            return (int) $pdo->lastInsertId();
+        }, $amounts)];
     }
 
     /** Vrácení celé spárované částky jiným pohybem opačného směru. */

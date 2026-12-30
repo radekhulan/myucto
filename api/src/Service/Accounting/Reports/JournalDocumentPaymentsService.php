@@ -1264,7 +1264,7 @@ final class JournalDocumentPaymentsService
      * @param list<list<array<string,mixed>>> $settlements řádky úhrad po dokladech
      * @param array<string,mixed> $access
      * @return array{company:string, bank_allowed:bool, cash_allowed:bool, bank:array<int,array<string,mixed>>,
-     *               shared:array<string,array<int,array{count:int,payroll:bool}>>, cash:array<int,array<string,mixed>>, offset:array<int,string>}
+     *               shared:array<string,array<int,array{count:int,payroll:bool,partial:bool}>>, cash:array<int,array<string,mixed>>, offset:array<int,string>}
      */
     private function details(int $supplierId, array $settlements, array $access, string $company): array
     {
@@ -1332,9 +1332,12 @@ final class JournalDocumentPaymentsService
         if ($id !== null && in_array($r['code'] ?? null, ['bank', 'cash', 'offset', 'settlement', 'journal'], true)) {
             $out['source'] = ['channel' => $r['code'], 'id' => $id];
         }
-        $shared = $id !== null && isset($details['shared'][$r['code'] ?? ''][$id]);
+        $payment = $id !== null ? $details['shared'][$r['code'] ?? ''][$id] ?? null : null;
+        $shared = ($payment['count'] ?? 0) > 1;
         if ($shared) {
             $out['shared'] = true;
+        } elseif ($payment !== null) {
+            $out['partial'] = true;
         }
         // Úhrada pohledávky přichází, závazku a přijaté faktury odchází.
         $direction = ($document['side'] ?? null) === 'receivable' ? -1 : 1;

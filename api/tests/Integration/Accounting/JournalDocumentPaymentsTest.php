@@ -1611,7 +1611,7 @@ final class JournalDocumentPaymentsTest extends TestCase
             'movement_amount' => 1000.0, 'movement_part' => 700.0, 'movement_currency' => 'CZK', 'payer' => '1000000005/0100',
             'payee' => 'Někdo jiný', 'account' => '1000000005/0100', 'variable_symbol' => '20990001', 'message' => 'Platba faktury',
             'channel' => 'Banka', 'date' => self::PAID_ON, 'reference' => 'výpis 7', 'notes' => ['nezaúčtováno'],
-            'source' => ['channel' => 'bank', 'id' => $tx],
+            'source' => ['channel' => 'bank', 'id' => $tx], 'partial' => true,
         ], $row);
         self::assertNull($this->rows($nameless)[0]['payee'], 'Dodavatel se do příjemce nedoplňuje.');
 

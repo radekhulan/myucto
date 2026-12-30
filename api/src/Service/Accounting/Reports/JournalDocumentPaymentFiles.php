@@ -305,47 +305,83 @@ final class JournalDocumentPaymentFiles
      * `trg_payroll_match_global_evidence_insert` a jejich protějšky u `payment_matches`). U mezd se počítají i vrácení:
      * mají vlastní pohyb opačného směru, a vrátí-li banka víc výplat najednou, nese údaje všech.
      *
+     * Platba s jediným dokladem může být společná taky: `partial` říká, že součet uložených úhrad je menší než její
+     * částka, a potvrzení tedy může nést i platby, které evidence nezná. Porovnává se jen ve stejné měně, bez přepočtu;
+     * úhrada v jiné měně nebo bez uložené částky (`matched_invoice_id`) o zbytku nevypovídá. Platba bez jediné úhrady
+     * se nehodnotí. Zápočet částku platby nemá, převzatý zápis platby má částku svého pohybu nebo pokladního dokladu
+     * a jeho vypořádání je v korunách. Na listu Úhrady `partial` nic nemění, tam rozhoduje `count`.
+     *
      * @param 'bank'|'cash'|'journal' $channel pohyb, pokladní doklad, zápis zápočtu
      * @param list<int> $ids
-     * @return array<int, array{count:int, payroll:bool}> platba → počet dokladů nebo mzdových závazků (víc než jeden)
+     * @return array<int, array{count:int, payroll:bool, partial:bool}> platba → počet dokladů nebo mzdových závazků;
+     *         jen platby s víc doklady nebo nespárované celé
      */
     public function sharedPayments(int $supplierId, string $channel, array $ids): array
     {
         $out = [];
         foreach (array_chunk(array_values(array_unique($ids)), self::CHUNK) as $chunk) {
             $in = self::marks($chunk);
+            // Úhrada: platba, doklad, částka a její měna (NULL = měna platby). Tutéž úhradu faktury může nést víc tabulek.
+            // Vratka vydaného dokladu je v `payment_matches` v měně dokladu, z importu v měně pohybu: hodnotí se jen, když jsou stejné.
             [$sql, $params] = match ($channel) {
-                'bank' => ["SELECT pm.bank_transaction_id AS source_id, 'purchase_invoice' AS kind, pm.purchase_invoice_id AS doc_id
+                'bank' => ["SELECT pm.bank_transaction_id AS source_id, 'purchase_invoice' AS kind, pm.purchase_invoice_id AS doc_id, SUM(pm.amount) AS amount, NULL AS currency
                               FROM payment_matches pm WHERE pm.bank_transaction_id IN ({$in}) AND pm.purchase_invoice_id IS NOT NULL
-                            UNION
-                            SELECT pm.bank_transaction_id, 'invoice', pm.invoice_id
-                              FROM payment_matches pm WHERE pm.bank_transaction_id IN ({$in}) AND pm.invoice_id IS NOT NULL
-                            UNION
-                            SELECT ip.bank_transaction_id, 'invoice', ip.invoice_id
+                             GROUP BY pm.bank_transaction_id, pm.purchase_invoice_id
+                            UNION ALL
+                            SELECT pm.bank_transaction_id, 'invoice', pm.invoice_id, SUM(pm.amount), MAX(cur.code)
+                              FROM payment_matches pm LEFT JOIN invoices i ON i.id = pm.invoice_id LEFT JOIN currencies cur ON cur.id = i.currency_id
+                             WHERE pm.bank_transaction_id IN ({$in}) AND pm.invoice_id IS NOT NULL
+                             GROUP BY pm.bank_transaction_id, pm.invoice_id
+                            UNION ALL
+                            SELECT ip.bank_transaction_id, 'invoice', ip.invoice_id, ip.amount, ip.currency
                               FROM invoice_payments ip WHERE ip.bank_transaction_id IN ({$in})
-                            UNION
-                            SELECT mt.id, 'invoice', mt.matched_invoice_id
+                            UNION ALL
+                            SELECT mt.id, 'invoice', mt.matched_invoice_id, NULL, NULL
                               FROM bank_transactions mt WHERE mt.id IN ({$in}) AND mt.matched_invoice_id IS NOT NULL
-                            UNION
-                            SELECT oa.bank_transaction_id, 'other_item', oa.other_item_id
-                              FROM other_item_allocations oa WHERE oa.bank_transaction_id IN ({$in}) AND oa.reversed_on IS NULL
-                            UNION
-                            SELECT bt.id, 'payroll', m.liability_id
+                            UNION ALL
+                            SELECT oa.bank_transaction_id, 'other_item', oa.other_item_id, oa.amount + oa.interest_amount + oa.fee_amount, oi.currency
+                              FROM other_item_allocations oa JOIN other_items oi ON oi.id = oa.other_item_id
+                             WHERE oa.bank_transaction_id IN ({$in}) AND oa.reversed_on IS NULL
+                            UNION ALL
+                            SELECT bt.id, 'payroll', m.liability_id, ABS(SUM(m.amount_minor)) / 100, NULL
                               FROM bank_transactions bt
                               JOIN payroll_payment_matches m ON m.supplier_id = ? AND m.bank_statement_id = bt.statement_id AND m.bank_transaction_id = bt.id
-                             WHERE bt.id IN ({$in})", [...array_merge(...array_fill(0, 5, $chunk)), $supplierId, ...$chunk]],
-                'cash' => ["SELECT oa.cash_document_id AS source_id, 'other_item' AS kind, oa.other_item_id AS doc_id
-                              FROM other_item_allocations oa WHERE oa.cash_document_id IN ({$in}) AND oa.reversed_on IS NULL
-                            UNION
-                            SELECT m.cash_document_id, 'payroll', m.liability_id
-                              FROM payroll_payment_matches m WHERE m.supplier_id = ? AND m.cash_document_id IN ({$in})", [...$chunk, $supplierId, ...$chunk]],
-                'journal' => ["SELECT DISTINCT ja.entry_id AS source_id, ja.doc_type AS kind, ja.doc_id
+                             WHERE bt.id IN ({$in})
+                             GROUP BY bt.id, m.liability_id", [...array_merge(...array_fill(0, 5, $chunk)), $supplierId, ...$chunk]],
+                'cash' => ["SELECT oa.cash_document_id AS source_id, 'other_item' AS kind, oa.other_item_id AS doc_id,
+                                   oa.amount + oa.interest_amount + oa.fee_amount AS amount, oi.currency
+                              FROM other_item_allocations oa JOIN other_items oi ON oi.id = oa.other_item_id
+                             WHERE oa.cash_document_id IN ({$in}) AND oa.reversed_on IS NULL
+                            UNION ALL
+                            SELECT m.cash_document_id, 'payroll', m.liability_id, ABS(SUM(m.amount_minor)) / 100, NULL
+                              FROM payroll_payment_matches m WHERE m.supplier_id = ? AND m.cash_document_id IN ({$in})
+                             GROUP BY m.cash_document_id, m.liability_id", [...$chunk, $supplierId, ...$chunk]],
+                'journal' => ["SELECT ja.entry_id AS source_id, ja.doc_type AS kind, ja.doc_id, SUM(ja.amount) AS amount, 'CZK' AS currency
                               FROM journal_settlement_allocations ja FORCE INDEX (uq_jsa_line_doc)
-                             WHERE ja.supplier_id = ? AND ja.entry_id IN ({$in}) AND ja.kind = 'settlement' AND ja.released_on IS NULL", [$supplierId, ...$chunk]],
+                             WHERE ja.supplier_id = ? AND ja.entry_id IN ({$in}) AND ja.kind = 'settlement' AND ja.released_on IS NULL
+                             GROUP BY ja.entry_id, ja.doc_type, ja.doc_id", [$supplierId, ...$chunk]],
             };
-            foreach ($this->rows("SELECT u.source_id, COUNT(*) AS documents, MAX(u.kind = 'payroll') AS payroll
-                                    FROM ({$sql}) u GROUP BY u.source_id HAVING COUNT(*) > 1", $params) as $row) {
-                $out[(int) $row['source_id']] = ['count' => (int) $row['documents'], 'payroll' => (bool) $row['payroll']];
+            [$paymentSql, $paymentIds] = match ($channel) {
+                'bank' => ["SELECT bt.id, ABS(bt.amount) AS amount, UPPER(COALESCE(NULLIF(bt.currency, ''), NULLIF(bs.currency, ''), 'CZK')) AS currency
+                              FROM bank_transactions bt JOIN bank_statements bs ON bs.id = bt.statement_id WHERE bt.id IN ({$in})", $chunk],
+                'cash' => ["SELECT cd.id, ABS(COALESCE(cd.amount_foreign, cd.total_amount)) AS amount, UPPER(COALESCE(NULLIF(cd.currency_code, ''), 'CZK')) AS currency
+                              FROM cash_documents cd WHERE cd.id IN ({$in})", $chunk],
+                'journal' => ["SELECT je.id, ABS(COALESCE(bt.amount, cd.amount_foreign, cd.total_amount)) AS amount,
+                                      UPPER(COALESCE(NULLIF(bt.currency, ''), NULLIF(bs.currency, ''), NULLIF(cd.currency_code, ''), 'CZK')) AS currency
+                              FROM journal_entries je
+                              LEFT JOIN bank_transactions bt ON je.source_type IN ('" . implode("', '", BankTransactionReleaseService::TRANSACTION_SOURCE_TYPES) . "') AND bt.id = je.source_id
+                              LEFT JOIN bank_statements bs ON bs.id = bt.statement_id
+                              LEFT JOIN cash_documents cd ON je.source_type = 'cash' AND cd.id = je.source_id
+                             WHERE je.supplier_id = ? AND je.id IN ({$in})", [$supplierId, ...$chunk]],
+            };
+            foreach ($this->rows("SELECT u.source_id, COUNT(*) AS documents, MAX(u.kind = 'payroll') AS payroll,
+                                         COALESCE(COUNT(u.amount) = COUNT(*) AND SUM(u.amount) > 0 AND SUM(u.amount) < MAX(u.payment_amount), 0) AS is_partial
+                                    FROM (SELECT d.source_id, d.kind, d.doc_id, MAX(p.amount) AS payment_amount,
+                                                 MAX(IF(d.currency IS NULL OR d.currency = p.currency, d.amount, NULL)) AS amount
+                                            FROM ({$sql}) d LEFT JOIN ({$paymentSql}) p ON p.id = d.source_id
+                                           GROUP BY d.source_id, d.kind, d.doc_id) u
+                                   GROUP BY u.source_id HAVING documents > 1 OR is_partial = 1", [...$params, ...$paymentIds]) as $row) {
+                $out[(int) $row['source_id']] = ['count' => (int) $row['documents'], 'payroll' => (bool) $row['payroll'], 'partial' => (bool) $row['is_partial']];
             }
         }
         return $out;

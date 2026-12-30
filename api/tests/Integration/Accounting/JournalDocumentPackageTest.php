@@ -2073,7 +2073,11 @@ final class JournalDocumentPackageTest extends TestCase
         $this->allocateEntry($id, $entry, 100.00);
         $this->journalAttachment($entry, 'prevzaty-zapis.pdf', '%PDF-1.4 prevzaty zapis');
         $this->dmsDocument('prevzaty-pohyb.pdf', '%PDF-1.4 prevzaty pohyb', 'bank_transaction', $tx);
-        [$entries, $sheet] = $this->packed(self::QUERY, self::BANK);
+        $partial = 'Soubor k platbě, která není spárovaná celá (potvrzení může nést i jiné platby a údaje jiných osob, před předáním balíčku ho zkontrolujte)';
+        [$entries, $sheet, , $checklist] = $this->packed(self::QUERY, self::BANK);
+        self::assertSame(0, $checklist[$partial][0]);
+        $this->db->pdo()->prepare('UPDATE bank_transactions SET amount = -300 WHERE id = ?')->execute([$tx]);
+        self::assertSame(1, $this->packed(self::QUERY, self::BANK)[3][$partial][0], 'Soubor pohybu za 300 je u položky za 100.');
         self::assertSame(['prevzaty-pohyb.pdf', 'prevzaty-zapis.pdf'], $this->inPayments($entries, $this->foldersByNumber($sheet)['OZ-P']));
         [, , , , $text] = $this->packed(self::QUERY, ['bank' => 0] + self::BANK);
         self::assertStringNotContainsString('prevzaty-', $text);
@@ -2602,6 +2606,231 @@ final class JournalDocumentPackageTest extends TestCase
         }
         self::assertSame(1, $this->packed($query, ['bank' => 0] + self::BANK, false)[3][$group][0]);
         self::assertSame(4, $this->packed($query, ['cash' => 0] + self::BANK, false)[3][$group][0]);
+        // Zbude-li u platby jediný doklad na část její částky, přejde řádek mezi platby nespárované celé.
+        $pdo->prepare('UPDATE other_item_allocations SET reversed_on = ? WHERE other_item_id = ?')->execute([self::DATE, $items[4]]);
+        $pdo->prepare('DELETE FROM payment_matches WHERE purchase_invoice_id = ?')->execute([$invoices[8]]);
+        $after = $this->packed($query, self::BANK, false)[3];
+        self::assertSame(3, $after[$group][0]);
+        self::assertSame(2, $after['Soubor k platbě, která není spárovaná celá (potvrzení může nést i jiné platby a údaje jiných osob, před předáním balíčku ho zkontrolujte)'][0]);
+    }
+
+    /** Platba s menším součtem úhrad, než je její částka, může nést i jiné platby; jen ve stejné měně a jen s nějakou úhradou. */
+    public function testPartiallyMatchedPaymentRule(): void
+    {
+        $pdo = $this->db->pdo();
+        $exec = static function (string $sql, array $params) use ($pdo): void {
+            $pdo->prepare($sql)->execute($params);
+        };
+        $payroll = function (float $amount, int $matches, int $run) use ($pdo): int {
+            $tx = $this->bankTransaction($amount);
+            $pdo->prepare('UPDATE bank_statements SET supplier_id = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')->execute([$this->supplierId, $tx]);
+            $pdo->exec('SET foreign_key_checks = 0');
+            for ($i = 0; $i < $matches; $i++) {
+                $this->insertPayrollPaymentMatch($pdo, $this->supplierId, $tx, $run + $i, self::DATE);
+            }
+            $pdo->exec('SET foreign_key_checks = 1');
+            return $tx;
+        };
+        $invoice = fn (string $number): int => $this->purchase($number, 'D-' . $number, 100.00);
+        $item = fn (string $number): int => $this->otherItem($number, 100.00);
+        $resize = static fn (int $tx, float $amount, string $currency = 'CZK') => $exec('UPDATE bank_transactions SET amount = ?, currency = ? WHERE id = ?', [$amount, $currency, $tx]);
+        $bank = [];
+        $bank['mzda 100 z 300'] = $payroll(300.00, 1, 981000000);
+        $bank['mzdy 200 z 300'] = $payroll(300.00, 2, 982000000);
+        $bank['mzda celá'] = $payroll(100.00, 1, 983000000);
+        $bank['mzda 60 + 40'] = $this->bankTransaction(100.00);
+        $pdo->prepare('UPDATE bank_statements SET supplier_id = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')->execute([$this->supplierId, $bank['mzda 60 + 40']]);
+        $pdo->exec('SET foreign_key_checks = 0');
+        $this->insertSplitPayrollPaymentMatches($pdo, $this->supplierId, $bank['mzda 60 + 40'], 983000001, self::DATE, [6000, 4000]);
+        $pdo->exec('SET foreign_key_checks = 1');
+
+        $bank['faktura celá'] = $this->bankPayment([$invoice('PF-N1') => 100.00]);
+        $bank['faktura 100 ze 100,01'] = $this->bankPayment([$invoice('PF-N2') => 100.00]);
+        $resize($bank['faktura 100 ze 100,01'], -100.01);
+        // Úhrady nad částku pohybu žádný neznámý zbytek nemají.
+        $bank['faktura 100 z 90'] = $this->bankPayment([$invoice('PF-N6') => 100.00]);
+        $resize($bank['faktura 100 z 90'], -90.00);
+        // Dvě částečné úhrady téže faktury dají dohromady celý pohyb.
+        $twice = $invoice('PF-N3');
+        $bank['faktura 60 + 40'] = $this->bankPayment([$twice => 60.00]);
+        $exec('INSERT INTO payment_matches (supplier_id, bank_transaction_id, purchase_invoice_id, amount) VALUES (?, ?, ?, 40)', [$this->supplierId, $bank['faktura 60 + 40'], $twice]);
+        $resize($bank['faktura 60 + 40'], -100.00);
+        $bank['dvě faktury celé'] = $this->bankPayment([$invoice('PF-N4') => 60.00, $invoice('PF-N5') => 40.00]);
+
+        $bank['jistina 60 s úrokem 40'] = $this->itemPayment([($loan = $item('OZ-N1')) => 60.00]);
+        $exec('UPDATE other_item_allocations SET interest_amount = 30, fee_amount = 10 WHERE other_item_id = ?', [$loan]);
+        $resize($bank['jistina 60 s úrokem 40'], -100.00);
+        $reversed = [$item('OZ-N2'), $item('OZ-N3'), $item('OZ-N4')];
+        $bank['jedna ze dvou stornovaná'] = $this->itemPayment([$reversed[0] => 100.00, $reversed[1] => 100.00]);
+        $bank['jediná stornovaná'] = $this->itemPayment([$reversed[2] => 100.00]);
+        foreach ([0, 2] as $i) {
+            $exec('UPDATE other_item_allocations SET reversed_on = ? WHERE other_item_id = ?', [self::DATE, $reversed[$i]]);
+        }
+        foreach (['položka EUR z pohybu CZK' => ['OZ-N5', 'CZK'], 'položka 4 z 10 EUR' => ['OZ-N6', 'EUR']] as $name => [$number, $currency]) {
+            $bank[$name] = $this->itemPayment([($euro = $item($number)) => 4.00]);
+            $exec("UPDATE other_items SET currency = 'EUR' WHERE id = ?", [$euro]);
+            $resize($bank[$name], $currency === 'EUR' ? -10.00 : -100.00, $currency);
+        }
+
+        // Část úhrad v jiné měně: zbytek platby nejde určit.
+        $bank['položky EUR a CZK'] = $this->itemPayment([($euro = $item('OZ-N9')) => 4.00, $item('OZ-N10') => 50.00]);
+        $exec("UPDATE other_items SET currency = 'EUR' WHERE id = ?", [$euro]);
+        $resize($bank['položky EUR a CZK'], -200.00);
+
+        $pdo->exec('SET foreign_key_checks = 0');
+        foreach (['vydaná 40 ze 100' => [40.00, 'CZK'], 'vydaná v EUR' => [4.00, 'EUR'], 'vydaná bez částky' => null] as $name => $paid) {
+            $bank[$name] = $this->bankTransaction(100.00);
+            $id = 984000000 + count($bank);
+            $exec('UPDATE bank_transactions SET matched_invoice_id = ? WHERE id = ?', [$id, $bank[$name]]);
+            if ($paid !== null) {
+                $exec("INSERT INTO invoice_payments (supplier_id, invoice_id, paid_on, amount, currency, source, bank_transaction_id) VALUES (?, ?, ?, ?, ?, 'bank', ?)",
+                    [$this->supplierId, $id, self::DATE, ...$paid, $bank[$name]]);
+            }
+        }
+        // Převod z jiného programu ukládá tutéž úhradu do obou tabulek, částka se počítá jednou.
+        $exec('INSERT INTO payment_matches (supplier_id, bank_transaction_id, invoice_id, amount) SELECT supplier_id, bank_transaction_id, invoice_id, 60 FROM invoice_payments WHERE bank_transaction_id = ?', [$bank['vydaná 40 ze 100']]);
+        // Vratka vydaného dobropisu: částka je v měně dokladu, pohyb v korunách.
+        $euroId = (int) $pdo->query("SELECT id FROM currencies WHERE code = 'EUR' LIMIT 1")->fetchColumn();
+        self::assertGreaterThan(0, $euroId);
+        $crownId = (int) $pdo->query("SELECT id FROM currencies WHERE code = 'CZK' LIMIT 1")->fetchColumn();
+        foreach (['dobropis 100 EUR z 2500 CZK' => $euroId, 'dobropis 100 z 2500 CZK' => $crownId] as $name => $currency) {
+            $bank[$name] = $this->bankTransaction(-2500.00);
+            $id = 988000000 + $currency;
+            $exec("INSERT INTO invoices (id, supplier_id, client_id, varsymbol, invoice_type, issue_date, due_date, currency_id) VALUES (?, ?, 1, ?, 'credit_note', ?, ?, ?)",
+                [$id, $this->supplierId, '99' . $id, self::DATE, self::DATE, $currency]);
+            $exec('INSERT INTO payment_matches (supplier_id, bank_transaction_id, invoice_id, amount) VALUES (?, ?, ?, 100)', [$this->supplierId, $bank[$name], $id]);
+        }
+        // Vrácená výplata na příchozím pohybu.
+        $bank['vrácená mzda 100 z 300'] = $this->bankTransaction(-300.00);
+        $pdo->prepare('UPDATE bank_statements SET supplier_id = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')->execute([$this->supplierId, $bank['vrácená mzda 100 z 300']]);
+        $this->reversePayrollPaymentMatch($pdo, (int) $pdo->query("SELECT id FROM payroll_payment_matches WHERE bank_transaction_id = {$bank['mzda celá']}")->fetchColumn(), $bank['vrácená mzda 100 z 300']);
+        $pdo->exec('SET foreign_key_checks = 1');
+        $bank['bez úhrady'] = $this->bankTransaction(-100.00);
+        // Pohyb bez vlastní měny ji má z výpisu.
+        $bank['položka 4 z 10, měna z výpisu'] = $this->itemPayment([($euro = $item('OZ-N13')) => 4.00]);
+        $exec("UPDATE other_items SET currency = 'EUR' WHERE id = ?", [$euro]);
+        $exec("UPDATE bank_transactions bt JOIN bank_statements bs ON bs.id = bt.statement_id SET bt.currency = NULL, bs.currency = 'EUR', bt.amount = -10 WHERE bt.id = ?", [$bank['položka 4 z 10, měna z výpisu']]);
+
+        $cash = ['pokladna 40 ze 100' => $this->itemCash($item('OZ-N7'), 40.00), 'pokladna celá' => $this->itemCash($item('OZ-N8'), 100.00)];
+        $exec('UPDATE cash_documents SET total_amount = 100 WHERE id = ?', [$cash['pokladna 40 ze 100']]);
+        // Valutová pokladna: rozhoduje částka v měně dokladu, ne její korunový přepočet.
+        foreach (['pokladna 4 ze 4 EUR' => ['OZ-N11', 4.00], 'pokladna 4 z 10 EUR' => ['OZ-N12', 10.00]] as $name => [$number, $foreign]) {
+            $cash[$name] = $this->itemCash($euro = $item($number), 4.00);
+            $exec("UPDATE other_items SET currency = 'EUR' WHERE id = ?", [$euro]);
+            $exec("UPDATE cash_documents SET currency_code = 'EUR', amount_foreign = ?, total_amount = 100 WHERE id = ?", [$foreign, $cash[$name]]);
+        }
+        // Výplata z pokladny stornovaná týmž dokladem nemá žádnou platnou úhradu.
+        $cash['mzda stornovaná'] = $this->cashPayment(null, 100.00);
+        $exec("UPDATE cash_documents SET doc_type = 'in' WHERE id = ?", [$cash['mzda stornovaná']]);
+        $pdo->exec('SET foreign_key_checks = 0');
+        $match = $this->insertPayrollPaymentMatch($pdo, $this->supplierId, null, 987000000, self::DATE, $cash['mzda stornovaná']);
+        $exec("UPDATE cash_documents SET status = 'reversed' WHERE id = ?", [$cash['mzda stornovaná']]);
+        $exec("INSERT INTO payroll_payment_matches (supplier_id, liability_id, cash_document_id, event_kind, source_match_id, amount_minor, idempotency_key_hash)
+               SELECT supplier_id, liability_id, cash_document_id, 'reversed', id, -amount_minor, ? FROM payroll_payment_matches WHERE id = ?", [random_bytes(32), $match]);
+        $pdo->exec('SET foreign_key_checks = 1');
+
+        $files = Bootstrap::buildContainer()->get(JournalDocumentPaymentFiles::class);
+        $found = static function (array $ids, array $payments): array {
+            $out = [];
+            foreach ($ids as $name => $id) {
+                if (isset($payments[$id])) {
+                    $out[$name] = [$payments[$id]['count'], $payments[$id]['partial']];
+                }
+            }
+            return $out;
+        };
+        self::assertSame([
+            'mzda 100 z 300' => [1, true], 'mzdy 200 z 300' => [2, true], 'faktura 100 ze 100,01' => [1, true], 'dvě faktury celé' => [2, false],
+            'jedna ze dvou stornovaná' => [1, true], 'položka 4 z 10 EUR' => [1, true], 'položky EUR a CZK' => [2, false], 'vydaná 40 ze 100' => [1, true],
+            'dobropis 100 z 2500 CZK' => [1, true], 'vrácená mzda 100 z 300' => [1, true], 'položka 4 z 10, měna z výpisu' => [1, true],
+        ], $found($bank, $files->sharedPayments($this->supplierId, 'bank', array_values($bank))));
+        self::assertSame(['pokladna 40 ze 100' => [1, true], 'pokladna 4 z 10 EUR' => [1, true]], $found($cash, $files->sharedPayments($this->supplierId, 'cash', array_values($cash))));
+
+        // Převzatý zápis platby: částku má jeho pohyb nebo pokladní doklad, ruční zápočet žádnou.
+        $entries = [];
+        foreach (['zápis pohybu 100 ze 300' => [-300.00, 'CZK'], 'zápis pohybu celý' => [-100.00, 'CZK'], 'zápis pohybu v EUR' => [-300.00, 'EUR']] as $name => [$amount, $currency]) {
+            $tx = $this->bankTransaction($amount);
+            $resize($tx, $amount, $currency);
+            $entries[$name] = $this->paymentEntry('bank', $tx, 100.00);
+        }
+        $entries['zápis pokladny 100 ze 300'] = $this->paymentEntry('cash', $this->cashPayment(null, 300.00), 100.00);
+        $entries['ruční zápočet'] = $this->posting->postDocument($this->supplierId, 'manual', null, self::lines([['321', 'debit', 100.00], ['379', 'credit', 100.00]]), ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        foreach (array_values($entries) as $i => $entry) {
+            $this->allocateEntry($item('OZ-J' . $i), $entry, 100.00);
+        }
+        self::assertSame(['zápis pohybu 100 ze 300' => [1, true], 'zápis pokladny 100 ze 300' => [1, true]],
+            $found($entries, $files->sharedPayments($this->supplierId, 'journal', array_values($entries))));
+    }
+
+    /** Potvrzení neúplně spárované platby hlásí jen kontrolní seznam: soubory, stavy ani list Úhrady se nemění. */
+    public function testPartiallyMatchedPaymentIsOnlyInTheChecklist(): void
+    {
+        $shared = 'Soubor k platbě společné pro víc dokladů nebo výplat (před předáním balíčku ho zkontrolujte, může obsahovat údaje jiných osob)';
+        $partial = 'Soubor k platbě, která není spárovaná celá (potvrzení může nést i jiné platby a údaje jiných osob, před předáním balíčku ho zkontrolujte)';
+        $pdo = $this->db->pdo();
+        $wages = [];
+        foreach ([0, 1, 2, 3] as $i) {
+            $wages[$i] = $this->bankTransaction(300.00);
+            $pdo->prepare('UPDATE bank_statements SET supplier_id = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')->execute([$this->supplierId, $wages[$i]]);
+            $pdo->exec('SET foreign_key_checks = 0');
+            $match = $this->insertPayrollPaymentMatch($pdo, $this->supplierId, $wages[$i], 985000000 + 10 * $i, self::DATE);
+            $second = $i === 2 ? $this->insertPayrollPaymentMatch($pdo, $this->supplierId, $wages[$i], 985000021, self::DATE) : null;
+            $pdo->exec('SET foreign_key_checks = 1');
+            foreach (array_filter([$match, $second]) as $id) {
+                $entry = $this->posting->postDocument($this->supplierId, 'payroll_payment', $id, self::lines([['568', 'debit', 100.00], ['379', 'credit', 100.00]]), ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+            }
+            // Druhá má jen vlastní přílohu, ostatní potvrzení u pohybu; čtvrtá tentýž dokument i u svého zápisu.
+            if ($i === 1) {
+                $this->journalAttachment($entry, 'paska.pdf', '%PDF-1.4 paska');
+                continue;
+            }
+            $document = $this->dmsDocument("vyplata-{$i}.pdf", '%PDF-1.4 vyplata ' . $i, 'bank_transaction', $wages[$i]);
+            if ($i === 3) {
+                $pdo->prepare("INSERT INTO document_links (document_id, entity_type, entity_id, supplier_id) VALUES (?, 'journal_entry', ?, ?)")->execute([$document, $entry, $this->supplierId]);
+            }
+        }
+        $invoice = $this->purchase('PF-C1', 'DOD-C1', 100.00);
+        $this->postPurchase($invoice, [['518', 'debit', 100.00], ['321', 'credit', 100.00]]);
+        $tx = $this->bankPayment([$invoice => 100.00]);
+        $this->dmsDocument('faktura-platba.pdf', '%PDF-1.4 platba', 'bank_transaction', $tx);
+        $confirmation = $this->files[array_key_last($this->files)];
+
+        $snapshot = function (bool $withPayments) use ($shared, $partial): array {
+            [$entries, $sheet, $payments, $checklist] = $this->packed(self::QUERY, self::BANK, $withPayments);
+            return [[$checklist[$shared][0], $checklist[$partial][0]], [$entries, array_slice($sheet->toArray(), 8), array_column(array_slice($payments->toArray(), 5), 14), array_column(array_slice($payments->toArray(), 5), 16)]];
+        };
+        $whole = [$snapshot(false), $snapshot(true)];
+        self::assertSame([[2, 2], [2, 2]], array_column($whole, 0), 'Dvě výplaty z jednoho pohybu jsou společné, první a čtvrtá jsou spárované jen zčásti.');
+        self::assertSame(['Syntetická úhrada'], array_values(array_filter($whole[1][1][2])));
+
+        $pdo->prepare('UPDATE bank_transactions SET amount = -300 WHERE id = ?')->execute([$tx]);
+        $after = [$snapshot(false), $snapshot(true)];
+        self::assertSame([[2, 2], [2, 3]], array_column($after, 0), 'S volbou přibude faktura, ke které se potvrzení přiložilo.');
+        self::assertSame(array_column($whole, 1), array_column($after, 1), 'Soubory, stavy, zprávy ani poznámky se nemění.');
+
+        // Ztracené potvrzení v balíčku není, upozorňovat na jeho obsah není proč.
+        self::assertTrue(unlink($confirmation));
+        self::assertSame([2, 2], $snapshot(true)[0]);
+    }
+
+    /** Dvě části jedné výplaty z neúplně spárovaného pohybu: soubor je v balíčku dál jednou, jako soubor dvou řádků. */
+    public function testTwoPartsOfOnePayrollPaymentShareTheFile(): void
+    {
+        $pdo = $this->db->pdo();
+        $tx = $this->bankTransaction(300.00);
+        $pdo->prepare('UPDATE bank_statements SET supplier_id = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')->execute([$this->supplierId, $tx]);
+        $pdo->exec('SET foreign_key_checks = 0');
+        $matches = $this->insertSplitPayrollPaymentMatches($pdo, $this->supplierId, $tx, 986000000, self::DATE, [6000, 4000]);
+        $pdo->exec('SET foreign_key_checks = 1');
+        foreach ($matches as $match) {
+            $this->posting->postDocument($this->supplierId, 'payroll_payment', $match, self::lines([['568', 'debit', 50.00], ['379', 'credit', 50.00]]), ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        }
+        $this->dmsDocument('vyplata.pdf', '%PDF-1.4 vyplata', 'bank_transaction', $tx);
+        [$entries, $sheet, , $checklist] = $this->packed(self::QUERY, self::BANK, false);
+        self::assertCount(2, $entries);
+        self::assertSame('Originál přiložen — vyplata.pdf; soubor společný pro víc řádků soupisky (2)', $sheet->getCell('Q9')->getValue());
+        self::assertStringStartsWith('Doloženo společným souborem', $sheet->getCell('Q10')->getValue());
+        self::assertSame(2, $checklist['Soubor k platbě, která není spárovaná celá (potvrzení může nést i jiné platby a údaje jiných osob, před předáním balíčku ho zkontrolujte)'][0]);
     }
 
     /** Kopie potvrzení připojená k zápisu druhé výplaty je její vlastní příloha: zůstává u ní vedle společného souboru. */
