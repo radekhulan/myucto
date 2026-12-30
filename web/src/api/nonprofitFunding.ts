@@ -22,10 +22,14 @@ export interface FundingChoices {
 }
 export interface FundingPreview { source_key: string; policy: FundingPolicy; input_hash: string; expected_revision: number; report: FundingAmounts; financial_authorization: false }
 export interface FundingConfirmation { source_key: string; policy: FundingPolicy; input_hash: string; expected_revision: number; reason: string; idempotency_key: string }
+/** Balíček podkladů zdroje (#356): volby spuštění a založená úloha; její stav a stažení řeší accountingApi. */
+export interface PackageOptions { include_accounting_document: boolean; include_payments: boolean }
+export interface PackageStarted { job_id: number; status: string; documents: number }
 const options = (supplier: number) => ({ headers: { 'X-Supplier-Id': String(supplier) } })
 export const fundingApi = {
  read: (supplier: number) => api.get<FundingOverview>('/accounting/nonprofit-funding', options(supplier)).then(r => r.data),
  documentList: (supplier: number, sourceKey: string) => downloadApiFile(`/accounting/nonprofit-funding/document-list?source_key=${encodeURIComponent(sourceKey)}`, 'soupiska-dokladu.xlsx', options(supplier).headers),
+ startPackage: (supplier: number, sourceKey: string, body: PackageOptions) => api.post<PackageStarted>('/accounting/nonprofit-funding/document-package/start', { source_key: sourceKey, ...body }, options(supplier)).then(r => r.data),
  periods: (supplier: number) => api.get<AccountingPeriod[]>('/accounting/periods', options(supplier)).then(r => r.data),
  choices: (supplier: number, period: number, search = '') => api.get<FundingChoices>(`/accounting/periods/${period}/nonprofit-funding/choices`, { ...options(supplier), params: { search } }).then(r => r.data),
  preview: (supplier: number, period: number, source_key: string, policy: FundingPolicy) => api.post<FundingPreview>(`/accounting/periods/${period}/nonprofit-funding/preview`, { source_key, policy }, options(supplier)).then(r => r.data),

@@ -8,15 +8,17 @@ import { fundingCents } from '../fundingMoney'
 import type { FundingPolicy, FundingPreview } from '@/api/nonprofitFunding'
 import cs from '@/i18n/cs.json'
 import en from '@/i18n/en.json'
-const api = vi.hoisted(() => ({ read: vi.fn(), periods: vi.fn(), choices: vi.fn(), preview: vi.fn(), confirm: vi.fn(), documentList: vi.fn() }))
+const api = vi.hoisted(() => ({ read: vi.fn(), periods: vi.fn(), choices: vi.fn(), preview: vi.fn(), confirm: vi.fn(), documentList: vi.fn(), startPackage: vi.fn() }))
 vi.mock('@/api/nonprofitFunding', () => ({ fundingApi: api }))
 const ActionBar = defineComponent({ props: ['actions'], setup: p => () => h('div', (p.actions as Array<{ key: string; label: string; disabled?: boolean; show?: unknown; run: () => void }>).filter(a => a.show !== false).map(a => h('button', { 'data-action': a.key, disabled: a.disabled, onClick: a.run }, a.label))) })
 const DateInput = defineComponent({ props: ['modelValue'], emits: ['update:modelValue'], setup: (p, { emit, attrs }) => () => h('input', { ...attrs, value: p.modelValue, onInput: (e: Event) => emit('update:modelValue', (e.target as HTMLInputElement).value) }) })
+const Modal = defineComponent({ props: ['title'], setup: (p, { slots }) => () => h('div', { role: 'dialog', 'data-title': p.title }, slots.default?.()) })
+const JournalDocumentPackage = defineComponent({ name: 'JournalDocumentPackage', props: ['launch', 'idPrefix'], setup: () => () => h('div', { 'data-section': 'package' }) })
 const period = { id: 11, starts_on: '2026-01-01', ends_on: '2026-12-31', status: 'open' }
 const amounts = { recognized_cents: 100000, budget_cents: 70000, drawdown_cents: 60000, budget_remaining_cents: 10000, available_cents: 10000, uses: [] }
 const policy: FundingPolicy = { kind: 'gift', title: 'Synthetic gift', purpose: 'Youth sports', evidence: 'Synthetic agreement', provider_id: 21, budget_cents: 70000, valid_from: '2026-01-01', valid_to: '2026-12-31', activity_kind_ids: [31], account_prefixes: ['518'], source_anchor: 'line:41', source_members: ['line:41'] }
 const RouterLink = defineComponent({ props: ['to'], setup: (p, { slots }) => () => h('a', { 'data-to': JSON.stringify(p.to) }, slots.default?.()) })
-function mounted(locale = 'cs', canManage = true) { return mount(Workspace, { props: { supplier: 5, canManage }, global: { plugins: [createI18n({ legacy: false, locale, messages: { cs, en } })], stubs: { ActionBar, DateInput, RouterLink } } }) }
+function mounted(locale = 'cs', canManage = true) { return mount(Workspace, { props: { supplier: 5, canManage }, global: { plugins: [createI18n({ legacy: false, locale, messages: { cs, en } })], stubs: { ActionBar, DateInput, RouterLink, Modal, JournalDocumentPackage } } }) }
 async function pick(w: ReturnType<typeof mounted>, field: string, values: string[]) { const select = w.findAllComponents(MultiSelectFilter).find(c => c.attributes('data-field') === field); expect(select).toBeDefined(); select!.vm.$emit('update:modelValue', values); await flushPromises() }
 async function fill(w: ReturnType<typeof mounted>) {
  await flushPromises(); await w.get('[data-action="new"]').trigger('click'); await flushPromises()
@@ -57,6 +59,18 @@ describe('Funding purpose workspace', () => {
   await reports[1]!.get('[data-action="document-list"]').trigger('click'); await flushPromises()
   expect(reports[0]!.find('[data-section="document-list-error"]').exists()).toBe(false); expect(reports[1]!.get('[data-section="document-list-error"]').text()).toBe('Synthetic limit')
   await w.get('[data-action="reload"]').trigger('click'); await flushPromises(); expect(w.find('[data-section="document-list-error"]').exists()).toBe(false)
+ })
+ it('#356: opens the document package of one confirmed source with read access only', async () => {
+  const provider = { company_name: 'Synthetic donor', first_name: null, last_name: null, ic: null }
+  const row = (source_key: string, title: string) => ({ ...amounts, source_key, source_current: true, revision: { policy: { ...policy, title }, basis: { provider, source_rows: {} } } })
+  api.read.mockResolvedValue({ sources: [row('grant-a', 'Synthetic A'), row('grant-b', 'Synthetic B')], findings: [], complete: true, financial_authorization: false })
+  const w = mounted('cs', false); await flushPromises()
+  const button = w.findAll('[data-section="report"]')[1]!.get('[data-action="document-package"]'); expect(button.text()).toBe(cs.nonprofitFunding.package)
+  await button.trigger('click'); await flushPromises()
+  expect(w.get('[role="dialog"]').attributes('data-title')).toBe(cs.nonprofitFunding.package); expect(w.get('[data-section="package-source"]').text()).toBe('Synthetic B')
+  const body = { include_accounting_document: false, include_payments: true }
+  await (w.getComponent({ name: 'JournalDocumentPackage' }).props('launch') as (o: typeof body) => Promise<unknown>)(body)
+  expect(api.startPackage).toHaveBeenCalledWith(5, 'grant-b', body); w.unmount()
  })
  it('requires preview and acknowledgement before one exact confirmation', async () => {
   const w = mounted(); await fill(w); expect(api.confirm).not.toHaveBeenCalled(); await review(w); expect(api.preview.mock.calls[0]?.slice(0, 2)).toEqual([5, 11]); expect(api.preview.mock.calls[0]?.[3]).toEqual(policy)

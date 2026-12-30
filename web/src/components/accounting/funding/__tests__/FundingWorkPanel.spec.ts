@@ -9,7 +9,7 @@ import en from '@/i18n/en.json'
 
 const funding = vi.hoisted(() => ({ periods: vi.fn() }))
 const api = vi.hoisted(() => ({
- overview: vi.fn(), choices: vi.fn(), incomeCandidates: vi.fn(), costCandidates: vi.fn(), documentList: vi.fn(), detail: vi.fn(), create: vi.fn(), update: vi.fn(), cancel: vi.fn(),
+ overview: vi.fn(), choices: vi.fn(), incomeCandidates: vi.fn(), costCandidates: vi.fn(), documentList: vi.fn(), startPackage: vi.fn(), detail: vi.fn(), create: vi.fn(), update: vi.fn(), cancel: vi.fn(),
  addIncomes: vi.fn(), removeIncome: vi.fn(), relinkIncome: vi.fn(), allocate: vi.fn(), updateAllocation: vi.fn(), removeAllocation: vi.fn(), relinkAllocation: vi.fn(),
 }))
 vi.mock('@/api/nonprofitFunding', () => ({ fundingApi: funding }))
@@ -20,6 +20,8 @@ const buttons = (actions: Action[]) => actions.filter(a => a.show !== false).map
 const ActionBar = defineComponent({ props: ['actions'], setup: p => () => h('div', buttons(p.actions as Action[])) })
 const DialogActions = defineComponent({ props: ['actions'], setup: p => () => h('div', { 'data-section': 'dialog-actions' }, buttons(p.actions as Action[])) })
 const Modal = defineComponent({ props: ['title'], emits: ['close'], setup: (p, { slots }) => () => h('div', { role: 'dialog', 'data-title': p.title }, slots.default?.()) })
+
+const JournalDocumentPackage = defineComponent({ name: 'JournalDocumentPackage', props: ['launch', 'idPrefix'], setup: () => () => h('div', { 'data-section': 'package' }) })
 
 const period = { id: 11, starts_on: '2026-01-01', ends_on: '2026-12-31', status: 'open' }
 const totals = { budget_cents: 100000, received_cents: 100000, allocated_cents: 30000, documented_cents: 0, remaining_cents: 70000, review_count: 1, review_cents: 30000, income_count: 1, allocation_count: 1 }
@@ -33,7 +35,7 @@ const overview = (sources: FundingWorkOverview['sources'] = []): FundingWorkOver
 const detail = (allocations: FundingWorkAllocation[] = [removed]): FundingWorkDetail => ({ period, editable: true, source, totals, incomes: [], allocations, allocations_page: 1, allocations_more: false, history: [] })
 
 function mounted(locale = 'cs', canManage = true) {
- return mount(Panel, { props: { supplier: 5, canManage }, global: { plugins: [createI18n({ legacy: false, locale, messages: { cs, en } })], stubs: { ActionBar, DialogActions, Modal, DateInput: true, MultiSelectFilter: true } } })
+ return mount(Panel, { props: { supplier: 5, canManage }, global: { plugins: [createI18n({ legacy: false, locale, messages: { cs, en } })], stubs: { ActionBar, DialogActions, Modal, JournalDocumentPackage, DateInput: true, MultiSelectFilter: true } } })
 }
 
 beforeEach(() => {
@@ -79,6 +81,21 @@ describe('Funding work panel (#403)', () => {
   api.documentList.mockRejectedValueOnce({ response: { status: 422, data: { error: { message: 'Synthetic limit' } } } })
   await w.get('[data-action="document-list"]').trigger('click'); await flushPromises()
   expect(w.get('[data-section="work-error"]').text()).toBe('Synthetic limit')
+ })
+
+ it('#356: opens the package of the source with read access only and closes it with the company', async () => {
+  api.overview.mockResolvedValue(overview([{ ...source, totals }]))
+  const w = mounted('cs', false); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.get('[data-action="document-package"]').text()).toBe(cs.nonprofitFunding.package)
+  await w.get('[data-action="document-package"]').trigger('click'); await flushPromises()
+  expect(w.get('[role="dialog"]').attributes('data-title')).toBe(cs.nonprofitFunding.package)
+  expect(w.get('[data-section="package-source"]').text()).toBe('Synthetic city grant')
+  const body = { include_accounting_document: true, include_payments: false }
+  await (w.getComponent({ name: 'JournalDocumentPackage' }).props('launch') as (o: typeof body) => Promise<unknown>)(body)
+  expect(api.startPackage).toHaveBeenCalledWith(5, 11, 7, body)
+  await w.setProps({ supplier: 6 }); await flushPromises()
+  expect(w.find('[data-section="package"]').exists()).toBe(false)
  })
 
  it('R5: detail shows a removed line for review and relinks it to the offered line', async () => {
@@ -226,7 +243,7 @@ describe('Funding work panel (#403)', () => {
  it('R11: reloads the overview when the page is activated again (KeepAlive)', async () => {
   const show = ref(true)
   const Host = defineComponent({ setup: () => () => h(KeepAlive, null, [show.value ? h(Panel, { supplier: 5, canManage: true }) : h('div')]) })
-  const w = mount(Host, { global: { plugins: [createI18n({ legacy: false, locale: 'cs', messages: { cs, en } })], stubs: { ActionBar, DialogActions, Modal, DateInput: true, MultiSelectFilter: true } } })
+  const w = mount(Host, { global: { plugins: [createI18n({ legacy: false, locale: 'cs', messages: { cs, en } })], stubs: { ActionBar, DialogActions, Modal, JournalDocumentPackage, DateInput: true, MultiSelectFilter: true } } })
   await flushPromises()
   expect(api.overview).toHaveBeenCalledTimes(1)
   show.value = false; await flushPromises()

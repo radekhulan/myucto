@@ -121,6 +121,7 @@ final class JournalDocumentPackageTest extends TestCase
             $this->action = new JournalDocumentPackageAction(
                 $this->jobs, $this->service, $this->db,
                 $container->get(ActivityLogger::class), $container->get(IpMatcher::class),
+                $container->get(\MyInvoice\Service\Nonprofit\Funding\FundingDocumentPackageSource::class),
                 function (int $jobId): void { $this->spawned[] = $jobId; },
             );
         } catch (\Throwable $e) {

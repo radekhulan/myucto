@@ -23965,6 +23965,8 @@
         "from": "od",
         "to": "do",
         "accounts": "účty {from}–{to}",
+        "source_work": "zdroj {title} (průběžné čerpání)",
+        "source_confirmed": "zdroj {title} (potvrzený zdroj)",
         "more_filters": "další filtry",
         "download_error": {
           "access_changed": "Od přípravy balíčku se změnila vaše oprávnění k podkladům. Připravte balíček znovu.",
@@ -49744,6 +49746,8 @@
     "issueAction": "Vydání předpisů"
   },
   "nonprofitFunding": {
+    "package": "Podklady k vyúčtování",
+    "packageHelp": "Balíček obsahuje doklady nákladů, které zdroj právě nese. Seznam níže je společný s balíčky z Účetního deníku.",
     "title": "Granty a účelové dary",
     "help": "Evidujte poskytovatele, účel a schválený rozpočet zdroje. Skutečné použití vychází z potvrzených vazeb financování v daňovém posouzení. Evidence sama netvoří účetní zápis.",
     "readOnly": "Máte oprávnění k prohlížení. Evidence a úpravy účelových zdrojů vyžadují oprávnění k uzavírání účetních období.",

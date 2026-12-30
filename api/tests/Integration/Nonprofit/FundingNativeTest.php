@@ -208,6 +208,27 @@ final class FundingNativeTest extends TestCase
         self::assertSame(403,$call(['source_key'=>'gift-sport'],$this->supplier,[])->getStatusCode());
         self::assertSame(['The source identifier is missing.','The source was not found.'],array_map(static fn($m)=>\MyInvoice\I18n\ErrorCatalog::lookup($m,'en'),['Chybí identifikátor zdroje.','Zdroj nebyl nalezen.']));
     }
+    /** #356 E2: balíček potvrzeného zdroje má soupisku zdroje a neaktuální použití v kontrolním seznamu. */
+    public function testDocumentPackageOfConfirmedSource():void
+    {
+        $this->enroll();$s=$this->tax->read($this->supplier,$this->period)['snapshot'];
+        $this->tax->confirm($this->supplier,$this->period,$this->linked(),$s['input_hash'],'Synthetic actual use','actual-use',$this->actor,$this->receipt['id']);
+        $this->pdo->prepare("UPDATE supplier SET accounting_mode='double_entry' WHERE id=?")->execute([$this->supplier]);
+        $c=Bootstrap::buildContainer();$service=$c->get(\MyInvoice\Service\Accounting\Reports\JournalDocumentPackageService::class);$jobs=$c->get(\MyInvoice\Repository\ImportJobRepository::class);
+        $action=new \MyInvoice\Action\Accounting\JournalDocumentPackageAction($jobs,$service,$c->get(\MyInvoice\Infrastructure\Database\Connection::class),$c->get(\MyInvoice\Service\ActivityLogger::class),$c->get(\MyInvoice\Service\IpMatcher::class),$c->get(\MyInvoice\Service\Nonprofit\Funding\FundingDocumentPackageSource::class),static function(int $id):void{});
+        $start=fn(string $key)=>$action->startFundingConfirmed((new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest('POST','/')->withParsedBody(['source_key'=>$key])
+            ->withAttribute(\MyInvoice\Middleware\SupplierScopeMiddleware::ATTR_CURRENT_ID,$this->supplier)->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_METHOD,'session')->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER,['id'=>$this->actor,'role'=>'staff'])
+            ->withAttribute('auth.effective_role',new \MyInvoice\Security\EffectiveRole(91,'Synthetic role','staff',true,['accounting'=>1])),(new \Slim\Psr7\Factory\ResponseFactory())->createResponse());
+        self::assertSame(404,$start('gift-other')->getStatusCode());
+        $started=$start('gift-sport');self::assertSame(201,$started->getStatusCode(),(string)$started->getBody());$id=(int)json_decode((string)$started->getBody(),true)['job_id'];
+        self::assertSame(['basis'=>'confirmed','source_key'=>'gift-sport','title'=>'Synthetic sporting gift'],array_slice($jobs->find($id,$this->supplier)['params']['funding'],0,3));
+        $this->post('518','1.00');$service->run($id);$job=$jobs->find($id,$this->supplier);self::assertSame('completed',$job['status'],(string)($job['last_error']??''));
+        $path=(string)$service->resultFile((string)$job['result_path']);$zip=new \ZipArchive();$tmp=tempnam(sys_get_temp_dir(),'zdroj_').'.xlsx';
+        try{self::assertTrue($zip->open($path)===true);file_put_contents($tmp,$zip->getFromName('soupiska.xlsx'));$zip->close();$book=\PhpOffice\PhpSpreadsheet\IOFactory::load($tmp);}finally{@unlink($tmp);@unlink($path);}
+        self::assertSame(600.0,(float)$book->getSheet(0)->getCell('O11')->getValue());$checks=[];
+        foreach($book->getSheetByName('Kontrolní seznam')->toArray()as$row)$checks[(string)$row[0]]=$row[1];
+        self::assertSame(1,(int)$checks['Použití, jejichž posouzení už není aktuální']);self::assertSame(0,(int)$checks['Účetní zápis už v Deníku není (přílohy zápisu přiložit nejde)']);
+    }
     public function testActualTaxConfirmationRejectsGrantBudgetOveruse():void
     {
         $this->enroll();$snapshot=$this->tax->read($this->supplier,$this->period)['snapshot'];

@@ -69,3 +69,14 @@ Tlačítko **Soupiska dokladů** stáhne XLSX se seznamem dokladů, jejichž ná
 - **Potvrzený zdroj** dává použití z potvrzených daňových posouzení. Součet odpovídá položce **Potvrzené použití**. Obsahuje i použití z posouzení, které už není aktuální; takový doklad má důvod ve sloupci **K ověření** a hlavička uvádí, jaká část čerpání na neaktuální posouzení připadá.
 
 Doklad, jehož zápis byl po přiřazení odúčtován, v soupisce průběžného čerpání zůstává i se svým číslem. V soupisce potvrzeného zdroje zůstává faktura a pokladní doklad; u interního dokladu se ukáže číslo zápisu a upozornění, že doklad je potřeba dohledat. Náklad rozdělený společnou alokací je v soupisce veden jako účetní zápis bez dokladu; původní faktury k němu přiložte podle náhledu alokace. Soupiska platí ke dni vytvoření, pozdější přeúčtování nebo úprava vazeb ji změní. Obsahuje nejvýše 5 000 dokladů a 20 000 přiřazených řádků.
+
+## 117.8 Podklady k vyúčtování (ZIP)
+
+Tlačítko **Podklady k vyúčtování** vedle soupisky připraví balíček ZIP se soupiskou zdroje, originály dokladů a kontrolním seznamem. Obsah složek, volby **Přidat k řádkům účetní doklad (PDF)** a **Přidat doklady o úhradě přijatých dokladů**, limity i doba uchování jsou stejné jako u [balíčku z Účetního deníku](52_Ucetni_denik.md). Připravit ho může každý, kdo smí číst účetnictví; soubory v něm jsou jen ty, ke kterým máte přístup.
+
+- Balíček se skládá na pozadí a doklady vybírá až ve chvíli sestavení. Změny vazeb provedené těsně po spuštění v něm proto už jsou. Datum vytvoření a stav vazeb uvádí hlavička soupisky.
+- Nese-li fakturu více zdrojů, má každý balíček částku svého zdroje a celý originál.
+- Vazby průběžného čerpání, které vyžadují kontrolu, a neaktuální použití potvrzeného zdroje shrnuje **Kontrolní seznam**. Uvádí i náklady, jejichž účetní zápis už v Deníku není: řádek v soupisce zůstává a přiloží se doklad, pokud je v evidenci.
+- Seznam připravených balíčků je společný s Účetním deníkem, u balíčku ze zdroje je název zdroje. Společný je i limit deseti uložených balíčků a jedné běžící přípravy.
+- Prázdný nebo zrušený zdroj balíček nemá. Když se zdroj vyprázdní nebo zruší během přípravy anebo se změní vaše oprávnění, příprava skončí s vysvětlením v seznamu.
+- Zdroj s více než 1 000 doklady nebo 500 MB souborů do jednoho balíčku nevejde. Vynechte volitelné doklady, nebo podklady připravte po částech z Účetního deníku.

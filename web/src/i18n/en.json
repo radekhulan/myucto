@@ -23965,6 +23965,8 @@
         "from": "from",
         "to": "to",
         "accounts": "accounts {from}–{to}",
+        "source_work": "source {title} (ongoing drawdown)",
+        "source_confirmed": "source {title} (confirmed source)",
         "more_filters": "more filters",
         "download_error": {
           "access_changed": "Your access to the documents has changed since the package was prepared. Prepare the package again.",
@@ -53186,6 +53188,8 @@
     }
   },
   "nonprofitFunding": {
+    "package": "Settlement documents",
+    "packageHelp": "The package contains documents for the costs currently charged to the source. The list below is shared with packages from the General journal.",
     "title": "Grants and restricted gifts",
     "help": "Record the provider, purpose and approved funding budget. Actual use comes from confirmed funding links in the tax assessment. This record does not create a journal entry.",
     "readOnly": "You have view access. Recording and editing restricted sources requires permission to close accounting periods.",

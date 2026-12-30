@@ -2961,6 +2961,8 @@ export interface JournalDocumentPackageJob {
   line_account_to: string | null
   /** Další použité filtry Deníku (klíče), kromě období a rozsahu účtů soupisky. */
   other_filters: string[]
+  /** Zdroj v Grantech, ze kterého balíček vznikl; null nebo chybí = filtr Deníku. */
+  funding?: { basis: 'work' | 'confirmed'; title: string; period_from: string | null; period_to: string | null } | null
   /** Proč hotový balíček teď nejde stáhnout (access_changed, file_unavailable), jinak null. */
   download_error: string | null
 }

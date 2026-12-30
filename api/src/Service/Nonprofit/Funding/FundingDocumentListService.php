@@ -53,7 +53,7 @@ final class FundingDocumentListService
      * @return array<string,mixed> tvar {@see JournalDocumentListService::buildFromShares()}
      * @throws ReportException 422 too_many_rows
      */
-    public function work(int $supplierId, int $periodId, int $sourceId, ?string $preparedBy = null): array
+    public function work(int $supplierId, int $periodId, int $sourceId, ?string $preparedBy = null, int $maxDocuments = JournalDocumentListService::MAX_DOCUMENTS): array
     {
         $data = $this->work->costLinks($supplierId, $periodId, $sourceId, self::MAX_LINKS);
         $source = $data['source'];
@@ -78,7 +78,8 @@ final class FundingDocumentListService
             'basis'           => 'Pracovní evidence průběžného čerpání, nejde o potvrzené posouzení',
             'status'          => $cancelled ? 'zdroj je zrušený' : ($totals['review_cents'] > 0 ? 'některé vazby vyžadují kontrolu' : 'vazby v pořádku'),
             'separate_review' => true,
-        ], $preparedBy);
+            'cancelled'       => $cancelled,
+        ], $preparedBy, $maxDocuments);
     }
 
     /**
@@ -88,7 +89,7 @@ final class FundingDocumentListService
      * @return array<string,mixed> tvar {@see JournalDocumentListService::buildFromShares()}
      * @throws ReportException 404 nonprofit_funding_source_not_found, 422 too_many_rows
      */
-    public function confirmed(int $supplierId, string $sourceKey, ?string $preparedBy = null): array
+    public function confirmed(int $supplierId, string $sourceKey, ?string $preparedBy = null, int $maxDocuments = JournalDocumentListService::MAX_DOCUMENTS): array
     {
         $source = null;
         foreach ($this->confirmed->read($supplierId)['sources'] as $row) {
@@ -129,7 +130,8 @@ final class FundingDocumentListService
             'basis'           => 'Potvrzené posouzení (J6)',
             'status'          => $source['source_current'] ? 'zdroj ověřen' : 'zdroj vyžaduje kontrolu, podklady nebo posouzení se změnily',
             'separate_review' => false,
-        ], $preparedBy);
+            'cancelled'       => false,
+        ], $preparedBy, $maxDocuments);
     }
 
     /**
@@ -137,11 +139,11 @@ final class FundingDocumentListService
      * @param array<string,mixed> $funding
      * @return array<string,mixed>
      */
-    private function build(int $supplierId, array $links, array $funding, ?string $preparedBy): array
+    private function build(int $supplierId, array $links, array $funding, ?string $preparedBy, int $maxDocuments = JournalDocumentListService::MAX_DOCUMENTS): array
     {
         if (count($links) > self::MAX_LINKS) {
             throw new ReportException('too_many_rows', 'Zdroj má pro jednu soupisku příliš mnoho přiřazených nákladů. Limit: ' . self::MAX_LINKS, 422);
         }
-        return $this->documents->buildFromShares($supplierId, JournalDocumentShares::of($links), $funding, self::REASONS, $preparedBy);
+        return $this->documents->buildFromShares($supplierId, JournalDocumentShares::of($links), $funding, self::REASONS, $preparedBy, $maxDocuments);
     }
 }
