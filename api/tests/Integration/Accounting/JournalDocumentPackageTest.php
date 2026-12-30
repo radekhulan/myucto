@@ -711,6 +711,9 @@ final class JournalDocumentPackageTest extends TestCase
         $response = $this->action->download($bearer, new Psr7Response(), ['id' => (string) $jobId]);
         self::assertSame(403, $response->getStatusCode());
         self::assertSame('token_viewer_limited', $this->json($response)['error']['code'] ?? null, 'Token: oprávnění se nezměnila, jen je token nemá.');
+        // Token s plným zápisem má viditelnost uživatele jako relace, takže se oprávnění opravdu změnila.
+        $system = $bearer->withAttribute(AuthMiddleware::ATTR_API_TOKEN, ['scope' => 'read_write', 'system_write' => true]);
+        self::assertSame('access_changed', $this->json($this->action->download($system, new Psr7Response(), ['id' => (string) $jobId]))['error']['code'] ?? null);
         // Přihlášený uživatel bez viditelnosti správce: oprávnění se opravdu liší.
         $session = $this->request('GET', '/', $this->userId, $this->supplierId, self::ALL)->withAttribute(AuthMiddleware::ATTR_METHOD, 'session');
         $response = $this->action->download($session, new Psr7Response(), ['id' => (string) $jobId]);

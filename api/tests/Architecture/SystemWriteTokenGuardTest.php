@@ -24,6 +24,7 @@ final class SystemWriteTokenGuardTest extends TestCase
     private const SESSION_ONLY_SURFACES = [
         'Action/Accounting/AiAssistantAction.php' => 'předání výpočtu daňového přiznání do osobní konverzace při dotazu v aplikaci',
         'Action/Accounting/AiAssistantProposalAction.php' => 'osobní potvrzení návrhu uloženého v soukromé konverzaci v aplikaci',
+        'Action/Accounting/JournalDocumentPackageAction.php' => 'balíčky ze zdroje v Grantech vidí jen relace; název zdroje a jeho podklady do veřejného API nepatří',
         'Action/Admin/Import/AiProviderCredentialsAction.php' => 'klíče AI poskytovatelů',
         'Action/Admin/Import/MyuctoMigrationAction.php' => 'správa instance (migrace celé instalace)',
         'Action/Admin/TechnicalSupplierAccessAction.php' => 'superadmin: přístupy technického účtu',

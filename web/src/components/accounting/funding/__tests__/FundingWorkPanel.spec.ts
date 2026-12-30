@@ -15,8 +15,8 @@ const api = vi.hoisted(() => ({
 vi.mock('@/api/nonprofitFunding', () => ({ fundingApi: funding }))
 vi.mock('@/api/nonprofitFundingWork', () => ({ fundingWorkApi: api }))
 
-type Action = { key: string; label: string; disabled?: boolean; show?: unknown; run?: () => void }
-const buttons = (actions: Action[]) => actions.filter(a => a.show !== false).map(a => h('button', { 'data-action': a.key, disabled: a.disabled, onClick: a.run }, a.label))
+type Action = { key: string; label: string; disabled?: boolean; disabledReason?: string; show?: unknown; run?: () => void }
+const buttons = (actions: Action[]) => actions.filter(a => a.show !== false).map(a => h('button', { 'data-action': a.key, disabled: a.disabled, title: a.disabledReason, onClick: a.run }, a.label))
 const ActionBar = defineComponent({ props: ['actions'], setup: p => () => h('div', buttons(p.actions as Action[])) })
 const DialogActions = defineComponent({ props: ['actions'], setup: p => () => h('div', { 'data-section': 'dialog-actions' }, buttons(p.actions as Action[])) })
 const Modal = defineComponent({ props: ['title'], emits: ['close'], setup: (p, { slots }) => () => h('div', { role: 'dialog', 'data-title': p.title }, slots.default?.()) })
@@ -98,13 +98,14 @@ describe('Funding work panel (#403)', () => {
   expect(w.find('[data-section="package"]').exists()).toBe(false)
  })
 
- it('#356: a cancelled source keeps the document list but has no package', async () => {
+ it.each(['cs', 'en'])('#356: a cancelled source keeps the document list and says why it has no package (%s)', async locale => {
   const cancelled = { ...source, status: 'cancelled' as const }
   api.overview.mockResolvedValue(overview([{ ...cancelled, totals }]))
   api.detail.mockResolvedValue({ ...detail([]), source: cancelled })
-  const w = mounted(); await flushPromises()
+  const w = mounted(locale); await flushPromises()
   await w.get('[data-source="7"]').trigger('click'); await flushPromises()
-  expect(w.get('[data-action="document-package"]').attributes('disabled')).toBeDefined()
+  const button = w.get('[data-action="document-package"]'), texts = (locale === 'cs' ? cs : en).nonprofitFunding
+  expect([button.attributes('disabled') !== undefined, button.text(), button.attributes('title')]).toEqual([true, texts.package, texts.packageCancelled])
   expect(w.get('[data-action="document-list"]').attributes('disabled')).toBeUndefined()
  })
 

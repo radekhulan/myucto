@@ -514,6 +514,6 @@ defineExpose({ reload })
    </div>
    <DialogActions :actions="dialogActions" />
   </Modal>
-  <FundingPackageDialog v-if="packageSource" :title="packageSource.title" :launch="o => fundingWorkApi.startPackage(supplier, packageSource!.period_id, packageSource!.id, o)" @close="packageSource = null" />
+  <FundingPackageDialog v-if="packageSource" :title="packageSource.title" :launch="o => api.startPackage(supplier, packageSource!.period_id, packageSource!.id, o)" @close="packageSource = null" />
  </div>
 </template>

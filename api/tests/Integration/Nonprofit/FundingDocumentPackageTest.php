@@ -17,6 +17,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Security\RoutePermissionMap;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
+use MyInvoice\Service\Accounting\DocumentPostingGroup;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\Reports\JournalDocumentPackageService;
 use MyInvoice\Service\Accounting\Reports\ReportException;
@@ -120,7 +121,7 @@ final class FundingDocumentPackageTest extends TestCase
             [$job, $sheet, $checks, $entries] = $this->finish((int) $this->json($started)['job_id']);
             self::assertStringStartsWith('podklady-synthetic-grant-' . $slug . '-', (string) $job['result_name']);
             self::assertSame('Soupiska dokladů zdroje', $sheet->getCell('A1')->getValue());
-            self::assertSame(['PF-1', 12000.0, $amount], [$sheet->getCell('C11')->getValue(), (float) $sheet->getCell('N11')->getValue(), (float) $sheet->getCell('O11')->getValue()]);
+            self::assertSame(['PF-1', 12000.0, $amount], [$sheet->getCell('C11')->getValue(), (float) $sheet->getCell('M11')->getValue(), (float) $sheet->getCell('O11')->getValue()]);
             $originals = array_filter($entries, static fn (string $content, string $name): bool => str_starts_with($name, '0001-PF-1/'), ARRAY_FILTER_USE_BOTH);
             self::assertSame(['%PDF-1.4 synthetic original'], array_values($originals));
             self::assertSame([0, 0], [$checks[self::REVIEW], $checks[self::NO_ENTRY]]);
@@ -191,17 +192,17 @@ final class FundingDocumentPackageTest extends TestCase
 
     /** E6: worker znovu ověří uživatele, firmu, rámec 504 i uložené přístupy. */
     #[DataProvider('lostRights')]
-    public function testLostRightsStopTheWorker(string $sql, string $id): void
+    public function testLostRightsStopTheWorker(string $sql, string $id, string $message = 'Od spuštění balíčku se změnila vaše oprávnění k podkladům. Připravte balíček znovu.'): void
     {
         [, , $cost] = $this->cost('PF-7', 100);
         $source = $this->source();
         $this->allocate($source, [$cost => 10000]);
         $job = (int) $this->json($this->start($source))['job_id'];
         $this->pdo->prepare($sql)->execute([$this->{$id}]);
-        $this->assertFailed($job, 'Od spuštění balíčku se změnila vaše oprávnění k podkladům. Připravte balíček znovu.');
+        $this->assertFailed($job, $message);
     }
 
-    /** @return array<string,array{string,string}> */
+    /** @return array<string,array{0:string,1:string,2?:string}> */
     public static function lostRights(): array
     {
         return [
@@ -209,12 +210,14 @@ final class FundingDocumentPackageTest extends TestCase
             'bez firmy'          => ['DELETE FROM user_suppliers WHERE user_id = ?', 'actor'],
             'bez účetnictví'     => ["DELETE FROM role_permissions WHERE permission_key = 'accounting' AND role_id = ?", 'role'],
             'bez dokumentů'      => ["DELETE FROM role_permissions WHERE permission_key = 'documents' AND role_id = ?", 'role'],
-            'mimo 504'           => ["UPDATE supplier_accounting_frameworks SET accounting_framework = 'cz_500' WHERE supplier_id = ?", 'supplier'],
+            'mimo 504'           => ["UPDATE supplier_accounting_frameworks SET accounting_framework = 'cz_500' WHERE supplier_id = ?", 'supplier',
+                'Firma už neúčtuje podle vyhlášky 504/2002 Sb., podklady zdroje v Grantech proto nejde připravit.'],
         ];
     }
 
     /** E7: token nevidí úlohu ze zdroje na žádné společné cestě a jeho odpověď zůstává beze změny. */
-    public function testTokenNeverSeesASourcePackage(): void
+    #[DataProvider('tokens')]
+    public function testTokenNeverSeesASourcePackage(array $apiToken): void
     {
         [, , $cost] = $this->cost('PF-8', 100);
         $source = $this->source('Synthetic secret source');
@@ -225,7 +228,7 @@ final class FundingDocumentPackageTest extends TestCase
         $this->pdo->prepare("UPDATE import_jobs SET status = 'failed', finished_at = NOW() WHERE id = ?")->execute([$journal]);
 
         $token = fn (string $method): ServerRequestInterface => $this->request($method)->withAttribute(AuthMiddleware::ATTR_METHOD, 'bearer')
-            ->withAttribute(AuthMiddleware::ATTR_API_TOKEN, ['scope' => 'read_write']);
+            ->withAttribute(AuthMiddleware::ATTR_API_TOKEN, $apiToken);
         foreach (['status' => 'GET', 'download' => 'GET', 'cancel' => 'POST', 'delete' => 'DELETE'] as $call => $method) {
             $response = $this->action->{$call}($token($method), (new ResponseFactory())->createResponse(), ['id' => (string) $id]);
             self::assertSame(404, $response->getStatusCode(), $call);
@@ -246,6 +249,8 @@ final class FundingDocumentPackageTest extends TestCase
         $this->pdo->prepare("UPDATE import_jobs SET status = 'queued', finished_at = NULL WHERE id = ?")->execute([$id]);
         $blocked = $this->action->start($token('POST')->withParsedBody(['line_account_from' => '5', 'line_account_to' => '5']), (new ResponseFactory())->createResponse());
         self::assertSame([409, 'already_running'], [$blocked->getStatusCode(), $this->json($blocked)['error']['code']]);
+        self::assertStringNotContainsString('existing_job_id', (string) $blocked->getBody());
+        self::assertStringNotContainsString('#' . $id, (string) $blocked->getBody());
         self::assertStringNotContainsString('secret', (string) $blocked->getBody());
         $this->pdo->prepare("UPDATE import_jobs SET status = 'completed', finished_at = NOW() WHERE id = ?")->execute([$id]);
         for ($i = 2; $i < JournalDocumentPackageService::MAX_KEPT; $i++) {
@@ -255,8 +260,15 @@ final class FundingDocumentPackageTest extends TestCase
         $full = $this->action->start($token('POST')->withParsedBody(['line_account_from' => '5', 'line_account_to' => '5']), (new ResponseFactory())->createResponse());
         self::assertSame([409, 'too_many_packages'], [$full->getStatusCode(), $this->json($full)['error']['code']]);
         self::assertStringNotContainsString('secret', (string) $full->getBody());
+        self::assertStringContainsString('jen v aplikaci', (string) $this->json($full)['error']['message']);
         self::assertSame(409, $this->start($source)->getStatusCode(), 'Limit je společný pro Deník i zdroje.');
         self::assertNotNull($this->jobs->find($id, $this->supplier));
+    }
+
+    /** @return array<string,array{array<string,mixed>}> */
+    public static function tokens(): array
+    {
+        return ['běžný' => [['scope' => 'read_write']], 's plným zápisem' => [['scope' => 'read_write', 'system_write' => true]]];
     }
 
     /** E6 a E7: stažení po odebrání práva nebo po odchodu z rámce 504; cizí firma a cizí zdroj. */
@@ -316,7 +328,7 @@ final class FundingDocumentPackageTest extends TestCase
                 self::assertStringNotContainsString('filtr', $e->getMessage());
                 self::assertStringContainsString('soupisku', $e->getMessage());
                 self::assertSame($payments, str_contains($e->getMessage(), 'volitelných'), 'Vynechat jde jen zvolené doklady.');
-                self::assertMatchesRegularExpression('/^The .* (Document limit|Limit in MB): \d+$/', ErrorCatalog::lookup($e->getMessage(), 'en'));
+                self::assertMatchesRegularExpression('/^The .* (Package document limit|Limit in MB): \d+$/', ErrorCatalog::lookup($e->getMessage(), 'en'));
             }
         }
         $missing = $this->action->startFundingConfirmed($this->request('POST'), (new ResponseFactory())->createResponse());
@@ -326,14 +338,53 @@ final class FundingDocumentPackageTest extends TestCase
     /** E4: doklad s jedním smazaným a jedním platným zápisem je v kontrole chybějících zápisů. */
     public function testDocumentWithOneOfTwoEntriesDeletedIsListed(): void
     {
-        [$invoice, $entry, $first] = $this->cost('PF-13', 100);
-        [, [$second]] = $this->post(['purchase_invoice', $invoice], [['518', 'debit', 40], ['321', 'credit', 40]]);
+        [$invoice, $placeholder] = $this->cost('PF-13', 140);
+        $this->pdo->prepare('DELETE FROM journal_entries WHERE id = ?')->execute([$placeholder]);
+        [$entry, [$first]] = $this->post(['purchase_invoice', null], [['518', 'debit', 100], ['321', 'credit', 100]]);
+        [$other, [$second]] = $this->post(['purchase_invoice', null], [['518', 'debit', 40], ['321', 'credit', 40]]);
+        $this->c->get(DocumentPostingGroup::class)->attach($this->supplier, 'purchase_invoice', $invoice, [$entry, $other]);
         $source = $this->source();
         $this->allocate($source, [$first => 10000, $second => 4000]);
         $this->pdo->prepare('DELETE FROM journal_entries WHERE id = ?')->execute([$entry]);
         [, $sheet, $checks] = $this->finish((int) $this->json($this->start($source))['job_id']);
         self::assertSame(['PF-13', null], [$sheet->getCell('C11')->getValue(), $sheet->getCell('C12')->getValue()]);
         self::assertSame([1, 1], [$checks[self::REVIEW], $checks[self::NO_ENTRY]]);
+    }
+
+    /** E4: u potvrzeného zdroje nemá vazba důvod ke kontrole, chybějící zápis hlásí jen příznak dokladu. */
+    public function testMissingEntryFlagAloneIsListed(): void
+    {
+        $item = ['index' => 1, 'our_no' => 'PF-14', 'status' => '', 'partly_denied' => false, 'file_missing' => false, 'statement' => false];
+        foreach ([[true, 1], [false, 0]] as [$missing, $count]) {
+            $list = ['funding' => ['separate_review' => false], 'documents' => [['reasons' => [], 'entry_ids' => [1], 'entry_missing' => $missing, 'checks' => []]]];
+            self::assertSame($count, array_column(JournalDocumentPackageService::checklist($list, [$item], []), 1, 0)[self::NO_ENTRY]);
+        }
+    }
+
+    /** E6: práva se ve workeru posuzují jako v relaci, kterou úloha vznikla; jinak by viditelnost mezd úlohu vždy shodila. */
+    #[DataProvider('sessionVisibility')]
+    public function testSessionVisibilitySurvivesInTheWorker(bool $superadmin): void
+    {
+        [, , $cost] = $this->cost('PF-15', 100);
+        $source = $this->source();
+        $this->allocate($source, [$cost => 10000]);
+        if ($superadmin) {
+            $this->pdo->prepare("UPDATE users SET role = 'admin', role_id = (SELECT id FROM roles WHERE system_key = 'superadmin') WHERE id = ?")->execute([$this->actor]);
+            $this->pdo->prepare('DELETE FROM user_suppliers WHERE user_id = ?')->execute([$this->actor]);
+        } else {
+            $this->pdo->prepare("INSERT INTO role_permissions (role_id, permission_key, access_level) VALUES (?, 'payroll.documents', 1)")->execute([$this->role]);
+        }
+        $id = (int) $this->json($this->start($source, $this->request('POST', self::ALL + ['payroll.documents' => 1])))['job_id'];
+        $viewer = $this->jobs->find($id, $this->supplier)['params']['access']['viewer'];
+        self::assertContains(true, $viewer, 'Přístup se mzdovou viditelností, jinak test nic nedrží.');
+        if ($superadmin) $this->pdo->prepare("UPDATE import_jobs SET params = JSON_SET(params, '$.access.viewer.viewer_is_admin', TRUE) WHERE id = ?")->execute([$id]);
+        $this->finish($id);
+    }
+
+    /** @return array<string,array{bool}> */
+    public static function sessionVisibility(): array
+    {
+        return ['mzdové dokumenty' => [false], 'superadmin' => [true]];
     }
 
     /** E12: obecné hlášky přípravy dostane uživatel u úlohy ze zdroje anglicky; Deník zůstává beze změny. */

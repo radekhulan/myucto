@@ -50,7 +50,7 @@ final class FundingDocumentPackageSource
                 throw $e;
             }
             throw new ReportException('too_many_rows', 'Zdroj má pro jeden balíček příliš mnoho dokladů nebo přiřazených nákladů. '
-                . 'Stáhněte jen soupisku a originály přiložte zvlášť. Limit dokladů: ' . $maxDocuments, 422);
+                . 'Soupisku jde stáhnout samostatně až do 5 000 dokladů a 20 000 přiřazených nákladů, originály k ní přiložte zvlášť. Limit dokladů balíčku: ' . $maxDocuments, 422);
         }
         if ($list['funding']['cancelled']) {
             throw new ReportException('funding_source_cancelled', 'Zdroj je zrušený, podklady k vyúčtování k němu nejde připravit.', 409);
@@ -61,8 +61,8 @@ final class FundingDocumentPackageSource
         return $list;
     }
 
-    /** Nad limit velikosti: zdroj nemá filtr, který by šel zúžit, ale jeho soupiska jde stáhnout vždy. */
-    public static function tooLarge(int $maxMegabytes, bool $withOptionalDocuments): ReportException
+    /** Nad limit velikosti: filtr k zúžení zdroj nemá, ale limit dokladů už splnil, takže jeho soupiska stáhnout jde. */
+    public static function tooLarge(string $maxMegabytes, bool $withOptionalDocuments): ReportException
     {
         return new ReportException('too_large', 'Soubory zdroje se nevejdou do jednoho balíčku. '
             . ($withOptionalDocuments ? 'Zkuste to bez volitelných účetních dokladů a dokladů o úhradě, nebo stáhněte jen soupisku a originály přiložte zvlášť. '
@@ -81,14 +81,17 @@ final class FundingDocumentPackageSource
      * úlohu spustil. Úlohu ze zdroje zakládá jen přihlášená relace, proto se práva posuzují jako v ní.
      *
      * @param array<string,mixed> $access přístupy uložené při spuštění
-     * @throws ReportException 403 access_changed
+     * @throws ReportException 403 access_changed nebo framework_changed
      */
     public function assertStillAllowed(int $supplierId, ?int $userId, array $access): void
     {
         $request = $userId === null ? null : $this->authorization->backgroundRequestFor($userId, $supplierId);
         if ($request !== null) {
+            if (!$this->availableFor($supplierId)) {
+                throw new ReportException('framework_changed', 'Firma už neúčtuje podle vyhlášky 504/2002 Sb., podklady zdroje v Grantech proto nejde připravit.', 403);
+            }
             $request = RequestAuthorization::asSessionStartedJob($request);
-            if ($this->availableFor($supplierId) && RequestAuthorization::allows($request, 'accounting', AccessLevel::READ)
+            if (RequestAuthorization::allows($request, 'accounting', AccessLevel::READ)
                 && JournalDocumentPackageService::accessStillGranted($access,
                     JournalDocumentPackageService::accessFromRequest($request, ($access['accounting_document'] ?? []) !== []))) {
                 return;

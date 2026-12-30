@@ -37,7 +37,8 @@ use Slim\Psr7\Stream;
  *   DELETE /api/accounting/reports/journal/document-package/jobs/{id}        → smaže úlohu i ZIP
  *
  * Balíček ze zdroje financování v Grantech spouští vlastní interní cesty (hlídají rámec 504), dál je to
- * stejná úloha na společných cestách. API token evidenci Grantů nečte, takže tyto úlohy nevidí.
+ * stejná úloha na společných cestách. Tyto úlohy vidí jen přihlášená relace, API token nikdy, ani s plným
+ * zápisem: společné cesty patří do veřejného API a název zdroje ani jeho podklady do něj nepatří.
  *
  *   POST   /api/accounting/periods/{id}/funding-work/sources/{sid}/document-package/start → průběžný zdroj
  *   POST   /api/accounting/nonprofit-funding/document-package/start                      → potvrzený zdroj (`source_key`)
@@ -116,10 +117,10 @@ final class JournalDocumentPackageAction
         $this->reap($supplierId);
         $existing = $this->jobs->activeForCreatorAnyCompany(JournalDocumentPackageService::SOURCE, $userId, $supplierId);
         if ($existing !== null) {
-            return $this->alreadyRunning($response, $existing, $supplierId);
+            return $this->alreadyRunning($request, $response, $existing, $supplierId);
         }
         if ($this->tooMany($supplierId, $userId)) {
-            return $this->tooManyResponse($response);
+            return $this->tooManyResponse($request, $response, $supplierId, $userId);
         }
         // Výběr, limity a prázdný výsledek se ohlásí hned (mimo zámek, aby souběžný požadavek
         // s neplatným výběrem dostal svou chybu, ne „už se připravuje“). Úloha je pak ověří
@@ -146,10 +147,10 @@ final class JournalDocumentPackageAction
         try {
             $existing = $this->jobs->activeForCreatorAnyCompany(JournalDocumentPackageService::SOURCE, $userId, $supplierId);
             if ($existing !== null) {
-                return $this->alreadyRunning($response, $existing, $supplierId);
+                return $this->alreadyRunning($request, $response, $existing, $supplierId);
             }
             if ($this->tooMany($supplierId, $userId)) {
-                return $this->tooManyResponse($response);
+                return $this->tooManyResponse($request, $response, $supplierId, $userId);
             }
             $params = ['query' => $query, 'access' => $access, 'prepared_by' => $preparedBy, 'include_payments' => $includePayments];
             if ($funding !== null) {
@@ -185,14 +186,19 @@ final class JournalDocumentPackageAction
         return $this->jobs->countForCreator($supplierId, JournalDocumentPackageService::SOURCE, $userId) >= JournalDocumentPackageService::MAX_KEPT;
     }
 
-    private function tooManyResponse(Response $response): Response
+    private function tooManyResponse(Request $request, Response $response, int $supplierId, int $userId): Response
     {
+        $kept = $this->jobs->listForCreator($supplierId, JournalDocumentPackageService::SOURCE, $userId, JournalDocumentPackageService::MAX_KEPT);
+        if (array_filter($kept, static fn (array $job): bool => !self::visible($job, $request)) !== []) {
+            return Json::error($response, 'too_many_packages', sprintf(
+                'Uchovávat můžete nejvýš %d balíčků a část z nich je vidět jen v aplikaci. Starší balíček smažte tam.', JournalDocumentPackageService::MAX_KEPT), 409);
+        }
         return Json::error($response, 'too_many_packages', sprintf(
             'Uchovávat můžete nejvýš %d balíčků. Smažte starší balíček, který už nepotřebujete.', JournalDocumentPackageService::MAX_KEPT), 409);
     }
 
     /** @param array<string,mixed> $existing */
-    private function alreadyRunning(Response $response, array $existing, int $supplierId): Response
+    private function alreadyRunning(Request $request, Response $response, array $existing, int $supplierId): Response
     {
         if ($existing['supplier_id'] !== $supplierId) {
             // Úloha z jiné firmy: odkaz na ni by v této firmě vedl na 404.
@@ -201,6 +207,10 @@ final class JournalDocumentPackageAction
                 // Bez rady „zrušte ho tam“: do té firmy už uživatel nemusí mít přístup. Úloha tam dál
                 // běží a zatěžuje server, proto blokuje, dokud nedoběhne nebo ji reaper neukončí.
                 : 'Balíček podkladů se už připravuje v jiné firmě. Zkuste to znovu, až doběhne.', 409);
+        }
+        if (!self::visible($existing, $request)) {
+            // Číslo úlohy, kterou token nevidí, by vedlo na 404.
+            return Json::error($response, 'already_running', 'Balíček podkladů se už připravuje v aplikaci. Zkuste to znovu, až doběhne.', 409);
         }
         return Json::error($response, 'already_running', "Balíček podkladů už se připravuje (úloha #{$existing['id']}).", 409,
             ['existing_job_id' => $existing['id']]);
@@ -347,7 +357,7 @@ final class JournalDocumentPackageAction
         if (!JournalDocumentPackageService::accessStillGranted($stored, $current)) {
             // API token nikdy nenese viditelnost správce ani mzdové evidence: balíček připravený
             // s ní by tokenu ukázal dokumenty, které sám číst nesmí. Oprávnění se nezměnila.
-            if (!RequestAuthorization::isSessionAuth($request)
+            if (!RequestAuthorization::actsAsSession($request)
                 && JournalDocumentPackageService::accessStillGranted(['viewer' => []] + $stored, $current)) {
                 return ['code' => 'token_viewer_limited', 'status' => 403,
                     'message' => 'Balíček je připravený s viditelností dokumentů (správce nebo mzdová evidence), kterou API token nemá. Stáhněte ho v aplikaci.'];
