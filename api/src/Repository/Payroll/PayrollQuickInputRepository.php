@@ -10,6 +10,7 @@ use MyInvoice\Service\Payroll\Employment\PayrollHourlyRemuneration;
 use MyInvoice\Service\Payroll\Absence\PayrollWageProrationService;
 use MyInvoice\Service\Payroll\Component\PayrollRecurringAmountCalculator;
 use MyInvoice\Service\Payroll\Calculation\DecimalRate;
+use MyInvoice\Service\Payroll\Calculation\PayrollWageRounding;
 use MyInvoice\Service\Payroll\Calculation\PayrollWageRoundingPolicy;
 use MyInvoice\Service\Payroll\Calculation\RoundingMode;
 use MyInvoice\Service\Payroll\PayrollClosedRunGuard;
@@ -1121,6 +1122,7 @@ final class PayrollQuickInputRepository
             array_map(static fn (array $row): int => (int) $row['employment_id'], $hourlyRows),
         );
 
+        $wageRounding = PayrollWageRoundingPolicy::forSupplier($this->db, $supplierId);
         $items = [];
         foreach ($rows as $row) {
             $employmentId = PayrollTimeValue::int($row['employment_id'] ?? null, 'employment_id');
@@ -1138,6 +1140,15 @@ final class PayrollQuickInputRepository
                 // Čte se JEDNOU pro celou stránku, ne po řádcích.
                 $policies[$employmentId] ?? $employerDefault,
                 $claims[$employmentId] ?? [],
+            );
+            $item['overtime_preview'] = $item['overtime_hours_available'] !== true ? null : $this->overtimePreviewBasis(
+                $supplierId,
+                $employmentId,
+                $period,
+                PayrollTimeValue::int($item['overtime_hourly_rate_minor'], 'overtime_hourly_rate_minor'),
+                $ruleset,
+                $policies[$employmentId] ?? $employerDefault,
+                $wageRounding,
             );
             $item['worked_time'] = $workedTime[$employmentId] ?? null;
             $item['imported_hours_status'] = $row['time_work_source'] === 'import_summary' ? $row['time_month_status'] : null;
@@ -1891,6 +1902,43 @@ final class PayrollQuickInputRepository
         // na začátek a do formuláře nasypalo lidi, které při zúžení nevidí —
         // a právě obsah formuláře se posílá zpátky k uložení.
         return $this->month($supplierId, $period, $limit, $offset, $focusEmploymentId, $search, $hoursFilter, $sort, $direction);
+    }
+
+    /**
+     * Podklad pro náhled přesčasu v prohlížeči: stejný fond a sazba příplatku,
+     * se kterými při uložení počítá {@see self::overtimeSplit()}.
+     *
+     * @return array{fund_minutes:int,premium_hourly_minor:int,rounding:string}|null
+     */
+    private function overtimePreviewBasis(
+        int $supplierId,
+        int $employmentId,
+        string $period,
+        int $averageHourlyMinor,
+        PayrollSurchargeRuleset $ruleset,
+        PayrollSurchargePolicy $policy,
+        PayrollWageRounding $rounding,
+    ): ?array {
+        $mode = $policy->mode(PayrollSurchargeKind::Overtime);
+        $fund = $mode === PayrollSurchargeCompensationMode::IncludedInWage
+            ? null
+            : $this->fund->wageFundMinutes($supplierId, $employmentId, $period);
+        if ($fund === null || $fund <= 0) {
+            return null;
+        }
+        $effective = $policy->effectiveRate(PayrollSurchargeKind::Overtime, $ruleset);
+        $statutory = RoundingMode::HalfUp->roundFraction(
+            self::multiplyExactly($averageHourlyMinor, $effective['rate']->numerator),
+            $effective['rate']->denominator,
+        );
+
+        return [
+            'fund_minutes' => $fund,
+            'premium_hourly_minor' => $mode === PayrollSurchargeCompensationMode::CompensatoryTimeOff
+                ? 0
+                : max($statutory, $policy->agreedFixedHourlyMinor(PayrollSurchargeKind::Overtime) ?? 0),
+            'rounding' => $rounding->value,
+        ];
     }
 
     /**

@@ -3264,6 +3264,9 @@ export interface PayrollQuickInputRow {
    */
   overtime_wage_minor?: number | null
   overtime_premium_minor?: number | null
+  agreed_monthly_gross_minor?: number | null
+  /** Fond a sazba příplatku pro náhled ještě neuloženého přesčasu; `null` = nelze spočítat. */
+  overtime_preview?: { fund_minutes: number; premium_hourly_minor: number; rounding: string } | null
   overtime_hourly_rate_minor: number | null
   overtime_average_snapshot_id: number | null
   overtime_average_snapshot_version: number | null

@@ -94,6 +94,7 @@ vi.mock('@/composables/useUserPrefs', async () => {
   }
 })
 
+import { formatMoneyMinor } from '@/composables/useFormat'
 import PayrollQuickInputs from '@/pages/payroll/PayrollQuickInputs.vue'
 import PayrollFocusNotice from '@/components/payroll/PayrollFocusNotice.vue'
 import PayrollWorkedHoursPanel from '@/components/payroll/PayrollWorkedHoursPanel.vue'
@@ -1652,6 +1653,42 @@ describe('PayrollQuickInputs', () => {
       .toContain('Zasada svatku neni sjednana.')
   })
 
+
+  it('náhled přesčasu před uložením i po něm odpovídá výpočtu podle § 114 odst. 1 ZP', async () => {
+    const overtime = {
+      base_amount_minor: 2_800_000,
+      bonus_amount_minor: 0,
+      overtime_mode: 'hours',
+      overtime_hours_available: true,
+      overtime_hourly_rate_minor: 16_099,
+      overtime_average_snapshot_id: 5,
+      overtime_average_snapshot_version: 1,
+      overtime_preview: { fund_minutes: 11_040, premium_hourly_minor: 4_025, rounding: 'ceil' },
+    }
+    const money = (minor: number) => formatMoneyMinor(minor).replace(/\s/g, ' ')
+    const text = (wrapper: ReturnType<typeof mountPage>) => wrapper.text().replace(/\s/g, ' ')
+
+    m.load.mockImplementation(async period => ({
+      period, items: [fixture({ ...overtime, overtime_amount_minor: 0, overtime_hours_milli: null })],
+    }))
+    const draft = mountPage()
+    await flushPromises()
+    await draft.get('input[aria-label="payroll.quick_inputs.overtime_hours"]').setValue('4')
+    await flushPromises()
+    // 28 000 / 184 × 4 = 608,70 -> 609 Kč; 4 × 40,25 = 161 Kč.
+    expect(text(draft)).toContain(money(2_877_000))
+    expect(draft.find('[data-testid="quick-overtime-split-12"]').exists()).toBe(true)
+    draft.unmount()
+
+    m.load.mockImplementation(async period => ({
+      period,
+      items: [fixture({ ...overtime, overtime_amount_minor: 77_000, overtime_wage_minor: 60_900, overtime_premium_minor: 16_100, overtime_hours_milli: 4_000 })],
+    }))
+    const saved = mountPage()
+    await flushPromises()
+    expect(text(saved)).toContain(money(2_877_000))
+    saved.unmount()
+  })
 
   it('dokládá rozpad přesčasu na dosaženou mzdu a příplatek (§ 142 odst. 5 ZP)', async () => {
     m.load.mockImplementation(async period => ({

@@ -1234,6 +1234,10 @@ function editable(input: PayrollQuickInputRef | null): boolean {
  * Nulová dvojice se neukazuje: řádek bez přesčasu nemá co dokládat.
  */
 function overtimeSplit(row: UiRow): { wage: number; premium: number } | null {
+  const hours = row.overtime_mode === 'hours' ? parsedHoursMilli(row) : null
+  if (hours !== null && (hours !== row.overtime_hours_milli || pending.value.has(row.employment_id))) {
+    return hours > MAX_OVERTIME_HOURS_MILLI ? null : overtimeEstimate(row, hours)
+  }
   const wage = row.overtime_wage_minor
   const premium = row.overtime_premium_minor
   if (typeof wage !== 'number' || typeof premium !== 'number') return null
@@ -1660,11 +1664,27 @@ function overtimePreview(row: UiRow): number {
   if (row.overtime_mode === 'amount') return validAmount(row.overtimeAmount)
   const hours = parsedHoursMilli(row)
   if (hours === null || hours > MAX_OVERTIME_HOURS_MILLI) return 0
-  if (row.inputs.overtime && row.inputs.overtime.quantity_milliunits === hours) {
-    return row.inputs.overtime.amount_minor
+  if (row.overtime_hours_milli !== null && row.overtime_hours_milli === hours && !pending.value.has(row.employment_id)) {
+    return row.overtime_amount_minor
   }
-  if (!row.overtime_hourly_rate_minor) return 0
-  return Math.round(row.overtime_hourly_rate_minor * ((hours ?? 0) / 1000) * 1.25)
+  const split = overtimeEstimate(row, hours)
+  return split === null ? 0 : split.wage + split.premium
+}
+
+/** § 114 odst. 1 ZP: dosažená mzda z fondu měsíce a příplatek z průměru, každé v celých korunách. */
+function overtimeEstimate(row: UiRow, hoursMilli: number | null): { wage: number; premium: number } | null {
+  const basis = row.overtime_preview
+  if (!basis || !hoursMilli) return null
+  const shortened = Boolean(row.base_proration) || row.away_in_month === true || row.partial_month
+  const base = shortened && row.agreed_monthly_gross_minor ? row.agreed_monthly_gross_minor : validAmount(row.baseAmount)
+  const crowns = (minor: number) => {
+    const rounded = Math.round(minor)
+    return (basis.rounding === 'ceil' ? Math.ceil(rounded / 100) : Math.round(rounded / 100)) * 100
+  }
+  return {
+    wage: crowns(base * hoursMilli * 60 / (basis.fund_minutes * 1000)),
+    premium: crowns(basis.premium_hourly_minor * hoursMilli / 1000),
+  }
 }
 
 /**

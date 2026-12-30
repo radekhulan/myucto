@@ -7229,7 +7229,7 @@
         "manual_title": "{count} recurring components did not produce an input. Fix the reason shown and repeat the action:",
         "unknown_person": "Unknown person"
       },
-      "rate_hint": "Approved average {rate}/h; overtime includes the 25% premium.",
+      "rate_hint": "Approved average {rate}/h for the overtime premium.",
       "overtime_split": "Of which wage earned {wage} and overtime premium {premium} (Section 114(1) of the Labour Code).",
       "hours_unavailable": "Hours require an approved average hourly earning. Enter the total amount instead.",
       "hours_unavailable_note": "Hours need an approved average; {count}× amount only",
