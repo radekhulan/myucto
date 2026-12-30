@@ -8576,6 +8576,10 @@
           "incomplete_suggestions": "the JMHZ summary suggestion is incomplete",
           "approve_single": "Approve individually"
         },
+        "agreements_without_hours": {
+          "title": "Agreements without recorded hours: {count}",
+          "hint": "The monthly report will show zero hours worked. If they worked this month, close this window and enter their hours in the attendance grid."
+        },
         "under_fund": {
           "title": "Worked less than the fund and no absence recorded ({count})",
           "row": "worked {worked} of {fund}",

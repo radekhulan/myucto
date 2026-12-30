@@ -2342,6 +2342,25 @@ describe('TimeAttendance — měsíční mřížka', () => {
     wrapper.unmount()
   })
 
+  it('hromadné schválení upozorní na dohodu bez zapsaných hodin', async () => {
+    const page = gridPage(['Bez hodin', 'S hodinami', 'Zaměstnanec'])
+    const [empty, worked, employee] = page.items as any[]
+    for (const item of [empty, worked]) item.employment.relation_type = 'dpp'
+    empty.summary = { ...empty.summary, actual_minutes: 0 }
+    employee.summary = { ...employee.summary, actual_minutes: 0 }
+    m.timeMonth.mockResolvedValue(page)
+    const wrapper = mount(TimeAttendance, GRID_MOUNT)
+    await flushPromises()
+    await wrapper.find('thead input[type="checkbox"]').trigger('change')
+    await wrapper.get('[data-test="bulk-approve-open"]').trigger('click')
+    await flushPromises()
+    const warning = wrapper.get('[data-test="bulk-approve-agreements-without-hours"]').text()
+    expect(warning).toContain('Bez hodin')
+    expect(warning).not.toContain('S hodinami')
+    expect(warning).not.toContain('Zaměstnanec')
+    wrapper.unmount()
+  })
+
   /**
    * Svátek v jinak pracovní den je neodpracovaná hodina, která se do fondu
    * počítá (10268 + 10275 = 10260). Hromadné schválení dřív porovnávalo jen

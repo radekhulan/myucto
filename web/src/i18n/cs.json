@@ -8576,6 +8576,10 @@
           "incomplete_suggestions": "návrh souhrnu JMHZ je neúplný",
           "approve_single": "Schválit jednotlivě"
         },
+        "agreements_without_hours": {
+          "title": "Dohody bez zapsaných hodin: {count}",
+          "hint": "V měsíčním hlášení ČSSZ budou mít nula odpracovaných hodin. Pokud v měsíci pracovali, zavřete okno a zapište jim hodiny do docházky."
+        },
         "under_fund": {
           "title": "Odpracováno méně než fond a nepřítomnost není zapsaná ({count})",
           "row": "odpracováno {worked} z {fund}",

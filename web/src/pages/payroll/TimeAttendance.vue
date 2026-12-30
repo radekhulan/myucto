@@ -1962,6 +1962,12 @@ const bulkUnderFund = computed(() => bulkCandidates.value.filter(item =>
   item.employment.relation_type === 'employment'
   && !payrollMonthCoversFund(item)))
 
+/** Dohoda bez jediné zapsané hodiny odejde do měsíčního hlášení s nulou, i když má odměnu. */
+const bulkAgreementsWithoutHours = computed(() => bulkCandidates.value.filter(item =>
+  ['dpp', 'dpc'].includes(item.employment.relation_type)
+  && item.summary.actual_minutes === 0
+  && usesDailyEntries(item)))
+
 async function fillUnderFundAndReturn() {
   const ids = new Set(bulkUnderFund.value.map(item => item.employment.id))
   if (ids.size === 0) return
@@ -4291,6 +4297,16 @@ onMounted(async () => {
               >{{ t(`payroll.time.approve_errors.link.${failure.code}`) }}</RouterLink>
             </li>
           </ul>
+        </section>
+
+        <section
+          v-if="bulkAgreementsWithoutHours.length"
+          data-test="bulk-approve-agreements-without-hours"
+          class="rounded-lg border border-warning-500/40 bg-warning-50 p-3 text-sm text-warning-800"
+        >
+          <p class="font-medium">{{ t('payroll.time.bulk.agreements_without_hours.title', { count: bulkAgreementsWithoutHours.length }) }}</p>
+          <p class="mt-1">{{ bulkAgreementsWithoutHours.map(item => item.employment.full_name).join(', ') }}</p>
+          <p class="mt-2 max-w-prose text-xs">{{ t('payroll.time.bulk.agreements_without_hours.hint') }}</p>
         </section>
 
         <section
