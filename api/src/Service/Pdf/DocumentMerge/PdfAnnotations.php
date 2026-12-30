@@ -100,19 +100,24 @@ final class PdfAnnotations
         }
         // Kreslí se jen to, co je vidět na obrazovce i na papíře; zbytek se vypíše slovy.
         $printed = ($flags & self::PRINT) !== 0 && ($flags & self::NO_VIEW) === 0;
+        $note = match (true) {
+            ($flags & self::PRINT) === 0   => ' (v originálu není na tisku vidět)',
+            ($flags & self::NO_VIEW) !== 0 => ' (v originálu není na obrazovce vidět)',
+            default                        => '',
+        };
         $complete = false;
         $drawn = $printed && $this->draw($annotation, $rectangle, ($flags & self::NO_ROTATE) !== 0, $complete);
         if ($subtype === 'Widget') {
-            $this->describeField($annotation, $drawn && $complete && !$this->staleAppearances, $drawn);
+            $this->describeField($annotation, $drawn && $complete && !$this->staleAppearances, $drawn, $note);
             return;
         }
         $label = self::LABELS[$subtype] ?? 'anotace ' . $subtype;
         $text = $this->text($this->get($annotation, 'Contents'));
         if ($text !== '' && (!$drawn || !$complete || in_array($subtype, self::ICONS, true))) {
-            $this->values[] = $this->at($label . ': ' . $text);
+            $this->values[] = $this->at($label . ': ' . $text . $note);
         }
         if ((!$drawn && !($text !== '' && in_array($subtype, ['Text', 'FreeText'], true))) || $subtype === 'FileAttachment') {
-            $this->missing[] = $this->at($label . ($printed ? '' : ' (netisknutelné)'));
+            $this->missing[] = $this->at($label . $note);
         }
     }
 
@@ -177,7 +182,7 @@ final class PdfAnnotations
         return true;
     }
 
-    private function describeField(PdfDictionary $widget, bool $shown, bool $drawn): void
+    private function describeField(PdfDictionary $widget, bool $shown, bool $drawn, string $note): void
     {
         $type = self::name($this->inherited($widget, 'FT'));
         $flags = $this->inherited($widget, 'Ff');
@@ -198,7 +203,7 @@ final class PdfAnnotations
         }
         if ($value !== '') {
             $name = $this->fieldName($widget);
-            $this->values[] = $this->at('pole' . ($name !== '' ? ' „' . $name . '“' : '') . ': ' . $value);
+            $this->values[] = $this->at('pole' . ($name !== '' ? ' „' . $name . '“' : '') . ': ' . $value . $note);
         }
     }
 
@@ -276,20 +281,14 @@ final class PdfAnnotations
     private function text(PdfType $value): string
     {
         return match (true) {
-            $value instanceof PdfString    => $this->decode(PdfString::unescape($value->value)),
-            $value instanceof PdfHexString => $this->decode((string) hex2bin(self::evenHex($value->value))),
+            $value instanceof PdfString,
+            $value instanceof PdfHexString => $this->decode(PdfSyntax::bytes($value)),
             $value instanceof PdfArray     => implode(', ', array_filter(array_map(fn (PdfType $v): string => $this->text($this->resolve($v)), $value->value), static fn (string $v): bool => $v !== '')),
             $value instanceof PdfName      => PdfName::unescape($value->value),
             $value instanceof PdfNumeric   => (string) $value->value,
             $value instanceof PdfBoolean   => $value->value ? 'ano' : 'ne',
             default                        => '',
         };
-    }
-
-    private static function evenHex(string $hex): string
-    {
-        $hex = (string) preg_replace('/[^0-9a-f]/i', '', $hex);
-        return strlen($hex) % 2 === 0 ? $hex : $hex . '0';
     }
 
     /** Text PDF: UTF-16BE nebo UTF-8 se značkou, jinak PDFDocEncoding. */

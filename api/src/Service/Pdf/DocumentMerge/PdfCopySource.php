@@ -10,14 +10,11 @@ use setasign\Fpdi\PdfParser\StreamReader;
 use setasign\Fpdi\PdfParser\Type\PdfArray;
 use setasign\Fpdi\PdfParser\Type\PdfBoolean;
 use setasign\Fpdi\PdfParser\Type\PdfDictionary;
-use setasign\Fpdi\PdfParser\Type\PdfHexString;
 use setasign\Fpdi\PdfParser\Type\PdfIndirectObjectReference;
 use setasign\Fpdi\PdfParser\Type\PdfName;
 use setasign\Fpdi\PdfParser\Type\PdfNull;
 use setasign\Fpdi\PdfParser\Type\PdfNumeric;
 use setasign\Fpdi\PdfParser\Type\PdfStream;
-use setasign\Fpdi\PdfParser\Type\PdfString;
-use setasign\Fpdi\PdfParser\Type\PdfToken;
 use setasign\Fpdi\PdfParser\Type\PdfType;
 use setasign\Fpdi\PdfReader\Page;
 use setasign\Fpdi\PdfReader\PdfReader;
@@ -303,7 +300,7 @@ final class PdfCopySource
                 $object($length, (string) $bytes);
                 $dictionary = clone $page->getPageDictionary();
                 $dictionary->value['Contents'] = PdfIndirectObjectReference::create($stream, 0);
-                $object($page->getPageObject()->objectNumber, self::serialize($dictionary));
+                $object($page->getPageObject()->objectNumber, PdfSyntax::serialize($dictionary));
             }
             $map = [];
             $kids = [];
@@ -317,11 +314,11 @@ final class PdfCopySource
                 $names = $commands = '';
                 foreach ($drawings as $i => [$number, $matrix]) {
                     $names .= "/A{$i} {$number} 0 R";
-                    $commands .= 'q ' . implode(' ', array_map(self::number(...), $matrix)) . " cm /A{$i} Do Q\n";
+                    $commands .= 'q ' . implode(' ', array_map(PdfSyntax::number(...), $matrix)) . " cm /A{$i} Do Q\n";
                 }
                 $contents = $next++;
                 $object($contents, '<</Length ' . strlen($commands) . ">>\nstream\n" . $commands . "\nendstream");
-                $corners = '[' . implode(' ', array_map(self::number(...), [$box->getLlx(), $box->getLly(), $box->getUrx(), $box->getUry()])) . ']';
+                $corners = '[' . implode(' ', array_map(PdfSyntax::number(...), [$box->getLlx(), $box->getLly(), $box->getUrx(), $box->getUry()])) . ']';
                 $object($next, '<</Type/Page/Parent ' . $rootReference->value . ' 0 R/MediaBox' . $corners . '/CropBox' . $corners
                     . '/Rotate ' . $page->getRotation() . '/Resources<</XObject<<' . $names . '>>>>/Contents ' . $contents . ' 0 R>>');
                 $kids[] = PdfIndirectObjectReference::create($next++, 0);
@@ -332,7 +329,7 @@ final class PdfCopySource
                 $children = PdfArray::ensure($this->resolve(PdfDictionary::get($root, 'Kids')))->value;
                 $root->value['Kids'] = PdfArray::create([...$children, ...$kids]);
                 $root->value['Count'] = PdfNumeric::create($count + count($kids));
-                $object($rootReference->value, self::serialize($root));
+                $object($rootReference->value, PdfSyntax::serialize($root));
             }
             ksort($offsets);
             $xref = $position - $base;
@@ -340,34 +337,11 @@ final class PdfCopySource
             foreach ($offsets as $number => $offset) {
                 $write(sprintf("%d 1\n%010d 00000 n \n", $number, $offset));
             }
-            $write("trailer\n<</Size {$next}/Prev {$previous}/Root " . self::serialize(PdfDictionary::get($trailer, 'Root')) . ">>\nstartxref\n{$xref}\n%%EOF\n");
+            $write("trailer\n<</Size {$next}/Prev {$previous}/Root " . PdfSyntax::serialize(PdfDictionary::get($trailer, 'Root')) . ">>\nstartxref\n{$xref}\n%%EOF\n");
             return $map;
         } finally {
             fclose($file);
         }
-    }
-
-    private static function serialize(PdfType $value): string
-    {
-        return match (true) {
-            $value instanceof PdfNumeric                 => self::number($value->value),
-            $value instanceof PdfName                    => '/' . $value->value,
-            $value instanceof PdfString                  => '(' . $value->value . ')',
-            $value instanceof PdfHexString               => '<' . $value->value . '>',
-            $value instanceof PdfBoolean                 => $value->value ? 'true' : 'false',
-            $value instanceof PdfNull                    => 'null',
-            $value instanceof PdfIndirectObjectReference => $value->value . ' ' . $value->generationNumber . ' R',
-            $value instanceof PdfToken                   => $value->value,
-            $value instanceof PdfArray                   => '[' . implode(' ', array_map(self::serialize(...), $value->value)) . ']',
-            $value instanceof PdfDictionary              => '<<' . implode(' ', array_map(static fn (string|int $k, PdfType $v): string => '/' . $k . ' ' . self::serialize($v),
-                array_keys($value->value), $value->value)) . '>>',
-            default                                      => throw new \UnexpectedValueException('Neočekávaný typ objektu PDF.'),
-        };
-    }
-
-    private static function number(int|float $value): string
-    {
-        return is_int($value) ? (string) $value : rtrim(rtrim(sprintf('%.6F', $value), '0'), '.');
     }
 
     private function isTrue(PdfDictionary $dictionary, string $key): bool

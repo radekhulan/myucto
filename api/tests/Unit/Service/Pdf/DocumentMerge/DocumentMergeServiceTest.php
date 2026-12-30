@@ -140,13 +140,14 @@ final class DocumentMergeServiceTest extends TestCase
         yield 'zaškrtnuté políčko bez vzhledu' => [[500 => $widget('/FT/Btn/T(a)/AS/Ano')], 'pole „a“: zaškrtnuto (Ano)'];
         yield 'vzhled k překreslení' => [[500 => $widget('/FT/Tx/T(a)/V(1200)/AP<</N 600 0 R>>')] + $look, 'pole „a“: 1200', null, '/AcroForm<</NeedAppearances true>>'];
         yield 'vzhled bez písem' => [[500 => $widget('/FT/Tx/T(a)/V(1200)/AP<</N 600 0 R>>'), 600 => SyntheticPdf::stream('', '/Subtype/Form/BBox[0 0 9 9]')], 'pole „a“: 1200'];
-        yield 'netisknutelné vyplněné pole' => [[500 => $widget('/FT/Tx/T(a)/V(1200)/AP<</N 600 0 R>>', '')] + $look, 'pole „a“: 1200'];
+        yield 'netisknutelné vyplněné pole' => [[500 => $widget('/FT/Tx/T(a)/V(1200)/AP<</N 600 0 R>>', '')] + $look, 'pole „a“: 1200 (v originálu není na tisku vidět)'];
+        yield 'pole skryté na obrazovce' => [[500 => $widget('/FT/Tx/T(a)/V(1200)/AP<</N 600 0 R>>', '/F 36')] + $look, 'pole „a“: 1200 (v originálu není na obrazovce vidět)'];
         yield 'heslo' => [[500 => $widget('/FT/Tx/T(a)/V(tajne)/Ff 8192')], 'pole „a“: (heslo se nevypisuje)'];
         yield 'poznámka se značkou' => [[500 => $markup('/Subtype/Text/Contents(Overit)/AP<</N 600 0 R>>')] + $look, 'poznámka: Overit'];
         yield 'text bez vzhledu' => [[500 => $markup('/Subtype/FreeText/Contents(Schvaleno)')], 'text: Schvaleno'];
         yield 'zvýraznění bez vzhledu' => [[500 => $markup('/Subtype/Highlight')], null, 'strana 1, zvýraznění'];
         yield 'razítko s nečitelným vzhledem' => [[500 => $markup('/Subtype/Stamp/AP<</N 501 0 R>>'), 501 => '[1 2]'], null, 'strana 1, razítko'];
-        yield 'netisknutelné razítko' => [[500 => $markup('/Subtype/Stamp/AP<</N 600 0 R>>', '')] + $look, null, 'razítko (netisknutelné)'];
+        yield 'netisknutelné razítko' => [[500 => $markup('/Subtype/Stamp/AP<</N 600 0 R>>', '')] + $look, null, 'razítko (v originálu není na tisku vidět)'];
         yield 'přiložený soubor' => [[500 => $markup('/Subtype/FileAttachment/AP<</N 600 0 R>>')] + $look, null, 'přiložený soubor'];
         yield 'nečitelná anotace' => [[500 => '[1 2]'], null, 'anotace, kterou nejde přečíst'];
         yield 'dynamický formulář XFA' => [[501 => '1'], null, 'XFA', '/NeedsRendering true'];
