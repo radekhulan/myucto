@@ -12,6 +12,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Repository\DocumentRepository;
 use MyInvoice\Repository\ImportJobRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\EffectiveRole;
@@ -22,6 +23,7 @@ use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\Reports\JournalDocumentListService;
 use MyInvoice\Service\Accounting\Reports\JournalDocumentPackageService;
 use MyInvoice\Service\Accounting\Reports\ReportException;
+use MyInvoice\Service\Document\DocumentStorage;
 use MyInvoice\Service\Import\PurchaseInvoicePdfArchiver;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\ActivityLogger;
@@ -133,6 +135,35 @@ final class FundingDocumentPackageTest extends TestCase
         $audit->execute([$this->supplier]);
         self::assertSame(['report' => 'nonprofit_funding_document_package', 'basis' => 'work', 'period_id' => $this->period, 'source_id' => $b, 'format' => 'zip', 'documents' => 1],
             json_decode((string) $audit->fetchColumn(), true));
+    }
+
+    /** E8 a E11: dvě úhrady faktury rozdělené mezi zdroje nezdvojí její podíl; volby fungují jako v Deníku, bez práv jen částky. */
+    public function testPaymentsAndAccountingDocumentOfASplitInvoice(): void
+    {
+        $this->pdo->prepare("INSERT INTO role_permissions (role_id, permission_key, access_level) VALUES (?, 'bank', 1)")->execute([$this->role]);
+        [$invoice, , $cost] = $this->cost('PF-17', 12000);
+        $this->pdf($invoice, '%PDF-1.4 whole invoice');
+        foreach ([4000, 8000] as $amount) $this->bankPayment($invoice, $amount);
+        $a = $this->source('Synthetic grant A');
+        $b = $this->source('Synthetic grant B');
+        $this->allocate($a, [$cost => 700000]);
+        $this->allocate($b, [$cost => 500000]);
+        $body = ['include_payments' => true, 'include_accounting_document' => true];
+        $full = self::ALL + ['bank' => 1];
+
+        foreach ([[$a, 7000.0], [$b, 5000.0]] as [$source, $amount]) {
+            [, $sheet, , $entries] = $this->finish((int) $this->json($this->start($source, $this->request('POST', $full)->withParsedBody($body)))['job_id']);
+            self::assertSame(['PF-17', $amount, null], [$sheet->getCell('C11')->getValue(), (float) $sheet->getCell('O11')->getValue(), $sheet->getCell('C12')->getValue()]);
+            self::assertSame(['%PDF-1.4 proof 4000', '%PDF-1.4 proof 8000'],
+                [$entries['0001-PF-17/uhrady/proof-4000.pdf'] ?? null, $entries['0001-PF-17/uhrady/proof-8000.pdf'] ?? null]);
+            self::assertContains('%PDF-1.4 whole invoice', $entries);
+            self::assertStringStartsWith('%PDF', $entries['0001-PF-17/ucetni-doklad.pdf'] ?? '');
+        }
+
+        [, $sheet, , $entries] = $this->finish((int) $this->json($this->start($a, $this->request('POST', ['accounting' => 1])->withParsedBody($body)))['job_id']);
+        self::assertSame(7000.0, (float) $sheet->getCell('O11')->getValue());
+        self::assertSame(['soupiska.xlsx'], array_keys($entries));
+        self::assertStringNotContainsString('proof-', json_encode($sheet->toArray()));
     }
 
     /** E3 a E4: úloha nese jen zdroj; změny po spuštění jsou v balíčku i v kontrolním seznamu. */
@@ -563,6 +594,27 @@ final class FundingDocumentPackageTest extends TestCase
     private function allocate(int $source, array $items): void
     {
         $this->work->allocate($this->supplier, $this->period, $source, array_map(static fn (int $line, int $cents): array => ['line_id' => $line, 'amount_cents' => $cents], array_keys($items), $items), $this->actor);
+    }
+
+    /** Bankovní úhrada faktury s potvrzením v Dokumentech. */
+    private function bankPayment(int $invoice, int $amount): void
+    {
+        $this->pdo->prepare("INSERT INTO bank_statements (supplier_id, file_name, file_hash, account_number, statement_date, transaction_count, matched_count)
+            VALUES (?, ?, ?, '1000000005/0100', '2026-06-10', 0, 0)")->execute([$this->supplier, 'zdroj-' . uniqid() . '.gpc', sha1(uniqid('', true))]);
+        $this->pdo->prepare("INSERT INTO bank_transactions (statement_id, posted_at, amount, currency, description) VALUES (?, '2026-06-10', ?, 'CZK', 'Synthetic payment')")
+            ->execute([(int) $this->pdo->lastInsertId(), -$amount]);
+        $transaction = (int) $this->pdo->lastInsertId();
+        $this->pdo->prepare('INSERT INTO payment_matches (supplier_id, bank_transaction_id, purchase_invoice_id, amount) VALUES (?, ?, ?, ?)')->execute([$this->supplier, $transaction, $invoice, $amount]);
+        [$name, $bytes] = ["proof-$amount.pdf", "%PDF-1.4 proof $amount"];
+        $sha = hash('sha256', $bytes);
+        $filename = substr($sha, 0, 8) . '-' . $name;
+        $path = $this->c->get(DocumentStorage::class)->pathFor($this->supplier, $sha, $filename);
+        @mkdir(dirname($path), 0775, true);
+        file_put_contents($path, $bytes);
+        $this->files[] = $path;
+        $document = $this->c->get(DocumentRepository::class)->insert(['supplier_id' => $this->supplier, 'folder_id' => null, 'title' => $name, 'description' => null,
+            'original_name' => $name, 'filename' => $filename, 'sha256' => $sha, 'mime_type' => 'application/octet-stream', 'size_bytes' => strlen($bytes), 'doc_type' => 'other', 'uploaded_by' => $this->actor]);
+        $this->pdo->prepare("INSERT INTO document_links (document_id, entity_type, entity_id, supplier_id) VALUES (?, 'bank_transaction', ?, ?)")->execute([$document, $transaction, $this->supplier]);
     }
 
     private function pdf(int $invoice, string $bytes): void
