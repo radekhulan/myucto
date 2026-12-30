@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Pdf\DocumentMerge;
 
 /**
- * Převod PDF s komprimovanou tabulkou odkazů (PDF 1.5+), kterou bezplatné FPDI nečte, do klasické
- * podoby nástrojem `pdfunite` z Poppleru. Poppler je volitelný: bez něj převod vrátí null.
+ * Oprava poškozeného PDF nástrojem `pdfunite` z Poppleru. Poppler je volitelný: bez něj se oprava
+ * nepovede. Zdravé soubory jím nechodí ({@see PdfRewriter}), protože zahazuje část údajů formulářů.
  *
  * `pdftocairo` se nepoužívá: stránky překresluje a bez nainstalovaných písem z nich text tiše vypustí.
  */
