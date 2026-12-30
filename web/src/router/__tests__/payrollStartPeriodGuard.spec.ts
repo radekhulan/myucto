@@ -21,6 +21,7 @@ import {
   resetPayrollStartPeriodCache,
   startAwarePayrollPeriod,
 } from '@/router/payrollStartPeriodGuard'
+import { payrollWorkingPeriod } from '@/pages/payroll/payrollComponentsUi'
 import { clearPayrollPeriodSession, readPayrollPeriod } from '@/utils/payrollPeriodSession'
 
 function route(name: string, query: Record<string, string> = {}, params: Record<string, string> = {}): RouteLocationNormalized {
@@ -50,6 +51,19 @@ describe('výchozí období mzdových obrazovek u převzaté firmy', () => {
     const result = await payrollStartPeriodGuard(route('payroll-submissions-tab', {}, { tab: 'jmhz' }))
 
     expect(result).toMatchObject({ query: { period: '2026-09' } })
+  })
+
+  it('stránky a dialogy bez období v adrese nenabídnou měsíc před začátkem mezd', async () => {
+    m.get.mockResolvedValue({ data: { state: { start_period: '2026-09' } } })
+    expect(payrollWorkingPeriod()).toBe('2026-08')
+
+    expect(await payrollStartPeriodGuard(route('payroll-people'))).toBe(true)
+    expect(payrollWorkingPeriod()).toBe('2026-09')
+
+    m.supplierId = 3
+    m.get.mockResolvedValue({ data: { state: { start_period: '2026-01' } } })
+    await payrollStartPeriodGuard(route('payroll-people'))
+    expect(payrollWorkingPeriod()).toBe('2026-08')
   })
 
   it('výslovné období, zdravotní záložku ani běžnou firmu nepřepisuje', async () => {

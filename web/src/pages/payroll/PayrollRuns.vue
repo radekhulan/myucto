@@ -2044,7 +2044,7 @@ function openBulkDefaults(run: PayrollRun) {
 function bulkDefaultsLabel(run: PayrollRun): string {
   const count = statutoryReviewEmployeeIds(run.validations).length
   return count > 0
-    ? t('payroll.runs.validation.statutory_bulk_action', { count })
+    ? t('payroll.runs.validation.statutory_bulk_action', { count }, count)
     : t('payroll.runs.validation.statutory_bulk_action_plain')
 }
 

@@ -2,7 +2,7 @@ import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router'
 import { api } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
-import { payrollWorkingPeriod } from '@/pages/payroll/payrollComponentsUi'
+import { previousPayrollPeriod, setPayrollStartPeriod } from '@/pages/payroll/payrollComponentsUi'
 import { readPayrollPeriod, writePayrollPeriod } from '@/utils/payrollPeriodSession'
 import { getWindowSupplierScope } from '@/workspace/supplierContext'
 
@@ -47,10 +47,13 @@ const RESULT_ROUTES = new Set(['payroll-documents', 'payroll-payments'])
 const SUBMISSION_ROUTES = new Set(['payroll-submissions', 'payroll-submissions-tab'])
 const EVENT_SUBMISSION_TABS = new Set(['registration_a1', 'registration_completion', 'regzel', 'transport', 'tax_statements', 'health'])
 
+/** Přehled si začátek mezd načítá sám, odkaz na dokument je veřejný. */
+const SELF_SUFFICIENT = new Set(['payroll-dashboard', 'payroll-document-access'])
+
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/
 
 export function startAwarePayrollPeriod(startPeriod: string | null, date = new Date()): string {
-  const working = payrollWorkingPeriod(date)
+  const working = previousPayrollPeriod(date)
   return startPeriod !== null && PERIOD.test(startPeriod) && startPeriod > working
     ? startPeriod
     : working
@@ -100,6 +103,7 @@ function periodDefaults(supplierId: number): Promise<PayrollPeriodDefaults> {
 
 export function resetPayrollStartPeriodCache(): void {
   cache.clear()
+  setPayrollStartPeriod(null)
   injected = null
 }
 
@@ -144,19 +148,21 @@ function sessionScope(supplierId: number): string {
 export async function payrollStartPeriodGuard(
   to: RouteLocationNormalized,
 ): Promise<true | RouteLocationRaw> {
-  if (typeof to.name !== 'string' || !ROUTES.has(to.name)) return true
+  if (typeof to.name !== 'string' || !to.name.startsWith('payroll-') || SELF_SUFFICIENT.has(to.name)) return true
   let supplierId = 0
   try {
     supplierId = Number(getWindowSupplierScope()?.supplierId ?? useSupplierStore().currentSupplierId)
   } catch {
     return true
   }
+  setPayrollStartPeriod(supplierId ? validPeriod((await periodDefaults(supplierId)).start) : null)
+  if (!ROUTES.has(to.name)) return true
   const scope = sessionScope(supplierId)
   if (SUBMISSION_ROUTES.has(to.name)) {
     if (validPeriod(to.query.period) || EVENT_SUBMISSION_TABS.has(String(to.params.tab)) || !supplierId) return true
     const defaults = await periodDefaults(supplierId)
     const period = startAwarePayrollPeriod(defaults.start)
-    return period === payrollWorkingPeriod()
+    return period === previousPayrollPeriod()
       ? true
       : { ...to, query: { ...to.query, period } } as RouteLocationRaw
   }
@@ -180,7 +186,7 @@ export async function payrollStartPeriodGuard(
     return { ...to, query: { ...to.query, period: remembered } } as RouteLocationRaw
   }
   const period = defaultPeriod(to.name, defaults)
-  if (period === payrollWorkingPeriod()) return true
+  if (period === previousPayrollPeriod()) return true
 
   injected = { name: to.name, period }
   return { ...to, query: { ...to.query, period } } as RouteLocationRaw

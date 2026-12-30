@@ -15,7 +15,7 @@ import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { formatPeriod } from '@/composables/useFormat'
 import { localPayrollPeriod, payrollQueryPeriod } from '@/pages/payroll/payrollComponentsUi'
-import { startAwarePayrollPeriod } from '@/router/payrollStartPeriodGuard'
+import { resetPayrollStartPeriodCache, startAwarePayrollPeriod } from '@/router/payrollStartPeriodGuard'
 import { addMonthsIso } from '@/utils/date'
 import PayrollEmployeeCards from '@/pages/payroll/PayrollEmployeeCards.vue'
 import PayrollGuide from '@/pages/payroll/PayrollGuide.vue'
@@ -214,6 +214,7 @@ async function load() {
 }
 
 async function loadMonthStatus() {
+  resetPayrollStartPeriodCache()
   monthStatusLoading.value = true
   const [runs, setup] = await Promise.all([
     payrollApi.runs(currentPeriod.value).catch(() => null),

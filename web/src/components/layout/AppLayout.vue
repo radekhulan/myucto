@@ -1981,8 +1981,7 @@ onBeforeUnmount(() => {
           <WorkspaceNavLink
             v-if="aiAssistantItem"
             :to="aiAssistantItem.to"
-            class="hidden 2xl:inline-flex h-8 items-center justify-center rounded-md px-2 text-sm font-bold text-[#FACC15] transition-colors hover:bg-neutral-100"
-            :class="isActive(aiAssistantItem) ? 'bg-neutral-100' : ''"
+            class="hidden 2xl:inline-flex h-8 items-center justify-center rounded-md bg-neutral-100 px-2 text-sm font-bold text-[#D9B43C] transition-colors hover:bg-neutral-200"
             :title="aiAssistantItem.label"
             :aria-label="aiAssistantItem.label"
             data-testid="topbar-ai"

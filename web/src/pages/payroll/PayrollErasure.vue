@@ -576,7 +576,7 @@ onMounted(load)
     >
       <div class="space-y-3 text-sm">
         <div class="bg-danger-50 border border-danger-500/40 rounded-md p-3 text-danger-600">
-          {{ t('payroll.erasure.confirm_warning', { count: items.length }) }}
+          {{ t('payroll.erasure.confirm_warning', { count: items.length }, items.length) }}
         </div>
 
         <ul class="text-xs border border-neutral-200 rounded-md divide-y divide-neutral-100 max-h-48 overflow-y-auto">
