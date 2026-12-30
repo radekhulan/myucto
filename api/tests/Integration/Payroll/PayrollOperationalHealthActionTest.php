@@ -135,6 +135,9 @@ final class PayrollOperationalHealthActionTest extends TestCase
         $rejected = $this->submission($this->supplierId, 'rejected', 'rejected');
         $this->submission($this->supplierId, 'correction_required', 'correction');
         $this->submission($this->otherSupplierId, 'rejected', 'other');
+        // Zkušební odeslání není stav, který by vyžadoval pozornost.
+        $tried = $this->submission($this->supplierId, 'rejected', 'tried', 'test');
+        $this->issue($this->supplierId, $tried, 'error', false, 'test');
         $this->issue($this->supplierId, $rejected, 'blocker', false);
         $this->issue($this->supplierId, $rejected, 'error', false);
         $this->issue($this->supplierId, $rejected, 'warning', false);
@@ -633,7 +636,12 @@ final class PayrollOperationalHealthActionTest extends TestCase
         ]);
     }
 
-    private function submission(int $supplierId, string $status, string $suffix): int
+    private function submission(
+        int $supplierId,
+        string $status,
+        string $suffix,
+        string $environment = 'production',
+    ): int
     {
         $obligation = $this->obligations->register(
             $supplierId,
@@ -653,7 +661,7 @@ final class PayrollOperationalHealthActionTest extends TestCase
             'health-test-ruleset',
             str_repeat('b', 64),
             "health-obligation:{$suffix}",
-            environment: 'production',
+            environment: $environment,
         );
         $submission = $this->submissions->prepare(
             $supplierId,
@@ -662,6 +670,7 @@ final class PayrollOperationalHealthActionTest extends TestCase
             'manual_upload',
             str_repeat('c', 64),
             "health-submission:{$suffix}",
+            environment: $environment,
         );
         $this->db->pdo()->prepare(
             'UPDATE payroll_submissions
@@ -671,15 +680,21 @@ final class PayrollOperationalHealthActionTest extends TestCase
         return (int) $submission['id'];
     }
 
-    private function issue(int $supplierId, int $submissionId, string $severity, bool $resolved): void
-    {
+    private function issue(
+        int $supplierId,
+        int $submissionId,
+        string $severity,
+        bool $resolved,
+        string $environment = 'production',
+    ): void {
         $this->db->pdo()->prepare(
             'INSERT INTO payroll_submission_issues
                 (supplier_id, environment, submission_id, severity, validation_stage,
                  issue_code, is_resolved, resolved_at)
-             VALUES (?, "production", ?, ?, "remote", ?, ?, ?)',
+             VALUES (?, ?, ?, ?, "remote", ?, ?, ?)',
         )->execute([
             $supplierId,
+            $environment,
             $submissionId,
             $severity,
             "health_{$severity}",

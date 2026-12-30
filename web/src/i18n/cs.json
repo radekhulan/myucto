@@ -17709,6 +17709,7 @@
         "stopping": "Z toho zastaví schválení: {count}",
         "a1": "Přihlášky A1 za {from} - {to}: {total} (připravit lze {preparable}, neúplné {incomplete}, zatím brzy {too_early}, po termínu {overdue})",
         "hoz": "Otevřená oznámení zdravotním pojišťovnám: {count}",
+        "hoz_missing": "Nástupy, které zdravotní pojišťovně ještě nikdo neoznámil: {count}",
         "hoz_waiting": "Odeslaná oznámení čekající na doručení nebo zpracování: {count}",
         "by_impact": "Zastaví: {stop} · stojí opravnou revizi: {revision} · doplní se kdykoli: {anytime}",
         "run_blockers": "Kontroly běhu, které brání schválení: {count}",

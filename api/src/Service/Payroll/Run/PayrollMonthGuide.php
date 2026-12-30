@@ -73,7 +73,11 @@ final class PayrollMonthGuide
         $steps = [
             self::sourceStep('inputs', $findings, $runs, $locked, $facts['attendance_batches']),
             self::sourceStep('people', $findings, $runs, $locked, null),
-            self::registrationStep($facts['registration_a1'], $facts['checklist']),
+            self::registrationStep(
+                $facts['registration_a1'],
+                $facts['checklist'],
+                self::missingHealthNotices($findings, $runs, $locked),
+            ),
             self::checkStep($findings, $runs, $readiness, $locked),
             self::runStep($runs, $findings),
             self::submissionStep($facts['checklist'], $approved),
@@ -210,11 +214,36 @@ final class PayrollMonthGuide
     }
 
     /**
+     * Nástupy, ke kterým ještě nevzniklo ani připravené oznámení pojišťovně.
+     * Měsíční přehled podání je nezná, vidí je jen kontrola před během.
+     *
+     * @param list<array<string,mixed>> $findings
+     * @param list<array<string,mixed>> $runs
+     */
+    private static function missingHealthNotices(array $findings, array $runs, bool $locked): int
+    {
+        $code = 'employment_health_registration_missing';
+        $count = 0;
+        if ($locked) {
+            foreach ($runs as $run) {
+                $count += count(array_keys(array_column($run['validations'], 'code'), $code, true));
+            }
+
+            return $count;
+        }
+        foreach ($findings as $finding) {
+            $count += ($finding['code'] ?? null) === $code ? self::findingCount($finding) : 0;
+        }
+
+        return $count;
+    }
+
+    /**
      * @param array<string,mixed>|null $a1
      * @param array<string,mixed>|null $checklist
      * @return array<string,mixed>
      */
-    private static function registrationStep(?array $a1, ?array $checklist): array
+    private static function registrationStep(?array $a1, ?array $checklist, int $hozMissing): array
     {
         if ($a1 === null && $checklist === null) {
             return self::unavailable('registrations');
@@ -224,7 +253,8 @@ final class PayrollMonthGuide
         $hozWaiting = (int) ($checklist['hoz_waiting'] ?? 0);
         $a1Upcoming = (int) ($a1['too_early'] ?? 0);
         $a1Actionable = max(0, $a1Total - $a1Upcoming);
-        $remaining = $a1Actionable + max(0, $hoz - $hozWaiting);
+        $hozRemaining = $hoz > 0 ? max(0, $hoz - $hozWaiting) : $hozMissing;
+        $remaining = $a1Actionable + $hozRemaining;
         $state = match (true) {
             $remaining > 0 => self::STATE_TODO,
             $hozWaiting > 0 => self::STATE_AWAITING,
@@ -236,11 +266,12 @@ final class PayrollMonthGuide
             'key' => 'registrations',
             'state' => $state,
             'remaining' => $remaining,
-            'action' => $a1Actionable > 0 || $hoz === 0 ? 'registration_a1' : 'health',
+            'action' => $a1Actionable > 0 || ($hoz === 0 && $hozMissing === 0) ? 'registration_a1' : 'health',
             'facts' => [
                 'registration_a1' => $a1,
                 'hoz_open' => $checklist === null ? null : $hoz,
                 'hoz_waiting' => $hozWaiting,
+                'hoz_missing' => $hozMissing,
                 'unprepared_overdue' => $checklist === null ? null : (int) ($checklist['unprepared_overdue'] ?? 0),
             ],
         ];

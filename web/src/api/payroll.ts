@@ -4403,6 +4403,8 @@ export interface PayrollMonthGuideStep {
     } | null
     hoz_open?: number | null
     hoz_waiting?: number
+    /** Nástupy bez jakéhokoli oznámení pojišťovně, ani připraveného. */
+    hoz_missing?: number
     unprepared_overdue?: number | null
     source?: 'readiness' | 'run' | null
     by_impact?: Record<'blocking' | 'approval' | 'revision' | 'anytime', number> | null

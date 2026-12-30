@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Payroll;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\Payroll\PayrollOperationalReconciliationRepository;
+use MyInvoice\Repository\Payroll\PayrollSubmissionRepository;
 use PDO;
 
 /** Read-only, tenant-scoped operational counts for the payroll dashboard. */
@@ -176,14 +177,21 @@ final class PayrollOperationalHealthService
         $statement = $this->db->pdo()->prepare(
             'SELECT
                 (SELECT COUNT(*)
-                   FROM payroll_submissions
-                  WHERE supplier_id = ? AND status = "rejected") AS rejected,
+                   FROM payroll_submissions submission
+                   JOIN payroll_obligations obligation
+                     ON obligation.supplier_id = submission.supplier_id
+                    AND obligation.environment = submission.environment
+                    AND obligation.id = submission.obligation_id
+                  WHERE submission.supplier_id = ? AND submission.environment = "production"
+                    AND submission.status = "rejected"
+                    AND ' . PayrollSubmissionRepository::REPLACEMENT_SUBMISSION_SQL . ' IS NULL) AS rejected,
                 (SELECT COUNT(*)
                    FROM payroll_submissions
-                  WHERE supplier_id = ? AND status = "correction_required") AS correction_required,
+                  WHERE supplier_id = ? AND environment = "production"
+                    AND status = "correction_required") AS correction_required,
                 (SELECT COUNT(*)
                    FROM payroll_submission_issues
-                  WHERE supplier_id = ?
+                  WHERE supplier_id = ? AND environment = "production"
                     AND is_resolved = 0
                     AND severity IN ("blocker", "error")) AS open_issues',
         );
@@ -210,13 +218,13 @@ final class PayrollOperationalHealthService
                 SUM(dispatch_state = "failed") AS failed,
                 SUM(dispatch_state = "send_uncertain") AS send_uncertain,
                 SUM(acceptance_state = "rejected") AS rejected,
-                SUM(environment = "production"
-                    AND dispatch_state = "sent"
+                SUM(dispatch_state = "sent"
                     AND receipt_document_id IS NULL
                     AND acceptance_state = "unknown"
                     AND sent_at < NOW() - INTERVAL 1 HOUR) AS awaiting_receipt
                FROM submission_outbox
               WHERE supplier_id = ?
+                AND environment = "production"
                 AND channel = "isds"
                 AND artifact_kind = "payroll_submission"',
         );

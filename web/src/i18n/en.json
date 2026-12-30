@@ -17709,6 +17709,7 @@
         "stopping": "Of which stop approval: {count}",
         "a1": "A1 registrations for {from} - {to}: {total} (ready {preparable}, incomplete {incomplete}, too early {too_early}, overdue {overdue})",
         "hoz": "Open notices to health insurers: {count}",
+        "hoz_missing": "Employment starts not yet reported to the health insurer: {count}",
         "hoz_waiting": "Sent notices awaiting delivery or processing: {count}",
         "by_impact": "Stops: {stop} · costs a correction revision: {revision} · can be filled any time: {anytime}",
         "run_blockers": "Run checks blocking approval: {count}",
