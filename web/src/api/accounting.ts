@@ -2963,7 +2963,7 @@ export interface JournalDocumentPackageJob {
   other_filters: string[]
   /** Zdroj v Grantech, ze kterého balíček vznikl; null nebo chybí = filtr Deníku. */
   funding?: { basis: 'work' | 'confirmed'; title: string; period_from: string | null; period_to: string | null } | null
-  /** Proč hotový balíček teď nejde stáhnout (access_changed, file_unavailable), jinak null. */
+  /** Proč hotový balíček teď nejde stáhnout (access_changed, framework_changed, file_unavailable), jinak null. */
   download_error: string | null
 }
 

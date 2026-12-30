@@ -7,6 +7,7 @@ namespace MyInvoice\Tests\Integration\Nonprofit;
 use MyInvoice\Action\Accounting\JournalDocumentPackageAction;
 use MyInvoice\Bootstrap;
 use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\I18n\Locale;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
@@ -48,7 +49,7 @@ final class FundingDocumentPackageTest extends TestCase
 
     private const ALL = ['accounting' => 1, 'documents' => 1, 'purchase_invoices' => 1, 'invoices' => 1];
     private const REVIEW = 'Náklady zdroje ke kontrole (do částky K doložení se nepočítají, důvod uvádí sloupec „K ověření“)';
-    private const NO_ENTRY = 'Účetní zápis už v Deníku není (přílohy zápisu přiložit nejde)';
+    private const NO_ENTRY = 'Některý účetní zápis dokladu už v Deníku není (jeho přílohy přiložit nejde)';
 
     private \DI\Container $c;
     private PDO $pdo;
@@ -270,9 +271,9 @@ final class FundingDocumentPackageTest extends TestCase
         $this->finish($id);
         $download = fn (?array $rights = null): ResponseInterface => $this->action->download($this->request('GET', $rights ?? self::ALL), (new ResponseFactory())->createResponse(), ['id' => (string) $id]);
         self::assertSame(200, $download()->getStatusCode());
-        self::assertSame(403, $download(['accounting' => 1])->getStatusCode());
+        self::assertSame([403, 'access_changed'], [$download(['accounting' => 1])->getStatusCode(), $this->json($download(['accounting' => 1]))['error']['code']]);
         $this->pdo->prepare("UPDATE supplier_accounting_frameworks SET accounting_framework = 'cz_500' WHERE supplier_id = ?")->execute([$this->supplier]);
-        self::assertSame([403, 'access_changed'], [$download()->getStatusCode(), $this->json($download())['error']['code']]);
+        self::assertSame([403, 'framework_changed'], [$download()->getStatusCode(), $this->json($download())['error']['code']]);
 
         $own = $this->supplier;
         $this->company();
@@ -306,19 +307,57 @@ final class FundingDocumentPackageTest extends TestCase
         $this->allocate($source, [$first => 10000, $second => 10000]);
         $funding = ['basis' => 'work', 'period_id' => $this->period, 'source_id' => $source];
         $access = JournalDocumentPackageService::accessFromRequest($this->request('POST'), false);
-        foreach ([['too_many_rows', 1, 1 << 20], ['too_large', 10, 1024]] as [$code, $documents, $bytes]) {
+        foreach ([['too_many_rows', 1, 1 << 20, false], ['too_large', 10, 1024, false], ['too_large', 10, 1024, true]] as [$code, $documents, $bytes, $payments]) {
             try {
-                $this->service->prepare($this->supplier, $this->actor, [], $access, null, $documents, $bytes, funding: $funding);
+                $this->service->prepare($this->supplier, $this->actor, [], $access, null, $documents, $bytes, withPayments: $payments, funding: $funding);
                 self::fail($code);
             } catch (ReportException $e) {
                 self::assertSame($code, $e->errorCode);
                 self::assertStringNotContainsString('filtr', $e->getMessage());
-                self::assertStringContainsString('Účetního deníku', $e->getMessage());
-                if ($code === 'too_many_rows') self::assertStringEndsWith('Document limit: 1', ErrorCatalog::lookup($e->getMessage(), 'en'));
+                self::assertStringContainsString('soupisku', $e->getMessage());
+                self::assertSame($payments, str_contains($e->getMessage(), 'volitelných'), 'Vynechat jde jen zvolené doklady.');
+                self::assertMatchesRegularExpression('/^The .* (Document limit|Limit in MB): \d+$/', ErrorCatalog::lookup($e->getMessage(), 'en'));
             }
         }
         $missing = $this->action->startFundingConfirmed($this->request('POST'), (new ResponseFactory())->createResponse());
         self::assertSame(422, $missing->getStatusCode());
+    }
+
+    /** E4: doklad s jedním smazaným a jedním platným zápisem je v kontrole chybějících zápisů. */
+    public function testDocumentWithOneOfTwoEntriesDeletedIsListed(): void
+    {
+        [$invoice, $entry, $first] = $this->cost('PF-13', 100);
+        [, [$second]] = $this->post(['purchase_invoice', $invoice], [['518', 'debit', 40], ['321', 'credit', 40]]);
+        $source = $this->source();
+        $this->allocate($source, [$first => 10000, $second => 4000]);
+        $this->pdo->prepare('DELETE FROM journal_entries WHERE id = ?')->execute([$entry]);
+        [, $sheet, $checks] = $this->finish((int) $this->json($this->start($source))['job_id']);
+        self::assertSame(['PF-13', null], [$sheet->getCell('C11')->getValue(), $sheet->getCell('C12')->getValue()]);
+        self::assertSame([1, 1], [$checks[self::REVIEW], $checks[self::NO_ENTRY]]);
+    }
+
+    /** E12: obecné hlášky přípravy dostane uživatel u úlohy ze zdroje anglicky; Deník zůstává beze změny. */
+    public function testSourceJobErrorsAreTranslated(): void
+    {
+        $messages = [JournalDocumentPackageService::STALE_MESSAGE, 'Některý soubor podkladů se během přípravy smazal nebo změnil. Připravte balíček znovu.',
+            'Balíček se nepodařilo sestavit. Zkuste to znovu, případně kontaktujte správce.'];
+        $expected = [];
+        foreach ($messages as $message) {
+            foreach ([['basis' => 'work', 'title' => 'Synthetic grant'], null] as $funding) {
+                $id = $this->jobs->create($this->supplier, JournalDocumentPackageService::SOURCE, ['funding' => $funding], $this->actor);
+                $this->pdo->prepare("UPDATE import_jobs SET status = 'failed', finished_at = NOW(), last_error = ? WHERE id = ?")->execute([$message, $id]);
+                $expected[$id] = $funding === null ? $message : ErrorCatalog::lookup($message, 'en');
+                if ($funding !== null) self::assertNotSame($message, $expected[$id]);
+            }
+        }
+        $locale = Locale::current();
+        try {
+            Locale::set('en');
+            $list = $this->json($this->action->list($this->request('GET'), (new ResponseFactory())->createResponse()));
+        } finally {
+            Locale::set($locale);
+        }
+        self::assertEquals($expected, array_column($list, 'last_error', 'id'));
     }
 
     /** E13: spuštění patří ke čtení účetnictví, i když leží pod cestou zapisované evidence. */

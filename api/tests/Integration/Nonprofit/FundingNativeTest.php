@@ -227,7 +227,9 @@ final class FundingNativeTest extends TestCase
         try{self::assertTrue($zip->open($path)===true);file_put_contents($tmp,$zip->getFromName('soupiska.xlsx'));$zip->close();$book=\PhpOffice\PhpSpreadsheet\IOFactory::load($tmp);}finally{@unlink($tmp);@unlink($path);}
         self::assertSame(600.0,(float)$book->getSheet(0)->getCell('O11')->getValue());$checks=[];
         foreach($book->getSheetByName('Kontrolní seznam')->toArray()as$row)$checks[(string)$row[0]]=$row[1];
-        self::assertSame(1,(int)$checks['Použití, jejichž posouzení už není aktuální']);self::assertSame(0,(int)$checks['Účetní zápis už v Deníku není (přílohy zápisu přiložit nejde)']);
+        $gone=$jobs->create($this->supplier,'journal_document_package',['funding'=>['source_key'=>'gift-gone','basis'=>'confirmed','title'=>'Synthetic'],'access'=>[]],$this->actor);$service->run($gone);
+        self::assertSame(['failed','Zdroj nebyl nalezen.'],[$jobs->find($gone,$this->supplier)['status'],$jobs->find($gone,$this->supplier)['last_error']]);
+        self::assertSame(1,(int)$checks['Použití, jejichž posouzení už není aktuální']);self::assertSame(0,(int)$checks['Některý účetní zápis dokladu už v Deníku není (jeho přílohy přiložit nejde)']);
     }
     public function testActualTaxConfirmationRejectsGrantBudgetOveruse():void
     {

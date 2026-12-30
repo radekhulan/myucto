@@ -25,9 +25,6 @@ final class FundingDocumentPackageSource
     public const WORK = 'work';
     public const CONFIRMED = 'confirmed';
 
-    /** Rada při překročení velikosti; filtr Deníku, který jde zúžit, zdroj nemá. */
-    public const SIZE_HINT = 'Vynechte volitelné doklady, nebo balíčky připravte po částech z Účetního deníku.';
-
     public function __construct(
         private readonly FundingDocumentListService $lists,
         private readonly FrameworkScopePolicy $frameworkScope,
@@ -53,7 +50,7 @@ final class FundingDocumentPackageSource
                 throw $e;
             }
             throw new ReportException('too_many_rows', 'Zdroj má pro jeden balíček příliš mnoho dokladů nebo přiřazených nákladů. '
-                . 'Stáhněte jen soupisku, nebo balíčky připravte po částech z Účetního deníku. Limit dokladů: ' . $maxDocuments, 422);
+                . 'Stáhněte jen soupisku a originály přiložte zvlášť. Limit dokladů: ' . $maxDocuments, 422);
         }
         if ($list['funding']['cancelled']) {
             throw new ReportException('funding_source_cancelled', 'Zdroj je zrušený, podklady k vyúčtování k němu nejde připravit.', 409);
@@ -62,6 +59,15 @@ final class FundingDocumentPackageSource
             throw new ReportException('empty_selection', 'Zdroj nemá přiřazený žádný doklad.', 422);
         }
         return $list;
+    }
+
+    /** Nad limit velikosti: zdroj nemá filtr, který by šel zúžit, ale jeho soupiska jde stáhnout vždy. */
+    public static function tooLarge(int $maxMegabytes, bool $withOptionalDocuments): ReportException
+    {
+        return new ReportException('too_large', 'Soubory zdroje se nevejdou do jednoho balíčku. '
+            . ($withOptionalDocuments ? 'Zkuste to bez volitelných účetních dokladů a dokladů o úhradě, nebo stáhněte jen soupisku a originály přiložte zvlášť. '
+                : 'Stáhněte jen soupisku a originály přiložte zvlášť. ')
+            . 'Limit v MB: ' . $maxMegabytes, 422);
     }
 
     /** Evidence zdrojů je jen pro organizace podle vyhlášky 504, stejně jako cesty modulu. */

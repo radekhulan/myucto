@@ -83,7 +83,7 @@ describe('JournalDocumentPackage', () => {
     m.jobs.mockResolvedValue([
       job({ id: 1, funding: { basis: 'work', title: 'Synthetic grant', period_from: '2099-01-01', period_to: '2099-12-31' } }),
       job({ id: 2, funding: { basis: 'confirmed', title: 'Synthetic gift', period_from: null, period_to: null } }),
-      job({ id: 3, funding: null }), job({ id: 4 }),
+      job({ id: 3, funding: null }), job({ id: 4, download_error: 'framework_changed' }),
     ])
     const launch = vi.fn().mockResolvedValue({ documents: 2 })
     const wrapper = mount(JournalDocumentPackage, { props: { launch, idPrefix: 'p' } })
@@ -92,6 +92,7 @@ describe('JournalDocumentPackage', () => {
     expect(text).toContain('accounting.journal.document_package.source_work {"title":"Synthetic grant"} · 2099-01-01 – 2099-12-31')
     expect(text).toContain('accounting.journal.document_package.source_confirmed {"title":"Synthetic gift"}')
     expect(text.split('document_package.source_')).toHaveLength(3)
+    expect(text).toContain('accounting.journal.document_package.download_error.framework_changed')
     await wrapper.find('[data-test="document-package-payments"]').setValue(true)
     await wrapper.find('[data-test="document-package-start"]').trigger('click')
     await flushPromises()

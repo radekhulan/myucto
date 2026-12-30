@@ -98,6 +98,16 @@ describe('Funding work panel (#403)', () => {
   expect(w.find('[data-section="package"]').exists()).toBe(false)
  })
 
+ it('#356: a cancelled source keeps the document list but has no package', async () => {
+  const cancelled = { ...source, status: 'cancelled' as const }
+  api.overview.mockResolvedValue(overview([{ ...cancelled, totals }]))
+  api.detail.mockResolvedValue({ ...detail([]), source: cancelled })
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.get('[data-action="document-package"]').attributes('disabled')).toBeDefined()
+  expect(w.get('[data-action="document-list"]').attributes('disabled')).toBeUndefined()
+ })
+
  it('R5: detail shows a removed line for review and relinks it to the offered line', async () => {
   api.overview.mockResolvedValue(overview([{ ...source, totals }]))
   api.relinkAllocation.mockResolvedValue(detail([{ ...removed, line_id: 99, linked_line_id: 99, state: 'ok', review_reason: null, document_no: 'SYN-7', line: newLine, relink_candidates: [] }]))

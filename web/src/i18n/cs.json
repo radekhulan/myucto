@@ -23969,6 +23969,7 @@
         "source_confirmed": "zdroj {title} (potvrzený zdroj)",
         "more_filters": "další filtry",
         "download_error": {
+          "framework_changed": "Balíček je ze zdroje v Grantech a ty jsou jen pro organizace účtující podle vyhlášky 504/2002 Sb. Firma už podle ní neúčtuje.",
           "access_changed": "Od přípravy balíčku se změnila vaše oprávnění k podkladům. Připravte balíček znovu.",
           "file_unavailable": "Soubor balíčku už není k dispozici. Připravte balíček znovu.",
           "not_ready": "Balíček ještě není připravený ke stažení."
@@ -49747,6 +49748,7 @@
   },
   "nonprofitFunding": {
     "package": "Podklady k vyúčtování",
+    "packageCancelled": "Zdroj je zrušený, podklady k vyúčtování nemá.",
     "packageHelp": "Balíček obsahuje doklady nákladů, které zdroj právě nese. Seznam níže je společný s balíčky z Účetního deníku.",
     "title": "Granty a účelové dary",
     "help": "Evidujte poskytovatele, účel a schválený rozpočet zdroje. Skutečné použití vychází z potvrzených vazeb financování v daňovém posouzení. Evidence sama netvoří účetní zápis.",

@@ -109,9 +109,6 @@ final class JournalDocumentPackageService
         'other_item'        => 'other_item',
     ];
 
-    /** Rada při překročení velikosti balíčku z filtru Deníku. */
-    private const SIZE_HINT = 'Zúžte filtr (období, dimenzi), nebo balíček rozdělte.';
-
     private const CANCEL_CHECK_EVERY = 20;
     /** Jak často úloha při ukládání ZIPu hlásí, že žije (reaper ji jinak po 15 min ukončí). */
     private const HEARTBEAT_SECONDS = 30;
@@ -291,10 +288,13 @@ final class JournalDocumentPackageService
             $bytes += array_sum($sizes);
         }
         if ($bytes > $maxBytes) {
+            if ($funding !== null) {
+                throw FundingDocumentPackageSource::tooLarge(self::megabytes($maxBytes), $withPayments || ($access['accounting_document'] ?? []) !== []);
+            }
             throw new ReportException(
                 'too_large',
                 'Soubory vybraných dokladů mají ' . self::megabytes($bytes) . ' MB, balíček smí mít nejvýš '
-                    . self::megabytes($maxBytes) . ' MB. ' . ($funding !== null ? FundingDocumentPackageSource::SIZE_HINT : self::SIZE_HINT),
+                    . self::megabytes($maxBytes) . ' MB. Zúžte filtr (období, dimenzi), nebo balíček rozdělte.',
                 422,
             );
         }
@@ -919,9 +919,11 @@ final class JournalDocumentPackageService
                     }
                 }
                 if ($bytes > $maxBytes) {
+                    if ($funding !== null) {
+                        throw FundingDocumentPackageSource::tooLarge(self::megabytes($maxBytes), true);
+                    }
                     throw new ReportException('too_large', sprintf(
-                        'Balíček přesáhl %d MB i s účetními ' . ($withPayments ? 'a pokladními ' : '') . 'doklady. '
-                            . ($funding !== null ? FundingDocumentPackageSource::SIZE_HINT : 'Zúžte filtr a připravte víc menších balíčků.'),
+                        'Balíček přesáhl %d MB i s účetními ' . ($withPayments ? 'a pokladními ' : '') . 'doklady. Zúžte filtr a připravte víc menších balíčků.',
                         self::megabytes($maxBytes)), 422);
                 }
                 $this->jobs->updateProgress($jobId, ['processed' => $n + 1, 'created_count' => $added]);
@@ -1332,7 +1334,7 @@ final class JournalDocumentPackageService
             ...($funding !== null ? [
                 'review'   => [$funding['separate_review'] ? 'Náklady zdroje ke kontrole (do částky K doložení se nepočítají, důvod uvádí sloupec „K ověření“)'
                     : 'Použití, jejichž posouzení už není aktuální', []],
-                'no_entry' => ['Účetní zápis už v Deníku není (přílohy zápisu přiložit nejde)', []],
+                'no_entry' => ['Některý účetní zápis dokladu už v Deníku není (jeho přílohy přiložit nejde)', []],
             ] : []),
             'to_check'      => ['Doklady k ověření ve sloupci „K ověření“ soupisky', []],
         ];
@@ -1379,7 +1381,9 @@ final class JournalDocumentPackageService
             }
             if ($funding !== null) {
                 if ($list['documents'][$i]['reasons'] !== []) $add('review');
-                if ($list['documents'][$i]['entry_ids'] === []) $add('no_entry');
+                // Doklad může mít vedle smazaného zápisu i jiný platný; u vazeb ke kontrole to říká jejich důvod.
+                $document = $list['documents'][$i];
+                if ($document['entry_ids'] === [] || $document['entry_missing'] || in_array('removed', $document['reasons'], true)) $add('no_entry');
             }
             if (($list['documents'][$i]['checks'] ?? []) !== []) $add('to_check');
         }

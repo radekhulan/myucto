@@ -23969,6 +23969,7 @@
         "source_confirmed": "source {title} (confirmed source)",
         "more_filters": "more filters",
         "download_error": {
+          "framework_changed": "The package comes from a source in Grants, available only to organisations accounting under Decree 504/2002 Coll. The company no longer does.",
           "access_changed": "Your access to the documents has changed since the package was prepared. Prepare the package again.",
           "file_unavailable": "The package file is no longer available. Prepare the package again.",
           "not_ready": "The package is not ready to download yet."
@@ -53189,6 +53190,7 @@
   },
   "nonprofitFunding": {
     "package": "Settlement documents",
+    "packageCancelled": "The source is cancelled and has no settlement documents.",
     "packageHelp": "The package contains documents for the costs currently charged to the source. The list below is shared with packages from the General journal.",
     "title": "Grants and restricted gifts",
     "help": "Record the provider, purpose and approved funding budget. Actual use comes from confirmed funding links in the tax assessment. This record does not create a journal entry.",

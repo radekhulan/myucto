@@ -34,7 +34,7 @@ const starting = ref(false)
 const error = ref('')
 const pollingEnabled = ref(false)
 
-const DOWNLOAD_ERRORS = ['access_changed', 'file_unavailable', 'not_ready'] as const
+const DOWNLOAD_ERRORS = ['access_changed', 'framework_changed', 'file_unavailable', 'not_ready'] as const
 
 const anyActive = computed(() => jobs.value.some(isActive))
 

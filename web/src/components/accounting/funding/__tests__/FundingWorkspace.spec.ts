@@ -70,7 +70,8 @@ describe('Funding purpose workspace', () => {
   expect(w.get('[role="dialog"]').attributes('data-title')).toBe(cs.nonprofitFunding.package); expect(w.get('[data-section="package-source"]').text()).toBe('Synthetic B')
   const body = { include_accounting_document: false, include_payments: true }
   await (w.getComponent({ name: 'JournalDocumentPackage' }).props('launch') as (o: typeof body) => Promise<unknown>)(body)
-  expect(api.startPackage).toHaveBeenCalledWith(5, 'grant-b', body); w.unmount()
+  expect(api.startPackage).toHaveBeenCalledWith(5, 'grant-b', body)
+  await w.setProps({ supplier: 6 }); await flushPromises(); expect(w.find('[data-section="package"]').exists()).toBe(false); w.unmount()
  })
  it('requires preview and acknowledgement before one exact confirmation', async () => {
   const w = mounted(); await fill(w); expect(api.confirm).not.toHaveBeenCalled(); await review(w); expect(api.preview.mock.calls[0]?.slice(0, 2)).toEqual([5, 11]); expect(api.preview.mock.calls[0]?.[3]).toEqual(policy)

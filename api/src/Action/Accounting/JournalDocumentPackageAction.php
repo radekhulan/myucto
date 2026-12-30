@@ -214,7 +214,9 @@ final class JournalDocumentPackageAction
         $this->reap($supplierId);
         $own = $userId === null ? [] : $this->jobs->listForCreator($supplierId, JournalDocumentPackageService::SOURCE, $userId, JournalDocumentPackageService::MAX_KEPT);
         $own = array_values(array_filter($own, static fn (array $job): bool => self::visible($job, $request)));
-        return Json::ok($response, array_map(fn (array $job): array => $this->view($job, $request), $own));
+        // Rámec firmy je pro celý seznam stejný, ověří se jednou.
+        $available = array_filter($own, static fn (array $job): bool => self::funding($job) !== null) === [] ? null : $this->fundingSource->availableFor($supplierId);
+        return Json::ok($response, array_map(fn (array $job): array => $this->view($job, $request, $available), $own));
     }
 
     public function status(Request $request, Response $response, array $args): Response
@@ -331,13 +333,13 @@ final class JournalDocumentPackageAction
      *
      * @return array{code:string, message:string, status:int}|null
      */
-    private function downloadProblem(array $job, Request $request): ?array
+    private function downloadProblem(array $job, Request $request, ?bool $fundingAvailable = null): ?array
     {
         if (!in_array($job['status'], ['completed', 'completed_with_warnings'], true) || empty($job['result_path'])) {
             return ['code' => 'not_ready', 'message' => 'Balíček ještě není připravený ke stažení.', 'status' => 409];
         }
-        if (self::funding($job) !== null && !$this->fundingSource->availableFor((int) $job['supplier_id'])) {
-            return ['code' => 'access_changed', 'status' => 403,
+        if (self::funding($job) !== null && !($fundingAvailable ?? $this->fundingSource->availableFor((int) $job['supplier_id']))) {
+            return ['code' => 'framework_changed', 'status' => 403,
                 'message' => 'Agenda je jen pro nevýdělečné organizace a firmy účtující podle vyhlášky 504/2002 Sb.'];
         }
         $stored = (array) (($job['params'] ?? [])['access'] ?? []);
@@ -365,7 +367,7 @@ final class JournalDocumentPackageAction
      * @param array<string,mixed> $job
      * @return array<string,mixed>
      */
-    private function view(array $job, Request $request): array
+    private function view(array $job, Request $request, ?bool $fundingAvailable = null): array
     {
         $query = (array) (($job['params'] ?? [])['query'] ?? []);
         $finished = $job['finished_at'] ?? null;
@@ -400,7 +402,7 @@ final class JournalDocumentPackageAction
             'other_filters'     => array_values(array_diff(array_keys($query),
                 ['date_from', 'date_to', 'line_account_from', 'line_account_to'])),
             'download_error'    => in_array($job['status'], ['completed', 'completed_with_warnings'], true)
-                ? ($this->downloadProblem($job, $request)['code'] ?? null) : null,
+                ? ($this->downloadProblem($job, $request, $fundingAvailable)['code'] ?? null) : null,
         ];
         // Token balíčky ze zdroje nevidí, údaj proto v jeho odpovědi (veřejné API) není vůbec.
         if (RequestAuthorization::isSessionAuth($request)) {
