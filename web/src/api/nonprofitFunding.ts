@@ -1,4 +1,5 @@
 import { api } from './client'
+import { downloadApiFile } from '@/utils/downloadFile'
 import type { AccountingPeriod } from './accounting'
 export type FundingKind = 'gift' | 'operating_grant' | 'investment_grant'
 export interface FundingPolicy {
@@ -24,6 +25,7 @@ export interface FundingConfirmation { source_key: string; policy: FundingPolicy
 const options = (supplier: number) => ({ headers: { 'X-Supplier-Id': String(supplier) } })
 export const fundingApi = {
  read: (supplier: number) => api.get<FundingOverview>('/accounting/nonprofit-funding', options(supplier)).then(r => r.data),
+ documentList: (supplier: number, sourceKey: string) => downloadApiFile(`/accounting/nonprofit-funding/document-list?source_key=${encodeURIComponent(sourceKey)}`, 'soupiska-dokladu.xlsx', options(supplier).headers),
  periods: (supplier: number) => api.get<AccountingPeriod[]>('/accounting/periods', options(supplier)).then(r => r.data),
  choices: (supplier: number, period: number, search = '') => api.get<FundingChoices>(`/accounting/periods/${period}/nonprofit-funding/choices`, { ...options(supplier), params: { search } }).then(r => r.data),
  preview: (supplier: number, period: number, source_key: string, policy: FundingPolicy) => api.post<FundingPreview>(`/accounting/periods/${period}/nonprofit-funding/preview`, { source_key, policy }, options(supplier)).then(r => r.data),

@@ -908,7 +908,7 @@ final class RoutePermissionMap
         // Balíček podkladů k vyúčtování: spuštění, zrušení i smazání vlastní úlohy je čtení účetnictví
         // jako soupiska dokladů; přístup k souborům a k cizím úlohám hlídá akce.
         ['*', '#^/api/accounting/reports/journal/document-package/(start|jobs/[0-9]+(/cancel)?)$#', 'accounting', AccessLevel::READ],
-        ['GET', '#^/api/accounting/nonprofit-funding$#', 'accounting', AccessLevel::READ],
+        ['GET', '#^/api/accounting/nonprofit-funding(/document-list)?$#', 'accounting', AccessLevel::READ],
         ['GET', '#^/api/accounting/periods/[0-9]+/nonprofit-funding/choices$#', 'accounting', AccessLevel::READ],
         ['POST', '#^/api/accounting/periods/[0-9]+/nonprofit-funding/(preview|confirm)$#', 'accounting.periods.close', AccessLevel::WRITE],
         ['GET', '#^/api/accounting/periods/[0-9]+/funding-work(/.*)?$#', 'accounting', AccessLevel::READ],

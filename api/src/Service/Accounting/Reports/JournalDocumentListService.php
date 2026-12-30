@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Reports;
 
+use MyInvoice\Repository\JournalDocumentShares;
 use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Service\Accounting\Dimension\DimensionFilter;
 
@@ -19,6 +20,8 @@ use MyInvoice\Service\Accounting\Dimension\DimensionFilter;
 final class JournalDocumentListService
 {
     public const MAX_DOCUMENTS = 5000;
+
+    private const NO_DOCUMENT = 'Zápis bez dokladu v evidenci';
 
     /** Druhy skupin, které nejsou typem zdroje deníku. */
     private const KIND_LABELS = [
@@ -74,13 +77,12 @@ final class JournalDocumentListService
             );
         }
 
-        $rows = $this->withSelfAssessedVat($supplierId, $rows, $filters, $lineAccountFrom, $lineAccountTo);
+        $rows = $this->withSelfAssessedVat($rows, fn(array $entryIds): array => $this->journal->reverseChargePostings($supplierId, $entryIds, $filters, $lineAccountFrom, $lineAccountTo));
         $documents = [];
         $amount = 0.0;
         $toCheck = 0;
         foreach ($rows as $row) {
-            $row['kind_label'] = self::KIND_LABELS[$row['doc_kind']] ?? JournalSourceLabel::label((string) $row['doc_kind']);
-            $row['date'] = $row['document_date'] ?? $row['first_entry_date'];
+            $row = self::withLabels($row);
             $row['checks'] = self::checks($row);
             $documents[] = $row;
             $amount += (float) $row['amount'];
@@ -113,14 +115,80 @@ final class JournalDocumentListService
     }
 
     /**
+     * Soupiska z předem určených dílů, například z vazeb zdroje financování (#356). Doklady seskupuje
+     * totéž pravidlo jako {@see build()}; `amount` sčítá díly v pořádku, `review_amount` díly ke kontrole.
+     *
+     * @param array<string,mixed> $funding hlavička zdroje, soupiska ji jen předá exportu
+     * @param array<string,string> $reasonLabels texty důvodů dílů podle kódu
+     * @return array{entity:array<string,mixed>, funding:array<string,mixed>, documents:list<array<string,mixed>>, totals:array{amount:float, review:float, count:int, to_check:int}}
+     * @throws ReportException 422 too_many_rows
+     */
+    public function buildFromShares(
+        int $supplierId,
+        JournalDocumentShares $shares,
+        array $funding,
+        array $reasonLabels,
+        ?string $preparedBy = null,
+        int $maxDocuments = self::MAX_DOCUMENTS,
+    ): array {
+        $rows = $this->journal->documentSelectionFromShares($supplierId, $shares, $maxDocuments);
+        if (count($rows) > $maxDocuments) {
+            throw new ReportException('too_many_rows', 'Zdroj má pro jednu soupisku příliš mnoho dokladů. Limit: ' . $maxDocuments, 422);
+        }
+        $rows = $this->withSelfAssessedVat($rows, fn(array $entryIds): array => $this->journal->reverseChargePostingsFromShares($supplierId, $entryIds, $shares));
+        $documents = [];
+        $amount = $review = 0.0;
+        $toCheck = 0;
+        foreach ($rows as $row) {
+            $row = self::withLabels($row);
+            $checks = array_map(static fn(string $code): string => $reasonLabels[$code] ?? $code, $row['reasons']);
+            if ($row['corrected_outside'] && !in_array('reversed', $row['reasons'], true)) {
+                $checks[] = 'Doklad má storno nebo opravu, která není mezi vazbami zdroje';
+            }
+            if ($row['entry_missing']) {
+                $checks[] = 'Účetní zápis už v Deníku není';
+            }
+            // Text o filtru Deníku se zdroje netýká, storno mimo vazby má vlastní.
+            $own = self::checks(['corrected_outside' => false] + $row);
+            if ($row['doc_kind'] === 'entry' && $row['entry_ids'] === []) {
+                $own = array_map(static fn(string $check): string => $check === self::NO_DOCUMENT ? 'Doklad smazaného zápisu evidence zdroje nenese' : $check, $own);
+            }
+            $row['checks'] = [...$checks, ...$own];
+            $documents[] = $row;
+            $amount += (float) $row['amount'];
+            $review += (float) $row['review_amount'];
+            if ($row['checks'] !== []) {
+                $toCheck++;
+            }
+        }
+        return [
+            'entity'    => $this->journalExport->loadEntity($supplierId) + ['prepared_by' => $preparedBy],
+            'funding'   => $funding,
+            'documents' => $documents,
+            'totals'    => ['amount' => round($amount, 2), 'review' => round($review, 2), 'count' => count($documents), 'to_check' => $toCheck],
+        ];
+    }
+
+    /**
+     * @param array<string,mixed> $row
+     * @return array<string,mixed>
+     */
+    private static function withLabels(array $row): array
+    {
+        $row['kind_label'] = self::KIND_LABELS[$row['doc_kind']] ?? JournalSourceLabel::label((string) $row['doc_kind']);
+        $row['date'] = $row['document_date'] ?? $row['first_entry_date'];
+        return $row;
+    }
+
+    /**
      * Za celou nákladovou stranu zápisů lze převzít zaúčtovanou DPH. Pokud filtr
      * vybral jen některé řádky nebo část dimenze, samotný obrat účtu 343 její podíl neurčuje.
      *
      * @param list<array<string,mixed>> $rows
-     * @param array<string,mixed> $filters
+     * @param callable(list<int>):array<int,array<string,mixed>> $postingsOf zaúčtovaná daň a náklad zápisů
      * @return list<array<string,mixed>>
      */
-    private function withSelfAssessedVat(int $supplierId, array $rows, array $filters, string $accountFrom, string $accountTo): array
+    private function withSelfAssessedVat(array $rows, callable $postingsOf): array
     {
         $entryIds = [];
         foreach ($rows as $row) {
@@ -128,12 +196,14 @@ final class JournalDocumentListService
                 array_push($entryIds, ...$row['entry_ids']);
             }
         }
-        $postings = $this->journal->reverseChargePostings($supplierId, array_values(array_unique($entryIds)), $filters, $accountFrom, $accountTo);
+        $postings = $postingsOf(array_values(array_unique($entryIds)));
         $out = [];
         foreach ($rows as $row) {
             $vat = 0.0;
             $toCheck = false;
             if ($row['reverse_charge']) {
+                // Zaúčtovanou daň smazaného zápisu už zjistit nejde (jen soupiska z dílů).
+                $toCheck = $row['entry_missing'] ?? false;
                 foreach ($row['entry_ids'] as $id) {
                     $entry = $postings[$id] ?? null;
                     if ($entry === null) {
@@ -227,7 +297,7 @@ final class JournalDocumentListService
             $checks[] = 'Reverse charge: k doložení zahrnuje DPH přiznanou odběratelem, která na faktuře není; doložte ji výpočtem k faktuře a rekapitulací přiznání a úhrady za období';
         }
         if ($row['doc_kind'] === 'entry') {
-            $checks[] = 'Zápis bez dokladu v evidenci';
+            $checks[] = self::NO_DOCUMENT;
         } elseif ($row['document_total'] === null) {
             $checks[] = 'Celková částka dokladu není v evidenci';
         }

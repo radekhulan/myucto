@@ -8,7 +8,7 @@ import { fundingCents } from '../fundingMoney'
 import type { FundingPolicy, FundingPreview } from '@/api/nonprofitFunding'
 import cs from '@/i18n/cs.json'
 import en from '@/i18n/en.json'
-const api = vi.hoisted(() => ({ read: vi.fn(), periods: vi.fn(), choices: vi.fn(), preview: vi.fn(), confirm: vi.fn() }))
+const api = vi.hoisted(() => ({ read: vi.fn(), periods: vi.fn(), choices: vi.fn(), preview: vi.fn(), confirm: vi.fn(), documentList: vi.fn() }))
 vi.mock('@/api/nonprofitFunding', () => ({ fundingApi: api }))
 const ActionBar = defineComponent({ props: ['actions'], setup: p => () => h('div', (p.actions as Array<{ key: string; label: string; disabled?: boolean; show?: unknown; run: () => void }>).filter(a => a.show !== false).map(a => h('button', { 'data-action': a.key, disabled: a.disabled, onClick: a.run }, a.label))) })
 const DateInput = defineComponent({ props: ['modelValue'], emits: ['update:modelValue'], setup: (p, { emit, attrs }) => () => h('input', { ...attrs, value: p.modelValue, onInput: (e: Event) => emit('update:modelValue', (e.target as HTMLInputElement).value) }) })
@@ -44,6 +44,19 @@ describe('Funding purpose workspace', () => {
   api.choices.mockResolvedValue({ ...(await api.choices()), assessment_current: current })
   const w = mounted(); await flushPromises(); await w.get('[data-action="new"]').trigger('click'); await flushPromises()
   expect(JSON.parse(w.get('a[data-to*="accounting-nonprofit-tax"]').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-tax', params: { id: 11 }, query }); w.unmount()
+ })
+ it('#356: downloads the document list of one source with read access only and shows its error at that source', async () => {
+  const provider = { company_name: 'Synthetic donor', first_name: null, last_name: null, ic: null }
+  const row = (source_key: string) => ({ ...amounts, source_key, source_current: true, revision: { policy, basis: { provider, source_rows: {} } } })
+  api.read.mockResolvedValue({ sources: [row('grant-a'), row('grant-b')], findings: [], complete: true, financial_authorization: false })
+  const w = mounted('cs', false); await flushPromises()
+  const reports = w.findAll('[data-section="report"]'); expect(reports).toHaveLength(2)
+  api.documentList.mockResolvedValueOnce({}); await reports[1]!.get('[data-action="document-list"]').trigger('click'); await flushPromises()
+  expect(api.documentList).toHaveBeenCalledWith(5, 'grant-b'); expect(w.find('[data-section="document-list-error"]').exists()).toBe(false)
+  api.documentList.mockRejectedValueOnce({ response: { status: 409, data: { error: { message: 'Synthetic limit' } } } })
+  await reports[1]!.get('[data-action="document-list"]').trigger('click'); await flushPromises()
+  expect(reports[0]!.find('[data-section="document-list-error"]').exists()).toBe(false); expect(reports[1]!.get('[data-section="document-list-error"]').text()).toBe('Synthetic limit')
+  await w.get('[data-action="reload"]').trigger('click'); await flushPromises(); expect(w.find('[data-section="document-list-error"]').exists()).toBe(false)
  })
  it('requires preview and acknowledgement before one exact confirmation', async () => {
   const w = mounted(); await fill(w); expect(api.confirm).not.toHaveBeenCalled(); await review(w); expect(api.preview.mock.calls[0]?.slice(0, 2)).toEqual([5, 11]); expect(api.preview.mock.calls[0]?.[3]).toEqual(policy)

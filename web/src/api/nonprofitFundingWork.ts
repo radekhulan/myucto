@@ -1,4 +1,5 @@
 import { api } from './client'
+import { downloadApiFile } from '@/utils/downloadFile'
 import type { FundingKind } from './nonprofitFunding'
 
 /** Pracovní evidence čerpání dotací (#403): interní routy /accounting/periods/{id}/funding-work. */
@@ -50,6 +51,7 @@ export const fundingWorkApi = {
  incomeCandidates: (supplier: number, period: number, source: number, search: string, page: number) => api.get<FundingWorkCandidates>(`${base(period)}/sources/${source}/income-candidates`, { ...options(supplier), params: { search, page } }).then(r => r.data),
  costCandidates: (supplier: number, period: number, source: number, search: string, page: number) => api.get<FundingWorkCandidates>(`${base(period)}/sources/${source}/cost-candidates`, { ...options(supplier), params: { search, page } }).then(r => r.data),
  detail: (supplier: number, period: number, source: number, page = 1) => api.get<FundingWorkDetail>(`${base(period)}/sources/${source}`, { ...options(supplier), params: { page } }).then(r => r.data),
+ documentList: (supplier: number, period: number, source: number) => downloadApiFile(`${base(period)}/sources/${source}/document-list`, 'soupiska-dokladu.xlsx', options(supplier).headers),
  create: (supplier: number, period: number, body: FundingWorkSourceInput) => api.post<FundingWorkDetail>(`${base(period)}/sources`, body, options(supplier)).then(r => r.data),
  update: (supplier: number, period: number, source: number, body: FundingWorkSourceInput & { expected_version: number; reason: string }) => api.put<FundingWorkDetail>(`${base(period)}/sources/${source}`, body, options(supplier)).then(r => r.data),
  cancel: (supplier: number, period: number, source: number, expected_version: number, reason: string) => api.post<FundingWorkDetail>(`${base(period)}/sources/${source}/cancel`, { expected_version, reason }, options(supplier)).then(r => r.data),

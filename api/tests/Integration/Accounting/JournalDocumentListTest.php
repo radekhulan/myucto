@@ -393,6 +393,8 @@ final class JournalDocumentListTest extends TestCase
         self::assertStringContainsString('Pracovní podklad, stav k ', (string) $sheet->getCell('A5')->getValue());
         self::assertStringContainsString('Vytvořil: Syntetická účetní', (string) $sheet->getCell('A5')->getValue());
         self::assertStringContainsString('v rozsahu účtů soupisky a v dimenzi filtru', (string) $sheet->getCell('A6')->getValue());
+        self::assertSame(['Pořadí', 'Druh dokladu', 'Naše číslo', 'Číslo protistrany', 'Datum', 'Protistrana', 'IČO', 'Popis', 'Účty', 'Zápisy deníku', 'K ověření',
+            'Měna', 'Celkem dokladu', 'DPH reverse charge (Kč)', 'K doložení (Kč)', null], $sheet->rangeToArray('A8:P8')[0], 'Sloupce soupisky z Deníku a jejich pořadí.');
         self::assertSame('PF-11', $sheet->getCell('C9')->getValue());
         self::assertSame('DOD-1100', $sheet->getCell('D9')->getValue());
         self::assertSame('15.04.2099', $sheet->getCell('E9')->getFormattedValue());

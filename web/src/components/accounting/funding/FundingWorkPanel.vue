@@ -212,6 +212,11 @@ async function saveCancel() {
  if (!d || !reason.value.trim()) return
  await guarded(() => api.cancel(props.supplier, period.value, d.source.id, d.source.row_version, reason.value), t('nonprofitFunding.work.cancelled'))
 }
+/** Soupiska dokladů zdroje (XLSX, #356); stačí právo čtení. */
+async function downloadDocuments() {
+ const d = detail.value
+ if (d) await run(() => api.documentList(props.supplier, d.source.period_id, d.source.id))
+}
 function close() { if (!busy.value) { dialog.value = null; error.value = '' } }
 
 // ------------------------------------------------------------------ akce
@@ -222,6 +227,7 @@ const listActions = computed<ActionItem[]>(() => [
 const detailActions = computed<ActionItem[]>(() => [
  { key: 'add-costs', label: t('nonprofitFunding.work.addCosts'), icon: 'plus', tier: 'primary', variant: 'primary', show: props.canManage, disabled: busy.value || !detailEditable.value, run: () => openCandidates('costs') },
  { key: 'add-income', label: t('nonprofitFunding.work.addIncome'), icon: 'coin', variant: 'neutral', show: props.canManage, disabled: busy.value || !detailEditable.value, run: () => openCandidates('incomes') },
+ { key: 'document-list', label: t('accounting.journal.document_list'), icon: 'clipboardCheck', variant: 'neutral', disabled: busy.value, run: () => { void downloadDocuments() } },
  { key: 'edit', label: t('nonprofitFunding.edit'), icon: 'edit', variant: 'neutral', show: props.canManage, disabled: busy.value || !detailEditable.value, run: () => { void editSource() } },
  { key: 'cancel-source', label: t('nonprofitFunding.work.cancelSource'), icon: 'trash', tier: 'overflow', variant: 'danger', show: props.canManage, disabled: busy.value || !detailEditable.value || !!detail.value?.totals.allocation_count, disabledReason: detail.value?.totals.allocation_count ? t('nonprofitFunding.work.cancelBlocked') : undefined, run: () => { reason.value = ''; dialog.value = { kind: 'cancel' } } },
 ])

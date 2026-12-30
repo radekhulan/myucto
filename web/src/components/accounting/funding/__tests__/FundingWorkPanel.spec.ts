@@ -9,7 +9,7 @@ import en from '@/i18n/en.json'
 
 const funding = vi.hoisted(() => ({ periods: vi.fn() }))
 const api = vi.hoisted(() => ({
- overview: vi.fn(), choices: vi.fn(), incomeCandidates: vi.fn(), costCandidates: vi.fn(), detail: vi.fn(), create: vi.fn(), update: vi.fn(), cancel: vi.fn(),
+ overview: vi.fn(), choices: vi.fn(), incomeCandidates: vi.fn(), costCandidates: vi.fn(), documentList: vi.fn(), detail: vi.fn(), create: vi.fn(), update: vi.fn(), cancel: vi.fn(),
  addIncomes: vi.fn(), removeIncome: vi.fn(), relinkIncome: vi.fn(), allocate: vi.fn(), updateAllocation: vi.fn(), removeAllocation: vi.fn(), relinkAllocation: vi.fn(),
 }))
 vi.mock('@/api/nonprofitFunding', () => ({ fundingApi: funding }))
@@ -65,6 +65,20 @@ describe('Funding work panel (#403)', () => {
   expect(w.text()).toContain('Synthetic city grant')
   expect(w.text()).not.toContain('nonprofitFunding.')
   expect(w.get('[data-badge="review"]').text()).toContain('1')
+ })
+
+ it('#356: downloads the document list of the source with read access only and shows a server error', async () => {
+  api.overview.mockResolvedValue(overview([{ ...source, totals }]))
+  api.documentList.mockResolvedValue({})
+  const w = mounted('cs', false); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.get('[data-action="document-list"]').text()).toBe(cs.accounting.journal.document_list)
+  await w.get('[data-action="document-list"]').trigger('click'); await flushPromises()
+  expect(api.documentList).toHaveBeenCalledWith(5, 11, 7)
+  expect(w.find('[data-section="work-error"]').exists()).toBe(false)
+  api.documentList.mockRejectedValueOnce({ response: { status: 422, data: { error: { message: 'Synthetic limit' } } } })
+  await w.get('[data-action="document-list"]').trigger('click'); await flushPromises()
+  expect(w.get('[data-section="work-error"]').text()).toBe('Synthetic limit')
  })
 
  it('R5: detail shows a removed line for review and relinks it to the offered line', async () => {

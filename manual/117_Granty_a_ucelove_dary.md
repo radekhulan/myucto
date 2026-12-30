@@ -58,3 +58,14 @@ Evidence nebrání opravám v účetnictví. Když se nákladový nebo výnosov�
 Pracovní evidence potvrzené zdroje J6 neodečítá. Výnos, který je i v potvrzeném zdroji, a náklad, který potvrzený zdroj J6 už čerpá, jsou jen označené upozorněním. Odebrání vazby i zrušení zdroje vyžaduje důvod. Zdroj s přiřazenými náklady zrušit nelze.
 
 Každá změna se zapisuje do **Historie změn** zdroje i do auditní stopy. Upravit evidenci může uživatel s právem zápisu do účetnictví z přihlášené relace; v uzavřeném účetním období je evidence jen ke čtení.
+
+## 117.7 Soupiska dokladů zdroje
+
+Tlačítko **Soupiska dokladů** stáhne XLSX se seznamem dokladů, jejichž náklady zdroj nese. V záložce **Průběžné čerpání** je v detailu zdroje, v záložce **Potvrzené zdroje (J6)** u každého zdroje. Doklady jsou seskupené stejně jako v [soupisce z Účetního deníku](52_Ucetni_denik.md): faktura s více řádky nebo zápisy je jeden doklad a sloupce mají stejný význam. Stáhnout ji může každý, kdo smí číst účetnictví.
+
+Částka **K doložení** je díl nákladu přiřazený tomuto zdroji. Nese-li náklad více zdrojů, má doklad v každé soupisce jen částku daného zdroje, **Celkem dokladu** zůstává celé. Hlavička uvádí zdroj, poskytovatele, smlouvu nebo podklad, období, rozpočet, čerpání, zbývající rozpočet, datum vytvoření a druh podkladu.
+
+- **Průběžné čerpání** dává pracovní evidenci. Vazby, které vyžadují kontrolu (storno, přeúčtovaný, smazaný nebo změněný řádek, nový dobropis, přečerpaný řádek), mají částku ve sloupci **Ke kontrole** a důvod ve sloupci **K ověření**. Do částky K doložení se nepočítají. Oba součty odpovídají souhrnu zdroje, položkám **Doloženo** a **Vyžaduje kontrolu**.
+- **Potvrzený zdroj** dává použití z potvrzených daňových posouzení. Součet odpovídá položce **Potvrzené použití**. Obsahuje i použití z posouzení, které už není aktuální; takový doklad má důvod ve sloupci **K ověření** a hlavička uvádí, jaká část čerpání na neaktuální posouzení připadá.
+
+Doklad, jehož zápis byl po přiřazení odúčtován, v soupisce průběžného čerpání zůstává i se svým číslem. V soupisce potvrzeného zdroje zůstává faktura a pokladní doklad; u interního dokladu se ukáže číslo zápisu a upozornění, že doklad je potřeba dohledat. Náklad rozdělený společnou alokací je v soupisce veden jako účetní zápis bez dokladu; původní faktury k němu přiložte podle náhledu alokace. Soupiska platí ke dni vytvoření, pozdější přeúčtování nebo úprava vazeb ji změní. Obsahuje nejvýše 5 000 dokladů a 20 000 přiřazených řádků.

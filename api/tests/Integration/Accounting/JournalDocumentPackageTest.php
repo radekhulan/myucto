@@ -193,6 +193,9 @@ final class JournalDocumentPackageTest extends TestCase
         $standalone = $this->list->build($this->supplierId, ['date_from' => self::YEAR . '-01-01', 'date_to' => self::YEAR . '-12-31',
             'dimension' => $this->dimensions->filters($this->supplierId, [$this->valueA], true)], '5', '5');
         $sheet = $this->sheet($zip->getFromName('soupiska.xlsx'));
+        self::assertSame(['Pořadí', 'Druh dokladu', 'Naše číslo', 'Číslo protistrany', 'Datum', 'Protistrana', 'IČO', 'Popis', 'Účty', 'Zápisy deníku', 'K ověření', 'Měna',
+            'Celkem dokladu', 'DPH reverse charge (Kč)', 'K doložení (Kč)', 'Podklady v balíčku', 'Stav podkladu', 'Úhrada', 'Doložení úhrady', null], $sheet->rangeToArray('A8:T8')[0],
+            'Sloupce soupisky v balíčku a jejich pořadí.');
         $numbers = [];
         for ($r = 9; $sheet->getCell('A' . $r)->getValue() !== null && is_numeric($sheet->getCell('A' . $r)->getValue()); $r++) {
             $numbers[] = (string) $sheet->getCell('C' . $r)->getValue();

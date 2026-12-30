@@ -4,6 +4,8 @@ namespace MyInvoice\Service\Nonprofit\Funding\Work;
 
 use MyInvoice\Http\IsoDate;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\ReadOnlySnapshot;
+use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Repository\Nonprofit\FundingRepository;
 use MyInvoice\Service\Accounting\AccountingPeriodStatus;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
@@ -55,6 +57,7 @@ final class FundingWorkService
         private readonly ActivityLogger $activity,
         // Čerpání nákladů v potvrzeném J6 jen jako upozornění (rozhodnutí uživatele 23. 11.).
         private readonly FundingService $confirmedUse,
+        private readonly JournalEntryRepository $journal,
     ) {}
 
     // ---------------------------------------------------------------- čtení
@@ -104,6 +107,53 @@ final class FundingWorkService
             'allocations_more' => $more,
             'history' => $rows,
         ];
+    }
+
+    /**
+     * Nákladové vazby zdroje pro soupisku dokladů ({@see \MyInvoice\Service\Nonprofit\Funding\FundingDocumentListService}):
+     * aktuální zápis a účet řádku, u smazaného řádku snímek z přiřazení. Souhrn i vazby čte z jednoho snímku
+     * databáze, takže součty sedí i při souběžné úpravě. Vrátí nejvýš `$limit + 1` vazeb.
+     *
+     * @return array{period:array<string,mixed>, source:array<string,mixed>, totals:array<string,int>, links:list<array{entry_id:int, account_id:int, source_type:?string, source_id:?int, date:string, amount_cents:int, review:bool, reason:?string, entry_label:?string, document_no:?string}>}
+     */
+    public function costLinks(int $supplier, int $period, int $sourceId, int $limit): array
+    {
+        return ReadOnlySnapshot::run($this->db->pdo(), function () use ($supplier, $period, $sourceId, $limit): array {
+            $periodRow = $this->period($supplier, $period, false);
+            $source = $this->source($supplier, $period, $sourceId, false);
+            $q = $this->db->pdo()->prepare('SELECT COALESCE(z.line_entry_id, z.entry_id) AS entry_id, COALESCE(z.line_account_id, z.account_id) AS account_id,
+                    COALESCE(z.line_date, z.entry_date) AS entry_date, z.id, z.line_entry_id, z.entry_source_type, z.entry_source_id, z.amount_cents, z.review_reason
+                FROM (' . self::linksSql('cost', 1) . ') z ORDER BY z.id LIMIT ' . ($limit + 1));
+            $q->execute(self::linksParams('cost', $supplier, [$sourceId]));
+            $rows = $q->fetchAll(PDO::FETCH_ASSOC);
+            $snapshots = in_array(null, array_column($rows, 'line_entry_id'), true) ? $this->linkSnapshots($supplier, $sourceId) : [];
+            // Doklad smazaného zápisu stačí znát z jediné vazby; starší vazby téhož zápisu ho v historii nemají.
+            $documents = [];
+            foreach ($snapshots as $snapshot) if (isset($snapshot['document'])) $documents[(int) $snapshot['entry_id']] = $snapshot['document'];
+            $links = array_map(static function (array $r) use ($snapshots, $documents): array {
+                $snapshot = $r['line_entry_id'] === null ? $snapshots[(int) $r['id']] ?? [] : [];
+                $document = ($r['line_entry_id'] === null ? $documents[(int) $r['entry_id']] ?? null : null) ?? ['type' => $r['entry_source_type'], 'id' => $r['entry_source_id']];
+                return ['entry_id' => (int) $r['entry_id'], 'account_id' => (int) $r['account_id'], 'source_type' => $document['type'],
+                    'source_id' => $document['id'] === null ? null : (int) $document['id'], 'date' => $r['entry_date'],
+                    'amount_cents' => (int) $r['amount_cents'], 'review' => $r['review_reason'] !== null, 'reason' => $r['review_reason'],
+                    'entry_label' => $snapshot['document_no'] ?? null, 'document_no' => $document['document_symbol'] ?? $snapshot['document_no'] ?? null];
+            }, $rows);
+            return ['period' => $periodRow, 'source' => $source, 'totals' => $this->totals($supplier, [$sourceId => $source])[$sourceId], 'links' => $links];
+        });
+    }
+
+    /**
+     * Poslední snímek navázaného řádku z historie zdroje (číslo zápisu a doklad), podle id přiřazení.
+     *
+     * @return array<int,array<string,mixed>>
+     */
+    private function linkSnapshots(int $supplier, int $sourceId): array
+    {
+        $q = $this->db->pdo()->prepare("SELECT h.allocation_id, h.after_json FROM nonprofit_funding_work_history h
+            JOIN (SELECT MAX(m.id) AS id FROM nonprofit_funding_work_history m WHERE m.supplier_id = ? AND m.source_id = ?
+                AND m.action IN ('allocation_created', 'allocation_relinked') GROUP BY m.allocation_id) last ON last.id = h.id ORDER BY h.id");
+        $q->execute([$supplier, $sourceId]);
+        return array_map(static fn(string $json): array => (array) json_decode($json, true), $q->fetchAll(PDO::FETCH_KEY_PAIR));
     }
 
     /** Poskytovatelé, druhy činnosti, nákladové účty a potvrzené zdroje pro formulář zdroje. */
@@ -335,6 +385,7 @@ final class FundingWorkService
             $this->db->pdo()->prepare('INSERT INTO nonprofit_funding_work_allocations (supplier_id, source_id, line_id, linked_line_id, entry_id, entry_source_type, entry_source_id, account_id, line_amount_cents, entry_date, credit_notes_seen, amount_cents, note, created_by)
                 VALUES ' . implode(', ', $values))->execute($params);
             $ids = $this->activeIds($supplier, 'cost', $sourceId, $lineIds);
+            $lines = $this->withDocuments($supplier, $lines);
             $this->history($supplier, $sourceId, array_map(static fn(int $lineId) => ['allocation_created', null, $ids[$lineId], null, self::lineSnapshot($lines[$lineId]) + $wanted[$lineId]], $lineIds), null, $actor);
         });
         return $this->detail($supplier, $period, $sourceId);
@@ -415,7 +466,7 @@ final class FundingWorkService
                 row_version = row_version + 1, updated_by = ?, updated_at = NOW() WHERE supplier_id = ? AND id = ?')
                 ->execute([$line['id'], $line['id'], $line['entry_id'], $line['source_type'], $line['source_id'], $line['account_id'], $line['amount_cents'], $line['date'], $line['credit_notes'], $amount, $actor, $supplier, $allocationId]);
             $this->history($supplier, $source['id'], [['allocation_relinked', null, $allocationId, self::lineAudit($allocation) + ['amount_cents' => $allocation['amount_cents']],
-                self::lineSnapshot($line) + ['amount_cents' => $amount]]], null, $actor);
+                self::lineSnapshot($this->withDocuments($supplier, [$line])[0]) + ['amount_cents' => $amount]]], null, $actor);
             return $source['id'];
         });
         return $this->detail($supplier, $period, $sourceId);
@@ -670,7 +721,7 @@ final class FundingWorkService
         }
         foreach ($allocations as &$allocation) {
             $line = $allocation['line'];
-            $allocation['payment_state'] = ($line['source_type'] ?? null) === 'purchase_invoice' ? ($states[$line['source_id']] ?? null) : null;
+            $allocation['payment_state'] = ($line['source_type'] ?? null) === 'purchase_invoice' ? ($states[(int) $line['source_id']] ?? null) : null;
         }
         unset($allocation);
     }
@@ -920,7 +971,25 @@ final class FundingWorkService
     private static function lineSnapshot(array $line): array
     {
         return ['line_id' => $line['id'], 'entry_id' => $line['entry_id'], 'account_code' => $line['account_code'], 'line_amount_cents' => $line['amount_cents'],
-            'date' => $line['date'], 'document_no' => $line['document_no']];
+            'date' => $line['date'], 'document_no' => $line['document_no']] + (isset($line['document']) ? ['document' => $line['document']] : []);
+    }
+
+    /**
+     * Doplní řádkům doklad zápisu pro historii: interní doklad a skupina zaúčtování ztrácejí vazbu na zápis
+     * jeho smazáním, soupiska dokladů ho pak pozná jen odsud ({@see self::costLinks()}).
+     *
+     * @template K of array-key
+     * @param array<K,array<string,mixed>> $lines
+     * @return array<K,array<string,mixed>>
+     */
+    private function withDocuments(int $supplier, array $lines): array
+    {
+        $owners = $this->journal->documentOwners($supplier, array_column($lines, 'entry_id'));
+        // Klíč `document_symbol` má v anonymizaci stejné pravidlo jako číslo faktury (TextScrubber).
+        return array_map(static function (array $line) use ($owners): array {
+            $owner = $owners[$line['entry_id']] ?? null;
+            return $line + ['document' => $owner === null ? null : ['type' => $owner['type'], 'id' => $owner['id'], 'document_symbol' => $owner['number']]];
+        }, $lines);
     }
 
     private static function lineAudit(array $link): array
