@@ -154,7 +154,7 @@ async function fillIdentification(wrapper: Awaited<ReturnType<typeof mountPage>>
 }
 
 async function save(wrapper: Awaited<ReturnType<typeof mountPage>>) {
-  const button = wrapper.findAll('button').find(b => b.text().includes('common.save'))
+  const button = wrapper.findAll('button').find(b => b.text().includes('databox.access.saveCertificate'))
   await button!.trigger('click')
   await flushPromises()
 }

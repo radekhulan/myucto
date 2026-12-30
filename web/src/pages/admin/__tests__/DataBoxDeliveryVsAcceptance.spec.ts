@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import type { DataBoxCredential, OutboxSubmission } from '@/api/dataBox'
 
@@ -180,8 +180,12 @@ async function mountWith(
 }
 
 describe('DataBox — doručeno vs. zpracováno', () => {
+  beforeEach(() => { m.choices.mockReset().mockResolvedValue([]) })
+
   it('pro příjem uloženým přístupem vyžaduje volbu účtu i potvrzení právních účinků', async () => {
-    m.choices.mockResolvedValueOnce([{ id: 83, label: 'Kancelář', box_id: 'abcdefg', scope: 'shared', method: 'password' }])
+    m.choices.mockImplementation(async (_environment: string, operation: string) => operation === 'receive'
+      ? [{ id: 83, label: 'Kancelář', box_id: 'abcdefg', scope: 'shared', method: 'password' }]
+      : [])
     const wrapper = await mountWith([])
     await wrapper.findAll('nav button')[2].trigger('click')
     await flushPromises()

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import type { DataBoxCredential, InboxMessage, OutboxSubmission } from '@/api/dataBox'
 
@@ -183,6 +183,8 @@ async function mountWith(
 }
 
 describe('DataBox — ruční odeslání a doručenka', () => {
+  beforeEach(() => { m.choices.mockReset().mockResolvedValue([]) })
+
   it('u připraveného podání ukáže konkrétní postup i se spisovou značkou', async () => {
     const wrapper = await mountWith([submission()])
 
@@ -413,7 +415,9 @@ describe('DataBox — ruční odeslání a doručenka', () => {
   })
 
   it('doručenky stáhne uloženým přístupem až po potvrzení účtu', async () => {
-    m.choices.mockResolvedValueOnce([{ id: 83, label: 'Kancelář', box_id: 'abcdefg', scope: 'shared', method: 'password' }])
+    m.choices.mockImplementation(async (_environment: string, operation: string) => operation === 'receipts'
+      ? [{ id: 83, label: 'Kancelář', box_id: 'abcdefg', scope: 'shared', method: 'password' }]
+      : [])
     m.downloadReceiptsBatchWithPassword.mockResolvedValue({ attached: 0, pending: 1, failed: 0, items: [] })
     const wrapper = await mountWith([
       submission({ dispatch_state: 'sent', external_message_id: '9900001', sent_at: '2026-08-15 09:00:00' }),

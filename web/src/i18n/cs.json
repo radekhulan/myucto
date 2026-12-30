@@ -41876,6 +41876,23 @@
     }
   },
   "databox": {
+    "accessSetup": {
+      "title": "Uložené přihlášení pro ostrý provoz",
+      "titleTest": "Uložené přihlášení pro testovací prostředí",
+      "none": "Zatím nemáte uložené žádné přihlášení. Zadejte ho jednou zde a při odesílání i načítání zpráv ho pak jen potvrdíte.",
+      "savedMobile": "Mobilní klíč · {username} · Osobní",
+      "method": "Způsob přihlášení",
+      "mobileKey": "Mobilní klíč",
+      "passwordHint": "Při uložení se přihlášení ověří v datových schránkách. Údaje se uloží šifrovaně, jen pro Váš účet v této firmě a prostředí.",
+      "required": "Vyplňte uživatelské jméno i heslo nebo kód.",
+      "save": "Uložit přihlášení",
+      "verifyAndSave": "Ověřit a uložit",
+      "saving": "Ukládám…",
+      "saved": "Přihlášení k datové schránce je uložené.",
+      "saveFailed": "Přihlášení se nepodařilo uložit.",
+      "forgetMobileConfirm": "Odebrat uložené přihlášení Mobilním klíčem?",
+      "shareLink": "Sdílet přístup s více firmami nebo uživateli"
+    },
     "savedAccess": {
       "title": "Uložený přístup",
       "description": "Použít osobní nebo sdílené přihlášení.",
@@ -42034,6 +42051,7 @@
       "certificateTitle": "Systémový certifikát firmy",
       "certificateDescription": "Uložený systémový certifikát slouží k přímým serverovým operacím nad schránkou této firmy, zejména k ručně vyžádanému načtení příchozích zpráv.",
       "certificateRecommendedByIsds": "Pro aplikace třetích stran jde o způsob doporučený Provozním řádem ISDS. Certifikát a jeho heslo se ukládají šifrovaně.",
+      "saveCertificate": "Uložit certifikát",
       "loginTitle": "Přihlášení k datové schránce",
       "loginDescription": "Jedno přihlášení pro oba směry: odesílání podání i ruční načtení doručených zpráv. Nastavujete ho tady jednou, u každého úkonu se pak jen potvrdí.",
       "loginMobileKeyTerm": "Mobilní klíč eGovernmentu - doporučeno",
@@ -42041,7 +42059,7 @@
       "loginPasswordTerm": "Jméno a heslo",
       "loginPasswordText": "Jméno a heslo můžete zadat pro jeden úkon nebo si je zapamatovat pro svůj účet v této firmě.",
       "loginCertificateTerm": "Systémový certifikát firmy",
-      "loginCertificateText": "Jen pro čtení a strojové operace. Odesílat s ním nelze - u odeslání by nikdo nestál.",
+      "loginCertificateText": "Pro automatické načítání zpráv a po výslovném potvrzení i pro odeslání podání. Nastavuje se níže.",
       "whatIsStored": "Co se ukládá a co ne",
       "whatGoesThrough": "Co přes bránu odchází",
       "loginBoundary": "Uložené jméno a heslo se šifrují v databázi. Osobní přístup je vázaný na účet, firmu a prostředí. V nabídce Systém → Přístupové údaje lze přístup sdílet s vybranými firmami.",

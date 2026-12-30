@@ -851,6 +851,23 @@ describe('EmployerSettings — účtová osnova', () => {
     wrapper.unmount()
   })
 
+  it('první účtárna se při psaní názvu sama stane výchozí a další ji nepřevezme', async () => {
+    const wrapper = await mountPage()
+    const vm = wrapper.vm as unknown as { $: { setupState: { form: { default_office_code: string } } } }
+    const form = vm.$.setupState.form
+    form.default_office_code = ''
+    const add = wrapper.findAll('button').find(button => button.text() === 'payroll.employer.add_office')!
+    await add.trigger('click')
+    await wrapper.findAll('[data-office-name]')[1].setValue('Hl')
+    await wrapper.findAll('[data-office-name]')[1].setValue('Hlavní')
+    expect(form.default_office_code).toBe('HLAVNI')
+
+    await add.trigger('click')
+    await wrapper.findAll('[data-office-name]')[2].setValue('Brno')
+    expect(form.default_office_code).toBe('HLAVNI')
+    wrapper.unmount()
+  })
+
   it('kód nové účtárny odliší suffixem, když se trefí do existujícího', async () => {
     const wrapper = await mountPage()
     await wrapper.findAll('button')
