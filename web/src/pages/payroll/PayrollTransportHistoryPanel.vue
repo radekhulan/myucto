@@ -3291,6 +3291,13 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                         {{ t('payroll.submissions.transport.report.test_form_2027') }}
                       </p>
                       <p
+                        v-if="error.existing_employment_id"
+                        class="mt-2 rounded-md border border-warning-300 bg-warning-50 p-2 text-xs text-warning-900"
+                        :data-test="`transport-report-existing-${attempt.id}-${index}`"
+                      >
+                        {{ t('payroll.submissions.transport.report.existing_employment', { id: error.existing_employment_id }) }}
+                      </p>
+                      <p
                         v-if="error.original_at_cssz"
                         class="mt-2 rounded-md border border-warning-300 bg-warning-50 p-2 text-xs text-warning-900"
                         :data-test="`transport-report-original-${attempt.id}-${index}`"
@@ -3325,7 +3332,7 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                         </div>
                       </template>
                       <p
-                        v-else-if="!error.test_environment_form_2027"
+                        v-else-if="!error.test_environment_form_2027 && !error.existing_employment_id"
                         class="mt-2 text-xs text-neutral-600"
                         :data-test="`transport-report-uncatalogued-${attempt.id}-${index}`"
                       >

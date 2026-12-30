@@ -9320,6 +9320,8 @@ export interface PayrollJmhzProtocolError {
   original_at_cssz?: boolean
   /** Testovací ČSSZ chce formulář 2027 dřív než ostrá; na přihlášce není co opravovat. */
   test_environment_form_2027?: boolean
+  /** ID PPV vztahu, který ČSSZ pro zaměstnance už eviduje a s nímž se přihláška kryje. */
+  existing_employment_id?: string | null
 }
 
 /** `status` je jméno případu výčtu na backendu, tedy PascalCase. */

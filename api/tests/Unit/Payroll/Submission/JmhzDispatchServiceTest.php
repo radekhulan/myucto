@@ -285,12 +285,14 @@ final class JmhzDispatchServiceTest extends TestCase
         $attempts->expects(self::never())->method('markPossiblyDelivered');
         $this->captureFailure($attempts);
 
-        $service = $this->service($attempts, [
+        $service = $this->service($attempts, array_fill(
+            0,
+            3,
             new ConnectException(
                 'cURL error 7: Failed to connect',
                 new Request('POST', 'https://t-epodani.cssz.cz/VREP/submission'),
             ),
-        ]);
+        ));
 
         $exception = $this->failedSend($service, JmhzTransportException::class);
 

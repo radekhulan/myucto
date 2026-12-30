@@ -329,6 +329,23 @@ describe('PayrollTransportHistoryPanel', () => {
     expect(wrapper.find('[data-test="transport-report-test-form-1-0"]').exists()).toBe(true)
   })
 
+  it('u překryvu s evidovaným vztahem řekne, které ID PPV zapsat', async () => {
+    const rejected = registration({ status: 'completed', submission_status: 'rejected' })
+    m.jmhzTransportHistory.mockResolvedValue({ environment: 'test', attempts: [rejected] })
+    m.jmhzTransportStoredProtocol.mockResolvedValue({
+      attempt: rejected, acknowledgement: null, settled: true,
+      report: { status: 'Rejected', errors: [{
+        code: 103901604, origin: 'platform', message: 'Období trvání PV se překrývá', control_id: null, control: null,
+        remediation: null, form_guid: null, ik_mpsv: null, id_ppv: null, existing_employment_id: '4002831095294',
+      }] },
+    })
+    const wrapper = mount(PayrollTransportHistoryPanel)
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="transport-report-existing-1-0"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="transport-report-uncatalogued-1-0"]').exists()).toBe(false)
+  })
+
   it('odmítnutou přihlášku neschová přijatá přihláška jiného zaměstnance', async () => {
     m.jmhzTransportHistory.mockResolvedValue({
       environment: 'production',

@@ -74,6 +74,19 @@ final class JmhzProtocolExplainerTest extends TestCase
         self::assertFalse($production[0]['test_environment_form_2027']);
     }
 
+    public function testOverlapWithAnExistingEmploymentNamesItsIdentifier(): void
+    {
+        $explained = $this->explain(
+            'JMHZ25_LT_G: 20999 - Období trvání PV od 01.12.2026 do  se překrývá s jiným již evidovaným PV'
+                . ' se shodným druhem činnosti za období od 01.10.2026 do . ID existujícího PV je 4002831095294.',
+            '20999',
+        );
+        self::assertSame('4002831095294', $explained[0]['existing_employment_id']);
+
+        $other = $this->explain('JMHZ25_LT_G: 20999 - Kontrola, kterou katalog nezná', '20999');
+        self::assertNull($other[0]['existing_employment_id']);
+    }
+
     public function testJanuaryControlUsesTheReportingYearForPartialProtocols(): void
     {
         $report = (new JmhzProtocolParser())->parse(JmhzTransportSample::partialProtocol(

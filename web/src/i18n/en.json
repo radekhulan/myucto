@@ -12030,6 +12030,7 @@
           "area": "Area: {area}",
           "attributes": "Affected attributes:",
           "test_form_2027": "The CSSA test environment requires the 2027 form for employment starting from 5 October 2026. In production it applies only from 1 January 2027, so there is nothing to correct in this registration. Try sending with an employee starting in 2027.",
+          "existing_employment": "The employee is already registered with the CSSA and the new registration would overlap that employment. If it is the same employment, do not send the registration again: open the employee card (the name in the heading) and enter ID PPV {id} in the section with identifiers assigned by the CSSA for JMHZ. If it is a different employment that has already ended, file its termination first.",
           "control_unknown": "Our catalog does not know this control — the message is therefore shown exactly as it arrived from ČSSZ.",
           "ik_mpsv": "IK MPSV {value}",
           "id_ppv": "ID PPV {value}",

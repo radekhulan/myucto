@@ -100,6 +100,17 @@ final readonly class JmhzProtocolExplainer
         return preg_match('/05\.\s?10\.\s?2026.*REGZEC\s?(20)?27/u', $message) === 1;
     }
 
+    /**
+     * Přihláška odmítnutá pro překryv: zaměstnanec už u ČSSZ přihlášený je
+     * a hláška nese ID PPV, které stačí opsat na kartu vztahu.
+     */
+    private static function existingEmploymentId(string $message): ?string
+    {
+        return preg_match('/ID existujícího PV je\s+(\d{1,22})\b/u', $message, $match) === 1
+            ? $match[1]
+            : null;
+    }
+
     /** @return array<string,mixed> */
     private function describe(
         JmhzProtocolError $error,
@@ -124,6 +135,7 @@ final readonly class JmhzProtocolExplainer
             'remediation' => null,
             'original_at_cssz' => $error->reportsExistingIdenticalSubmission(),
             'test_environment_form_2027' => self::isTestEnvironmentForm2027($error->message),
+            'existing_employment_id' => self::existingEmploymentId($error->message),
         ];
         if ($controlId === null) {
             return $described;

@@ -12030,6 +12030,7 @@
           "area": "Oblast: {area}",
           "attributes": "Dotčené atributy:",
           "test_form_2027": "Testovací prostředí ČSSZ chce formulář pro rok 2027 už u nástupů od 5. 10. 2026. V ostrém prostředí platí až pro nástupy od 1. 1. 2027, takže na přihlášce není co opravovat. Odeslání si vyzkoušejte na zaměstnanci s nástupem v roce 2027.",
+          "existing_employment": "Zaměstnanec už u ČSSZ přihlášený je a nová přihláška by se s tímto vztahem kryla. Jde-li o tentýž pracovní vztah, přihlášku znovu neposílejte: otevřete kartu zaměstnance (jméno v nadpisu) a v části „Identifikátory přidělené ČSSZ pro JMHZ\" zapište ID PPV {id}. Jde-li o jiný vztah, který už skončil, podejte nejdřív jeho odhlášku.",
           "control_unknown": "Tuhle kontrolu náš katalog nezná - hláška je proto zobrazená tak, jak přišla z ČSSZ.",
           "ik_mpsv": "IK MPSV {value}",
           "id_ppv": "ID PPV {value}",

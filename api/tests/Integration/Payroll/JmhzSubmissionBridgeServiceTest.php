@@ -2623,10 +2623,10 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
 
                 return new Response(200, ['Content-Type' => 'text/xml'], self::splitAcknowledgement(self::SPLIT_CORRELATION_1));
             },
-            new ConnectException(
+            ...array_fill(0, 3, new ConnectException(
                 'cURL error 7: Failed to connect',
                 new Request('POST', 'https://t-epodani.cssz.cz/VREP/submission'),
-            ),
+            )),
         ], $history);
         try {
             $this->sendSplit($dispatch, $submissionId, 'split-send-1');
@@ -2635,7 +2635,7 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
             self::assertSame('jmhz_vrep_unavailable', $exception->errorCode);
             self::assertFalse($exception->possiblyDelivered);
         }
-        self::assertCount(2, $history);
+        self::assertCount(4, $history);
         self::assertSame('submitted', $this->submissions->get($this->supplierId, $submissionId)['status']);
         $ready = $this->readyEntry($submissionId);
         self::assertNotNull($ready, 'Hlášení s neodeslaným balíkem musí zůstat v nabídce k odeslání.');
