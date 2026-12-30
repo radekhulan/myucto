@@ -26,7 +26,7 @@ final class MergeSourcePreparer
     ) {}
 
     /**
-     * @param float $convertSeconds zbývající čas na převody Popplerem; sníží se o spotřebovaný
+     * @param float $convertSeconds zbývající čas na převody Popplerem a dešifrování; sníží se o spotřebovaný
      * @param \Closure():string $tempFile založí dočasný soubor, který uklidí volající
      * @param \Closure():void $tick
      */
@@ -45,13 +45,18 @@ final class MergeSourcePreparer
         }
         [$signed, $encrypted] = self::scan($path);
         try {
-            return $this->copy($path, $signed, $limits, $tempFile);
-        } catch (CrossReferenceException) {
-            if ($encrypted) {
-                return MergeSource::skipped(MergeSource::ENCRYPTED);
+            $source = $this->copy($path, $signed, $limits, $tempFile);
+            if ($source->reason !== MergeSource::ENCRYPTED) {
+                return $source;
             }
+            $encrypted = true;
+        } catch (CrossReferenceException) {
+            // Komprimovaná tabulka odkazů.
         }
         $target = $tempFile();
+        if ($encrypted) {
+            return $this->unlocked($path, $target, $signed, $limits, $convertSeconds, $tempFile, $tick);
+        }
         $started = microtime(true);
         $converted = $this->converter->convert($path, $target, min($limits->convertFileSeconds, $convertSeconds), $tick);
         $convertSeconds -= microtime(true) - $started;
@@ -59,6 +64,28 @@ final class MergeSourcePreparer
             return $converted ? $this->copy($target, $signed, $limits, $tempFile) : MergeSource::skipped(MergeSource::NOT_CONVERTIBLE);
         } catch (CrossReferenceException) {
             return MergeSource::skipped(MergeSource::NOT_CONVERTIBLE);
+        }
+    }
+
+    /**
+     * Zamčené PDF, které se otevře bez hesla: kopíruje se z dešifrované pracovní kopie.
+     *
+     * @param \Closure():string $tempFile
+     * @param \Closure():void $tick
+     */
+    private function unlocked(string $path, string $target, bool $signed, DocumentMergeLimits $limits, float &$convertSeconds, \Closure $tempFile, \Closure $tick): MergeSource
+    {
+        $started = microtime(true);
+        try {
+            $reason = PdfUnlocker::unlock($path, $target, min($limits->convertFileSeconds, $convertSeconds), $tick);
+        } finally {
+            $convertSeconds -= microtime(true) - $started;
+            gc_collect_cycles();
+        }
+        try {
+            return $reason === null ? $this->copy($target, $signed, $limits, $tempFile) : MergeSource::skipped($reason);
+        } catch (CrossReferenceException) {
+            return MergeSource::skipped(MergeSource::UNKNOWN_ENCRYPTION);
         }
     }
 

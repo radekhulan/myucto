@@ -15,6 +15,7 @@ use MyInvoice\Service\Pdf\DocumentMerge\MergeSourcePreparer;
 use MyInvoice\Service\Pdf\DocumentMerge\PopplerPdfConverter;
 use MyInvoice\Service\Pdf\MpdfFontConfig;
 use MyInvoice\Tests\Support\SyntheticPdf;
+use MyInvoice\Tests\Support\SyntheticPdfEncryption;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Smalot\PdfParser\Parser;
@@ -23,6 +24,8 @@ final class DocumentMergeServiceTest extends TestCase
 {
     private const MB = 1024 * 1024;
     private const NO_POPPLER = '/neexistuje/pdfunite';
+    private const LOCKED = __DIR__ . '/../../../../Fixtures/pdf-encrypted/';
+    private const METHODS = ['rc4-40', 'rc4-128', 'rc4-v4', 'aes-128', 'aes-256'];
 
     private string $in;
     private string $out;
@@ -207,6 +210,89 @@ final class DocumentMergeServiceTest extends TestCase
         }
     }
 
+    /** @return iterable<string, array{0:string, 1:bool}> */
+    public static function locked(): iterable
+    {
+        foreach (self::METHODS as $method) {
+            yield $method => [$method, false];
+            yield $method . ', komprimované' => [$method, true];
+        }
+    }
+
+    /** Zamčené PDF, které se otevře bez hesla. Vzor vykreslil Poppler ze zamčeného originálu. */
+    #[DataProvider('locked')]
+    public function testPdfOpenWithoutPasswordIsCopied(string $method, bool $compressed): void
+    {
+        $this->requirePoppler();
+        $objects = [
+            500 => '<</Type/Annot/Subtype/Widget/FT/Tx/F 4/T(razeni)/V(A7)/Rect[100 300 260 360]/AP<</N 600 0 R>>>>',
+            501 => '<</Type/Annot/Subtype/Widget/FT/Tx/F 4/T(castka)/V(1200)/Rect[10 10 90 30]>>',
+            502 => '<</Type/Annot/Subtype/Widget/FT/Tx/F 4/T<FEFF010D>/V<FEFF017D006C0075>/Rect[10 10 90 30]>>',
+            // Vlastní šifrování přílohy a metadat na kopii stran nemá vliv.
+            503 => '<</Type/Metadata/Filter/Crypt/Length 3>>' . "\nstream\nxyz\nendstream",
+            600 => self::appearance(),
+        ];
+        $pdf = SyntheticPdf::build(['OBSAH', 'DRUHA'], '/Annots[500 0 R 501 0 R 502 0 R]/Metadata 503 0 R', $objects, compressed: $compressed, encryption: new SyntheticPdfEncryption($method));
+        self::assertStringNotContainsString('OBSAH', $pdf);
+        $result = $this->merge([$this->document('0001-X', ['a.pdf' => $pdf])]);
+        self::assertNull($result['files']['0001-X/a.pdf']['reason']);
+        self::assertSame([], $result['files']['0001-X/a.pdf']['missing']);
+        $original = $this->in . '/0001-X-a.pdf';
+        self::assertSame(md5($pdf), md5_file($original), 'Originál se nesmí změnit.');
+        file_put_contents($this->in . '/bila.pdf', SyntheticPdf::build(['']));
+        self::assertGreaterThan(20, $this->difference($original, 1, $this->in . '/bila.pdf', 1), 'Vzor není prázdný.');
+        $pages = $this->texts($result['parts'][0]['path']);
+        self::assertCount(4, $pages);
+        self::assertStringContainsString('pole „castka“: 1200', $pages[1]);
+        self::assertStringContainsString('pole „č“: Žlu', $pages[1]);
+        foreach (['OBSAH', 'DRUHA'] as $i => $text) {
+            self::assertStringContainsString($text, $pages[$i + 2]);
+            $this->assertSamePicture($original, $i + 1, $result['parts'][0]['path'], $i + 3);
+        }
+        // Se zrušenou úlohou nezůstane ani dešifrovaná kopie.
+        $before = $this->leftovers();
+        for ($stop = 1; $stop <= 12; $stop++) {
+            $calls = 0;
+            try {
+                $this->merge([$this->document('0002-X', ['a.pdf' => $pdf])], alive: static function () use (&$calls, $stop): bool { return ++$calls < $stop; });
+                self::fail('Zrušení se neprojevilo.');
+            } catch (DocumentMergeException $e) {
+                self::assertSame(DocumentMergeException::CANCELLED, $e->reason);
+            }
+            self::assertSame($before, $this->leftovers());
+        }
+    }
+
+    public function testLockedFilesFromOtherPrograms(): void
+    {
+        $this->requirePoppler();
+        foreach (['aes128', 'aes256-r5', 'aes256-r6'] as $i => $name) {
+            $result = $this->merge([$this->document("000{$i}-X", ['a.pdf' => (string) file_get_contents(self::LOCKED . $name . '.pdf')])]);
+            self::assertSame([null, []], [$result['files']["000{$i}-X/a.pdf"]['reason'], $result['files']["000{$i}-X/a.pdf"]['missing']], $name);
+            $this->assertSamePicture($this->in . "/000{$i}-X-a.pdf", 1, $result['parts'][0]['path'], 3);
+        }
+    }
+
+    public function testUnlockingHasTimeLimit(): void
+    {
+        $pdf = SyntheticPdf::build(['X'], encryption: new SyntheticPdfEncryption('rc4-128'));
+        self::assertNull($this->single('a.pdf', $pdf)['reason']);
+        self::assertSame(MergeSource::TOO_LARGE, $this->single('b.pdf', $pdf, new DocumentMergeLimits(convertFileSeconds: 0.0))['reason']);
+        self::assertSame(MergeSource::TOO_LARGE, $this->single('c.pdf', $pdf, new DocumentMergeLimits(convertTotalSeconds: 0.0))['reason']);
+    }
+
+    public function testLockedSignedPdfKeepsTheNotice(): void
+    {
+        $objects = [500 => '<</Subtype/Widget/Rect[100 300 260 360]/F 4/FT/Sig/V 501 0 R/AP<</N 600 0 R>>>>',
+            501 => '<</Type/Sig/ByteRange [0 10 20 30]/Contents<00>>>', 600 => self::appearance()];
+        $result = $this->merge([$this->document('0001-X', ['a.pdf' => SyntheticPdf::build(['OBSAH'], '/Annots[500 0 R]', $objects, encryption: new SyntheticPdfEncryption('aes-128'))])]);
+        self::assertSame([null, true], [$result['files']['0001-X/a.pdf']['reason'], $result['files']['0001-X/a.pdf']['signed']]);
+        $pages = $this->texts($result['parts'][0]['path']);
+        self::assertStringContainsString('platný podpis má jen originál', $pages[1]);
+        self::assertStringContainsString('OBSAH', $pages[2]);
+        self::assertStringContainsString('Platný elektronický podpis má jen originál', $pages[2]);
+    }
+
     public function testPlaceholderNamesTheReason(): void
     {
         $result = $this->merge([$this->document('0001-PF', ['zprava.xml' => '<?xml version="1.0"?><Invoice/>'])]);
@@ -261,8 +347,19 @@ final class DocumentMergeServiceTest extends TestCase
     /** @return iterable<string, array{0:string, 1:string}> */
     public static function unusable(): iterable
     {
-        foreach (['aes128', 'aes256-r5', 'aes256-r6', 'rc4-128-user-password'] as $name) {
-            yield $name => [(string) file_get_contents(dirname(__DIR__, 4) . "/Fixtures/pdf-encrypted/{$name}.pdf"), MergeSource::ENCRYPTED];
+        yield 'heslo k otevření' => [(string) file_get_contents(self::LOCKED . 'rc4-128-user-password.pdf'), MergeSource::ENCRYPTED];
+        foreach (self::METHODS as $method) {
+            foreach (['' => false, ', komprimované' => true] as $suffix => $compressed) {
+                yield "heslo k otevření, {$method}{$suffix}" => [SyntheticPdf::build(['X'], compressed: $compressed, encryption: new SyntheticPdfEncryption($method, 'tajne')), MergeSource::ENCRYPTED];
+            }
+        }
+        $locked = SyntheticPdf::build(['X'], encryption: new SyntheticPdfEncryption('aes-128'));
+        foreach (['jiný způsob zabezpečení' => ['/Filter/Standard', '/Filter/Neznamy1'], 'neznámá šifra' => ['/CFM/AESV2', '/CFM/AESV9'],
+            'jiné šifrování řetězců' => ['/StrF/StdCF', '/StrF/Jinak'], 'neznámá verze' => ['/V 4/R 4', '/V 9/R 4'],
+            'neúplná data šifry' => ["\nendstream", 'xendstream']] as $name => [$from, $to]) {
+            $changed = str_replace($from, $to, $locked, $count);
+            self::assertGreaterThan(0, $count, $name);
+            yield $name => [$changed, MergeSource::UNKNOWN_ENCRYPTION];
         }
         $good = SyntheticPdf::build(['OBSAH']);
         yield 'uříznuté' => [substr($good, 0, (int) (strlen($good) / 2)), MergeSource::DAMAGED];

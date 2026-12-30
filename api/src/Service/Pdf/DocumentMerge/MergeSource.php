@@ -10,13 +10,15 @@ final readonly class MergeSource
     public const UNSUPPORTED_TYPE = 'unsupported_type';
     public const TOO_LARGE = 'too_large';
     public const ENCRYPTED = 'encrypted';
+    public const UNKNOWN_ENCRYPTION = 'unknown_encryption';
     public const DAMAGED = 'damaged';
     public const NOT_CONVERTIBLE = 'not_convertible';
 
     public const REASONS = [
         self::UNSUPPORTED_TYPE => 'soubor není PDF ani podporovaný obrázek',
         self::TOO_LARGE        => 'soubor je na vložení příliš velký',
-        self::ENCRYPTED        => 'PDF je zašifrované nebo chráněné heslem',
+        self::ENCRYPTED        => 'PDF jde otevřít jen s heslem',
+        self::UNKNOWN_ENCRYPTION => 'zašifrované PDF se nepodařilo dešifrovat',
         self::DAMAGED          => 'soubor se nepodařilo přečíst',
         self::NOT_CONVERTIBLE  => 'formát PDF na tomto serveru nejde převést',
     ];

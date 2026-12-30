@@ -22,7 +22,7 @@ final readonly class DocumentMergeLimits
     public const FILE_COST = 200 * 1024 * 1024;
     /** Větší obrázek se nedekóduje v paměti PHP. */
     public const IMAGE_PIXELS = 50_000_000;
-    /** Převod jednoho souboru Popplerem a všech souborů balíčku dohromady (s). */
+    /** Převod nebo dešifrování jednoho souboru a všech souborů balíčku dohromady (s). */
     public const CONVERT_FILE_SECONDS = 30;
     public const CONVERT_TOTAL_SECONDS = 300;
 
