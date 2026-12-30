@@ -299,22 +299,53 @@ final class JournalDocumentPaymentFiles
     }
 
     /**
-     * Kolik mzdových závazků pohyb zaplatil nebo vrátil, i mimo výběr balíčku: potvrzení hromadné výplaty nese údaje všech.
-     * Počítají se i vrácení: mají vlastní pohyb opačného směru, a vrátí-li banka víc výplat najednou, nese údaje všech.
+     * Platby společné pro víc dokladů, i mimo výběr balíčku: jediné místo tohoto pravidla. Soubor takové platby může
+     * nést údaje jiných osob a její zpráva číslo cizího dokladu. Bankovní pohyb i pokladní doklad hradí buď faktury,
+     * nebo ostatní položky, nebo mzdové závazky; souběh vylučují spouště databáze (`trg_other_item_allocation_insert`,
+     * `trg_payroll_match_global_evidence_insert` a jejich protějšky u `payment_matches`). U mezd se počítají i vrácení:
+     * mají vlastní pohyb opačného směru, a vrátí-li banka víc výplat najednou, nese údaje všech.
      *
-     * @param list<int> $movementIds
-     * @return array<int,int> pohyb → počet závazků
+     * @param 'bank'|'cash'|'journal' $channel pohyb, pokladní doklad, zápis zápočtu
+     * @param list<int> $ids
+     * @return array<int, array{count:int, payroll:bool}> platba → počet dokladů nebo mzdových závazků (víc než jeden)
      */
-    public function payrollPayouts(int $supplierId, array $movementIds): array
+    public function sharedPayments(int $supplierId, string $channel, array $ids): array
     {
         $out = [];
-        foreach (array_chunk($movementIds, self::CHUNK) as $chunk) {
-            foreach ($this->rows("SELECT bt.id AS tx, COUNT(DISTINCT m.liability_id) AS payouts
-                                    FROM bank_transactions bt
-                                    JOIN payroll_payment_matches m ON m.supplier_id = ? AND m.bank_statement_id = bt.statement_id
-                                         AND m.bank_transaction_id = bt.id
-                                   WHERE bt.id IN (" . self::marks($chunk) . ") GROUP BY bt.id", [$supplierId, ...$chunk]) as $row) {
-                $out[(int) $row['tx']] = (int) $row['payouts'];
+        foreach (array_chunk(array_values(array_unique($ids)), self::CHUNK) as $chunk) {
+            $in = self::marks($chunk);
+            [$sql, $params] = match ($channel) {
+                'bank' => ["SELECT pm.bank_transaction_id AS source_id, 'purchase_invoice' AS kind, pm.purchase_invoice_id AS doc_id
+                              FROM payment_matches pm WHERE pm.bank_transaction_id IN ({$in}) AND pm.purchase_invoice_id IS NOT NULL
+                            UNION
+                            SELECT pm.bank_transaction_id, 'invoice', pm.invoice_id
+                              FROM payment_matches pm WHERE pm.bank_transaction_id IN ({$in}) AND pm.invoice_id IS NOT NULL
+                            UNION
+                            SELECT ip.bank_transaction_id, 'invoice', ip.invoice_id
+                              FROM invoice_payments ip WHERE ip.bank_transaction_id IN ({$in})
+                            UNION
+                            SELECT mt.id, 'invoice', mt.matched_invoice_id
+                              FROM bank_transactions mt WHERE mt.id IN ({$in}) AND mt.matched_invoice_id IS NOT NULL
+                            UNION
+                            SELECT oa.bank_transaction_id, 'other_item', oa.other_item_id
+                              FROM other_item_allocations oa WHERE oa.bank_transaction_id IN ({$in}) AND oa.reversed_on IS NULL
+                            UNION
+                            SELECT bt.id, 'payroll', m.liability_id
+                              FROM bank_transactions bt
+                              JOIN payroll_payment_matches m ON m.supplier_id = ? AND m.bank_statement_id = bt.statement_id AND m.bank_transaction_id = bt.id
+                             WHERE bt.id IN ({$in})", [...array_merge(...array_fill(0, 5, $chunk)), $supplierId, ...$chunk]],
+                'cash' => ["SELECT oa.cash_document_id AS source_id, 'other_item' AS kind, oa.other_item_id AS doc_id
+                              FROM other_item_allocations oa WHERE oa.cash_document_id IN ({$in}) AND oa.reversed_on IS NULL
+                            UNION
+                            SELECT m.cash_document_id, 'payroll', m.liability_id
+                              FROM payroll_payment_matches m WHERE m.supplier_id = ? AND m.cash_document_id IN ({$in})", [...$chunk, $supplierId, ...$chunk]],
+                'journal' => ["SELECT DISTINCT ja.entry_id AS source_id, ja.doc_type AS kind, ja.doc_id
+                              FROM journal_settlement_allocations ja FORCE INDEX (uq_jsa_line_doc)
+                             WHERE ja.supplier_id = ? AND ja.entry_id IN ({$in}) AND ja.kind = 'settlement' AND ja.released_on IS NULL", [$supplierId, ...$chunk]],
+            };
+            foreach ($this->rows("SELECT u.source_id, COUNT(*) AS documents, MAX(u.kind = 'payroll') AS payroll
+                                    FROM ({$sql}) u GROUP BY u.source_id HAVING COUNT(*) > 1", $params) as $row) {
+                $out[(int) $row['source_id']] = ['count' => (int) $row['documents'], 'payroll' => (bool) $row['payroll']];
             }
         }
         return $out;

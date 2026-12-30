@@ -1264,11 +1264,11 @@ final class JournalDocumentPaymentsService
      * @param list<list<array<string,mixed>>> $settlements řádky úhrad po dokladech
      * @param array<string,mixed> $access
      * @return array{company:string, bank_allowed:bool, cash_allowed:bool, bank:array<int,array<string,mixed>>,
-     *               shared:array<int,true>, cash:array<int,array<string,mixed>>, offset:array<int,string>}
+     *               shared:array<string,array<int,array{count:int,payroll:bool}>>, cash:array<int,array<string,mixed>>, offset:array<int,string>}
      */
     private function details(int $supplierId, array $settlements, array $access, string $company): array
     {
-        $ids = ['bank' => [], 'cash' => [], 'offset' => []];
+        $ids = ['bank' => [], 'cash' => [], 'offset' => [], 'journal' => []];
         foreach ($settlements as $rows) {
             foreach ($rows as $r) {
                 if (isset($ids[$r['channel']]) && $r['source_id'] !== null) {
@@ -1278,6 +1278,9 @@ final class JournalDocumentPaymentsService
         }
         $out = ['company' => $company, 'bank_allowed' => (bool) ($access['bank'] ?? false), 'cash_allowed' => (bool) ($access['cash'] ?? false),
             'bank' => [], 'shared' => [], 'cash' => [], 'offset' => []];
+        foreach (['bank', 'cash', 'journal'] as $channel) {
+            $out['shared'][$channel] = $this->files->sharedPayments($supplierId, $channel, array_values($ids[$channel]));
+        }
         foreach (array_chunk($ids['bank'], self::CHUNK) as $chunk) {
             $in = implode(',', array_fill(0, count($chunk), '?'));
             foreach ($this->rows("SELECT bt.id, bt.amount, UPPER(COALESCE(NULLIF(bt.currency, ''), NULLIF(bs.currency, ''), 'CZK')) AS currency,
@@ -1287,9 +1290,6 @@ final class JournalDocumentPaymentsService
                                     JOIN bank_statements bs ON bs.id = bt.statement_id AND bs.supplier_id = ?
                                    WHERE bt.id IN ({$in})", [$supplierId, ...$chunk]) as $r) {
                 $out['bank'][(int) $r['id']] = $r;
-            }
-            foreach ($this->rows(self::sharedMovementsSql($in), array_merge(...array_fill(0, 5, $chunk))) as $r) {
-                $out['shared'][(int) $r['tx']] = true;
             }
         }
         foreach (array_chunk($ids['cash'], self::CHUNK) as $chunk) {
@@ -1314,32 +1314,6 @@ final class JournalDocumentPaymentsService
     }
 
     /**
-     * Pohyby, které hradí víc než jeden doklad, bez ohledu na výběr balíčku (zpráva takového
-     * pohybu může nést číslo cizího dokladu). Pohyb hradí buď faktury, nebo ostatní položky (i několik),
-     * nebo mzdové závazky; souběh vylučují to spouště databáze (`trg_other_item_allocation_insert`,
-     * `trg_payroll_match_global_evidence_insert` a jejich protějšky u `payment_matches`).
-     */
-    private static function sharedMovementsSql(string $in): string
-    {
-        return "SELECT u.tx FROM (
-                    SELECT pm.bank_transaction_id AS tx, 'purchase_invoice' AS kind, pm.purchase_invoice_id AS doc_id
-                      FROM payment_matches pm WHERE pm.bank_transaction_id IN ({$in}) AND pm.purchase_invoice_id IS NOT NULL
-                    UNION
-                    SELECT pm.bank_transaction_id, 'invoice', pm.invoice_id
-                      FROM payment_matches pm WHERE pm.bank_transaction_id IN ({$in}) AND pm.invoice_id IS NOT NULL
-                    UNION
-                    SELECT ip.bank_transaction_id, 'invoice', ip.invoice_id
-                      FROM invoice_payments ip WHERE ip.bank_transaction_id IN ({$in})
-                    UNION
-                    SELECT mt.id, 'invoice', mt.matched_invoice_id
-                      FROM bank_transactions mt WHERE mt.id IN ({$in}) AND mt.matched_invoice_id IS NOT NULL
-                    UNION
-                    SELECT oa.bank_transaction_id, 'other_item', oa.other_item_id
-                      FROM other_item_allocations oa WHERE oa.bank_transaction_id IN ({$in}) AND oa.reversed_on IS NULL
-                ) u GROUP BY u.tx HAVING COUNT(*) > 1";
-    }
-
-    /**
      * Zdrojové údaje jednoho řádku listu. Částky mají znaménko úhrady jako započtená částka:
      * odchozí platba kladně, vratka záporně, u pohledávky opačně. Co zdroj nenese, zůstane prázdné; nedoplňuje se
      * dodavatelem z dokladu.
@@ -1357,6 +1331,10 @@ final class JournalDocumentPaymentsService
         $id = $r['source_id'] ?? null;
         if ($id !== null && in_array($r['code'] ?? null, ['bank', 'cash', 'offset', 'settlement', 'journal'], true)) {
             $out['source'] = ['channel' => $r['code'], 'id' => $id];
+        }
+        $shared = $id !== null && isset($details['shared'][$r['code'] ?? ''][$id]);
+        if ($shared) {
+            $out['shared'] = true;
         }
         // Úhrada pohledávky přichází, závazku a přijaté faktury odchází.
         $direction = ($document['side'] ?? null) === 'receivable' ? -1 : 1;
@@ -1379,7 +1357,6 @@ final class JournalDocumentPaymentsService
                 $ours = trim((string) $tx['card_last4']) !== '' ? 'karta •' . $tx['card_last4']
                     : self::account((string) $tx['account_number'], (string) $tx['bank_code']);
                 $other = self::text($tx['counterparty_name']);
-                $shared = isset($details['shared'][$id]);
                 if ($shared) {
                     $out['notes'][] = 'zpráva vynechána, pohyb hradí víc dokladů';
                 }

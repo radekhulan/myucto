@@ -779,7 +779,9 @@ k jejich bankovnímu pohybu. K platbě, vratce a poplatku GoPay ne: pohyb výpla
 vyúčtování. Má-li jeden pohyb v soupisce víc řádků (hromadná výplata mezd, platba kartou
 a její vypořádání), je soubor v balíčku jednou, u prvního z nich. Ostatní mají stav **Doloženo společným souborem**
 s odkazem na jeho složku. Potvrzení hromadné výplaty může obsahovat údaje jiných lidí, proto ho před předáním
-balíčku zkontrolujte; takové řádky uvádí **Kontrolní seznam**.
+balíčku zkontrolujte. **Kontrolní seznam** uvádí řádky hromadné výplaty a každý bankovní pohyb, vypořádání platby
+kartou a pokladní doklad s přiloženým souborem, který hradí víc dokladů. S volbou **Přidat doklady o úhradě** v něm najdete i faktury a ostatní
+položky, ke kterým se přiložil soubor platby společné pro víc dokladů.
 
 PDF výpisu z banky ani vyúčtování GoPay se k řádkům, které jsou samy platbou,
 nepřikládá ani tehdy, když je k pohybu připojené, a s ním ani jeho podpis a další soubory téhož dokumentu;
@@ -793,7 +795,7 @@ Soupiska v balíčku má navíc sloupec **Podklady v balíčku** s odkazem na sl
 oprávnění), vystavená v aplikaci (originál nepřiložen), doloženo společným souborem nebo soubor chybí v úložišti. List
 **Kontrolní seznam** shrnuje, které řádky je potřeba doložit jinak: doklady bez originálu,
 nepřístupné podklady, bankovní pohyby a pohyby GoPay (výpis z banky ani vyúčtování se nepřikládá, protože obsahuje i jiné
-pohyby), potvrzení hromadných výplat ke kontrole, přijaté doklady a ostatní položky s úhradou bez podkladu, řádky ze sloupce **K ověření** a počet
+pohyby), soubory k platbám společným pro víc dokladů nebo výplat, přijaté doklady a ostatní položky s úhradou bez podkladu, řádky ze sloupce **K ověření** a počet
 nezaúčtovaných konceptů.
 
 U přijatých faktur, účtenek, záloh, daňových dokladů k platbě, dobropisů a ostatních pohledávek

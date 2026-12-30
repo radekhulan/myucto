@@ -10,7 +10,7 @@ use PDO;
 trait InsertsPayrollPaymentMatch
 {
     /** Mzdový běh neexistuje, volající proto na dobu zápisu vypíná `foreign_key_checks`. */
-    private function insertPayrollPaymentMatch(PDO $pdo, int $supplierId, int $tx, int $runId, string $paidOn): int
+    private function insertPayrollPaymentMatch(PDO $pdo, int $supplierId, ?int $tx, int $runId, string $paidOn, ?int $cash = null): int
     {
         $exec = static function (string $sql, array $params) use ($pdo): int {
             $pdo->prepare($sql)->execute($params);
@@ -25,8 +25,8 @@ trait InsertsPayrollPaymentMatch
             [$supplierId, $revision, $paidOn, hash('sha256', '{}'), random_bytes(32)]);
         $statement = $pdo->prepare('SELECT statement_id FROM bank_transactions WHERE id = ?');
         $statement->execute([$tx]);
-        return $exec("INSERT INTO payroll_payment_matches (supplier_id, liability_id, bank_statement_id, bank_transaction_id, event_kind, amount_minor, idempotency_key_hash)
-                      VALUES (?, ?, ?, ?, 'matched', 10000, ?)", [$supplierId, $liability, (int) $statement->fetchColumn(), $tx, random_bytes(32)]);
+        return $exec("INSERT INTO payroll_payment_matches (supplier_id, liability_id, bank_statement_id, bank_transaction_id, cash_document_id, event_kind, amount_minor, idempotency_key_hash)
+                      VALUES (?, ?, ?, ?, ?, 'matched', 10000, ?)", [$supplierId, $liability, $tx !== null ? (int) $statement->fetchColumn() : null, $tx, $cash, random_bytes(32)]);
     }
 
     /** Vrácení celé spárované částky jiným pohybem opačného směru. */
