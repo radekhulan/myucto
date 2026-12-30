@@ -58,7 +58,9 @@ Firma její certifikát ani tajné údaje nevidí.
 
 ## 97.3 Krok za krokem: nastavit přístup
 
-Na záložce **Přístup** zvolte způsob přihlášení.
+Na záložce **Přístup** nejdřív zkontrolujte prostředí (ostrý provoz, nebo testovací). V části **Uložené přihlášení** pak zvolte
+**Mobilní klíč**, nebo **Jméno a heslo**, vyplňte údaje a uložte je. Při odesílání i načítání zpráv je potom už jen potvrdíte.
+Uložené přihlášení odeberete na stejném místě tlačítkem **Zapomenout přístup**. Bez uložení můžete údaje zadat i při jednotlivém úkonu:
 
 **Mobilní klíč eGovernmentu** (doporučeno):
 
@@ -89,7 +91,7 @@ omezený počet pokusů a po vypršení jej musíte zahájit znovu. SMS kód se 
 
 1. V části **Systémový certifikát firmy** zvolte **Vybrat ze sdíleného trezoru** (certifikát nahraný v `Systém → E-maily a certifikáty`, záložka **Certifikáty a elektronické podpisy**, a povolený pro firmu), nebo **Nahrát soubor** (PFX/P12). Pokud firma ještě nemá uložený přístup a pro firmu je v trezoru povolený platný certifikát, aplikace ho předvybere sama. Když pro firmu v trezoru žádný certifikát povolený není, volba z trezoru nejde zvolit a pod ní se zobrazí vysvětlení.
 2. Vyplňte **Označení**, **ID naší datové schránky** a **Heslo k certifikátu**.
-3. Uložte. Přístup můžete odstranit tlačítkem **Smazat přístup**.
+3. Uložte tlačítkem **Uložit certifikát**. Přístup můžete odstranit tlačítkem **Smazat přístup**.
 
 MyÚčto soubor při uložení ověří a odmítne balíček bez soukromého klíče (musí obsahovat klientský certifikát i odpovídající
 soukromý klíč). Certifikát a jeho heslo ukládá šifrovaně pro vybranou firmu a prostředí. Uložený certifikát slouží

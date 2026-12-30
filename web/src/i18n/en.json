@@ -41876,6 +41876,23 @@
     }
   },
   "databox": {
+    "accessSetup": {
+      "title": "Saved sign-in for production",
+      "titleTest": "Saved sign-in for the test environment",
+      "none": "You have no saved sign-in yet. Enter it here once, then just confirm it when sending or fetching messages.",
+      "savedMobile": "Mobile Key · {username} · Personal",
+      "method": "Sign-in method",
+      "mobileKey": "Mobile Key",
+      "passwordHint": "The sign-in is verified with the data box system when saved. It is stored encrypted, only for your account in this company and environment.",
+      "required": "Enter both the username and the password or code.",
+      "save": "Save sign-in",
+      "verifyAndSave": "Verify and save",
+      "saving": "Saving…",
+      "saved": "The data box sign-in has been saved.",
+      "saveFailed": "The sign-in could not be saved.",
+      "forgetMobileConfirm": "Remove the saved Mobile Key sign-in?",
+      "shareLink": "Share access with more companies or users"
+    },
     "savedAccess": {
       "title": "Saved access",
       "description": "Use a personal or shared sign-in.",
@@ -42034,6 +42051,7 @@
       "certificateTitle": "Company system certificate",
       "certificateDescription": "The stored system certificate is used for direct server operations on this company's data box, especially manually requested collection of incoming messages.",
       "certificateRecommendedByIsds": "The ISDS operating rules recommend this method for third-party applications. The certificate and its password are stored encrypted.",
+      "saveCertificate": "Save certificate",
       "loginTitle": "Signing in to the data box",
       "loginDescription": "One sign-in for both directions: sending submissions and manually fetching delivered messages. You set it up here once and only confirm it at each action.",
       "loginMobileKeyTerm": "eGovernment Mobile Key — recommended",
@@ -42041,7 +42059,7 @@
       "loginPasswordTerm": "Username and password",
       "loginPasswordText": "Use your username and password for one action or remember them for your account in this company.",
       "loginCertificateTerm": "Company system certificate",
-      "loginCertificateText": "Reading and machine operations only. It cannot send — nobody would be present at the dispatch.",
+      "loginCertificateText": "For automatic message fetching and, after explicit confirmation, for sending submissions. Set it up below.",
       "whatIsStored": "What is stored and what is not",
       "whatGoesThrough": "What leaves through the gateway",
       "loginBoundary": "Saved usernames and passwords are encrypted in the database. Personal access is scoped to the account, company and environment. Administrators can share access with selected companies under System → Access credentials.",

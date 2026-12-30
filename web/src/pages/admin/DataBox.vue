@@ -70,6 +70,7 @@ import Modal from '@/components/ui/Modal.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import InboxCategoryManager from '@/components/submission/InboxCategoryManager.vue'
 import InboxCategoryNav from '@/components/submission/InboxCategoryNav.vue'
+import IsdsAccessSetup from '@/components/submission/IsdsAccessSetup.vue'
 import IsdsSendMethods from '@/components/submission/IsdsSendMethods.vue'
 import IsdsSavedAccessPicker from '@/components/submission/IsdsSavedAccessPicker.vue'
 import { useIsdsSavedAccess } from '@/components/submission/useIsdsSavedAccess'
@@ -1394,6 +1395,12 @@ function resetInboxAuth() {
   smsStatus.value = ''
 }
 
+function applyMobileProfile(profile: IsdsMobileCredentialProfile) {
+  savedMobileCredential.value = profile
+  if (inboxAuthMethod.value === 'mobile_key') inboxUsername.value = profile.username ?? ''
+  if (receiptsAuthMethod.value === 'mobile_key') receiptsUsername.value = profile.username ?? ''
+}
+
 async function forgetMobileCredential() {
   saving.value = true
   try {
@@ -2139,6 +2146,12 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
             <summary class="cursor-pointer text-primary-700 hover:underline">{{ t('databox.access.whatIsStored') }}</summary>
             <p class="mt-2 text-neutral-500">{{ t('databox.access.loginBoundary') }}</p>
           </details>
+          <IsdsAccessSetup :environment="environment" @mobile-profile="applyMobileProfile" />
+          <RouterLink
+            v-if="auth.user?.is_superadmin"
+            to="/admin/access-credentials"
+            class="mt-3 inline-block text-sm text-primary-700 hover:underline"
+          >{{ t('databox.accessSetup.shareLink') }}</RouterLink>
         </article>
 
         <article class="rounded-lg border border-neutral-200 bg-surface p-4 shadow-sm">
@@ -2288,22 +2301,21 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
             <input v-model="certPassword" type="password" autocomplete="new-password" class="form-input mt-1 w-full" />
           </label>
         </div>
+
+        <div class="mt-4 flex justify-end">
+          <button type="button" :class="btnFilled('primary')" :disabled="saving" data-test="databox-save-credential" @click="saveCredential">
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" />
+            </svg>
+            {{ t('databox.access.saveCertificate') }}
+          </button>
+        </div>
       </div>
 
       <!-- Schránku vybírá jen člověk samostatnou akcí; automatický režim není. -->
       <div class="rounded-lg border border-warning-500/50 bg-warning-50 p-4">
         <h2 class="mb-1 font-medium">{{ t('databox.polling.title') }}</h2>
         <p class="text-sm">{{ t('databox.polling.explanation') }}</p>
-      </div>
-
-      <!-- Jedno společné Uložit pro celou sekci -->
-      <div class="sticky bottom-[var(--app-footer-height,0px)] flex flex-wrap justify-end gap-2 border-t border-neutral-200 bg-surface/95 py-3">
-        <button type="button" :class="btnFilled('primary')" :disabled="saving" @click="saveCredential">
-          <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" />
-          </svg>
-          {{ t('common.save') }}
-        </button>
       </div>
     </section>
 

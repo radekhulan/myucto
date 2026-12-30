@@ -524,7 +524,11 @@ function onOfficeNameInput(index: number) {
   const taken = formOffices.value
     .filter((_row, position) => position !== index)
     .map(row => row.code)
+  const wasDefault = office.code !== '' && form.default_office_code === office.code
   office.code = codeFromName(office.name, taken, OFFICE_CODE_MAX_LENGTH)
+  if (office.is_active && (wasDefault || !defaultOfficeValid.value)) {
+    form.default_office_code = office.code
+  }
 }
 
 /** Ruční zásah do kódu vypne odvozování; smazání kódu ho zase zapne. */
