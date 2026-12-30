@@ -22,7 +22,8 @@ import { startPreview, stopPreview } from '@/api/instancePreview'
 
 const auth = reactive({
   isManagedInstallation: true,
-  license: null as { state: string; subscription_state?: string; trial_ends_at?: number; max_companies?: number | null } | null,
+  license: null as { state: string; subscription_state?: string; trial_ends_at?: number; max_companies?: number | null; companies_active?: number; users_active?: number; users_licensed?: number
+    write_token_seats?: number; write_tokens_read_only_from?: number | null; overage_deadline?: number | null } | null,
   isDemo: false,
 })
 
