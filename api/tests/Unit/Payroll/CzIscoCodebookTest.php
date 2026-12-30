@@ -38,7 +38,7 @@ final class CzIscoCodebookTest extends TestCase
         $exact = array_column($this->codebook()->search('ÚČETNÍ', 20), 'code');
 
         self::assertContains('43111', $folded);
-        self::assertSame($exact, $folded, 'Diakritika ani velikost písmen nesmí měnit výsledek.');
+        self::assertEqualsCanonicalizing($exact, $folded, 'Diakritika ani velikost písmen nesmí nic z výsledku vynechat.');
     }
 
     public function testRejectsEmptyQuery(): void
@@ -138,5 +138,21 @@ final class CzIscoCodebookTest extends TestCase
     private function codebook(): CzIscoCodebook
     {
         return new CzIscoCodebook();
+    }
+
+    public function testSingularFormFindsThePluralLabel(): void
+    {
+        $codes = array_column((new CzIscoCodebook())->search('administrativní pracovník'), 'code');
+        self::assertContains('41100', $codes);
+        self::assertSame([], (new CzIscoCodebook())->search('administrativní kosmonaut'));
+    }
+
+    public function testExactDiacriticsWinOverFoldedMatch(): void
+    {
+        $items = (new CzIscoCodebook())->search('řidič', 5);
+        self::assertNotSame([], $items);
+        foreach ($items as $item) {
+            self::assertStringContainsString('řidič', mb_strtolower($item['label'], 'UTF-8'));
+        }
     }
 }

@@ -41,21 +41,37 @@ final class PayrollRegistrationA1CodebookValues
             // Ročník věty hlídá PayrollRegistrationSpecVersionRules.
             return null;
         }
-        $catalog = self::$municipalities ??= new JmhzExternalCodebookCatalog(new JmhzSpecPackageCatalog());
-        $checkedOn = $effectiveOn;
-        $fallback = false;
-        if (!$catalog->coversDate($checkedOn)) {
-            $last = self::lastCoveredDay($catalog, $effectiveOn);
-            if ($last === null) {
-                return null;
-            }
-            $checkedOn = $last;
-            $fallback = true;
+        $checkedOn = self::municipalityCheckDay($effectiveOn);
+        if ($checkedOn === null) {
+            return null;
         }
 
-        return $catalog->findMunicipality($code, $checkedOn) === null
-            ? ['checked_on' => $checkedOn, 'fallback' => $fallback]
+        return self::municipalities()->findMunicipality($code, $checkedOn) === null
+            ? ['checked_on' => $checkedOn, 'fallback' => $checkedOn !== $effectiveOn]
             : null;
+    }
+
+    /** Název obce k jejímu kódu, `null` = kód v číselníku není nebo leží mimo ČR. */
+    public static function municipalityName(string $code, string $effectiveOn): ?string
+    {
+        $checkedOn = self::municipalityCheckDay($effectiveOn);
+        $label = $checkedOn === null
+            ? null
+            : (self::municipalities()->findMunicipality($code, $checkedOn)['label'] ?? null);
+
+        return is_string($label) && $label !== '' ? $label : null;
+    }
+
+    private static function municipalities(): JmhzExternalCodebookCatalog
+    {
+        return self::$municipalities ??= new JmhzExternalCodebookCatalog(new JmhzSpecPackageCatalog());
+    }
+
+    private static function municipalityCheckDay(string $effectiveOn): ?string
+    {
+        $catalog = self::municipalities();
+
+        return $catalog->coversDate($effectiveOn) ? $effectiveOn : self::lastCoveredDay($catalog, $effectiveOn);
     }
 
     /** Stav kódu CZ-ISCO: `null` = aktivní, jinak `unknown` nebo `retired`. */

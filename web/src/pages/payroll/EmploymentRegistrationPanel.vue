@@ -3441,6 +3441,7 @@ async function copyXml(): Promise<void> {
               <CzIscoPicker
                 v-model="a1Form.employment.profession_code"
                 :effective-on="a1Form.employment.actual_start_on"
+                categories-only
                 :class="a1FieldRing('employment.profession_code')"
                 :data-a1-field="'employment.profession_code'"
                 :disabled="a1Busy"

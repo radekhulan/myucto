@@ -191,6 +191,20 @@ final class AttendanceA1ProfileImportTest extends TestCase
         sort($positions);
         self::assertSame(['Hosteska', 'Promotér'], $positions, 'Pozice z podkladů se bez přepsání nemění.');
 
+        $set = fn (array $values): array => $this->defaults->apply($this->supplierId, $ids, $values, true, false, $this->userId);
+        $profession = $set(['profession_code' => '41100', 'highest_education_code' => 'M']);
+        self::assertSame(2, $profession['counts']['verified'], json_encode($profession, JSON_UNESCAPED_UNICODE) ?: '');
+        $profile = $this->identities->a1ProfileView($this->supplierId, $ids[0])['profile'];
+        self::assertSame('41100', $profile['employment']['profession_code']);
+        self::assertSame('Z', $profile['facts']['highest_education_code'], 'U dohody občana ČR se vzdělání nepřepisuje.');
+        foreach ([['profession_code' => '4110'], ['highest_education_code' => 'X']] as $invalid) {
+            try {
+                $set($invalid);
+                self::fail('Hodnota mimo číselník se nesmí uložit.');
+            } catch (\InvalidArgumentException) {
+            }
+        }
+
         $again = $this->defaults->apply($this->supplierId, $ids, ['position_name' => 'Promotér'], true, false, $this->userId);
         self::assertSame(2, $again['counts']['verified']);
         self::assertSame('Promotér', $this->identities->a1ProfileView($this->supplierId, $ids[1])['profile']['employment']['position_name']);

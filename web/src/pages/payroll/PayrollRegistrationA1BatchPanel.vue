@@ -24,6 +24,8 @@ import { useAuthStore } from '@/stores/auth'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { formatDate } from '@/composables/useFormat'
 import DateInput from '@/components/ui/DateInput.vue'
+import { loadPayrollJmhzOptions } from '@/composables/usePayrollJmhzOptions'
+import CzIscoPicker from '@/components/payroll/CzIscoPicker.vue'
 import { payrollQueryValue } from '@/pages/payroll/payrollAgendaLinks'
 
 type BatchResult = PayrollRegistrationA1BatchResult['results'][number]
@@ -136,12 +138,39 @@ const initialDefaults = {
   workplace_city: '',
   position_name: '',
   leadership: 'no' as 'yes' | 'no' | '',
+  profession_code: null as string | null,
+  highest_education_code: '',
   overwrite: false,
   split_house_number: true,
 }
 const defaultsForm = ref({ ...initialDefaults })
 const defaultsResult = ref<PayrollRegistrationA1DefaultsResult | null>(null)
-const canApplyDefaults = computed(() => canWrite.value && loaded.value && !busy.value && incomplete.value.length > 0)
+const defaultsExcluded = ref<number[]>([])
+const defaultsTargets = computed(() => incomplete.value.filter(item => !defaultsExcluded.value.includes(item.employment_id)))
+const canApplyDefaults = computed(() => canWrite.value && loaded.value && !busy.value && defaultsTargets.value.length > 0)
+const educationLevels = ref<Array<{ code: string, label: string }>>([])
+const educationFailed = ref(false)
+
+async function toggleDefaults(): Promise<void> {
+  defaultsOpen.value = !defaultsOpen.value
+  if (!defaultsOpen.value || educationLevels.value.length > 0) return
+  educationFailed.value = false
+  const options = await loadPayrollJmhzOptions()
+  educationLevels.value = options?.education_levels ?? []
+  educationFailed.value = options === null
+}
+
+function toggleDefaultsTarget(id: number): void {
+  defaultsExcluded.value = defaultsExcluded.value.includes(id)
+    ? defaultsExcluded.value.filter(value => value !== id)
+    : [...defaultsExcluded.value, id]
+}
+
+function toggleAllDefaultsTargets(): void {
+  defaultsExcluded.value = defaultsTargets.value.length === incomplete.value.length
+    ? incomplete.value.map(item => item.employment_id)
+    : []
+}
 
 function flag(value: 'yes' | 'no' | ''): boolean | null {
   return value === '' ? null : value === 'yes'
@@ -157,10 +186,12 @@ async function applyDefaults(): Promise<void> {
     workplace_city: form.workplace_city.trim() || null,
     position_name: form.position_name.trim() || null,
     leadership: flag(form.leadership),
+    profession_code: form.profession_code || null,
+    highest_education_code: form.highest_education_code || null,
   }
   const merged: PayrollRegistrationA1DefaultsResult = { results: [], counts: { verified: 0, draft: 0, skipped: 0, failed: 0 } }
   await runBatches(
-    incomplete.value.map(item => item.employment_id),
+    defaultsTargets.value.map(item => item.employment_id),
     employment_ids => payrollApi.setRegistrationA1Defaults({
       employment_ids,
       defaults,
@@ -249,6 +280,7 @@ watch([supplierId, environment, () => routeRange.value.from, () => routeRange.va
   results.value = []
   defaultsResult.value = null
   defaultsOpen.value = false
+  defaultsExcluded.value = []
   defaultsForm.value = { ...initialDefaults }
   if (nextFrom !== lastFrom || nextTo !== lastTo) {
     from.value = nextFrom
@@ -381,7 +413,7 @@ onMounted(() => {
     <div v-if="canWrite && loaded && incomplete.length > 0" class="rounded-xl border border-warning-500/30 bg-warning-50 p-4 text-sm" data-test="registration-a1-defaults">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="max-w-prose text-neutral-800">{{ t('payroll.registrationA1.defaults.intro', { count: incomplete.length }) }}</p>
-        <button type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" data-test="registration-a1-defaults-toggle" @click="defaultsOpen = !defaultsOpen">
+        <button type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" data-test="registration-a1-defaults-toggle" @click="toggleDefaults">
           {{ t(defaultsOpen ? 'payroll.registrationA1.defaults.close' : 'payroll.registrationA1.defaults.open') }}
         </button>
       </div>
@@ -417,6 +449,32 @@ onMounted(() => {
           {{ t('payroll.registrationA1.defaults.workplace_city') }}
           <input v-model="defaultsForm.workplace_city" type="text" maxlength="255" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm">
         </label>
+        <div class="text-xs font-medium text-neutral-700">
+          {{ t('payroll.registrationA1.defaults.profession_code') }}
+          <CzIscoPicker v-model="defaultsForm.profession_code" :effective-on="to || null" categories-only class="mt-1" data-test="registration-a1-defaults-profession" />
+        </div>
+        <label class="text-xs font-medium text-neutral-700">
+          {{ t('payroll.registrationA1.defaults.highest_education_code') }}
+          <select v-model="defaultsForm.highest_education_code" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" data-test="registration-a1-defaults-education">
+            <option value="">{{ t('payroll.registrationA1.defaults.keep') }}</option>
+            <option v-for="option in educationLevels" :key="option.code" :value="option.code">{{ option.code }} · {{ option.label }}</option>
+          </select>
+          <span v-if="educationFailed" class="mt-1 block text-danger-700" role="alert">{{ t('payroll.registrationA1.defaults.education_failed') }}</span>
+        </label>
+        <fieldset class="text-xs text-neutral-700 sm:col-span-2 lg:col-span-3" data-test="registration-a1-defaults-targets">
+          <legend class="font-medium">{{ t('payroll.registrationA1.defaults.targets') }}</legend>
+          <p class="mt-0.5 text-neutral-500">{{ t('payroll.registrationA1.defaults.targets_hint') }}</p>
+          <div class="mt-1 flex max-h-40 flex-wrap gap-x-4 gap-y-1 overflow-y-auto">
+            <label class="flex items-center gap-2 font-medium">
+              <input type="checkbox" :checked="defaultsTargets.length === incomplete.length" :disabled="busy" data-test="registration-a1-defaults-targets-all" @change="toggleAllDefaultsTargets">
+              {{ t('payroll.registrationA1.defaults.targets_all') }}
+            </label>
+            <label v-for="item in incomplete" :key="item.employment_id" class="flex items-center gap-2">
+              <input type="checkbox" :checked="!defaultsExcluded.includes(item.employment_id)" :disabled="busy" :data-test="`registration-a1-defaults-target-${item.employment_id}`" @change="toggleDefaultsTarget(item.employment_id)">
+              {{ item.employee_name }}
+            </label>
+          </div>
+        </fieldset>
         <div class="space-y-1 text-xs text-neutral-700 sm:col-span-2 lg:col-span-3">
           <label class="flex items-center gap-2">
             <input v-model="defaultsForm.split_house_number" type="checkbox">
@@ -429,7 +487,7 @@ onMounted(() => {
         </div>
         <div class="sm:col-span-2 lg:col-span-3">
           <button type="submit" :class="btnFilled('primary')" class="whitespace-nowrap" :disabled="!canApplyDefaults" data-test="registration-a1-defaults-apply">
-            {{ busy ? t('common.loading') : t('payroll.registrationA1.defaults.apply', { count: incomplete.length }) }}
+            {{ busy ? t('common.loading') : t('payroll.registrationA1.defaults.apply', { count: defaultsTargets.length }) }}
           </button>
         </div>
       </form>

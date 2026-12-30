@@ -558,6 +558,19 @@ final class PayrollRegistrationA1DraftBuilder
                 'Sjednané podmínky pracovního vztahu (kód obce pracoviště).',
             );
         }
+        $workplaceCity = $municipalityCode === null
+            || !in_array($variant, [
+                PayrollRegistrationBusinessMatrix::VARIANT_OST,
+                PayrollRegistrationBusinessMatrix::VARIANT_SPEC,
+            ], true)
+                ? null
+                : PayrollRegistrationA1CodebookValues::municipalityName($municipalityCode, $effectiveOn);
+        if ($workplaceCity !== null) {
+            $this->source(
+                'employment.workplace_city',
+                'Číselník obcí podle kódu obce pracoviště ve sjednaných podmínkách.',
+            );
+        }
         $professionCode = $terms === null
             ? null
             : $this->text($terms['cz_isco_code'] ?? null);
@@ -600,6 +613,9 @@ final class PayrollRegistrationA1DraftBuilder
         if ($employmentStatusCode !== null) {
             unset($untracked['employment_status_code']);
         }
+        if ($workplaceCity !== null) {
+            unset($untracked['workplace_city']);
+        }
         foreach ($untracked as $field => $label) {
             $this->miss(
                 "employment.{$field}",
@@ -638,7 +654,7 @@ final class PayrollRegistrationA1DraftBuilder
             'prevailing_workplace_code' => null,
             'expected_workplaces' => null,
             'contract_workplace' => $contractWorkplace,
-            'workplace_city' => null,
+            'workplace_city' => $workplaceCity,
             'workplace_municipality_code' => $municipalityCode,
             'profession_code' => $professionCode,
             'required_education_code' => null,

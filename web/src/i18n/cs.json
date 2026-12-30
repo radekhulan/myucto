@@ -15473,7 +15473,7 @@
         "not_found": "Vztah nebyl nalezen nebo už skončil."
       },
       "defaults": {
-        "intro": "Neúplný profil A1 má {count} vztahů v období. Společné údaje, které aplikace jinde nevede (režim práce, nepřetržitý provoz, pozice, obec pracoviště, vedoucí pozice), jim můžete nastavit najednou.",
+        "intro": "Neúplný profil A1 má {count} vztahů v období. Údaje, které mají lidé společné (režim práce, provoz, pozice, profese CZ-ISCO, vzdělání, obec pracoviště), nastavíte najednou všem nebo jen vybraným.",
         "open": "Nastavit společné údaje A1",
         "close": "Skrýt",
         "work_mode": "Režim práce",
@@ -15492,7 +15492,13 @@
         "overwrite": "Přepsat i údaje, které už v profilu vyplněné jsou",
         "apply": "Nastavit u {count} vztahů",
         "done": "Hotovo: úplný profil {verified}, stále neúplný {draft}, přeskočeno {skipped}, chyba {failed}. Zbývající vady jsou u řádků níže.",
-        "failed": "Společné údaje A1 se nepodařilo nastavit."
+        "failed": "Společné údaje A1 se nepodařilo nastavit.",
+        "profession_code": "Profese (CZ-ISCO)",
+        "highest_education_code": "Nejvyšší dosažené vzdělání",
+        "education_failed": "Seznam vzdělání se nepodařilo načíst. Zavřete a znovu otevřete tento formulář.",
+        "targets": "Koho se údaje týkají",
+        "targets_hint": "Mají-li lidé různou profesi nebo vzdělání, nastavte údaje postupně po skupinách. U dohody občana ČR se vzdělání neuvádí a zůstane beze změny.",
+        "targets_all": "Všichni"
       }
     },
     "healthInsurerNotice": {

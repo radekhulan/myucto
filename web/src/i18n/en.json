@@ -15473,7 +15473,7 @@
         "not_found": "The employment was not found or has already ended."
       },
       "defaults": {
-        "intro": "{count} relationships in the period have an incomplete A1 profile. You can set the shared data the app does not keep elsewhere (work mode, continuous operation, position, workplace municipality, managerial position) at once.",
+        "intro": "{count} relationships in the period have an incomplete A1 profile. Set data people have in common (work mode, operation, position, CZ-ISCO occupation, education, workplace municipality) for everyone or only for selected people.",
         "open": "Set shared A1 data",
         "close": "Hide",
         "work_mode": "Work mode",
@@ -15492,7 +15492,13 @@
         "overwrite": "Overwrite values already filled in the profile",
         "apply": "Set for {count} relationships",
         "done": "Done: complete profile {verified}, still incomplete {draft}, skipped {skipped}, errors {failed}. Remaining issues are shown in the rows below.",
-        "failed": "The shared A1 data could not be set."
+        "failed": "The shared A1 data could not be set.",
+        "profession_code": "Occupation (CZ-ISCO)",
+        "highest_education_code": "Highest education attained",
+        "education_failed": "The education list could not be loaded. Close and reopen this form.",
+        "targets": "Who the data applies to",
+        "targets_hint": "If people have different occupations or education, set the data group by group. Education is not reported for agreements of Czech citizens and stays unchanged.",
+        "targets_all": "Everyone"
       }
     },
     "healthInsurerNotice": {

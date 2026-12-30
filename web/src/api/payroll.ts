@@ -6038,6 +6038,8 @@ export interface PayrollRegistrationA1Defaults {
   workplace_city?: string | null
   position_name?: string | null
   leadership?: boolean | null
+  profession_code?: string | null
+  highest_education_code?: string | null
 }
 
 export interface PayrollRegistrationA1DefaultsResult {

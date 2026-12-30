@@ -9,7 +9,8 @@ namespace MyInvoice\Service\Payroll\Submission\Registration;
  *
  * Firma má obvykle jeden režim práce a několik pozic, které aplikace
  * v podmínkách vztahu nevede (A1-OST: režim práce, nepřetržitý provoz, obec
- * pracoviště, název pozice, vedoucí pozice). Hodnota se zapíše do profilu
+ * pracoviště, název pozice, vedoucí pozice), a profesi či vzdělání, které má
+ * víc lidí stejné. Hodnota se zapíše do profilu
  * A1 každého vybraného vztahu stejnou cestou jako formulář na kartě vztahu
  * ({@see PayrollRegistrationIdentityService::saveA1Profile()}), takže stav
  * profilu (ověřený, rozpracovaný) a vady vzniknou stejně. Vyplněné hodnoty
@@ -20,7 +21,12 @@ final readonly class PayrollRegistrationA1DefaultsService
 {
     private const MAX_BATCH = 200;
 
-    public const FIELDS = ['work_mode_code', 'continuous_operation', 'workplace_city', 'position_name', 'leadership'];
+    public const FIELDS = [
+        'work_mode_code', 'continuous_operation', 'workplace_city', 'position_name', 'leadership',
+        'profession_code', self::EDUCATION,
+    ];
+
+    private const EDUCATION = 'highest_education_code';
 
     private const META = ['status', 'reference_hash', 'created_at', 'created', 'problems'];
 
@@ -104,6 +110,19 @@ final readonly class PayrollRegistrationA1DefaultsService
         }
         $employment = is_array($profile['employment'] ?? null) ? $profile['employment'] : [];
         $changed = [];
+        $education = $values[self::EDUCATION] ?? null;
+        unset($values[self::EDUCATION]);
+        if ($education !== null && is_array($profile['facts'] ?? null)) {
+            $current = $profile['facts'][self::EDUCATION] ?? null;
+            // „Z" u dohody občana ČR určuje předpis, ne zadání.
+            if ($current !== PayrollRegistrationEducationRule::NOT_RELEVANT
+                && $current !== $education
+                && ($overwrite || $current === null || $current === '')
+            ) {
+                $profile['facts'][self::EDUCATION] = $education;
+                $changed[] = 'facts.' . self::EDUCATION;
+            }
+        }
         foreach ($values as $field => $value) {
             if (!$overwrite && ($employment[$field] ?? null) !== null && ($employment[$field] ?? null) !== '') {
                 continue;
@@ -162,6 +181,12 @@ final readonly class PayrollRegistrationA1DefaultsService
             $value = trim($value);
             if ($field === 'work_mode_code' && !in_array($value, PayrollRegistrationCodebooks::WORK_MODE, true)) {
                 throw new \InvalidArgumentException('Režim práce musí být kód 1 až 4.');
+            }
+            if ($field === 'profession_code' && !PayrollRegistrationProfessionCode::isRegistrable($value)) {
+                throw new \InvalidArgumentException('Profese CZ-ISCO musí být pětimístný kód.');
+            }
+            if ($field === self::EDUCATION && !in_array($value, PayrollRegistrationCodebooks::EDUCATION, true)) {
+                throw new \InvalidArgumentException('Nejvyšší dosažené vzdělání vyberte z číselníku.');
             }
             $values[$field] = mb_substr($value, 0, 255);
         }
