@@ -71,6 +71,7 @@ import {
   formatPayrollMinutes,
   payrollIsoToWallTime,
   payrollMonthCoversFund,
+  payrollTimeDifferenceMinutes,
   payrollWallTimeToIso,
 } from '@/pages/payroll/payrollTime'
 import { localPayrollPeriod, payrollQueryPeriod } from '@/pages/payroll/payrollComponentsUi'
@@ -401,10 +402,11 @@ const payrollStartPeriod = computed(() => overview.value?.payroll_start_period ?
 
 function monthStatusKey(
   item: PayrollTimeOverviewItem,
-): 'approved' | 'historical' | 'incomplete' | 'open' {
+): 'approved' | 'historical' | 'incomplete' | 'to_approve' | 'open' {
   if (item.month.status === 'approved') return 'approved'
   if (historicalMonth.value) return 'historical'
-  return item.summary.incomplete ? 'incomplete' : 'open'
+  if (!item.summary.incomplete) return 'open'
+  return (item.summary.actual_minutes ?? 0) > 0 && item.calendar ? 'to_approve' : 'incomplete'
 }
 
 function monthStatusClass(item: PayrollTimeOverviewItem): string {
@@ -505,7 +507,7 @@ function goToHistoryPage(nextPage: number) {
  */
 function historyStatusKey(
   month: PayrollTimeHistoryItem,
-): 'approved' | 'historical' | 'incomplete' | 'open' {
+): 'approved' | 'historical' | 'incomplete' | 'to_approve' | 'open' {
   if (month.month.status === 'approved') return 'approved'
   // Historie jde přes víc měsíců naráz, takže se hranice porovnává řádek po
   // řádku. Před prvním mzdovým obdobím není neschválený měsíc nedodělek.
@@ -3746,7 +3748,7 @@ onMounted(async () => {
                 <td class="px-4 py-3">{{ formatPayrollMinutes(month.summary.fund_minutes) }}</td>
                 <td class="px-4 py-3">{{ formatPayrollMinutes(month.summary.planned_minutes) }}</td>
                 <td class="px-4 py-3" :data-test="`history-actual-${month.period}`">{{ workedTimeLabel(month) }}</td>
-                <td class="px-4 py-3" :class="month.summary.difference_minutes === 0 ? 'text-success-600' : 'text-warning-700'">{{ differenceLabel(month.summary.difference_minutes) }}</td>
+                <td class="px-4 py-3" :class="payrollTimeDifferenceMinutes(month.summary) === 0 ? 'text-success-600' : 'text-warning-700'">{{ differenceLabel(payrollTimeDifferenceMinutes(month.summary)) }}</td>
                 <td class="px-4 py-3"><span class="rounded-full px-2 py-1 text-xs font-medium" :class="historyStatusClass(month)">{{ t(`payroll.time.status.${historyStatusKey(month)}`) }}</span></td>
                 <td class="px-4 py-3 text-xs text-neutral-500">{{ t(usesDailyEntries(month) ? 'payroll.time.history.records_value' : 'payroll.worked_hours.inactive_record_counts', { shifts: month.shift_count, entries: month.entry_count }) }}</td>
                 <td class="px-4 py-3">
@@ -3776,7 +3778,7 @@ onMounted(async () => {
               <div><dt class="text-xs text-neutral-500">{{ t('payroll.time.columns.fund') }}</dt><dd>{{ formatPayrollMinutes(month.summary.fund_minutes) }}</dd></div>
               <div><dt class="text-xs text-neutral-500">{{ t('payroll.time.columns.plan') }}</dt><dd>{{ formatPayrollMinutes(month.summary.planned_minutes) }}</dd></div>
               <div><dt class="text-xs text-neutral-500">{{ t('payroll.time.columns.actual') }}</dt><dd>{{ workedTimeLabel(month) }}</dd></div>
-              <div><dt class="text-xs text-neutral-500">{{ t('payroll.time.columns.difference') }}</dt><dd>{{ differenceLabel(month.summary.difference_minutes) }}</dd></div>
+              <div><dt class="text-xs text-neutral-500">{{ t('payroll.time.columns.difference') }}</dt><dd>{{ differenceLabel(payrollTimeDifferenceMinutes(month.summary)) }}</dd></div>
             </dl>
             <div class="mt-4 flex flex-wrap gap-2">
               <button :class="btnOutline('neutral')" @click="openHistoryMonth(month.period)">
@@ -3851,7 +3853,7 @@ onMounted(async () => {
               <td v-if="tbl.isVisible('fund')" class="px-4 py-3">{{ formatPayrollMinutes(item.summary.fund_minutes) }}</td>
               <td v-if="tbl.isVisible('plan')" class="px-4 py-3">{{ formatPayrollMinutes(item.summary.planned_minutes) }}</td>
               <td v-if="tbl.isVisible('actual')" class="px-4 py-3" :data-test="`time-actual-${item.employment.id}`">{{ workedTimeLabel(item) }}</td>
-              <td v-if="tbl.isVisible('difference')" class="px-4 py-3" :class="item.summary.difference_minutes === 0 ? 'text-success-600' : 'text-warning-700'">{{ differenceLabel(item.summary.difference_minutes) }}</td>
+              <td v-if="tbl.isVisible('difference')" class="px-4 py-3" :class="payrollTimeDifferenceMinutes(item.summary) === 0 || (item.employment.relation_type === 'employment' && item.summary.planned_minutes === 0 && payrollMonthCoversFund(item)) ? 'text-success-600' : 'text-warning-700'">{{ differenceLabel(payrollTimeDifferenceMinutes(item.summary)) }}</td>
               <td v-if="tbl.isVisible('status')" class="px-4 py-3"><span class="rounded-full px-2 py-1 text-xs font-medium" :class="monthStatusClass(item)">{{ t(`payroll.time.status.${monthStatusKey(item)}`) }}</span></td>
               <td class="px-4 py-3"><div class="flex flex-wrap justify-end gap-2">
                 <button v-if="canWrite && item.month.status === 'open'" :class="btnOutline('neutral')" :data-work-entries="item.employment.id" @click="openEditor(item)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.plus" /></svg>{{ t('payroll.time.add') }}</button>
@@ -3943,7 +3945,7 @@ onMounted(async () => {
           <PayrollTimeSourceNotice v-if="!usesDailyEntries(item)" :source="timeSource(item)" :manual-summary="item.manual_summary" :employment-id="item.employment.id" :period="period" :month-row-version="item.month.status === 'open' ? item.month.row_version : null" :can-switch="canWrite && auth.canWrite('payroll.inputs.write')" :name="item.employment.full_name" :published-shift-count="publishedShiftCount(item)" @switched="load()" />
           <div v-if="importNeedsHourlyRate(item)" class="mt-3 space-y-1"><p class="text-xs text-warning-800">{{ t('payroll.worked_hours.switch_to_entries.needs_rate') }}</p><RouterLink :to="{ name: 'payroll-people', query: { person: String(item.employment.employee_id) } }" :class="[btnOutlineSm('warning'), 'whitespace-nowrap']"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>{{ t('payroll.worked_hours.switch_to_entries.open_card') }}</RouterLink><template v-if="item.import_amounts_keepable"><p class="pt-1 text-xs text-neutral-600">{{ t('payroll.worked_hours.switch_to_entries.keep.hint') }}</p><PayrollSwitchToEntriesButton keep-import-inputs :employment-id="item.employment.id" :period="period" :month-row-version="item.month.row_version" :name="item.employment.full_name" :published-shift-count="publishedShiftCount(item)" :entry-count="item.entries.length" @switched="load()" /></template><p v-else class="pt-1 text-xs text-neutral-600" :data-test="`time-import-keep-blocked-m-${item.employment.id}`">{{ t('payroll.worked_hours.switch_to_entries.keep.blocked') }}</p></div>
           <p v-if="item.import_summary_comparison?.differs" class="mt-2 text-xs text-neutral-500">{{ importComparisonText(item) }}</p>
-          <dl class="mt-4 grid grid-cols-2 gap-3 text-sm"><div><dt class="text-xs text-neutral-500">{{ t('payroll.time.columns.fund') }}</dt><dd>{{ formatPayrollMinutes(item.summary.fund_minutes) }}</dd></div><div><dt class="text-xs text-neutral-500">{{ t('payroll.time.columns.plan') }}</dt><dd>{{ formatPayrollMinutes(item.summary.planned_minutes) }}</dd></div><div><dt class="text-xs text-neutral-500">{{ t('payroll.time.columns.actual') }}</dt><dd>{{ workedTimeLabel(item) }}</dd></div><div><dt class="text-xs text-neutral-500">{{ t('payroll.time.columns.difference') }}</dt><dd>{{ differenceLabel(item.summary.difference_minutes) }}</dd></div></dl>
+          <dl class="mt-4 grid grid-cols-2 gap-3 text-sm"><div><dt class="text-xs text-neutral-500">{{ t('payroll.time.columns.fund') }}</dt><dd>{{ formatPayrollMinutes(item.summary.fund_minutes) }}</dd></div><div><dt class="text-xs text-neutral-500">{{ t('payroll.time.columns.plan') }}</dt><dd>{{ formatPayrollMinutes(item.summary.planned_minutes) }}</dd></div><div><dt class="text-xs text-neutral-500">{{ t('payroll.time.columns.actual') }}</dt><dd>{{ workedTimeLabel(item) }}</dd></div><div><dt class="text-xs text-neutral-500">{{ t('payroll.time.columns.difference') }}</dt><dd>{{ differenceLabel(payrollTimeDifferenceMinutes(item.summary)) }}</dd></div></dl>
           <div
             v-if="overtimeVisible(item)"
             class="mt-4 rounded-lg border px-3 py-2 text-sm"

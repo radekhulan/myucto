@@ -8595,6 +8595,7 @@
       "status": {
         "open": "Otevřený",
         "incomplete": "Neúplný",
+        "to_approve": "Ke schválení",
         "approved": "Schválený",
         "historical": "Historický"
       },
@@ -41068,6 +41069,8 @@
       "invalid_termination_hint": "Doba, po kterou podle pravomocného rozhodnutí soudu (nebo mimosoudní dohody po podání žaloby) vztah trval po neplatném skončení a náhrada mzdy za ni přiznána nebyla. Mzda za ni nenáleží; v měsíčním hlášení i v ELDP je vyloučenou dobou podle § 16 odst. 4 písm. j) zákona č. 155/1995 Sb. (10536). Byla-li náhrada mzdy přiznána, tento druh nepoužívejte a náhradu zadejte jako mzdový vstup.",
       "list": "Evidované absence",
       "empty": "Ve zvoleném období nejsou žádné absence.",
+      "empty_employee": "Vybraný zaměstnanec nemá ve zvoleném období žádnou nepřítomnost.",
+      "show_all": "Zobrazit nepřítomnosti všech zaměstnanců",
       "type": "Druh absence",
       "average": "Schválený průměr za hodinu",
       "partial_first": "Čerpání první den (hodiny)",

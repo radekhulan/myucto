@@ -8595,6 +8595,7 @@
       "status": {
         "open": "Open",
         "incomplete": "Incomplete",
+        "to_approve": "To be approved",
         "approved": "Approved",
         "historical": "Historical"
       },
@@ -41068,6 +41069,8 @@
       "invalid_termination_hint": "The period during which, under a final court decision (or an out-of-court settlement after the action was filed), the employment continued after an invalid termination and no wage compensation was awarded. No wage is due for it; the monthly report and the pension record report it as an excluded period under Section 16(4)(j) of Act No. 155/1995 Coll. (10536). If wage compensation was awarded, do not use this type and enter the compensation as a payroll input.",
       "list": "Recorded absences",
       "empty": "No absences in the selected period.",
+      "empty_employee": "The selected employee has no absence in this period.",
+      "show_all": "Show absences of all employees",
       "type": "Absence type",
       "average": "Approved hourly average",
       "partial_first": "First-day absence (hours)",

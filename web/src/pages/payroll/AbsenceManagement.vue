@@ -1907,7 +1907,7 @@ onMounted(loadView)
     <section v-if="!inlineEntry" class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm">
       <div class="grid gap-4 md:grid-cols-3 xl:grid-cols-5">
         <div>
-          <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.employee') }}</span>
+          <span class="mb-2 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.employee') }}</span>
           <!--
             Zrušený výběr = firemní přehled. Bez něj se nepřítomnosti daly číst
             jen po jednom člověku, což u větší firmy znamená proklikat všechny.
@@ -1921,7 +1921,7 @@ onMounted(loadView)
           />
         </div>
         <div>
-          <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.employment') }}</span>
+          <span class="mb-2 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.employment') }}</span>
           <SearchableSelect
             v-model="selectedEmploymentId"
             :options="employmentOptions"
@@ -2012,7 +2012,7 @@ onMounted(loadView)
         <h2 v-if="!inlineEntry" class="text-lg font-semibold text-neutral-900">{{ t('payroll_absence.absences.new') }}</h2>
         <form :id="inlineEntry?.formId" data-test="absence-form" class="grid items-start gap-4 [&>*]:min-w-0" :class="[editorGridClass, { 'mt-4': !inlineEntry }]" @submit.prevent="createAbsence">
           <div :class="{ 'col-span-full': inlineEntry }">
-            <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.absences.type') }}</span>
+            <span class="mb-2 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.absences.type') }}</span>
             <SearchableSelect
               v-model="absenceForm.absence_type"
               data-test="absence-type"
@@ -2041,7 +2041,7 @@ onMounted(loadView)
           </div>
           <template v-if="isPaidObstacle">
             <div :class="inlineEntry ? 'col-span-full' : 'sm:col-span-2'" data-test="absence-obstacle">
-              <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.obstacle.kind') }}</span>
+              <span class="mb-2 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.obstacle.kind') }}</span>
               <SearchableSelect
                 v-model="absenceForm.obstacle_kind"
                 data-test="absence-obstacle-kind"
@@ -2139,7 +2139,7 @@ onMounted(loadView)
             </span>
           </label>
           <div v-if="needsAverage" :class="{ 'col-span-full': inlineEntry }">
-            <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.absences.average') }}</span>
+            <span class="mb-2 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.absences.average') }}</span>
             <SearchableSelect
               v-model="absenceForm.average_snapshot_id"
               data-test="absence-average"
@@ -2299,9 +2299,13 @@ onMounted(loadView)
           </ul>
         </section>
 
-        <p v-if="absences.length === 0" class="rounded-xl border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500">
-          {{ t('payroll_absence.absences.empty') }}
-        </p>
+        <div v-if="absences.length === 0" class="rounded-xl border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500">
+          <p>{{ t(allEmployees || inlineEntry ? 'payroll_absence.absences.empty' : 'payroll_absence.absences.empty_employee') }}</p>
+          <button v-if="!allEmployees && !inlineEntry" type="button" :class="[btnOutline('neutral'), 'mt-3']" data-test="absence-empty-show-all" @click="showAllEmployees">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.user" /></svg>
+            {{ t('payroll_absence.absences.show_all') }}
+          </button>
+        </div>
         <div v-else class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           <article v-for="item in absences" :key="item.id" :data-absence-id="inlineEntry ? item.id : undefined" :tabindex="inlineEntry ? -1 : undefined" class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm">
             <div class="flex items-start justify-between gap-3">

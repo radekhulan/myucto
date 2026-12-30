@@ -308,8 +308,13 @@ describe('AbsenceManagement', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="load-failed"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('payroll_absence.absences.empty')
+    expect(wrapper.text()).toContain('payroll_absence.absences.empty_employee')
     expect(wrapper.text()).not.toContain('payroll_absence.messages.load_failed_hint')
+    m.absencesPage.mockClear()
+    await wrapper.get('[data-test="absence-empty-show-all"]').trigger('click')
+    await flushPromises()
+    expect(m.absencesPage.mock.calls.at(-1)?.[2]).toBeUndefined()
+    expect(wrapper.find('[data-test="absence-empty-show-all"]').exists()).toBe(false)
   })
 
   /*
