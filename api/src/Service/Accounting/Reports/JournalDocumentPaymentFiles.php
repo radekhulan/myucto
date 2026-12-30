@@ -182,13 +182,14 @@ final class JournalDocumentPaymentFiles
      * Které soubory platby do balíčku patří. Jediné místo rozhodnutí, pro soubory úhrad i pro řádek soupisky,
      * který je sám platbou. Nepatří tam PDF výpisu (obsahuje i jiné pohyby) a u úhrady originál faktury;
      * podpis a další soubory takového dokumentu se posuzují jako on sám. Na vynechaný soubor se neupozorňuje
-     * jako na nepřístupný.
+     * jako na nepřístupný. Soubor od zápisu společné alokace (`allocation`) podkladem řádku není: bez práva
+     * se nevydá, ale nepřístupný je jen společný podklad (`allocation_denied`), ne originál řádku.
      *
      * @param array<array-key, list<array<string,mixed>>> $filesBySource zdroj → soubory z {@see candidates()}
      * @param ?list<int> $invoiceIds faktury, jejichž úhrady se dokládají; null = řádek je sám platbou, originál faktury se nevyřazuje
      * @param bool $readFiles dopočítat otisk starších originálů bez uloženého otisku
      * @param array<string,int> $items klíč → ostatní položka, jejíž úhradu soubory dokládají
-     * @return array<array-key, array{files:list<array<string,mixed>>, denied:bool, original:bool, statement:bool}>
+     * @return array<array-key, array{files:list<array<string,mixed>>, denied:bool, allocation_denied:bool, original:bool, own:bool, statement:bool}>
      */
     public function select(int $supplierId, array $filesBySource, ?array $invoiceIds, bool $readFiles, array $items = []): array
     {
@@ -216,9 +217,11 @@ final class JournalDocumentPaymentFiles
             $belongs = static fn (array $f): bool => $f['sha256'] !== '' && !$is($f, $originals) && !$is($f, $own) && !$is($f, $statements);
             $selected = array_values(array_filter($accessible, $belongs));
             $readable = array_column($selected, 'sha256', 'sha256');
+            $denied = array_filter($sourceFiles, static fn (array $f): bool => $f['denied'] && $belongs($f) && !isset($readable[$f['sha256']]));
             $out[$key] = [
                 'files'     => $selected,
-                'denied'    => array_any($sourceFiles, static fn (array $f): bool => $f['denied'] && $belongs($f) && !isset($readable[$f['sha256']])),
+                'denied'    => array_any($denied, static fn (array $f): bool => !($f['allocation'] ?? false)),
+                'allocation_denied' => array_any($denied, static fn (array $f): bool => $f['allocation'] ?? false),
                 'original'  => array_any($accessible, static fn (array $f): bool => $is($f, $originals)),
                 'own'       => array_any($accessible, static fn (array $f): bool => $is($f, $own)),
                 // U řádku, který je sám platbou, vysvětluje vynechaný výpis chybějící podklad i tomu, kdo k němu nemá právo.

@@ -7,6 +7,8 @@ namespace MyInvoice\Tests\Integration\Accounting;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Repository\DocumentRepository;
+use MyInvoice\Repository\ImportJobRepository;
 use MyInvoice\Repository\JointAllocationKeyRepository;
 use MyInvoice\Repository\JournalDocumentShares;
 use MyInvoice\Repository\JournalEntryRepository;
@@ -18,8 +20,13 @@ use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\Reports\JournalDocumentListService;
 use MyInvoice\Service\Accounting\Reports\JournalDocumentPackageService;
+use MyInvoice\Service\Document\DocumentStorage;
+use MyInvoice\Service\Document\JournalAttachmentStorage;
+use MyInvoice\Service\Nonprofit\Funding\FundingDocumentPackageSource;
+use MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
@@ -46,8 +53,11 @@ final class JointAllocationDocumentListTest extends TestCase
     private int $seed;
     private int $key;
     private int $main;
+    private int $reader = 0;
     /** @var array<string,int> */
     private array $accounts = [];
+    /** @var list<string> */
+    private array $files = [];
 
     protected function setUp(): void
     {
@@ -64,6 +74,7 @@ final class JointAllocationDocumentListTest extends TestCase
 
     protected function tearDown(): void
     {
+        foreach ($this->files as $file) @unlink($file);
         if ($this->pdo->inTransaction()) $this->pdo->rollBack();
     }
 
@@ -340,7 +351,7 @@ final class JointAllocationDocumentListTest extends TestCase
         self::assertSame(['faktura.pdf', 'klic.pdf'], self::names($items[0]));
         self::assertSame([[], [1]], [self::names($items[1]), array_values($items[1]['shared_in'])]);
         self::assertSame([JournalDocumentPackageService::STATUS_ATTACHED, JournalDocumentPackageService::STATUS_MISSING], array_column($items, 'status'));
-        $text = (new \ReflectionMethod(JournalDocumentPackageService::class, 'statusText'))->invoke($this->c->get(JournalDocumentPackageService::class), $items[1]);
+        $text = (new \ReflectionMethod(JournalDocumentPackageService::class, 'statusText'))->invoke($this->c->get(JournalDocumentPackageService::class), $items[1], $items);
         self::assertStringContainsString('společný podklad alokace je u řádku 1', $text);
 
         // Jediný podklad je výpočet klíče: ani první doklad nemá originál.
@@ -400,7 +411,233 @@ final class JointAllocationDocumentListTest extends TestCase
         self::assertSame([['faktura.pdf'], JournalDocumentPackageService::STATUS_ATTACHED, false], [self::names($item), $item['status'], $item['file_missing']]);
     }
 
+    /**
+     * Úhrada a podklady ostatní položky ze zůstatku zápisu jsou v hotovém balíčku před alokací, po ní i po jejím zrušení
+     * stejné, z Deníku i z Grantů a i tehdy, když původní zápis ve výběru není.
+     */
+    public function testItemOfTheOriginalEntryKeepsItsPayment(): void
+    {
+        [$entry, $line] = $this->entry('manual', null, 600, 'ID-1', [['518', 'debit', 600], ['379', 'credit', 600]]);
+        $item = $this->originItem($entry, 600);
+        $this->document('smlouva.pdf', 'other_item', $item);
+        $transaction = $this->transaction(600);
+        $this->pdo->prepare("INSERT INTO other_item_allocations (supplier_id, other_item_id, bank_transaction_id, amount, payment_on) VALUES (?, ?, ?, 600, '2026-06-10')")->execute([$this->supplier, $item, $transaction]);
+        $this->document('potvrzeni.pdf', 'bank_transaction', $transaction);
+        $paid = [[['Originál přiložen — smlouva.pdf', 'Uhrazeno (položka OP-1)', 'Přiložený doklad']], ['smlouva.pdf', 'uhrady/potvrzeni.pdf']];
+        $denied = [[['Originál nepřístupný (chybí oprávnění)', 'bez oprávnění', 'bez oprávnění']], []];
+        $check = function (string $case, array $query = [], ?array $funding = null) use ($paid, $denied): void {
+            self::assertSame($paid, $this->package($query, [], $funding), $case);
+            self::assertSame($denied, $this->package($query, ['other_items'], $funding), $case . ', bez práva k položkám');
+        };
+
+        $check('před alokací');
+        $batch = $this->allocate([$line]);
+        $allocation = $batch['journal_entry_id'];
+        $main = $this->pdo->prepare("SELECT id, amount FROM journal_entry_lines WHERE entry_id = ? AND side = 'debit' ORDER BY line_no LIMIT 1");
+        $main->execute([$allocation]);
+        [$target, $amount] = $main->fetch(PDO::FETCH_NUM);
+        $grant = $this->grant((int) $target, (int) round(100 * (float) $amount));
+
+        $filter = ['dimension_value_id' => (string) $this->main];
+        self::assertSame([[$allocation]], array_column($this->build($this->mainOnly())['documents'], 'entry_ids'), 'Původní zápis je mimo výběr.');
+        $check('po alokaci');
+        $check('po alokaci, zápis mimo výběr', $filter);
+        $check('po alokaci z Grantů', [], $grant);
+
+        $this->cancel($batch['id']);
+        $check('po zrušení');
+        $check('po zrušení, zrušení a zápis mimo výběr', $filter + ['date_to' => '2026-06-30']);
+        $check('po zrušení z Grantů', [], $grant);
+    }
+
+    /** Alokovaná faktura mimo výběr má v balíčku úhradu i s dokladem o ní, příloha alokace zůstává společným podkladem. */
+    public function testPaymentOfAnInvoiceOutsideTheSelection(): void
+    {
+        [$entry, $line, $invoice] = $this->invoice('PF-1', 600);
+        $this->file($entry, 'faktura.pdf');
+        $transaction = $this->transaction(600);
+        $this->pdo->prepare('INSERT INTO payment_matches (supplier_id, bank_transaction_id, purchase_invoice_id, amount) VALUES (?, ?, ?, 600)')->execute([$this->supplier, $transaction, $invoice]);
+        $this->document('potvrzeni.pdf', 'bank_transaction', $transaction);
+        $this->file($this->allocate([$line])['journal_entry_id'], 'klic.pdf');
+
+        [[$row], $files] = $this->package(['dimension_value_id' => (string) $this->main]);
+        self::assertStringStartsWith('Originál přiložen', $row[0]);
+        self::assertSame(['Uhrazeno', 'Přiložený doklad'], array_slice($row, 1));
+        self::assertSame(['faktura.pdf', 'klic.pdf', 'uhrady/potvrzeni.pdf'], $files);
+    }
+
+    /** Nepřístupný soubor alokace neznamená nepřístupný originál řádku; bez práva se ale nevydá. */
+    public function testInaccessibleAllocationFileIsNotAnInaccessibleOriginal(): void
+    {
+        $missing = 'Bez originálu v evidenci — část podkladů nepřístupná (chybí oprávnění)';
+        [$entry, $line] = $this->entry('bank', $this->transaction(300), 300);
+        [, $cost] = $this->invoice('PF-1', 200);
+        $allocation = $this->allocate([$line, $cost])['journal_entry_id'];
+        $this->file($allocation, 'klic.pdf');
+        $rows = static function (array $package): array {
+            $states = array_column($package[0], 0);
+            sort($states);
+            return [$states, $package[1]];
+        };
+        // Bez práva k bance zůstane příloha alokace jen u faktury.
+        self::assertSame([['Bez originálu v evidenci — klic.pdf', $missing], ['klic.pdf']], $rows($this->package([], ['bank'])));
+
+        // Dokument alokace se řídí právem k Dokumentům u obou řádků stejně.
+        $this->pdo->prepare('DELETE FROM journal_entry_attachments WHERE entry_id = ?')->execute([$allocation]);
+        $this->document('klic-dokument.pdf', 'journal_entry', $allocation);
+        self::assertSame([[$missing, $missing], []], $rows($this->package([], ['documents'])));
+
+        // Vlastní nepřístupný soubor platby se hlásí dál.
+        $this->file($entry, 'potvrzeni.pdf');
+        self::assertContains('Originál nepřístupný (chybí oprávnění)', $rows($this->package([], ['bank']))[0]);
+        self::assertNotContains('potvrzeni.pdf', $this->package([], ['bank'])[1]);
+    }
+
+    /** Potvrzení připojené k pohybu i k zápisu alokace je podkladem řádku platby kartou. */
+    public function testMovementFileAttachedToTheAllocationBelongsToThePayment(): void
+    {
+        $transaction = $this->transaction(300);
+        [, $line] = $this->entry('card_writeoff', $transaction, 300);
+        $this->document('potvrzeni.pdf', 'bank_transaction', $transaction);
+        $this->file($this->allocate([$line])['journal_entry_id'], 'potvrzeni.pdf');
+        self::assertSame([[['Originál přiložen — potvrzeni.pdf', 'Doklad je sám platbou', '']], ['potvrzeni.pdf']], $this->package([]));
+    }
+
+    /** Dva řádky téhož pohybu: soubor dostane první, druhý na něj odkáže, i když ho má připojený také jeho alokace. */
+    public function testMovementFileOfTwoRowsIsPackedOnce(): void
+    {
+        $transaction = $this->transaction(300);
+        $this->entry('card_settlement', $transaction, 50);
+        [, $line] = $this->entry('card_writeoff', $transaction, 250);
+        $this->document('potvrzeni.pdf', 'bank_transaction', $transaction);
+        $this->file($this->allocate([$line])['journal_entry_id'], 'potvrzeni.pdf');
+        [$rows, $files] = $this->package([]);
+        self::assertSame(['potvrzeni.pdf'], $files);
+        self::assertSame(['Originál přiložen', 'Doloženo společným souborem'], array_map(static fn (array $row): string => explode(' — ', $row[0])[0], $rows));
+    }
+
     // ------------------------------------------------------------------ pomocníci
+
+    /**
+     * Balíček celým během úlohy. Velikost ohlášená při spuštění musí odpovídat sestavení.
+     *
+     * @param array<string,string> $query
+     * @param list<string> $without odebraná práva
+     * @param array<string,int|string>|null $funding zdroj z Grantů místo filtru Deníku
+     * @return array{0:list<array{0:string,1:string,2:string}>, 1:list<string>} stav podkladu, úhrada a doložení po řádcích; soubory bez složky dokladu
+     */
+    private function package(array $query, array $without = [], ?array $funding = null): array
+    {
+        $service = $this->c->get(JournalDocumentPackageService::class);
+        $query = $funding === null ? $query + ['line_account_from' => '5', 'line_account_to' => '5'] : [];
+        $access = array_fill_keys($without, false) + array_fill_keys(['documents', 'purchase_invoices', 'other_items', 'invoices', 'bank', 'cash'], true) + ['accounting_document' => [], 'viewer' => []];
+        $size = fn (bool $worker): int => $service->prepare($this->supplier, $this->user(), $query, $access, null, forWorker: $worker, withPayments: true, funding: $funding)['bytes'];
+        self::assertSame($size(false), $size(true), 'Velikost při spuštění a sestavení.');
+
+        $jobs = $this->c->get(ImportJobRepository::class);
+        $id = $jobs->create($this->supplier, JournalDocumentPackageService::SOURCE, ['query' => $query, 'access' => $access, 'prepared_by' => 'Synthetic accountant', 'include_payments' => true]
+            + ($funding !== null ? ['funding' => $funding] : []), $this->user());
+        $service->run($id);
+        $job = $jobs->find($id, $this->supplier);
+        self::assertSame('completed', $job['status'], (string) ($job['last_error'] ?? ''));
+        $path = (string) $service->resultFile((string) $job['result_path']);
+        $this->files[] = $path;
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($path) === true);
+        $files = [];
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $name = (string) $zip->getNameIndex($i);
+            if ($name !== 'soupiska.xlsx') $files[] = substr($name, strpos($name, '/') + 1);
+        }
+        sort($files);
+        $tmp = tempnam(sys_get_temp_dir(), 'alokace_') . '.xlsx';
+        file_put_contents($tmp, (string) $zip->getFromName('soupiska.xlsx'));
+        $zip->close();
+        $data = IOFactory::load($tmp)->getSheet(0)->toArray();
+        @unlink($tmp);
+        $rows = [];
+        $column = false;
+        foreach ($data as $row) {
+            if ($column !== false && is_numeric($row[0])) $rows[] = array_map(strval(...), array_slice($row, $column, 3));
+            $column = $column !== false ? $column : array_search('Stav podkladu', $row, true);
+        }
+        return [$rows, $files];
+    }
+
+    /** Uživatel s právy: balíček z Grantů je worker ověřuje v databázi. */
+    private function user(): int
+    {
+        if ($this->reader !== 0) return $this->reader;
+        $this->pdo->exec("INSERT INTO roles (name, role_type) VALUES ('Synthetic allocation " . uniqid() . "', 'staff')");
+        $role = (int) $this->pdo->lastInsertId();
+        foreach (['accounting', 'documents', 'purchase_invoices', 'other_items', 'invoices', 'bank', 'cash'] as $key) {
+            $this->pdo->prepare('INSERT INTO role_permissions (role_id, permission_key, access_level) VALUES (?, ?, 1)')->execute([$role, $key]);
+        }
+        $this->pdo->prepare("INSERT INTO users (email, password_hash, name, role, role_id) VALUES (?, 'x', 'Synthetic accountant', 'accountant', ?)")->execute(['allocation-' . uniqid() . '@example.invalid', $role]);
+        $this->reader = (int) $this->pdo->lastInsertId();
+        $this->pdo->prepare('INSERT INTO user_suppliers (user_id, supplier_id) VALUES (?, ?)')->execute([$this->reader, $this->supplier]);
+        return $this->reader;
+    }
+
+    /** @return array<string,int|string> rozpracovaný zdroj s jedním řádkem deníku */
+    private function grant(int $line, int $cents): array
+    {
+        $this->pdo->prepare("INSERT INTO clients(supplier_id, company_name, street, city, zip, country_id, main_email, language, currency_default_id, is_customer, is_vendor)
+            SELECT ?, 'Synthetic provider', 'Test', 'Test', '10000', 203, 'provider@example.test', 'cs', id, 0, 1 FROM currencies WHERE code = 'CZK' ORDER BY id LIMIT 1")->execute([$this->supplier]);
+        $work = $this->c->get(FundingWorkService::class);
+        $source = $work->create($this->supplier, $this->period, ['provider_id' => (int) $this->pdo->lastInsertId(), 'kind' => 'operating_grant', 'title' => 'Synthetic grant', 'contract_ref' => 'SYN-1', 'budget_cents' => 2000000,
+            'valid_from' => '2026-02-01', 'valid_to' => '2026-11-30', 'activity_kind_ids' => [], 'account_prefixes' => [], 'legacy_source_key' => null], $this->actor)['source']['id'];
+        $work->allocate($this->supplier, $this->period, $source, [['line_id' => $line, 'amount_cents' => $cents]], $this->actor);
+        return ['basis' => FundingDocumentPackageSource::WORK, 'period_id' => $this->period, 'source_id' => (int) $source];
+    }
+
+    /** Potvrzená ostatní položka založená ze zůstatku 379 zápisu. */
+    private function originItem(int $entry, float $amount): int
+    {
+        $this->pdo->prepare("INSERT INTO other_items (supplier_id, side, title, document_no, issued_on, due_on, accounting_on, amount, amount_czk, status)
+            VALUES (?, 'payable', 'Synthetic item', 'OP-1', '2026-06-01', '2026-06-01', '2026-06-01', ?, ?, 'confirmed')")->execute([$this->supplier, $amount, $amount]);
+        $item = (int) $this->pdo->lastInsertId();
+        $this->pdo->prepare("INSERT INTO journal_settlement_allocations (supplier_id, entry_id, line_no, account_id, side, kind, doc_type, doc_id, amount) VALUES (?, ?, 1, ?, 'credit', 'origin', 'other_item', ?, ?)")
+            ->execute([$this->supplier, $entry, $this->accounts['379'], $item, $amount]);
+        return $item;
+    }
+
+    private function transaction(float $amount): int
+    {
+        $this->pdo->prepare("INSERT INTO bank_statements (supplier_id, file_name, file_hash, account_number, statement_date, transaction_count, matched_count) VALUES (?, ?, ?, '1000000005/0100', '2026-06-10', 0, 0)")
+            ->execute([$this->supplier, 'syn-' . uniqid() . '.gpc', sha1(uniqid('', true))]);
+        $this->pdo->prepare("INSERT INTO bank_transactions (statement_id, posted_at, amount, currency, description) VALUES (?, '2026-06-10', ?, 'CZK', 'Synthetic payment')")->execute([(int) $this->pdo->lastInsertId(), -$amount]);
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    /** Příloha zápisu se souborem na disku; stejné jméno má stejný obsah jako {@see document()}. */
+    private function file(int $entry, string $name): void
+    {
+        [$sha, $filename, $size] = $this->store($this->c->get(JournalAttachmentStorage::class), $name);
+        $this->pdo->prepare('INSERT INTO journal_entry_attachments (supplier_id, entry_id, filename, original_name, size_bytes, sha256, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$this->supplier, $entry, $filename, $name, $size, $sha, $this->actor]);
+    }
+
+    private function document(string $name, string $type, int $id): void
+    {
+        [$sha, $filename, $size] = $this->store($this->c->get(DocumentStorage::class), $name);
+        $document = $this->c->get(DocumentRepository::class)->insert(['supplier_id' => $this->supplier, 'folder_id' => null, 'title' => $name, 'description' => null,
+            'original_name' => $name, 'filename' => $filename, 'sha256' => $sha, 'mime_type' => 'application/octet-stream', 'size_bytes' => $size, 'doc_type' => 'other', 'uploaded_by' => $this->actor]);
+        $this->pdo->prepare('INSERT INTO document_links (document_id, entity_type, entity_id, supplier_id) VALUES (?, ?, ?, ?)')->execute([$document, $type, $id, $this->supplier]);
+    }
+
+    /** @return array{0:string,1:string,2:int} otisk, jméno v úložišti a velikost */
+    private function store(DocumentStorage|JournalAttachmentStorage $storage, string $name): array
+    {
+        $bytes = '%PDF-1.4 ' . $name;
+        $sha = hash('sha256', $bytes);
+        $filename = substr($sha, 0, 8) . '-' . $name;
+        $path = $storage->pathFor($this->supplier, $sha, $filename);
+        @mkdir(dirname($path), 0775, true);
+        file_put_contents($path, $bytes);
+        $this->files[] = $path;
+        return [$sha, $filename, strlen($bytes)];
+    }
 
     private function attach(int $entry, string $name): void
     {
@@ -456,7 +693,7 @@ final class JointAllocationDocumentListTest extends TestCase
         $this->pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry', supplier_group_id = NULL WHERE id = ?")->execute([$this->supplier]);
         $this->period = $this->c->get(AccountingPeriodRepository::class)->create($this->supplier, 2026, '2026-01-01', '2026-12-31');
         $this->pdo->prepare("INSERT INTO supplier_accounting_frameworks(supplier_id, effective_from, accounting_framework) VALUES (?, '2026-01-01', 'cz_504')")->execute([$this->supplier]);
-        foreach (['321' => 'liability', '343' => 'liability', '518' => 'expense', '602' => 'revenue'] as $code => $type) {
+        foreach (['321' => 'liability', '379' => 'liability', '343' => 'liability', '518' => 'expense', '602' => 'revenue'] as $code => $type) {
             $this->pdo->prepare('INSERT INTO chart_of_accounts(supplier_id, account_code, name, account_type) VALUES (?, ?, ?, ?)')->execute([$this->supplier, (string) $code, 'Synthetic ' . $code, $type]);
             $this->accounts[(string) $code] = (int) $this->pdo->lastInsertId();
         }

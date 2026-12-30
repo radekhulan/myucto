@@ -445,9 +445,13 @@ final class JournalDocumentPackageService
                 $paidBy[$i] = $doc['doc_kind'] === 'cash' ? ['cash', (int) $doc['doc_id']] : ['bank', $tx];
                 $ofMovement = array_map(static fn (array $f): array => $f + ['movement' => $tx], JournalDocumentPaymentFiles::candidates(
                     $dms[$isBank ? 'bank' : 'movement'][$tx] ?? [], $documentFiles, [], $right, $access));
-                $ofRow = JournalDocumentPaymentFiles::candidates(self::linkedDocuments($isBank ? ['doc_kind' => ''] + $doc : $doc, $dms), $documentFiles, [], $right, $access);
-                $payments[$i] = [...($isBank ? [...$ofMovement, ...$ofRow] : [...$ofRow, ...$ofMovement]), ...JournalDocumentPaymentFiles::candidates([], [],
-                    array_merge(...array_map(static fn (int $entryId): array => $attachments[$entryId] ?? [], $doc['entry_ids'])), $right, $access)];
+                [$own, $allocation] = self::splitAllocation($doc);
+                $ofRow = JournalDocumentPaymentFiles::candidates(self::linkedDocuments($isBank ? ['doc_kind' => ''] + $own : $own, $dms), $documentFiles, [], $right, $access);
+                $ofEntries = static fn (array $part): array => array_merge(...array_map(static fn (int $entryId): array => $attachments[$entryId] ?? [], $part['entry_ids']));
+                $payments[$i] = [...($isBank ? [...$ofMovement, ...$ofRow] : [...$ofRow, ...$ofMovement]),
+                    ...JournalDocumentPaymentFiles::candidates([], [], $ofEntries($own), $right, $access),
+                    ...array_map(static fn (array $f): array => $f + ['allocation' => true], JournalDocumentPaymentFiles::candidates(
+                        self::linkedDocuments($allocation, $dms), $documentFiles, $ofEntries($allocation), $right, $access))];
             }
         }
         $payments = $payments !== [] ? $this->paymentFiles->select($supplierId, $payments, null, $readFiles) : [];
@@ -487,6 +491,8 @@ final class JournalDocumentPackageService
                 }
             }
             $denied = $payment['denied'] ?? false;
+            $allocationDenied = $payment['allocation_denied'] ?? false;
+            [$own, $allocation] = self::splitAllocation($doc);
             if ($original !== null) {
                 $allowed = (bool) ($access[$kind === 'invoice' ? 'invoices' : 'purchase_invoices'] ?? false);
                 if (!$allowed) {
@@ -513,7 +519,9 @@ final class JournalDocumentPackageService
             }
 
             if ($linked !== [] && !($access['documents'] ?? false)) {
-                $denied = true;
+                // Nepřístupný dokument alokace neznamená, že má řádek nepřístupný originál.
+                $denied = $denied || self::linkedDocuments($own, $dms) !== [];
+                $allocationDenied = self::linkedDocuments($allocation, $dms) !== [];
             } else {
                 foreach ($linked as $row) {
                     // Hlavní soubor dokumentu a jeho další soubory (přílohy, odpojený podpis).
@@ -572,8 +580,9 @@ final class JournalDocumentPackageService
                 $hashes = static fn (array $part): array => array_column([...array_merge(...array_map(static fn (int $entryId): array => $attachments[$entryId] ?? [], $part['entry_ids'])),
                     ...array_merge(...array_map(static fn (array $row): array => [$row, ...($documentFiles[(int) $row['id']] ?? [])], self::linkedDocuments($part, $dms)))], 'sha256', 'sha256');
                 // Obsah originálu dokladu je originál, i když jeho soubor přišel jen od alokace.
-                $allocationSha = array_diff_key($hashes(['doc_kind' => '', 'doc_id' => 0, 'entry_ids' => $doc['allocation_entry_ids']]), [$original['sha256'] ?? '' => true],
-                    $hashes(['entry_ids' => array_diff($doc['entry_ids'], $doc['allocation_entry_ids'])] + ($kind === 'entry' ? ['doc_kind' => ''] : []) + $doc));
+                // Soubor bankovního pohybu patří řádku platby, i když je připojený také k zápisu alokace.
+                $allocationSha = array_diff_key($hashes($allocation), [$original['sha256'] ?? '' => true], $hashes($own),
+                    $hashes(['doc_kind' => 'movement', 'doc_id' => $movements[$kind][$id] ?? 0, 'entry_ids' => []]));
             }
             $present = array_values(array_filter($files, static fn (array $f): bool => !($f['kind'] === 'original' && $f['path'] === null)));
             $presentSha = array_fill_keys(array_column($present, 'sha256'), true);
@@ -621,7 +630,7 @@ final class JournalDocumentPackageService
                 'our_no'     => (string) ($doc['our_no'] ?? ''),
                 'files'      => $present,
                 'status'     => $status,
-                'partly_denied' => $denied && $status !== self::STATUS_DENIED,
+                'partly_denied' => ($denied || $allocationDenied) && $status !== self::STATUS_DENIED,
                 'file_missing'  => $fileMissing,
                 'shared_in'     => $sharedIn,
                 'statement'     => !$goPay[$i] && ($kind === 'bank' || ($payment['statement'] ?? false)),
@@ -636,6 +645,20 @@ final class JournalDocumentPackageService
             ];
         }
         return $items;
+    }
+
+    /**
+     * Řádek soupisky rozdělený na vlastní část a na zápisy společné alokace, jejichž soubory patří všem dokladům alokace.
+     *
+     * @param array<string,mixed> $doc
+     * @return array{0:array<string,mixed>, 1:array<string,mixed>}
+     */
+    private static function splitAllocation(array $doc): array
+    {
+        $ids = $doc['allocation_entry_ids'] ?? [];
+        // Samostatný zápis alokace je v řádku dokladem i alokací; svoje soubory má jen jako alokace.
+        return [$ids === [] ? $doc : ['entry_ids' => array_values(array_diff($doc['entry_ids'], $ids))] + ($doc['doc_kind'] === 'entry' ? ['doc_kind' => ''] : []) + $doc,
+            ['doc_kind' => '', 'doc_id' => 0, 'entry_ids' => $ids]];
     }
 
     /**
@@ -690,7 +713,8 @@ final class JournalDocumentPackageService
             foreach ($count > 1 ? $rows : [] as $i => $shas) {
                 $out[$i] = ['holder' => $holder, 'shas' => $shas, 'count' => $count, 'payroll' => $payroll];
                 if ($i !== $holder) {
-                    $payments[$i]['files'] = array_values(array_filter($payments[$i]['files'], static fn (array $f): bool => !isset($f['movement'])));
+                    $payments[$i]['files'] = array_values(array_filter($payments[$i]['files'], static fn (array $f): bool => !isset($f['movement'])
+                        && !(($f['allocation'] ?? false) && in_array($f['sha256'], $shas, true))));
                 }
             }
         }
