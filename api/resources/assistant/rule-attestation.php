@@ -26,6 +26,6 @@ return [
     'cash.ai_receipts' => [
         'manual_hash' => '77be8e1f8c59219bf904c054fe2fca710100092c4f095172e3521d618f656da4',
         'runtime_hash' => '5a4f04453d0aa7b4f4d592b4b91f2ae7dfaba2651f66cc06a785ca1909b687fb',
-        'review_hash' => 'b7e88a5366b657e1702c3bf9c8541ce57e568bcd25c3abff2906e5daa4909869',
+        'review_hash' => 'c6e35d10d1a19172fcb02a35f971fbb157d0d4bf6457733d70788d709055a60d',
     ],
 ];

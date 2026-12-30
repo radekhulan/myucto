@@ -1,9 +1,27 @@
 #!/usr/bin/env node
 const { execFileSync } = require('node:child_process');
-const { readFileSync } = require('node:fs');
+const { existsSync, readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
 
 if (!/^(?:git@github\.com:|https:\/\/github\.com\/|ssh:\/\/git@github\.com\/)radekhulan\/myucto(?:\.git)?\/?$/i.test(process.argv[3] ?? '')) process.exit(0);
+
+function checkGeneratedFiles(sha) {
+  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+  if (execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() !== sha) return;
+  const checks = [
+    ['web/tests/i18n-map.test.mjs', 'web/node_modules', process.execPath, 'cd web && npm run gen:i18n'],
+    ['tools/generateAssistantRuleCatalog.php', 'api/vendor', 'php', 'php tools/generateAssistantRuleCatalog.php --print'],
+  ];
+  for (const [script, dependency, runtime, remedy] of checks) {
+    if (!existsSync(resolve(root, script)) || !existsSync(resolve(root, dependency))) continue;
+    try {
+      execFileSync(runtime, [resolve(root, script)], { cwd: root, stdio: 'pipe' });
+    } catch (error) {
+      if (error.code === 'ENOENT') continue;
+      throw new Error(`${script} failed, CI would fail too. Review the change and run: ${remedy}`);
+    }
+  }
+}
 
 try {
   const updates = readFileSync(0, 'utf8').trim().split(/\r?\n/).filter(Boolean).map(line => line.split(/\s+/));
@@ -12,12 +30,13 @@ try {
   if (mainUpdate && !/^0+$/.test(mainUpdate[1])) {
     execFileSync('git', ['merge-base', '--is-ancestor', master, mainUpdate[1]], { stdio: 'pipe' });
     master = mainUpdate[1];
+    checkGeneratedFiles(mainUpdate[1]);
   }
   for (const [, sha, ref] of updates) {
     if (!ref.startsWith('refs/tags/') || /^0+$/.test(sha)) continue;
     execFileSync(process.execPath, [resolve(__dirname, '../tools/release-guard.mjs'), sha, master, ref.slice(10)], { stdio: 'inherit' });
   }
 } catch (error) {
-  console.error(`MyUcto tag push blocked: ${error.message}`);
+  console.error(`MyUcto push blocked: ${error.message}`);
   process.exitCode = 1;
 }
