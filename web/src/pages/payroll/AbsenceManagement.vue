@@ -2988,7 +2988,7 @@ onMounted(loadView)
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 class="font-semibold text-neutral-900">{{ t('payroll_absence.leave.automatic_title') }}</h2>
-            <p class="mt-1 text-sm text-neutral-500">{{ t('payroll_absence.leave.automatic_hint', { through: leaveThrough }) }}</p>
+            <p class="mt-1 text-sm text-neutral-500">{{ t('payroll_absence.leave.automatic_hint', { through: formatDate(leaveThrough) }) }}</p>
           </div>
           <div v-if="canWrite" class="flex flex-wrap gap-2">
             <button type="button" :class="btnOutline('neutral')" :disabled="leaveCandidateLoading" @click="selectAllReadyCandidates">

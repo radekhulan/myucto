@@ -122,7 +122,7 @@ export function payrollDayPlans(
 }
 
 /**
- * Dny schválené nepřítomnosti podle vztahu (jen v rámci `period`).
+ * Dny schválené nebo čekající nepřítomnosti podle vztahu (jen v rámci `period`).
  *
  * Why: „Vyplnit pracovní dny" plnilo osm hodin i do dnů DPN a ošetřovného —
  * v tentýž den tak vznikla práce i nemoc a uživatel musel buňky ručně mazat.
@@ -134,7 +134,7 @@ export function payrollAbsenceDays(
   const result = new Map<number, Set<string>>()
   const days = payrollMonthDays(period)
   for (const absence of absences) {
-    if (absence.status !== 'approved') continue
+    if (absence.status !== 'approved' && absence.status !== 'requested') continue
     const set = result.get(absence.employment_id) ?? new Set<string>()
     for (const day of days) {
       if (day.date >= absence.date_from && day.date <= absence.date_to) set.add(day.date)

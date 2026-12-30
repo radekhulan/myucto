@@ -26,11 +26,40 @@ describe('EmploymentCalendarEditor', () => {
     await wrapper.get('[data-test="employment-calendar-editor"]').trigger('click')
     await flushPromises()
     expect(mock.draft).toHaveBeenLastCalledWith(7, '2099-01-03')
-    await wrapper.get('[data-test="employment-calendar-day-3"]').setValue('420')
+    await wrapper.get('[data-test="employment-calendar-day-3"]').setValue('7:00')
     await wrapper.get('[data-test="employment-calendar-form"]').trigger('submit')
     await flushPromises()
     expect(mock.save).toHaveBeenCalledWith(7, { ...calendar, week_pattern: { ...calendar.week_pattern, 3: 420 } })
     expect(mock.success).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
+  it('první kalendář začne prvním dnem vztahu v měsíci a zadává se v hodinách', async () => {
+    mock.draft.mockReset()
+    mock.save.mockReset().mockResolvedValue({ id: 9 })
+    mock.draft.mockImplementation((_id: number, date: string) => Promise.resolve({
+      name: 'Syntetický rozvrh', timezone: 'Europe/Prague', schedule_type: 'regular', valid_from: date, valid_to: null,
+      row_version: 0, month_row_version: 0, week_pattern: { 1: 240, 2: 240, 3: 240, 4: 240, 5: 240, 6: 0, 7: 0 },
+      days: [], month_open: true, current_valid_from: null,
+    }))
+    const wrapper = mount(EmploymentCalendarEditor, {
+      props: { employmentId: 7, startDate: '2098-01-01', endDate: null, date: '2099-01-21' },
+      global: { stubs: { DateInput: true, Modal: { template: '<div><slot /></div>' } } },
+    })
+    await wrapper.get('[data-test="employment-calendar-editor"]').trigger('click')
+    await flushPromises()
+    expect(mock.draft).toHaveBeenLastCalledWith(7, '2099-01-01')
+    expect(wrapper.text()).toContain('payroll.time.calendar.first_valid_from')
+    const monday = wrapper.get('[data-test="employment-calendar-day-1"]')
+    expect((monday.element as HTMLInputElement).value).toBe('4')
+    await monday.setValue('7,5')
+    await wrapper.get('[data-test="employment-calendar-day-2"]').setValue('osm')
+    await wrapper.get('[data-test="employment-calendar-form"]').trigger('submit')
+    expect(mock.save).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="employment-calendar-day-2"]').setValue('8')
+    await wrapper.get('[data-test="employment-calendar-form"]').trigger('submit')
+    await flushPromises()
+    expect(mock.save.mock.calls[0][1]).toMatchObject({ valid_from: '2099-01-01', week_pattern: { 1: 450, 2: 480, 3: 240, 6: 0 } })
     wrapper.unmount()
   })
 })

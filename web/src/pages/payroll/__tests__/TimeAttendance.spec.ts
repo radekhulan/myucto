@@ -2101,22 +2101,57 @@ describe('TimeAttendance — měsíční mřížka', () => {
     expect(cell('2026-09-11')).toBe('8')
     expect(cell('2026-09-14')).toBe('')
     expect(cell('2026-09-25')).toBe('')
-    expect(cell('2026-09-29')).toBe('8')
-    // Září 2026 má 22 pracovních dnů, deset z nich pokrývá schválená DPN.
+    // Čekající žádost se neplní také, jinak by po schválení byla v týž den práce i volno.
+    expect(cell('2026-09-29')).toBe('')
+    // Září 2026 má 22 pracovních dnů, dvanáct z nich pokrývá DPN a žádost.
     expect(wrapper.get('[data-test="grid-save"]').text()).toContain('payroll.time.grid.save')
     expect(wrapper.get('[data-test="grid-note"]').text()).toContain('payroll.time.grid.skipped_absence')
-    expect(wrapper.text()).toContain('96:00')
+    expect(wrapper.text()).toContain('80:00')
 
-    await wrapper.get('[data-test="grid-cell-12-2026-09-29"]').setValue('')
+    await wrapper.get('[data-test="grid-cell-12-2026-09-28"]').setValue('')
     await flushPromises()
-    expect(wrapper.text()).toContain('88:00')
+    expect(wrapper.text()).toContain('72:00')
+    m.routeQuery = {}
+    wrapper.unmount()
+  })
+
+  it('bez kalendáře hodiny neodhaduje a nabídne založení kalendářů podle úvazku', async () => {
+    m.routeQuery = { period: '2026-12' }
+    m.saveTimeCalendar.mockReset()
+    const page = gridPage(['Poloviční úvazek', 'Dohodář', 'Jednatel', 'Bez úvazku'])
+    page.items.forEach((item: any) => { item.calendar = null })
+    page.items[1].employment.relation_type = 'dpp'
+    page.items[2].employment.relation_type = 'statutory_body'
+    m.timeMonth.mockResolvedValue(page)
+    m.absencesPage.mockResolvedValue({ absences: [], total: 0, limit: 200, offset: 0 })
+    m.saveTimeCalendar.mockImplementation((id: number) => id === 15
+      ? Promise.reject({ response: { data: { error: { message: 'Doplňte úvazek na kartě vztahu.' } } } })
+      : Promise.resolve({ id: 1 }))
+    const wrapper = mount(TimeAttendance, GRID_MOUNT)
+    await flushPromises()
+
+    await wrapper.findAll('button').find(button => button.text() === 'payroll.time.grid.fill_workdays')!.trigger('click')
+    await flushPromises()
+    for (const id of [12, 13, 14, 15]) {
+      expect((wrapper.get(`[data-test="grid-cell-${id}-2026-12-01"]`).element as HTMLInputElement).value).toBe('')
+    }
+    expect(wrapper.get('[data-test="grid-note"]').text()).toContain('payroll.time.grid.skipped_without_calendar')
+    expect(wrapper.get('[data-test="grid-note"]').text()).toContain('payroll.time.grid.skipped_without_schedule')
+
+    await wrapper.get('[data-test="create-missing-calendars"]').trigger('click')
+    await flushPromises()
+    expect(m.saveTimeCalendar.mock.calls).toEqual([
+      [12, { from_terms: true, period: '2026-12' }],
+      [15, { from_terms: true, period: '2026-12' }],
+    ])
+    expect(wrapper.get('[data-test="missing-calendars"]').text()).toContain('Doplňte úvazek na kartě vztahu.')
     m.routeQuery = {}
     wrapper.unmount()
   })
 
   function gridPage(names: string[]) {
     return {
-      items: names.map((name, index) => ({ ...row(12 + index, name), entries: [] })),
+      items: names.map((name, index) => ({ ...row(12 + index, name), calendar: { id: 1, row_version: 1, days: [] }, entries: [] })),
       total: names.length,
       limit: 25,
       offset: 0,
@@ -2226,7 +2261,7 @@ describe('TimeAttendance — měsíční mřížka', () => {
 
     expect(m.saveTimeEntryBatch).toHaveBeenCalledTimes(1)
     const payload = m.saveTimeEntryBatch.mock.calls[0][0]
-    // Bez kalendáře se odhaduje pondělí až pátek — v žádném měsíci jich není
+    // Pracovní dny jsou pondělí až pátek — v žádném měsíci jich není
     // míň než dvacet a víc než třiadvacet.
     expect(payload.cells.length).toBeGreaterThanOrEqual(20)
     expect(payload.cells.length).toBeLessThanOrEqual(23)

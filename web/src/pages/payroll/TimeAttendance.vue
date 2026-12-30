@@ -1127,6 +1127,52 @@ async function createCalendar(item: PayrollTimeOverviewItem) {
   }
 }
 
+/** Shodné s PayrollEmploymentCalendarProvisioner: dohody a orgány kalendář z úvazku nedostávají. */
+const CALENDAR_FROM_TERMS_RELATIONS = ['employment', 'small_scale_employment']
+function missingCalendar(item: PayrollTimeOverviewItem): boolean {
+  return !item.calendar
+    && item.month.status === 'open'
+    && CALENDAR_FROM_TERMS_RELATIONS.includes(item.employment.relation_type)
+}
+const missingCalendarItems = computed(() => visibleItems.value.filter(missingCalendar))
+const missingCalendarHasMore = computed(() => total.value > visibleItems.value.length)
+const calendarFailures = ref<Array<{ id: number; name: string; message: string }>>([])
+
+async function createMissingCalendars() {
+  if (saving.value) return
+  saving.value = true
+  calendarFailures.value = []
+  const requestedPeriod = period.value
+  const failures: Array<{ id: number; name: string; message: string }> = []
+  let created = 0
+  try {
+    const items = missingCalendarHasMore.value
+      ? (await loadAllOpenItems()).filter(missingCalendar)
+      : missingCalendarItems.value
+    for (const item of items) {
+      try {
+        await payrollApi.saveTimeCalendar(item.employment.id, { from_terms: true, period: requestedPeriod })
+        created += 1
+      } catch (error: any) {
+        failures.push({
+          id: item.employment.id,
+          name: item.employment.full_name,
+          message: error?.response?.data?.error?.message || t('payroll.time.calendar.failed'),
+        })
+      }
+    }
+    if (created > 0) toast.success(t('payroll.time.calendar.bulk_created', { count: created }))
+    if (requestedPeriod !== period.value) return
+    calendarFailures.value = failures
+    await load()
+  } catch (error: any) {
+    toast.error(error?.response?.data?.error?.message || t('payroll.time.load_failed'))
+  } finally {
+    saving.value = false
+  }
+}
+watch(period, () => { calendarFailures.value = [] })
+
 function openApproval(item: PayrollTimeOverviewItem) {
   const preview = item.jmhz_work_summary.preview
   const suggestions = preview?.suggestions
@@ -2441,7 +2487,7 @@ function focusGridCell(row: number, column: number) {
  */
 async function fillWorkdays(onlyEmploymentIds?: Set<number>) {
   if (gridFillBlockedReason.value) return
-  // Dny schválené nepřítomnosti (DPN, ošetřovné, dovolená…) se neplní — jinak
+  // Dny schválené i čekající nepřítomnosti (DPN, ošetřovné, dovolená…) se neplní — jinak
   // by v tentýž den vznikla práce i nemoc. Nepřítomnosti se čtou až tady, ať
   // přehled docházky kvůli nim nezpomalí.
   let absenceDays = new Map<number, Set<string>>()
@@ -2454,11 +2500,16 @@ async function fillWorkdays(onlyEmploymentIds?: Set<number>) {
   let filled = 0
   let skippedAbsence = 0
   let withoutCalendar = 0
+  let withoutSchedule = 0
   const drafts = { ...gridDrafts.value }
   for (const row of gridRows.value) {
     if (row.item.month.status !== 'open' || !usesDailyEntries(row.item)) continue
     if (onlyEmploymentIds && !onlyEmploymentIds.has(row.item.employment.id)) continue
-    if (!row.item.calendar) withoutCalendar += 1
+    if (!row.item.calendar) {
+      if (missingCalendar(row.item)) withoutCalendar += 1
+      else withoutSchedule += 1
+      continue
+    }
     const absent = absenceDays.get(row.item.employment.id)
     for (const day of gridDays.value) {
       const cell = row.cells.get(day.date)
@@ -2470,17 +2521,17 @@ async function fillWorkdays(onlyEmploymentIds?: Set<number>) {
         skippedAbsence += 1
         continue
       }
-      drafts[key] = formatPayrollGridHours(row.plannedMinutes(day.date) || GRID_FALLBACK_MINUTES)
+      drafts[key] = formatPayrollGridHours(row.plannedMinutes(day.date))
       filled += 1
     }
   }
   gridDrafts.value = drafts
-  const note = withoutCalendar > 0
-    ? t('payroll.time.grid.filled_without_calendar', { count: filled, people: withoutCalendar })
-    : t('payroll.time.grid.filled', { count: filled })
-  gridNote.value = skippedAbsence > 0
-    ? `${note} ${t('payroll.time.grid.skipped_absence', { count: skippedAbsence })}`
-    : note
+  gridNote.value = [
+    t('payroll.time.grid.filled', { count: filled }),
+    withoutCalendar > 0 ? t('payroll.time.grid.skipped_without_calendar', { count: withoutCalendar }) : '',
+    withoutSchedule > 0 ? t('payroll.time.grid.skipped_without_schedule', { count: withoutSchedule }) : '',
+    skippedAbsence > 0 ? t('payroll.time.grid.skipped_absence', { count: skippedAbsence }) : '',
+  ].filter(Boolean).join(' ')
 }
 
 /** Schválené i neschválené nepřítomnosti měsíce, po stránkách po dvou stech. */
@@ -3115,6 +3166,23 @@ onMounted(async () => {
         </button>
       </div>
     </Modal>
+
+    <section v-if="!historyVisible && currentOverview && !loadFailed && (missingCalendarItems.length || calendarFailures.length)"
+      class="space-y-2 rounded-xl border border-warning-200 bg-warning-50 p-4 text-sm text-warning-800" data-test="missing-calendars">
+      <div v-if="missingCalendarItems.length" class="flex flex-wrap items-center justify-between gap-3">
+        <div class="max-w-prose">
+          <p class="font-medium">{{ t('payroll.time.calendar.missing_title', { count: missingCalendarItems.length }) }}</p>
+          <p class="mt-1">{{ t('payroll.time.calendar.missing_hint') }}</p>
+        </div>
+        <button v-if="canWrite" type="button" :class="btnFilled('primary')" :disabled="saving || loading" data-test="create-missing-calendars" @click="createMissingCalendars">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.calendar" /></svg>
+          {{ missingCalendarHasMore ? t('payroll.time.calendar.create_missing_all') : t('payroll.time.calendar.create_missing', { count: missingCalendarItems.length }) }}
+        </button>
+      </div>
+      <ul v-if="calendarFailures.length" role="alert" class="space-y-1 text-danger-700">
+        <li v-for="failure in calendarFailures" :key="failure.id"><strong>{{ failure.name }}</strong> · {{ failure.message }}</li>
+      </ul>
+    </section>
 
     <ul v-if="shiftPlanFailures.length" role="alert" class="space-y-1 rounded-xl border border-danger-200 bg-danger-50 p-4 text-sm text-danger-700">
       <li v-for="failure in shiftPlanFailures" :key="failure.name"><strong>{{ failure.name }}</strong> · {{ failure.message }}</li>
