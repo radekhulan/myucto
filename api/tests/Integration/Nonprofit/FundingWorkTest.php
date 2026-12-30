@@ -15,6 +15,7 @@ use MyInvoice\Security\RoutePermissionMap;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Nonprofit\Funding\FundingService;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkException;
+use MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkLedger;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
@@ -416,6 +417,38 @@ final class FundingWorkTest extends TestCase
         $detail = $this->work->relinkAllocation($this->supplier, $this->period, $allocation['id'], $cost, 80000, $allocation['row_version'], $this->actor);
         self::assertSame('ok', $detail['allocations'][0]['state']);
         self::assertSame(80000, $detail['totals']['documented_cents']);
+    }
+
+    /** Počet dobropisů: bez dobropisu 0, nezaúčtovaný 0, zaúčtovaný 1, stornovaný 0. */
+    public function testCreditNoteCountFollowsPostingAndReversal(): void
+    {
+        $invoice = $this->purchaseInvoice('invoice', null);
+        $line = $this->post('518', '1000.00', '2026-06-01', -1, null, ['purchase_invoice', $invoice]);
+        $count = function () use ($line): int {
+            $q = $this->pdo->prepare('SELECT ' . FundingWorkLedger::creditNotesSql() . ' FROM journal_entries e JOIN journal_entry_lines l ON l.entry_id = e.id WHERE l.id = ?');
+            $q->execute([$line]);
+            return (int) $q->fetchColumn();
+        };
+        self::assertSame(0, $count(), 'Bez dobropisu.');
+        $note = $this->purchaseInvoice('credit_note', $invoice);
+        self::assertSame(0, $count(), 'Nezaúčtovaný dobropis.');
+        $noteLine = $this->post('321', '200.00', '2026-06-10', null, null, ['purchase_invoice', $note]);
+        self::assertSame(1, $count(), 'Zaúčtovaný dobropis.');
+        $entry = (int) $this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id = ' . $noteLine)->fetchColumn();
+        $this->pdo->prepare('UPDATE journal_entries SET reversed_by = ? WHERE id = ?')->execute([(int) $this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id = ' . $line)->fetchColumn(), $entry]);
+        self::assertSame(0, $count(), 'Stornovaný dobropis.');
+    }
+
+    /** Dobropisy se hledají od faktury přes idx_pi_parent, ne průchodem deníku pro každou vazbu. */
+    public function testCreditNoteCountStartsFromTheInvoiceIndex(): void
+    {
+        $q = $this->pdo->prepare('EXPLAIN SELECT ' . FundingWorkLedger::creditNotesSql() . ' FROM journal_entries e WHERE e.supplier_id = ? AND e.period_id = ?');
+        $q->execute([$this->supplier, $this->period]);
+        $plan = array_values(array_filter($q->fetchAll(PDO::FETCH_ASSOC), static fn(array $r): bool => in_array($r['table'], ['cn', 'ce'], true)));
+        self::assertSame([['cn', 'ref', 'idx_pi_parent'], ['ce', 'ref', 'idx_je_supplier_source']],
+            array_map(static fn(array $r): array => [$r['table'], $r['type'], $r['key']], $plan), json_encode($plan));
+        // Plán bez vynucení závisí na statistikách databáze (dobropisy jiných testů), znění dotazu ne.
+        self::assertMatchesRegularExpression('/cn FORCE INDEX \(idx_pi_parent\)\s+STRAIGHT_JOIN journal_entries ce FORCE INDEX \(idx_je_supplier_source\)/', FundingWorkLedger::creditNotesSql());
     }
 
     /** Rozhodnutí uživatele 23. 11. (2): po odúčtování a novém zaúčtování dokladu nabídne Navázat znovu řádek nového zápisu. */
