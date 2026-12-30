@@ -1,4 +1,4 @@
-import type { LicenseStatus } from './license'
+import type { LicenseStatus, SubscriptionInfo } from './license'
 
 /** Výchozí cílový počet uživatelů: na stropu o jednoho víc, při přečerpání skutečný počet. */
 export function nextUserCount(status: Pick<LicenseStatus, 'users_active' | 'users_licensed'>): number {
@@ -15,4 +15,9 @@ export function mergeLicenseStatus(previous: LicenseStatus | null, next: License
   if (!previous || previous.instance_id !== next.instance_id) return next
   const { instance, company, development } = previous
   return { ...(instance ? { instance } : {}), ...(company ? { company } : {}), ...(development === undefined ? {} : { development }), ...next }
+}
+
+/** Běžící předplatné bez uložené karty: zadá se při platbě změny a uloží se. */
+export function needsNewCard(subscription: SubscriptionInfo | null | undefined): boolean {
+  return subscription?.state === 'active' && subscription.comped !== true && subscription.card_on_file === false
 }

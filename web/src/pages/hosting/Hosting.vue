@@ -32,7 +32,7 @@ import {
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { useSessionAwarePolling } from '@/composables/useSessionAwarePolling'
 import PayAgainNotice from './PayAgainNotice.vue'
-import { nextUserCount } from '@/api/licenseUsers'
+import { nextUserCount, needsNewCard } from '@/api/licenseUsers'
 
 /**
  * Předplatné a provoz — co zákazník má, co mu dochází a co s tím (H-31).
@@ -228,7 +228,8 @@ function showPayLink(failure: { code: string | null; payUrl: string | null }): v
  * Zrušené, ale zaplacené předplatné (typicky roční s jednorázovou úhradou) nemá
  * kartu, ze které by šel doplatek strhnout. Změna se platí jednorázově na bráně.
  */
-const paysOnce = computed(() => status.value?.subscription?.state === 'cancelled')
+const savesNewCard = computed(() => needsNewCard(status.value?.subscription))
+const paysOnce = computed(() => status.value?.subscription?.state === 'cancelled' || savesNewCard.value)
 
 /** Okno pro bránu se musí otevřít hned po kliknutí, později ho prohlížeč zablokuje. */
 function openCheckoutTab(amount: number | null): Window | null {
@@ -1342,7 +1343,7 @@ watch(previewScenario, (scenario) => {
         </div>
         <div v-if="storageError" class="mt-4 rounded-md border border-danger-500/40 bg-danger-50 p-3 text-sm text-danger-600" data-hosting-storage-error>
           {{ storageError }}
-          <PayAgainNotice v-if="payUrl" :href="payUrl" :card-required="payCardRequired" :previous="payPrevious" />
+          <PayAgainNotice v-if="payUrl" :href="payUrl" :saves-card="savesNewCard" :card-required="payCardRequired" :previous="payPrevious" />
         </div>
 
         <p v-if="!links?.subscription && !links?.expand_storage" class="mt-3 text-xs text-neutral-500">
@@ -1451,7 +1452,7 @@ watch(previewScenario, (scenario) => {
         </div>
         <div v-if="performanceError" class="mt-4 rounded-md border border-danger-500/40 bg-danger-50 p-3 text-sm text-danger-600" data-hosting-performance-error>
           {{ performanceError }}
-          <PayAgainNotice v-if="payUrl" :href="payUrl" :card-required="payCardRequired" :previous="payPrevious" />
+          <PayAgainNotice v-if="payUrl" :href="payUrl" :saves-card="savesNewCard" :card-required="payCardRequired" :previous="payPrevious" />
         </div>
       </section>
 
@@ -1486,7 +1487,7 @@ watch(previewScenario, (scenario) => {
         <p v-if="tierMessage" class="mt-3 text-sm text-success-700">{{ tierMessage }}</p>
         <div v-if="tierError" class="mt-3 text-sm text-danger-600">
           {{ tierError }}
-          <PayAgainNotice v-if="payUrl" :href="payUrl" :card-required="payCardRequired" :previous="payPrevious" />
+          <PayAgainNotice v-if="payUrl" :href="payUrl" :saves-card="savesNewCard" :card-required="payCardRequired" :previous="payPrevious" />
         </div>
         <p v-if="previewing" class="mt-2 text-xs text-neutral-800">{{ t('hosting.preview_no_orders') }}</p>
       </section>
@@ -1537,7 +1538,7 @@ watch(previewScenario, (scenario) => {
         <div v-if="userDone" class="mt-4 rounded-md border border-success-500/40 bg-success-50 p-3 text-sm text-success-700">{{ userDone }}</div>
         <div v-if="userError" class="mt-4 rounded-md border border-danger-500/40 bg-danger-50 p-3 text-sm text-danger-600">
           {{ userError }}
-          <PayAgainNotice v-if="payUrl" :href="payUrl" :card-required="payCardRequired" :previous="payPrevious" />
+          <PayAgainNotice v-if="payUrl" :href="payUrl" :saves-card="savesNewCard" :card-required="payCardRequired" :previous="payPrevious" />
         </div>
       </section>
 

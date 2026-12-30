@@ -23,7 +23,7 @@ final class UpgradeLicenseAction
      * Sdílí ji všechny placené změny licence (místa, úložiště, tarif, Mzdy).
      */
     public const CARD_PAYMENT_REQUIRED_MESSAGE = 'Předplatné nemá uloženou platební kartu, změnu proto '
-        . 'zaplatíte jednorázově kartou. Otevřete odkaz k platbě.';
+        . 'zaplatíte kartou na platební stránce. Otevřete odkaz k platbě.';
     public const UPGRADE_IN_PROGRESS_MESSAGE = 'Předchozí změna licence se ještě zpracovává. Zkuste to prosím za chvíli.';
     public const PREVIOUS_PAYMENT_OPEN_MESSAGE = 'Máte otevřenou platbu za jinou změnu předplatného. '
         . 'Dokončete ji, nebo ji na platební stránce zrušte a cenu si nechte spočítat znovu.';

@@ -29,10 +29,10 @@ final class CardPaymentRequiredMessageTest extends TestCase
     }
 
     #[DataProvider('changeMessages')]
-    public function testEveryChangeExplainsOneOffCardPayment(string $message): void
+    public function testEveryChangeExplainsCardPayment(string $message): void
     {
         self::assertSame(UpgradeLicenseAction::CARD_PAYMENT_REQUIRED_MESSAGE, $message);
-        self::assertStringContainsString('jednorázově kartou', $message);
+        self::assertStringContainsString('zaplatíte kartou na platební stránce', $message);
         self::assertStringNotContainsString('znovu', $message);
     }
 

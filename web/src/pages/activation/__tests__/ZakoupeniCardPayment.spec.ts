@@ -417,6 +417,37 @@ describe('zrušené, ale zaplacené předplatné', () => {
     expect(payroll.text()).not.toContain(not)
   })
 
+  it.each(['uživatelé', 'tarif', 'mzdy'])('běžící předplatné bez karty: %s zaplatí novou kartou a ta se uloží', async (kind) => {
+    api.status.mockResolvedValue({
+      ...status(invoicePaid({ state: 'active', auto_renew: true, card_on_file: false })),
+      payroll_enabled: true, payroll_max_employees: 25, payroll_users_active: 1,
+    })
+    api.payrollQuote.mockResolvedValue({ new_enabled: true, new_max_employees: 25, amount: 100, currency: 'CZK', quote_token: 'q', scheduled: false })
+    api.upgrade.mockRejectedValue(cardPaymentRequired())
+    api.changeTier.mockRejectedValue(cardPaymentRequired())
+    api.changePayroll.mockRejectedValue(cardPaymentRequired())
+    const wrapper = await mountPage()
+    const section = wrapper.get({ uživatelé: '#upgrade', tarif: '#tier-change', mzdy: '#payroll-addon' }[kind]!)
+    if (kind === 'tarif') await section.get('select').setValue('multi10')
+    await section.get('button').trigger('click')
+    await flushPromises()
+    const pay = section.findAll('button').find(button => button.text().includes('license.pay_once_cta'))!
+    expect(section.text()).not.toContain('license.upgrade_pay_cta')
+    await pay.trigger('click')
+    await flushPromises()
+    expect(checkoutTab.location.replace).toHaveBeenCalledWith(PAY_URL)
+    expect(section.text()).toContain('license.card_payment_saved_hint')
+    expect(section.text()).not.toContain('license.card_payment_hint')
+  })
+
+  it.each([undefined, true])('s uloženou kartou (%s) se dál strhává z ní', async (card) => {
+    api.status.mockResolvedValue(status(invoicePaid({ state: 'active', auto_renew: true, card_on_file: card })))
+    const wrapper = await mountPage()
+    await wrapper.get('#upgrade button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('#upgrade').text()).toContain('license.upgrade_pay_cta')
+  })
+
   it('po návratu na Zakoupení nabídne existující doplatek bez nové objednávky', async () => {
     api.status.mockResolvedValue({ ...status(invoicePaid({ state: 'active', auto_renew: true })), payroll_enabled: true })
     api.payrollPaymentRetry.mockResolvedValue({ order_id: '232', pay_url: PAY_URL })

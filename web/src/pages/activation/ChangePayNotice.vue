@@ -5,12 +5,13 @@
  * `cardRequired`: předplatné placené fakturou nemá uloženou kartu. Nejde
  * o chybu — změna se zaplatí jednorázově kartou, předplatné se dál platí
  * fakturou a konec období zůstává. Proto informativní, ne chybový tón.
+ * `savesCard`: běžící předplatné bez karty, zadaná karta se uloží pro obnovy.
  * Jinak uložená karta neprošla a doplatek se zaplatí jinou.
  */
 import { useI18n } from 'vue-i18n'
 import { ICONS, btnFilled } from '@/components/ui/buttonStyles'
 
-defineProps<{ href: string; cardRequired: boolean; message: string; keepSavedCard?: boolean; previous?: boolean }>()
+defineProps<{ href: string; cardRequired: boolean; message: string; keepSavedCard?: boolean; previous?: boolean; savesCard?: boolean }>()
 
 const { t } = useI18n()
 </script>
@@ -29,6 +30,6 @@ const { t } = useI18n()
       </a>
     </div>
     <p v-if="previous" class="mt-2 text-xs text-neutral-600">{{ t('license.previous_payment_hint') }}</p>
-    <p v-else-if="cardRequired && !keepSavedCard" class="mt-2 text-xs text-neutral-600">{{ t('license.card_payment_hint') }}</p>
+    <p v-else-if="cardRequired && !keepSavedCard" class="mt-2 text-xs text-neutral-600">{{ t(savesCard ? 'license.card_payment_saved_hint' : 'license.card_payment_hint') }}</p>
   </div>
 </template>

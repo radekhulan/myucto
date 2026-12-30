@@ -83,6 +83,8 @@ export interface SubscriptionInfo {
   resumable?: boolean
   /** Přidělené předplatné za 0 Kč, fakturované mimo systém. Starší server pole neposílá. */
   comped?: boolean
+  /** Uložená karta pro doplatky. Starší server pole neposílá. */
+  card_on_file?: boolean
 }
 
 /**

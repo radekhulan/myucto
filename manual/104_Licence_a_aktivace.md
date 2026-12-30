@@ -132,6 +132,10 @@ licence na pozadí. Od dalšího cyklu se účtuje plná nová cena.
 **Zaplatit kartou**. Kartou se zaplatí jen tato změna, předplatné se dál platí
 fakturou.
 
+**Běžící předplatné bez uložené karty:** po potvrzení klikněte na **Zaplatit
+kartou** a na platební stránce zadejte kartu. Zaplatíte jen poměrný doplatek.
+Karta se uloží pro příští obnovu předplatného i další doplatky.
+
 > [!WARNING]
 > Snížení počtu uživatelů, tarifu nebo prostoru se neprojeví uprostřed už
 > zaplaceného období. Naplánuje se od začátku dalšího fakturačního období

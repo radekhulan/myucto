@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { licenseApi, type AnnualSwitchQuote, type LicenseStatus, type LicenseStateKind, type PayrollPaymentRetry, type PayrollQuote, type TierQuote, type UpgradeQuote } from '@/api/license'
-import { mergeLicenseStatus, nextUserCount } from '@/api/licenseUsers'
+import { mergeLicenseStatus, needsNewCard, nextUserCount } from '@/api/licenseUsers'
 import { formatQuotaBytes } from '@/api/storageQuota'
 import { ensureInstanceDunning, instanceStatus } from '@/api/instanceStatus'
 import { resolveBillingNarrative } from '@/api/instanceHealth'
@@ -227,6 +227,10 @@ const paidCancelledSubscription = computed(() => {
     && sub.valid_until !== null
     && sub.valid_until * 1000 > Date.now()
 })
+
+const savesNewCard = computed(() => needsNewCard(subscription.value))
+/** Změna se platí na platební bráně, ne stržením z uložené karty. */
+const paysAtCheckout = computed(() => paidCancelledSubscription.value || savesNewCard.value)
 
 /** Navýšení má smysl jen u placeného předplatného (aktivní klíč). */
 const canUpgrade = computed(() => {
@@ -526,7 +530,7 @@ function errPayLink(e: unknown): ChangePayLink | null {
 
 /** Bez uložené karty se platí na bráně; okno musí vzniknout hned po kliknutí. */
 function openChangeTab(amount: number | null): Window | null {
-  if (!paidCancelledSubscription.value || !amount || amount <= 0) return null
+  if (!paysAtCheckout.value || !amount || amount <= 0) return null
   const tab = window.open('', '_blank')
   if (tab) tab.opener = null
   return tab
@@ -563,7 +567,7 @@ async function calcQuote() {
 async function doUpgrade() {
   if (upgrading.value || !quote.value) return
   const n = quote.value.new_users
-  if (!confirm(t(quote.value.scheduled ? 'license.capacity_schedule_confirm' : paidCancelledSubscription.value ? 'license.upgrade_confirm_once' : 'license.upgrade_confirm', { n }))) return
+  if (!confirm(t(quote.value.scheduled ? 'license.capacity_schedule_confirm' : paysAtCheckout.value ? 'license.upgrade_confirm_once' : 'license.upgrade_confirm', { n }))) return
   const tab = openChangeTab(quote.value.amount)
   upgrading.value = true
   upgradeError.value = null
@@ -634,7 +638,7 @@ async function calcTierQuote(): Promise<void> {
 async function applyTierChange(): Promise<void> {
   const quote = tierQuote.value
   if (!quote || tierBusy.value) return
-  if (!confirm(t(quote.scheduled ? 'license.tier_schedule_confirm' : paidCancelledSubscription.value ? 'license.tier_change_confirm_once' : 'license.tier_change_confirm'))) return
+  if (!confirm(t(quote.scheduled ? 'license.tier_schedule_confirm' : paysAtCheckout.value ? 'license.tier_change_confirm_once' : 'license.tier_change_confirm'))) return
   const tab = openChangeTab(quote.amount)
   tierBusy.value = true
   tierError.value = null
@@ -1624,11 +1628,11 @@ onMounted(async () => {
           <p v-if="payrollQuote.recurring_delta !== null" class="mt-1 text-neutral-500">{{ t('license.payroll_recurring_delta', { amount: fmtAmount(payrollQuote.recurring_delta, payrollQuote.currency) }) }}</p>
           <button type="button" :disabled="payrollBusy" :class="[btnFilled(payrollQuote.scheduled ? 'warning' : 'success'), 'mt-3']" @click="applyPayrollChange">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
-            {{ t(payrollQuote.scheduled ? 'license.schedule_change_cta' : paidCancelledSubscription ? 'license.pay_once_cta' : 'license.upgrade_pay_cta') }}
+            {{ t(payrollQuote.scheduled ? 'license.schedule_change_cta' : paysAtCheckout ? 'license.pay_once_cta' : 'license.upgrade_pay_cta') }}
           </button>
         </div>
         <p v-if="payrollSuccess" class="mt-3 rounded-md border border-success-300 bg-success-50 p-3 text-sm text-success-700">{{ payrollSuccess }}</p>
-        <ChangePayNotice v-if="payrollError && payrollPayLink" :href="payrollPayLink.url" :card-required="payrollPayLink.cardRequired" :previous="payrollPayLink.previous" :message="payrollError" />
+        <ChangePayNotice v-if="payrollError && payrollPayLink" :href="payrollPayLink.url" :saves-card="savesNewCard" :card-required="payrollPayLink.cardRequired" :previous="payrollPayLink.previous" :message="payrollError" />
         <div v-else-if="payrollError" class="mt-3 rounded-md border border-danger-500/40 bg-danger-50 p-3 text-sm text-danger-600">
           <p>{{ payrollError }}</p>
           <a v-if="payrollBuyUrl" :href="checkoutUrl(payrollBuyUrl, true)" :class="[btnFilled('success'), 'mt-3']">
@@ -1660,11 +1664,11 @@ onMounted(async () => {
           <p v-if="tierQuote.effective_at" class="mt-1 text-neutral-500">{{ t('license.effective_at', { date: fmtEffective(tierQuote.effective_at) }) }}</p>
           <button type="button" :disabled="tierBusy" :class="[btnFilled(tierQuote.scheduled ? 'warning' : 'success'), 'mt-3']" @click="applyTierChange">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
-            {{ tierQuote.scheduled ? t('license.schedule_change_cta') : t(paidCancelledSubscription ? 'license.pay_once_cta' : 'license.upgrade_pay_cta') }}
+            {{ tierQuote.scheduled ? t('license.schedule_change_cta') : t(paysAtCheckout ? 'license.pay_once_cta' : 'license.upgrade_pay_cta') }}
           </button>
         </div>
         <p v-if="tierSuccess" class="mt-3 rounded-md border border-success-300 bg-success-50 p-3 text-sm text-success-700">{{ tierSuccess }}</p>
-        <ChangePayNotice v-if="tierError && tierPayLink" :href="tierPayLink.url" :card-required="tierPayLink.cardRequired" :previous="tierPayLink.previous" :message="tierError" />
+        <ChangePayNotice v-if="tierError && tierPayLink" :href="tierPayLink.url" :saves-card="savesNewCard" :card-required="tierPayLink.cardRequired" :previous="tierPayLink.previous" :message="tierError" />
         <p v-else-if="tierError" class="mt-3 rounded-md border border-danger-500/40 bg-danger-50 p-3 text-sm text-danger-600">{{ tierError }}</p>
       </section>
 
@@ -1737,14 +1741,14 @@ onMounted(async () => {
             :class="[btnFilled('success'), 'mt-3']"
           >
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
-            {{ upgrading ? t('license.upgrading') : t(quote.scheduled ? 'license.schedule_change_cta' : paidCancelledSubscription ? 'license.pay_once_cta' : 'license.upgrade_pay_cta') }}
+            {{ upgrading ? t('license.upgrading') : t(quote.scheduled ? 'license.schedule_change_cta' : paysAtCheckout ? 'license.pay_once_cta' : 'license.upgrade_pay_cta') }}
           </button>
         </div>
 
         <div v-if="upgradeSuccess" class="mt-3 rounded-md bg-success-50 border border-success-300 p-3 text-sm text-success-700">
           {{ upgradeSuccess }}
         </div>
-        <ChangePayNotice v-if="upgradeError && upgradePayLink" :href="upgradePayLink.url" :card-required="upgradePayLink.cardRequired" :previous="upgradePayLink.previous" :keep-saved-card="upgradePayLink.keepSavedCard" :message="upgradeError" />
+        <ChangePayNotice v-if="upgradeError && upgradePayLink" :href="upgradePayLink.url" :saves-card="savesNewCard" :card-required="upgradePayLink.cardRequired" :previous="upgradePayLink.previous" :keep-saved-card="upgradePayLink.keepSavedCard" :message="upgradeError" />
         <div v-else-if="upgradeError" class="mt-3 rounded-md bg-danger-50 border border-danger-500/40 p-3 text-sm text-danger-600">
           {{ upgradeError }}
         </div>

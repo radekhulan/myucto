@@ -3822,8 +3822,8 @@
     "unpaid_detail": "Details"
   },
   "hosting": {
-    "storage_confirm_once": "Expand storage to {gb} GB? You pay {amount} once through the payment gateway.",
-    "performance_confirm_enable_once": "Switch on the performance instance? You pay {amount} once through the payment gateway.",
+    "storage_confirm_once": "Expand storage to {gb} GB? You pay {amount} through the payment gateway.",
+    "performance_confirm_enable_once": "Switch on the performance instance? You pay {amount} through the payment gateway.",
     "payroll_row_desc": "Employees: {employees} · payroll users: {users}",
     "payroll_off": "Payroll is not active",
     "payroll_on": "Payroll is active",
@@ -29590,10 +29590,10 @@
     "eet_external_disabled": "Payments from this key are no longer treated as external EET recording."
   },
   "license": {
-    "upgrade_confirm_once": "Increase the license to {n} users? You pay the prorated surcharge once through the payment gateway.",
-    "tier_change_confirm_once": "Change the tier? You pay the displayed prorated surcharge once through the payment gateway.",
+    "upgrade_confirm_once": "Increase the license to {n} users? You pay the prorated surcharge through the payment gateway.",
+    "tier_change_confirm_once": "Change the tier? You pay the displayed prorated surcharge through the payment gateway.",
     "pay_once_cta": "Continue to payment",
-    "pay_once_notice": "You pay the surcharge once through the payment gateway. It only covers the rest of the paid period.",
+    "pay_once_notice": "You pay the surcharge through the payment gateway. It only covers the rest of the paid period.",
     "managed_plan_invoicing": "Invoicing",
     "managed_plan_accounting_1": "Accounting for 1 company",
     "managed_plan_accounting_10": "Accounting for up to 10 companies",
@@ -29684,6 +29684,7 @@
     "recurrence_daily_limit": "GoPay has reached the daily limit on automatic payments. Pay the additional amount as a one-time card payment. We will use your saved card for the next renewal.",
     "previous_payment_cta": "Open the previous payment",
     "previous_payment_hint": "Opens the payment you already started. If you cancel it on the payment page, you can choose again.",
+    "card_payment_saved_hint": "You pay only for this change and the end of the paid period does not change. We store the card you enter for the next subscription renewal and further surcharges. The change applies automatically once paid.",
     "card_payment_hint": "You pay only for this change. How you pay the subscription and the end of the paid period do not change. The change applies automatically once paid.",
     "pay_other_card_cta": "Pay with another card",
     "change_scheduled": "The change is scheduled for the next period ({date}). The current paid period is not refunded.",
