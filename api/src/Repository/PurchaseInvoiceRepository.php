@@ -260,7 +260,7 @@ final class PurchaseInvoiceRepository
         $isAdvanceLike = $documentKind === 'advance'
             || ($documentKind === 'tax_document' && $row['parent_purchase_invoice_id'] === null);
         if (!in_array($documentKind, ['advance', 'tax_document'], true)) {
-            if ($row['advance_purchase_invoice_id'] === null) {
+            if ($documentKind === 'invoice' && $row['advance_purchase_invoice_id'] === null) {
                 $q = $this->db->pdo()->prepare(
                     "SELECT EXISTS (
                               SELECT 1 FROM purchase_invoices pi
@@ -278,7 +278,7 @@ final class PurchaseInvoiceRepository
                 "SELECT EXISTS (
                           SELECT 1 FROM purchase_invoices pi
                            WHERE pi.supplier_id = ? AND pi.vendor_id = ?
-                             AND pi.document_kind != 'advance' AND pi.status != 'cancelled'
+                             AND pi.document_kind = 'invoice' AND pi.status != 'cancelled'
                              AND pi.advance_purchase_invoice_id IS NULL AND pi.id <> ?
                              AND NOT EXISTS (SELECT 1 FROM purchase_advance_deductions pad
                                               WHERE pad.supplier_id = pi.supplier_id AND pad.final_invoice_id = pi.id)
@@ -4002,6 +4002,10 @@ final class PurchaseInvoiceRepository
         if (in_array((string) ($final['document_kind'] ?? ''), ['advance', 'tax_document'], true)) {
             throw new \RuntimeException('Zálohu nelze vyúčtovávat jinou zálohou ani daňovým dokladem k platbě.');
         }
+        // Zúčtování 321 MD / 314 D nese jen zápis faktury; účtence ani dobropisu by záloha zůstala na 314 otevřená.
+        if ((string) ($final['document_kind'] ?? 'invoice') !== 'invoice') {
+            throw new \RuntimeException('Zálohu vyúčtovává jen faktura. Změňte druh dokladu na fakturu a propojení zopakujte.');
+        }
         if ((int) $final['vendor_id'] !== (int) $advance['vendor_id']) {
             throw new \RuntimeException('Záloha i finální faktura musí být od stejného dodavatele.');
         }
@@ -4129,7 +4133,7 @@ final class PurchaseInvoiceRepository
     public function advanceCandidates(int $finalId, int $supplierId): array
     {
         $final = $this->find($finalId, $supplierId);
-        if ($final === null) return [];
+        if ($final === null || (string) ($final['document_kind'] ?? 'invoice') !== 'invoice') return [];
         return $this->advanceCandidatesFor(
             (int) $final['vendor_id'], (int) $final['currency_id'], (float) $final['total_with_vat'], $supplierId, $finalId,
         );
@@ -4258,7 +4262,7 @@ final class PurchaseInvoiceRepository
 
     /**
      * Opačný směr párování — z detailu zálohy ($advanceId) nabídne nepropojené finální
-     * faktury (document_kind != 'advance', bez advance_purchase_invoice_id) stejného
+     * faktury (document_kind = 'invoice', bez advance_purchase_invoice_id) stejného
      * dodavatele. Vlastní propojení proběhne přes linkAdvance($finalId, $advanceId).
      * Řazení: stejná měna → nejbližší hrubá částka → nejnovější.
      *
@@ -4291,7 +4295,7 @@ final class PurchaseInvoiceRepository
                JOIN currencies cur ON cur.id = pi.currency_id
               WHERE pi.supplier_id = ?
                 AND pi.vendor_id = ?
-                AND pi.document_kind != 'advance'
+                AND pi.document_kind = 'invoice'
                 AND pi.status != 'cancelled'
                 AND pi.advance_purchase_invoice_id IS NULL
                 AND pi.id <> ?
@@ -5040,6 +5044,10 @@ final class PurchaseInvoiceRepository
         $kind = array_key_exists('document_kind', $data) ? (string) ($data['document_kind'] ?? 'invoice') : $row['document_kind'];
         if (!in_array($kind, ['invoice', 'receipt', 'credit_note', 'advance', 'tax_document'], true)) $kind = 'invoice';
         $parent = array_key_exists('parent_purchase_invoice_id', $data) ? (($data['parent_purchase_invoice_id'] ?? null) ? (int) $data['parent_purchase_invoice_id'] : null) : ($row['parent_purchase_invoice_id'] === null ? null : (int) $row['parent_purchase_invoice_id']);
+        if ($row['document_kind'] === 'invoice' && in_array($kind, ['receipt', 'credit_note'], true)
+            && (new PurchaseAdvanceLinks($this->db))->advanceIds($supplierId, $id) !== []) {
+            return 'Doklad vyúčtovává zálohu, což umí jen faktura. Nejprve zrušte propojení se zálohou.';
+        }
         if ($kind !== 'credit_note' && $row['document_kind'] !== 'credit_note') return null;
         if ($kind === $row['document_kind'] && $parent === ($row['parent_purchase_invoice_id'] === null ? null : (int) $row['parent_purchase_invoice_id'])) return null;
         if (!$this->hasActivePostedEntry($id, $supplierId)) return null;

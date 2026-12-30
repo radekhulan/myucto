@@ -17,6 +17,7 @@ use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use MyInvoice\Service\Migration\Shared\JournalEntryLinker;
 use MyInvoice\Service\Migration\Shared\ReconciliationTolerance;
+use MyInvoice\Service\PurchaseInvoice\LinkedAdvanceAmount;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinkException;
 use MyInvoice\Service\PurchaseInvoice\PurchaseTaxDocumentAdvanceLink;
 use MyInvoice\Service\PurchaseInvoice\PurchaseTaxDocumentAdvanceMatcher;
@@ -855,6 +856,10 @@ final class DocumentLinker
         $this->recordBankFxSettlements($ctx);
         $this->settleIssuedRemainders($ctx);
         $this->markBookedWithoutDocument($ctx);
+        $advances = (new LinkedAdvanceAmount($this->db))->fillTakenOver($ctx->supplierId);
+        if ($advances > 0) {
+            $p->count(self::STEP_PAYMENTS, 'advance_amount_filled', $advances);
+        }
         if ($cashMulti !== []) {
             $p->info(self::STEP_PAYMENTS, 'cash_multi_invoice', count($cashMulti) . ' pokladních dokladů hradí víc faktur; pokladní doklad ukazuje vazbu jen na první, faktury jsou uhrazené podle Pohody.',
                 ['documents' => array_slice(array_keys($cashMulti), 0, 50)]);

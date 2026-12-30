@@ -630,6 +630,7 @@ async function pickAdvance(advanceId: number, candidate: PurchaseInvoiceBrief) {
     applyLinkedAdvances(inv)
     advancePickerOpen.value = false
     toast.success(t('purchase_invoice.advance_link.linked'))
+    if (inv._warnings?.includes('advance_settlement_stale')) toast.warning(t('purchase_invoice.warning.advance_settlement_stale'))
   } catch (e) {
     toast.error(apiErrorMessage(e))
   } finally {

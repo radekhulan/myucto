@@ -123,8 +123,12 @@ final class PurchaseSettledExpr
      * Směr určuje znaménko, stejně jako u pokladny: `payment_matches.amount` je vždy kladné,
      * odchozí platba úhradu zvyšuje a PŘÍCHOZÍ (vratka dobropisu, vrácený přeplatek) ji
      * snižuje. Bez toho vrácený dobropis (`amount_to_pay` záporné) ukazoval zbytek
-     * dvojnásobku své částky a saldo ho nechávalo otevřený. Větve s nominálem vrací
-     * `amount_to_pay`, které znaménko dokladu už nese.
+     * dvojnásobku své částky a saldo ho nechávalo otevřený. Platí to i pro větve s celým
+     * nominálem: vratka kladné faktury v jiné měně úhradu ruší, vrácený dobropis (záporný
+     * nominál, příchozí pohyb) vyjde záporně. Má-li „uhrazená" korunová faktura platbu i vratku,
+     * převádějí se zaúčtovaným kurzem obě: stav `paid` neříká, kolik která z nich nese.
+     * Dobropis odečtený z platby jiné faktury (společný pohyb proti směru dokladu) je vyrovnaný
+     * svým nominálem, vratkou ani druhou platbou není.
      *
      * Veřejné, protože totéž potřebuje saldo k rozvahovému dni, které si banku skládá
      * vlastní agregací s datem zaúčtování.
@@ -150,6 +154,16 @@ final class PurchaseSettledExpr
                            AND be.posted_at IS NOT NULL AND be.reversed_by IS NULL)";
         $local = "ROUND({$pm}.amount * {$bookedRate}, 2)";
 
+        $direction = "(CASE WHEN {$bt}.amount > 0 THEN -1 ELSE 1 END)";
+        $against = "{$direction} * {$d}amount_to_pay < 0";
+        $netted = "({$against} AND EXISTS (SELECT 1 FROM payment_matches npm
+                                 JOIN purchase_invoices npi ON npi.id = npm.purchase_invoice_id
+                                 JOIN purchase_invoices own ON own.id = {$pm}.purchase_invoice_id
+                                WHERE npm.bank_transaction_id = {$bt}.id AND npi.amount_to_pay * own.amount_to_pay < 0))";
+        $refunded = "(({$against} AND NOT {$netted}) OR EXISTS (SELECT 1 FROM payment_matches rpm JOIN bank_transactions rbt ON rbt.id = rpm.bank_transaction_id
+                                WHERE rpm.purchase_invoice_id = {$pm}.purchase_invoice_id AND rbt.amount * {$bt}.amount < 0))";
+        $sign = "(CASE WHEN {$netted} THEN -1 ELSE 1 END) * {$direction}";
+
         // Bez GREATEST(): výraz běží i v jednotkových testech nad SQLite.
         return sprintf(
             "CASE WHEN %9\$s.id IS NULL OR %1\$s = UPPER(%2\$s.code) THEN %10\$s * %3\$s.amount
@@ -157,14 +171,14 @@ final class PurchaseSettledExpr
                   WHEN %1\$s = '%4\$s' AND %5\$sexchange_rate > 0 THEN
                        CASE WHEN ABS(%3\$s.amount - ABS(%6\$s)) <= %7\$s
                               OR ABS(%3\$s.amount - ABS(%6\$s)) <= ABS(%6\$s) * %8\$s
-                            THEN %5\$samount_to_pay
-                            ELSE %10\$s * ROUND(%3\$s.amount / %5\$sexchange_rate, 2) END
-                  WHEN UPPER(%2\$s.code) = '%4\$s' AND %5\$sstatus <> 'paid' AND %11\$s IS NOT NULL THEN
+                            THEN %13\$s
+                            ELSE %14\$s * ROUND(%3\$s.amount / %5\$sexchange_rate, 2) END
+                  WHEN UPPER(%2\$s.code) = '%4\$s' AND (%5\$sstatus <> 'paid' OR %15\$s) AND %11\$s IS NOT NULL THEN
                        CASE WHEN ABS(%11\$s - ABS(%5\$samount_to_pay)) <= %7\$s
                               OR ABS(%11\$s - ABS(%5\$samount_to_pay)) <= ABS(%5\$samount_to_pay) * %8\$s
-                            THEN %5\$samount_to_pay
-                            ELSE %10\$s * %11\$s END
-                  ELSE %5\$samount_to_pay END",
+                            THEN %13\$s
+                            ELSE %14\$s * %11\$s END
+                  ELSE %13\$s END",
             $txCurrency,
             $docCurrency,
             $pm,
@@ -175,9 +189,12 @@ final class PurchaseSettledExpr
             "(CASE WHEN {$bt}.card_last4 IS NOT NULL THEN " . self::sqlNumber(FxPaymentSettlement::CARD_MATCH_TOLERANCE_PCT)
                 . ' ELSE ' . self::sqlNumber(FxPaymentSettlement::MATCH_TOLERANCE_PCT) . ' END)',
             $bt,
-            "(CASE WHEN {$bt}.amount > 0 THEN -1 ELSE 1 END)",
+            $direction,
             $local,
             self::originalAmountSql($pm, $bt, $docCurrency),
+            "{$sign} * ABS({$d}amount_to_pay)",
+            $sign,
+            $refunded,
         );
     }
 

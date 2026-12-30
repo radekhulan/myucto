@@ -12,6 +12,7 @@ use MyInvoice\Service\Migration\Shared\ForeignCurrencyTakeover;
 use MyInvoice\Service\Migration\Shared\ImportedTaxDocumentSettlement;
 use MyInvoice\Service\Migration\Shared\JournalEntryLinker;
 use MyInvoice\Service\Migration\Shared\ReconciliationTolerance;
+use MyInvoice\Service\PurchaseInvoice\LinkedAdvanceAmount;
 use MyInvoice\Support\Sql\IssuedSettledExpr;
 use PDO;
 
@@ -376,6 +377,10 @@ final class DocumentLinker
         }
         $this->restorePurchaseSettlements($ctx);
         (new AdvanceLinker($this->db, $this->map))->linkTaxDocumentPayments($ctx->supplierId, $ctx->protocol);
+        $advances = (new LinkedAdvanceAmount($this->db))->fillTakenOver($ctx->supplierId);
+        if ($advances > 0) {
+            $p->count(self::STEP_PAYMENTS, 'advance_amount_filled', $advances);
+        }
         if (!$ctx->options->relinkOnly) {
             $settled = $this->taxDocumentSettlement->settle($ctx->supplierId, array_values($ctx->issuedInvoices));
             if ($settled !== []) {

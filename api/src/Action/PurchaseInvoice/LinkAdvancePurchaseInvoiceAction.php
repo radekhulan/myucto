@@ -11,9 +11,11 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
+use MyInvoice\Service\Accounting\AdvanceSettlementSync;
 use MyInvoice\Service\Accounting\DocumentLockService;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
+use MyInvoice\Service\PurchaseInvoice\AdvanceCoveredPaidStatus;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinkException;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDraw;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks;
@@ -34,6 +36,9 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  * tvaru jako create/update — zejména `advance_has_tax_document`. Bez něj by uživatel,
  * který nejdřív založí vyúčtovací fakturu v plné výši a AŽ POTOM na ni naváže zálohu
  * s DDKP, varování o dvojím odpočtu DPH nikdy neviděl (create/update už proběhly).
+ *
+ * Zaúčtované faktuře doplní zúčtování uhrazené zálohy do zápisu. Nejde-li to (úhrada
+ * v pozdějším období, ručně rozdělený zápis), vazba platí a odpověď nese `advance_settlement_stale`.
  */
 final class LinkAdvancePurchaseInvoiceAction
 {
@@ -45,6 +50,7 @@ final class LinkAdvancePurchaseInvoiceAction
         private readonly IpMatcher $ipMatcher,
         private readonly DocumentLockService $locks,
         private readonly Connection $db,
+        private readonly AdvanceSettlementSync $advanceSync,
     ) {}
 
     public function __invoke(Request $request, Response $response, array $args): Response
@@ -78,11 +84,22 @@ final class LinkAdvancePurchaseInvoiceAction
         // Zálohu, kterou vyúčtovává jiná faktura, čerpá tahle ze zbytku řádkem čerpání
         // (PurchaseAdvanceDraw); vazba hlavičkou je jen jedna na zálohu (uq_pi_advance_link).
         $shared = (new PurchaseAdvanceDraw($this->db))->isShared($supplierId, $advanceId, $id);
+        $userId = isset($user['id']) ? (int) $user['id'] : null;
+        $pdo = $this->db->pdo();
+        $ownTx = !$pdo->inTransaction();
+        if ($ownTx) {
+            $pdo->beginTransaction();
+        }
         try {
+            $covered = (new AdvanceCoveredPaidStatus($this->db))->coveredByOwnPayments($supplierId, $id);
             if (($append && $links->advanceIds($supplierId, $id) !== []) || $shared) {
-                $links->append($supplierId, $id, $advanceId, isset($user['id']) ? (int) $user['id'] : null);
+                $links->append($supplierId, $id, $advanceId, $userId);
             } else {
                 $this->repo->linkAdvance($id, $advanceId, $supplierId);
+            }
+            $settled = $this->advanceSync->afterPurchaseAdvanceLinked($supplierId, $id, $advanceId, $covered, $userId);
+            if ($ownTx) {
+                $pdo->commit();
             }
         } catch (PurchaseAdvanceLinkException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->status);
@@ -94,6 +111,10 @@ final class LinkAdvancePurchaseInvoiceAction
             return Json::error($response, 'advance_settled', 'Zálohu mezitím navázala jiná faktura. Obnovte stránku a zkuste to znovu.', 409);
         } catch (\RuntimeException $e) {
             return Json::error($response, 'link_failed', $e->getMessage(), 409);
+        } finally {
+            if ($ownTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
         }
 
         $ip = $this->ipMatcher->clientIpFromRequest($request->getServerParams());
@@ -102,8 +123,14 @@ final class LinkAdvancePurchaseInvoiceAction
         ], $ip, $request->getHeaderLine('User-Agent'));
 
         $invoice = $this->repo->find($id, $supplierId);
-        if (is_array($invoice) && CreatePurchaseInvoiceAction::finalRisksDoubleVatDeduction($this->db, $invoice, $supplierId)) {
-            $invoice['_warnings'] = ['advance_has_tax_document'];
+        if (is_array($invoice)) {
+            $warnings = array_merge(
+                CreatePurchaseInvoiceAction::finalRisksDoubleVatDeduction($this->db, $invoice, $supplierId) ? ['advance_has_tax_document'] : [],
+                $settled ? [] : ['advance_settlement_stale'],
+            );
+            if ($warnings !== []) {
+                $invoice['_warnings'] = $warnings;
+            }
         }
 
         return Json::ok($response, $invoice);

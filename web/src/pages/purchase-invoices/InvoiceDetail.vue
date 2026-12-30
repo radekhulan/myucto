@@ -282,6 +282,10 @@ function advanceLabel(a: PurchaseInvoiceBrief): string {
   return a.varsymbol || a.vendor_invoice_number || ('#' + a.id)
 }
 
+function warnStaleAdvanceSettlement(inv: PurchaseInvoice) {
+  if (inv._warnings?.includes('advance_settlement_stale')) toast.warning(t('purchase_invoice.warning.advance_settlement_stale'))
+}
+
 // Jsem na vyúčtovací faktuře, advanceId = záloha → vazba na current (i AI návrh).
 // Má-li faktura už navázanou zálohu, další se přidává (append), stávající zůstávají.
 async function linkAdvance(advanceId: number) {
@@ -292,6 +296,7 @@ async function linkAdvance(advanceId: number) {
     invoice.value = await purchaseInvoicesApi.linkAdvance(invoice.value.id, advanceId, append ? { append: true } : undefined)
     advanceModalOpen.value = false
     toast.success(t('purchase_invoice.advance_link.linked'))
+    warnStaleAdvanceSettlement(invoice.value)
     purchaseInvoicesApi.activity(id.value).then(a => { activity.value = a }).catch(() => {})
   } catch (e) {
     toast.error(apiErrorMessage(e))
@@ -307,9 +312,10 @@ async function pickCandidate(candId: number) {
   // 'final': jsem na záloze, candId = vyúčtovací faktura → vazba na ni, pak reload zálohy.
   linkingAdvance.value = true
   try {
-    await purchaseInvoicesApi.linkAdvance(candId, invoice.value.id)
+    const linked = await purchaseInvoicesApi.linkAdvance(candId, invoice.value.id)
     advanceModalOpen.value = false
     toast.success(t('purchase_invoice.advance_link.linked'))
+    warnStaleAdvanceSettlement(linked)
     await load()
     purchaseInvoicesApi.activity(id.value).then(a => { activity.value = a }).catch(() => {})
   } catch (e) {

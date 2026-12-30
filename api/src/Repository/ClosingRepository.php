@@ -7,6 +7,7 @@ namespace MyInvoice\Repository;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\Activation\OpeningBalanceDocuments;
 use MyInvoice\Service\Accounting\TakenOverRecord;
+use MyInvoice\Service\Accounting\Card\CardSettlementService;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Accounting\Closing\FxCaseCarryingProjection;
 use MyInvoice\Service\Accounting\DocumentPostingGroup;
@@ -51,6 +52,9 @@ final class ClosingRepository
      * Jen pro dotaz, ne pro spojení: jinde (saldo, výkazy) rozklad naopak pomáhá.
      */
     private const NO_LATERAL_SPLIT = "SET STATEMENT optimizer_switch='split_materialized=off' FOR ";
+
+    /** Zápisy bankovního pohybu, které snižují závazek: přímá platba a vypořádání platby kartou přes mezičlen. */
+    private const BANK_PAYABLE_SOURCES = "'bank', '" . CardSettlementService::SOURCE_SETTLEMENT . "'";
 
     /** @var list<array{pairing_id:int, entry_id:int, line_no:int}> okruhy uvolněné nahrazením zápisů od posledního {@see takeReleasedPairings()} */
     private array $releasedPairings = [];
@@ -2419,7 +2423,7 @@ final class ClosingRepository
                   JOIN chart_of_accounts ca ON ca.id = l.account_id
                   LEFT JOIN chart_of_accounts pa ON pa.id = ca.parent_id
                   LEFT JOIN journal_entries rev ON rev.id = e.reversed_by
-                 WHERE e.supplier_id = ? AND e.source_type = 'bank'
+                 WHERE e.supplier_id = ? AND e.source_type IN (" . self::BANK_PAYABLE_SOURCES . ")
                    AND e.posted_at IS NOT NULL AND e.entry_date <= ?
                    AND (e.reversed_by IS NULL OR rev.entry_date > ?)
                    AND (ca.account_code LIKE '321%' OR COALESCE(pa.account_code, '') LIKE '321%')
@@ -2518,7 +2522,7 @@ final class ClosingRepository
                 -- Konečná faktura s víc zálohami (PurchaseAdvanceLinks) přebírá úhrady všech
                 -- svých záloh, proto vazby z linksSql a součet po faktuře.
                 SELECT pi.id AS purchase_invoice_id,
-                       SUM(COALESCE(sb.settled, 0) + COALESCE(sc.settled, 0)) AS settled
+                       SUM(COALESCE(sb.settled, 0) + COALESCE(sc.settled, 0) + COALESCE(so.settled, 0)) AS settled
                   FROM purchase_invoices pi
                   JOIN (" . \MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks::linksSql((string) $supplierId) . ") lnk
                     ON lnk.final_id = pi.id
@@ -2526,6 +2530,7 @@ final class ClosingRepository
                     ON adv.id = lnk.advance_id AND adv.supplier_id = pi.supplier_id
                   LEFT JOIN settled_bank sb ON sb.purchase_invoice_id = adv.id
                   LEFT JOIN settled_cash sc ON sc.purchase_invoice_id = adv.id
+                  LEFT JOIN settled_offset so ON so.purchase_invoice_id = adv.id
                  WHERE pi.supplier_id = ?
                    -- Tentýž guard jako `NOT EXISTS (SELECT 1 FROM booked …)`, ale bez
                    -- odkazu na CTE: MariaDB materializuje CTE zvlášť za každý odkaz, a
@@ -2638,7 +2643,7 @@ final class ClosingRepository
                AND NOT (ABS(g.settled) < 0.005 AND EXISTS (
                    SELECT 1 FROM payment_matches lpm
                      JOIN journal_entries le ON le.supplier_id = lpm.supplier_id
-                      AND le.source_type = 'bank' AND le.source_id = lpm.bank_transaction_id
+                      AND le.source_type IN (" . self::BANK_PAYABLE_SOURCES . ") AND le.source_id = lpm.bank_transaction_id
                     WHERE lpm.supplier_id = pi.supplier_id AND lpm.purchase_invoice_id = pi.id
                       AND le.posted_at IS NOT NULL AND le.reversed_by IS NULL AND le.entry_date > ?
                ))
@@ -2849,10 +2854,23 @@ final class ClosingRepository
                 AND NOT (" . TakenOverRecord::documentSql('purchase_invoice', 'p') . "
                          AND COALESCE(p.paid_at, p.issue_date) < (SELECT MIN(oe.entry_date) FROM journal_entries oe
                                                                    WHERE oe.supplier_id = p.supplier_id AND oe.source_type = 'opening'))
+                -- Banka a vypořádání karty zvlášť: s IN () optimalizátor opustí index podle zdroje zápisu.
                 AND NOT EXISTS (
                     SELECT 1 FROM payment_matches pm
                       JOIN journal_entries e ON e.supplier_id = p.supplier_id
                         AND e.source_type = 'bank' AND e.source_id = pm.bank_transaction_id
+                        AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL AND e.entry_date <= ?
+                      JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
+                      JOIN chart_of_accounts ca ON ca.id = l.account_id
+                      LEFT JOIN chart_of_accounts pa ON pa.id = ca.parent_id
+                     WHERE pm.supplier_id = p.supplier_id AND pm.purchase_invoice_id = p.id AND l.side = 'debit'
+                       AND (ca.account_code LIKE '314%' OR COALESCE(pa.account_code, '') LIKE '314%'
+                            OR ca.account_code LIKE '321%' OR COALESCE(pa.account_code, '') LIKE '321%')
+                )
+                AND NOT EXISTS (
+                    SELECT 1 FROM payment_matches pm
+                      JOIN journal_entries e ON e.supplier_id = p.supplier_id
+                        AND e.source_type = '" . CardSettlementService::SOURCE_SETTLEMENT . "' AND e.source_id = pm.bank_transaction_id
                         AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL AND e.entry_date <= ?
                       JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
                       JOIN chart_of_accounts ca ON ca.id = l.account_id
@@ -2873,9 +2891,21 @@ final class ClosingRepository
                        AND (ca.account_code LIKE '314%' OR COALESCE(pa.account_code, '') LIKE '314%'
                             OR ca.account_code LIKE '321%' OR COALESCE(pa.account_code, '') LIKE '321%')
                 )
+                AND NOT EXISTS (
+                    SELECT 1 FROM invoice_settlements stl
+                      JOIN journal_entries e ON e.supplier_id = stl.supplier_id
+                        AND e.source_type = 'settlement' AND e.source_id = stl.id
+                        AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL AND e.entry_date <= ?
+                      JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
+                      JOIN chart_of_accounts ca ON ca.id = l.account_id
+                      LEFT JOIN chart_of_accounts pa ON pa.id = ca.parent_id
+                     WHERE stl.supplier_id = p.supplier_id AND stl.doc_type = 'purchase_invoice' AND stl.doc_id = p.id AND l.side = 'debit'
+                       AND (ca.account_code LIKE '314%' OR COALESCE(pa.account_code, '') LIKE '314%'
+                            OR ca.account_code LIKE '321%' OR COALESCE(pa.account_code, '') LIKE '321%')
+                )
               ORDER BY p.id";
         $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute([$supplierId, $asOf, $asOf, $asOf]);
+        $stmt->execute([$supplierId, $asOf, $asOf, $asOf, $asOf, $asOf]);
         return array_map(static fn (array $r): array => self::castPaidSaldoRow($r), $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
@@ -3323,7 +3353,7 @@ final class ClosingRepository
                   JOIN chart_of_accounts ca ON ca.id = l.account_id
                   LEFT JOIN chart_of_accounts pa ON pa.id = ca.parent_id
                   LEFT JOIN journal_entries rev ON rev.id = e.reversed_by
-                 WHERE e.supplier_id = ? AND e.source_type = 'bank'
+                 WHERE e.supplier_id = ? AND e.source_type IN (" . self::BANK_PAYABLE_SOURCES . ")
                    AND e.posted_at IS NOT NULL AND e.entry_date <= ?
                    AND (e.reversed_by IS NULL OR rev.entry_date > ?)
                    AND (ca.account_code LIKE '321%' OR COALESCE(pa.account_code, '') LIKE '321%')
@@ -3360,7 +3390,7 @@ final class ClosingRepository
                 SELECT pm.purchase_invoice_id
                   FROM payment_matches pm
                   JOIN journal_entries e ON e.supplier_id = ?
-                   AND e.source_type = 'bank' AND e.source_id = pm.bank_transaction_id
+                   AND e.source_type IN (" . self::BANK_PAYABLE_SOURCES . ") AND e.source_id = pm.bank_transaction_id
                   JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
                   JOIN chart_of_accounts ca ON ca.id = l.account_id
                   LEFT JOIN chart_of_accounts pa ON pa.id = ca.parent_id

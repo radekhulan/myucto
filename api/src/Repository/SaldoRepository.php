@@ -7,8 +7,10 @@ namespace MyInvoice\Repository;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\Activation\OpeningBalanceDocuments;
 use MyInvoice\Service\Accounting\AdvanceSettlementEvidenceReader;
+use MyInvoice\Service\Accounting\Card\CardSettlementService;
 use MyInvoice\Service\Accounting\DocumentPostingGroup;
 use MyInvoice\Service\Invoice\IssuedCzkAmounts;
+use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks;
 use MyInvoice\Support\Sql\AdvanceDrawSql;
 use MyInvoice\Support\Sql\CreditNoteRefundExpr;
 use MyInvoice\Support\Sql\JournalSettlementAllocationSql;
@@ -1778,7 +1780,7 @@ final class SaldoRepository
                AND NOT EXISTS (
                    SELECT 1 FROM purchase_advance_deductions lnk
                     WHERE lnk.supplier_id = p.supplier_id AND lnk.advance_invoice_id = p.id
-                      AND lnk.source = '" . \MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks::SOURCE . "'
+                      AND lnk.source = '" . PurchaseAdvanceLinks::SOURCE . "'
                       AND " . self::purchaseBookedOnAccountSql('lnk.final_invoice_id') . '
                )';
             $links = "SELECT id AS child_id, supplier_id, parent_purchase_invoice_id AS advance_id
@@ -2399,8 +2401,8 @@ final class SaldoRepository
      * nějaký navazující doklad" ({@see $childExists}) není nový filtr, jen předvýběr:
      * zálohy bez následníka se stejně nemají na co napojit, takže výsledek je shodný.
      *
-     * Obsahuje ČTYŘI placeholdery, všechny asOf (entry_date a storno za každou větev);
-     * ID jsou literály.
+     * Všechny placeholdery jsou asOf (entry_date a storno za každou větev), hodnoty dodává
+     * {@see asOfParams()}; ID jsou literály.
      *
      * @param 'credit'|'debit' $side strana, na kterou úhrada zálohy dopadá na daném účtu
      *                               (311 pohledávka → credit, 321 závazek → debit)
@@ -2408,66 +2410,85 @@ final class SaldoRepository
     private function advanceOnAccountCte(string $side, int $supplierId, int $accountId, bool $currentRead = false): string
     {
         $lock = $currentRead ? ' FOR UPDATE' : '';
+        // Každý kanál úhrady je samostatný EXISTS, ne jeden s OR uvnitř.
+        // Jediný EXISTS MariaDB přepsala na semi-join a vedla ho od CELÉHO deníku firmy
+        // přes všechny zálohy do plateb (velká firma: 3,7 mil. bodových čtení, 3,5 s). Takhle
+        // je každá větev bodový dotaz přes idx_je_supplier_source na jednu platbu.
+        $posted = static fn (string $sourceTypes, string $sourceId, string $firm, string $entrySide): string =>
+            "EXISTS (SELECT 1
+                       FROM journal_entries pe
+                       JOIN journal_entry_lines pl ON pl.entry_id = pe.id AND pl.supplier_id = pe.supplier_id
+                       JOIN chart_of_accounts pca ON pca.id = pl.account_id
+                       LEFT JOIN journal_entries prev ON prev.id = pe.reversed_by
+                      WHERE pe.supplier_id = {$firm} AND pe.source_type IN ({$sourceTypes}) AND pe.source_id = {$sourceId}
+                        AND pe.posted_at IS NOT NULL AND pe.entry_date <= ?
+                        AND (pe.reversed_by IS NULL OR prev.entry_date > ?)
+                        AND pl.side = {$entrySide} AND pca.supplier_id = {$supplierId}
+                        AND (pca.id = {$accountId} OR pca.parent_id = {$accountId}){$lock})";
+
         if ($side === 'credit') {
-            $key = 'pip.invoice_id';
-            $from = "FROM invoice_payments pip
-                     JOIN invoices pf ON pf.id = pip.invoice_id AND pf.supplier_id = pip.supplier_id
-                                     AND pf.invoice_type = 'proforma'";
             // Navazující doklad: vazba dokladu, nebo konečná faktura čerpající zálohu
             // odpočtovým řádkem (faktura s víc zálohami, AdvanceDrawSql).
             $childExists = "(EXISTS (SELECT 1 FROM invoices ch
                                      WHERE ch.supplier_id = pf.supplier_id AND ch.parent_invoice_id = pf.id{$lock})
                              OR " . AdvanceDrawSql::advanceHasDrawLines('pf') . ')';
-            $cashLink = 'cd.invoice_payment_id = pip.id';
-        } else {
-            $key = 'pip.purchase_invoice_id';
-            $from = "FROM payment_matches pip
-                     JOIN purchase_invoices pf ON pf.id = pip.purchase_invoice_id AND pf.supplier_id = pip.supplier_id
-                                              AND pf.document_kind = 'advance'";
-            // Navazující doklad: vazba hlavičkou, nebo konečná faktura s víc zálohami (PurchaseAdvanceLinks).
-            $childExists = "(EXISTS (SELECT 1 FROM purchase_invoices ch
-                                     WHERE ch.supplier_id = pf.supplier_id AND ch.advance_purchase_invoice_id = pf.id{$lock})
-                             OR EXISTS (SELECT 1 FROM purchase_advance_deductions lnk
-                                         WHERE lnk.supplier_id = pf.supplier_id AND lnk.advance_invoice_id = pf.id
-                                           AND lnk.source = '" . \MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks::SOURCE . "'{$lock}))";
-            $cashLink = 'cd.purchase_invoice_id = pf.id';
+
+            return
+                "SELECT pip.invoice_id AS advance_id, SUM(pip.amount) AS advance_sum
+                   FROM invoice_payments pip
+                   JOIN invoices pf ON pf.id = pip.invoice_id AND pf.supplier_id = pip.supplier_id
+                                   AND pf.invoice_type = 'proforma'
+                  WHERE pip.supplier_id = {$supplierId}
+                    AND {$childExists}
+                    AND (
+                        (pip.bank_transaction_id IS NOT NULL AND " . $posted("'bank'", 'pip.bank_transaction_id', 'pip.supplier_id', "'credit'") . ")
+                        OR EXISTS (SELECT 1 FROM cash_documents cd
+                                    WHERE cd.supplier_id = pip.supplier_id AND cd.invoice_payment_id = pip.id
+                                      AND " . $posted("'cash'", 'cd.id', 'cd.supplier_id', "'credit'") . "{$lock})
+                        OR (pip.source = 'settlement' AND EXISTS (SELECT 1 FROM invoice_settlements stl
+                                    WHERE stl.supplier_id = pip.supplier_id AND stl.doc_type = 'invoice'
+                                      AND stl.doc_id = pip.invoice_id AND stl.invoice_payment_id = pip.id
+                                      AND " . $posted("'settlement'", 'stl.id', 'stl.supplier_id', "'credit'") . "{$lock}))
+                    )
+                  GROUP BY pip.invoice_id{$lock}";
         }
 
-        // Bankovní a pokladní větev jsou dva samostatné EXISTS, ne jeden s OR uvnitř.
-        // Jediný EXISTS MariaDB přepsala na semi-join a vedla ho od CELÉHO deníku firmy
-        // přes všechny zálohy do plateb (velká firma: 3,7 mil. bodových čtení, 3,5 s). Takhle
-        // je každá větev bodový dotaz přes idx_je_supplier_source na jednu platbu.
-        $postedOnAccount = "JOIN journal_entry_lines pl ON pl.entry_id = pe.id AND pl.supplier_id = pe.supplier_id
-                      JOIN chart_of_accounts pca ON pca.id = pl.account_id
-                      LEFT JOIN journal_entries prev ON prev.id = pe.reversed_by
-                     WHERE pe.posted_at IS NOT NULL AND pe.entry_date <= ?
-                       AND (pe.reversed_by IS NULL OR prev.entry_date > ?)
-                       AND pl.side = '{$side}' AND pca.supplier_id = {$supplierId}
-                       AND (pca.id = {$accountId} OR pca.parent_id = {$accountId})";
+        // Přijatá strana nemá jednu tabulku úhrad: záloha se platí bankou (i kartou přes mezičlen,
+        // kde závazek odúčtuje až vypořádání), pokladnou nebo zápočtem proti účtu. Dohodu
+        // o zápočtu zálohová faktura uzavřít nejde ({@see OffsetRepository::openPayables()}).
+        // Částky jsou v měně zálohy a se znaménkem, vratka od dodavatele odečítá.
+        $advance = "JOIN purchase_invoices pf ON pf.id = %s AND pf.supplier_id = {$supplierId} AND pf.document_kind = 'advance'
+                    JOIN currencies pfc ON pfc.id = pf.currency_id";
+        $linked = PurchaseAdvanceLinks::linksSql((string) $supplierId);
+        $bankAmount = PurchaseSettledExpr::bankAmountSql('pip', 'pbt', 'pbs', 'pf', 'pfc');
+        $cashAmount = PurchaseSettledExpr::cashAmountSql('cd', 'pf', 'pfc');
 
         return
-            "SELECT {$key} AS advance_id, SUM(pip.amount) AS advance_sum
-               {$from}
-              WHERE pip.supplier_id = {$supplierId}
-                AND {$childExists}
-                AND (
-                    (pip.bank_transaction_id IS NOT NULL AND EXISTS (
-                        SELECT 1
-                          FROM journal_entries pe
-                          {$postedOnAccount}
-                           AND pe.supplier_id = pip.supplier_id
-                           AND pe.source_type = 'bank' AND pe.source_id = pip.bank_transaction_id{$lock}
-                    ))
-                    OR EXISTS (
-                        SELECT 1
-                          FROM cash_documents cd
-                          JOIN journal_entries pe ON pe.supplier_id = cd.supplier_id
-                                                 AND pe.source_type = 'cash' AND pe.source_id = cd.id
-                          {$postedOnAccount}
-                           AND cd.supplier_id = pip.supplier_id AND {$cashLink}{$lock}
-                    )
-                )
-              GROUP BY {$key}{$lock}";
+            "SELECT paid.advance_id, SUM(paid.amount) AS advance_sum
+               FROM (
+                    SELECT pip.purchase_invoice_id AS advance_id, {$bankAmount} AS amount
+                      FROM payment_matches pip
+                      JOIN bank_transactions pbt ON pbt.id = pip.bank_transaction_id
+                      JOIN bank_statements pbs ON pbs.id = pbt.statement_id
+                      " . sprintf($advance, 'pip.purchase_invoice_id') . "
+                     WHERE pip.supplier_id = {$supplierId}
+                       AND " . $posted("'bank', '" . CardSettlementService::SOURCE_SETTLEMENT . "'", 'pip.bank_transaction_id', 'pip.supplier_id',
+                "(CASE WHEN pbt.amount > 0 THEN 'credit' ELSE 'debit' END)") . "
+                    UNION ALL
+                    SELECT cd.purchase_invoice_id, {$cashAmount}
+                      FROM cash_documents cd
+                      " . sprintf($advance, 'cd.purchase_invoice_id') . "
+                     WHERE cd.supplier_id = {$supplierId}
+                       AND " . $posted("'cash'", 'cd.id', 'cd.supplier_id', "(CASE WHEN cd.doc_type = 'in' THEN 'credit' ELSE 'debit' END)") . "
+                    UNION ALL
+                    SELECT stl.doc_id, stl.amount
+                      FROM invoice_settlements stl
+                      " . sprintf($advance, 'stl.doc_id') . "
+                     WHERE stl.supplier_id = {$supplierId} AND stl.doc_type = 'purchase_invoice'
+                       AND " . $posted("'settlement'", 'stl.id', 'stl.supplier_id', "'debit'") . "
+               ) paid
+              WHERE paid.advance_id IN (SELECT used.advance_id FROM ({$linked}) used)
+              GROUP BY paid.advance_id{$lock}";
     }
 
     /**
@@ -2606,7 +2627,7 @@ final class SaldoRepository
               LEFT JOIN cash ch        ON ch.doc_id = d.id
               -- Zálohy faktury: hlavička i víc záloh (PurchaseAdvanceLinks), součet po faktuře.
               LEFT JOIN (SELECT lnk.final_id, SUM(a.advance_sum) AS advance_sum
-                           FROM (" . \MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks::linksSql((string) $supplierId) . ") lnk
+                           FROM (" . PurchaseAdvanceLinks::linksSql((string) $supplierId) . ") lnk
                            JOIN advances a ON a.advance_id = lnk.advance_id
                           GROUP BY lnk.final_id) adv ON adv.final_id = d.id
               LEFT JOIN man            ON man.doc_id = d.id

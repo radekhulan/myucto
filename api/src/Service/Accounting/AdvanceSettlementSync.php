@@ -101,6 +101,27 @@ final class AdvanceSettlementSync
     }
 
     /**
+     * Přijatá faktura se navázala na zálohu: doplní zúčtování do už zaúčtovaného zápisu a srovná
+     * stav uhrazení podle částky, která po odečtení zálohy zbývá.
+     *
+     * @param bool $coveredBefore kryly fakturu vlastní úhrady už před vazbou ({@see AdvanceCoveredPaidStatus::coveredByOwnPayments()})
+     * @return bool false = zápis faktury zůstal bez zúčtování zálohy
+     */
+    public function afterPurchaseAdvanceLinked(int $supplierId, int $finalId, int $advanceId, bool $coveredBefore, ?int $userId = null): bool
+    {
+        $settled = $this->syncAdvances($supplierId, ['purchase' => [$advanceId]], $userId);
+        if (!$settled && (new TakenOverRecord($this->db))->isDocumentOrItsEntry($supplierId, 'purchase_invoice', $finalId)) {
+            // Převzatý zápis se nedorovnává; zálohu, kterou odečetl už zdroj, není kam doplnit.
+            $settled = (new TakenOverPurchaseAdvance($this->db))->deduction($supplierId, $advanceId, $finalId) !== null;
+        }
+        $status = new AdvanceCoveredPaidStatus($this->db);
+        $status->syncFinal($supplierId, $finalId);
+        $status->syncOwnPayments($supplierId, $finalId, $coveredBefore);
+
+        return $settled;
+    }
+
+    /**
      * Pokladní doklad úhrady zálohy se zaúčtoval nebo stornoval.
      *
      * @param array<string,mixed> $cashDocument
@@ -148,7 +169,9 @@ final class AdvanceSettlementSync
         if ($side === 'purchase') {
             // Převzatý zápis se nedorovnává. Odečítá-li ale zálohu z plné ceny už sám, je s ní
             // srovnaný a částka k úhradě se doplní jako po dorovnání.
-            $settled = in_array($result['action'], ['synced', 'in_sync'], true);
+            // Záloha účtovaná rovnou na saldokonto faktury zúčtování nemá, srovnaná je už úhradou.
+            $settled = in_array($result['action'], ['synced', 'in_sync'], true)
+                || ($result['reason'] ?? '') === 'settlement_on_same_account';
             $takenOver = ($result['reason'] ?? '') === 'taken_over';
             if ($takenOver) {
                 $source = (new TakenOverPurchaseAdvance($this->db))->deduction($supplierId, $advanceId, $finalId);
@@ -162,12 +185,10 @@ final class AdvanceSettlementSync
                 if ($advance->fetchColumn() !== 'paid') {
                     $status->syncFinal($supplierId, $finalId);
                 }
-                $covered = $takenOver && $status->coveredByOwnPayments($supplierId, $finalId);
+                $covered = $status->coveredByOwnPayments($supplierId, $finalId);
                 if ((new LinkedAdvanceAmount($this->db))->fillFinalsOfAdvance($supplierId, $advanceId, $finalId) !== []) {
                     $status->syncFinal($supplierId, $finalId);
-                    if ($takenOver) {
-                        $status->syncOwnPayments($supplierId, $finalId, $covered);
-                    }
+                    $status->syncOwnPayments($supplierId, $finalId, $covered);
                 }
             }
         }
