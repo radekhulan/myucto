@@ -364,6 +364,14 @@ final class JournalDocumentPackageService
                 }
             }
         }
+        // Doklad o platbě se připojuje k pohybu; řádek karty, mezd nebo výplaty GoPay na něj vede přes svůj zdroj.
+        $movements = $this->paymentFiles->movements($supplierId, $idsByKind);
+        $movementIds = array_values(array_unique(array_merge(...array_map(array_values(...), array_values($movements)))));
+        foreach (array_chunk($movementIds, 500) as $chunk) {
+            foreach ($this->documents->listByEntities($supplierId, 'bank_transaction', $chunk, $viewer) as $row) {
+                $dms['movement'][$row['entity_id']][] = $row;
+            }
+        }
         $documentIds = [];
         foreach ($dms as $byEntity) {
             foreach ($byEntity as $rows) {
@@ -377,12 +385,16 @@ final class JournalDocumentPackageService
         $invoiceAttachments = $this->invoiceAttachments($supplierId, $idsByKind['invoice'] ?? []);
         // Řádek, který je sám platbou. Zápis platby bez vazby na pohyb (převod, zrušené zaúčtování) je v soupisce
         // samostatný zápis; pozná se podle svého druhu.
-        $sourceTypes = array_column($this->rowsByIds($supplierId, 'journal_entries', 'source_type', $idsByKind['entry'] ?? []), 'source_type', 'id');
+        $entrySources = $this->paymentFiles->entrySources($supplierId, $idsByKind['entry'] ?? []);
         $payments = [];
+        $goPay = [];
         foreach ($documents as $i => $doc) {
-            $right = JournalDocumentPaymentFiles::rightForSource((string) ($doc['doc_kind'] === 'entry' ? $sourceTypes[(int) $doc['doc_id']] ?? '' : $doc['doc_kind']));
+            $source = (string) ($doc['doc_kind'] === 'entry' ? $entrySources[(int) $doc['doc_id']] ?? '' : $doc['doc_kind']);
+            $goPay[$i] = $source === 'gopay';
+            $right = JournalDocumentPaymentFiles::rightForSource($source);
             if ($right !== null) {
-                $payments[$i] = JournalDocumentPaymentFiles::candidates(self::linkedDocuments($doc, $dms), $documentFiles,
+                $linked = [...self::linkedDocuments($doc, $dms), ...($dms['movement'][$movements[$doc['doc_kind']][(int) $doc['doc_id']] ?? 0] ?? [])];
+                $payments[$i] = JournalDocumentPaymentFiles::candidates($linked, $documentFiles,
                     array_merge(...array_map(static fn (int $entryId): array => $attachments[$entryId] ?? [], $doc['entry_ids'])), $right, $access);
             }
         }
@@ -512,7 +524,8 @@ final class JournalDocumentPackageService
                 'status'     => $status,
                 'partly_denied' => $denied && $status !== self::STATUS_DENIED,
                 'file_missing'  => $fileMissing,
-                'statement'     => $kind === 'bank' || ($payment['statement'] ?? false),
+                'statement'     => !$goPay[$i] && ($kind === 'bank' || ($payment['statement'] ?? false)),
+                'gopay'         => $goPay[$i],
                 'accounting_document' => $accountingType !== null && in_array($accountingType, (array) ($access['accounting_document'] ?? []), true)
                     ? $accountingType : null,
                 'accounting_document_unavailable' => $accountingType === null,
@@ -1132,6 +1145,7 @@ final class JournalDocumentPackageService
             'file_missing'  => ['Soubor podkladu chybí v úložišti (evidence ho uvádí, na disku není)', []],
             'issued'        => ['Vystavené faktury bez přiloženého originálu (doklad je vystavený v aplikaci)', []],
             'bank'          => ['Bankovní pohyby: výpis z banky se nepřikládá (obsahuje i jiné pohyby), doložte potvrzením o platbě', []],
+            'gopay'         => ['Pohyby GoPay: vyúčtování se nepřikládá (obsahuje i jiné pohyby), doložte jiným dokladem k platbě nebo poplatku', []],
             'payment'       => ['Úhrada bez podkladu (doklad neuhrazený nebo úhrada v evidenci chybí či není úplná, viz sloupec „Úhrada“ soupisky)', []],
             'payment_denied' => ['Úhrada nehodnocena (chybí oprávnění k přijatým fakturám nebo ostatním pohledávkám a závazkům)', []],
             ...($withPayments ? [
@@ -1160,6 +1174,7 @@ final class JournalDocumentPackageService
             if ($item['partly_denied']) $add('partly_denied');
             if ($item['file_missing'] && $item['status'] !== self::STATUS_FILE_MISSING) $add('file_missing');
             if ($item['statement']) $add('bank');
+            if ($item['gopay'] ?? false) $add('gopay');
             if ($item['payment_missing'] ?? false) $add('payment');
             if ($item['payment_denied'] ?? false) $add('payment_denied');
             if ($withPayments) {

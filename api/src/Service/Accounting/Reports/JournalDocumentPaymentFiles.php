@@ -244,6 +244,53 @@ final class JournalDocumentPaymentFiles
     }
 
     /**
+     * Druhy zápisů deníku (řádky soupisky bez vlastního dokladu).
+     *
+     * @param list<int> $entryIds
+     * @return array<int,string> zápis → `source_type`
+     */
+    public function entrySources(int $supplierId, array $entryIds): array
+    {
+        $out = [];
+        foreach (array_chunk($entryIds, self::CHUNK) as $chunk) {
+            foreach ($this->rows('SELECT id, source_type FROM journal_entries WHERE supplier_id = ? AND id IN (' . self::marks($chunk) . ')', [$supplierId, ...$chunk]) as $row) {
+                $out[(int) $row['id']] = (string) $row['source_type'];
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Bankovní pohyb řádku soupisky, jehož zápis nemá druh `bank`: vypořádání a uzavření platby kartou
+     * (`source_id` je přímo pohyb), výplata mezd (přes spárování) a výplata GoPay (přes vyúčtování). Ostatní
+     * pohyby GoPay (platba, vratka, poplatek) vlastní bankovní pohyb nemají: výplata je souhrn celého
+     * vyúčtování a potvrzení o ní je nedokládá.
+     *
+     * @param array<string, list<int>> $idsByKind druh dokladu → ID
+     * @return array<string, array<int,int>> druh → ID dokladu → pohyb
+     */
+    public function movements(int $supplierId, array $idsByKind): array
+    {
+        $out = [];
+        foreach (array_diff(BankTransactionReleaseService::TRANSACTION_SOURCE_TYPES, ['bank']) as $kind) {
+            $out[$kind] = array_combine($idsByKind[$kind] ?? [], $idsByKind[$kind] ?? []);
+        }
+        foreach ([
+            'payroll_payment' => 'SELECT m.id, m.bank_transaction_id AS tx FROM payroll_payment_matches m WHERE m.supplier_id = ? AND m.bank_transaction_id IS NOT NULL AND m.id IN ',
+            'gopay'           => "SELECT m.id, c.bank_transaction_id AS tx FROM gopay_movements m
+                                    JOIN gopay_clearings c ON c.id = m.clearing_id AND c.supplier_id = m.supplier_id AND c.bank_transaction_id IS NOT NULL
+                                   WHERE m.supplier_id = ? AND m.movement_type = 'payout' AND m.id IN ",
+        ] as $kind => $sql) {
+            foreach (array_chunk($idsByKind[$kind] ?? [], self::CHUNK) as $chunk) {
+                foreach ($this->rows($sql . '(' . self::marks($chunk) . ')', [$supplierId, ...$chunk]) as $row) {
+                    $out[$kind][(int) $row['id']] = (int) $row['tx'];
+                }
+            }
+        }
+        return $out;
+    }
+
+    /**
      * @param list<int> $ids
      * @return list<array<string,mixed>> id, sha256, size_bytes
      */

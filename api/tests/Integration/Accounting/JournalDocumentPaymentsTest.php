@@ -14,6 +14,7 @@ use MyInvoice\Service\Accounting\Reports\JournalDocumentPaymentsService;
 use MyInvoice\Service\Accounting\Reports\SaldoService;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDraw;
 use MyInvoice\Support\Sql\PurchaseSettledExpr;
+use MyInvoice\Tests\Support\InsertsPayrollPaymentMatch;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -27,6 +28,7 @@ use Psr\Container\ContainerInterface;
 final class JournalDocumentPaymentsTest extends TestCase
 {
     use IsolatedSupplierTrait;
+    use InsertsPayrollPaymentMatch;
 
     private const DATE = '2099-04-15';
     private const PAID_ON = '2099-04-20';
@@ -1770,6 +1772,17 @@ final class JournalDocumentPaymentsTest extends TestCase
         self::assertSame([], $built['rows']);
     }
 
+    /** Řádek, který je sám platbou: i karta, mzdy, GoPay a zápis banky nebo pokladny bez vazby na pohyb. */
+    public function testRowsThatAreThemselvesPayments(): void
+    {
+        $entry = fn (string $source): array => ['doc_kind' => 'entry', 'doc_id' => $this->entry($source, null, 'Z-' . $source), 'our_no' => ''];
+        $docs = [...array_map(static fn (string $kind): array => ['doc_kind' => $kind, 'doc_id' => 1, 'our_no' => ''], ['card_settlement', 'card_writeoff', 'payroll_payment', 'gopay', 'payroll', 'internal_document']),
+            $entry('bank'), $entry('cash'), $entry('manual')];
+        $self = 'Doklad je sám platbou';
+        self::assertSame([$self, $self, $self, $self, '', '', $self, $self, ''],
+            array_column($this->service->build($this->supplierId, $docs, self::ALL, 'Naše firma')['columns'], 'payment'));
+    }
+
     /** Všechny kanály se stejným datem: řádky PDF, listu i součet settled() jsou totožné a pořadí je pevné. */
     public function testPdfAndPackageShareRowsOfEveryChannel(): void
     {
@@ -2346,18 +2359,7 @@ final class JournalDocumentPaymentsTest extends TestCase
     /** Příchozí mzdový závazek (vratka) spárovaný s pohybem; cizí klíče jsou v tu chvíli vypnuté. */
     private function payrollMatch(int $tx): void
     {
-        $this->exec("INSERT INTO payroll_run_revisions (supplier_id, run_id, revision_no, status, schema_version, ruleset_manifest_hash, input_snapshot_json,
-                input_snapshot_hash, result_snapshot_json, result_snapshot_hash, idempotency_key_hash) VALUES (?, ?, 1, 'approved', 'test', ?, '{}', ?, '{}', ?, ?)",
-            [$this->supplierId, 900000000 + ++$this->seq, hash('sha256', 'm'), hash('sha256', 'i'), hash('sha256', 'r'), random_bytes(32)]);
-        $revision = $this->lastId();
-        $this->exec("INSERT INTO payroll_payment_liabilities (supplier_id, revision_id, liability_reference, liability_kind, direction, recipient_reference, due_on,
-                currency_code, amount_minor, source_snapshot_json, source_snapshot_hash, idempotency_key_hash, previous_liability_id)
-            VALUES (?, ?, 'other.synthetic', 'other', 'incoming', 'recipient:synthetic', ?, 'CZK', 10000, '{}', ?, ?, NULL)",
-            [$this->supplierId, $revision, self::PAID_ON, hash('sha256', '{}'), random_bytes(32)]);
-        $liability = $this->lastId();
-        $this->exec("INSERT INTO payroll_payment_matches (supplier_id, liability_id, bank_statement_id, bank_transaction_id, event_kind, amount_minor, idempotency_key_hash)
-                     VALUES (?, ?, ?, ?, 'matched', 10000, ?)",
-            [$this->supplierId, $liability, $this->scalar("SELECT statement_id FROM bank_transactions WHERE id = {$tx}"), $tx, random_bytes(32)]);
+        $this->insertPayrollPaymentMatch($this->db->pdo(), $this->supplierId, $tx, 900000000 + ++$this->seq, self::PAID_ON);
     }
 
     private function client(string $name): int

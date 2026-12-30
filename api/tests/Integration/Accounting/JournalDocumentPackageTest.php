@@ -40,6 +40,7 @@ use MyInvoice\Service\Export\Instance\InstanceExportSupplementalFiles;
 use MyInvoice\Service\Export\RetainedExportCleaner;
 use MyInvoice\Service\Import\PurchaseInvoicePdfArchiver;
 use MyInvoice\Service\IpMatcher;
+use MyInvoice\Tests\Support\InsertsPayrollPaymentMatch;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PHPUnit\Framework\Attributes\Group;
@@ -57,6 +58,7 @@ use Slim\Psr7\Response as Psr7Response;
 final class JournalDocumentPackageTest extends TestCase
 {
     use IsolatedSupplierTrait;
+    use InsertsPayrollPaymentMatch;
 
     private const YEAR = 2099;
     private const DATE = '2099-04-15';
@@ -2174,12 +2176,12 @@ final class JournalDocumentPackageTest extends TestCase
         $expected = ['tajne-pohyb.pdf' => 1, 'tajne-zapis.pdf' => 1, 'tajne-karta.pdf' => 1, 'tajne-uzavreni.pdf' => 1, 'tajne-odpojeny.pdf' => 1, 'tajne-mzdy.pdf' => 1, 'tajne-gopay.pdf' => 1, 'tajne-pokladna.pdf' => 1, 'tajne-pokladna-odpojena.pdf' => 1, 'poplatky.pdf' => 1, 'soupiska.xlsx' => 1];
         self::assertEqualsCanonicalizing($expected, $byName($without));
         self::assertEqualsCanonicalizing(array_keys($expected), array_keys($byName($without)));
-        self::assertSame(8, $checklist['Bankovní pohyby: výpis z banky se nepřikládá (obsahuje i jiné pohyby), doložte potvrzením o platbě'][0], 'Pohyby, karty, mzdy, GoPay i zápis bez pohybu.');
+        self::assertSame(7, $checklist['Bankovní pohyby: výpis z banky se nepřikládá (obsahuje i jiné pohyby), doložte potvrzením o platbě'][0], 'Pohyby, karty, mzdy i zápis bez pohybu; GoPay má vlastní řádek.');
 
         foreach ([false, true] as $withPayments) {
             [$entries, , , $checklist, $text] = $this->packed(self::QUERY, ['bank' => 0] + self::BANK, $withPayments);
             self::assertEqualsCanonicalizing(['tajne-pokladna.pdf', 'tajne-pokladna-odpojena.pdf', 'poplatky.pdf', 'soupiska.xlsx'], array_keys($byName($entries)));
-            self::assertSame(8, $checklist['Bankovní pohyby: výpis z banky se nepřikládá (obsahuje i jiné pohyby), doložte potvrzením o platbě'][0]);
+            self::assertSame(7, $checklist['Bankovní pohyby: výpis z banky se nepřikládá (obsahuje i jiné pohyby), doložte potvrzením o platbě'][0]);
             self::assertSame(6, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, bance nebo pokladně)'][0]);
             foreach (['tajne-pohyb', 'tajne-zapis', 'tajne-karta', 'tajne-uzavreni', 'tajne-odpojeny', 'tajne-mzdy', 'tajne-gopay', 'vypis-m'] as $name) {
                 self::assertStringNotContainsString($name, $text);
@@ -2189,6 +2191,43 @@ final class JournalDocumentPackageTest extends TestCase
             self::assertSame(2, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, bance nebo pokladně)'][0]);
             self::assertStringNotContainsString('tajne-pokladna', $text);
         }
+    }
+
+    /** Dokument připojený k pohybu se přiloží i k řádku karty, mezd a výplaty GoPay, jen s právem k bance. */
+    public function testMovementDocumentsOfCardPayrollAndGoPayRows(): void
+    {
+        $post = fn (string $source, int $id): int => $this->posting->postDocument($this->supplierId, $source, $id,
+            self::lines([['568', 'debit', 10.00], ['379', 'credit', 10.00]]), ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        $movement = function (string $name, float $amount = -10.00): int {
+            $tx = $this->bankTransaction($amount);
+            $this->db->pdo()->prepare('UPDATE bank_statements SET supplier_id = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')->execute([$this->supplierId, $tx]);
+            $this->dmsDocument("{$name}.pdf", '%PDF-1.4 ' . $name, 'bank_transaction', $tx);
+            return $tx;
+        };
+        foreach (['card_settlement' => 'k-vyporadani', 'card_writeoff' => 'k-uzavreni'] as $source => $name) {
+            $post($source, $movement($name));
+        }
+        $pdo = $this->db->pdo();
+        $payroll = $movement('k-mzdy', 100.00);
+        $pdo->exec('SET foreign_key_checks = 0');
+        $post('payroll_payment', $this->insertPayrollPaymentMatch($pdo, $this->supplierId, $payroll, 910000000, self::DATE));
+        $pdo->exec('SET foreign_key_checks = 1');
+        $clearing = $this->goPayClearing($movement('k-vyplata'), '%PDF-1.4 vyuctovani');
+        $post('gopay', $this->goPayMovement($clearing, 'payout'));
+        $post('gopay', $this->goPayMovement($clearing, 'clearing_fee'));
+
+        $names = static fn (array $entries): array => array_values(array_diff(array_map(basename(...), $entries), ['soupiska.xlsx']));
+        foreach ([false, true] as $withPayments) {
+            [$entries, $sheet, , $checklist] = $this->packed(self::QUERY, self::BANK, $withPayments);
+            self::assertEqualsCanonicalizing(['k-vyporadani.pdf', 'k-uzavreni.pdf', 'k-mzdy.pdf', 'k-vyplata.pdf'], $names($entries), 'Potvrzení o výplatě se k poplatku nepřikládá.');
+            self::assertSame(1, $checklist['Doklady bez originálu v evidenci'][0], 'Jen poplatek GoPay.');
+            self::assertSame(2, $checklist['Pohyby GoPay: vyúčtování se nepřikládá (obsahuje i jiné pohyby), doložte jiným dokladem k platbě nebo poplatku'][0]);
+            self::assertSame('Doklad je sám platbou', $sheet->getCell('R9')->getValue());
+        }
+        [$entries, , , $checklist, $text] = $this->packed(self::QUERY, ['bank' => 0] + self::BANK);
+        self::assertSame([], $names($entries));
+        self::assertStringNotContainsString('k-mzdy', $text);
+        self::assertSame(4, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, bance nebo pokladně)'][0]);
     }
 
     /** Výpis jen v Dokumentech u zápisu platby kartou: bez práva k Dokumentům zůstane důvod, název ne. */
@@ -2391,6 +2430,22 @@ final class JournalDocumentPackageTest extends TestCase
             ['entry_date' => self::DATE, 'document_no' => $number, 'posted_by' => $this->userId]);
         $pdo->prepare('UPDATE other_items SET journal_entry_id = ? WHERE id = ?')->execute([$entry, $id]);
         return $id;
+    }
+
+    private function goPayClearing(int $tx, string $pdf): int
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO gopay_clearings (supplier_id, clearing_id, account_name, currency, variable_symbol, performed_on, cleared_from, cleared_to, amount_gross, amount_transfer, amount_sent,
+                file_name, file_hash, file_content, pdf_name, pdf_hash, pdf_content, bank_transaction_id) VALUES (?, ?, 'Syntetický', 'CZK', '1', ?, ?, ?, 100, 90, 90, 'v.xml', ?, '<x/>', 'v.pdf', ?, ?, ?)")
+            ->execute([$this->supplierId, 'C' . $tx, self::DATE, self::DATE, self::DATE, hash('sha256', 'xml' . $tx), hash('sha256', $pdf), $pdf, $tx]);
+        return (int) $pdo->lastInsertId();
+    }
+
+    private function goPayMovement(int $clearing, string $type): int
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO gopay_movements (supplier_id, clearing_id, movement_type, amount, performed_on) VALUES (?, ?, ?, -10, ?)")->execute([$this->supplierId, $clearing, $type, self::DATE]);
+        return (int) $pdo->lastInsertId();
     }
 
     /** @param array<int,float> $items položka → jistina hrazená jedním pohybem */

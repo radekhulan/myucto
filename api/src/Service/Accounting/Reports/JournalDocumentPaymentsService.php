@@ -69,6 +69,7 @@ final class JournalDocumentPaymentsService
         private readonly PurchaseInvoiceRepository $purchaseInvoices,
         private readonly AdvanceDeductionRepository $advanceDeductions,
         private readonly OtherItemRepository $otherItems,
+        private readonly JournalDocumentPaymentFiles $files,
     ) {}
 
     /**
@@ -141,10 +142,14 @@ final class JournalDocumentPaymentsService
         $itemRows = $this->otherItems->paymentRowsFor($itemIds, $supplierId);
         $details = $this->details($supplierId, [...array_values($settlements), ...array_values($itemRows)], $access, $company);
 
+        // Zápis platby bez vazby na pohyb (převod, zrušené zaúčtování) je v soupisce samostatný zápis.
+        $entrySources = $this->files->entrySources($supplierId, array_values(array_map(static fn (array $d): int => (int) $d['doc_id'],
+            array_filter($documents, static fn (array $d): bool => $d['doc_kind'] === 'entry'))));
+
         $columns = [];
         $rows = [];
         foreach ($documents as $i => $doc) {
-            if ($doc['doc_kind'] === 'bank' || $doc['doc_kind'] === 'cash') {
+            if (JournalDocumentPaymentFiles::rightForSource($doc['doc_kind'] === 'entry' ? $entrySources[(int) $doc['doc_id']] ?? '' : (string) $doc['doc_kind']) !== null) {
                 $columns[] = ['payment' => 'Doklad je sám platbou', 'evidence' => ''];
                 continue;
             }

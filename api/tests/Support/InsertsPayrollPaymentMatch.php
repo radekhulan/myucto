@@ -1,0 +1,31 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Tests\Support;
+
+use PDO;
+
+/** Spárování mzdového závazku s bankovním pohybem pro testy úhrad (syntetická data, bez výpočtu mzdy). */
+trait InsertsPayrollPaymentMatch
+{
+    /** Mzdový běh neexistuje, volající proto na dobu zápisu vypíná `foreign_key_checks`. */
+    private function insertPayrollPaymentMatch(PDO $pdo, int $supplierId, int $tx, int $runId, string $paidOn): int
+    {
+        $exec = static function (string $sql, array $params) use ($pdo): int {
+            $pdo->prepare($sql)->execute($params);
+            return (int) $pdo->lastInsertId();
+        };
+        $revision = $exec("INSERT INTO payroll_run_revisions (supplier_id, run_id, revision_no, status, schema_version, ruleset_manifest_hash, input_snapshot_json,
+                input_snapshot_hash, result_snapshot_json, result_snapshot_hash, idempotency_key_hash) VALUES (?, ?, 1, 'approved', 'test', ?, '{}', ?, '{}', ?, ?)",
+            [$supplierId, $runId, hash('sha256', 'm'), hash('sha256', 'i'), hash('sha256', 'r'), random_bytes(32)]);
+        $liability = $exec("INSERT INTO payroll_payment_liabilities (supplier_id, revision_id, liability_reference, liability_kind, direction, recipient_reference, due_on,
+                currency_code, amount_minor, source_snapshot_json, source_snapshot_hash, idempotency_key_hash, previous_liability_id)
+            VALUES (?, ?, 'other.synthetic', 'other', 'incoming', 'recipient:synthetic', ?, 'CZK', 10000, '{}', ?, ?, NULL)",
+            [$supplierId, $revision, $paidOn, hash('sha256', '{}'), random_bytes(32)]);
+        $statement = $pdo->prepare('SELECT statement_id FROM bank_transactions WHERE id = ?');
+        $statement->execute([$tx]);
+        return $exec("INSERT INTO payroll_payment_matches (supplier_id, liability_id, bank_statement_id, bank_transaction_id, event_kind, amount_minor, idempotency_key_hash)
+                      VALUES (?, ?, ?, ?, 'matched', 10000, ?)", [$supplierId, $liability, (int) $statement->fetchColumn(), $tx, random_bytes(32)]);
+    }
+}
