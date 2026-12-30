@@ -163,7 +163,12 @@ final class PackagePaymentsPostedAdvancesTest extends BankPostingTestCase
             $this->payAdvance($advance, 1210.0);
             $final = $this->document($case, $kind, [[1210.0, 0.0]]);
             if ($postFirst) $this->post($final);
-            $this->container->get(PurchaseInvoiceRepository::class)->linkAdvance($final, $advance, $this->supplierId);
+            if ($kind === 'invoice') {
+                $this->container->get(PurchaseInvoiceRepository::class)->linkAdvance($final, $advance, $this->supplierId);
+            } else {
+                // Účtenku už se zálohou propojit nejde, starší data takovou vazbu ale mají.
+                $this->db->pdo()->prepare('UPDATE purchase_invoices SET advance_purchase_invoice_id = ?, advance_paid_amount = 1210 WHERE id = ?')->execute([$advance, $final]);
+            }
             if (!$postFirst) {
                 self::assertSame(['Uhrazeno zálohou', self::SUMMARY], $this->state($final), $case . ' před zaúčtováním');
                 self::assertArrayNotHasKey('314', $this->linesByAccountCode($this->post($final)));

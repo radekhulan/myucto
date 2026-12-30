@@ -824,7 +824,7 @@ i když faktura uvádí nižší částku, protože záloha mohla být doplacen�
 - *Odpočet zálohy zápis nedokládá* - převzatá faktura odečítá v hlavičce víc zálohy, než dokládá její
   převzatý zápis, nebo z něj výše odpočtu nejde poznat. Částku k úhradě ověřte v detailu faktury podle dokladů.
   Stejně vyjde i vlastní doklad, na kterém v deníku zbývá větší závazek než částka k úhradě: záloha přiřazená nebo
-  zaplacená až po zaúčtování, kterou zápis neodečítá, a účtenka se zálohou. Zaúčtování faktury stornujte a zaúčtujte ji
+  zaplacená až po zaúčtování, kterou se do zápisu nepodařilo doplnit, a účtenka se zálohou ze starších dat. Zaúčtování faktury stornujte a zaúčtujte ji
   znovu, u účtenky, u zálohy uhrazené zápočtem nebo v uzavřeném období vyrovnejte zálohu ručním zápisem přiřazeným dokladu v saldokontu.
   Není-li zaúčtovaná sama úhrada zálohy, zaúčtujte nejdřív ji.
   Ručně zadanou zálohu balíček uzná, jen když s ní částka k úhradě odpovídá závazku v převzatém zápisu.
