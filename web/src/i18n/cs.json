@@ -29750,6 +29750,7 @@
     "renewal_period_year": "ročně",
     "renewal_period_unknown": "v intervalu, který se zatím nepodařilo načíst",
     "renewal_cancelled_at": "Zrušeno {date}",
+    "renewal_no_card_desc": "Předplatné se prodlužuje {period}, ale nemá uloženou platební kartu. Zadáte ji při nejbližším navýšení rozsahu nebo při platbě za prodloužení, odkaz k ní pošleme e-mailem. Automatické prodlužování můžete kdykoli vypnout.",
     "renewal_on_desc": "Platba za prodloužení se z uložené karty strhává {period}. Automatické prodlužování můžete kdykoli vypnout. Licence pak doběhne do konce zaplaceného období.",
     "renewal_off_desc": "Další platba se už nestrhne. Komerční funkce zůstávají dostupné do {date}. Prodlužování lze obnovit tlačítkem Obnovit předplatné (je-li nabídnuto), jinak je znovu zpřístupní nový nákup předplatného.",
     "renewal_cancel_cta": "Zrušit automatické prodlužování",

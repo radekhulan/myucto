@@ -29750,6 +29750,7 @@
     "renewal_period_year": "annually",
     "renewal_period_unknown": "on a schedule not yet available",
     "renewal_cancelled_at": "Cancelled on {date}",
+    "renewal_no_card_desc": "The subscription renews {period}, but it has no saved payment card. You enter one with your next upgrade or when paying for the renewal, for which we send a link by email. You can turn automatic renewal off at any time.",
     "renewal_on_desc": "Renewal is charged to the saved card {period}. You can turn automatic renewal off at any time. The licence then runs until the end of the paid period.",
     "renewal_off_desc": "No further payment will be charged. Commercial features stay available until {date}. You can restore renewal with the Restore subscription button (when offered); otherwise a new subscription purchase re-enables them.",
     "renewal_cancel_cta": "Cancel automatic renewal",

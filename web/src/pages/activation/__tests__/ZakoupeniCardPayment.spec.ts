@@ -427,6 +427,8 @@ describe('zrušené, ale zaplacené předplatné', () => {
     api.changeTier.mockRejectedValue(cardPaymentRequired())
     api.changePayroll.mockRejectedValue(cardPaymentRequired())
     const wrapper = await mountPage()
+    expect(wrapper.text()).toContain('license.renewal_no_card_desc')
+    expect(wrapper.text()).not.toContain('license.renewal_on_desc')
     const section = wrapper.get({ uživatelé: '#upgrade', tarif: '#tier-change', mzdy: '#payroll-addon' }[kind]!)
     if (kind === 'tarif') await section.get('select').setValue('multi10')
     await section.get('button').trigger('click')

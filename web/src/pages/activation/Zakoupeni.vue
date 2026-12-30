@@ -1285,7 +1285,7 @@ onMounted(async () => {
 
         <p class="mt-2 text-sm text-neutral-600">
           {{ subscription.auto_renew
-            ? t('license.renewal_on_desc', { period: periodLabel })
+            ? t(savesNewCard ? 'license.renewal_no_card_desc' : 'license.renewal_on_desc', { period: periodLabel })
             : t('license.renewal_off_desc', { date: fmtDate(paidUntil) }) }}
         </p>
 
@@ -1483,7 +1483,7 @@ onMounted(async () => {
 
         <p class="mt-2 text-sm text-neutral-600">
           {{ subscription.auto_renew
-            ? t('license.renewal_on_desc', { period: periodLabel })
+            ? t(savesNewCard ? 'license.renewal_no_card_desc' : 'license.renewal_on_desc', { period: periodLabel })
             : t('license.renewal_off_desc', { date: fmtDate(paidUntil) }) }}
         </p>
 
