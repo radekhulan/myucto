@@ -1843,7 +1843,7 @@ final class PurchaseInvoiceRepository
         $result = ['data' => array_values($grouped), 'meta' => $meta];
         $documentQuery = $filters['document_list_query'] ?? null;
         if ($documentQuery instanceof DocumentListQuery) {
-            $insights = DocumentListInsights::read($this->db->pdo(), $documentQuery, "purchase_invoices pi $joins", $whereSql, $params);
+            $insights = DocumentListInsights::read($this->db->pdo(), $documentQuery, "purchase_invoices pi $joins", $whereSql, $params, (int) ($filters['supplier_id'] ?? 0));
             if ($insights !== []) $result['insights'] = $insights;
         }
         return $result;

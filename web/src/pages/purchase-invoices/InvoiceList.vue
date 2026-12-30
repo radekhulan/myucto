@@ -89,8 +89,9 @@ const CashIntakeModal = defineAsyncComponent(() => import('@/components/purchase
 const auth = useAuthStore()
 const companyFilterOpen = ref(false)
 const documentFilters = useDocumentListFilters('purchase')
-const filterColumn: Record<string, string> = { client: 'partner', vendor: 'partner', type: 'kind', issue_date: 'issued', tax_date: 'tax',
-  received_at: 'received', due_date: 'due', payment_vs: 'variable_symbol', balance: 'payable', paid_amount: 'paid' }
+const filterColumn: Record<string, string> = { vendor: 'partner', vendor_ic: 'partner_ic', vendor_dic: 'partner_dic', issue_date: 'issued', tax_date: 'tax',
+  received_at: 'received', due_date: 'due', payment_vs: 'variable_symbol', balance: 'payable', paid_amount: 'paid', remaining_amount: 'remaining', paid_at: 'paid_on',
+  booked_at: 'posted_on', payment_ordered_at: 'payment_ordered', debit_accounts: 'debit_account', credit_accounts: 'credit_account', dimensions: 'dimension' }
 const fetchDocumentInsights: FetchDocumentListInsights = options => purchaseInvoicesApi.listGrouped({ ...listParams(), page: 1, per_page: 5, ...options }).then(result => result.insights)
 const documentInsightContext = computed(() => JSON.stringify(listParams()))
 const supplierStore = useSupplierStore()

@@ -370,7 +370,9 @@
       "contains": "contains",
       "in": "is one of",
       "not_in": "is none of",
-      "between": "is between"
+      "between": "is between",
+      "not_starts": "does not start with",
+      "not_contains": "does not contain"
     },
     "field": {
       "number": "Document number",
@@ -392,7 +394,49 @@
       "paid": "Paid",
       "currency": "Currency",
       "variable_symbol": "Payment reference",
-      "description": "Description"
+      "description": "Description",
+      "partner_ic": "Partner company ID",
+      "partner_dic": "Partner VAT ID",
+      "country": "Country (code)",
+      "order_number": "Order number",
+      "source": "Entry source",
+      "direction": "Incoming / outgoing",
+      "sent": "Sent on",
+      "payment_ordered": "Payment ordered on",
+      "paid_on": "Paid on",
+      "posted_on": "Posted on",
+      "created": "Created on",
+      "remaining": "Remaining to pay",
+      "exchange_rate": "Exchange rate",
+      "payment_method": "Payment method",
+      "constant_symbol": "Constant symbol",
+      "specific_symbol": "Specific symbol",
+      "counterparty_account": "Partner bank account",
+      "own_account": "Our bank account",
+      "card": "Card (last 4 digits)",
+      "debit_account": "Debit account",
+      "credit_account": "Credit account",
+      "dimension": "Dimension",
+      "project": "Project",
+      "expense_category": "Expense category",
+      "vat_deduction": "VAT deduction",
+      "note": "Note",
+      "created_by": "Created / posted by"
+    },
+    "choose_value": "Select a value",
+    "account_hint": "Based on the valid posting. “Starts with 518” also finds sub-accounts, “is empty” finds unposted documents.",
+    "dimension_hint": "Searches the type name, value code and value name. Use “is empty” to find documents without a dimension.",
+    "group": {
+      "document": "Document",
+      "partner": "Partner",
+      "accounting": "Posting and classification",
+      "dates": "Dates",
+      "amounts": "Amounts",
+      "payment": "Payment"
+    },
+    "direction": {
+      "in": "Incoming",
+      "out": "Outgoing"
     }
   },
   "myeet_subscription": {
@@ -48907,8 +48951,18 @@
       "reviewFields": "To confirm: {fields}",
       "resultChange": "Result: {before} → {after}",
       "vanishedKnown": "{row} (line no. {line} is no longer in the journal)",
-      "entry": { "has_reversal": "{row} (a reversal of the entry exists)", "reversal": "{row} (the entry is a reversal)", "row_has_reversal": "{row} (a reversal of the line exists)", "row_reversal": "{row} (the line is a reversal)" },
-      "entryVanished": { "has_reversal": "{row} (a reversal of the entry exists, the line is no longer in the source data)", "reversal": "{row} (the entry is a reversal, the line is no longer in the source data)", "row_has_reversal": "{row} (a reversal of the line exists, the line is no longer in the source data)", "row_reversal": "{row} (the line is a reversal and is no longer in the source data)" },
+      "entry": {
+        "has_reversal": "{row} (a reversal of the entry exists)",
+        "reversal": "{row} (the entry is a reversal)",
+        "row_has_reversal": "{row} (a reversal of the line exists)",
+        "row_reversal": "{row} (the line is a reversal)"
+      },
+      "entryVanished": {
+        "has_reversal": "{row} (a reversal of the entry exists, the line is no longer in the source data)",
+        "reversal": "{row} (the entry is a reversal, the line is no longer in the source data)",
+        "row_has_reversal": "{row} (a reversal of the line exists, the line is no longer in the source data)",
+        "row_reversal": "{row} (the line is a reversal and is no longer in the source data)"
+      },
       "vanishedSource": "{row} (the line is no longer in the source data)",
       "vanishedLine": "Line no. {line}, no longer in the journal",
       "regimes": {

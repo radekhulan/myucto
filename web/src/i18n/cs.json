@@ -370,7 +370,9 @@
       "contains": "obsahuje",
       "in": "je jedna z hodnot",
       "not_in": "není žádná z hodnot",
-      "between": "je mezi"
+      "between": "je mezi",
+      "not_starts": "nezačíná na",
+      "not_contains": "neobsahuje"
     },
     "field": {
       "number": "Číslo dokladu",
@@ -392,7 +394,49 @@
       "paid": "Uhrazeno",
       "currency": "Měna",
       "variable_symbol": "Variabilní symbol",
-      "description": "Popis"
+      "description": "Popis",
+      "partner_ic": "IČ protistrany",
+      "partner_dic": "DIČ protistrany",
+      "country": "Země (kód)",
+      "order_number": "Číslo objednávky",
+      "source": "Zdroj zápisu",
+      "direction": "Příjem / výdej",
+      "sent": "Odesláno dne",
+      "payment_ordered": "Dáno k úhradě dne",
+      "paid_on": "Uhrazeno dne",
+      "posted_on": "Zaúčtováno dne",
+      "created": "Vytvořeno dne",
+      "remaining": "Zbývá uhradit",
+      "exchange_rate": "Kurz",
+      "payment_method": "Způsob úhrady",
+      "constant_symbol": "Konstantní symbol",
+      "specific_symbol": "Specifický symbol",
+      "counterparty_account": "Účet protistrany",
+      "own_account": "Náš bankovní účet",
+      "card": "Karta (poslední 4 číslice)",
+      "debit_account": "Účet MD",
+      "credit_account": "Účet Dal",
+      "dimension": "Dimenze",
+      "project": "Zakázka",
+      "expense_category": "Kategorie nákladu",
+      "vat_deduction": "Nárok na odpočet DPH",
+      "note": "Poznámka",
+      "created_by": "Vytvořil / zaúčtoval"
+    },
+    "choose_value": "Vyberte hodnotu",
+    "account_hint": "Podle platného zaúčtování. „Začíná na 518“ najde i analytiky, „je prázdné“ nezaúčtované doklady.",
+    "dimension_hint": "Hledá v názvu typu, kódu i názvu hodnoty. Doklady bez dimenze najde operátor „je prázdné“.",
+    "group": {
+      "document": "Doklad",
+      "partner": "Protistrana",
+      "accounting": "Zaúčtování a zařazení",
+      "dates": "Data",
+      "amounts": "Částky",
+      "payment": "Platba"
+    },
+    "direction": {
+      "in": "Příjem",
+      "out": "Výdej"
     }
   },
   "myeet_subscription": {
@@ -51781,8 +51825,18 @@
       "reviewFields": "K potvrzení: {fields}",
       "resultChange": "Výsledek: {before} → {after}",
       "vanishedKnown": "{row} (řádek č. {line} už v deníku není)",
-      "entry": { "has_reversal": "{row} (k zápisu existuje storno)", "reversal": "{row} (zápis je storno)", "row_has_reversal": "{row} (k řádku existuje storno)", "row_reversal": "{row} (řádek je storno)" },
-      "entryVanished": { "has_reversal": "{row} (k zápisu existuje storno, řádek už není v podkladech)", "reversal": "{row} (zápis je storno, řádek už není v podkladech)", "row_has_reversal": "{row} (k řádku existuje storno, řádek už není v podkladech)", "row_reversal": "{row} (řádek je storno a už není v podkladech)" },
+      "entry": {
+        "has_reversal": "{row} (k zápisu existuje storno)",
+        "reversal": "{row} (zápis je storno)",
+        "row_has_reversal": "{row} (k řádku existuje storno)",
+        "row_reversal": "{row} (řádek je storno)"
+      },
+      "entryVanished": {
+        "has_reversal": "{row} (k zápisu existuje storno, řádek už není v podkladech)",
+        "reversal": "{row} (zápis je storno, řádek už není v podkladech)",
+        "row_has_reversal": "{row} (k řádku existuje storno, řádek už není v podkladech)",
+        "row_reversal": "{row} (řádek je storno a už není v podkladech)"
+      },
       "vanishedSource": "{row} (řádek už není v podkladech)",
       "vanishedLine": "Řádek č. {line}, který už v deníku není",
       "regimes": {

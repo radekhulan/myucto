@@ -446,6 +446,7 @@ Běžné filtry v horní liště můžete používat současně.
 
 1. V liště filtrů najděte **Pokročilé filtry**. Ve sbalené liště nejdřív otevřete **Filtry**. Pokročilou podmínku lze otevřít také ikonou filtru u záhlaví sloupce. Vyberte sloupec, operátor a hodnotu.
    Pro výběr více hodnot zvolte **je jedna z hodnot** a načtěte nabídku. U dlouhé nabídky nejdřív napište začátek hledané hodnoty.
+   Stav, druh dokladu, způsob úhrady a další pole s pevným výčtem vybíráte z názvů, které znáte ze seznamu.
 2. Přidejte další podmínky a zvolte, jestli se mají splnit všechny (**A**), nebo alespoň jedna (**NEBO**).
    Přepínač **Porovnat s jiným sloupcem** umožní například vybrat doklady se splatností pozdější než datum vystavení.
 3. Klikněte na **Použít filtr**. Podmínky vidíte nad tabulkou a můžete je postupně odebrat. U buňky s ikonou
@@ -454,6 +455,25 @@ Běžné filtry v horní liště můžete používat současně.
    včetně dalších stránek. Při zaškrtnutí řádků uvidíte také souhrn výběru. Částky se zobrazují po měnách.
    V deníku se pokročilá podmínka částky a souhrny počítají ze součtu MD každého zápisu. Při omezení na rozsah
    účtů ukazuje sloupec **Částka** v tabulce část zápisu připadající na zvolené účty.
+
+Nabídka sloupců obsahuje i údaje, které v tabulce právě nemáte zobrazené. Nejčastější použití:
+
+<!-- cols: 45 55 -->
+| Co hledáte | Podmínka |
+|---|---|
+| Doklady zaúčtované na určitý účet | **Účet MD** nebo **Účet Dal**, operátor **začíná na** a číslo účtu. Hodnota 518 najde i analytické účty, **rovná se** jen přesně zadaný účet. |
+| Doklady, které se na účet neúčtovaly | **Účet MD** nebo **Účet Dal** a operátor **nezačíná na**. Výsledek obsahuje i nezaúčtované doklady. |
+| Nezaúčtované doklady | **Účet MD** a operátor **je prázdné** |
+| Doklady bez dimenze | **Dimenze** a operátor **je prázdné** |
+| Doklady bez střediska, které mají jinou dimenzi | **Dimenze**, operátor **neobsahuje** a název typu s dvojtečkou, například „Středisko:“ |
+| Jen příjmy nebo jen výdaje v bance | **Příjem / výdej** a operátor **rovná se** |
+| Pohyby podle protiúčtu v bance | U příjmu **Účet Dal**, u výdeje **Účet MD** |
+
+Účet MD, účet Dal a dimenze jsou ve všech uvedených seznamech. Účty vycházejí z platného zaúčtování dokladu, stornované zápisy
+se nepočítají. V účetním deníku se hledá v řádcích každého zápisu. Doklad s více účty nebo dimenzemi vyhoví, když podmínku splní
+kterákoliv z nich. Účty se nabízejí v podvojném účetnictví a dimenze firmám, které je mají zapnuté. Obojí vyžaduje právo číst účetnictví.
+
+Často používanou kombinaci si uložte přes **Uložené filtry**.
 
 **Filtr firmy** slouží k výběru dimenze, například střediska. Platí v podporovaných seznamech právě otevřené firmy
 a uloží se pro uživatele v tomto prohlížeči. V interních dokladech a deníku vychází z dimenzí řádků účetního zápisu.

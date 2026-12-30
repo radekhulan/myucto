@@ -34,53 +34,8 @@ final class DocumentListQuery
     public const MAX_SELECTION = 200;
     public const MAX_FILTER_LENGTH = 3600;
 
-    /** @var array<string, array<string, array{string, 'text'|'date'|'decimal'}>> */
-    private const FIELDS = [
-        self::ISSUED => [
-            'number' => ['i.varsymbol', 'text'], 'partner' => ['c.company_name', 'text'],
-            'kind' => ['i.invoice_type', 'text'], 'status' => ['i.status', 'text'],
-            'issued' => ['i.issue_date', 'date'], 'tax' => ['i.effective_tax_date', 'date'], 'due' => ['i.due_date', 'date'],
-            'amount' => ['i.total_with_vat', 'decimal'], 'base' => ['i.total_without_vat', 'decimal'],
-            'vat' => ['i.total_vat', 'decimal'], 'payable' => ['i.amount_to_pay', 'decimal'], 'paid' => ['i.paid_total', 'decimal'],
-            'currency' => ['cur.code', 'text'], 'variable_symbol' => ['i.payment_variable_symbol', 'text'],
-            'description' => ['i.invoice_description', 'text'],
-        ],
-        self::PURCHASE => [
-            'number' => ['pi.varsymbol', 'text'], 'vendor_number' => ['pi.vendor_invoice_number', 'text'],
-            'partner' => ['c.company_name', 'text'], 'kind' => ['pi.document_kind', 'text'], 'status' => ['pi.status', 'text'],
-            'issued' => ['pi.issue_date', 'date'], 'tax' => ['pi.list_tax_date', 'date'], 'due' => ['pi.due_date', 'date'],
-            'received' => ['pi.received_at', 'date'], 'amount' => ['pi.total_with_vat', 'decimal'],
-            'base' => ['pi.total_without_vat', 'decimal'], 'vat' => ['pi.total_vat', 'decimal'],
-            'payable' => ['pi.amount_to_pay', 'decimal'], 'currency' => ['cur.code', 'text'],
-            'variable_symbol' => ['pi.payment_variable_symbol', 'text'],
-        ],
-        self::CASH => [
-            'number' => ['cd.doc_number', 'text'], 'partner' => ['cd.partner_name', 'text'],
-            'kind' => ['cd.doc_type', 'text'], 'status' => ['cd.status', 'text'],
-            'issued' => ['cd.issue_date', 'date'], 'tax' => ['cd.tax_date', 'date'],
-            'description' => ['cd.description', 'text'], 'amount' => ['cd.list_signed_amount', 'decimal'],
-        ],
-        self::INTERNAL => [
-            'number' => ['d.document_no', 'text'], 'partner' => ['d.partner_name', 'text'],
-            'kind' => ['d.kind', 'text'], 'status' => ['d.status', 'text'],
-            'issued' => ['d.document_date', 'date'], 'entry_date' => ['d.entry_date', 'date'],
-            'description' => ['d.title', 'text'], 'amount' => ['d.amount', 'decimal'],
-        ],
-        self::BANK => [
-            'partner' => ['bt.counterparty_name', 'text'], 'status' => ['bt.match_status', 'text'],
-            'booked' => ['bt.posted_at', 'date'], 'amount' => ['bt.amount', 'decimal'],
-            'currency' => ["COALESCE(bt.currency, bs.currency, 'CZK')", 'text'],
-            'variable_symbol' => ['bt.variable_symbol', 'text'], 'description' => ['bt.description', 'text'],
-        ],
-        self::JOURNAL => [
-            'number' => [self::JOURNAL_DOCUMENT_NUMBER, 'text'],
-            'description' => ['je.description', 'text'],
-            'entry_date' => ['je.entry_date', 'date'], 'issued' => ['je.document_date', 'date'],
-            'journal_amount' => [self::JOURNAL_ENTRY_AMOUNT, 'decimal'],
-        ],
-    ];
-
     private const COMPARISONS = ['eq' => '=', 'neq' => '<>', 'lt' => '<', 'lte' => '<=', 'gt' => '>', 'gte' => '>='];
+    private const NEGATIONS = ['neq' => 'eq', 'not_in' => 'in', 'not_starts' => 'starts', 'not_contains' => 'contains', 'empty' => 'not_empty'];
     private const ID_COLUMNS = [self::ISSUED => 'i.id', self::PURCHASE => 'pi.id', self::CASH => 'cd.id', self::INTERNAL => 'd.id', self::BANK => 'bt.id', self::JOURNAL => 'je.id'];
 
     /** @param list<int> $selection */
@@ -93,6 +48,7 @@ final class DocumentListQuery
         public readonly ?string $facetField,
         public readonly string $facetSearch,
         private readonly ?DimensionFilter $globalDimension,
+        private readonly bool $accounting = false,
     ) {}
 
     public static function fromRequest(Request $request, string $agenda, ?DimensionService $dimensions): ?self
@@ -112,13 +68,20 @@ final class DocumentListQuery
                 throw new InvalidArgumentException($e->getMessage(), previous: $e);
             }
         }
-        return self::parse($params, $agenda, $globalDimension);
+        $query = self::parse($params, $agenda, $globalDimension);
+        if ($query?->accounting && (!RequestAuthorization::allows($request, 'accounting', AccessLevel::READ)
+            || RequestAuthorization::isClientType($request))) {
+            throw new InvalidArgumentException('Filtr podle účtu nebo dimenze vyžaduje oprávnění číst účetnictví.');
+        }
+        return $query;
     }
 
     public static function parse(array $params, string $agenda, ?DimensionFilter $globalDimension = null): ?self
     {
         $where = '';
         $bound = [];
+        $fields = DocumentListFields::for($agenda);
+        $used = [];
         $source = self::parameter($params, 'advanced_filter', self::MAX_FILTER_LENGTH);
         if ($source !== '') {
             try {
@@ -136,9 +99,10 @@ final class DocumentListQuery
             [$requiredSql, $requiredParams] = self::groupConditions($agenda, $required, 'and');
             $where = implode(' AND ', array_filter([$ruleSql, $requiredSql]));
             $bound = [...$ruleParams, ...$requiredParams];
+            $used = array_column([...$group['rules'], ...$required], 'field');
         }
         $summary = self::parameter($params, 'summary_field', 32);
-        if ($summary !== '' && (self::FIELDS[$agenda][$summary][1] ?? null) !== 'decimal') throw self::invalid();
+        if ($summary !== '' && ($fields[$summary]['type'] ?? null) !== 'decimal') throw self::invalid();
         $selection = [];
         $selected = self::parameter($params, 'summary_selection', 4200);
         if ($selected !== '') {
@@ -152,15 +116,17 @@ final class DocumentListQuery
         }
         $facet = self::parameter($params, 'filter_options', 32);
         $facetSearch = self::parameter($params, 'filter_option_search', 160);
-        if (($facet !== '' && !isset(self::FIELDS[$agenda][$facet])) || ($facetSearch !== '' && $facet === '')) throw self::invalid();
+        if (($facet !== '' && !isset($fields[$facet])) || ($facetSearch !== '' && $facet === '')) throw self::invalid();
         if ($where === '' && $summary === '' && $facet === '' && $globalDimension === null) return null;
         return new self($agenda, $where, $bound, $summary === '' ? null : $summary, $selection,
-            $facet === '' ? null : $facet, $facetSearch, $globalDimension);
+            $facet === '' ? null : $facet, $facetSearch, $globalDimension,
+            array_filter([...$used, $facet], static fn (string $field): bool => $fields[$field]['accounting'] ?? false) !== []);
     }
 
     public function predicate(int $supplierId): array
     {
-        if ($this->globalDimension === null) return [$this->where, $this->params];
+        $where = self::scoped($this->where, $supplierId);
+        if ($this->globalDimension === null) return [$where, $this->params];
         [$sql, $params] = match ($this->agenda) {
             self::ISSUED => $this->globalDimension->documentSql('i', 'invoice', $supplierId),
             self::PURCHASE => $this->globalDimension->documentSql('pi', 'purchase_invoice', $supplierId),
@@ -169,7 +135,7 @@ final class DocumentListQuery
             self::INTERNAL => $this->internalDocumentDimension($supplierId),
             self::JOURNAL => $this->globalDimension->entrySql('je', $supplierId),
         };
-        return [$this->where === '' ? $sql : $this->where . ' AND ' . $sql, [...$this->params, ...$params]];
+        return [$where === '' ? $sql : $where . ' AND ' . $sql, [...$this->params, ...$params]];
     }
 
     private function internalDocumentDimension(int $supplierId): array
@@ -186,17 +152,43 @@ final class DocumentListQuery
 
     public function summaryExpression(): string
     {
-        return self::FIELDS[$this->agenda][$this->summaryField][0];
+        return DocumentListFields::for($this->agenda)[$this->summaryField]['sql'];
     }
 
     public function currencyExpression(): string
     {
-        return self::FIELDS[$this->agenda]['currency'][0] ?? "'CZK'";
+        return DocumentListFields::for($this->agenda)['currency']['sql'] ?? "'CZK'";
     }
 
-    public function facetExpression(): string
+    /**
+     * Nabídka hodnot sloupce z dokladů, které prošly ostatními filtry.
+     *
+     * @param list<mixed> $parameters parametry `$where`
+     * @return array{0:string,1:list<mixed>}
+     */
+    public function facetSql(int $supplierId, string $from, string $where, array $parameters, int $limit): array
     {
-        return self::FIELDS[$this->agenda][$this->facetField][0];
+        $field = DocumentListFields::for($this->agenda)[$this->facetField];
+        $selects = [];
+        $bound = [];
+        foreach ($field['sources'] ?? [null] as $source) {
+            $column = $source['value'] ?? $field['sql'];
+            $selects[] = "SELECT DISTINCT $column AS filter_value FROM "
+                . ($source === null
+                    ? "$from WHERE $where"
+                    : self::scoped($source['from'], $supplierId) . " AND {$source['id']} IN (SELECT {$this->idColumn()} FROM $from WHERE $where)")
+                . " AND $column IS NOT NULL" . ($this->facetSearch === '' ? '' : " AND $column LIKE ? ESCAPE '='");
+            array_push($bound, ...$parameters);
+            if ($this->facetSearch !== '') {
+                $bound[] = ($this->facetField === 'dimension' ? '%' : '') . self::likePattern($this->facetSearch) . '%';
+            }
+        }
+        return [implode(' UNION ', $selects) . " ORDER BY filter_value LIMIT $limit", $bound];
+    }
+
+    private static function scoped(string $sql, int $supplierId): string
+    {
+        return str_replace('{supplier}', (string) $supplierId, $sql);
     }
 
     public static function likePattern(string $value): string
@@ -219,17 +211,34 @@ final class DocumentListQuery
 
     private static function condition(string $agenda, array $rule): array
     {
+        $fields = DocumentListFields::for($agenda);
         $field = $rule['field'] ?? null;
         $op = $rule['op'] ?? null;
-        if (!is_string($field) || !is_string($op) || !isset(self::FIELDS[$agenda][$field])) throw self::invalid();
-        [$column, $type] = self::FIELDS[$agenda][$field];
+        if (!is_string($field) || !is_string($op) || !isset($fields[$field])) throw self::invalid();
+        ['sql' => $column, 'type' => $type] = $fields[$field];
+        $sources = $fields[$field]['sources'] ?? null;
         if (isset($rule['compareField'])) {
             $other = $rule['compareField'];
-            if (!is_string($other) || $other === $field || !isset(self::COMPARISONS[$op])
-                || (self::FIELDS[$agenda][$other][1] ?? null) !== $type
+            if (!is_string($other) || $other === $field || !isset(self::COMPARISONS[$op]) || $sources !== null
+                || ($fields[$other]['type'] ?? null) !== $type || isset($fields[$other]['sources'])
                 || ($type === 'text' && !in_array($op, ['eq', 'neq'], true))) throw self::invalid();
-            return [$column . ' ' . self::COMPARISONS[$op] . ' ' . self::FIELDS[$agenda][$other][0], []];
+            return [$column . ' ' . self::COMPARISONS[$op] . ' ' . $fields[$other]['sql'], []];
         }
+        if ($sources === null) return self::comparison($column, $type, $op, $rule);
+
+        $negated = isset(self::NEGATIONS[$op]);
+        $matches = [];
+        $params = [];
+        foreach ($sources as $source) {
+            [$sql, $one] = self::comparison($source['value'], $type, self::NEGATIONS[$op] ?? $op, $rule);
+            $matches[] = self::ID_COLUMNS[$agenda] . ($negated ? ' NOT IN (' : ' IN (') . "SELECT {$source['id']} FROM {$source['from']} AND $sql)";
+            array_push($params, ...$one);
+        }
+        return ['(' . implode($negated ? ' AND ' : ' OR ', $matches) . ')', $params];
+    }
+
+    private static function comparison(string $column, string $type, string $op, array $rule): array
+    {
         if ($op === 'empty' || $op === 'not_empty') {
             $empty = $type === 'text' ? "($column IS NULL OR $column = '')" : "$column IS NULL";
             return [$op === 'empty' ? $empty : 'NOT (' . $empty . ')', []];
@@ -247,8 +256,9 @@ final class DocumentListQuery
             return [$op === 'in' ? "$column IN ($marks)" : "($column NOT IN ($marks) OR $column IS NULL)", $values];
         }
         $value = self::validateValue($type, $rule['value'] ?? null);
-        if ($type === 'text' && ($op === 'contains' || $op === 'starts')) {
-            return ["$column LIKE ? ESCAPE '='", [($op === 'contains' ? '%' : '') . self::likePattern($value) . '%']];
+        if ($type === 'text' && in_array($op, ['contains', 'starts', 'not_contains', 'not_starts'], true)) {
+            $pattern = (str_ends_with($op, 'contains') ? '%' : '') . self::likePattern($value) . '%';
+            return [isset(self::NEGATIONS[$op]) ? "($column NOT LIKE ? ESCAPE '=' OR $column IS NULL)" : "$column LIKE ? ESCAPE '='", [$pattern]];
         }
         if (!isset(self::COMPARISONS[$op]) || ($type === 'text' && !in_array($op, ['eq', 'neq'], true))) throw self::invalid();
         $sql = $column . ' ' . self::COMPARISONS[$op] . ' ' . self::placeholder($type);

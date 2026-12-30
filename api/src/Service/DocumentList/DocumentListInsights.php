@@ -8,7 +8,7 @@ use PDO;
 
 final class DocumentListInsights
 {
-    public static function read(PDO $pdo, DocumentListQuery $query, string $from, string $where, array $parameters): array
+    public static function read(PDO $pdo, DocumentListQuery $query, string $from, string $where, array $parameters, int $supplierId): array
     {
         $result = [];
         if ($query->summaryField !== null) {
@@ -21,14 +21,9 @@ final class DocumentListInsights
             }
         }
         if ($query->facetField !== null) {
-            $column = $query->facetExpression();
-            $where .= " AND $column IS NOT NULL";
-            if ($query->facetSearch !== '') {
-                $where .= " AND $column LIKE ? ESCAPE '='";
-                $parameters[] = DocumentListQuery::likePattern($query->facetSearch) . '%';
-            }
-            $stmt = $pdo->prepare("SELECT DISTINCT $column AS filter_value FROM $from WHERE $where ORDER BY filter_value LIMIT 26");
-            $stmt->execute($parameters);
+            [$sql, $bound] = $query->facetSql($supplierId, $from, $where, $parameters, 26);
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($bound);
             $options = array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN));
             $result['options'] = array_slice($options, 0, 25);
             $result['more_options'] = count($options) > 25;

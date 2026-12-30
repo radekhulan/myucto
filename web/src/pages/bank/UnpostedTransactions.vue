@@ -126,7 +126,8 @@ function columnSortKey(key: BankTransactionColumnKey): BankTransactionSortKey | 
 function columnHeaderLabel(key: BankTransactionColumnKey): string {
   return t(key === 'status' && isDoubleEntry.value ? 'bank.posting_state' : txColumnLabel(key))
 }
-const COLUMN_FILTER_FIELDS: Partial<Record<BankTransactionColumnKey, string>> = { date: 'booked', amount: 'amount', variable_symbol: 'variable_symbol', counterparty: 'partner' }
+const COLUMN_FILTER_FIELDS: Partial<Record<BankTransactionColumnKey, string>> = { date: 'booked', amount: 'amount', variable_symbol: 'variable_symbol', counterparty: 'partner',
+  account: 'own_account', message: 'description' }
 function columnFilterField(key: BankTransactionColumnKey): string | undefined {
   if (key === 'status') return isDoubleEntry.value ? undefined : 'status'
   return COLUMN_FILTER_FIELDS[key]

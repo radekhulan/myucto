@@ -407,7 +407,7 @@ final class CashDocumentRepository
         $result = ['items' => $items, 'total' => $total];
         if ($documentQuery instanceof DocumentListQuery) {
             $insights = DocumentListInsights::read($this->db->pdo(), $documentQuery,
-                'cash_documents cd JOIN cash_registers r ON r.id = cd.register_id AND r.supplier_id = cd.supplier_id', $whereSql, $params);
+                'cash_documents cd JOIN cash_registers r ON r.id = cd.register_id AND r.supplier_id = cd.supplier_id', $whereSql, $params, $supplierId);
             if ($insights !== []) $result['insights'] = $insights;
         }
         return $result;

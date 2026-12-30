@@ -2285,7 +2285,7 @@ final class JournalEntryRepository
         $result = ['items' => $items, 'total' => $total];
         $documentList = $filters['document_list'] ?? null;
         if ($documentList !== null && ($documentList->summaryField !== null || $documentList->facetField !== null)) {
-            $result['insights'] = DocumentListInsights::read($pdo, $documentList, 'journal_entries je', $whereSql, $params);
+            $result['insights'] = DocumentListInsights::read($pdo, $documentList, 'journal_entries je', $whereSql, $params, $supplierId);
         }
         return $result;
     }
@@ -2370,6 +2370,38 @@ final class JournalEntryRepository
              LEFT JOIN purchase_invoices src_pi ON je.source_type = 'purchase_invoice'
                     AND src_pi.id = je.source_id AND src_pi.supplier_id = je.supplier_id";
 
+    /** Údaje prvotního dokladu zápisu; aliasy dodávají {@see DOCUMENT_SOURCE_JOINS} a {@see DOCUMENT_FACT_JOINS}. */
+    public const DOCUMENT_FACTS = [
+        'source_ref' => "CASE je.source_type
+                           WHEN 'invoice' THEN fi.varsymbol
+                           WHEN 'purchase_invoice' THEN fpi.varsymbol
+                           WHEN 'other_item' THEN foi.document_no
+                           WHEN 'cash' THEN COALESCE(cd.doc_number, rev_cd.doc_number)
+                           ELSE NULL
+                       END",
+        'partner_name' => "COALESCE(foi.partner_name, fid.partner_name, cd.partner_name, rev_cd.partner_name,
+                                NULLIF(fc.company_name, ''), NULLIF(TRIM(CONCAT_WS(' ', fc.first_name, fc.last_name)), ''),
+                                bt.counterparty_name, rev_bt.counterparty_name)",
+        'partner_ic' => "COALESCE(NULLIF(cd.partner_ic, ''), NULLIF(rev_cd.partner_ic, ''), NULLIF(fc.ic, ''))",
+        'variable_symbol' => "COALESCE(NULLIF(fi.payment_variable_symbol, ''), fi.varsymbol,
+                                NULLIF(fpi.payment_variable_symbol, ''), fpi.vendor_invoice_number,
+                                NULLIF(foi.variable_symbol, ''),
+                                NULLIF(bt.variable_symbol, ''), NULLIF(rev_bt.variable_symbol, ''))",
+        'vendor_document_no' => "fpi.vendor_invoice_number",
+        'linked_document_no' => "COALESCE(fi.varsymbol, fpi.varsymbol, fpi.vendor_invoice_number)",
+        'tax_date' => "COALESCE(fi.tax_date, fpi.tax_date, cd.tax_date, rev_cd.tax_date)",
+        'received_date' => "fpi.received_at",
+        'due_date' => "COALESCE(fi.due_date, fpi.due_date, foi.due_on)",
+        'paid_date' => "COALESCE(fi.paid_at, fpi.paid_at)",
+        'counterparty_account' => "COALESCE(
+                           NULLIF(CONCAT_WS('/', NULLIF(COALESCE(bt.counterparty_account, rev_bt.counterparty_account), ''),
+                                                 NULLIF(COALESCE(bt.counterparty_bank, rev_bt.counterparty_bank), '')), ''),
+                           NULLIF(CONCAT_WS('/', NULLIF(foi.counterparty_account, ''), NULLIF(foi.counterparty_bank_code, '')), ''),
+                           NULLIF(CONCAT_WS('/', NULLIF(fpi.payment_account_number, ''), NULLIF(fpi.payment_bank_code, '')), ''),
+                           NULLIF(fpi.payment_iban, '')
+                       )",
+    ];
+
     /**
      * Údaje prvotního dokladu do volitelných sloupců deníku (Firma, IČ, VS, číslo dokladu
      * dodavatele, DUZP, datum přijetí, splatnost, úhrada, účet protistrany) a čitelný
@@ -2378,46 +2410,27 @@ final class JournalEntryRepository
      * Převzaté zápisy z převodů mají tytéž vazby, takže sloupce plní i ony.
      *
      * Počítá se jen pro vybranou stránku (poddotaz `pick` v paginate()), každý JOIN jde po
-     * primárním nebo unikátním klíči. Podle těchto sloupců se proto neřadí ani nefiltruje.
+     * primárním nebo unikátním klíči. Podle těchto sloupců se proto neřadí. Pokročilý filtr je
+     * dohledá vlastním poddotazem ({@see \MyInvoice\Service\DocumentList\DocumentListFields}).
      */
-    private const DOCUMENT_FACT_SELECT = "
-                       CASE je.source_type
-                           WHEN 'invoice' THEN fi.varsymbol
-                           WHEN 'purchase_invoice' THEN fpi.varsymbol
-                           WHEN 'other_item' THEN foi.document_no
-                           WHEN 'cash' THEN COALESCE(cd.doc_number, rev_cd.doc_number)
-                           ELSE NULL
-                       END AS source_ref,
-                       COALESCE(foi.partner_name, fid.partner_name, cd.partner_name, rev_cd.partner_name,
-                                NULLIF(fc.company_name, ''), NULLIF(TRIM(CONCAT_WS(' ', fc.first_name, fc.last_name)), ''),
-                                bt.counterparty_name, rev_bt.counterparty_name) AS partner_name,
-                       COALESCE(NULLIF(cd.partner_ic, ''), NULLIF(rev_cd.partner_ic, ''), NULLIF(fc.ic, '')) AS partner_ic,
-                       COALESCE(NULLIF(fi.payment_variable_symbol, ''), fi.varsymbol,
-                                NULLIF(fpi.payment_variable_symbol, ''), fpi.vendor_invoice_number,
-                                NULLIF(foi.variable_symbol, ''),
-                                NULLIF(bt.variable_symbol, ''), NULLIF(rev_bt.variable_symbol, '')) AS variable_symbol,
-                       fpi.vendor_invoice_number AS vendor_document_no,
-                       -- Číslo dokladu, ke kterému zápis vede (spárovaná úhrada, GoPay): pojistka
-                       -- seznamu, když zápis popis nemá.
-                       COALESCE(fi.varsymbol, fpi.varsymbol, fpi.vendor_invoice_number) AS linked_document_no,
-                       COALESCE(fi.tax_date, fpi.tax_date, cd.tax_date, rev_cd.tax_date) AS tax_date,
-                       fpi.received_at AS received_date,
-                       COALESCE(fi.due_date, fpi.due_date, foi.due_on) AS due_date,
-                       COALESCE(fi.paid_at, fpi.paid_at) AS paid_date,
-                       COALESCE(
-                           NULLIF(CONCAT_WS('/', NULLIF(COALESCE(bt.counterparty_account, rev_bt.counterparty_account), ''),
-                                                 NULLIF(COALESCE(bt.counterparty_bank, rev_bt.counterparty_bank), '')), ''),
-                           NULLIF(CONCAT_WS('/', NULLIF(foi.counterparty_account, ''), NULLIF(foi.counterparty_bank_code, '')), ''),
-                           NULLIF(CONCAT_WS('/', NULLIF(fpi.payment_account_number, ''), NULLIF(fpi.payment_bank_code, '')), ''),
-                           NULLIF(fpi.payment_iban, '')
-                       ) AS counterparty_account";
+    private const DOCUMENT_FACT_SELECT = self::DOCUMENT_FACTS['source_ref'] . ' AS source_ref'
+        . ', ' . self::DOCUMENT_FACTS['partner_name'] . ' AS partner_name'
+        . ', ' . self::DOCUMENT_FACTS['partner_ic'] . ' AS partner_ic'
+        . ', ' . self::DOCUMENT_FACTS['variable_symbol'] . ' AS variable_symbol'
+        . ', ' . self::DOCUMENT_FACTS['vendor_document_no'] . ' AS vendor_document_no'
+        . ', ' . self::DOCUMENT_FACTS['linked_document_no'] . ' AS linked_document_no'
+        . ', ' . self::DOCUMENT_FACTS['tax_date'] . ' AS tax_date'
+        . ', ' . self::DOCUMENT_FACTS['received_date'] . ' AS received_date'
+        . ', ' . self::DOCUMENT_FACTS['due_date'] . ' AS due_date'
+        . ', ' . self::DOCUMENT_FACTS['paid_date'] . ' AS paid_date'
+        . ', ' . self::DOCUMENT_FACTS['counterparty_account'] . ' AS counterparty_account';
 
     /**
      * Cesta od zápisu k prvotnímu dokladu, kterou sdílí seznam deníku ({@see paginate()})
      * a soupiska dokladů ({@see documentSelection()}): stornovaný zápis (`rev_src`),
      * bankovní pohyb, pokladní doklad a zápočet. Předpokládá alias zápisu `je`.
      */
-    private const DOCUMENT_SOURCE_JOINS = "
+    public const DOCUMENT_SOURCE_JOINS = "
              -- FORCE INDEX: `reversed_by` je skoro všude NULL, optimizér pak odhaduje tisíce
              -- řádků na lookup a volí BNL přes celou tabulku (0,2 s na stránku u 100 tis. zápisů, roste
              -- s počtem zápisů). S indexem 1 ms.
@@ -2434,7 +2447,7 @@ final class JournalEntryRepository
                     AND stl.id = je.source_id AND stl.supplier_id = je.supplier_id";
 
     /** JOINy k DOCUMENT_FACT_SELECT, předpokládají aliasy z paginate() (je, rev_src, cd, rev_cd, stl). */
-    private const DOCUMENT_FACT_JOINS = "
+    public const DOCUMENT_FACT_JOINS = "
              -- GoPay pohyb protistranu nenese, odběratel je známý jen přes fakturu (dobropis).
              LEFT JOIN gopay_movements fgm ON je.source_type = 'gopay'
                     AND fgm.id = COALESCE(je.source_id, rev_src.source_id) AND fgm.supplier_id = je.supplier_id

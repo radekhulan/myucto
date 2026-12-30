@@ -90,8 +90,9 @@ const toast = useToast()
 const auth = useAuthStore()
 const companyFilterOpen = ref(false)
 const documentFilters = useDocumentListFilters('issued')
-const filterColumn: Record<string, string> = { client: 'partner', vendor: 'partner', type: 'kind', issue_date: 'issued', tax_date: 'tax',
-  received_at: 'received', due_date: 'due', payment_vs: 'variable_symbol', balance: 'payable', paid_amount: 'paid' }
+const filterColumn: Record<string, string> = { client: 'partner', client_ic: 'partner_ic', client_dic: 'partner_dic', type: 'kind', issue_date: 'issued', issued: 'tax',
+  amount: 'payable', total: 'amount', payment_vs: 'variable_symbol', paid_total: 'paid', remaining_amount: 'remaining', paid_at: 'paid_on', booked_at: 'posted_on',
+  sent_at: 'sent', debit_accounts: 'debit_account', credit_accounts: 'credit_account', dimensions: 'dimension' }
 const fetchDocumentInsights: FetchDocumentListInsights = options => invoicesApi.listGrouped({ ...listParams(), page: 1, per_page: 5, ...options }).then(result => result.insights)
 const documentInsightContext = computed(() => JSON.stringify(listParams()))
 const supplierStore = useSupplierStore()

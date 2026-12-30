@@ -46106,7 +46106,13 @@ components:
       in: query
       name: advanced_filter
       schema: { type: string, maxLength: 3600 }
-      description: JSON objekt s join (and/or) a polem rules, volitelně required. Platné sloupce závisejí na agendě.
+      description: >
+        JSON objekt s join (and/or) a polem rules, volitelně required (nejvýše 8 podmínek celkem). Podmínka má field, op
+        a value, values nebo compareField. Operátory: eq, neq, lt, lte, gt, gte, between, in, not_in, starts, not_starts,
+        contains, not_contains, empty, not_empty. Platné sloupce závisejí na agendě. Ve všech agendách jsou debit_account
+        a credit_account (účet MD a Dal platného zaúčtování, například op starts a value 518) a dimension (text
+        „Typ: kód název“; op empty najde záznamy bez dimenze); vyžadují právo číst účetnictví. Bankovní pohyby mají
+        navíc direction (in nebo out). Neplatný sloupec, operátor nebo hodnota vrací 422.
     DocumentListSummaryField:
       in: query
       name: summary_field

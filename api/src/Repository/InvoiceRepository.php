@@ -1578,7 +1578,7 @@ final class InvoiceRepository
         if ($documentQuery instanceof DocumentListQuery) {
             $insights = DocumentListInsights::read($this->db->pdo(), $documentQuery,
                 'invoices i JOIN clients c ON c.id = i.client_id JOIN currencies cur ON cur.id = i.currency_id LEFT JOIN projects p ON p.id = i.project_id',
-                $whereSql, $params);
+                $whereSql, $params, (int) ($filters['supplier_id'] ?? 0));
             if ($insights !== []) $result['insights'] = $insights;
         }
         return $result;
@@ -3532,7 +3532,7 @@ final class InvoiceRepository
      * dlužná, a doklad `paid` bez jediné evidované platby (ruční „Uhrazeno", převzatá
      * data) se bere jako uhrazený celý — stejně ho čte `InvoicePaymentService::paymentStatus()`.
      */
-    private static function remainingSql(string $alias): string
+    public static function remainingSql(string $alias): string
     {
         $a = $alias . '.';
         return "(CASE WHEN {$a}invoice_type IN ('invoice', 'proforma') AND {$a}amount_to_pay <= 0 THEN 0

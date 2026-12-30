@@ -191,7 +191,7 @@ final class InternalDocumentRepository
         ];
         $documentQuery = $filters['document_list_query'] ?? null;
         if ($documentQuery instanceof DocumentListQuery) {
-            $insights = DocumentListInsights::read($pdo, $documentQuery, 'internal_documents d', $whereSql, $params);
+            $insights = DocumentListInsights::read($pdo, $documentQuery, 'internal_documents d', $whereSql, $params, $supplierId);
             if ($insights !== []) $result['insights'] = $insights;
         }
         return $result;

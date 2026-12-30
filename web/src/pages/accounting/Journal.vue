@@ -124,7 +124,12 @@ const { control: detailDensityControl, density: detailDensity, compact: compactD
 const companyFilterOpen = ref(false)
 const documentFilters = useDocumentListFilters('journal')
 const summaryOpen = ref(false)
-const journalColumnFields: Readonly<Record<string, string>> = { date: 'entry_date', document_no: 'number', description: 'description', document_date: 'issued', amount: 'journal_amount' }
+const journalColumnFields: Readonly<Record<string, string>> = {
+  date: 'entry_date', document_no: 'number', description: 'description', document_date: 'issued', amount: 'journal_amount',
+  tax_date: 'tax', received_date: 'received', due_date: 'due', paid_date: 'paid_on', partner_name: 'partner', partner_ic: 'partner_ic',
+  variable_symbol: 'variable_symbol', vendor_document_no: 'vendor_number', counterparty_account: 'counterparty_account', source: 'source', status: 'status',
+  posted_at: 'posted_on', posted_by: 'created_by', created_at: 'created', debit_accounts: 'debit_account', credit_accounts: 'credit_account', dimensions: 'dimension',
+}
 
 const entries = ref<JournalEntry[]>([])
 const periods = ref<AccountingPeriod[]>([])

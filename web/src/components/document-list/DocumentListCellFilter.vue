@@ -5,6 +5,7 @@ import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formSubBox } from '@/components/ui/formStyles'
 import Modal from '@/components/ui/Modal.vue'
 import type { DocumentListFilterController } from '@/composables/useDocumentListFilters'
+import { documentFilterValueLabel } from '@/utils/documentListFilterChoices'
 
 const props = defineProps<{ controller: DocumentListFilterController, field: string, value: string | number | null | undefined }>()
 const { t } = useI18n()
@@ -28,7 +29,7 @@ function filter(exclude: boolean) {
   <Modal v-if="open" :title="t('document_list_filter.cell')" width-class="max-w-sm" @close="open = false">
     <dl :class="formSubBox" class="min-w-0">
       <dt class="text-xs font-medium text-neutral-500">{{ t(`document_list_filter.field.${field}`) }}</dt>
-      <dd class="break-words text-sm">{{ value == null || value === '' ? t('document_list_filter.op.empty') : value }}</dd>
+      <dd class="break-words text-sm">{{ value == null || value === '' ? t('document_list_filter.op.empty') : documentFilterValueLabel(t, controller.agenda, field, String(value)) }}</dd>
     </dl>
     <p v-if="failed" role="alert" class="mt-2 text-sm text-danger-700">{{ t('document_list_filter.cell_failed') }}</p>
     <template #footer>

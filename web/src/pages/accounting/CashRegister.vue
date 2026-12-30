@@ -691,8 +691,8 @@ async function refreshWorkRows() {
                 <th v-if="tbl.isVisible('link')" class="px-3 py-2 text-left font-medium w-28">{{ t('cash.col.link') }}</th>
                 <th v-if="tbl.isVisible('status')" class="px-3 py-2 text-center font-medium w-24"><span class="inline-flex items-center gap-1">{{ t('cash.col.status') }}<DocumentListColumnFilter :controller="documentFilters" field="status" /></span></th>
                 <th v-if="tbl.isVisible('tax_date')" class="px-3 py-2 text-left font-medium w-28"><span class="inline-flex items-center gap-1">{{ t('cash.col.tax_date') }}<DocumentListColumnFilter :controller="documentFilters" field="tax" /></span></th>
-                <th v-if="tbl.isVisible('created_at')" class="px-3 py-2 text-left font-medium w-28">{{ t('cash.col.created_at') }}</th>
-                <th v-if="tbl.isVisible('created_by')" class="px-3 py-2 text-left font-medium w-32">{{ t('cash.col.created_by') }}</th>
+                <th v-if="tbl.isVisible('created_at')" class="px-3 py-2 text-left font-medium w-28"><span class="inline-flex items-center gap-1">{{ t('cash.col.created_at') }}<DocumentListColumnFilter :controller="documentFilters" field="created" /></span></th>
+                <th v-if="tbl.isVisible('created_by')" class="px-3 py-2 text-left font-medium w-32"><span class="inline-flex items-center gap-1">{{ t('cash.col.created_by') }}<DocumentListColumnFilter :controller="documentFilters" field="created_by" /></span></th>
                 <th class="px-3 py-2 text-right font-medium w-24"></th>
               </tr>
             </thead>

@@ -740,7 +740,7 @@ final class BankPostingSuggestionRepository
         $documentQuery = $filters['document_list_query'] ?? null;
         if ($documentQuery instanceof DocumentListQuery) {
             $data = DocumentListInsights::read($pdo, $documentQuery,
-                'bank_transactions bt JOIN bank_statements bs ON bs.id = bt.statement_id', $scopeSql, $scopeParams);
+                'bank_transactions bt JOIN bank_statements bs ON bs.id = bt.statement_id', $scopeSql, $scopeParams, $supplierId);
             if ($data !== []) $insights = ['insights' => $data];
         }
         if ($limit === 0 || $total === 0) {

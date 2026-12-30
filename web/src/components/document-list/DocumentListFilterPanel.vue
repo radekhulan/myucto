@@ -8,10 +8,12 @@ import DateInput from '@/components/ui/DateInput.vue'
 import DimensionReportFilters from '@/components/dimensions/DimensionReportFilters.vue'
 import DocumentListFilterOptions from './DocumentListFilterOptions.vue'
 import {
-  DOCUMENT_LIST_FILTER_MAX_RULES, documentFilterComparisons, documentListFilterOperators, documentListFilterType,
+  DOCUMENT_LIST_FILTER_MAX_RULES, comparableDocumentFilterField, defaultDocumentFilterOp, documentFilterComparisons,
+  documentListFilterGroups, documentListFilterOperators, documentListFilterType,
   normalizeDocumentFilterValue, validDocumentFilterRule, type DocumentFilterGroup, type DocumentFilterOp,
   type DocumentFilterRule, type DocumentListFilterController, type FetchDocumentListInsights,
 } from '@/composables/useDocumentListFilters'
+import { documentFilterChoices, documentFilterValueLabel } from '@/utils/documentListFilterChoices'
 
 const props = withDefaults(defineProps<{
   controller: DocumentListFilterController
@@ -40,11 +42,23 @@ const fieldType = (field: string) => documentListFilterType(field) ?? 'text'
 const label = (field: string) => t(`document_list_filter.field.${field}`)
 const operatorLabel = (op: DocumentFilterOp) => t(`document_list_filter.op.${op}`)
 const missingValue = (op: DocumentFilterOp) => op === 'empty' || op === 'not_empty'
+const choices = (field: string) => documentFilterChoices(props.controller.agenda, field)
+const valueLabel = (field: string, value: string) => documentFilterValueLabel(t, props.controller.agenda, field, value)
+const choiceOperators: readonly DocumentFilterOp[] = ['eq', 'neq', 'in', 'not_in']
+function operators(row: DraftRule) {
+  const all = documentListFilterOperators[fieldType(row.field)]
+  return choices(row.field) ? all.filter(op => choiceOperators.includes(op) || op === row.op) : all
+}
+// Číselníkové pole se u „rovná se" vybírá ze seznamu; neznámá uložená hodnota v něm zůstane vidět.
+function valueChoices(row: DraftRule): readonly string[] | undefined {
+  const values = row.op === 'eq' || row.op === 'neq' ? choices(row.field) : undefined
+  return values && row.value && !values.includes(row.value) ? [row.value, ...values] : values
+}
 const listOperator = (op: DocumentFilterOp) => op === 'in' || op === 'not_in'
 
 function draft(field: string, rule?: DocumentFilterRule): DraftRule {
   return {
-    key: rowKey++, field, op: rule?.op ?? 'eq', value: rule?.value ?? (rule?.op === 'between' ? rule.values?.[0] ?? '' : ''),
+    key: rowKey++, field, op: rule?.op ?? defaultDocumentFilterOp(field), value: rule?.value ?? (rule?.op === 'between' ? rule.values?.[0] ?? '' : ''),
     end: (rule?.op === 'between' ? rule.values?.[1] : '') ?? '', values: rule?.values ? [...rule.values] : [],
     other: rule?.compareField ?? '', compare: Boolean(rule?.compareField),
   }
@@ -72,7 +86,9 @@ function changeOp(row: DraftRule, op: DocumentFilterOp) {
   if (!documentFilterComparisons.includes(op)) { row.compare = false; row.other = '' }
 }
 function compatible(row: DraftRule) {
-  return props.controller.fields.filter(field => field !== row.field && fieldType(field) === fieldType(row.field))
+  if (!comparableDocumentFilterField(row.field, props.controller.agenda) || choices(row.field)) return []
+  return props.controller.fields.filter(field => field !== row.field && fieldType(field) === fieldType(row.field)
+    && comparableDocumentFilterField(field, props.controller.agenda) && !choices(field))
 }
 function canCompare(row: DraftRule) {
   return documentFilterComparisons.includes(row.op) && compatible(row).length > 0
@@ -80,6 +96,10 @@ function canCompare(row: DraftRule) {
 function setCompare(row: DraftRule, compare: boolean) {
   row.compare = compare
   row.other = compare ? compatible(row)[0] ?? '' : ''
+}
+function fieldHint(row: DraftRule): string {
+  if (row.field === 'debit_account' || row.field === 'credit_account') return t('document_list_filter.account_hint')
+  return row.field === 'dimension' ? t('document_list_filter.dimension_hint') : ''
 }
 function encodeRule(row: DraftRule): DocumentFilterRule {
   const base = { field: row.field, op: row.op }
@@ -96,7 +116,7 @@ function apply() {
   props.controller.closeEditor()
 }
 function ruleDescription(rule: DocumentFilterRule) {
-  const value = rule.compareField ? label(rule.compareField) : rule.values?.join(', ') ?? rule.value
+  const value = rule.compareField ? label(rule.compareField) : (rule.values ?? (rule.value === undefined ? [] : [rule.value])).map(value => valueLabel(rule.field, value)).join(', ')
   return [label(rule.field), operatorLabel(rule.op), value].filter(Boolean).join(' ')
 }
 function fetchOptions(field: string, search: string) {
@@ -189,13 +209,15 @@ function fetchOptions(field: string, search: string) {
             <span class="font-medium text-neutral-700">{{ t('document_list_filter.column') }}</span>
             <select :ref="el => { if (row.key === focusRuleKey) firstField = el as HTMLSelectElement | null }"
               :value="row.field" :class="[formInput, controlFocus]" @change="changeField(row, ($event.target as HTMLSelectElement).value)">
-              <option v-for="field in controller.fields" :key="field" :value="field">{{ label(field) }}</option>
+              <optgroup v-for="fieldGroup in documentListFilterGroups(controller.fields)" :key="fieldGroup.key" :label="t(`document_list_filter.group.${fieldGroup.key}`)">
+                <option v-for="field in fieldGroup.fields" :key="field" :value="field">{{ label(field) }}</option>
+              </optgroup>
             </select>
           </label>
           <label :class="formLabel">
             <span class="font-medium text-neutral-700">{{ t('document_list_filter.operator') }}</span>
             <select :value="row.op" :class="[formInput, controlFocus]" @change="changeOp(row, ($event.target as HTMLSelectElement).value as DocumentFilterOp)">
-              <option v-for="op in documentListFilterOperators[fieldType(row.field)]" :key="op" :value="op">{{ operatorLabel(op) }}</option>
+              <option v-for="op in operators(row)" :key="op" :value="op">{{ operatorLabel(op) }}</option>
             </select>
           </label>
         </div>
@@ -210,13 +232,19 @@ function fetchOptions(field: string, search: string) {
               <option v-for="field in compatible(row)" :key="field" :value="field">{{ label(field) }}</option>
             </select>
           </label>
-          <DocumentListFilterOptions v-else-if="listOperator(row.op)" v-model="row.values" :field="row.field" :fetch-options="fetchOptions" />
+          <DocumentListFilterOptions v-else-if="listOperator(row.op)" v-model="row.values" :field="row.field" :choices="choices(row.field)"
+            :option-label="value => valueLabel(row.field, value)" :fetch-options="fetchOptions" />
           <div v-else class="grid min-w-0 grid-cols-1 gap-3"
             :class="{ 'sm:grid-cols-2': row.op === 'between', 'sm:col-start-1 sm:row-start-1': canCompare(row) }">
             <label :class="formLabel">
               <span class="font-medium text-neutral-700">{{ t('document_list_filter.value') }}</span>
-              <DateInput v-if="fieldType(row.field) === 'date'" v-model="row.value" :class="formDateInput" :aria-label="t('document_list_filter.value')" />
+              <select v-if="valueChoices(row)" v-model="row.value" :class="[formInput, controlFocus]" data-test="document-filter-choice">
+                <option value="" disabled>{{ t('document_list_filter.choose_value') }}</option>
+                <option v-for="value in valueChoices(row)" :key="value" :value="value">{{ valueLabel(row.field, value) }}</option>
+              </select>
+              <DateInput v-else-if="fieldType(row.field) === 'date'" v-model="row.value" :class="formDateInput" :aria-label="t('document_list_filter.value')" />
               <input v-else v-model="row.value" :inputmode="fieldType(row.field) === 'decimal' ? 'decimal' : 'text'" type="text" maxlength="160" :class="[formInput, controlFocus]" />
+              <span v-if="fieldHint(row)" class="text-xs text-neutral-500">{{ fieldHint(row) }}</span>
             </label>
             <label v-if="row.op === 'between'" :class="formLabel">
               <span class="font-medium text-neutral-700">{{ t('document_list_filter.value_to') }}</span>

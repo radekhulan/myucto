@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput } from '@/components/ui/formStyles'
@@ -8,17 +8,21 @@ import { DOCUMENT_LIST_FILTER_MAX_OPTIONS, type DocumentListInsights } from '@/c
 const props = defineProps<{
   field: string
   modelValue: string[]
+  choices?: readonly string[]
+  optionLabel?: (value: string) => string
   fetchOptions: (field: string, search: string) => Promise<DocumentListInsights | undefined>
 }>()
 const emit = defineEmits<{ 'update:modelValue': [values: string[]] }>()
 const { t } = useI18n()
 const search = ref('')
-const options = ref<string[] | null>(null)
+const label = (value: string) => props.optionLabel?.(value) ?? value
+const loaded = ref<string[] | null>(null)
+const options = computed<readonly string[] | null>(() => props.choices ?? loaded.value)
 const busy = ref(false)
 const failed = ref(false)
 const more = ref(false)
 let version = 0
-watch(() => props.field, () => { version++; search.value = ''; options.value = null; busy.value = false; failed.value = false; more.value = false })
+watch(() => props.field, () => { version++; search.value = ''; loaded.value = null; busy.value = false; failed.value = false; more.value = false })
 onBeforeUnmount(() => { version++ })
 
 async function load() {
@@ -28,10 +32,10 @@ async function load() {
   try {
     const result = await props.fetchOptions(props.field, search.value.trim())
     if (attempt !== version) return
-    options.value = (result?.options ?? []).filter(Boolean)
+    loaded.value = (result?.options ?? []).filter(Boolean)
     more.value = result?.more_options ?? false
   } catch {
-    if (attempt === version) { options.value = null; failed.value = true }
+    if (attempt === version) { loaded.value = null; failed.value = true }
   } finally {
     if (attempt === version) busy.value = false
   }
@@ -47,12 +51,12 @@ function toggle(value: string) {
     <div v-if="modelValue.length" class="flex flex-wrap gap-1" :aria-label="t('document_list_filter.selected_values')">
       <button v-for="entry in modelValue" :key="entry" type="button"
         class="inline-flex max-w-full items-center gap-1 rounded bg-primary-50 px-2 py-1 text-xs text-primary-700 hover:bg-primary-100"
-        :aria-label="t('document_list_filter.remove_value', { value: entry })" @click="toggle(entry)">
-        <span class="min-w-0 break-all">{{ entry }}</span>
+        :aria-label="t('document_list_filter.remove_value', { value: label(entry) })" @click="toggle(entry)">
+        <span class="min-w-0 break-all">{{ label(entry) }}</span>
         <svg class="h-3 w-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.x" /></svg>
       </button>
     </div>
-    <div class="flex flex-wrap gap-2">
+    <div v-if="!choices" class="flex flex-wrap gap-2">
       <input v-model="search" type="search" maxlength="120" :class="formInput"
         class="outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 sm:w-auto sm:flex-1"
         :aria-label="t('document_list_filter.option_search')" :placeholder="t('document_list_filter.option_search')" @keydown.enter.prevent="load" />
@@ -67,7 +71,7 @@ function toggle(value: string) {
         <label class="flex min-h-9 cursor-pointer items-start gap-2 px-2.5 py-2 text-sm hover:bg-neutral-50">
           <input type="checkbox" class="mt-0.5 shrink-0 rounded border-neutral-300" :checked="modelValue.includes(entry)"
             :disabled="!modelValue.includes(entry) && modelValue.length >= DOCUMENT_LIST_FILTER_MAX_OPTIONS" @change="toggle(entry)" />
-          <span class="min-w-0 break-all">{{ entry }}</span>
+          <span class="min-w-0 break-all">{{ label(entry) }}</span>
         </label>
       </li>
     </ul>

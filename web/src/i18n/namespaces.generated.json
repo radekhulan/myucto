@@ -400,6 +400,7 @@
       "other_items",
       "payment_method",
       "project",
+      "purchase_invoice",
       "time_billing",
       "vat_classifications",
       "workReportDisplay",
@@ -952,6 +953,8 @@
       "internal_documents",
       "linked_documents",
       "other_items",
+      "payment_method",
+      "purchase_invoice",
       "vat_classifications"
     ],
     "accounting-journal-new": [
@@ -960,7 +963,9 @@
     "accounting-internal-documents": [
       "dimensions",
       "document_list_filter",
-      "internal_documents"
+      "internal_documents",
+      "payment_method",
+      "purchase_invoice"
     ],
     "accounting-internal-document-new": [
       "dimensions",
@@ -1154,7 +1159,10 @@
       "dimensions",
       "document_list_filter",
       "documents",
-      "linked_documents"
+      "internal_documents",
+      "linked_documents",
+      "payment_method",
+      "purchase_invoice"
     ],
     "accounting-cash-new": [
       "capture_photo",
