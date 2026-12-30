@@ -5,13 +5,17 @@ import { useI18n } from 'vue-i18n'
 import { portfolioAgendasApi, type AgendaAutoSetupResult, type AgendaBoard, type AgendaCompany, type AgendaPeriod, type CompanyAgenda } from '@/api/portfolioAgendas'
 import { apiErrorMessage } from '@/api/errors'
 import { useToast } from '@/composables/useToast'
-import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
+import { ICONS, btnFilled, btnOutline, type ActionIcon } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Modal from '@/components/ui/Modal.vue'
 import PortfolioAgendaSetup from './PortfolioAgendaSetup.vue'
 import PortfolioAgendaAutoSetup from './PortfolioAgendaAutoSetup.vue'
 import PortfolioAgendaPeriodDialog from './PortfolioAgendaPeriodDialog.vue'
+import LocalTabs from '@/components/ui/LocalTabs.vue'
 import PortfolioAgendaPeriodBadge from './PortfolioAgendaPeriodBadge.vue'
+import PortfolioAgendaCell from './PortfolioAgendaCell.vue'
+import { AGENDA_FILTERS, matchesFilter, outstanding, urgency, type AgendaFilter } from './agendaState'
+import { formatMoneyWhole } from '@/composables/useFormat'
 
 const emit = defineEmits<{ open: [companyId: number, path: string] }>()
 const route = useRoute()
@@ -44,14 +48,39 @@ const searchedCompanies = computed(() => {
 })
 const availableColumns = computed(() => columns.value.filter(({ code }) => searchedCompanies.value.some(c => c.agendas[code]?.total)))
 const selectedCode = computed(() => catalog.value.find(({ code }) => code === route.query.agendaCode)?.code ?? '')
-const status = computed(() => route.query.agendaStatus === 'open' || route.query.agendaStatus === 'attention' ? route.query.agendaStatus : 'all')
+const status = computed<AgendaFilter>(() => AGENDA_FILTERS.find(filter => filter === route.query.agendaStatus) ?? 'all')
+const byUrgency = computed(() => route.query.agendaSort === 'urgency')
 const agendaChoices = computed(() => catalog.value.filter(column => column.code === selectedCode.value || availableColumns.value.includes(column)))
-const shownColumns = computed(() => selectedCode.value ? catalog.value.filter(({ code }) => code === selectedCode.value) : availableColumns.value)
-const matching = computed(() => searchedCompanies.value.filter(company =>
-  shownColumns.value.some(({ code }) => company.agendas[code]?.periods.some(period =>
-    status.value === 'all' || (status.value === 'attention' ? period.attention !== null : !period.completed)))))
+const candidateColumns = computed(() => selectedCode.value ? catalog.value.filter(({ code }) => code === selectedCode.value) : availableColumns.value)
+const matching = computed(() => {
+  const found = searchedCompanies.value.filter(company => periodsOf(company).some(period => matchesFilter(period, status.value)))
+  if (!byUrgency.value) return found
+  const scores = new Map(found.map(company => [company.id, urgency(periodsOf(company))]))
+  return found.sort((a, b) => {
+    const [left, right] = [scores.get(a.id)!, scores.get(b.id)!]
+    return left[0] - right[0] || left[1] - right[1] || left[2] - right[2]
+  })
+})
+const shownColumns = computed(() => status.value === 'all' ? candidateColumns.value : candidateColumns.value.filter(({ code }) =>
+  matching.value.some(company => company.agendas[code]?.periods.some(period => matchesFilter(period, status.value)))))
+const candidatePeriods = computed(() => searchedCompanies.value.flatMap(periodsOf))
+const FILTER_ICONS: Record<AgendaFilter, ActionIcon> = {
+  all: 'list', attention: 'bell', overdue: 'clock', unpaid: 'coin', to_pay: 'calendar', waiting: 'inbox', open: 'edit', done: 'checkCircle',
+}
+const statusTabs = computed(() => AGENDA_FILTERS.map(key => ({
+  key, icon: FILTER_ICONS[key],
+  label: `${t(`portfolio.agendas.filters.${key}`)} (${candidatePeriods.value.filter(period => matchesFilter(period, key)).length})`,
+})))
+const unwatched = computed(() => searchedCompanies.value.filter(company => company.can_edit)
+  .flatMap(periodsOf).filter(period => period.default_reason && !period.completed && !period.deadline).length)
+const paymentTotal = computed(() => status.value === 'unpaid' || status.value === 'to_pay'
+  ? candidatePeriods.value.filter(period => matchesFilter(period, status.value)).reduce((sum, period) => sum + outstanding(period), 0) : null)
 const button = 'flex min-h-11 w-full cursor-pointer flex-wrap items-center justify-between gap-2 rounded-md p-1.5 text-left hover:bg-neutral-50 focus-visible:outline focus-visible:outline-primary-500'
 let generation = 0
+
+function periodsOf(company: AgendaCompany): AgendaPeriod[] {
+  return candidateColumns.value.flatMap(({ code }) => company.agendas[code]?.periods ?? [])
+}
 
 function intQuery(query: unknown, min: number, max: number, fallback: number): number {
   if (typeof query !== 'string' || !/^\d+$/.test(query)) return fallback
@@ -82,6 +111,10 @@ function updateFilters(code: string, nextStatus: string) {
     agendaCode: code || undefined,
     agendaStatus: nextStatus === 'all' ? undefined : nextStatus,
   } })
+}
+
+function updateSort(value: string) {
+  void router.replace({ query: { ...route.query, agendaSort: value === 'urgency' ? value : undefined } })
 }
 
 function clearFilters() {
@@ -117,11 +150,6 @@ function inspect(company: AgendaCompany, code: string) {
   if (!agenda?.periods.length) return
   if (annual.value) yearSelection.value = { company, code, agenda }
   else selectPeriod(company, code, agenda.periods[0]!)
-}
-
-function origin(agenda: CompanyAgenda): string {
-  const defaults = agenda.periods.filter(period => period.default_reason).length
-  return t(defaults === 0 ? 'portfolio.agendas.rule_custom' : defaults === agenda.total ? 'portfolio.agendas.rule_automatic' : 'portfolio.agendas.rule_mixed')
 }
 
 function selectPeriod(company: AgendaCompany, code: string, period: AgendaPeriod) {
@@ -207,66 +235,65 @@ function saved() {
           <option value="">{{ t('portfolio.agendas.all') }}</option>
           <option v-for="column in agendaChoices" :key="column.code" :value="column.code">{{ t(`portfolio.agendas.catalog.${column.code}`) }}</option>
         </select>
-        <select :value="status" :aria-label="t('portfolio.agendas.filter_status')" class="h-9 w-full min-w-0 rounded-md border border-neutral-300 bg-surface px-2 text-sm"
-          data-test="agenda-filter-status" @change="updateFilters(selectedCode, ($event.target as HTMLSelectElement).value)">
-          <option value="all">{{ t('portfolio.agendas.all_statuses') }}</option>
-          <option value="open">{{ t('portfolio.agendas.open_periods') }}</option>
-          <option value="attention">{{ t('portfolio.agendas.attention') }}</option>
+        <select :value="byUrgency ? 'urgency' : 'name'" :aria-label="t('portfolio.agendas.sort')" class="h-9 w-full min-w-0 rounded-md border border-neutral-300 bg-surface px-2 text-sm"
+          data-test="agenda-sort" @change="updateSort(($event.target as HTMLSelectElement).value)">
+          <option value="name">{{ t('portfolio.agendas.sort_name') }}</option>
+          <option value="urgency">{{ t('portfolio.agendas.sort_urgency') }}</option>
         </select>
       </div>
-      <p v-if="loading" class="mb-2 text-sm" role="status">{{ t('common.loading') }}</p>
-      <EmptyState v-if="!matching.length" boxed variant="filtered" @action="clearFilters" />
-      <template v-else>
-        <div class="agenda-matrix max-w-full overflow-auto rounded-lg border border-neutral-200" :aria-busy="loading" data-test="agenda-matrix">
-          <table class="w-full table-fixed border-separate border-spacing-0 text-sm" :style="{ minWidth: `${14 + shownColumns.length * 9}rem` }">
-            <colgroup><col class="w-56"><col v-for="column in shownColumns" :key="column.code"></colgroup>
-            <thead>
-              <tr class="bg-neutral-100 text-neutral-800">
-                <th scope="col" class="sticky left-0 z-10 min-w-40 max-w-56 border-b border-neutral-200 bg-neutral-100 p-2 text-left">{{ t('portfolio.agendas.company') }}</th>
-                <th v-for="column in shownColumns" :key="column.code" scope="col" class="break-words border-b border-neutral-200 p-2 text-left">
-                  {{ t(`portfolio.agendas.catalog.${column.code}`) }}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="company in matching" :key="company.id" :data-agenda-company="company.id">
-                <th scope="row" class="sticky left-0 z-10 max-w-56 break-words border-b border-r border-neutral-200 bg-surface p-2 text-left align-top">
-                  {{ company.name }}<span v-if="company.ic" class="block text-xs font-normal text-neutral-600">{{ company.ic }}</span>
-                </th>
-                <td v-for="column in shownColumns" :key="column.code" class="border-b border-neutral-200 p-1 align-top">
-                  <button v-if="company.agendas[column.code]?.total" type="button" :class="button" :disabled="loading" :data-agenda-code="column.code" @click="inspect(company, column.code)">
-                    <span class="min-w-0">
-                      <span v-if="annual" class="font-medium tabular-nums">{{ t('portfolio.agendas.progress', { completed: company.agendas[column.code]!.completed, total: company.agendas[column.code]!.total }) }}</span>
-                      <PortfolioAgendaPeriodBadge v-else :period="company.agendas[column.code]!.periods[0]!" />
-                      <span class="block text-xs text-neutral-600">{{ origin(company.agendas[column.code]!) }}</span>
-                    </span>
-                    <svg class="h-4 w-4 shrink-0 text-neutral-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevronRight" /></svg>
-                  </button>
-                  <span v-else class="px-2 text-neutral-500" :aria-label="t('portfolio.agendas.not_scheduled')">–</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="agenda-company-list min-w-0 space-y-3" data-test="agenda-company-list" :aria-busy="loading">
-          <article v-for="company in matching" :key="company.id" class="rounded-lg border border-neutral-200 bg-surface p-3" :data-agenda-company="company.id">
-            <h2 class="mb-2 break-words text-sm font-semibold">{{ company.name }}</h2>
-            <div class="grid gap-1 sm:grid-cols-2">
-              <template v-for="column in shownColumns" :key="column.code">
-                <button v-if="company.agendas[column.code]?.total" type="button" :class="button" :disabled="loading" :data-agenda-code="column.code" @click="inspect(company, column.code)">
-                  <span class="min-w-0 break-words text-sm font-medium">
+      <div v-if="unwatched" class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-800" data-test="agenda-unwatched">
+        <span class="min-w-0">{{ t('portfolio.agendas.unwatched', { n: unwatched }) }}</span>
+        <button type="button" class="cursor-pointer whitespace-nowrap font-medium underline" @click="autoSetup = true">{{ t('portfolio.agendas.auto.button') }}</button>
+      </div>
+      <LocalTabs :model-value="status" :items="statusTabs" :label="t('portfolio.agendas.filter_status')" data-test="agenda-filter-status"
+        @update:model-value="updateFilters(selectedCode, $event)">
+        <p v-if="paymentTotal !== null" class="mt-3 text-sm" data-test="agenda-payment-total">
+          {{ t('portfolio.agendas.payment_total') }} <strong class="tabular-nums">{{ formatMoneyWhole(paymentTotal) }}</strong>
+        </p>
+        <p v-if="loading" class="mb-2 text-sm" role="status">{{ t('common.loading') }}</p>
+        <EmptyState v-if="!matching.length" class="mt-3" boxed variant="filtered" @action="clearFilters" />
+        <template v-else>
+          <div class="agenda-matrix mt-3 max-w-full overflow-auto rounded-lg border border-neutral-200" :aria-busy="loading" data-test="agenda-matrix">
+            <table class="w-full table-fixed border-separate border-spacing-0 text-sm" :style="{ minWidth: `${14 + shownColumns.length * 11}rem` }">
+              <colgroup><col class="w-56"><col v-for="column in shownColumns" :key="column.code"></colgroup>
+              <thead>
+                <tr class="bg-neutral-100 text-neutral-800">
+                  <th scope="col" class="sticky left-0 z-10 min-w-40 max-w-56 border-b border-neutral-200 bg-neutral-100 p-2 text-left">{{ t('portfolio.agendas.company') }}</th>
+                  <th v-for="column in shownColumns" :key="column.code" scope="col" class="break-words border-b border-neutral-200 p-2 text-left">
                     {{ t(`portfolio.agendas.catalog.${column.code}`) }}
-                    <span class="block text-xs font-normal text-neutral-600">{{ origin(company.agendas[column.code]!) }}</span>
-                  </span>
-                  <span v-if="annual" class="text-xs tabular-nums">{{ t('portfolio.agendas.progress', { completed: company.agendas[column.code]!.completed, total: company.agendas[column.code]!.total }) }}</span>
-                  <PortfolioAgendaPeriodBadge v-else :period="company.agendas[column.code]!.periods[0]!" />
-                </button>
-              </template>
-            </div>
-          </article>
-        </div>
-      </template>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="company in matching" :key="company.id" :data-agenda-company="company.id">
+                  <th scope="row" class="sticky left-0 z-10 max-w-56 break-words border-b border-r border-neutral-200 bg-surface p-2 text-left align-top">
+                    <button type="button" class="cursor-pointer break-words text-left hover:text-primary-700 hover:underline" :title="t('portfolio.agendas.open_company')" @click="emit('open', company.id, '/')">{{ company.name }}</button><span v-if="company.ic" class="block text-xs font-normal text-neutral-600">{{ company.ic }}</span>
+                  </th>
+                  <td v-for="column in shownColumns" :key="column.code" class="border-b border-neutral-200 p-1 align-top">
+                    <PortfolioAgendaCell v-if="company.agendas[column.code]?.total" :agenda="company.agendas[column.code]!" :code="column.code" :annual="annual" :filter="status" :disabled="loading"
+                      @inspect="inspect(company, column.code)" @period="selectPeriod(company, column.code, $event)" @open="emit('open', company.id, $event)" />
+                    <span v-else class="px-2 text-neutral-500" :aria-label="t('portfolio.agendas.not_scheduled')">–</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="agenda-company-list mt-3 min-w-0 space-y-3" data-test="agenda-company-list" :aria-busy="loading">
+            <article v-for="company in matching" :key="company.id" class="rounded-lg border border-neutral-200 bg-surface p-3" :data-agenda-company="company.id">
+              <h2 class="mb-2 text-sm font-semibold">
+                <button type="button" class="cursor-pointer break-words text-left hover:text-primary-700 hover:underline" :title="t('portfolio.agendas.open_company')" @click="emit('open', company.id, '/')">{{ company.name }}</button>
+              </h2>
+              <div class="grid gap-1 sm:grid-cols-2">
+                <template v-for="column in shownColumns" :key="column.code">
+                  <PortfolioAgendaCell v-if="company.agendas[column.code]?.total" :agenda="company.agendas[column.code]!" :code="column.code" :annual="annual" :filter="status" :disabled="loading" show-name
+                    @inspect="inspect(company, column.code)" @period="selectPeriod(company, column.code, $event)" @open="emit('open', company.id, $event)" />
+                </template>
+              </div>
+            </article>
+          </div>
+        </template>
+      </LocalTabs>
     </template>
 
     <PortfolioAgendaAutoSetup v-if="autoSetup" :year="year" @close="autoSetup = false" @saved="autoSaved" />
@@ -277,6 +304,7 @@ function saved() {
         <button v-for="period in yearSelection.agenda.periods" :key="period.start" type="button" :class="button" class="border border-neutral-200"
           @click="selectPeriod(yearSelection.company, yearSelection.code, period)">
           <PortfolioAgendaPeriodBadge :period="period" show-period />
+          <span v-if="period.payment" class="text-xs text-neutral-600">{{ t(`portfolio.agendas.payment.${period.payment.status}`) }}</span>
           <svg class="h-4 w-4 shrink-0 text-neutral-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevronRight" /></svg>
         </button>
       </div>

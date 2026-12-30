@@ -87,7 +87,10 @@ final class PortfolioAgendaTest extends TestCase
         self::assertSame('2087-01-01', $monthly['vat']['periods'][0]['start']);
         self::assertSame('accepted', $monthly['vat']['periods'][0]['source_status']);
         self::assertTrue($monthly['vat']['periods'][0]['completed']);
-        self::assertNull($monthly['control_report']['periods'][0]['source_status']);
+        self::assertSame('generated', $monthly['control_report']['periods'][0]['source_status']);
+        self::assertFalse($monthly['control_report']['periods'][0]['completed']);
+        self::assertSame('/reports/kh?year=2087&month=2&period=monthly', $monthly['control_report']['periods'][0]['agenda_link']);
+        self::assertSame('/reports/dph?year=2087&month=1&period=quarterly', $monthly['vat']['periods'][0]['agenda_link']);
         self::assertSame('overdue', $monthly['control_report']['periods'][0]['attention']);
         $yearly = $this->board()['companies'][0]['agendas'];
         self::assertSame(4, $yearly['vat']['total']);
@@ -314,6 +317,55 @@ final class PortfolioAgendaTest extends TestCase
         self::assertTrue($agenda()[1]);
     }
 
+    /** Úhrada DPH: nezaplaceno, neověřeno bez výpisu, v příkazu, ručně hotovo a rozdělení plateb po obdobích. */
+    public function testVatPaymentIsMatchedToItsOwnPeriod(): void
+    {
+        $this->agendas->saveRule($this->request, $this->companyA, 'vat', $this->rule());
+        $this->filing('dphdp3', 1, null, 'submitted', self::vatXml(1000));
+        $this->filing('dphdp3', 2, null, 'downloaded', self::vatXml(2000));
+        $this->filing('dphdp3', 3, null, 'submitted', self::vatXml(0, 500));
+        $january = fn (string $today = '2087-04-30'): ?array => $this->vatPayment(0, $today);
+
+        self::assertSame('to_pay', $january('2087-02-10')['status']);
+        self::assertSame('unverified', $january()['status']);
+        self::assertSame('/bank', $january()['link']);
+        self::assertSame('refund', $this->vatPayment(2)['status']);
+        self::assertNull($this->vatPayment(3));
+
+        $this->bankPayment('2087-03-24', -2000);
+        self::assertSame('unpaid', $january()['status'], 'Platba za únor nesmí zakrýt nezaplacený leden.');
+        self::assertSame('/purchase-invoices/payment-orders', $january()['link']);
+        self::assertSame('paid', $this->vatPayment(1)['status']);
+        self::assertSame('2087-03-24', $this->vatPayment(1)['paid_at']);
+
+        $this->bankPayment('2087-04-02', -400);
+        self::assertSame(['unpaid', 400.0], [$january()['status'], $january()['paid_amount']]);
+
+        $this->agendas->savePeriod($this->request, $this->companyA, 'vat', [
+            'period_start' => '2087-01-01', 'cadence' => 'monthly', 'manual_status' => 'done', 'row_version' => 0,
+        ]);
+        self::assertSame('confirmed', $january()['status']);
+    }
+
+    private function vatPayment(int $index, string $today = '2087-04-30'): ?array
+    {
+        return $this->agendas->overview($this->request, 2087, null, new DateTimeImmutable($today))['companies'][0]['agendas']['vat']['periods'][$index]['payment'];
+    }
+
+    private static function vatXml(int $payable, int $refund = 0): string
+    {
+        return '<Pisemnost><DPHDP3><VetaD dapdph_forma="B"/><VetaP c_ufo="454" dic="24681357"/><Veta6 dano_da="' . $payable . '" dano_no="' . $refund . '"/></DPHDP3></Pisemnost>';
+    }
+
+    private function bankPayment(string $date, float $amount): void
+    {
+        $this->pdo->prepare("INSERT INTO bank_statements (supplier_id, source, file_name, file_hash, account_number, currency, statement_date)
+            VALUES (?, 'gpc', 'fixture.gpc', ?, '1000000005', 'CZK', ?)")
+            ->execute([$this->companyA, hash('sha256', $date . $amount), $date]);
+        $this->pdo->prepare("INSERT INTO bank_transactions (statement_id, posted_at, amount, currency, variable_symbol, counterparty_account)
+            VALUES (?, ?, ?, 'CZK', '24681357', '705-77627311/0710')")->execute([(int) $this->pdo->lastInsertId(), $date, $amount]);
+    }
+
     private function role(string $key): int
     {
         $statement = $this->pdo->prepare('SELECT id FROM roles WHERE system_key = ?');
@@ -326,12 +378,12 @@ final class PortfolioAgendaTest extends TestCase
         return ['effective_from' => $date, 'enabled' => true, 'cadence' => $cadence, 'row_version' => 0];
     }
 
-    private function filing(string $form, ?int $month, ?int $quarter, string $status): void
+    private function filing(string $form, ?int $month, ?int $quarter, string $status, string $xml = '<f/>'): void
     {
         $this->pdo->prepare("INSERT INTO tax_submissions (supplier_id, form_code, period_year, period_month, period_quarter,
             xml_content, xml_size_bytes, xml_sha256, validation_status, status, submitted_at)
-            VALUES (?, ?, 2087, ?, ?, '<f/>', 4, ?, 'passed', ?, '2087-03-01 10:00:00')")
-            ->execute([$this->companyA, $form, $month, $quarter, hash('sha256', '<f/>'), $status]);
+            VALUES (?, ?, 2087, ?, ?, ?, ?, ?, 'passed', ?, '2087-03-01 10:00:00')")
+            ->execute([$this->companyA, $form, $month, $quarter, $xml, strlen($xml), hash('sha256', $xml), $status]);
     }
 
     private function board(?int $month = null): array

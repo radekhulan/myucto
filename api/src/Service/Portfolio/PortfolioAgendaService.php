@@ -93,7 +93,7 @@ final class PortfolioAgendaService
                 foreach ($periods as &$period) {
                     $state = $agendaStates[$period['start']][$period['cadence']] ?? [];
                     $source = $this->source($facts, $id, $code, $period);
-                    $period = $this->present($catalog[$code], $code, $id, $period, $state, $source, $today, $facts['corporate_tax'][$id] ?? null);
+                    $period = $this->present($catalog[$code], $code, $id, $period, $state, $source, $today, $facts['corporate_tax'][$id] ?? null, $facts['bank_until'][$id] ?? null);
                     $completed += (int) $period['completed'];
                 }
                 unset($period);
@@ -418,11 +418,11 @@ final class PortfolioAgendaService
         return $out;
     }
 
-    private function present(array $definition, string $code, int $supplierId, array $period, array $state, array $source, DateTimeImmutable $today, ?array $corporate): array
+    private function present(array $definition, string $code, int $supplierId, array $period, array $state, array $source, DateTimeImmutable $today, ?array $corporate, ?string $bankUntil): array
     {
         $manual = $state['manual_status'] ?? null;
         $verified = $source['status'] ?? null;
-        $completed = in_array($verified, ['submitted', 'accepted', 'closed', 'posted', 'paid'], true)
+        $completed = in_array($verified, PortfolioAgendaCatalog::COMPLETED_SOURCES, true)
             || in_array($manual, ['submitted', 'done'], true);
         $defaultReason = $period['rule']['default_reason'] ?? null;
         $computed = $source['due_on'] ?? ($defaultReason === null ? $this->deadline($code, $supplierId, $period, $corporate['ends_on'] ?? null) : null);
@@ -435,10 +435,13 @@ final class PortfolioAgendaService
             default => null,
         };
         unset($period['rule']);
+        $agendaLink = $this->agendaLink($definition, $code, $period, $corporate['year'] ?? null);
         return $period + [
             'source_status' => $verified, 'source_at' => $source['at'] ?? null, 'source_count' => $source['count'] ?? null,
             'default_reason' => $defaultReason,
-            'source_link' => $source['link'] ?? $this->agendaLink($definition, $code, $period, $corporate['year'] ?? null),
+            'source_link' => $source['link'] ?? $agendaLink,
+            'agenda_link' => $agendaLink,
+            'payment' => $this->payment($source['payment'] ?? null, $manual, $bankUntil, $today),
             'manual_status' => $manual, 'completed' => $completed, 'attention' => $attention,
             'computed_deadline' => $computed, 'deadline' => $due, 'days_until_deadline' => $days,
             'deadline_override' => $state['deadline_override'] ?? null, 'deadline_reason' => $state['deadline_reason'] ?? null,
@@ -447,12 +450,57 @@ final class PortfolioAgendaService
     }
 
     /**
-     * Odkaz agendy bez vlastního zdroje. Roční přiznání nese rok agendy: přiznání se podává pod
-     * označením období, tedy i u hospodářského roku pod rokem jeho začátku. Bez roku by se
+     * Stav úhrady daně. Po splatnosti je daň nezaplacená, jen když banka sahá až za den
+     * splatnosti; jinak nejde úhradu ověřit, dokud se nenahraje výpis.
+     */
+    private function payment(?array $payment, ?string $manual, ?string $bankUntil, DateTimeImmutable $today): ?array
+    {
+        if ($payment === null) {
+            return null;
+        }
+        $due = $payment['due_on'];
+        $status = match (true) {
+            $payment['refund'] => 'refund',
+            $payment['paid'] => 'paid',
+            $manual === 'done' => 'confirmed',
+            $due === null || $today->format('Y-m-d') <= $due => $payment['ordered_at'] !== null ? 'ordered' : 'to_pay',
+            $bankUntil !== null && $bankUntil > $due => 'unpaid',
+            $payment['ordered_at'] !== null => 'ordered',
+            default => 'unverified',
+        };
+        $link = match (true) {
+            $status === 'unverified' => '/bank',
+            $payment['filed'] && in_array($status, ['unpaid', 'to_pay', 'ordered'], true) => '/purchase-invoices/payment-orders',
+            default => $payment['link'],
+        };
+        return [
+            'status' => $status, 'amount' => round((float) $payment['amount'], 2), 'paid_amount' => round((float) $payment['paid_amount'], 2),
+            'due_on' => $due, 'paid_at' => $payment['paid_at'], 'ordered_at' => $payment['ordered_at'], 'link' => $link,
+        ];
+    }
+
+    /**
+     * Stránka agendy ve firmě se zvoleným obdobím. Roční přiznání nese rok agendy: přiznání se podává
+     * pod označením období, tedy i u hospodářského roku pod rokem jeho začátku. Bez roku by se
      * otevřel naposledy zvolený nebo výchozí rok.
      */
     private function agendaLink(array $definition, string $code, array $period, ?int $corporateYear): ?string
     {
+        $month = (int) substr($period['start'], 5, 2);
+        if (in_array($code, ['vat', 'control_report', 'summary_report', 'oss'], true)) {
+            $quarterly = $period['cadence'] === 'quarterly';
+            return TaxReportLink::forPeriod($definition['link'], [
+                'year' => (int) substr($period['start'], 0, 4),
+                'month' => $quarterly ? null : $month,
+                'quarter' => $quarterly ? intdiv($month - 1, 3) + 1 : null,
+            ]);
+        }
+        if (in_array($code, ['payroll', 'jmhz'], true)) {
+            return $definition['link'] . '?period=' . substr($period['start'], 0, 7);
+        }
+        if ($code === 'accounting') {
+            return $definition['link'] . '?date_from=' . $period['start'] . '&date_to=' . $period['end'];
+        }
         if (!in_array($code, ['corporate_tax', 'personal_tax', 'social_insurance', 'health_insurance'], true)) {
             return $definition['link'] ?? null;
         }
@@ -469,8 +517,10 @@ final class PortfolioAgendaService
             'yearly' => 1,
         };
         $archived = $facts['filings'][$supplierId][$code][$period['cadence'] . ':' . $bucket] ?? null;
+        $payment = $code === 'vat' ? $facts['vat_payments'][$supplierId][$period['start'] . ':' . $period['cadence']] ?? null : null;
+        $archived ??= $facts['prepared'][$supplierId][$code][$period['cadence'] . ':' . $bucket] ?? null;
         if ($archived !== null) {
-            return $archived;
+            return $archived + ['payment' => $payment];
         }
         if ($code === 'closing') {
             return $facts['closing'][$supplierId] ?? [];
@@ -485,6 +535,8 @@ final class PortfolioAgendaService
         }
         if ($code === 'tax_advances') {
             $total = $paid = 0;
+            $amount = $paidAmount = 0.0;
+            $paidOn = null;
             $nextDue = null;
             $periodYear = null;
             foreach ($facts[$code][$supplierId] ?? [] as $date => $row) {
@@ -493,6 +545,9 @@ final class PortfolioAgendaService
                 }
                 $total += (int) $row['total'];
                 $paid += (int) $row['completed'];
+                $amount += (float) $row['amount'];
+                $paidAmount += (float) $row['paid_amount'];
+                $paidOn = max($paidOn, $row['paid_on']);
                 if ((int) $row['completed'] < (int) $row['total']) {
                     if ($nextDue === null) {
                         $nextDue = $date;
@@ -501,8 +556,14 @@ final class PortfolioAgendaService
                 }
                 $periodYear ??= (int) $row['period_year'];
             }
-            return $total > 0 ? ['status' => $paid === $total ? 'paid' : 'in_progress', 'due_on' => $nextDue,
-                'link' => TaxReportLink::forPeriod('/reports/income-tax', ['year' => $periodYear, 'month' => null, 'quarter' => null]) . '&tab=zalohy'] : [];
+            if ($total === 0) {
+                return [];
+            }
+            $link = TaxReportLink::forPeriod('/reports/income-tax', ['year' => $periodYear, 'month' => null, 'quarter' => null]) . '&tab=zalohy';
+            return ['status' => $paid === $total ? 'paid' : 'in_progress', 'due_on' => $nextDue, 'link' => $link, 'payment' => [
+                'amount' => $amount, 'refund' => false, 'paid' => $paid === $total, 'paid_amount' => $paidAmount, 'paid_at' => $paidOn,
+                'due_on' => $nextDue, 'ordered_at' => null, 'filed' => true, 'link' => $link,
+            ]];
         }
         if (in_array($code, ['payroll', 'jmhz'], true) && isset($facts[$code][$supplierId][$period['start']])) {
             $value = $facts[$code][$supplierId][$period['start']];

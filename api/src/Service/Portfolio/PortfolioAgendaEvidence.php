@@ -9,6 +9,7 @@ use MyInvoice\Service\Accounting\FiscalCalendar;
 use MyInvoice\Service\Accounting\FiscalPeriodKey;
 use MyInvoice\Service\Payroll\Deadline\PayrollTaxStatementDeadlinePolicy;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
+use MyInvoice\Service\Tax\VatPaymentInstruction;
 use PDO;
 
 final class PortfolioAgendaEvidence
@@ -23,6 +24,9 @@ final class PortfolioAgendaEvidence
         $corporate = $this->corporateTaxReturns($scopes['corporate_tax'] ?? [], $year);
         return [
             'filings' => $this->filings($scopes, $year, $corporate),
+            'prepared' => $this->filings($scopes, $year, $corporate, false),
+            'vat_payments' => $this->vatPayments($scopes['vat'] ?? [], $year),
+            'bank_until' => $this->bankUntil(self::union($scopes, ['vat', 'tax_advances']), $year),
             'accounting' => $this->accounting($scopes['accounting'] ?? [], $from, $next),
             'closing' => $this->closing($scopes['closing'] ?? [], $year, $from, $next),
             'payroll' => $this->payroll($scopes['payroll'] ?? [], $from, $next),
@@ -68,8 +72,12 @@ final class PortfolioAgendaEvidence
         return $profiles;
     }
 
-    /** @param array<int,array{year:int,ends_on:string}> $corporate {@see corporateTaxReturns()} */
-    private function filings(array $scopes, int $year, array $corporate): array
+    /**
+     * Podaná podání, nebo s `$filed = false` vytvořená, ale zatím nepodaná.
+     *
+     * @param array<int,array{year:int,ends_on:string}> $corporate {@see corporateTaxReturns()}
+     */
+    private function filings(array $scopes, int $year, array $corporate, bool $filed = true): array
     {
         $forms = [];
         $ids = [];
@@ -86,11 +94,13 @@ final class PortfolioAgendaEvidence
         $boundIds = self::slots($ids);
         $boundForms = self::slots($forms);
         $rows = $this->rows(
-            "SELECT id, supplier_id, form_code, period_year, period_month, period_quarter, status,
+            "SELECT id, supplier_id, form_code, period_year, period_month, period_quarter,
+                    CASE WHEN status IN ('submitted','accepted','rejected') THEN status
+                         WHEN validation_status = 'failed' THEN 'invalid' ELSE 'generated' END AS status,
                     COALESCE(submitted_at, generated_at) AS filed_at
                FROM tax_submissions
               WHERE supplier_id IN ($boundIds) AND form_code IN ($boundForms) AND period_year IN (" . self::slots($years = self::yearKeys($year)) . ")
-                AND status IN ('submitted','accepted') AND validation_status <> 'failed'
+                AND " . ($filed ? "status IN ('submitted','accepted') AND validation_status <> 'failed'" : "status IN ('generated','downloaded','rejected')") . "
               ORDER BY filed_at DESC, id DESC",
             [...$ids, ...array_keys($forms), ...$years],
         );
@@ -116,6 +126,104 @@ final class PortfolioAgendaEvidence
             }
         }
         return $result;
+    }
+
+    /**
+     * Daň k úhradě podle přiznání k DPH a co z ní pokrývá banka. Za období platí poslední
+     * podané řádné nebo opravné přiznání, bez něj poslední vytvořené. Načítá se i konec
+     * předchozího roku a vše pozdější, aby se platba přičetla správnému období.
+     *
+     * @return array<int,array<string,array<string,mixed>>> firma => '2026-01-01:monthly' => úhrada
+     */
+    private function vatPayments(array $ids, int $year): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $bound = self::slots($ids);
+        $chosen = [];
+        foreach ($this->rows(
+            "SELECT id, supplier_id, period_year, period_month, period_quarter, status IN ('submitted','accepted') AS filed
+               FROM tax_submissions
+              WHERE supplier_id IN ($bound) AND form_code = 'dphdp3' AND validation_status <> 'failed'
+                AND form_variant NOT IN ('D','E') AND status IN ('submitted','accepted','generated','downloaded')
+                AND (period_year BETWEEN ? AND ? OR (period_year = ? AND (period_month >= 10 OR period_quarter = 4)))
+                AND ((period_month IS NULL) <> (period_quarter IS NULL))
+              ORDER BY filed DESC, COALESCE(submitted_at, generated_at) DESC, id DESC",
+            [...$ids, $year, $year + 1, $year - 1],
+        ) as $row) {
+            $quarter = $row['period_quarter'];
+            $month = $quarter !== null ? ((int) $quarter - 1) * 3 + 1 : (int) $row['period_month'];
+            $key = sprintf('%04d-%02d-01:%s', $row['period_year'], $month, $quarter !== null ? 'quarterly' : 'monthly');
+            $chosen[$row['supplier_id']][$key] ??= $row;
+        }
+        if ($chosen === []) {
+            return [];
+        }
+        $submissions = [];
+        foreach ($chosen as $periods) {
+            $submissions = [...$submissions, ...array_column($periods, 'id')];
+        }
+        $described = [];
+        foreach (array_chunk($submissions, 200) as $chunk) {
+            foreach ($this->rows('SELECT id, form_code, period_year, period_month, period_quarter, xml_content, summary_json
+                FROM tax_submissions WHERE id IN (' . self::slots($chunk) . ')', $chunk) as $row) {
+                $described[$row['id']] = VatPaymentInstruction::describe($row);
+            }
+        }
+        $ordered = [];
+        foreach (array_chunk($submissions, 1000) as $chunk) {
+            $ordered += array_column($this->rows(
+                'SELECT poi.tax_submission_id, MAX(po.created_at) AS ordered_at
+                   FROM payment_order_items poi JOIN payment_orders po ON po.id = poi.payment_order_id
+                  WHERE po.archived_at IS NULL AND poi.tax_submission_id IN (' . self::slots($chunk) . ')
+                  GROUP BY poi.tax_submission_id',
+                $chunk,
+            ), 'ordered_at', 'tax_submission_id');
+        }
+        $payments = VatPaymentInstruction::officePayments($this->db->pdo(), array_keys($chosen), sprintf('%04d-10-01', $year - 1));
+
+        $result = [];
+        foreach ($chosen as $supplierId => $periods) {
+            $returns = [];
+            foreach ($periods as $key => $row) {
+                $returns[$key] = ['described' => $described[$row['id']], 'submission' => $row];
+            }
+            $settled = VatPaymentInstruction::settle($returns, $payments[$supplierId] ?? []);
+            foreach ($returns as $key => $return) {
+                $tax = $return['described'];
+                if ($tax['amendment'] || ($tax['payable'] <= 0 && $tax['refund'] <= 0)) {
+                    continue;
+                }
+                $result[$supplierId][$key] = [
+                    'amount' => $tax['payable'] > 0 ? $tax['payable'] : $tax['refund'],
+                    'refund' => $tax['payable'] <= 0,
+                    'paid' => $settled[$key]['paid'] ?? false,
+                    'paid_amount' => $settled[$key]['paid_amount'] ?? 0.0,
+                    'paid_at' => $settled[$key]['paid_at'] ?? null,
+                    'due_on' => $tax['due_date'],
+                    'ordered_at' => $ordered[$return['submission']['id']] ?? null,
+                    'filed' => (bool) $return['submission']['filed'],
+                    'link' => '/reports/submissions?submission_id=' . (int) $return['submission']['id'],
+                ];
+            }
+        }
+        return $result;
+    }
+
+    /** Den posledního pohybu z banky. Bez něj se nezaplacená daň nedá odlišit od nenahraného výpisu. */
+    private function bankUntil(array $ids, int $year): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        return array_column($this->rows(
+            'SELECT bs.supplier_id, MAX(bt.posted_at) AS last_on
+               FROM bank_statements bs JOIN bank_transactions bt ON bt.statement_id = bs.id
+              WHERE bs.supplier_id IN (' . self::slots($ids) . ') AND bt.posted_at >= ?
+              GROUP BY bs.supplier_id',
+            [...$ids, sprintf('%04d-01-01', $year)],
+        ), 'last_on', 'supplier_id');
     }
 
     private function accounting(array $ids, string $from, string $next): array
@@ -223,6 +331,7 @@ final class PortfolioAgendaEvidence
         $bound = self::slots($ids);
         $rows = $this->rows(
             "SELECT supplier_id, due_date, COUNT(*) AS total, SUM(status = 'paid') AS completed,
+                    SUM(amount) AS amount, SUM(CASE WHEN status = 'paid' THEN amount ELSE paid_amount END) AS paid_amount, MAX(paid_on) AS paid_on,
                     COALESCE(MIN(CASE WHEN status <> 'paid' THEN period_year END), MIN(period_year)) AS period_year
                FROM tax_advance_schedules
               WHERE supplier_id IN ($bound) AND advance_kind = 'tax' AND due_date >= ? AND due_date < ?

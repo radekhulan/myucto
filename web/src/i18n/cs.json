@@ -18118,9 +18118,6 @@
         "statement_abolished": "Za další roky se roční vyúčtování nepodává, nahrazuje ho jednotné měsíční hlášení."
       },
       "filter_status": "Filtr podle stavu",
-      "all_statuses": "Všechny stavy",
-      "open_periods": "Nedokončené",
-      "attention": "Vyžaduje pozornost",
       "empty": "Pro zvolené období nejsou nastavené žádné agendy.",
       "not_scheduled": "Agenda není naplánovaná",
       "source_status": "Stav podle evidence",
@@ -18176,7 +18173,10 @@
         "posted": "Zaúčtováno",
         "paid": "Uhrazeno",
         "in_progress": "Probíhá",
-        "bookings_exist": "Existují účetní zápisy"
+        "bookings_exist": "Existují účetní zápisy",
+        "generated": "Vytvořeno, nepodáno",
+        "invalid": "XML neprošlo kontrolou",
+        "rejected": "Odmítnuto"
       },
       "errors": {
         "agenda_deadline_invalid": "Uveďte platný termín a důvod jeho úpravy.",
@@ -18197,7 +18197,46 @@
         "empty_hint": "Agendy, pro které evidence nabízí návrh, už mají uložené pravidlo.",
         "saved": "Uložená pravidla: {rules}, firem: {companies}.",
         "skipped": "Neuložené agendy kvůli ručním stavům: {n}."
-      }
+      },
+      "filters": {
+        "all": "Vše",
+        "attention": "Vyžaduje pozornost",
+        "overdue": "Po termínu",
+        "unpaid": "Nezaplaceno",
+        "to_pay": "Čeká na úhradu",
+        "waiting": "Čeká na podklady",
+        "open": "Nedokončené",
+        "done": "Hotovo"
+      },
+      "payment": {
+        "paid": "Zaplaceno",
+        "confirmed": "Označeno za hotové",
+        "to_pay": "K úhradě",
+        "ordered": "V platebním příkazu",
+        "unpaid": "Nezaplaceno",
+        "unverified": "Úhrada neověřena",
+        "refund": "Nadměrný odpočet"
+      },
+      "payment_hint": {
+        "paid": "Úhradu pokrývají bankovní pohyby firmy.",
+        "confirmed": "Období je ručně označené jako hotové, úhrada se v bance nenašla.",
+        "to_pay": "Daň čeká na zaplacení.",
+        "ordered": "Daň je v platebním příkazu, úhrada v bance zatím není.",
+        "unpaid": "Splatnost uplynula a v bance úhrada není.",
+        "unverified": "Splatnost uplynula, ale pohyby z banky po dni splatnosti chybí. Nahrajte výpis.",
+        "refund": "Podle přiznání vrací daň finanční úřad."
+      },
+      "payment_title": "Úhrada daně",
+      "payment_due": "Splatnost {date}",
+      "payment_paid": "Zaplaceno {amount}, naposledy {date}",
+      "payment_ordered": "V příkazu od {date}",
+      "payment_total": "Zbývá uhradit celkem:",
+      "open_agenda": "Otevřít: {agenda}",
+      "unwatched": "Období jen podle automatického návrhu: {n}. Termíny se u nich nehlídají, dokud agendy nenastavíte.",
+      "open_company": "Přejít do firmy",
+      "sort": "Řazení firem",
+      "sort_name": "Podle názvu",
+      "sort_urgency": "Podle naléhavosti"
     },
     "title": "Přehled firem",
     "subtitle": "Termíny a resty napříč všemi vašimi firmami. Výchozí řazení je podle urgence, stejně jako ve správě firem.",

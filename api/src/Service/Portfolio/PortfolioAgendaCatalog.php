@@ -6,6 +6,9 @@ namespace MyInvoice\Service\Portfolio;
 
 final class PortfolioAgendaCatalog
 {
+    /** Stavy z evidence, které období uzavírají. */
+    public const COMPLETED_SOURCES = ['submitted', 'accepted', 'closed', 'posted', 'paid'];
+
     public const MANUAL_STATUSES = ['waiting', 'in_progress', 'ready', 'submitted', 'done'];
 
     private const DEFINITIONS = [

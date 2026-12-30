@@ -18118,9 +18118,6 @@
         "statement_abolished": "No annual statement is filed for later years; the unified monthly employer report replaces it."
       },
       "filter_status": "Filter by status",
-      "all_statuses": "All statuses",
-      "open_periods": "Open",
-      "attention": "Needs attention",
       "empty": "There are no engagements configured for this period.",
       "not_scheduled": "Engagement not scheduled",
       "source_status": "Status from records",
@@ -18176,7 +18173,10 @@
         "posted": "Posted",
         "paid": "Paid",
         "in_progress": "In progress",
-        "bookings_exist": "Entries recorded"
+        "bookings_exist": "Entries recorded",
+        "generated": "Created, not filed",
+        "invalid": "XML failed validation",
+        "rejected": "Rejected"
       },
       "errors": {
         "agenda_deadline_invalid": "Enter a valid deadline and a reason for changing it.",
@@ -18197,7 +18197,46 @@
         "empty_hint": "Every engagement suggested by the records already has a saved rule.",
         "saved": "Saved rules: {rules}, companies: {companies}.",
         "skipped": "Engagements not saved because of manual statuses: {n}."
-      }
+      },
+      "filters": {
+        "all": "All",
+        "attention": "Needs attention",
+        "overdue": "Overdue",
+        "unpaid": "Unpaid",
+        "to_pay": "Awaiting payment",
+        "waiting": "Waiting for documents",
+        "open": "Unfinished",
+        "done": "Done"
+      },
+      "payment": {
+        "paid": "Paid",
+        "confirmed": "Marked as done",
+        "to_pay": "To pay",
+        "ordered": "In payment order",
+        "unpaid": "Unpaid",
+        "unverified": "Payment not verified",
+        "refund": "Excess deduction"
+      },
+      "payment_hint": {
+        "paid": "The payment is covered by the company bank transactions.",
+        "confirmed": "The period is manually marked as done, no payment was found in the bank.",
+        "to_pay": "The tax is waiting to be paid.",
+        "ordered": "The tax is in a payment order, the bank does not show the payment yet.",
+        "unpaid": "The due date has passed and the bank shows no payment.",
+        "unverified": "The due date has passed, but bank transactions after it are missing. Upload a statement.",
+        "refund": "According to the return, the tax office refunds the tax."
+      },
+      "payment_title": "Tax payment",
+      "payment_due": "Due {date}",
+      "payment_paid": "Paid {amount}, last on {date}",
+      "payment_ordered": "In an order since {date}",
+      "payment_total": "Total left to pay:",
+      "open_agenda": "Open: {agenda}",
+      "unwatched": "Periods based only on an automatic suggestion: {n}. Their deadlines are not watched until you set the agendas up.",
+      "open_company": "Go to company",
+      "sort": "Company order",
+      "sort_name": "By name",
+      "sort_urgency": "By urgency"
     },
     "title": "Companies overview",
     "subtitle": "Deadlines and open items across all your companies. Sorted by urgency by default, the same as in company management.",

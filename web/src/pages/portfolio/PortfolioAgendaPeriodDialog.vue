@@ -6,8 +6,9 @@ import { apiErrorCode, apiErrorMessage } from '@/api/errors'
 import Modal from '@/components/ui/Modal.vue'
 import DialogActions, { type DialogAction } from '@/components/ui/DialogActions.vue'
 import DateInput from '@/components/ui/DateInput.vue'
-import { formatDate } from '@/composables/useFormat'
+import { formatDate, formatMoneyWhole } from '@/composables/useFormat'
 import { btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
+import PortfolioAgendaPayment from './PortfolioAgendaPayment.vue'
 
 const props = defineProps<{ company: AgendaCompany; code: string; period: AgendaPeriod }>()
 const emit = defineEmits<{ close: []; saved: []; open: [path: string] }>()
@@ -48,9 +49,12 @@ async function save() {
 
 function close() { if (!busy.value) emit('close') }
 
-function openSource() {
-  if (props.period.source_link) emit('open', props.period.source_link)
-}
+const links = computed(() => {
+  const { source_link: source, agenda_link: agenda } = props.period
+  const items = agenda ? [{ key: 'agenda', path: agenda, label: t('portfolio.agendas.open_agenda', { agenda: t(`portfolio.agendas.catalog.${props.code}`) }) }] : []
+  if (source && source !== agenda) items.unshift({ key: 'source', path: source, label: t('portfolio.agendas.open_source') })
+  return items
+})
 
 const actions = computed<DialogAction[]>(() => [
   { key: 'dismiss', icon: 'x', label: t('common.close'), disabled: busy.value, run: close },
@@ -81,10 +85,19 @@ const actions = computed<DialogAction[]>(() => [
           <dd class="font-medium">{{ period.computed_deadline ? formatDate(period.computed_deadline) : t('portfolio.agendas.no_deadline') }}</dd>
         </div>
       </dl>
-      <div v-if="period.source_link" class="flex flex-wrap">
-        <button type="button" :class="btnOutlineSm('neutral')" :disabled="busy" data-action="source" @click="openSource">
+      <div v-if="period.payment" class="space-y-1 text-sm" data-test="agenda-payment">
+        <p class="text-neutral-500">{{ t('portfolio.agendas.payment_title') }}</p>
+        <PortfolioAgendaPayment :period="period" :disabled="busy" @open="emit('open', $event)" />
+        <p class="text-xs text-neutral-600">
+          {{ t(`portfolio.agendas.payment_hint.${period.payment.status}`) }}
+          <template v-if="period.payment.due_on">{{ t('portfolio.agendas.payment_due', { date: formatDate(period.payment.due_on) }) }}.</template>
+          <template v-if="period.payment.paid_at">{{ t('portfolio.agendas.payment_paid', { date: formatDate(period.payment.paid_at), amount: formatMoneyWhole(period.payment.paid_amount) }) }}.</template>
+        </p>
+      </div>
+      <div v-if="links.length" class="flex flex-wrap gap-1.5">
+        <button v-for="link in links" :key="link.key" type="button" :class="btnOutlineSm('neutral')" :disabled="busy" :data-action="link.key" @click="emit('open', link.path)">
           <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.link" /></svg>
-          {{ t('portfolio.agendas.open_source') }}
+          {{ link.label }}
         </button>
       </div>
       <div>

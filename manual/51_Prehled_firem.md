@@ -142,10 +142,40 @@ Přehled neověřuje věcnou správnost kontace, úplnost všech účetních pod
 2. Agendy se navrhují podle profilu firmy, historie registrace a doložených období. Důvod návrhu najdete v detailu období. Pokud evidence nedokládá stav nebo termín, příslušný údaj zůstává prázdný.
 3. Přes **Nastavit agendy** vyberte firmu, agendu, periodicitu a datum účinnosti. Uložením vytvoříte vlastní nastavení, které má od zvoleného data přednost i při vypnutí. Změnu periodicity založte na společném začátku původního i nového období. U agend bez termínu z evidence můžete nastavit vlastní počet dní po skončení období.
    Tlačítko **Nastavit automaticky** uloží návrhy pro zvolený rok najednou. Nejdřív ukáže seznam pravidel po firmách s důvodem každého návrhu a uloží je až po potvrzení. Návrh vychází z dat firmy: DPH a kontrolní hlášení z registrace a periodicity DPH, souhrnné hlášení z periodicity podání v předchozím roce, OSS z platnosti registrace, účetnictví a uzávěrka z podvojného účetnictví, DPPO nebo DPFO a přehledy OSVČ z typu poplatníka a paušální daně, mzdy a JMHZ z pracovněprávních vztahů, vyúčtování daně ze závislé činnosti a srážkové daně ze zpracovaných mezd a daňové zálohy z rozpisu splatností. Když registrace nebo pracovní poměr během roku skončí, agenda se od dalšího období vypne. Agendy, které už mají vlastní nastavení, ani ruční stavy období se nemění, takže opakované spuštění nic nového nevytvoří. Pokud je vše nastavené, dialog to oznámí.
-4. Otevřete buňku. Zobrazí se automatický stav, ruční stav, termín a odkaz na zdroj, je-li k dispozici. Ručně můžete například evidovat **Čeká na podklady** nebo **Připraveno**. Pro prodloužení či jinou výjimku zadejte konkrétní datum a důvod. Nastavený počet dní určuje, kdy se v přehledu zobrazí upozornění před termínem.
-5. V pohledu **Rok** uvidíte počet hotových období. Kliknutím otevřete rozpad dané agendy. Čtvrtletní a roční agenda se v ročním součtu za každé své období započte jednou, i když je vidět ve více měsících.
+4. Klikněte na stav v buňce. Zobrazí se automatický stav, ruční stav, termín, úhrada daně a odkazy na doložené podání i na stránku agendy. Ručně můžete například evidovat **Čeká na podklady** nebo **Připraveno**. Pro prodloužení či jinou výjimku zadejte konkrétní datum a důvod. Nastavený počet dní určuje, kdy se v přehledu zobrazí upozornění před termínem.
+5. V pohledu **Rok** uvidíte počet hotových období a barevný pruh, ve kterém každý dílek znamená jedno období. Kliknutím na dílek otevřete jeho detail, kliknutím na počet rozpad celé agendy. Čtvrtletní a roční agenda se v ročním součtu za každé své období započte jednou, i když je vidět ve více měsících.
 
-Filtr agendy zobrazí jen firmy, které mají v daném měsíci nebo roce odpovídající období. Po výběru **DPFO** tak běžná s.r.o. z výsledků zmizí. Při hledání podle názvu nebo IČO se nabídka agend zúží na agendy nalezených firem. Zvolená agenda a stav se ukládají do adresy. Pokud po změně období nebo hledání výběru nic neodpovídá, aplikace zobrazí prázdný výsledek a umožní filtr zrušit.
+**Prokliky.** Název firmy vás přepne do firmy na její Přehled. Ikona odkazu v buňce otevře agendu rovnou ve firmě a ve zvoleném období, například přiznání k DPH, kontrolní hlášení, mzdové běhy nebo deník. Štítek úhrady vede tam, kde se platba řeší.
+
+**Barvy buněk.** Rozhoduje naléhavější ze stavu a úhrady. Stav je vždy i slovy.
+
+| Barva | Význam |
+|---|---|
+| červená | po termínu, nezaplacená daň, odmítnuté podání nebo XML, které neprošlo kontrolou |
+| oranžová | blíží se termín, daň k úhradě nebo neověřená úhrada |
+| fialová | rozpracováno, připraveno, vytvořené a nepodané podání nebo daň v platebním příkazu |
+| světle modrá | čeká na podklady |
+| zelená | hotovo |
+| šedá | zatím bez stavu |
+
+**Úhrada DPH a záloh na daň.** Štítek ukazuje částku a stav. DPH se bere z posledního řádného nebo opravného přiznání za období. Když ještě není podané, vychází z vytvořeného.
+
+| Štítek | Co znamená | Kam vede |
+|---|---|---|
+| **K úhradě** | daň před splatností | platební příkazy, u nepodaného přiznání jeho detail |
+| **V platebním příkazu** | daň je v příkazu, v bance úhrada zatím není | platební příkazy |
+| **Nezaplaceno** | splatnost uplynula a v bance úhrada chybí nebo nestačí, částka je zbytek k doplacení | platební příkazy, u nepodaného přiznání jeho detail |
+| **Úhrada neověřena** | splatnost uplynula, ale firma nemá nahrané pohyby po dni splatnosti | banka |
+| **Zaplaceno** | úhradu pokrývají bankovní pohyby | detail podání |
+| **Nadměrný odpočet** | daň vrací finanční úřad, její připsání přehled nesleduje | detail podání |
+
+Platby se párují podle účtu finančního úřadu pro DPH a variabilního symbolu. Platba ve výši daně patří svému období, zbytek se započte na nejstarší nezaplacené. Pokud klient zaplatil jinak než z nahraného účtu, označte období ručně **Hotovo ručně**.
+
+**Hlídání termínů.** U agendy, která je jen automatickým návrhem, se termín nehlídá a po termínu se neoznačí. Kolik takových období je, ukazuje proužek nad záložkami. Hlídání zapnete tlačítkem **Nastavit automaticky**.
+
+**Filtry.** Záložky nad tabulkou ukazují počet období v každém stavu: **Vyžaduje pozornost**, **Po termínu**, **Nezaplaceno**, **Čeká na úhradu**, **Čeká na podklady**, **Nedokončené** a **Hotovo**. U nezaplacených a čekajících plateb je nad tabulkou i celková částka. Ostatní agendy nalezených firem zůstanou zesvětlené. Řazení **Podle naléhavosti** dá nahoru firmy s nejvíce problémy.
+
+Filtr agendy zobrazí jen firmy, které mají v daném měsíci nebo roce odpovídající období. Po výběru **DPFO** tak běžná s.r.o. z výsledků zmizí. Při hledání podle názvu nebo IČO se nabídka agend zúží na agendy nalezených firem. Zvolená agenda, stav a řazení se ukládají do adresy. Pokud po změně období nebo hledání výběru nic neodpovídá, aplikace zobrazí prázdný výsledek a umožní filtr zrušit.
 
 Archiv rozlišuje prokazatelně odevzdané podání od staženého souboru. Ruční označení **Podáno ručně** zůstává viditelné jako stav práce účetní. U účetnictví přítomnost zápisů ukazuje aktivitu. Dokončení práce potvrdí účetní. U uzávěrky se stav přebírá z účetního období nebo roční uzávěrky daňové evidence. U mzdového běhu se kontroluje zaúčtování a u JMHZ splnění povinností v produkční evidenci. V přehledu jsou pouze firmy a zdroje, k nimž máte přístup.
 

@@ -109,31 +109,10 @@ final class VatPaymentInstruction
         if ($payable <= 0 || $periodEnd === null) {
             return null;
         }
-        $vs = $described['variable_symbol'] !== null
-            ? VariableSymbolNormalizer::forMatching((string) $described['variable_symbol'])
-            : '';
-        $officeNumber = $described['account']['number'] ?? null;
-
-        $stmt = $pdo->prepare(
-            'SELECT bt.amount, bt.posted_at, bt.counterparty_account, bt.variable_symbol
-               FROM bank_transactions bt
-               JOIN bank_statements bs ON bs.id = bt.statement_id
-              WHERE bs.supplier_id = ? AND bt.amount < 0 AND bt.posted_at > ?
-              ORDER BY bt.posted_at'
-        );
-        $stmt->execute([$supplierId, $periodEnd]);
-
         $paid = 0.0;
         $paidAt = null;
-        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $tx) {
-            $counterparty = trim((string) ($tx['counterparty_account'] ?? ''));
-            if ($counterparty === '' || AccountNumberNormalizer::czechAccountPrefix($counterparty) !== TaxOfficeBankAccounts::PREFIX_VAT) {
-                continue;
-            }
-            $digits = preg_replace('/\D/', '', preg_replace('#/\d{4}$#', '', $counterparty) ?? '') ?? '';
-            $sameOffice = $officeNumber !== null && str_ends_with($digits, $officeNumber);
-            $sameVs = $vs !== '' && VariableSymbolNormalizer::forMatching((string) ($tx['variable_symbol'] ?? '')) === $vs;
-            if (!$sameOffice && !$sameVs) {
+        foreach (self::officePayments($pdo, [$supplierId], $periodEnd)[$supplierId] ?? [] as $tx) {
+            if (!self::belongsTo($tx, $described)) {
                 continue;
             }
             $paid += abs((float) $tx['amount']);
@@ -148,6 +127,101 @@ final class VatPaymentInstruction
             'paid_amount' => round($paid, 2),
             'paid_at' => $paidAt,
         ];
+    }
+
+    /**
+     * Odchozí platby firem na účty DPH finančních úřadů připsané po daném dni.
+     *
+     * @param list<int> $supplierIds
+     * @return array<int,list<array{amount:string,posted_at:string,counterparty_account:string,variable_symbol:?string}>>
+     */
+    public static function officePayments(\PDO $pdo, array $supplierIds, string $after): array
+    {
+        if ($supplierIds === []) {
+            return [];
+        }
+        $stmt = $pdo->prepare(
+            "SELECT bs.supplier_id, bt.amount, bt.posted_at, bt.counterparty_account, bt.variable_symbol
+               FROM bank_transactions bt
+               JOIN bank_statements bs ON bs.id = bt.statement_id
+              WHERE bs.supplier_id IN (" . implode(',', array_fill(0, count($supplierIds), '?')) . ")
+                AND bt.amount < 0 AND bt.posted_at > ?
+                AND bt.counterparty_account LIKE '%" . TaxOfficeBankAccounts::PREFIX_VAT . "%'
+              ORDER BY bt.posted_at, bt.id"
+        );
+        $stmt->execute([...$supplierIds, $after]);
+        $out = [];
+        while ($tx = $stmt->fetch(\PDO::FETCH_ASSOC)) {
+            if (AccountNumberNormalizer::czechAccountPrefix(trim((string) $tx['counterparty_account'])) === TaxOfficeBankAccounts::PREFIX_VAT) {
+                $supplierId = (int) $tx['supplier_id'];
+                unset($tx['supplier_id']);
+                $out[$supplierId][] = $tx;
+            }
+        }
+        return $out;
+    }
+
+    /** Platba nese VS přiznání, nebo jde na matriku úřadu z přiznání. */
+    private static function belongsTo(array $tx, array $described): bool
+    {
+        $officeNumber = $described['account']['number'] ?? null;
+        $digits = preg_replace('/\D/', '', preg_replace('#/\d{4}$#', '', trim((string) $tx['counterparty_account'])) ?? '') ?? '';
+        if ($officeNumber !== null && str_ends_with($digits, $officeNumber)) {
+            return true;
+        }
+        $vs = $described['variable_symbol'] !== null ? VariableSymbolNormalizer::forMatching((string) $described['variable_symbol']) : '';
+        return $vs !== '' && VariableSymbolNormalizer::forMatching((string) ($tx['variable_symbol'] ?? '')) === $vs;
+    }
+
+    /**
+     * Rozdělí platby mezi přiznání jedné firmy, každou korunu jen jednou. Platba ve výši
+     * daně patří svému období, zbytek hradí nejstarší nepokryté. Bez toho by úhrada
+     * za únor zakryla nezaplacený leden.
+     *
+     * @template K of array-key
+     * @param array<K,array{described:array<string,mixed>,submission:array<string,mixed>}> $returns
+     * @param list<array<string,mixed>> $transactions výstup {@see officePayments()} jedné firmy
+     * @return array<K,array{paid:bool,paid_amount:float,paid_at:?string}> jen přiznání s daní k úhradě
+     */
+    public static function settle(array $returns, array $transactions): array
+    {
+        $open = [];
+        foreach ($returns as $key => $return) {
+            $end = self::periodEnd($return['submission']);
+            if ((float) ($return['described']['payable'] ?? 0) > 0 && $end !== null) {
+                $open[$key] = ['end' => $end, 'left' => (float) $return['described']['payable'], 'paid' => 0.0, 'at' => null, 'described' => $return['described']];
+            }
+        }
+        uasort($open, static fn (array $a, array $b): int => $a['end'] <=> $b['end']);
+        $left = array_map(static fn (array $tx): float => abs((float) $tx['amount']), $transactions);
+
+        foreach ([true, false] as $exact) {
+            foreach ($open as &$return) {
+                foreach ($transactions as $i => $tx) {
+                    if ($return['left'] <= self::PAID_TOLERANCE) {
+                        break;
+                    }
+                    $date = substr((string) $tx['posted_at'], 0, 10);
+                    if ($left[$i] <= 0.0 || $date <= $return['end']
+                        || ($exact && abs($left[$i] - $return['left']) > self::PAID_TOLERANCE)
+                        || !self::belongsTo($tx, $return['described'])) {
+                        continue;
+                    }
+                    $used = $exact ? $left[$i] : min($left[$i], $return['left']);
+                    $left[$i] = round($left[$i] - $used, 2);
+                    $return['left'] -= $used;
+                    $return['paid'] += $used;
+                    $return['at'] = $date;
+                }
+            }
+            unset($return);
+        }
+
+        return array_map(static fn (array $return): array => [
+            'paid' => $return['left'] <= self::PAID_TOLERANCE,
+            'paid_amount' => round($return['paid'], 2),
+            'paid_at' => $return['at'],
+        ], $open);
     }
 
     /**
@@ -168,7 +242,7 @@ final class VatPaymentInstruction
         );
         $stmt->execute([$supplierId, $submittedSince]);
 
-        $out = [];
+        $returns = [];
         $seen = [];
         foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             $period = $row['period_year'] . '-' . ($row['period_month'] ?? '') . '-' . ($row['period_quarter'] ?? '');
@@ -183,7 +257,16 @@ final class VatPaymentInstruction
             if ($described['payable'] <= 0) {
                 continue;
             }
-            $payment = self::findPayment($pdo, $supplierId, $described, $row);
+            unset($row['xml_content']);
+            $returns[] = ['described' => $described, 'submission' => $row];
+        }
+        $ends = array_filter(array_map(static fn (array $return): ?string => self::periodEnd($return['submission']), $returns));
+        $payments = $ends === [] ? []
+            : self::settle($returns, self::officePayments($pdo, [$supplierId], min($ends))[$supplierId] ?? []);
+
+        $out = [];
+        foreach ($returns as $key => ['described' => $described, 'submission' => $row]) {
+            $payment = $payments[$key] ?? null;
             if ($payment !== null && $payment['paid']) {
                 continue;
             }
@@ -278,7 +361,7 @@ final class VatPaymentInstruction
             : CzechWorkingDays::deadline($year, $lastMonth + 1);
     }
 
-    private static function periodEnd(array $submission): ?string
+    public static function periodEnd(array $submission): ?string
     {
         $lastMonth = self::lastMonth($submission);
         if ($lastMonth === null) {

@@ -3,6 +3,8 @@ import { api } from './client'
 export type AgendaCadence = 'monthly' | 'quarterly' | 'yearly'
 export type AgendaManualStatus = 'waiting' | 'in_progress' | 'ready' | 'submitted' | 'done'
 export type AgendaSourceStatus = 'submitted' | 'accepted' | 'closed' | 'posted' | 'paid' | 'in_progress' | 'bookings_exist'
+  | 'generated' | 'invalid' | 'rejected'
+export type AgendaPaymentStatus = 'paid' | 'confirmed' | 'to_pay' | 'ordered' | 'unpaid' | 'unverified' | 'refund'
 export type AgendaDefaultReason = 'saved_period' | 'filing' | 'accounting' | 'payroll' | 'jmhz' | 'tax_advances'
   | 'closing' | 'corporate_tax' | 'personal_tax' | 'double_entry' | 'oss' | 'corporate_vat' | 'vat'
   | 'employment' | 'payroll_statement' | 'withholding' | 'self_employed' | 'summary_history'
@@ -28,6 +30,16 @@ export interface AgendaPeriodUpdate {
   row_version: number
 }
 
+export interface AgendaPayment {
+  status: AgendaPaymentStatus
+  amount: number
+  paid_amount: number
+  due_on: string | null
+  paid_at: string | null
+  ordered_at: string | null
+  link: string
+}
+
 export interface AgendaPeriod extends Omit<AgendaPeriodUpdate, 'period_start'> {
   start: string
   end: string
@@ -35,6 +47,8 @@ export interface AgendaPeriod extends Omit<AgendaPeriodUpdate, 'period_start'> {
   source_at: string | null
   source_count: number | null
   source_link: string | null
+  agenda_link: string | null
+  payment: AgendaPayment | null
   default_reason: AgendaDefaultReason | null
   completed: boolean
   attention: 'overdue' | 'upcoming' | null

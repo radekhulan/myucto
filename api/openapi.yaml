@@ -64805,7 +64805,10 @@ components:
 
     PortfolioAgendaSourceStatus:
       type: [string, "null"]
-      enum: [submitted, accepted, closed, posted, paid, in_progress, bookings_exist, null]
+      enum: [submitted, accepted, closed, posted, paid, in_progress, bookings_exist, generated, invalid, rejected, null]
+      description: |
+        `generated` = podání je vytvořené, ale nepodané, `invalid` = vytvořené XML neprošlo kontrolou,
+        `rejected` = úřad podání odmítl. Tyto tři stavy období neuzavírají.
 
     PortfolioAgendaRule:
       type: object
@@ -64847,7 +64850,9 @@ components:
         source_status: { $ref: '#/components/schemas/PortfolioAgendaSourceStatus' }
         source_at: { type: [string, "null"] }
         source_count: { type: [integer, "null"] }
-        source_link: { type: [string, "null"] }
+        source_link: { type: [string, "null"], description: 'Doložené podání nebo zdroj stavu, bez něj stránka agendy.' }
+        agenda_link: { type: [string, "null"], description: Stránka agendy ve firmě se zvoleným obdobím. }
+        payment: { $ref: '#/components/schemas/PortfolioAgendaPayment' }
         default_reason: { $ref: '#/components/schemas/PortfolioAgendaDefaultReason' }
         manual_status: { $ref: '#/components/schemas/PortfolioAgendaManualStatus' }
         completed: { type: boolean }
@@ -64859,6 +64864,26 @@ components:
         deadline_reason: { type: [string, "null"] }
         note: { type: [string, "null"] }
         row_version: { type: integer, minimum: 0 }
+
+    PortfolioAgendaPayment:
+      type: [object, "null"]
+      description: |
+        Úhrada daně u agend DPH a Zálohy na daň. U DPH vychází z posledního řádného nebo opravného
+        přiznání za období (podaného, jinak vytvořeného) a z bankovních pohybů firmy.
+      properties:
+        status:
+          type: string
+          enum: [paid, confirmed, to_pay, ordered, unpaid, unverified, refund]
+          description: |
+            `unpaid` = po splatnosti a banka úhradu neobsahuje, `unverified` = po splatnosti,
+            ale bankovní pohyby po dni splatnosti chybí, `ordered` = je v platebním příkazu,
+            `confirmed` = období je ručně označené jako hotové, `refund` = nadměrný odpočet.
+        amount: { type: number, description: Daň k úhradě nebo nadměrný odpočet v Kč. }
+        paid_amount: { type: number }
+        due_on: { type: [string, "null"], format: date }
+        paid_at: { type: [string, "null"], format: date }
+        ordered_at: { type: [string, "null"] }
+        link: { type: string }
 
     PortfolioAgendaBoard:
       type: object
