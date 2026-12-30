@@ -40904,13 +40904,13 @@
     "shifts_missing": {
       "open": "Otevřít kalendář a směny v docházce"
     },
-    "subtitle": "Evidence nepřítomností, snapshoty průměrného výdělku a auditovatelný ledger dovolené.",
+    "subtitle": "Evidence nepřítomností, průměrné výdělky pro náhrady mzdy a zůstatky dovolené.",
     "manual_review": "Vyžaduje ruční kontrolu",
     "review_notice": "Výsledky jsou pracovní podklad. Před schválením ověřte rozhodné období, započitatelné doby, publikované směny a zákonné podmínky konkrétního zaměstnance.",
     "approval_warning_open": "Otevřít a opravit",
     "empty": {
       "no_employments_title": "Zatím tu nemáte žádného zaměstnance",
-      "no_employments_message": "Nepřítomnosti, průměrný výdělek i ledger dovolené se vedou k pracovnímu vztahu. Založte zaměstnance a jeho pracovní vztah v evidenci osob a vraťte se sem.",
+      "no_employments_message": "Nepřítomnosti, průměrný výdělek i dovolená se vedou k pracovnímu vztahu. Založte zaměstnance a jeho pracovní vztah v evidenci osob a vraťte se sem.",
       "no_employments_cta": "Přejít na evidenci osob"
     },
     "employee": "Zaměstnanec",
@@ -41066,8 +41066,8 @@
       "create": "Založit absenci",
       "cancel_confirm": "Zrušit absenci {type} pro {name} od {from} do {to}? U dovolené vznikne dohledatelná reverzní položka.",
       "correction_pending": "Navazující mzdový běh vyžaduje kontrolu opravy.",
-      "average_required_hint": "Vyberte průměrný výdělek, ze kterého se náhrada spočítá - bez něj nepřítomnost založit nejde.",
-      "average_missing_for_relation": "Pro tento vztah není spočítaný žádný průměrný výdělek. Spočítejte ho na záložce Průměrný výdělek a vraťte se sem.",
+      "average_required_hint": "Vyberte průměrný výdělek, ze kterého se náhrada spočítá. Založit nepřítomnost jde i bez něj, schválit už ne.",
+      "average_missing_for_relation": "Pro tento vztah není spočítaný žádný průměrný výdělek. Nepřítomnost založit jde, před schválením ale průměr spočítejte na záložce Průměrný výdělek.",
       "average_awaiting_approval": "Průměrný výdělek pro tento vztah spočítaný je, ale čeká na schválení. Schvalte ho na záložce Průměrný výdělek a vraťte se sem.",
       "go_to_averages": "Přejít na Průměrný výdělek",
       "expected_childbirth": "Očekávaný den porodu",
@@ -41108,7 +41108,7 @@
       "reduction_hint": "Na polovinu se náhrada snižuje povinně, vznikla-li neschopnost v případech § 31 zák. č. 187/2006 Sb. (rvačka, opilost, návykové látky, úmyslný trestný čin nebo přestupek). Při porušení režimu smí zaměstnavatel náhradu snížit nebo neposkytnout (100 %). Snížení se počítá z přesné náhrady před zaokrouhlením."
     },
     "averages": {
-      "new": "Nový snapshot průměrného výdělku",
+      "new": "Nový průměrný výdělek",
       "year": "Rok použití",
       "quarter": "Čtvrtletí",
       "decisive_from": "Rozhodné období od",
@@ -41119,13 +41119,13 @@
       "worked_days": "Odpracované dny",
       "probable_minor": "Pravděpodobný hodinový výdělek (Kč)",
       "rationale": "Odůvodnění pravděpodobného výdělku",
-      "create": "Vypočítat snapshot",
+      "create": "Vypočítat průměr",
       "suggestion_loading": "Hledám podklady v uzavřených mzdových bězích…",
       "suggestion_failed": "Podklady průměru se nepodařilo načíst.",
       "suggestion_ready": "Návrh pro rozhodné období od {from} do {to}.",
       "suggestion_sources": "Započitatelná mzda je součet základů průměrného výdělku ze schválených revizí běhů; odpracované hodiny jsou potvrzený pracovní souhrn docházky a odpracované dny jsou dny se směnou z téže evidence.",
       "missing_time": "Za rozhodné období chybí údaje o odpracované době. Před výpočtem doplňte hodiny a dny podle evidence nebo převezměte chybějící měsíce a návrh načtěte znovu.",
-      "suggestion_confirm": "Čísla zkontrolujte a potvrďte odesláním - snapshot vznikne až tím.",
+      "suggestion_confirm": "Čísla zkontrolujte a potvrďte tlačítkem dole. Průměr vznikne až tím.",
       "suggestion_takeover": "Měsíce {periods} vedl předchozí program: mzda i hodiny jsou z převzatých mezd. Převzatá hrubá mzda může obsahovat náhrady mzdy (dovolená, svátek), které do průměrného výdělku nepatří - před potvrzením ji upravte na započitatelnou mzdu.",
       "below_minimum_wage": "Vyšlo jen {raw}/h, méně než hodinová minimální mzda {minimum}/h. Náhrady se počítají nejméně z minimální mzdy (§ 357 odst. 1 zákoníku práce), tak nízký výdělek ale bývá chybou v podkladech: zkontrolujte sazbu, sjednanou mzdu a odpracované hodiny.",
       "probable_unusable": "Ze sjednané měsíční mzdy {monthly} vychází jen {hourly}/h, minimální mzda je {minimum}/h.",
@@ -41197,6 +41197,7 @@
       },
       "probable_reason": {
         "intro": "Proč pravděpodobný výdělek: {reasons}.",
+        "started_after_decisive_period": "zaměstnanec v rozhodném období ještě u vás nepracoval (§ 355 odst. 1 zákoníku práce)",
         "run_missing": "v rozhodném období chybí schválený mzdový běh | za {months} není v MyÚčtu schválený mzdový běh ani převzatá mzda, takže rozhodné období není doložené celé a 21 odpracovaných dnů (§ 355 odst. 1 zákoníku práce) nejde prokázat; zpracoval-li ten měsíc předchozí program, převezměte ho a průměr se nabídne ze skutečných čísel | za {months} není v MyÚčtu schválený mzdový běh ani převzatá mzda, takže rozhodné období není doložené celé a 21 odpracovaných dnů (§ 355 odst. 1 zákoníku práce) nejde prokázat; zpracoval-li ty měsíce předchozí program, převezměte je a průměr se nabídne ze skutečných čísel",
         "probable_earning_required": "v rozhodném období není doložen žádný odpracovaný den, zákonné minimum je {minimum} dnů (§ 355 odst. 1 zákoníku práce) | v rozhodném období je doložen jen {days} odpracovaný den, zákonné minimum je {minimum} dnů (§ 355 odst. 1 zákoníku práce) | v rozhodném období jsou doloženy jen {days} odpracované dny, zákonné minimum je {minimum} dnů (§ 355 odst. 1 zákoníku práce) | v rozhodném období je doloženo jen {days} odpracovaných dnů, zákonné minimum je {minimum} dnů (§ 355 odst. 1 zákoníku práce)",
         "worked_time_missing": "v rozhodném období není doložená odpracovaná doba ani započitatelná mzda"
@@ -41234,7 +41235,7 @@
     },
     "average_status": {
       "manual_review": "Čeká na ruční kontrolu",
-      "approved": "Schválený snapshot",
+      "approved": "Schválený průměr",
       "superseded": "Nahrazen novější revizí"
     },
     "leave": {
@@ -41295,7 +41296,7 @@
       "worked_equivalent": "Započitatelná doba (hodiny)",
       "rationale": "Ruční posouzení započitatelných dob",
       "calculate": "Spočítat a zapsat nárok",
-      "manual_entry": "Ruční položka ledgeru",
+      "manual_entry": "Ruční zápis dovolené",
       "entry_type": "Typ položky",
       "effective_date": "Datum účinnosti",
       "minutes_delta": "Změna (hodiny)",
@@ -41338,8 +41339,8 @@
       "cancelled": "Absence byla zrušena.",
       "average_created": "Snapshot průměru byl vypočten.",
       "average_approved": "Snapshot průměru byl schválen.",
-      "entitlement_created": "Nárok byl zapsán do ledgeru.",
-      "entry_created": "Položka ledgeru byla přidána.",
+      "entitlement_created": "Nárok byl zapsán do historie dovolené.",
+      "entry_created": "Zápis dovolené byl přidán.",
       "load_failed_hint": "Nepřítomnosti, průměry ani nárok na dovolenou se pro tento vztah nenačetly. Zkuste to prosím znovu."
     }
   },

@@ -622,6 +622,29 @@ describe('AbsenceManagement', () => {
     )
   })
 
+  it('předvybere jediný schválený průměr čtvrtletí, do kterého nepřítomnost patří', async () => {
+    m.routeQuery.employment = '12'
+    m.routeQuery.period = '2026-05'
+    const wrapper = mount(AbsenceManagement)
+    await flushPromises()
+
+    await wrapper.get('[data-test="absence-form"]').trigger('submit')
+    await flushPromises()
+    expect(m.createAbsence.mock.calls.at(-1)?.[0]).toMatchObject({ date_from: '2026-05-01', average_snapshot_id: 8 })
+    wrapper.unmount()
+  })
+
+  it('bez výběru nabídne zaměstnance, který v zobrazeném období pracuje', async () => {
+    const [first, second] = await m.context()
+    m.context.mockResolvedValue([{ ...first, start_date: '2026-06-01' }, { ...second, start_date: '2026-01-01' }])
+    m.routeQuery.period = '2026-05'
+    const wrapper = mount(AbsenceManagement)
+    await flushPromises()
+
+    expect(m.absencesPage).toHaveBeenLastCalledWith('2026-05-01', '2026-05-31', 13, expect.any(Object))
+    wrapper.unmount()
+  })
+
   /*
    * Uložit musí jít i bez průměru. Účetní se o dovolené dozví dřív, než je
    * čtvrtletní průměr spočítaný a schválený — zamčený formulář ji nutil ten

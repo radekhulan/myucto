@@ -229,7 +229,7 @@ export interface PayrollAbsencesPage {
  * doložené uzavřenými běhy.
  */
 export interface AverageEarningProbableReason {
-  codes: Array<'run_missing' | 'probable_earning_required' | 'worked_time_missing'>
+  codes: Array<'started_after_decisive_period' | 'run_missing' | 'probable_earning_required' | 'worked_time_missing'>
   missing_run_periods: string[]
   worked_days: number
   minimum_worked_days: number

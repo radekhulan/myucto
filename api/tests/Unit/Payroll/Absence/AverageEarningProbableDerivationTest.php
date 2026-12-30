@@ -180,6 +180,17 @@ final class AverageEarningProbableDerivationTest extends TestCase
             ],
             Derivation::probableReason($suggestion),
         );
+
+        // Nástup až po rozhodném období: žádné měsíce k převzetí neexistují.
+        self::assertSame(
+            [
+                'codes' => ['started_after_decisive_period'],
+                'missing_run_periods' => [],
+                'worked_days' => 21,
+                'minimum_worked_days' => 21,
+            ],
+            Derivation::probableReason(['employment_started_after_decisive_period' => true] + $suggestion),
+        );
     }
 
     public function testProbableReasonStatesWorkedDaysBelowTheLegalMinimum(): void

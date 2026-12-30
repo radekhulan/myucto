@@ -501,9 +501,11 @@ function averagePeriodForDate(date: string) {
   return { year: Number(date.slice(0, 4)), quarter: Math.ceil(Number(date.slice(5, 7)) / 3) }
 }
 const absenceAveragePeriod = computed(() => averagePeriodForDate(absenceForm.date_from))
+const matchingAverages = computed(() => approvedAverages.value.filter(item =>
+  item.applicable_year === absenceAveragePeriod.value.year
+  && item.applicable_quarter === absenceAveragePeriod.value.quarter))
 const absenceAverages = computed(() => props.inlineEntry
-  ? approvedAverages.value.filter(item => item.applicable_year === absenceAveragePeriod.value.year
-    && item.applicable_quarter === absenceAveragePeriod.value.quarter)
+  ? matchingAverages.value
   : approvedAverages.value)
 const averageOptions = computed(() => absenceAverages.value.map(item => ({
   value: item.id,
@@ -522,9 +524,10 @@ const leaveEntryTypeOptions = computed(() => leaveEntryTypes.value.map(type => (
 const isHistoricTakenEntry = computed(() => entryForm.entry_type === 'taken')
 const paidAbsenceTypes = ['vacation', 'employee_obstacle', 'employer_obstacle']
 const needsAverage = computed(() => [...paidAbsenceTypes, 'dpn', 'quarantine'].includes(absenceForm.absence_type))
-watch([absenceAverages, needsAverage], ([options, required]) => {
-  if (!props.inlineEntry || !required || options.some(item => item.id === absenceForm.average_snapshot_id)) return
-  absenceForm.average_snapshot_id = options.length === 1 ? options[0].id : null
+watch([matchingAverages, needsAverage], ([matching, required]) => {
+  if (!required || matching.some(item => item.id === absenceForm.average_snapshot_id)) return
+  if (matching.length === 1) absenceForm.average_snapshot_id = matching[0]!.id
+  else if (props.inlineEntry) absenceForm.average_snapshot_id = null
 })
 /*
  * Peněžitá pomoc v mateřství je vyloučenou dobou evidenčního listu jen před
@@ -829,7 +832,9 @@ function applyQuerySelection() {
   if (requestedEmploymentId === null && selectedEmploymentId.value !== null) return
   const selectedEmployment = employments.value.find(
     item => item.id === requestedEmploymentId,
-  ) ?? employments.value[0]
+  ) ?? employments.value.find(item => (!item.start_date || item.start_date <= filterTo.value)
+    && (!item.end_date || item.end_date >= filterFrom.value))
+    ?? employments.value[0]
   selectedEmployeeId.value = selectedEmployment.employee_id
   selectedEmploymentId.value = selectedEmployment.id
   const type = preselectedAbsenceType()

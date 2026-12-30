@@ -420,9 +420,14 @@ final class AverageEarningDerivationService
             }
         }
 
+        // Před nástupem není co převzít ani dokládat.
+        $beforeStart = ($suggestion['employment_started_after_decisive_period'] ?? false) === true;
+
         return [
-            'codes' => array_values(array_intersect(self::PROBABLE_ELIGIBLE_BLOCKERS, $actualBlockers)),
-            'missing_run_periods' => $missing,
+            'codes' => $beforeStart
+                ? ['started_after_decisive_period']
+                : array_values(array_intersect(self::PROBABLE_ELIGIBLE_BLOCKERS, $actualBlockers)),
+            'missing_run_periods' => $beforeStart ? [] : $missing,
             'worked_days' => $workedDays,
             'minimum_worked_days' => (int) ($suggestion['minimum_worked_days'] ?? 0),
         ];

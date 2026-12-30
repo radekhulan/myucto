@@ -40904,7 +40904,7 @@
     "shifts_missing": {
       "open": "Open the calendar and shifts in Attendance"
     },
-    "subtitle": "Absence records, average earning snapshots and an auditable leave ledger.",
+    "subtitle": "Absence records, average earnings for wage compensation and leave balances.",
     "manual_review": "Manual review required",
     "review_notice": "Results are working papers. Before approval, verify the decisive period, qualifying time, published shifts and statutory conditions for the employee.",
     "approval_warning_open": "Open and fix",
@@ -41066,8 +41066,8 @@
       "create": "Create absence",
       "cancel_confirm": "Cancel the {type} absence for {name} from {from} to {to}? Annual leave creates a traceable reversing entry.",
       "correction_pending": "The related payroll run requires correction review.",
-      "average_required_hint": "Pick the average earnings the compensation is calculated from — the absence cannot be created without it.",
-      "average_missing_for_relation": "No average earnings have been calculated for this relation. Calculate one on the Average earning tab and come back here.",
+      "average_required_hint": "Pick the average earnings the compensation is calculated from. The absence can be created without it, but not approved.",
+      "average_missing_for_relation": "No average earnings have been calculated for this relation. You can create the absence, but calculate the average on the Average earning tab before approving it.",
       "average_awaiting_approval": "An average earning for this relation has been calculated but is awaiting approval. Approve it on the Average earning tab and come back.",
       "go_to_averages": "Go to Average earning",
       "expected_childbirth": "Expected date of birth",
@@ -41108,7 +41108,7 @@
       "reduction_hint": "The compensation must be reduced to one half when the incapacity arose in the cases of Section 31 of Act No. 187/2006 Coll. (a fight, drunkenness, addictive substances, an intentional crime or offence). For a breach of the regime the employer may reduce the compensation or not provide it at all (100 %). The reduction is applied to the exact compensation before rounding."
     },
     "averages": {
-      "new": "New average earning snapshot",
+      "new": "New average earnings",
       "year": "Application year",
       "quarter": "Quarter",
       "decisive_from": "Decisive period from",
@@ -41119,13 +41119,13 @@
       "worked_days": "Days worked",
       "probable_minor": "Probable hourly earning (CZK)",
       "rationale": "Probable earning rationale",
-      "create": "Calculate snapshot",
+      "create": "Calculate average",
       "suggestion_loading": "Looking for source data in closed payroll runs…",
       "suggestion_failed": "Average earning source data could not be loaded.",
       "suggestion_ready": "Proposed values for the reference period from {from} to {to}.",
       "suggestion_sources": "Qualifying earnings are the sum of average earning bases from approved run revisions; hours worked come from the confirmed attendance work summary and days worked are the days with a shift in the same records.",
       "missing_time": "Working time information is missing for the reference period. Fill in the hours and days from your records or import the missing months and reload the suggestion before calculating.",
-      "suggestion_confirm": "Check the numbers and confirm by submitting — the snapshot is created only then.",
+      "suggestion_confirm": "Check the numbers and confirm with the button below. The average is created only then.",
       "suggestion_takeover": "Months {periods} were processed by the previous program: pay and hours come from the taken-over wages. Taken-over gross pay may include wage compensations (holiday, public holiday) that do not belong in average earnings — adjust it to the qualifying pay before confirming.",
       "below_minimum_wage": "The result is only {raw}/h, less than the hourly minimum wage {minimum}/h. Compensations are calculated at least from the minimum wage (§ 357(1) of the Labour Code), but such a low earning usually means an error in the source data: check the rate, the agreed wage and the hours worked.",
       "probable_unusable": "The agreed monthly wage {monthly} gives only {hourly}/h, the minimum wage is {minimum}/h.",
@@ -41197,6 +41197,7 @@
       },
       "probable_reason": {
         "intro": "Why probable earnings: {reasons}.",
+        "started_after_decisive_period": "the employee did not work for you in the decisive period yet (Section 355(1) of the Labour Code)",
         "run_missing": "an approved payroll run is missing in the decisive period | there is no approved payroll run or taken-over pay in MyÚčto for {months}, so the decisive period is not fully documented and 21 days worked (Section 355(1) of the Labour Code) cannot be proven; if the previous program processed that month, take it over and the average is offered from the actual figures | there is no approved payroll run or taken-over pay in MyÚčto for {months}, so the decisive period is not fully documented and 21 days worked (Section 355(1) of the Labour Code) cannot be proven; if the previous program processed those months, take them over and the average is offered from the actual figures",
         "probable_earning_required": "no day worked is documented in the decisive period, the statutory minimum is {minimum} days (Section 355(1) of the Labour Code) | only {days} day worked is documented in the decisive period, the statutory minimum is {minimum} days (Section 355(1) of the Labour Code) | only {days} days worked are documented in the decisive period, the statutory minimum is {minimum} days (Section 355(1) of the Labour Code)",
         "worked_time_missing": "no time worked or eligible pay is documented in the decisive period"
@@ -41234,7 +41235,7 @@
     },
     "average_status": {
       "manual_review": "Pending manual review",
-      "approved": "Approved snapshot",
+      "approved": "Approved average",
       "superseded": "Superseded by a newer revision"
     },
     "leave": {
@@ -41295,7 +41296,7 @@
       "worked_equivalent": "Qualifying time (hours)",
       "rationale": "Manual assessment of qualifying time",
       "calculate": "Calculate and post entitlement",
-      "manual_entry": "Manual ledger entry",
+      "manual_entry": "Manual leave entry",
       "entry_type": "Entry type",
       "effective_date": "Effective date",
       "minutes_delta": "Change (hours)",
@@ -41336,9 +41337,9 @@
       "approved": "Absence approved.",
       "rejected": "Absence rejected.",
       "cancelled": "Absence cancelled.",
-      "average_created": "Average snapshot calculated.",
-      "average_approved": "Average snapshot approved.",
-      "entitlement_created": "Entitlement posted to the ledger.",
+      "average_created": "Average calculated.",
+      "average_approved": "Average approved.",
+      "entitlement_created": "Entitlement recorded in the leave history.",
       "entry_created": "Ledger entry added.",
       "load_failed_hint": "Absences, averages and leave entitlement did not load for this relation. Please try again."
     }
