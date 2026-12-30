@@ -2610,7 +2610,7 @@ final class JournalEntryRepository
      * doložit nejde, zůstane samostatným zápisem a nese `allocation_unresolved`. `allocation_entry_ids`
      * a `allocation_amount` říkají, které zápisy dokladu jsou alokace a kolik z částky z nich pochází,
      * `origin_entry_ids` jsou zdrojové zápisy alokací a začátky jejich řetězů oprav (i mimo výběr) a `allocation_source_missing` říká,
-     * že zdrojový zápis mezitím z deníku zmizel.
+     * že zdrojový zápis mezitím z deníku zmizel. `source_entry_ids` jsou zdrojové zápisy z `origin_entry_ids` bez začátků řetězů.
      *
      * @param array{with:string, lines:string, account:string, with_params:list<int|string>, params:list<int|string>} $source
      * @return list<array<string,mixed>>
@@ -2717,7 +2717,7 @@ final class JournalEntryRepository
             $snapshotNo = $bankOwner = '';
         }
         $allocated = $sourceJoin = $sourceKey = '';
-        $allocationColumns = '0 AS allocation_unresolved, 0 AS allocation_source_missing, NULL AS allocation_entry_ids, NULL AS origin_entry_ids, 0 AS allocation_amount';
+        $allocationColumns = '0 AS allocation_unresolved, 0 AS allocation_source_missing, NULL AS allocation_entry_ids, NULL AS origin_entry_ids, NULL AS source_entry_ids, 0 AS allocation_amount';
         $correctedOutside = 'MAX(k.corrected_outside)';
         $repEntry = 'k.entry_id';
         if ($joint) {
@@ -2766,13 +2766,14 @@ final class JournalEntryRepository
             $counts = $shares ? '1' : "{$fromAllocation} <> 0";
             $allocationColumns = "MAX(k.is_allocation = 1 AND k.source_entry = 0) AS allocation_unresolved,
                                (MAX(k.source_gone) = 1 AND {$counts}) AS allocation_source_missing, GROUP_CONCAT(DISTINCT k.origin_entries) AS origin_entry_ids,
+                               GROUP_CONCAT(DISTINCT IF(k.origin_entries IS NULL, NULL, NULLIF(k.source_entry, 0))) AS source_entry_ids,
                                GROUP_CONCAT(DISTINCT IF(k.is_allocation = 1, k.entry_id, NULL)) AS allocation_entry_ids, {$fromAllocation} AS allocation_amount";
             $correctedOutside = "(MAX(k.source_entry = 0 AND k.corrected_outside) = 1 OR (MAX(k.source_entry <> 0 AND k.corrected_outside) = 1 AND {$counts}))";
             $repEntry = 'k.rep_entry';
         }
 
         $sql = "SELECT g.doc_kind, g.doc_id, g.amount, g.first_entry_date, g.corrected_outside, g.mixed_sides, g.entry_ids, g.entry_labels, g.accounts, g.rep_id,
-                       g.allocation_unresolved, g.allocation_source_missing, g.allocation_entry_ids, g.origin_entry_ids, g.allocation_amount{$extra},
+                       g.allocation_unresolved, g.allocation_source_missing, g.allocation_entry_ids, g.origin_entry_ids, g.source_entry_ids, g.allocation_amount{$extra},
                        je.description,
                        -- Doklad smazaný po převzetí zůstává vlastníkem zápisů; číslo pak nese zápis.
                        COALESCE(CASE g.doc_kind
@@ -2866,7 +2867,7 @@ final class JournalEntryRepository
             $r['mixed_sides'] = (bool) $r['mixed_sides'];
             $r['allocation_unresolved'] = (bool) $r['allocation_unresolved'];
             $r['allocation_source_missing'] = (bool) $r['allocation_source_missing'];
-            foreach (['allocation_entry_ids', 'origin_entry_ids'] as $ids) {
+            foreach (['allocation_entry_ids', 'origin_entry_ids', 'source_entry_ids'] as $ids) {
                 $r[$ids] = $r[$ids] === null ? [] : array_values(array_unique(array_map('intval', explode(',', (string) $r[$ids]))));
             }
             $r['allocation_amount'] = round((float) $r['allocation_amount'], 2);

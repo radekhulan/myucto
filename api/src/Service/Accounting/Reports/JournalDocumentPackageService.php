@@ -713,8 +713,7 @@ final class JournalDocumentPackageService
             foreach ($count > 1 ? $rows : [] as $i => $shas) {
                 $out[$i] = ['holder' => $holder, 'shas' => $shas, 'count' => $count, 'payroll' => $payroll];
                 if ($i !== $holder) {
-                    $payments[$i]['files'] = array_values(array_filter($payments[$i]['files'], static fn (array $f): bool => !isset($f['movement'])
-                        && !(($f['allocation'] ?? false) && in_array($f['sha256'], $shas, true))));
+                    $payments[$i]['files'] = array_values(array_filter($payments[$i]['files'], static fn (array $f): bool => !isset($f['movement'])));
                 }
             }
         }

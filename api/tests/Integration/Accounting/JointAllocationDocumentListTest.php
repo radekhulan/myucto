@@ -503,17 +503,46 @@ final class JointAllocationDocumentListTest extends TestCase
         self::assertSame([[['Originál přiložen — potvrzeni.pdf', 'Doklad je sám platbou', '']], ['potvrzeni.pdf']], $this->package([]));
     }
 
-    /** Dva řádky téhož pohybu: soubor dostane první, druhý na něj odkáže, i když ho má připojený také jeho alokace. */
-    public function testMovementFileOfTwoRowsIsPackedOnce(): void
+    /** Soubor pohybu si ponechá každý řádek, který ho má připojený i u své alokace; další doklad alokace ho má jako společný podklad. */
+    public function testMovementFileSharedWithTheAllocation(): void
     {
         $transaction = $this->transaction(300);
         $this->entry('card_settlement', $transaction, 50);
         [, $line] = $this->entry('card_writeoff', $transaction, 250);
+        [, $cost] = $this->invoice('PF-1', 200);
         $this->document('potvrzeni.pdf', 'bank_transaction', $transaction);
-        $this->file($this->allocate([$line])['journal_entry_id'], 'potvrzeni.pdf');
+        $this->file($this->allocate([$line, $cost])['journal_entry_id'], 'potvrzeni.pdf');
         [$rows, $files] = $this->package([]);
-        self::assertSame(['potvrzeni.pdf'], $files);
-        self::assertSame(['Originál přiložen', 'Doloženo společným souborem'], array_map(static fn (array $row): string => explode(' — ', $row[0])[0], $rows));
+        self::assertSame(array_fill(0, 3, 'potvrzeni.pdf'), $files);
+        self::assertSame(['Originál přiložen', 'Originál přiložen', 'Bez originálu v evidenci'], array_map(static fn (array $row): string => explode(' — ', $row[0])[0], $rows));
+    }
+
+    /** Položka kryjící celý opravný zápis je po alokaci celá stejně jako před ní, i když začátek řetězu leží mimo výběr. */
+    public function testItemOfACorrectionInTheGrant(): void
+    {
+        [$root] = $this->entry('manual', null, 600, 'RU-1');
+        [$correction, $line] = $this->entry('manual', null, 600, 'RU-2', [['518', 'debit', 600], ['379', 'credit', 600]]);
+        $this->pdo->prepare('INSERT INTO journal_pair_reversals (supplier_id, entry_id, pair_no, reversal_entry_id, reversal_pair_no) VALUES (?, ?, 1, ?, 1)')->execute([$this->supplier, $root, $correction]);
+        $this->document('smlouva.pdf', 'other_item', $this->originItem($correction, 600));
+        $expected = [[['Originál přiložen — smlouva.pdf', 'Neuhrazeno (položka OP-1)', 'Chybí podklad']], ['smlouva.pdf']];
+        self::assertSame($expected, $this->package([], [], $this->grant($line, 60000)), 'před alokací');
+
+        $allocation = $this->allocate([$line])['journal_entry_id'];
+        $target = (int) $this->pdo->query("SELECT id FROM journal_entry_lines WHERE entry_id = {$allocation} AND side = 'debit' ORDER BY line_no LIMIT 1")->fetchColumn();
+        self::assertSame($expected, $this->package([], [], $this->grant($target, 10000)), 'po alokaci');
+    }
+
+    /** Alokace bez určeného zdroje je samostatný řádek: její dokument není originálem, ani když k němu chybí právo. */
+    public function testInaccessibleFileOfAnUnresolvedAllocation(): void
+    {
+        [, $line] = $this->invoice('PF-1', 600);
+        $batch = $this->allocate([$line]);
+        $this->document('klic.pdf', 'journal_entry', $batch['journal_entry_id']);
+        $this->pdo->prepare('UPDATE joint_allocation_batches SET preview_hash = ? WHERE id = ?')->execute([str_repeat('0', 64), $batch['id']]);
+        $query = ['dimension_value_id' => (string) $this->main];
+        self::assertSame(['Bez originálu v evidenci — klic.pdf', ['klic.pdf']], [$this->package($query)[0][0][0], $this->package($query)[1]]);
+        self::assertSame(['Bez originálu v evidenci — část podkladů nepřístupná (chybí oprávnění)', []],
+            [$this->package($query, ['documents'])[0][0][0], $this->package($query, ['documents'])[1]]);
     }
 
     // ------------------------------------------------------------------ pomocníci
