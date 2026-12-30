@@ -373,6 +373,9 @@ final class JournalDocumentPackageService
         $idsByKind = [];
         $entryIds = [];
         $itemIds = [];
+        // Doklad ze společné alokace: podklady nese i jeho původní zápis, který ve výběru být nemusí.
+        $documents = array_map(static fn (array $doc): array => ['entry_ids' => array_values(array_unique(
+            [...$doc['entry_ids'], ...($doc['origin_entry_ids'] ?? [])]))] + $doc, $documents);
         foreach ($documents as $doc) {
             $idsByKind[(string) $doc['doc_kind']][] = (int) $doc['doc_id'];
             array_push($entryIds, ...$doc['entry_ids']);
@@ -457,6 +460,7 @@ final class JournalDocumentPackageService
         $shared = self::shareMovementFiles($payments, array_filter($shares['bank'], static fn (array $s): bool => $s['count'] > 1));
 
         $items = [];
+        $sharedOwner = [];
         foreach ($documents as $i => $doc) {
             $kind = (string) $doc['doc_kind'];
             $id = (int) $doc['doc_id'];
@@ -560,6 +564,17 @@ final class JournalDocumentPackageService
             }
             // Stejný soubor přiložený i k zápisu je podklad zápisu.
             $files = array_map(static fn (array $f): array => isset($ofEntry[$f['sha256']]) ? ['part' => false] + $f : $f, $files);
+            // Soubor jen od zápisu společné alokace (výpočet klíče) patří všem jejím dokladům, originálem žádného není.
+            // V balíčku je jednou u prvního z nich, ostatní na něj odkazují; jinak by se velikost násobila počtem dokladů.
+            $allocationSha = [];
+            $sharedIn = [];
+            if (($doc['allocation_entry_ids'] ?? []) !== []) {
+                $hashes = static fn (array $part): array => array_column([...array_merge(...array_map(static fn (int $entryId): array => $attachments[$entryId] ?? [], $part['entry_ids'])),
+                    ...array_merge(...array_map(static fn (array $row): array => [$row, ...($documentFiles[(int) $row['id']] ?? [])], self::linkedDocuments($part, $dms)))], 'sha256', 'sha256');
+                // Obsah originálu dokladu je originál, i když jeho soubor přišel jen od alokace.
+                $allocationSha = array_diff_key($hashes(['doc_kind' => '', 'doc_id' => 0, 'entry_ids' => $doc['allocation_entry_ids']]), [$original['sha256'] ?? '' => true],
+                    $hashes(['entry_ids' => array_diff($doc['entry_ids'], $doc['allocation_entry_ids'])] + ($kind === 'entry' ? ['doc_kind' => ''] : []) + $doc));
+            }
             $present = array_values(array_filter($files, static fn (array $f): bool => !($f['kind'] === 'original' && $f['path'] === null)));
             $presentSha = array_fill_keys(array_column($present, 'sha256'), true);
             foreach ($files as $file) {
@@ -570,9 +585,23 @@ final class JournalDocumentPackageService
                 }
             }
 
+            foreach ($present as $f => $file) {
+                if ($file['kind'] === 'original' || !isset($allocationSha[$file['sha256']])) {
+                    continue;
+                }
+                $owner = $sharedOwner[$file['sha256']] ??= $i + 1;
+                if ($owner === $i + 1) {
+                    $present[$f]['shared'] = true;
+                } else {
+                    $sharedIn[$file['sha256']] = $owner;
+                    unset($present[$f]);
+                }
+            }
+            $present = array_values($present);
+
             $accountingType = self::ACCOUNTING_DOCUMENT_TYPES[$kind] ?? null;
-            // Příloha vydané faktury (výkaz práce) originálem faktury není.
-            $originals = array_filter($present, static fn (array $f): bool => $f['kind'] !== 'invoice_attachment');
+            // Příloha vydané faktury (výkaz práce) ani společný podklad alokace originálem dokladu není.
+            $originals = array_filter($present, static fn (array $f): bool => $f['kind'] !== 'invoice_attachment' && !($f['shared'] ?? false));
             $partOnly = $originals !== [] && array_all($originals, static fn (array $f): bool => $f['part'] ?? false);
             $status = match (true) {
                 $originals !== [] && !$partOnly                  => self::STATUS_ATTACHED,
@@ -594,6 +623,7 @@ final class JournalDocumentPackageService
                 'status'     => $status,
                 'partly_denied' => $denied && $status !== self::STATUS_DENIED,
                 'file_missing'  => $fileMissing,
+                'shared_in'     => $sharedIn,
                 'statement'     => !$goPay[$i] && ($kind === 'bank' || ($payment['statement'] ?? false)),
                 'gopay'         => $goPay[$i],
                 'shared'        => $shared[$i] ?? null,
@@ -850,6 +880,9 @@ final class JournalDocumentPackageService
                     $source = $this->sourcePath($supplierId, $file);
                     if ($source === null) {
                         $items[$n]['file_missing'] = true;
+                        if ($file['shared'] ?? false) {
+                            $items[$n]['shared_missing'][$file['sha256']] = true;
+                        }
                         continue;
                     }
                     $entry = $item['folder'] . '/' . self::uniqueName(self::fileName((string) $file['name']), $used);
@@ -861,7 +894,7 @@ final class JournalDocumentPackageService
                         $packedShas[$n][(string) $file['sha256']] = true;
                         if ($file['part'] ?? false) {
                             $partAdded = true;
-                        } elseif ($file['kind'] !== 'invoice_attachment') {
+                        } elseif ($file['kind'] !== 'invoice_attachment' && !($file['shared'] ?? false)) {
                             $items[$n]['original_added'] = true;
                             // Vlastní příloha výplaty nese jen ji, soubor pohybu celou platbu.
                             if ($item['payment_itself'] || isset($file['movement'])) {
@@ -928,6 +961,8 @@ final class JournalDocumentPackageService
                 }
                 $this->jobs->updateProgress($jobId, ['processed' => $n + 1, 'created_count' => $added]);
             }
+
+            $items = self::withMissingShared($items);
 
             if ($onStep !== null) {
                 $onStep('packed');
@@ -1268,6 +1303,23 @@ final class JournalDocumentPackageService
     }
 
     /**
+     * Chybí-li v úložišti společný podklad alokace, platí to i pro řádky, které na něj jen odkazují.
+     *
+     * @param list<array<string,mixed>> $items
+     * @return list<array<string,mixed>>
+     */
+    private static function withMissingShared(array $items): array
+    {
+        $missing = array_replace(...array_column($items, 'shared_missing'), ...[[]]);
+        foreach ($items as $n => $item) {
+            if (array_intersect_key($item['shared_in'], $missing) !== []) {
+                $items[$n]['file_missing'] = true;
+            }
+        }
+        return $items;
+    }
+
+    /**
      * @param array<string,mixed> $item
      * @param list<array<string,mixed>> $items
      */
@@ -1291,6 +1343,9 @@ final class JournalDocumentPackageService
         }
         if ($item['file_missing'] && $item['status'] !== self::STATUS_FILE_MISSING) {
             $extra[] = 'část souborů chybí v úložišti';
+        }
+        if (($item['shared_in'] ?? []) !== []) {
+            $extra[] = 'společný podklad alokace je u řádku ' . implode(', ', array_unique($item['shared_in']));
         }
         if ($item['accounting_document_failed'] ?? false) {
             $extra[] = 'účetní doklad PDF se nepodařilo vytvořit';

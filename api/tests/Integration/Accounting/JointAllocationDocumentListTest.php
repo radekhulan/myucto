@@ -17,6 +17,7 @@ use MyInvoice\Service\Accounting\Dimension\DimensionService;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\Reports\JournalDocumentListService;
+use MyInvoice\Service\Accounting\Reports\JournalDocumentPackageService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
@@ -311,7 +312,117 @@ final class JointAllocationDocumentListTest extends TestCase
         self::assertCount(11, $this->build($this->mainOnly())['documents']);
     }
 
+    /** G11: balíček vezme podklady původního zápisu i mimo výběr, bankovní jen s právem k bance. */
+    public function testPackageTakesFilesOfTheOriginalEntry(): void
+    {
+        [$plain, $a] = $this->entry('manual', null, 200, 'RU-1');
+        // Zápis banky bez vazby na pohyb: v soupisce samostatný zápis druhu banka.
+        [$bank, $b] = $this->entry('bank', null, 100, 'BV-1');
+        $this->allocate([$a, $b]);
+        $this->attach($plain, 'rucni.pdf');
+        $this->attach($bank, 'banka.pdf');
+        $documents = $this->build(['date_from' => '2026-06-30'] + $this->mainOnly())['documents'];
+        self::assertSame(['RU-1', 'BV-1'], array_column($documents, 'our_no'));
+        $names = fn (bool $right): array => array_map(static fn (array $item): array => array_column($item['files'], 'name'), $this->collect($documents, $right));
+        self::assertSame([['rucni.pdf'], ['banka.pdf']], $names(true));
+        self::assertSame([['rucni.pdf'], []], $names(false));
+    }
+
+    /** Příloha zápisu alokace je v balíčku jednou, další doklady na ni odkazují a originál faktury nenahradí. */
+    public function testAllocationAttachmentIsNotTheOriginal(): void
+    {
+        [$first, $a] = $this->invoice('PF-1', 600);
+        [, $b] = $this->invoice('PF-2', 400);
+        $this->attach($this->allocate([$a, $b])['journal_entry_id'], 'klic.pdf');
+        $this->attach($first, 'faktura.pdf');
+
+        $items = $this->collect($this->build()['documents'], true);
+        self::assertSame(['faktura.pdf', 'klic.pdf'], self::names($items[0]));
+        self::assertSame([[], [1]], [self::names($items[1]), array_values($items[1]['shared_in'])]);
+        self::assertSame([JournalDocumentPackageService::STATUS_ATTACHED, JournalDocumentPackageService::STATUS_MISSING], array_column($items, 'status'));
+        $text = (new \ReflectionMethod(JournalDocumentPackageService::class, 'statusText'))->invoke($this->c->get(JournalDocumentPackageService::class), $items[1]);
+        self::assertStringContainsString('společný podklad alokace je u řádku 1', $text);
+
+        // Jediný podklad je výpočet klíče: ani první doklad nemá originál.
+        $this->pdo->prepare('DELETE FROM journal_entry_attachments WHERE entry_id = ?')->execute([$first]);
+        self::assertSame([['klic.pdf'], JournalDocumentPackageService::STATUS_MISSING],
+            (fn (array $item): array => [self::names($item), $item['status']])($this->collect($this->build()['documents'], true)[0]));
+
+        // Ani u alokace s nedoloženým původem není její soubor originál.
+        $this->pdo->prepare('UPDATE joint_allocation_batches SET preview_hash = ? WHERE supplier_id = ?')->execute([str_repeat('0', 64), $this->supplier]);
+        $items = $this->collect($this->build($this->mainOnly())['documents'], true);
+        self::assertSame([['entry', ['klic.pdf'], JournalDocumentPackageService::STATUS_MISSING]],
+            array_map(static fn (array $item): array => [$item['doc_kind'], self::names($item), $item['status']], $items));
+    }
+
+    /** Chybí-li společný soubor v úložišti, řekne to i řádek, který na něj odkazuje; jiný společný soubor se ho netýká. */
+    public function testMissingAllocationFileIsReportedByEveryRow(): void
+    {
+        [, $a] = $this->invoice('PF-1', 600);
+        [, $b] = $this->invoice('PF-2', 400);
+        // Soubory přílohy v testu na disku nejsou, balíček je najde jen v evidenci.
+        $this->attach($this->allocate([$a, $b])['journal_entry_id'], 'klic.pdf');
+
+        $service = $this->c->get(JournalDocumentPackageService::class);
+        $jobs = $this->c->get(\MyInvoice\Repository\ImportJobRepository::class);
+        $job = $jobs->create($this->supplier, JournalDocumentPackageService::SOURCE, ['query' => ['line_account_from' => '5', 'line_account_to' => '5'],
+            'access' => ['documents' => true, 'purchase_invoices' => true, 'invoices' => true, 'cash' => true, 'bank' => true, 'viewer' => []]], $this->actor);
+        $service->run($job);
+        $row = $jobs->find($job, $this->supplier);
+        self::assertSame('completed', $row['status'], (string) ($row['last_error'] ?? ''));
+        $path = (string) $service->resultFile((string) $row['result_path']);
+        $sheet = tempnam(sys_get_temp_dir(), 'alokace_') . '.xlsx';
+        try {
+            $zip = new \ZipArchive();
+            self::assertTrue($zip->open($path));
+            file_put_contents($sheet, $zip->getFromName('soupiska.xlsx'));
+            $zip->close();
+            $checks = \PhpOffice\PhpSpreadsheet\IOFactory::load($sheet)->getSheetByName('Kontrolní seznam')->toArray();
+        } finally {
+            @unlink($sheet);
+            @unlink($path);
+        }
+        $missing = array_filter($checks, static fn (array $check): bool => $check[0] === 'Soubor podkladu chybí v úložišti (evidence ho uvádí, na disku není)');
+        self::assertSame([2], array_map('intval', array_column($missing, 1)));
+
+        $mark = new \ReflectionMethod(JournalDocumentPackageService::class, 'withMissingShared');
+        $items = [['shared_in' => [], 'file_missing' => true, 'shared_missing' => ['b' => true]], ['shared_in' => ['a' => 1], 'file_missing' => false], ['shared_in' => ['b' => 1], 'file_missing' => false]];
+        self::assertSame([true, false, true], array_column($mark->invoke(null, $items), 'file_missing'));
+    }
+
+    /** Obsah originálu faktury je originál, i když jeho soubor zůstal jen u zápisu alokace. */
+    public function testOriginalAttachedOnlyToTheAllocationStaysOriginal(): void
+    {
+        [, $line, $id] = $this->invoice('PF-1', 600);
+        $this->pdo->prepare("UPDATE purchase_invoices SET pdf_path = 'chybi/faktura.pdf', pdf_hash = ? WHERE id = ?")->execute([hash('sha256', 'faktura.pdf'), $id]);
+        $this->attach($this->allocate([$line])['journal_entry_id'], 'faktura.pdf');
+        $item = $this->collect($this->build()['documents'], true)[0];
+        self::assertSame([['faktura.pdf'], JournalDocumentPackageService::STATUS_ATTACHED, false], [self::names($item), $item['status'], $item['file_missing']]);
+    }
+
     // ------------------------------------------------------------------ pomocníci
+
+    private function attach(int $entry, string $name): void
+    {
+        $this->pdo->prepare('INSERT INTO journal_entry_attachments (supplier_id, entry_id, filename, original_name, size_bytes, sha256, uploaded_by) VALUES (?, ?, ?, ?, 10, ?, ?)')
+            ->execute([$this->supplier, $entry, $name, $name, hash('sha256', $name), $this->actor]);
+    }
+
+    /** @param list<array<string,mixed>> $documents @return list<array<string,mixed>> položky balíčku */
+    private function collect(array $documents, bool $bank): array
+    {
+        $service = $this->c->get(JournalDocumentPackageService::class);
+        return (new \ReflectionMethod($service, 'collect'))->invoke($service, $this->supplier, $this->actor, $documents,
+            ['documents' => true, 'purchase_invoices' => true, 'invoices' => true, 'cash' => true, 'bank' => $bank, 'viewer' => []]);
+    }
+
+    /** @param array<string,mixed> $item @return list<string> */
+    private static function names(array $item): array
+    {
+        $names = array_column($item['files'], 'name');
+        sort($names);
+        return $names;
+    }
 
     /** @param array<string,mixed> $filters @return array<string,mixed> */
     private function build(array $filters = []): array

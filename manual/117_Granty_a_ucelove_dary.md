@@ -72,7 +72,7 @@ Doklad, jehož zápis byl po přiřazení odúčtován, v soupisce průběžnéh
 
 ## 117.8 Podklady k vyúčtování (ZIP)
 
-Tlačítko **Podklady k vyúčtování** vedle soupisky připraví balíček ZIP se soupiskou zdroje, originály dokladů a kontrolním seznamem. Obsah složek, volby **Přidat k řádkům účetní doklad (PDF)** a **Přidat doklady o úhradě přijatých dokladů**, limity i doba uchování jsou stejné jako u [balíčku z Účetního deníku](52_Ucetni_denik.md). Připravit ho může každý, kdo smí číst účetnictví; soubory v něm jsou jen ty, ke kterým máte přístup.
+Tlačítko **Podklady k vyúčtování** vedle soupisky připraví balíček ZIP se soupiskou zdroje, originály dokladů a kontrolním seznamem. Obsah složek, volby **Přidat k řádkům účetní doklad (PDF)** a **Přidat doklady o úhradě**, limity i doba uchování jsou stejné jako u [balíčku z Účetního deníku](52_Ucetni_denik.md). Připravit ho může každý, kdo smí číst účetnictví; soubory v něm jsou jen ty, ke kterým máte přístup.
 
 - Balíček se skládá na pozadí a doklady vybírá až ve chvíli sestavení. Změny vazeb provedené těsně po spuštění v něm proto už jsou. Datum vytvoření a stav vazeb uvádí hlavička soupisky.
 - Nese-li fakturu více zdrojů, má každý balíček částku svého zdroje a celý originál.
