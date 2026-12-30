@@ -179,7 +179,7 @@ final class JournalDocumentPackageService
      * Přístupy uživatele k souborům podkladů a k údajům úhrad (`bank` pohyb, `cash` pokladní doklad)
      * v okamžiku spuštění.
      *
-     * @return array{documents:bool, purchase_invoices:bool, invoices:bool, bank:bool, cash:bool, accounting_document:list<string>, viewer:array<string,bool>}
+     * @return array{documents:bool, purchase_invoices:bool, other_items:bool, invoices:bool, bank:bool, cash:bool, accounting_document:list<string>, viewer:array<string,bool>}
      */
     public static function accessFromRequest(Request $request, bool $withAccountingDocument): array
     {
@@ -194,6 +194,7 @@ final class JournalDocumentPackageService
         return [
             'documents'           => RequestAuthorization::allows($request, 'documents', AccessLevel::READ),
             'purchase_invoices'   => RequestAuthorization::allows($request, 'purchase_invoices', AccessLevel::READ),
+            'other_items'         => RequestAuthorization::allows($request, 'other_items', AccessLevel::READ),
             'invoices'            => RequestAuthorization::allows($request, 'invoices', AccessLevel::READ),
             'bank'                => RequestAuthorization::allows($request, 'bank', AccessLevel::READ),
             'cash'                => RequestAuthorization::allows($request, 'cash', AccessLevel::READ),
@@ -211,7 +212,7 @@ final class JournalDocumentPackageService
      */
     public static function accessStillGranted(array $stored, array $current): bool
     {
-        foreach (['documents', 'purchase_invoices', 'invoices', 'bank', 'cash'] as $key) {
+        foreach (['documents', 'purchase_invoices', 'other_items', 'invoices', 'bank', 'cash'] as $key) {
             if (($stored[$key] ?? false) && !($current[$key] ?? false)) {
                 return false;
             }
@@ -947,7 +948,8 @@ final class JournalDocumentPackageService
             foreach ([
                 'soubor dokladu o úhradě chybí v úložišti'               => $file['missing'],
                 'doklad o úhradě nepřístupný (chybí oprávnění)'          => $file['denied'],
-                'soubor u úhrady je originál přijaté faktury, úhradu nedokládá' => $file['original'],
+                ($row['document_kind'] === 'other_item' ? 'soubor u úhrady je podklad samotné položky, úhradu nedokládá'
+                    : 'soubor u úhrady je originál přijaté faktury, úhradu nedokládá') => $file['original'],
                 'PDF výpisu z banky se nepřikládá'                        => $file['statement'],
                 'PDF pokladního dokladu se nepodařilo vytvořit'           => $file['print_failed'],
             ] as $note => $applies) {
@@ -1131,7 +1133,7 @@ final class JournalDocumentPackageService
             'issued'        => ['Vystavené faktury bez přiloženého originálu (doklad je vystavený v aplikaci)', []],
             'bank'          => ['Bankovní pohyby: výpis z banky se nepřikládá (obsahuje i jiné pohyby), doložte potvrzením o platbě', []],
             'payment'       => ['Úhrada bez podkladu (doklad neuhrazený nebo úhrada v evidenci chybí či není úplná, viz sloupec „Úhrada“ soupisky)', []],
-            'payment_denied' => ['Úhrada nehodnocena (chybí oprávnění k přijatým fakturám)', []],
+            'payment_denied' => ['Úhrada nehodnocena (chybí oprávnění k přijatým fakturám nebo ostatním pohledávkám a závazkům)', []],
             ...($withPayments ? [
                 'pf_missing'      => ['Soubor dokladu o úhradě chybí v úložišti (evidence ho uvádí, na disku není)', []],
                 'pf_denied'       => ['Doklad o úhradě nepřístupný (chybí oprávnění k dokumentům, bance nebo pokladně)', []],

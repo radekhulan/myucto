@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Integration\Accounting;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\OtherItemRepository;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Accounting\AccountingDocument\AccountingDocumentService;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
@@ -29,7 +30,7 @@ final class JournalDocumentPaymentsTest extends TestCase
 
     private const DATE = '2099-04-15';
     private const PAID_ON = '2099-04-20';
-    private const ALL = ['purchase_invoices' => true, 'bank' => true, 'cash' => true];
+    private const ALL = ['purchase_invoices' => true, 'other_items' => true, 'bank' => true, 'cash' => true];
     private const SUMMARY = JournalDocumentPaymentsService::EVIDENCE_SUMMARY;
     private const MISSING = JournalDocumentPaymentsService::EVIDENCE_MISSING;
     private const DENIED = JournalDocumentPaymentsService::DENIED;
@@ -1604,7 +1605,7 @@ final class JournalDocumentPaymentsTest extends TestCase
 
         $row = $this->rows($id)[0];
         self::assertSame([
-            'index' => 1, 'our_no' => 'DOC', 'document_id' => $id, 'amount' => 700.0, 'advance_amount' => null, 'currency' => 'CZK',
+            'index' => 1, 'our_no' => 'DOC', 'document_kind' => 'purchase_invoice', 'document_id' => $id, 'amount' => 700.0, 'advance_amount' => null, 'currency' => 'CZK',
             'movement_amount' => 1000.0, 'movement_part' => 700.0, 'movement_currency' => 'CZK', 'payer' => '1000000005/0100',
             'payee' => 'Někdo jiný', 'account' => '1000000005/0100', 'variable_symbol' => '20990001', 'message' => 'Platba faktury',
             'channel' => 'Banka', 'date' => self::PAID_ON, 'reference' => 'výpis 7', 'notes' => ['nezaúčtováno'],
@@ -1658,7 +1659,7 @@ final class JournalDocumentPaymentsTest extends TestCase
         $this->exec('SET foreign_key_checks = 1');
     }
 
-    /** Dotaz na sdílený pohyb ostatní položky a mzdy nečte: databáze je u pohybu spárovaného s fakturou nedovolí. */
+    /** Dotaz na sdílený pohyb nehledá souběh faktury s ostatní položkou ani se mzdou: databáze ho nedovolí. */
     public function testDatabaseKeepsOtherItemsAndPayrollOffTheMovement(): void
     {
         $tx = $this->pay($this->purchase(-100, ['kind' => 'credit_note']), 100);
@@ -1763,7 +1764,7 @@ final class JournalDocumentPaymentsTest extends TestCase
         $docs = array_map(fn (string $kind): array => ['doc_kind' => $kind, 'doc_id' => 1, 'our_no' => ''], ['bank', 'cash', 'invoice', 'other_item', 'entry']);
         $built = $this->service->build($this->supplierId, [...$docs, $this->doc($gone), $this->doc($foreign)], self::ALL, 'Naše firma');
 
-        self::assertSame(['Doklad je sám platbou', 'Doklad je sám platbou', '', '', '', 'Doklad už není v evidenci', 'Doklad už není v evidenci'],
+        self::assertSame(['Doklad je sám platbou', 'Doklad je sám platbou', '', 'Doklad už není v evidenci', '', 'Doklad už není v evidenci', 'Doklad už není v evidenci'],
             array_column($built['columns'], 'payment'));
         self::assertSame([''], array_values(array_unique(array_column($built['columns'], 'evidence'))));
         self::assertSame([], $built['rows']);
@@ -1861,6 +1862,195 @@ final class JournalDocumentPaymentsTest extends TestCase
     }
 
     /** Doklady za hranicí jedné dávky dotazů mají stejný stav i řádky. */
+    // ── ostatní pohledávky a závazky ───────────────────────────────────────
+
+    /** Rozsah úhrady rozhoduje stejné pravidlo jako výpis agendy, i s úrokem a poplatkem splátek. */
+    public function testOtherItemStateFollowsTheAgenda(): void
+    {
+        $cases = [];
+        $add = function (string $payment, string $evidence, int $id, bool $open = false) use (&$cases): void {
+            $cases[$id] = [$payment, $evidence, $open];
+        };
+        $add('Neuhrazeno', self::MISSING, $this->item(1000), true);
+        $partly = $this->item(1000);
+        $this->allocate($partly, 400);
+        $add('Uhrazeno částečně (400,00 z 1 000,00 CZK)', self::MISSING, $partly, true);
+        $whole = $this->item(1000);
+        $this->allocate($whole, 400);
+        $this->allocate($whole, 600);
+        $add('Uhrazeno', self::SUMMARY, $whole);
+        $outside = $this->item(1000, ['outside' => 1000]);
+        $add('Uhrazeno', self::SUMMARY, $outside);
+        $partlyOutside = $this->item(1000, ['outside' => 300]);
+        $add('Uhrazeno částečně (300,00 z 1 000,00 CZK)', self::MISSING, $partlyOutside, true);
+        // Haléřová tolerance přijatých faktur v agendě ostatních položek není.
+        $almost = $this->item(1000);
+        $this->allocate($almost, 999.50);
+        $add('Uhrazeno částečně (999,50 z 1 000,00 CZK)', self::MISSING, $almost, true);
+        $reversed = $this->item(1000);
+        $this->allocate($reversed, 1000, ['reversed' => true]);
+        $add('Neuhrazeno', self::MISSING, $reversed, true);
+        $cancelled = $this->item(1000, ['status' => 'reversed']);
+        $this->allocate($cancelled, 1000);
+        $cases[$cancelled] = ['Stornováno', '', null];
+
+        // Splátky rozdělené na jistinu, úrok a poplatek; poslední položka splátky dělené nemá.
+        $split = $this->item(1000);
+        $this->installment($split, 1000, 80, 20);
+        $this->allocate($split, 1000, ['interest' => 80, 'fee' => 20]);
+        $add('Uhrazeno', self::SUMMARY, $split);
+        $principalOnly = $this->item(1000);
+        $this->installment($principalOnly, 1000, 80, 20);
+        $this->allocate($principalOnly, 1000, ['interest' => 30]);
+        $add('Uhrazeno částečně (jistina uhrazená celá, nezaplacený úrok nebo poplatek 70,00 CZK)', self::MISSING, $principalOnly, true);
+        $both = $this->item(1000);
+        $this->installment($both, 1000, 80, 20);
+        $this->allocate($both, 0, ['interest' => 80]);
+        $add('Uhrazeno částečně (jistina 0,00 z 1 000,00 CZK, nezaplacený úrok nebo poplatek 20,00 CZK)', self::MISSING, $both, true);
+        $plain = $this->item(1000);
+        $this->installment($plain, 1000, null, null);
+        $this->allocate($plain, 1000);
+        $add('Uhrazeno', self::SUMMARY, $plain);
+
+        $list = $this->container->get(OtherItemRepository::class)->list($this->supplierId, ['status' => 'open'], 1, 100);
+        $listed = array_map('intval', array_column($list['items'], 'id'));
+        foreach ($cases as $id => [$payment, $evidence, $open]) {
+            self::assertSame([['payment' => $payment, 'evidence' => $evidence]], $this->itemBuild([$id])['columns']);
+            if ($open !== null) {
+                self::assertSame($open, in_array($id, $listed, true), 'Výpis agendy: ' . $payment);
+            }
+        }
+    }
+
+    /** Všechny kanály: PDF a list mají tytéž řádky, stornovaná úhrada v žádném není. */
+    public function testOtherItemPdfAndPackageShareRows(): void
+    {
+        $id = $this->item(1000, ['outside' => 50]);
+        $this->allocate($id, 300, ['interest' => 12.5, 'fee' => 2.5]);
+        $this->allocate($id, 200, ['cash' => true]);
+        $this->allocate($id, 100, ['journal' => 'ID-77']);
+        $this->allocate($id, 90, ['reversed' => true]);
+        $pdf = $this->accountingDocuments->build($this->supplierId, 'other_item', $id)['payments'];
+        self::assertSame([
+            ['date' => self::PAID_ON, 'channel' => 'Banka', 'reference' => 'výpis 7 + úrok a poplatky 15,00', 'amount' => 300.0],
+            ['date' => self::PAID_ON, 'channel' => 'Pokladna', 'reference' => 'VPD-S1', 'amount' => 200.0],
+            ['date' => self::PAID_ON, 'channel' => 'Zápočet', 'reference' => 'ID-77', 'amount' => 100.0],
+            ['date' => null, 'channel' => 'Mimo evidenci', 'reference' => null, 'amount' => 50.0],
+        ], $pdf['rows']);
+        self::assertSame(650.0, $pdf['paid']);
+
+        $rows = $this->itemBuild([$id])['rows'];
+        self::assertSame([[self::PAID_ON, 'Banka', 'výpis 7', 300.0], [self::PAID_ON, 'Pokladna', 'VPD-S1', 200.0], [self::PAID_ON, 'Zápočet', 'ID-77', 100.0], [null, 'Mimo evidenci', null, 50.0]],
+            array_map(static fn (array $r): array => [$r['date'], $r['channel'], $r['reference'], $r['amount']], $rows));
+        self::assertSame(['navíc úrok a poplatky 15,00 CZK', 'nezaúčtováno'], $rows[0]['notes']);
+        self::assertSame([315.0, 315.0, 200.0, 200.0], [$rows[0]['movement_amount'], $rows[0]['movement_part'], $rows[1]['movement_amount'], $rows[1]['movement_part']]);
+        self::assertSame(['bank', 'cash', 'journal'], array_column(array_filter(array_column($rows, 'source')), 'channel'));
+    }
+
+    /** Pohledávka: platí protistrana, přijatá úhrada je kladná. Závazek naopak. */
+    public function testReceivableTurnsPayerAndPayee(): void
+    {
+        foreach (['receivable' => ['Protistrana', '1000000005/0100'], 'payable' => ['1000000005/0100', 'Protistrana']] as $side => $parties) {
+            $id = $this->item(500, ['side' => $side]);
+            $this->allocate($id, 500);
+            $row = $this->itemBuild([$id])['rows'][0];
+            self::assertSame([...$parties, 500.0, 500.0], [$row['payer'], $row['payee'], $row['movement_amount'], $row['movement_part']], $side);
+            $cash = $this->item(300, ['side' => $side]);
+            $this->allocate($cash, 300, ['cash' => true]);
+            $row = $this->itemBuild([$cash])['rows'][0];
+            self::assertSame([$side === 'receivable' ? 'Protistrana' : 'Pokladna S', $side === 'receivable' ? 'Pokladna S' : 'Protistrana', 300.0],
+                [$row['payer'], $row['payee'], $row['movement_part']], $side);
+        }
+    }
+
+    /** Pohyb hradící dvě položky: díl každé, zpráva vynechaná. Stornovaná úhrada druhou položkou není. */
+    public function testMovementPayingTwoOtherItems(): void
+    {
+        [$first, $second, $third] = [$this->item(300), $this->item(200), $this->item(200)];
+        $tx = $this->allocate($first, 300, ['total' => 500]);
+        $this->allocate($third, 200, ['tx' => $tx, 'reversed' => true]);
+        self::assertSame('Zpráva pohybu', $this->itemBuild([$first])['rows'][0]['message']);
+        $this->allocate($second, 200, ['tx' => $tx]);
+        $rows = $this->itemBuild([$first, $second])['rows'];
+        self::assertSame([[500.0, 300.0, null], [500.0, 200.0, null]], array_map(static fn (array $r): array => [$r['movement_amount'], $r['movement_part'], $r['message']], $rows));
+        self::assertContains('zpráva vynechána, pohyb hradí víc dokladů', $rows[0]['notes']);
+    }
+
+    /** Cizí měna: částky v měně položky, díl pohybu jen tam, kde ho evidence nese. Účetní hodnota jistiny dílem není. */
+    public function testForeignCurrencyOtherItem(): void
+    {
+        $euro = $this->item(100, ['currency' => 'EUR']);
+        $this->allocate($euro, 100, ['currency' => 'EUR', 'czk' => 2400]);
+        $row = $this->itemBuild([$euro])['rows'][0];
+        self::assertSame([100.0, 'EUR', 100.0, 100.0, 'EUR'], [$row['amount'], $row['currency'], $row['movement_amount'], $row['movement_part'], $row['movement_currency']]);
+
+        $one = $this->item(100, ['currency' => 'EUR']);
+        $tx = $this->allocate($one, 100, ['currency' => 'CZK', 'total' => 5000, 'czk' => 2400]);
+        $row = $this->itemBuild([$one])['rows'][0];
+        self::assertSame([100.0, 'EUR', 5000.0, 5000.0, 'CZK'], [$row['amount'], $row['currency'], $row['movement_amount'], $row['movement_part'], $row['movement_currency']]);
+
+        $two = $this->item(100, ['currency' => 'EUR']);
+        $this->allocate($two, 100, ['tx' => $tx, 'czk' => 2450]);
+        foreach ($this->itemBuild([$one, $two])['rows'] as $row) {
+            self::assertSame([5000.0, null], [$row['movement_amount'], $row['movement_part']]);
+            self::assertContains('díl v měně pohybu evidence nenese, pohyb hradí víc dokladů', $row['notes']);
+        }
+    }
+
+    public function testRightsOfOtherItemPayments(): void
+    {
+        $id = $this->item(1000);
+        $this->allocate($id, 500);
+        $this->allocate($id, 500, ['cash' => true]);
+        $denied = $this->itemBuild([$id], ['other_items' => false] + self::ALL);
+        self::assertSame([['payment' => self::DENIED, 'evidence' => self::DENIED]], $denied['columns']);
+        self::assertSame([], $denied['rows']);
+        [$bank, $cash] = $this->itemBuild([$id], ['bank' => false, 'purchase_invoices' => false] + self::ALL)['rows'];
+        self::assertSame([500.0, self::DENIED, self::DENIED, self::DENIED], [$bank['amount'], $bank['payer'], $bank['message'], $bank['movement_part']]);
+        self::assertSame('Protistrana', $cash['payee']);
+        [$bank, $cash] = $this->itemBuild([$id], ['cash' => false] + self::ALL)['rows'];
+        self::assertSame(['Protistrana', self::DENIED], [$bank['payee'], $cash['payee']]);
+    }
+
+    /** Cizí a smazaná položka v evidenci není; pohyb z výpisu jiné firmy nemá údaje. */
+    public function testOtherItemOfAnotherCompany(): void
+    {
+        $other = $this->createIsolatedSupplier($this->db->pdo(), $this->supplierId);
+        $foreign = $this->item(1000);
+        $this->exec('UPDATE other_items SET supplier_id = ? WHERE id = ?', [$other, $foreign]);
+        $deleted = $this->item(1000);
+        $this->exec('UPDATE other_items SET deleted_at = NOW() WHERE id = ?', [$deleted]);
+        $built = $this->itemBuild([$foreign, $deleted]);
+        self::assertSame(['Doklad už není v evidenci', 'Doklad už není v evidenci'], array_column($built['columns'], 'payment'));
+        self::assertSame([], $built['rows']);
+
+        $id = $this->item(1000);
+        $tx = $this->allocate($id, 1000);
+        $this->exec('UPDATE bank_statements SET supplier_id = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)', [$other, $tx]);
+        $row = $this->itemBuild([$id])['rows'][0];
+        self::assertSame([null, null, [JournalDocumentPaymentsService::MOVEMENT_UNAVAILABLE], null, null], [$row['date'], $row['reference'], $row['notes'], $row['payee'], $row['source']]);
+    }
+
+    public function testOtherItemQueryCountIsConstant(): void
+    {
+        $ids = [];
+        for ($i = 0; $i < 12; $i++) {
+            $ids[] = $id = $this->item(1000);
+            $this->installment($id, 1000, 10, 0);
+            $this->allocate($id, 100);
+            $this->allocate($id, 100, ['cash' => true]);
+            $this->allocate($id, 100, ['journal' => 'ID-N' . $i]);
+        }
+        $count = function (array $ids): int {
+            $before = $this->selects();
+            self::assertCount(3 * count($ids), $this->itemBuild($ids)['rows']);
+            return $this->selects() - $before;
+        };
+        $one = $count([$ids[0]]);
+        self::assertGreaterThan(2, $one);
+        self::assertSame($one, $count($ids));
+    }
+
     public function testDocumentsBeyondOneBatchAreEvaluated(): void
     {
         $id = $this->purchase(1000, ['advance' => $this->advance(300, paid: 300), 'advance_paid' => 300]);
@@ -1890,6 +2080,67 @@ final class JournalDocumentPaymentsTest extends TestCase
     }
 
     // ── pomocné ────────────────────────────────────────────────────────────
+
+    /** @param list<int> $ids @param array<string,bool> $access */
+    private function itemBuild(array $ids, array $access = self::ALL): array
+    {
+        return $this->service->build($this->supplierId, array_map(static fn (int $id): array => ['doc_kind' => 'other_item', 'doc_id' => $id, 'our_no' => 'OZ'], $ids), $access, 'Naše firma');
+    }
+
+    private function item(float $amount, array $o = []): int
+    {
+        $this->exec('INSERT INTO other_items (supplier_id, side, title, issued_on, due_on, amount, currency, exchange_rate, status, settled_outside_amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [$this->supplierId, $o['side'] ?? 'payable', 'Syntetická', self::DATE, self::DATE, $amount, $o['currency'] ?? 'CZK', ($o['currency'] ?? 'CZK') === 'CZK' ? null : 25,
+                $o['status'] ?? 'posted', $o['outside'] ?? 0]);
+        return $this->lastId();
+    }
+
+    private function installment(int $item, float $principal, ?float $interest, ?float $fee): void
+    {
+        $this->exec('INSERT INTO other_item_installments (supplier_id, other_item_id, position, due_on, amount, principal_amount, interest_amount, fee_amount) VALUES (?, ?, 1, ?, ?, ?, ?, ?)',
+            [$this->supplierId, $item, self::DATE, $principal + (float) $interest + (float) $fee, $interest === null ? null : $principal, $interest, $fee]);
+    }
+
+    /** Úhrada položky jistinou $amount; vrací ID pohybu (u pokladny a zápočtu 0). */
+    private function allocate(int $item, float $amount, array $o = []): int
+    {
+        [$tx, $cash, $journal, $entry] = [$o['tx'] ?? null, null, null, null];
+        $receivable = $this->scalar("SELECT side = 'receivable' FROM other_items WHERE id = {$item}") === 1;
+        $total = $o['total'] ?? $amount + ($o['interest'] ?? 0) + ($o['fee'] ?? 0);
+        if (isset($o['journal'])) {
+            $entry = $this->entry('manual', null, $o['journal']);
+            $this->exec("INSERT INTO journal_settlement_allocations (supplier_id, entry_id, line_no, account_id, side, kind, doc_type, doc_id, amount)
+                         SELECT ?, ?, 1, id, 'debit', 'settlement', 'other_item', ?, ? FROM chart_of_accounts WHERE supplier_id = ? AND account_code = '379'",
+                [$this->supplierId, $entry, $item, $amount, $this->supplierId]);
+            $journal = $this->lastId();
+            $entry = null;
+        } elseif ($o['cash'] ?? false) {
+            $this->cash(null, $receivable ? 'in' : 'out', $total, null, 'CZK', 'Protistrana');
+            $cash = $this->lastId();
+        } elseif ($tx === null) {
+            $tx = $this->pay($this->purchase(1), $receivable ? $total : -$total, ['currency' => $o['currency'] ?? 'CZK', 'counterparty_name' => 'Protistrana', 'description' => 'Zpráva pohybu']);
+            $this->exec('DELETE FROM payment_matches WHERE bank_transaction_id = ?', [$tx]);
+        }
+        if (isset($o['czk'])) {
+            $entry = $this->scalar("SELECT id FROM journal_entries WHERE source_type = 'bank' AND source_id = {$tx} AND supplier_id = {$this->supplierId}") ?: $this->entry('bank', $tx, 'B-' . $tx);
+        }
+        $this->exec('INSERT INTO other_item_allocations (supplier_id, other_item_id, bank_transaction_id, cash_document_id, journal_allocation_id, amount, interest_amount, fee_amount, payment_on, reversed_on, fx_entry_id, principal_czk)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [$this->supplierId, $item, $tx, $cash, $journal, $amount, $o['interest'] ?? 0, $o['fee'] ?? 0, self::PAID_ON,
+            ($o['reversed'] ?? false) ? self::PAID_ON : null, $entry, $o['czk'] ?? null]);
+        return (int) $tx;
+    }
+
+    private function entry(string $source, ?int $sourceId, string $number): int
+    {
+        $period = $this->scalar("SELECT id FROM accounting_periods WHERE supplier_id = {$this->supplierId} AND fiscal_year = 2099");
+        if ($period === 0) {
+            $this->exec("INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status) VALUES (?, 2099, '2099-01-01', '2099-12-31', 'open')", [$this->supplierId]);
+            $period = $this->lastId();
+        }
+        $this->exec('INSERT INTO journal_entries (supplier_id, period_id, entry_date, document_no, source_type, source_id, posted_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [$this->supplierId, $period, self::PAID_ON, $number, $source, $sourceId, self::PAID_ON]);
+        return $this->lastId();
+    }
 
     private function assertState(string $payment, string $evidence, int $id, string $message = ''): void
     {
@@ -2058,7 +2309,7 @@ final class JournalDocumentPaymentsTest extends TestCase
             [$this->supplierId, $this->lastId(), self::PAID_ON, $tx, $posted ? self::PAID_ON : null]);
     }
 
-    private function cash(int $purchaseId, string $type, float $total, ?float $foreign, string $currency, string $partner): void
+    private function cash(?int $purchaseId, string $type, float $total, ?float $foreign, string $currency, string $partner): void
     {
         $register = $this->scalar("SELECT id FROM cash_registers WHERE supplier_id = {$this->supplierId} LIMIT 1");
         if ($register === 0) {
@@ -2066,8 +2317,8 @@ final class JournalDocumentPaymentsTest extends TestCase
             $register = $this->lastId();
         }
         $this->exec("INSERT INTO cash_documents (supplier_id, register_id, doc_type, purpose, issue_date, tax_date, description, doc_number, total_amount, amount_foreign,
-                currency_code, partner_name, purchase_invoice_id, status, created_by) VALUES (?, ?, ?, 'purchase_payment', ?, ?, 'Syntetický', ?, ?, ?, ?, ?, ?, 'posted', ?)",
-            [$this->supplierId, $register, $type, self::PAID_ON, self::PAID_ON, 'VPD-S' . ($this->scalar("SELECT COUNT(*) FROM cash_documents WHERE supplier_id = {$this->supplierId}") + 1),
+                currency_code, partner_name, purchase_invoice_id, status, created_by) VALUES (?, ?, ?, IF(? IS NULL, 'other', 'purchase_payment'), ?, ?, 'Syntetický', ?, ?, ?, ?, ?, ?, 'posted', ?)",
+            [$this->supplierId, $register, $type, $purchaseId, self::PAID_ON, self::PAID_ON, 'VPD-S' . ($this->scalar("SELECT COUNT(*) FROM cash_documents WHERE supplier_id = {$this->supplierId}") + 1),
                 $total, $foreign, $currency, $partner, $purchaseId, $this->userId]);
     }
 

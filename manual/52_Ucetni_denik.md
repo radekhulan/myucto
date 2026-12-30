@@ -788,30 +788,37 @@ nepřístupné podklady, bankovní pohyby (výpis z banky se nepřikládá, prot
 pohyby), přijaté doklady s úhradou bez podkladu, řádky ze sloupce **K ověření** a počet
 nezaúčtovaných konceptů.
 
-U přijatých faktur, účtenek, záloh, daňových dokladů k platbě a dobropisů má soupiska v balíčku
-i sloupce **Úhrada** a **Doložení úhrady**. **Úhrada** říká, v jakém rozsahu je doklad podle
+U přijatých faktur, účtenek, záloh, daňových dokladů k platbě, dobropisů a ostatních pohledávek
+a závazků má soupiska v balíčku i sloupce **Úhrada** a **Doložení úhrady**. **Úhrada** říká, v jakém rozsahu je doklad podle
 evidence uhrazený: například *Uhrazeno*, *Uhrazeno částečně (500,00 z 1 000,00 CZK)*, *Uhrazeno
 zálohou*, *Záloha neuhrazena*, *Přeplaceno*, *Započteno na fakturu* nebo *Neuhrazeno*; dobropis má
 *Vráceno* a *Nevráceno*. **Doložení úhrady** má tyto hodnoty:
 
 - **Přiložený doklad** - ke každé úhradě dokladu je v balíčku soubor. Objeví se jen s volbou
-  **Přidat doklady o úhradě přijatých dokladů** (níže).
+  **Přidat doklady o úhradě** (níže).
 - **Souhrn z evidované úhrady** - úhradu dokládají údaje na listu **Úhrady**. Je-li soubor jen k části
   úhrad nebo k němu nemáte oprávnění, hodnota to uvede.
 - **Chybí podklad** - doklad není uhrazený, je uhrazený jen zčásti nebo s rozdílem, případně je
   označený jako uhrazený, ale žádnou úhradu v evidenci nemá. Platí to i pro fakturu, jejíž záloha
   není v evidenci uhrazená vůbec nebo celá, přestože na faktuře samotné už nic k úhradě nezbývá, a pro zálohu
-  zadanou jen částkou (*Záloha bez vazby na zálohovou fakturu*). S volbou **Přidat doklady o úhradě přijatých
-  dokladů** také tehdy, když soubor dokladu o úhradě chybí v úložišti. U ručně zadané zálohy propojte
+  zadanou jen částkou (*Záloha bez vazby na zálohovou fakturu*). S volbou **Přidat doklady
+  o úhradě** také tehdy, když soubor dokladu o úhradě chybí v úložišti. U ručně zadané zálohy propojte
   zálohovou fakturu v detailu konečné faktury před jejím zaúčtováním.
   Dobropis započtený na fakturu v jiné měně sem patří, když zápočet v přepočtu na koruny nekryje celý jeho
   nevrácený zbytek, nebo u jedné z měn chybí kurz.
 
-**Doklady o úhradě v balíčku.** Volba **Přidat doklady o úhradě přijatých dokladů** je ve výchozím stavu
+**Ostatní pohledávky a závazky.** Položka je *Uhrazeno* tehdy, když ji za uhrazenou má i její agenda. Je-li
+úvěr rozložený na jistinu, úrok a poplatek a nezaplacený zůstal jen úrok nebo poplatek, uvidíte *Uhrazeno
+částečně (jistina uhrazená celá, nezaplacený úrok nebo poplatek 70,00 CZK)*. Účetní doklad PDF ukazuje jen
+jistinu, zbytek k úhradě na něm proto být nemusí. Stornovaná úhrada se nepočítá a na listu **Úhrady** není.
+Úhrady položek vidíte s právem číst ostatní pohledávky a závazky.
+
+**Doklady o úhradě v balíčku.** Volba **Přidat doklady o úhradě** je ve výchozím stavu
 vypnutá. Přidá do složky dokladu podsložku `uhrady` se soubory připojenými:
 
 - k bankovnímu pohybu, kterým je doklad uhrazený,
 - k zápisu platby v deníku (z banky, pokladny i zápočtu), a to jako dokument i jako příloha zápisu,
+- k internímu dokladu, kterým je ostatní pohledávka nebo závazek započtený,
 - k pokladnímu dokladu. Nemá-li pokladní doklad vystavený v MyÚčtu žádný soubor, přiloží se jeho PDF.
 
 Za **Přiložený doklad** se považuje každý soubor, který jste k platbě nahráli, u banky i pokladny stejně.
@@ -824,6 +831,7 @@ o úhradě** s názvy souborů a odkazem na podsložku. Soubory se počítají d
 
 Úhradu nedokládá originál přijaté faktury, i když je připojený i k platbě. Nemá-li faktura nahrané PDF, je
 originálem každý dokument připojený k ní v sekci **Dokumenty**; potvrzení o platbě proto připojte jen k platbě.
+U ostatní pohledávky a závazku nedokládá úhradu dokument připojený k položce samotné.
 Na vynechaný soubor upozorní poznámka na listu **Úhrady**. PDF výpisu z banky se nepřikládá
 nikdy, protože obsahuje i jiné pohyby. Soubory k bankovnímu pohybu vyžadují oprávnění k bance, k pokladnímu
 dokladu k pokladně a soubory ze sekce **Dokumenty** také oprávnění k dokumentům.
@@ -872,7 +880,10 @@ List **Úhrady** má řádek na každou úhradu: způsob, datum, částku započ
 u banky a pokladny i částku pohybu, díl pro doklad a měnu pohybu, plátce, příjemce, účet protistrany,
 variabilní symbol, zprávu, číslo výpisu, pokladního dokladu nebo dohody a poznámku (například
 *nezaúčtováno*, nebo *pohyb nedostupný*, když výpis s pohybem není
-přiřazený této firmě). Částky se nepřepočítávají, vratky jsou záporně. Plátce a příjemce se berou z pohybu,
+přiřazený této firmě). Částky se nepřepočítávají, vratky jsou záporně; u ostatní pohledávky
+je kladná přijatá platba. U ostatní položky je započtená částka jistina, úrok a poplatky uvede poznámka a díl
+pohybu je obsahuje. Hradí-li korunový pohyb víc položek v cizí měně, zůstane díl prázdný, protože ho evidence
+nenese. Plátce a příjemce se berou z pohybu,
 ne z faktury; co banka neuvedla, zůstane prázdné. Jméno na pokladním dokladu se při úhradě
 předvyplňuje dodavatelem, jeho shoda s fakturou proto sama nic nedokládá. Platí-li jeden pohyb víc
 dokladů, uvidíte u každého jen jeho díl a zpráva pohybu se vynechá. Úhrady zálohové faktury jsou

@@ -23,7 +23,7 @@ const toast = useToast()
 // Účetní doklad PDF je volitelný (výchozí vypnutý). Interní doklad vytiskne každý, kdo čte
 // účetnictví, takže volba má smysl vždy; doklady agend bez práva uvede kontrolní seznam.
 const includeAccountingDocument = ref(false)
-// Doklady o úhradě přidá server jen k přijatým dokladům a jen ty, ke kterým má uživatel přístup.
+// Doklady o úhradě přidá server k přijatým dokladům a ostatním položkám, a jen ty, ke kterým má uživatel přístup.
 const includePayments = ref(false)
 const jobs = ref<JournalDocumentPackageJob[]>([])
 const loaded = ref(false)

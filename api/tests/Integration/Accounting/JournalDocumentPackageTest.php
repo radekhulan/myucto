@@ -1902,6 +1902,96 @@ final class JournalDocumentPackageTest extends TestCase
         self::assertSame('Přiložený doklad', $sheet->getCell('S9')->getValue());
     }
 
+    /** Ostatní položka: soubory pohybu, pokladního dokladu a zápočtu (zápis i jeho interní doklad) ve složce položky. */
+    public function testPaymentFilesOfOtherItems(): void
+    {
+        $id = $this->otherItem('OZ-1', 600.00);
+        $tx = $this->itemPayment([$id => 100.00]);
+        $this->dmsDocument('potvrzeni.pdf', '%PDF-1.4 potvrzeni', 'bank_transaction', $tx);
+        $cash = $this->itemCash($id, 200.00);
+        $this->dmsDocument('stvrzenka.pdf', '%PDF-1.4 stvrzenka', 'cash_document', $cash);
+        $internal = $this->internalDocument('ID-OZ', 300.00);
+        $entry = $this->itemOffset($id, 300.00, $internal['id']);
+        $this->dmsDocument('dohoda.pdf', '%PDF-1.4 dohoda', 'internal_document', $internal['id']);
+        $this->journalAttachment($entry, 'zapocet.pdf', '%PDF-1.4 zapocet');
+
+        [$entries, $sheet, $payments] = $this->packed(self::QUERY, self::BANK);
+        $folder = $this->foldersByNumber($sheet)['OZ-1'];
+        self::assertSame(['dohoda.pdf', 'potvrzeni.pdf', 'stvrzenka.pdf', 'zapocet.pdf'], $this->inPayments($entries, $folder));
+        self::assertSame(['Uhrazeno', 'Přiložený doklad'], $this->paymentCells($sheet, 'OZ-1'));
+        self::assertSame(['Banka', 'Pokladna', 'Zápočet'], [$payments->getCell('C6')->getValue(), $payments->getCell('C7')->getValue(), $payments->getCell('C8')->getValue()]);
+
+        [$entries, $sheet] = $this->packed(self::QUERY, self::BANK, false);
+        self::assertSame([], array_values(array_filter($entries, static fn (string $e): bool => str_contains($e, '/uhrady/'))));
+        self::assertSame(['Uhrazeno', 'Souhrn z evidované úhrady'], $this->paymentCells($sheet, 'OZ-1'));
+
+        // Práva po zdrojích; bez práva k položkám ani částka, ani název.
+        [$entries, $sheet, , , $text] = $this->packed(self::QUERY, ['bank' => 0] + self::BANK);
+        self::assertSame(['dohoda.pdf', 'stvrzenka.pdf', 'zapocet.pdf'], $this->inPayments($entries, $folder));
+        self::assertStringNotContainsString('potvrzeni.pdf', $text);
+        self::assertStringContainsString('doklad přiložen jen k části úhrad; doklad o úhradě nepřístupný', $this->paymentCells($sheet, 'OZ-1')[1]);
+        [$entries, , , , $text] = $this->packed(self::QUERY, ['cash' => 0] + self::BANK);
+        self::assertSame(['dohoda.pdf', 'potvrzeni.pdf', 'zapocet.pdf'], $this->inPayments($entries, $folder));
+        self::assertStringNotContainsString('stvrzenka.pdf', $text);
+        [$entries, $sheet, , $checklist, $text] = $this->packed(self::QUERY, ['other_items' => 0] + self::BANK);
+        self::assertSame([], $this->inPayments($entries, $folder));
+        self::assertSame(['bez oprávnění', 'bez oprávnění'], $this->paymentCells($sheet, 'OZ-1'));
+        self::assertSame(1, $checklist['Úhrada nehodnocena (chybí oprávnění k přijatým fakturám nebo ostatním pohledávkám a závazkům)'][0]);
+        self::assertStringNotContainsString('potvrzeni.pdf', $text);
+
+        self::assertFalse(JournalDocumentPackageService::accessStillGranted($this->access(self::BANK), $this->access(['other_items' => 0] + self::BANK)));
+    }
+
+    /** Pohyb hradící dvě položky dá soubor každé; podklad položky, výpis ani soubor stornované úhrady nic nedokládá. */
+    public function testPaymentFilesOfSharedAndReversedOtherItemPayments(): void
+    {
+        [$first, $second] = [$this->otherItem('OZ-A', 100.00), $this->otherItem('OZ-B', 200.00)];
+        $tx = $this->itemPayment([$first => 100.00, $second => 200.00]);
+        $this->dmsDocument('spolecne.pdf', '%PDF-1.4 spolecne', 'bank_transaction', $tx);
+        $contract = $this->otherItem('OZ-C', 50.00);
+        $contractTx = $this->itemPayment([$contract => 50.00]);
+        $this->dmsDocument('smlouva.pdf', '%PDF-1.4 smlouva', 'other_item', $contract);
+        $this->dmsDocument('smlouva-u-platby.pdf', '%PDF-1.4 smlouva', 'bank_transaction', $contractTx);
+        $this->dmsDocument('vypis-oz.pdf', '%PDF-1.4 vypis oz', 'bank_transaction', $contractTx);
+        $this->db->pdo()->prepare('UPDATE bank_statements SET pdf_hash = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')->execute([hash('sha256', '%PDF-1.4 vypis oz'), $contractTx]);
+        $reversed = $this->otherItem('OZ-D', 70.00);
+        $reversedTx = $this->itemPayment([$reversed => 70.00]);
+        $this->dmsDocument('stornovana.pdf', '%PDF-1.4 stornovana', 'bank_transaction', $reversedTx);
+        $this->db->pdo()->prepare('UPDATE other_item_allocations SET reversed_on = ? WHERE bank_transaction_id = ?')->execute([self::DATE, $reversedTx]);
+        $printed = $this->otherItem('OZ-E', 30.00);
+        $this->itemCash($printed, 30.00);
+
+        [$entries, $sheet, , $checklist, $text] = $this->packed(self::QUERY, self::BANK);
+        $folders = $this->foldersByNumber($sheet);
+        self::assertSame(['spolecne.pdf'], $this->inPayments($entries, $folders['OZ-A']));
+        self::assertSame(['spolecne.pdf'], $this->inPayments($entries, $folders['OZ-B']));
+        self::assertSame(['Uhrazeno', 'Přiložený doklad'], $this->paymentCells($sheet, 'OZ-B'));
+        self::assertSame([], $this->inPayments($entries, $folders['OZ-C']));
+        self::assertSame(['Uhrazeno', 'Souhrn z evidované úhrady'], $this->paymentCells($sheet, 'OZ-C'));
+        self::assertStringContainsString('soubor u úhrady je podklad samotné položky', $text);
+        self::assertStringNotContainsString('stornovana.pdf', $text);
+        self::assertSame(['Neuhrazeno', 'Chybí podklad'], $this->paymentCells($sheet, 'OZ-D'));
+        self::assertStringContainsString('OZ-D', $checklist['Úhrada bez podkladu (doklad neuhrazený nebo úhrada v evidenci chybí či není úplná, viz sloupec „Úhrada“ soupisky)'][1]);
+        self::assertSame(['pokladni-doklad.pdf'], $this->inPayments($entries, $folders['OZ-E']));
+        self::assertSame(['Uhrazeno', 'Souhrn z evidované úhrady'], $this->paymentCells($sheet, 'OZ-E'));
+    }
+
+    /** Zápočet převzatým zápisem pohybu: jeho soubory jen s právem k bance. */
+    public function testPaymentFilesOfOtherItemSettledByBankEntry(): void
+    {
+        $id = $this->otherItem('OZ-P', 100.00);
+        $tx = $this->bankTransaction(-100.00);
+        $this->db->pdo()->prepare('UPDATE bank_statements SET supplier_id = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')->execute([$this->supplierId, $tx]);
+        $entry = $this->paymentEntry('bank', $tx, 100.00);
+        $this->allocateEntry($id, $entry, 100.00);
+        $this->journalAttachment($entry, 'prevzaty-zapis.pdf', '%PDF-1.4 prevzaty zapis');
+        $this->dmsDocument('prevzaty-pohyb.pdf', '%PDF-1.4 prevzaty pohyb', 'bank_transaction', $tx);
+        [$entries, $sheet] = $this->packed(self::QUERY, self::BANK);
+        self::assertSame(['prevzaty-pohyb.pdf', 'prevzaty-zapis.pdf'], $this->inPayments($entries, $this->foldersByNumber($sheet)['OZ-P']));
+        [, , , , $text] = $this->packed(self::QUERY, ['bank' => 0] + self::BANK);
+        self::assertStringNotContainsString('prevzaty-', $text);
+    }
+
     /** Originál faktury se pozná i s jiným uloženým otiskem, s podpisem a dalšími soubory; podpis výpisu není doklad. */
     public function testPaymentFilesSkipTheOriginalWithItsSignatureAndSource(): void
     {
@@ -2229,8 +2319,8 @@ final class JournalDocumentPackageTest extends TestCase
             $tx = $this->bankPayment([$doc => 10.00]);
             $this->dmsDocument("q{$i}.pdf", '%PDF-1.4 q' . $i, 'bank_transaction', $tx);
             $this->journalAttachment($this->paymentEntry('bank', $tx, 10.00), "p{$i}.pdf", '%PDF-1.4 p' . $i);
-            $rows[] = [['document_id' => $doc, 'source' => ['channel' => 'bank', 'id' => $tx]],
-                ['document_id' => $doc, 'source' => ['channel' => 'cash', 'id' => $this->cashPayment($doc, 10.00)]]];
+            $rows[] = [['document_kind' => 'purchase_invoice', 'document_id' => $doc, 'source' => ['channel' => 'bank', 'id' => $tx]],
+                ['document_kind' => 'purchase_invoice', 'document_id' => $doc, 'source' => ['channel' => 'cash', 'id' => $this->cashPayment($doc, 10.00)]]];
         }
         $service = Bootstrap::buildContainer()->get(JournalDocumentPaymentFiles::class);
         $access = $this->access(self::BANK);
@@ -2291,7 +2381,73 @@ final class JournalDocumentPackageTest extends TestCase
         return $tx;
     }
 
-    private function cashPayment(int $purchaseId, float $amount): int
+    private function otherItem(string $number, float $amount): int
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO other_items (supplier_id, side, title, document_no, issued_on, due_on, accounting_on, amount, amount_czk, status) VALUES (?, 'payable', 'Syntetická položka', ?, ?, ?, ?, ?, ?, 'posted')")
+            ->execute([$this->supplierId, $number, self::DATE, self::DATE, self::DATE, $amount, $amount]);
+        $id = (int) $pdo->lastInsertId();
+        $entry = $this->posting->postDocument($this->supplierId, 'other_item', $id, self::lines([['548', 'debit', $amount], ['379', 'credit', $amount]]),
+            ['entry_date' => self::DATE, 'document_no' => $number, 'posted_by' => $this->userId]);
+        $pdo->prepare('UPDATE other_items SET journal_entry_id = ? WHERE id = ?')->execute([$entry, $id]);
+        return $id;
+    }
+
+    /** @param array<int,float> $items položka → jistina hrazená jedním pohybem */
+    private function itemPayment(array $items): int
+    {
+        $tx = $this->bankTransaction(-array_sum($items));
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE bank_statements SET supplier_id = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')->execute([$this->supplierId, $tx]);
+        foreach ($items as $id => $amount) {
+            $pdo->prepare('INSERT INTO other_item_allocations (supplier_id, other_item_id, bank_transaction_id, amount, payment_on) VALUES (?, ?, ?, ?, ?)')->execute([$this->supplierId, $id, $tx, $amount, self::DATE]);
+        }
+        return $tx;
+    }
+
+    private function itemCash(int $id, float $amount): int
+    {
+        $cash = $this->cashPayment(null, $amount);
+        $this->db->pdo()->prepare('INSERT INTO other_item_allocations (supplier_id, other_item_id, cash_document_id, amount, payment_on) VALUES (?, ?, ?, ?, ?)')->execute([$this->supplierId, $id, $cash, $amount, self::DATE]);
+        return $cash;
+    }
+
+    private function itemOffset(int $id, float $amount, int $internalId): int
+    {
+        $entry = (int) $this->db->pdo()->query("SELECT journal_entry_id FROM internal_documents WHERE id = {$internalId}")->fetchColumn();
+        $this->allocateEntry($id, $entry, $amount);
+        return $entry;
+    }
+
+    private function allocateEntry(int $id, int $entry, float $amount): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO journal_settlement_allocations (supplier_id, entry_id, line_no, account_id, side, kind, doc_type, doc_id, amount)
+                       SELECT ?, ?, 1, id, 'debit', 'settlement', 'other_item', ?, ? FROM chart_of_accounts WHERE supplier_id = ? AND account_code = '379'")
+            ->execute([$this->supplierId, $entry, $id, $amount, $this->supplierId]);
+        $pdo->prepare('INSERT INTO other_item_allocations (supplier_id, other_item_id, journal_allocation_id, amount, payment_on) VALUES (?, ?, ?, ?, ?)')
+            ->execute([$this->supplierId, $id, (int) $pdo->lastInsertId(), $amount, self::DATE]);
+    }
+
+    /** @param list<string> $entries @return list<string> soubory v podsložce úhrad dané složky dokladu */
+    private function inPayments(array $entries, string $folder): array
+    {
+        $prefix = rtrim($folder, '/') . '/uhrady/';
+        return array_values(array_map(static fn (string $e): string => substr($e, strlen($prefix)), array_filter($entries, static fn (string $e): bool => str_starts_with($e, $prefix))));
+    }
+
+    /** @return array{0:string, 1:string} Úhrada a Doložení úhrady řádku s daným číslem */
+    private function paymentCells(\PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet, string $number): array
+    {
+        foreach ($sheet->toArray() as $row) {
+            if (in_array($number, $row, true)) {
+                return [(string) $row[17], (string) $row[18]];
+            }
+        }
+        self::fail('Chybí řádek ' . $number);
+    }
+
+    private function cashPayment(?int $purchaseId, float $amount): int
     {
         $pdo = $this->db->pdo();
         $register = (int) $pdo->query("SELECT id FROM cash_registers WHERE supplier_id = {$this->supplierId} LIMIT 1")->fetchColumn();
@@ -2301,8 +2457,8 @@ final class JournalDocumentPackageTest extends TestCase
             $register = (int) $pdo->lastInsertId();
         }
         $pdo->prepare("INSERT INTO cash_documents (supplier_id, register_id, doc_type, purpose, issue_date, tax_date, description, doc_number, total_amount,
-                currency_code, partner_name, purchase_invoice_id, status, created_by) VALUES (?, ?, 'out', 'purchase_payment', ?, ?, 'Syntetická úhrada', ?, ?, 'CZK', 'Syntetický dodavatel', ?, 'posted', ?)")
-            ->execute([$this->supplierId, $register, self::DATE, self::DATE, 'VPD-' . $purchaseId, $amount, $purchaseId, $this->userId]);
+                currency_code, partner_name, purchase_invoice_id, status, created_by) VALUES (?, ?, 'out', IF(? IS NULL, 'other', 'purchase_payment'), ?, ?, 'Syntetická úhrada', ?, ?, 'CZK', 'Syntetický dodavatel', ?, 'posted', ?)")
+            ->execute([$this->supplierId, $register, $purchaseId, self::DATE, self::DATE, 'VPD-' . ($purchaseId ?? uniqid('O')), $amount, $purchaseId, $this->userId]);
         return (int) $pdo->lastInsertId();
     }
 

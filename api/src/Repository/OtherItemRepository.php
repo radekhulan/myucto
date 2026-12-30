@@ -80,10 +80,16 @@ final class OtherItemRepository
      * takže rozdíl součtů je přesně zbývající úrok a poplatek splátek.
      */
     private const OPEN_PAYMENT_SQL = '(oi.amount - oi.settled_outside_amount > ' . self::PAID_SQL . '
-        OR (SELECT COALESCE(SUM(COALESCE(ins.interest_amount, 0) + COALESCE(ins.fee_amount, 0)), 0) FROM other_item_installments ins
-             WHERE ins.supplier_id = oi.supplier_id AND ins.other_item_id = oi.id)
-         > (SELECT COALESCE(SUM(a.interest_amount + a.fee_amount), 0) FROM other_item_allocations a
-             WHERE a.supplier_id = oi.supplier_id AND a.other_item_id = oi.id AND a.reversed_on IS NULL))';
+        OR ' . self::PLANNED_CHARGES_SQL . '
+         > ' . self::PAID_CHARGES_SQL . ')';
+
+    /** Úrok a poplatek podle splátek položky. */
+    private const PLANNED_CHARGES_SQL = '(SELECT COALESCE(SUM(COALESCE(ins.interest_amount, 0) + COALESCE(ins.fee_amount, 0)), 0) FROM other_item_installments ins
+             WHERE ins.supplier_id = oi.supplier_id AND ins.other_item_id = oi.id)';
+
+    /** Zaplacený úrok a poplatek položky (bez storen). */
+    private const PAID_CHARGES_SQL = '(SELECT COALESCE(SUM(a.interest_amount + a.fee_amount), 0) FROM other_item_allocations a
+             WHERE a.supplier_id = oi.supplier_id AND a.other_item_id = oi.id AND a.reversed_on IS NULL)';
 
     /**
      * Výběr ručních položek výpisu: tabulka (s indexem okna splatnosti), WHERE a parametry.
@@ -443,5 +449,95 @@ final class OtherItemRepository
                 (float) ($outside[$itemId] ?? 0), $today);
         }
         return $result;
+    }
+
+    /**
+     * Stav úhrady položek dávkově. `open` rozhoduje totéž pravidlo jako výpis agendy ({@see OPEN_PAYMENT_SQL}):
+     * položka s doplacenou jistinou a nezaplaceným úrokem nebo poplatkem splátek je otevřená.
+     *
+     * @param list<int> $itemIds
+     * @return array<int, array{side:string, status:string, currency:string, amount:float, paid:float, remaining:float, charges_paid:float, charges_remaining:float, open:bool}>
+     */
+    public function paymentStatesFor(array $itemIds, int $supplierId): array
+    {
+        $out = [];
+        foreach (array_chunk(array_values(array_unique($itemIds)), 500) as $chunk) {
+            $stmt = $this->db->pdo()->prepare('SELECT oi.id, oi.side, oi.status, UPPER(oi.currency) AS currency, oi.amount, oi.settled_outside_amount AS outside, '
+                . self::PAID_SQL . ' AS paid, ' . self::PLANNED_CHARGES_SQL . ' AS charges, ' . self::PAID_CHARGES_SQL . ' AS charges_paid, '
+                . self::OPEN_PAYMENT_SQL . ' AS is_open
+                  FROM other_items oi
+                 WHERE oi.id IN (' . implode(',', array_fill(0, count($chunk), '?')) . ') AND oi.supplier_id = ? AND oi.deleted_at IS NULL');
+            $stmt->execute([...$chunk, $supplierId]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $paid = round((float) $r['paid'] + (float) $r['outside'], 2);
+                $out[(int) $r['id']] = [
+                    'side'              => (string) $r['side'],
+                    'status'            => (string) $r['status'],
+                    'currency'          => (string) $r['currency'],
+                    'amount'            => (float) $r['amount'],
+                    'paid'              => $paid,
+                    'remaining'         => round((float) $r['amount'] - $paid, 2),
+                    'charges_paid'      => round((float) $r['charges_paid'], 2),
+                    'charges_remaining' => max(round((float) $r['charges'] - (float) $r['charges_paid'], 2), 0.0),
+                    'open'              => (bool) $r['is_open'],
+                ];
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Platné (nestornované) úhrady položek po řádcích, dávkově: jediný výčet pro účetní doklad PDF
+     * i balíček podkladů, obdoba {@see PurchaseInvoiceRepository::settlementRowsFor()}. Součet `amount`
+     * je „Uhrazeno" položky (jistina, {@see PAID_SQL} + mimo evidenci); úrok a poplatek saldo nesnižují,
+     * proto stojí zvlášť. Zdroj zápočtu (`journal`) je zápis deníku, ne samotný rozpad řádku.
+     *
+     * @param list<int> $itemIds
+     * @return array<int, list<array{channel:string, date:?string, reference:?string, amount:float, interest:float, fee:float, source_id:?int, posted:?bool}>>
+     */
+    public function paymentRowsFor(array $itemIds, int $supplierId): array
+    {
+        $out = [];
+        foreach (array_chunk(array_values(array_unique($itemIds)), 500) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            $stmt = $this->db->pdo()->prepare(
+                "SELECT a.other_item_id AS doc_id, a.payment_on AS paid_on, a.id AS row_id,
+                        CASE WHEN a.bank_transaction_id IS NOT NULL THEN 'bank' WHEN a.cash_document_id IS NOT NULL THEN 'cash' ELSE 'journal' END AS channel,
+                        CASE WHEN a.bank_transaction_id IS NOT NULL THEN IF(bs.id IS NULL, NULL, CONCAT('výpis ', COALESCE(NULLIF(bs.statement_number, ''), CONCAT('#', bs.id))))
+                             WHEN a.cash_document_id IS NOT NULL THEN cd.doc_number ELSE oe.document_no END AS reference,
+                        a.amount, a.interest_amount AS interest, a.fee_amount AS fee,
+                        COALESCE(a.bank_transaction_id, a.cash_document_id, ja.entry_id) AS source_id,
+                        IF(a.bank_transaction_id IS NULL, NULL, EXISTS (SELECT 1 FROM journal_entries je
+                            WHERE je.supplier_id = a.supplier_id AND je.source_type = 'bank' AND je.source_id = a.bank_transaction_id
+                              AND je.posted_at IS NOT NULL AND je.reversed_by IS NULL)) AS posted
+                   FROM other_item_allocations a
+              LEFT JOIN bank_transactions bt ON bt.id = a.bank_transaction_id
+              LEFT JOIN bank_statements bs ON bs.id = bt.statement_id AND bs.supplier_id = a.supplier_id
+              LEFT JOIN cash_documents cd ON cd.supplier_id = a.supplier_id AND cd.id = a.cash_document_id
+              LEFT JOIN journal_settlement_allocations ja ON ja.id = a.journal_allocation_id AND ja.supplier_id = a.supplier_id
+              LEFT JOIN journal_entries oe ON oe.id = ja.entry_id AND oe.supplier_id = ja.supplier_id
+                  WHERE a.other_item_id IN ({$in}) AND a.supplier_id = ? AND a.reversed_on IS NULL
+              UNION ALL
+                 SELECT oi.id, NULL, NULL, 'outside', NULL, oi.settled_outside_amount, 0, 0, NULL, NULL
+                   FROM other_items oi
+                  WHERE oi.id IN ({$in}) AND oi.supplier_id = ? AND oi.settled_outside_amount <> 0
+               ORDER BY doc_id, paid_on IS NULL, paid_on, row_id"
+            );
+            $stmt->execute([...$chunk, $supplierId, ...$chunk, $supplierId]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $reference = trim((string) $r['reference']);
+                $out[(int) $r['doc_id']][] = [
+                    'channel'   => (string) $r['channel'],
+                    'date'      => $r['paid_on'] !== null ? (string) $r['paid_on'] : null,
+                    'reference' => $reference !== '' ? $reference : null,
+                    'amount'    => (float) $r['amount'],
+                    'interest'  => (float) $r['interest'],
+                    'fee'       => (float) $r['fee'],
+                    'source_id' => $r['source_id'] !== null ? (int) $r['source_id'] : null,
+                    'posted'    => $r['posted'] !== null ? (bool) $r['posted'] : null,
+                ];
+            }
+        }
+        return $out;
     }
 }

@@ -23045,12 +23045,13 @@ paths:
         bankovním pohybem, vypořádáním nebo uzavřením platby kartou, výplatou mezd z banky, pohybem GoPay
         či pokladním dokladem (nebo zápisem takové platby bez
         vazby na ni), i `bank` nebo `cash`, a bez PDF výpisu z banky, jeho podpisu a dalších souborů);
-        řádek bez přístupu zůstane se stavem bez souboru. U přijatých dokladů soupiska uvádí
+        řádek bez přístupu zůstane se stavem bez souboru. U přijatých dokladů a ostatních pohledávek a závazků soupiska uvádí
         i sloupce Úhrada a Doložení úhrady a list Úhrady s evidovanými úhradami. `include_payments`
         přidá do podsložky `uhrady/` soubory připojené k bankovnímu pohybu, pokladnímu dokladu a zápisu
         platby (i k úhradám zálohové faktury), u pokladního dokladu vystaveného v aplikaci bez souboru
         jeho PDF. Soubory pohybu vyžadují `bank`, pokladního dokladu `cash`, dokumenty navíc `documents`;
-        PDF výpisu z banky se nepřikládá nikdy. Bez volby balíček doklady o úhradě neobsahuje. Úhrady vyžadují čtení `purchase_invoices`, údaje pohybu (plátce, příjemce,
+        PDF výpisu z banky se nepřikládá nikdy. Bez volby balíček doklady o úhradě neobsahuje. Úhrady přijatých dokladů vyžadují čtení `purchase_invoices`,
+        úhrady ostatních položek čtení `other_items`, údaje pohybu (plátce, příjemce,
         účet, variabilní symbol, zpráva, částka pohybu) navíc `bank`, protistrana a částka pokladního
         dokladu navíc `cash`; bez práva je v buňce text „bez oprávnění“. `include_accounting_document`
         přidá Účetní doklad PDF (jen s právem tisku účetního dokladu). Výběr se ověří hned:
@@ -23077,7 +23078,7 @@ paths:
                 dimension_value_id: { type: string, pattern: '^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,9}$', example: '12,34', description: Jedno id hodnoty dimenze nebo nejvýše 10 id oddělených čárkou (stejně jako parametr `dimension_value_id` soupisky) }
                 dimension_descendants: { type: boolean }
                 include_accounting_document: { type: boolean, default: false }
-                include_payments: { type: boolean, default: false, description: Přiložit doklady o úhradě přijatých dokladů }
+                include_payments: { type: boolean, default: false, description: Přiložit doklady o úhradě }
       responses:
         '201':
           description: Úloha založena
@@ -23143,8 +23144,8 @@ paths:
       summary: Stáhne hotový ZIP balíčku podkladů
       description: |
         Stahuje jen ten, kdo balíček spustil. Před stažením se znovu ověří, že má uživatel
-        pořád přístupy, se kterými se balíček skládal (včetně čtení banky a pokladny kvůli údajům
-        úhrad); jinak 403 `access_changed`.
+        pořád přístupy, se kterými se balíček skládal (včetně čtení ostatních položek, banky a pokladny
+        kvůli údajům úhrad); jinak 403 `access_changed`.
       responses:
         '200':
           description: ZIP se soupiskou (s listy Kontrolní seznam a Úhrady) a originály

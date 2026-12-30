@@ -1648,7 +1648,7 @@ final class ReportXlsxExporter
     private function documentPayments(Worksheet $sheet, array $rows, bool $withFiles): void
     {
         $sheet->setTitle('Úhrady');
-        $sheet->setCellValue('A1', 'Úhrady přijatých dokladů soupisky');
+        $sheet->setCellValue('A1', 'Úhrady dokladů soupisky');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
         $columns = [
             ['Pořadí', 'index'], ['Naše číslo', 'our_no'], ['Způsob', 'channel'], ['Datum', 'date'], ['Započteno na doklad', 'amount'],
@@ -1666,7 +1666,7 @@ final class ReportXlsxExporter
             2 => 'Údaje jsou z evidence úhrad v MyÚčtu. ' . ($withFiles
                 ? 'Soubory připojené k bankovnímu pohybu, pokladnímu dokladu nebo zápisu platby jsou ve složce dokladu v podsložce uhrady. PDF výpisu z banky se nepřikládá.'
                 : 'Balíček doklady o úhradě (potvrzení o platbě, výpis z banky) nepřikládá.'),
-            3 => 'Započtená částka je v měně dokladu, částka a díl pohybu v měně pohybu, bez přepočtu; platba dodavateli kladně, vratka záporně. '
+            3 => 'Započtená částka je v měně dokladu, částka a díl pohybu v měně pohybu, bez přepočtu; platba dodavateli nebo závazku kladně, vratka záporně, u pohledávky kladně přijatá platba. '
                 . 'Sloupec Úhrada zálohy uvádí úhrady zálohové faktury v plné výši, i když ji čerpá víc dokladů, proto ho nesčítejte.',
         ] as $row => $text) {
             $sheet->setCellValueExplicit("A{$row}", $text, DataType::TYPE_STRING);
