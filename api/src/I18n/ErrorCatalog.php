@@ -227,6 +227,7 @@ final class ErrorCatalog
         'Zdroj je zrušený, podklady k vyúčtování k němu nejde připravit.' => 'The source is cancelled, so its settlement documents cannot be prepared.',
         'Od spuštění balíčku se změnila vaše oprávnění k podkladům. Připravte balíček znovu.' => 'Your access to the documents has changed since the package was started. Prepare the package again.',
         'Firma už nemá přístup ke Grantům, podklady zdroje proto nejde připravit. Agenda je jen pro nevýdělečné organizace a firmy účtující podle vyhlášky 504/2002 Sb.' => 'The company no longer has access to Grants, so the documents of the source cannot be prepared. The section is only for nonprofit organisations and companies accounting under Decree 504/2002 Coll.',
+        'Agenda je jen pro nevýdělečné organizace a firmy účtující podle vyhlášky 504/2002 Sb.' => 'The section is only for nonprofit organisations and companies accounting under Decree 504/2002 Coll.',
         'Uchovávat můžete nejvýš 10 balíčků. Smažte starší balíček, který už nepotřebujete.' => 'You can keep up to 10 packages. Delete an older package you no longer need.',
         'Balíček podkladů už se připravuje. Jeho průběh ukazuje seznam balíčků.' => 'A document package is already being prepared. The list of packages shows its progress.',
         'Balíček podkladů už se připravuje v této nebo jiné firmě. Zkuste to za chvíli znovu.' => 'A document package is already being prepared in this or another company. Try again in a moment.',

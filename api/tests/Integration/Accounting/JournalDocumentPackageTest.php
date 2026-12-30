@@ -389,6 +389,7 @@ final class JournalDocumentPackageTest extends TestCase
             self::assertSame('already_running', $this->json($waiting)['error']['code'] ?? null);
             self::assertStringContainsString('jiné firmě', $this->json($waiting)['error']['message'] ?? '',
                 'Zámek může držet start v jiné firmě: hláška nesmí slibovat úlohu v seznamu této firmy.');
+            $this->assertTranslated($this->json($waiting)['error']['message'] ?? '');
         } finally {
             $other->close();
         }
@@ -419,6 +420,7 @@ final class JournalDocumentPackageTest extends TestCase
         $again = $this->start(self::QUERY);
         self::assertSame(409, $again->getStatusCode());
         self::assertSame('already_running', $this->json($again)['error']['code'] ?? null);
+        self::assertSame("Balíček podkladů už se připravuje (úloha #$jobId).", $this->json($again)['error']['message'] ?? null);
         self::assertSame(201, $this->start(self::QUERY, $this->otherUserId)->getStatusCode(), 'Jiný uživatel smí spustit vlastní balíček.');
     }
 
@@ -438,6 +440,7 @@ final class JournalDocumentPackageTest extends TestCase
         self::assertSame(409, $blocked->getStatusCode());
         $error = $this->json($blocked)['error'] ?? [];
         self::assertSame('already_running_other_company', $error['code'] ?? null);
+        $this->assertTranslated($error['message'] ?? '');
         self::assertArrayNotHasKey('existing_job_id', $error, 'Úloha z jiné firmy se v této firmě neotevře.');
         self::assertSame([$firstJob], $this->spawned);
         self::assertStringContainsString('až doběhne', $error['message'] ?? '');
@@ -448,6 +451,7 @@ final class JournalDocumentPackageTest extends TestCase
         $this->db->pdo()->prepare('UPDATE import_jobs SET cancel_requested = 1 WHERE id = ?')->execute([$firstJob]);
         $cancelling = $this->json($this->start(self::QUERY))['error'] ?? [];
         self::assertSame('already_running_other_company', $cancelling['code'] ?? null);
+        $this->assertTranslated($cancelling['message'] ?? '');
         self::assertStringContainsString('ruší', $cancelling['message'] ?? '');
 
         // Úlohy z doby limitu na firmu (běží v obou firmách): přednost má úloha aktuální firmy s odkazem
@@ -3512,6 +3516,11 @@ final class JournalDocumentPackageTest extends TestCase
         $req = $this->request('POST', '/api/accounting/reports/journal/document-package/start', $userId ?? $this->userId, $this->supplierId, $rights)
             ->withParsedBody($body);
         return $this->action->start($req, new Psr7Response());
+    }
+
+    private function assertTranslated(string $message): void
+    {
+        self::assertNotSame($message, \MyInvoice\I18n\ErrorCatalog::lookup($message, 'en'), 'Hláška má anglický překlad.');
     }
 
     /** @param array<string,int>|null $rights */

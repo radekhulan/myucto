@@ -341,6 +341,8 @@ final class FundingDocumentPackageTest extends TestCase
         self::assertSame([403, 'access_changed'], [$download(['accounting' => 1])->getStatusCode(), $this->json($download(['accounting' => 1]))['error']['code']]);
         $this->pdo->prepare("UPDATE supplier_accounting_frameworks SET accounting_framework = 'cz_500' WHERE supplier_id = ?")->execute([$this->supplier]);
         self::assertSame([403, 'framework_changed'], [$download()->getStatusCode(), $this->json($download())['error']['code']]);
+        $message = (string) $this->json($download())['error']['message'];
+        self::assertNotSame($message, ErrorCatalog::lookup($message, 'en'));
 
         $own = $this->supplier;
         $this->company();

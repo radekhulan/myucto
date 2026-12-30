@@ -70,7 +70,7 @@ final class FundingDocumentPackageSource
             . 'Limit v MB: ' . $maxMegabytes, 422);
     }
 
-    /** Evidence zdrojů je jen pro organizace podle vyhlášky 504, stejně jako cesty modulu. */
+    /** Evidence zdrojů je jen pro nevýdělečné organizace (podle právní formy) a firmy s rámcem 504, stejně jako cesty modulu. */
     public function availableFor(int $supplierId): bool
     {
         return $this->frameworkScope->allows($supplierId, FrameworkScopePolicy::NONPROFIT_504);
