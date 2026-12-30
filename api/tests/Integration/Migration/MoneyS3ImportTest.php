@@ -31,6 +31,7 @@ use MyInvoice\Service\Migration\MoneyS3\Ms3Backup;
 use MyInvoice\Service\Migration\Shared\MigrationExchangeRates;
 use MyInvoice\Service\Report\DphPriznaniBuilder;
 use MyInvoice\Service\Report\VatLedgerService;
+use MyInvoice\Service\PurchaseInvoice\LinkedAdvanceAmount;
 use MyInvoice\Tests\Fixtures\MoneyS3\SyntheticAgenda;
 use MyInvoice\Tests\Support\FakeCnbYearRateSource;
 use PDO;
@@ -801,6 +802,33 @@ final class MoneyS3ImportTest extends MoneyS3ImportTestCase
         $settled = $state();
         self::assertFalse($this->import($supplierId)->hasErrors());
         self::assertSame($settled, $state());
+    }
+
+    /** Zálohu uhrazenou už v Money odečte faktuře převod sám, další úhrada zálohy v MyÚčtu nepřijde (#675). */
+    #[DataProvider('deductedAdvanceSources')]
+    public function testAdvancePaidInSourceIsDeductedByImport(bool $fullPrice): void
+    {
+        SyntheticAgenda::writeLzFiles($this->tmp . '/agenda.lz', SyntheticAgenda::filesWithUnpaidDeductedAdvance($fullPrice, true));
+        $supplierId = $this->supplier();
+        $first = $this->import($supplierId);
+        self::assertFalse($first->hasErrors(), $this->explain($first));
+        $ids = $this->db->pdo()->query("SELECT varsymbol, id FROM purchase_invoices WHERE supplier_id = {$supplierId} AND varsymbol IN ('ZF25090', 'FP25090')")->fetchAll(PDO::FETCH_KEY_PAIR);
+        [$advance, $final] = [(int) $ids['ZF25090'], (int) $ids['FP25090']];
+        self::assertSame(1, $this->rowCount('purchase_invoices', $supplierId, "id = {$advance} AND status = 'paid'"), $this->explain($first));
+        $state = $this->takenOverAdvanceState($this->container, $supplierId, $advance, $final);
+        self::assertSame([500.0, $advance, 1210.0, 0.0], [$state['to_pay'], $state['link'], $state['drawn'], $state['remaining']]);
+        self::assertNotSame('paid', $state['status']);
+
+        // Data převedená dřív doplní oprava, opakovaný převod už nic nemění.
+        if ($fullPrice) {
+            $this->db->pdo()->exec("UPDATE purchase_invoices SET advance_paid_amount = 0, advance_paid_amount_source = NULL WHERE id = {$final}");
+            $repair = new LinkedAdvanceAmount($this->db);
+            self::assertSame([[$final, 1210.0]], array_map(static fn (array $r): array => [$r['final_id'], $r['amount']], $repair->backfill($supplierId, true)));
+            self::assertSame([], $repair->backfill($supplierId, false));
+        }
+        self::assertSame($state, $this->takenOverAdvanceState($this->container, $supplierId, $advance, $final));
+        self::assertFalse($this->import($supplierId)->hasErrors());
+        self::assertSame($state, $this->takenOverAdvanceState($this->container, $supplierId, $advance, $final));
     }
 
     /**

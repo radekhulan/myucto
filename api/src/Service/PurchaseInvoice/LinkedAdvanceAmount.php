@@ -33,6 +33,9 @@ use PDO;
  * Faktura s víc zálohami ({@see PurchaseAdvanceLinks}) nese v hlavičce součet uhrazených
  * záloh bez DDKP; ten skládá {@see PurchaseAdvanceLinks::sync()} z {@see forFinal()}
  * po zálohách. Backfill níž ({@see candidates()}) prochází jen vazbu hlavičkou.
+ *
+ * Převzaté faktuře v plné ceně, jejíž zápis zálohu odečítá, doplní částku převod sám
+ * ({@see fillTakenOver()}): záloha uhrazená už ve zdroji žádnou další změnu úhrady nemá.
  */
 final class LinkedAdvanceAmount
 {
@@ -233,12 +236,12 @@ final class LinkedAdvanceAmount
 
     /**
      * Konečné faktury s nulovou uhrazenou zálohou, ačkoli jejich záloha už uhrazená je
-     * (záloha spárovaná dřív, než dopočet při změně úhrady existoval). Převzaté doklady
-     * se nemění. Pro auto-backfill v migrate.php.
+     * (záloha spárovaná dřív, než dopočet při změně úhrady existoval, nebo převzatá uhrazená
+     * i s vyúčtováním). Pro auto-backfill v migrate.php.
      */
     public function pending(): int
     {
-        return count($this->candidates(null));
+        return count($this->candidates(null)) + count($this->takenOverCandidates(null));
     }
 
     /**
@@ -257,13 +260,90 @@ final class LinkedAdvanceAmount
             $this->fillFinalsOfAdvance($candidate['supplier_id'], $candidate['advance_id']);
             $status->syncFinalsOfAdvance($candidate['supplier_id'], $candidate['advance_id'], allowRevert: false);
         }
+        foreach ($this->takenOverCandidates($supplierId) as $candidate) {
+            $rows[] = $candidate;
+            if ($apply) $this->fillTakenOverFinal($candidate, $status);
+        }
         return $rows;
+    }
+
+    /**
+     * Převzaté faktury v plné ceně, jejichž zápis odečítá uhrazenou zálohu, ale hlavička ještě ne:
+     * bez toho by k úhradě zbývala celá částka, přestože závazek v deníku je o zálohu nižší.
+     * Převzatý zápis se nemění.
+     *
+     * @return int počet doplněných faktur
+     */
+    public function fillTakenOver(int $supplierId): int
+    {
+        $status = new AdvanceCoveredPaidStatus($this->db);
+        $filled = 0;
+        foreach ($this->takenOverCandidates($supplierId) as $candidate) {
+            $filled += $this->fillTakenOverFinal($candidate, $status) ? 1 : 0;
+        }
+        return $filled;
+    }
+
+    /** @param array{supplier_id:int, final_id:int, advance_id:int, amount:float} $candidate */
+    private function fillTakenOverFinal(array $candidate, AdvanceCoveredPaidStatus $status): bool
+    {
+        ['supplier_id' => $supplierId, 'final_id' => $finalId, 'advance_id' => $advanceId] = $candidate;
+        $covered = $status->coveredByOwnPayments($supplierId, $finalId);
+        if ($this->fillFinalsOfAdvance($supplierId, $advanceId, $finalId) === []) {
+            return false;
+        }
+        $status->syncFinal($supplierId, $finalId, false);
+        $status->syncOwnPayments($supplierId, $finalId, $covered);
+        return true;
+    }
+
+    /**
+     * Rozhoduje jen to, co převzatý zápis dokládá ({@see TakenOverPurchaseAdvance::deduction()}):
+     * faktura v plné ceně a známá výše odpočtu.
+     *
+     * @return list<array{supplier_id:int, final_id:int, advance_id:int, amount:float}>
+     */
+    private function takenOverCandidates(?int $supplierId): array
+    {
+        $rows = [];
+        foreach ($this->openLinks($supplierId, true) as $r) {
+            $rows[(int) $r['supplier_id']][(int) $r['final_id']] = $r;
+        }
+        $out = [];
+        foreach ($rows as $sid => $finals) {
+            $pairs = array_map(static fn (array $r): int => (int) $r['id'], $finals);
+            foreach ((new TakenOverPurchaseAdvance($this->db))->deductions($sid, $pairs) as $finalId => $source) {
+                if ($source === null || $source['net'] !== false || $source['amount'] === null) continue;
+                $r = $finals[$finalId];
+                $amount = round($this->forFinal($sid, ['total_with_vat' => $r['advance_total']] + $r, (float) $r['total_with_vat'], $finalId), 2);
+                if ($amount <= 0.0) continue;
+                $out[] = ['supplier_id' => $sid, 'final_id' => $finalId, 'advance_id' => (int) $r['id'], 'amount' => $amount];
+            }
+        }
+        return $out;
     }
 
     /** @return list<array{supplier_id:int, final_id:int, advance_id:int, amount:float}> */
     private function candidates(?int $supplierId): array
     {
-        $taken = new \MyInvoice\Service\Accounting\TakenOverRecord($this->db);
+        $out = [];
+        foreach ($this->openLinks($supplierId, false) as $r) {
+            $sid = (int) $r['supplier_id'];
+            $amount = round($this->forFinal($sid, ['total_with_vat' => $r['advance_total']] + $r, (float) $r['total_with_vat']), 2);
+            if ($amount <= 0.0) continue;
+            $out[] = ['supplier_id' => $sid, 'final_id' => (int) $r['final_id'], 'advance_id' => (int) $r['id'], 'amount' => $amount];
+        }
+        return $out;
+    }
+
+    /**
+     * Konečné faktury s vazbou hlavičkou, které zálohu zatím neodečítají (nula automatického původu).
+     *
+     * @param bool $takenOver převzaté doklady, nebo naopak jen ostatní
+     * @return list<array<string,mixed>>
+     */
+    private function openLinks(?int $supplierId, bool $takenOver): array
+    {
         $stmt = $this->db->pdo()->prepare(
             "SELECT f.supplier_id, f.id AS final_id, f.total_with_vat,
                     a.id, a.status, a.total_with_vat AS advance_total, a.paid_amount_invoice_ccy
@@ -277,18 +357,11 @@ final class LinkedAdvanceAmount
             . ' ORDER BY f.supplier_id, f.id'
         );
         $stmt->execute($supplierId !== null ? [$supplierId] : []);
-        $out = [];
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {
-            $sid = (int) $r['supplier_id'];
-            if ($taken->isDocument($sid, 'purchase_invoice', (int) $r['final_id'])) continue;
-            $amount = round($this->forFinal($sid, [
-                'id' => (int) $r['id'], 'status' => $r['status'], 'total_with_vat' => $r['advance_total'],
-                'paid_amount_invoice_ccy' => $r['paid_amount_invoice_ccy'],
-            ], (float) $r['total_with_vat']), 2);
-            if ($amount <= 0.0) continue;
-            $out[] = ['supplier_id' => $sid, 'final_id' => (int) $r['final_id'], 'advance_id' => (int) $r['id'], 'amount' => $amount];
-        }
-        return $out;
+        $taken = new TakenOverRecord($this->db);
+        return array_values(array_filter(
+            $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [],
+            static fn (array $r): bool => $taken->isDocument((int) $r['supplier_id'], 'purchase_invoice', (int) $r['final_id']) === $takenOver,
+        ));
     }
 
     private function finalDeductsAdvance(int $finalId, int $advanceId): bool

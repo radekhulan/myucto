@@ -294,6 +294,15 @@ Jestliže se úhrada týká pozdějšího účetního období nebo uzamčený z�
 upozornění u zúčtování a dořešte účetní zápis před další úhradou. Při obnově stornované faktury
 se znovu uplatní nejvýš část zálohy, kterou mezitím nevyčerpala jiná faktura.
 
+Zálohu můžete navázat i na fakturu, která už je zaúčtovaná. MyÚčto do jejího zápisu doplní zúčtování uhrazené zálohy
+(MD 321 / D 314) a podle zbývající částky srovná stav uhrazení. Pokud to nejde, například proto, že úhrada zálohy
+spadá do pozdějšího účetního období, vazba zůstane a aplikace na chybějící zúčtování upozorní. Zápis faktury pak
+zkontrolujte a zálohu zúčtujte interním dokladem. Odpojíte-li zálohu, faktura, kterou už nic jiného nekryje, se vrátí
+mezi neuhrazené.
+
+Zálohu vyúčtovává jen doklad druhu **Faktura**. K účtence ani dobropisu ji navázat nejde a fakturu s navázanou zálohou
+na ně nezměníte, dokud vazbu nezrušíte.
+
 U propojení převzatého z jiného programu může detail zálohy započíst doložený odpočet z původního
 živého předpisu, ať zálohu vede na účtu 314, nebo na účtech záloh na majetek a zásoby (051, 052, 053,
 151, 152, 153). Deník ani původní propojení se tím nemění a stejná část zálohy se nenabídne

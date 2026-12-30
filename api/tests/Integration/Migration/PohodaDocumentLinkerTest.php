@@ -153,6 +153,19 @@ final class PohodaDocumentLinkerTest extends TestCase
         self::assertSame($settled, $state());
     }
 
+    /** Zálohu uhrazenou už v POHODĚ odečte faktuře převod sám, další úhrada zálohy v MyÚčtu nepřijde (#675). */
+    #[DataProvider('deductedAdvanceSources')]
+    public function testAdvancePaidInSourceIsDeductedByImport(bool $fullPrice): void
+    {
+        $this->import(netFinal: $fullPrice ? null : X::LINK_FINAL_SPLIT[0]);
+        $advance = $this->purchase(X::LINK_ADVANCE_SPLIT);
+        $this->db->pdo()->exec("UPDATE purchase_invoices SET status = 'paid', paid_at = '2026-01-10' WHERE id = {$advance}");
+
+        $this->import(false);
+        self::assertSame('810.00', $this->column('purchase_invoices', 'amount_to_pay', X::LINK_FINAL_SPLIT[0]));
+        self::assertSame('booked', $this->column('purchase_invoices', 'status', X::LINK_FINAL_SPLIT[0]));
+    }
+
     /** 7) linkTaxDocumentsToAdvances: vazba z exportu i z textu dokladu, ověřená partnerem a částkou. */
     public function testTaxDocumentsLinkToAdvancesByLinkOrVerifiedText(): void
     {

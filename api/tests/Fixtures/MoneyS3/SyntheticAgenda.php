@@ -1560,7 +1560,7 @@ final class SyntheticAgenda
      *
      * @return array<string,string>
      */
-    public static function filesWithUnpaidDeductedAdvance(bool $fullPrice): array
+    public static function filesWithUnpaidDeductedAdvance(bool $fullPrice, bool $advancePaid = false): array
     {
         $files = self::filesWithPartialPayments();
         $append = static function (string $path, array $fields, array $rows) use (&$files): void {
@@ -1580,9 +1580,17 @@ final class SyntheticAgenda
             'Zaklad_0' => $base, 'CelkemSDPH' => $total, 'SumZaloha' => $advance, 'Popis' => 'Služby',
         ];
         $append('ROK.002/PFaktury.DAT', array_merge(self::PURCHASE_FIELDS, [['Cislo', 'L', 4], ['SumZaloha', 'E', 10]]), [
-            $doc(90, 'Z', 'ZF25090', '2025989', '2025-11-01', 1210.0, 1210.0, 0.0),
+            $doc(90, 'Z', 'ZF25090', '2025989', '2025-11-01', 1210.0, 1210.0, 0.0) + ($advancePaid ? ['Uhrazeno' => '2025-11-05', 'UDoklad' => 'BV25090'] : []),
             $doc(91, 'N', 'FP25090', '2025990', '2025-11-20', $fullPrice ? 1710.0 : 500.0, 1710.0, $fullPrice ? 0.0 : -1210.0),
         ]);
+        if ($advancePaid) {
+            $append('ROK.002/UcDenik.DAT', array_merge(self::JOURNAL_FIELDS, [['ParSym', 'C', 20]]), [
+                ['Cislo' => 192, 'Zdroj' => 'BK', 'Doklad' => 'BV25090', 'Datum' => '2025-11-05', 'Popis' => 'Záloha ZF25090', 'UcMD' => '314000', 'UcD' => '221001', 'Castka' => 1210.0],
+            ]);
+            $append('ROK.002/BankKnih.DAT', self::BANK_FIELDS, [
+                ['Doklad' => 'BV25090', 'Ucet' => 'BU', 'Vydej' => 1, 'DatUcPr' => '2025-11-05', 'DatPlat' => '2025-11-05', 'Celkem' => 1210.0, 'VarSym' => '2025989', 'AdNazev' => 'Dodavatel Alfa s.r.o.', 'Popis' => 'Záloha ZF25090', 'Vypis' => 16],
+            ]);
+        }
         $append('ROK.002/PFaktPol.DAT', [
             ['Cislo', 'L', 4], ['Popis', 'C', 60], ['Cena', 'E', 10], ['PocetMJ', 'E', 10], ['Zaloha', 'B', 1], ['CisloZaFak', 'L', 4], ['RokZaFak', 'C', 3],
         ], [
