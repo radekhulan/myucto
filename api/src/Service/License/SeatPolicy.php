@@ -89,6 +89,19 @@ final class SeatPolicy
     }
 
     /**
+     * Patří token mezi ty, které může licence započítat? Stejný výběr jako
+     * {@see activeWriteTokens()}: ručně vytvořený token API se zápisem.
+     *
+     * @param array<string,mixed> $token
+     */
+    public static function isCountableToken(array $token): bool
+    {
+        return (int) ($token['created_in_profile'] ?? 0) === 1
+            && ($token['audience'] ?? 'api') === 'api'
+            && ($token['scope'] ?? '') === 'read_write';
+    }
+
+    /**
      * @param list<array{supplier_id:int|null,companies:int}> $tokens
      */
     public static function seatUnits(array $tokens): int

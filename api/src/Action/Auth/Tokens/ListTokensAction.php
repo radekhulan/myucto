@@ -49,6 +49,7 @@ final class ListTokensAction
             'tokens' => $tokens,
             'system_write_available' => $this->systemWrite->isEnabled(),
             'write_tokens_counted' => LicenseMiddleware::state($request)?->boolParam(LicenseState::PARAM_COUNT_WRITE_TOKENS_AS_SEATS) ?? false,
+            'write_tokens_read_only_from' => LicenseMiddleware::state($request)?->writeTokensReadOnlyFrom,
             'roles' => RequestAuthorization::allows($request, 'profile.tokens', AccessLevel::WRITE)
                 ? $this->tokens->assignableRoles() : [],
         ]);

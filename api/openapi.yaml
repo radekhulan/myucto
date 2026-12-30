@@ -61770,7 +61770,7 @@ components:
           oneOf:
             - type: object
               required: [id, name, prefix, scope, supplier_id, role_id, role_name, allow_payroll_submission_docs,
-                         allow_issued_invoice_edit, system_write, expires_at]
+                         allow_issued_invoice_edit, system_write, license_read_only, license_read_only_from, expires_at]
               properties:
                 id: { type: integer }
                 name: { type: string }
@@ -61807,6 +61807,19 @@ components:
                     (příznak `allow_system_write`)? `true` jen když ho token má
                     a instalace ho povoluje (`api.allow_system_write_tokens`);
                     bez povolení instalace se token chová jako běžný.
+                license_read_only:
+                  type: boolean
+                  description: |
+                    Počet uživatelů překračuje licenci a token je jen pro čtení.
+                    `scope` je v tom případě `read` a zápisy vrací
+                    `403 token_license_read_only`. Po dokoupení uživatelů nebo
+                    uvolnění místa se zápis obnoví sám.
+                license_read_only_from:
+                  type: [integer, "null"]
+                  description: |
+                    Unix timestamp, od kterého je nebo bude token kvůli překročené
+                    licenci jen pro čtení. Null = počet uživatelů překročen není,
+                    nebo se tokenu omezení netýká.
                 expires_at:
                   type: [string, "null"]
                   pattern: '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$'
@@ -61908,10 +61921,11 @@ components:
 
     LicenseUsage:
       type: object
-      required: [active_users, seats, read_only, payroll, accounting_office, seat_split, write_tokens]
+      required: [active_users, seats, seats_licensed, read_only, payroll, accounting_office, seat_split, write_tokens]
       properties:
         active_users: { type: integer, minimum: 0, description: "Aktivní uživatelé instalace." }
         seats: { type: integer, minimum: 0, description: "Obsazená licenční místa: uživatelé se zápisem a s parametrem licence `count_write_tokens_as_seats` i tokeny se zápisem (`write_tokens.seats`)." }
+        seats_licensed: { type: integer, minimum: 0, description: "Počet uživatelů podle licence, 0 = licence ho neurčuje." }
         read_only: { type: integer, minimum: 0, description: "Aktivní uživatelé jen pro čtení, licenční místo nezabírají." }
         payroll:
           type: object
@@ -61932,8 +61946,9 @@ components:
         write_tokens:
           type: object
           description: "Platné API tokeny se zápisem vytvořené v profilu. Tokeny vázané na stejnou firmu sdílejí jedno místo, všechny bez omezení na firmu jedno další místo. Připojení MCP ani automaticky vydané tokeny zařízení se nepočítají."
-          required: [counted, tokens, seats, payroll_users, companies, multi]
+          required: [counted, read_only_from, tokens, seats, payroll_users, companies, multi]
           properties:
+            read_only_from: { type: [integer, 'null'], description: "Unix timestamp, od kterého jsou započítávané tokeny kvůli překročení licence jen pro čtení. Null = překročeno není." }
             counted: { type: boolean, description: "Parametr licence `count_write_tokens_as_seats`: tokeny se přičítají k místům a k uživatelům Mezd." }
             tokens: { type: integer, minimum: 0, description: "Počet tokenů se zápisem." }
             seats: { type: integer, minimum: 0, description: "Počet různých firem s vázaným tokenem plus jedno místo, pokud existuje token bez omezení na firmu. Při vypnutém parametru jde jen o informativní údaj." }

@@ -293,6 +293,168 @@ final class LicenseParamsTest extends TestCase
         self::assertGreaterThan(0, $token['id']);
     }
 
+    /** Překročení: nejdřív lhůta, po ní čtení, po dokoupení zase zápis. */
+    public function testCountedTokensTurnReadOnlyAfterGraceAndRecoverAfterPurchase(): void
+    {
+        $token = $this->overLimitToken();
+        $before = time();
+
+        $state = $this->license->trackWriteTokenOverage();
+        self::assertNotNull($state->writeTokensReadOnlyFrom);
+        self::assertGreaterThanOrEqual($before + 14 * 86400, $state->writeTokensReadOnlyFrom);
+        self::assertFalse($state->writeTokensReadOnly());
+        self::assertSame(200, $this->write($token));
+        self::assertSame($state->writeTokensReadOnlyFrom, $this->license->trackWriteTokenOverage()->writeTokensReadOnlyFrom, 'Lhůta se nesmí počítat znovu.');
+
+        $this->endGrace();
+        self::assertTrue($this->license->trackWriteTokenOverage()->writeTokensReadOnly());
+        self::assertSame(403, $this->write($token));
+        self::assertSame(200, $this->write($token, 'GET'));
+        self::assertSame(200, $this->write(['created_in_profile' => 0] + $token), 'Token z přihlášení se nepočítá.');
+        self::assertSame(200, $this->write(['audience' => 'mcp'] + $token), 'Připojení MCP se nepočítá.');
+
+        $this->setToken(['count_write_tokens_as_seats' => true], ['users' => 500]);
+        self::assertNull($this->license->trackWriteTokenOverage()->writeTokensReadOnlyFrom);
+        self::assertNull($this->db->pdo()->query('SELECT write_tokens_read_only_from FROM license WHERE id = 1')->fetchColumn());
+        self::assertSame(200, $this->write($token));
+    }
+
+    public function testWithoutParamTokensKeepWritingOverLimit(): void
+    {
+        $token = $this->overLimitToken(false);
+        self::assertNull($this->license->trackWriteTokenOverage()->writeTokensReadOnlyFrom);
+        self::assertSame(200, $this->write($token));
+    }
+
+    /** Propadlá licence lhůtu nemění, po obnovení nezačíná znovu. */
+    public function testExpiredLicenseKeepsTheRecordedDate(): void
+    {
+        $this->overLimitToken();
+        $this->license->trackWriteTokenOverage();
+        $stored = $this->db->pdo()->query('SELECT write_tokens_read_only_from FROM license WHERE id = 1')->fetchColumn();
+        $this->setToken(['count_write_tokens_as_seats' => true], ['users' => 1, 'valid_until' => time() - 60]);
+
+        self::assertNull($this->license->trackWriteTokenOverage()->writeTokensReadOnlyFrom);
+        self::assertSame($stored, $this->db->pdo()->query('SELECT write_tokens_read_only_from FROM license WHERE id = 1')->fetchColumn());
+    }
+
+    /** Token jen pro čtení se serveru nehlásí, jinak by kvůli němu skončily komerční moduly. */
+    public function testReadOnlyTokensAreNotReportedToTheLicenseServer(): void
+    {
+        $this->overLimitToken();
+        $users = (new SeatPolicy($this->db))->countActiveSeats();
+        $this->license->trackWriteTokenOverage();
+
+        self::assertSame($users + 1, $this->reportedUsers());
+        $this->setToken(['count_write_tokens_as_seats' => true], ['users' => $users, 'status' => 'overage', 'overage_deadline' => time() - 60]);
+        self::assertSame($users, $this->reportedUsers(), 'Lhůta serveru skončila dřív než zdejší.');
+        $this->setToken(['count_write_tokens_as_seats' => true], ['users' => $users]);
+        $this->endGrace();
+        self::assertSame($users, $this->reportedUsers());
+    }
+
+    public function testBlockedWriteExplainsWhereToBuyAndCheckSeats(): void
+    {
+        $token = $this->overLimitToken();
+        $this->license->trackWriteTokenOverage();
+        $this->endGrace();
+
+        foreach ([false, true] as $systemWrite) {
+            $body = (string) $this->send(['system_write' => $systemWrite] + $token, 'POST', '/api/invoices')->getBody();
+            $error = json_decode($body, true, 16, JSON_THROW_ON_ERROR)['error'];
+            self::assertSame('token_license_read_only', $error['code']);
+            self::assertStringContainsString('/activation/purchase#upgrade', json_encode($error, JSON_UNESCAPED_SLASHES));
+            self::assertStringContainsString('/admin/users?tab=licence', json_encode($error, JSON_UNESCAPED_SLASHES));
+        }
+    }
+
+    /** @return array<string,mixed> řádek tokenu, jak ho předává AuthMiddleware */
+    private function overLimitToken(bool $counted = true): array
+    {
+        $userId = $this->createWriteUser();
+        $this->setToken([], ['users' => 500]);
+        $created = $this->tokens()->generateInTransaction($this->db->pdo(), $userId, null, 'zápis', 'read_write');
+        $this->setToken(
+            ['count_write_tokens_as_seats' => $counted],
+            ['users' => (new SeatPolicy($this->db))->countActiveSeats()],
+        );
+        $token = $this->tokens()->validate($created['plaintext']);
+        self::assertIsArray($token);
+
+        return $token;
+    }
+
+    private function endGrace(): void
+    {
+        $this->db->pdo()->exec('UPDATE license SET write_tokens_read_only_from = NOW() - INTERVAL 1 MINUTE WHERE id = 1');
+        $this->license->forgetCachedRow();
+    }
+
+    private function reportedUsers(): int
+    {
+        $this->db->pdo()->exec('UPDATE license SET last_check_at = NULL WHERE id = 1');
+        $reported = null;
+        $client = $this->createStub(LicenseClient::class);
+        $client->method('renew')->willReturnCallback(
+            static function (string $key, string $instance, int $counter, ?string $nonce, int $users) use (&$reported): array {
+                $reported = $users;
+                return ['ok' => false, 'error' => 'not_bound'];
+            },
+        );
+        $this->service($client)->renewIfDue();
+        self::assertIsInt($reported);
+
+        return $reported;
+    }
+
+    private function service(LicenseClient $client): LicenseService
+    {
+        return new LicenseService(
+            $this->db,
+            new Config(['license' => ['public_key' => $this->licensePublicKeyBase64()]]),
+            new LicenseTokenVerifier(),
+            $client,
+        );
+    }
+
+    /** @param array<string,mixed> $token */
+    private function write(array $token, string $method = 'POST'): int
+    {
+        return $this->send($token, $method, '/api/invoices')->getStatusCode();
+    }
+
+    /** @param array<string,mixed> $token */
+    private function send(array $token, string $method, string $path): \Psr\Http\Message\ResponseInterface
+    {
+        $responses = new \Slim\Psr7\Factory\ResponseFactory();
+        $scope = new \MyInvoice\Middleware\ApiScopeMiddleware($responses);
+        $license = new \MyInvoice\Middleware\LicenseMiddleware(
+            $this->service($this->createStub(LicenseClient::class)),
+            $responses,
+            new \Psr\Log\NullLogger(),
+            new \MyInvoice\Service\License\LicenseConsistency($this->db, $this->config, \MyInvoice\Infrastructure\Cache\EntityCache::disabled(), new \Psr\Log\NullLogger()),
+        );
+        $request = (new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest($method, 'https://example.test' . $path)
+            ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_METHOD, 'bearer')
+            ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_API_TOKEN, $token);
+        $ok = new class($responses) implements \Psr\Http\Server\RequestHandlerInterface {
+            public function __construct(private readonly \Slim\Psr7\Factory\ResponseFactory $responses) {}
+            public function handle(\Psr\Http\Message\ServerRequestInterface $request): \Psr\Http\Message\ResponseInterface
+            {
+                return $this->responses->createResponse(200);
+            }
+        };
+        $inner = new class($scope, $ok) implements \Psr\Http\Server\RequestHandlerInterface {
+            public function __construct(private readonly \MyInvoice\Middleware\ApiScopeMiddleware $scope, private readonly \Psr\Http\Server\RequestHandlerInterface $next) {}
+            public function handle(\Psr\Http\Message\ServerRequestInterface $request): \Psr\Http\Message\ResponseInterface
+            {
+                return $this->scope->process($request, $this->next);
+            }
+        };
+
+        return $license->process($request, $inner);
+    }
+
     private function sessions(): SessionManager
     {
         return new SessionManager(

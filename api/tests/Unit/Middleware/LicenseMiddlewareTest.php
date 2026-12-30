@@ -149,7 +149,7 @@ final class LicenseMiddlewareTest extends TestCase
     public function testRenewRunsForAuthenticatedUser(): void
     {
         $service = $this->createMock(LicenseService::class);
-        $service->method('current')->willReturn($this->state(LicenseState::ACTIVE));
+        $service->method('trackWriteTokenOverage')->willReturn($this->state(LicenseState::ACTIVE));
         $service->expects($this->once())->method('renewIfDue');
 
         $response = $this->middleware($service)
@@ -170,7 +170,7 @@ final class LicenseMiddlewareTest extends TestCase
         self::assertSame(204, $trial->getStatusCode());
 
         $licensed = $this->createStub(LicenseService::class);
-        $licensed->method('current')->willReturn($this->state(LicenseState::ACTIVE, payrollEnabled: true));
+        $licensed->method('trackWriteTokenOverage')->willReturn($this->state(LicenseState::ACTIVE, payrollEnabled: true));
         $allowed = $this->middleware($licensed)
             ->process($this->request('GET', '/api/accounting/payroll/preview'), $this->handler());
         self::assertSame(204, $allowed->getStatusCode());
@@ -180,7 +180,7 @@ final class LicenseMiddlewareTest extends TestCase
     {
         $request = $this->request('GET', '/api/purchase-invoice-submissions/cloud-settings');
         $freePlan = $this->createStub(LicenseService::class);
-        $freePlan->method('current')->willReturn($this->state(LicenseState::ACTIVE, commercial: false));
+        $freePlan->method('trackWriteTokenOverage')->willReturn($this->state(LicenseState::ACTIVE, commercial: false));
         self::assertSame(403, $this->middleware($freePlan)->process($request, $this->handler())->getStatusCode());
 
         $licensed = $this->stateReturning(LicenseState::ACTIVE);
@@ -195,7 +195,7 @@ final class LicenseMiddlewareTest extends TestCase
     public function testUnavailableLicenseStateBlocksCloudButLeavesIncomingDocumentsAvailable(): void
     {
         $license = $this->createStub(LicenseService::class);
-        $license->method('current')->willThrowException(new \RuntimeException('unavailable'));
+        $license->method('trackWriteTokenOverage')->willThrowException(new \RuntimeException('unavailable'));
         $middleware = $this->middleware($license);
         $cloud = $this->request('GET', '/api/purchase-invoice-submissions/cloud-settings');
         $incoming = $this->request('GET', '/api/purchase-invoice-submissions');
@@ -207,7 +207,7 @@ final class LicenseMiddlewareTest extends TestCase
     {
         $request = $this->request('GET', '/api/sales-quotes');
         $freePlan = $this->createStub(LicenseService::class);
-        $freePlan->method('current')->willReturn($this->state(LicenseState::ACTIVE, commercial: false));
+        $freePlan->method('trackWriteTokenOverage')->willReturn($this->state(LicenseState::ACTIVE, commercial: false));
         $free = $this->middleware($freePlan)->process($request, $this->handler());
         self::assertSame(403, $free->getStatusCode());
 
@@ -220,7 +220,7 @@ final class LicenseMiddlewareTest extends TestCase
     public function testRenewSkippedForAnonymousRequest(): void
     {
         $service = $this->createMock(LicenseService::class);
-        $service->method('current')->willReturn($this->state(LicenseState::ACTIVE));
+        $service->method('trackWriteTokenOverage')->willReturn($this->state(LicenseState::ACTIVE));
         $service->expects($this->never())->method('renewIfDue');
 
         $response = $this->middleware($service)
@@ -232,7 +232,7 @@ final class LicenseMiddlewareTest extends TestCase
     public function testRenewFailureDoesNotBreakRequest(): void
     {
         $service = $this->createStub(LicenseService::class);
-        $service->method('current')->willReturn($this->state(LicenseState::ACTIVE));
+        $service->method('trackWriteTokenOverage')->willReturn($this->state(LicenseState::ACTIVE));
         $service->method('renewIfDue')->willThrowException(new \RuntimeException('licenční server nedostupný'));
 
         $response = $this->middleware($service)
@@ -245,7 +245,7 @@ final class LicenseMiddlewareTest extends TestCase
     {
         // Když nejde spočítat stav (DB výpadek), request musí projít, ne spadnout.
         $service = $this->createStub(LicenseService::class);
-        $service->method('current')->willThrowException(new \RuntimeException('DB down'));
+        $service->method('trackWriteTokenOverage')->willThrowException(new \RuntimeException('DB down'));
 
         $response = $this->middleware($service)
             ->process($this->request('POST', '/api/invoices'), $this->handler());
@@ -264,7 +264,7 @@ final class LicenseMiddlewareTest extends TestCase
         self::assertStringContainsString('license_commercial_feature_unavailable', (string) $restricted->getBody());
 
         $licensed = $this->createStub(LicenseService::class);
-        $licensed->method('current')->willReturn($this->state(LicenseState::ACTIVE, payrollEnabled: true));
+        $licensed->method('trackWriteTokenOverage')->willReturn($this->state(LicenseState::ACTIVE, payrollEnabled: true));
         $payroll = $this->middleware($licensed, confirmed: false)
             ->process($this->request('GET', '/api/payroll/runs'), $this->handler());
         self::assertSame(403, $payroll->getStatusCode());
@@ -294,7 +294,7 @@ final class LicenseMiddlewareTest extends TestCase
     private function stateReturning(string $state): LicenseService
     {
         $service = $this->createStub(LicenseService::class);
-        $service->method('current')->willReturn($this->state($state));
+        $service->method('trackWriteTokenOverage')->willReturn($this->state($state));
         return $service;
     }
 

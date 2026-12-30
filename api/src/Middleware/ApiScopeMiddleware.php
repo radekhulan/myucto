@@ -406,6 +406,9 @@ final class ApiScopeMiddleware implements MiddlewareInterface
                     403,
                 );
             }
+            if (!empty($token['license_read_only']) && !self::isReadOperation($method, $path)) {
+                return $this->licenseReadOnly();
+            }
 
             return $handler->handle($request);
         }
@@ -427,16 +430,7 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         }
 
         // 2) Scope
-        if (in_array($method, self::READ_METHODS, true)
-            // `/api/catalog/exports` tu je SCHVÁLNĚ, i když vrací 202 a staví frontu:
-            // `CatalogExportAction::create()` vyžaduje `eshop` jen na úrovni READ a
-            // výsledkem je asynchronní čtení dat, která token přečte i jinudy. Řádek
-            // ve frontě není business mutace. Že tutéž cestu vyjímá i
-            // DemoReadOnlyMiddleware, tenhle závěr nemění — tam jde o to, aby veřejná
-            // ukázka nezakládala úlohy na pozadí, ne o úroveň oprávnění.
-            || ($method === 'POST' && (in_array($path, ['/api/catalog/products/batch', '/api/catalog/prices/batch', '/api/catalog/exports', '/api/stock/items/quote', '/api/tax/eet-off/projection'], true)
-                || preg_match('#^/api/stock/items/[0-9]+/neighbors$#', $path) === 1
-                || preg_match('#^/api/stock/intrastat/(preview|export)$#', $path) === 1))) {
+        if (self::isReadOperation($method, $path)) {
             return $handler->handle($request);
         }
 
@@ -450,6 +444,10 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         $apiToken = (array) $request->getAttribute(AuthMiddleware::ATTR_API_TOKEN, []);
         $scope    = (string) ($apiToken['scope'] ?? '');
 
+        if (!empty($apiToken['license_read_only'])) {
+            return $this->licenseReadOnly();
+        }
+
         if ($scope !== 'read_write') {
             $response = $this->responseFactory->createResponse(403);
             return Json::error(
@@ -461,6 +459,32 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         }
 
         return $handler->handle($request);
+    }
+
+    /** Čtení, včetně čtecích POSTů, které smí i token pro čtení. */
+    private static function isReadOperation(string $method, string $path): bool
+    {
+        return in_array($method, self::READ_METHODS, true)
+            // `/api/catalog/exports` tu je SCHVÁLNĚ, i když vrací 202 a staví frontu:
+            // `CatalogExportAction::create()` vyžaduje `eshop` jen na úrovni READ a
+            // výsledkem je asynchronní čtení dat, která token přečte i jinudy. Řádek
+            // ve frontě není business mutace. Že tutéž cestu vyjímá i
+            // DemoReadOnlyMiddleware, tenhle závěr nemění — tam jde o to, aby veřejná
+            // ukázka nezakládala úlohy na pozadí, ne o úroveň oprávnění.
+            || ($method === 'POST' && (in_array($path, ['/api/catalog/products/batch', '/api/catalog/prices/batch', '/api/catalog/exports', '/api/stock/items/quote', '/api/tax/eet-off/projection'], true)
+                || preg_match('#^/api/stock/items/[0-9]+/neighbors$#', $path) === 1
+                || preg_match('#^/api/stock/intrastat/(preview|export)$#', $path) === 1));
+    }
+
+    private function licenseReadOnly(): Response
+    {
+        return Json::error(
+            $this->responseFactory->createResponse(403),
+            'token_license_read_only',
+            'API token je teď jen pro čtení, protože počet uživatelů překračuje licenci. Zápis se obnoví po dokoupení uživatelů v Systém → Zakoupení, nebo po uvolnění místa podle Systém → Uživatelé → Licence.',
+            403,
+            ['buy_url' => '/activation/purchase#upgrade', 'users_url' => '/admin/users?tab=licence'],
+        );
     }
 
     private static function isEetSettingsBearerAllowed(string $method, string $path): bool

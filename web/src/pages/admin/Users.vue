@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 import { adminApi, type AdminSupplierSearchItem, type AdminUser, type UserSupplierAssignment } from '@/api/admin'
 import { rolesApi, type RoleListItem } from '@/api/roles'
 import { useToast } from '@/composables/useToast'
@@ -31,12 +32,19 @@ const seatWarning = computed(() => {
   if (auth.newUserBlocked === 'seat_limit') return t('users.seat_blocked_limit')
   return ''
 })
+const route = useRoute() as ReturnType<typeof useRoute> | undefined
 const tab = ref<'users' | 'sessions' | 'licence'>('users')
 const USER_TABS = [
   { key: 'users', label: 'users.title', icon: ICONS.user },
   { key: 'sessions', label: 'user_sessions.title', icon: ICONS.lock },
   { key: 'licence', label: 'users.licence.title', icon: ICONS.key },
 ] as const
+
+// Upozornění na překročenou licenci odkazuje rovnou na přehled míst (?tab=licence).
+watch(() => route?.query?.tab, (value) => {
+  const wanted = USER_TABS.find(item => item.key === value)
+  if (wanted) tab.value = wanted.key
+}, { immediate: true })
 
 /** Šipky vlevo a vpravo přepínají záložky (WAI-ARIA tabs). */
 function onTabKey(event: KeyboardEvent) {

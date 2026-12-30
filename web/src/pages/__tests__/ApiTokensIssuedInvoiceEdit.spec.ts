@@ -51,6 +51,7 @@ vi.mock('@/security/oidc', () => ({
   takeSsoStepUpProof: () => null,
   ssoEnforcementPolicy: () => ({ provider: null, strong: false }),
 }))
+vi.mock('@/components/settings/WriteTokensLicenseNotice.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ locale: { value: 'cs' }, t: (key: string) => key }),
 }))

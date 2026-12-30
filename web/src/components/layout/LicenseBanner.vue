@@ -4,12 +4,26 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { resolveInstanceAlerts } from '@/api/instanceAlert'
 import { ICONS } from '@/components/ui/buttonStyles'
+import WriteTokensLicenseNotice from '@/components/settings/WriteTokensLicenseNotice.vue'
 import WorkspaceNavLink from '@/components/workspace/WorkspaceNavLink.vue'
 
-defineProps<{ canManage: boolean }>()
+const props = defineProps<{ canManage: boolean }>()
 const { t } = useI18n()
 const auth = useAuthStore()
 const orderUrl = 'https://myucto.cz/objednavka'
+
+const writeTokens = computed(() => {
+  const lic = auth.license
+  return props.canManage && !auth.isDemo && lic?.write_tokens_read_only_from ? lic : null
+})
+
+/** Rozsah překročily jen API tokeny. Licence se obnovuje dál, omezí se jen zápis tokenů. */
+const onlyTokensOver = computed(() => {
+  const lic = auth.license
+  return !!lic?.write_tokens_read_only_from
+    && lic.users_active - (lic.write_token_seats ?? 0) <= lic.users_licensed
+    && (lic.max_companies === null || lic.companies_active <= lic.max_companies)
+})
 
 const banner = computed(() => {
   const lic = auth.license
@@ -38,6 +52,7 @@ const banner = computed(() => {
     return { variant: daysLeft <= 5 ? 'warning' : 'primary', text: t('license.banner_trial', { days: daysLeft }, daysLeft) }
   }
   if (lic.state === 'overage') {
+    if (onlyTokensOver.value) return null
     const daysLeft = lic.overage_deadline ? Math.max(Math.ceil((lic.overage_deadline - now) / 86400), 0) : null
     const base = daysLeft !== null ? t('license.banner_overage', { days: daysLeft }) : t('license.banner_overage_nodeadline')
     // Zpřehlednění: kolik aktivních uživatelů / firem vs. licencováno.
@@ -53,6 +68,11 @@ const shortText = computed(() => banner.value?.text.split(/ [-—] /)[0].replace
 </script>
 
 <template>
+  <WriteTokensLicenseNotice
+    v-if="writeTokens" class="mb-3 sm:mb-5"
+    :read-only-from="writeTokens.write_tokens_read_only_from!"
+    :active="writeTokens.users_active" :licensed="writeTokens.users_licensed" can-manage
+  />
   <div
     v-if="banner?.variant === 'free'"
     role="status" data-license-free

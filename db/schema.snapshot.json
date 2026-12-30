@@ -1460,7 +1460,8 @@
         "2554_payroll_late_tax_declaration.sql",
         "2555_payroll_takeover_absence_correction_pending.sql",
         "2556_payroll_transport_attempt_release.sql",
-        "2557_payroll_health_isds_formats.sql"
+        "2557_payroll_health_isds_formats.sql",
+        "2558_license_write_tokens_read_only.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -9534,7 +9535,8 @@
                 "token": "text NULL DEFAULT NULL",
                 "token_payload": "longtext NULL DEFAULT NULL COLLATE utf8mb4_bin",
                 "trial_started_at": "datetime NOT NULL",
-                "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()"
+                "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()",
+                "write_tokens_read_only_from": "datetime NULL DEFAULT NULL"
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)"

@@ -27,6 +27,8 @@ export interface ApiToken {
   is_expired: boolean
   /** Firma tokenu má skončenou licenci MyEET: token nefunguje, ale jde zrušit. */
   supplier_blocked?: boolean
+  /** Ručně vytvořený token se zápisem, který může licence započítat jako uživatele. */
+  license_countable?: boolean
   /** Počet pravidel IP allowlistu. 0 = token funguje z libovolné adresy. */
   ip_rule_count: number
 }
@@ -130,11 +132,12 @@ export const tokensApi = {
   list: () => api.get<{ tokens: ApiToken[] }>('/auth/tokens').then((r) => r.data.tokens),
 
   /** Tokeny a to, zda instance povoluje plný zápis (`api.allow_system_write_tokens`). */
-  overview: () => api.get<{ tokens: ApiToken[]; system_write_available?: boolean; write_tokens_counted?: boolean; roles?: TokenRole[] }>('/auth/tokens')
+  overview: () => api.get<{ tokens: ApiToken[]; system_write_available?: boolean; write_tokens_counted?: boolean; write_tokens_read_only_from?: number | null; roles?: TokenRole[] }>('/auth/tokens')
     .then((r) => ({
       tokens: r.data.tokens,
       systemWriteAvailable: r.data.system_write_available === true,
       writeTokensCounted: r.data.write_tokens_counted === true,
+      writeTokensReadOnlyFrom: r.data.write_tokens_read_only_from ?? null,
       roles: r.data.roles ?? [],
     })),
 

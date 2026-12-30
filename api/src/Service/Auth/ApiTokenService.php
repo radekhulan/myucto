@@ -198,7 +198,7 @@ final class ApiTokenService
         $hash = hash('sha256', $plaintext);
 
         $stmt = $this->db->pdo()->prepare(
-            'SELECT t.id, t.user_id, t.supplier_id, t.name, t.prefix, t.scope, t.audience, t.role_id,
+            'SELECT t.id, t.user_id, t.supplier_id, t.name, t.prefix, t.scope, t.audience, t.role_id, t.created_in_profile,
                     tr.name AS role_name,
                     t.allow_payroll_submission_docs, t.allow_issued_invoice_edit, t.allow_system_write, t.eet_external_by_default,
                     t.expires_at, t.revoked_at, t.issued_auth_method, t.issued_external_identity_id,
@@ -318,7 +318,7 @@ final class ApiTokenService
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT t.id, t.supplier_id, s.display_name AS supplier_name, s.company_name AS supplier_company,
-                    t.name, t.prefix, t.scope, t.role_id, tr.name AS role_name,
+                    t.name, t.prefix, t.scope, t.audience, t.created_in_profile, t.role_id, tr.name AS role_name,
                     t.allow_payroll_submission_docs, t.allow_issued_invoice_edit,
                     t.allow_system_write, t.eet_external_by_default, t.last_used_at, t.last_used_ip,
                     t.expires_at, t.revoked_at, t.created_at,
@@ -345,6 +345,8 @@ final class ApiTokenService
             if ($r['last_used_ip'] !== null) {
                 $r['last_used_ip'] = @inet_ntop($r['last_used_ip']) ?: null;
             }
+            $r['license_countable'] = \MyInvoice\Service\License\SeatPolicy::isCountableToken($r);
+            unset($r['audience'], $r['created_in_profile']);
             $r['is_revoked'] = $r['revoked_at'] !== null;
             $r['is_expired'] = $r['expires_at'] !== null && strtotime((string) $r['expires_at']) < time();
         }

@@ -129,6 +129,45 @@ final class LicenseService
     /** @var array<string,array<string,bool|int>> */
     private array $paramsMemo = [];
 
+    /** Lhůta od zjištění překročení do přepnutí započítávaných tokenů na čtení. */
+    public const WRITE_TOKENS_GRACE_DAYS = 14;
+
+    /**
+     * Zapamatuje si, odkdy budou započítávané tokeny jen pro čtení, a po
+     * srovnání počtu termín zruší. Zapisuje se jen při změně.
+     *
+     * Bez platné licence se nic nemění: parametry licence tam neplatí a po
+     * obnovení se má pokračovat ve stejné lhůtě, ne začít novou.
+     */
+    public function trackWriteTokenOverage(): LicenseState
+    {
+        $state = $this->current();
+        if (!in_array($state->state, [LicenseState::ACTIVE, LicenseState::OVERAGE], true)) {
+            return $state;
+        }
+        $row = $this->loadRow();
+        if (!array_key_exists('write_tokens_read_only_from', $row)
+            || ($row['write_tokens_read_only_from'] !== null) === ($state->writeTokensReadOnlyFrom !== null)
+        ) {
+            return $state;
+        }
+        if ($state->writeTokensReadOnlyFrom !== null) {
+            $this->writeLicense(
+                'UPDATE license SET write_tokens_read_only_from = ? WHERE id = 1 AND write_tokens_read_only_from IS NULL',
+                [date('Y-m-d H:i:s', $state->writeTokensReadOnlyFrom)],
+            );
+            $this->logger->warning('license.write_tokens.over_limit', [
+                'users_active' => $state->usersActive,
+                'users_licensed' => $state->usersLicensed,
+                'read_only_from' => date('c', $state->writeTokensReadOnlyFrom),
+            ]);
+        } else {
+            $this->writeLicense('UPDATE license SET write_tokens_read_only_from = NULL WHERE id = 1');
+            $this->logger->info('license.write_tokens.within_limit');
+        }
+        return $state;
+    }
+
     public function current(): LicenseState
     {
         if (!$this->db->hasTable('license')) {
@@ -162,10 +201,10 @@ final class LicenseService
             }
             $row = $this->loadRow();
             $fingerprint = $this->ensureFingerprint($row);
-            $usersActive = $this->countActiveUsers($this->writeTokensCountIn($row));
+            $usersActive = $this->countActiveUsers($this->reportsWriteTokens($row));
             $companiesActive = $this->countCompanies();
             $payrollEmployeesActive = $this->countActivePayrollEmployees();
-            $payrollUsersActive = $this->countActivePayrollUsers($this->writeTokensCountIn($row));
+            $payrollUsersActive = $this->countActivePayrollUsers($this->reportsWriteTokens($row));
 
             try {
                 $resp = $this->client->activate(
@@ -310,7 +349,7 @@ final class LicenseService
                     (string) ($row['instance_id'] ?? ''),
                     $fingerprint,
                     $this->appVersion(),
-                    $this->countActiveUsers($this->writeTokensCountIn($row)),
+                    $this->countActiveUsers($this->reportsWriteTokens($row)),
                     $this->countCompanies(),
                 );
             } catch (LicenseNetworkException $e) {
@@ -485,10 +524,10 @@ final class LicenseService
         }
 
         $counter = (int) $row['counter'] + 1;
-        $usersActive = $this->countActiveUsers($this->writeTokensCountIn($row));
+        $usersActive = $this->countActiveUsers($this->reportsWriteTokens($row));
         $companiesActive = $this->countCompanies();
         $payrollEmployeesActive = $this->countActivePayrollEmployees();
-        $payrollUsersActive = $this->countActivePayrollUsers($this->writeTokensCountIn($row));
+        $payrollUsersActive = $this->countActivePayrollUsers($this->reportsWriteTokens($row));
 
         try {
             $resp = $this->client->renew(
@@ -1734,8 +1773,15 @@ final class LicenseService
             ? LicenseState::OVERAGE
             : LicenseState::ACTIVE;
         $params = self::paramsOf($payload);
+        $writeTokenSeats = 0;
+        $readOnlyFrom = null;
         if (($params[LicenseState::PARAM_COUNT_WRITE_TOKENS_AS_SEATS] ?? false) === true) {
-            $usersActive = $this->countActiveUsers(true);
+            $writeTokenSeats = (new SeatPolicy($this->db))->countWriteTokenSeats();
+            $usersActive += $writeTokenSeats;
+            if (LicenseState::writeTokensOverLimit($usersActive, $usersLicensed, $writeTokenSeats)) {
+                $readOnlyFrom = self::timestampOf($row['write_tokens_read_only_from'] ?? null)
+                    ?? $now + self::WRITE_TOKENS_GRACE_DAYS * 86400;
+            }
             $payrollUsersActive = $this->countActivePayrollUsers(true);
         }
 
@@ -1745,7 +1791,7 @@ final class LicenseService
             $perpetual, $subscription, $commercial, $this->isManaged(),
             $payrollEnabled, $payrollTier, $payrollMaxEmployees, $payrollUsersLicensed,
             $payrollEmployeesActive, $payrollUsersActive,
-            $params,
+            $params, $writeTokenSeats, $readOnlyFrom,
         );
     }
 
@@ -1859,6 +1905,36 @@ final class LicenseService
     {
         $params = $this->verifiedParams($row);
         return ($params[LicenseState::PARAM_COUNT_WRITE_TOKENS_AS_SEATS] ?? false) === true;
+    }
+
+    /**
+     * Hlásit licenčnímu serveru místa za tokeny?
+     *
+     * Token, který je kvůli překročení jen pro čtení, místo nezabírá. Server by
+     * jinak po své lhůtě přestal licenci obnovovat a kvůli tokenům, které už
+     * nezapisují, by se vypnuly komerční moduly. Ze stejného důvodu se tokeny
+     * nehlásí, ani když lhůta serveru končí dřív než zdejší.
+     *
+     * @param array<string,mixed> $row
+     */
+    private function reportsWriteTokens(array $row): bool
+    {
+        if (!$this->writeTokensCountIn($row)) {
+            return false;
+        }
+        $now = time();
+        $readOnlyFrom = self::timestampOf($row['write_tokens_read_only_from'] ?? null);
+        if ($readOnlyFrom !== null && $readOnlyFrom <= $now) {
+            return false;
+        }
+        $serverDeadline = $this->computeState($row)->overageDeadline;
+
+        return $serverDeadline === null || $serverDeadline > $now + 3600;
+    }
+
+    private static function timestampOf(mixed $value): ?int
+    {
+        return is_string($value) && $value !== '' ? (strtotime($value) ?: null) : null;
     }
 
     /**

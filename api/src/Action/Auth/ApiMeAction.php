@@ -7,7 +7,9 @@ namespace MyInvoice\Action\Auth;
 use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\LicenseMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Service\License\SeatPolicy;
 use MyInvoice\Security\RequestAuthorization;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -20,7 +22,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   - supplier: { id, company_name, display_name } — efektivní scope tokenu/session
  *   - auth_method: 'bearer' | 'session'
  *   - token: { id, name, prefix, scope, supplier_id, allow_payroll_submission_docs, allow_issued_invoice_edit,
- *              system_write, expires_at } | null
+ *              system_write, license_read_only, license_read_only_from, expires_at } | null
  *     (jen pro bearer)
  *   - myeet_license: { state, valid_until, readonly_until } | null — licence MyEET aktuální firmy
  */
@@ -71,6 +73,10 @@ final class ApiMeAction
                     RequestAuthorization::tokenAllowsIssuedInvoiceEdit($request),
                 // Plný zápis platí, jen když ho token má a instance ho povoluje.
                 'system_write' => RequestAuthorization::isSystemWriteToken($request),
+                // Zápis pozastavený kvůli překročenému počtu uživatelů a termín,
+                // od kterého k tomu dojde (unix timestamp).
+                'license_read_only' => ($tok['license_read_only'] ?? false) === true,
+                'license_read_only_from' => $this->licenseReadOnlyFrom($request, $tok),
                 'expires_at' => $tok['expires_at'] ?? null,
             ];
         }
@@ -88,6 +94,14 @@ final class ApiMeAction
             'token'       => $tokenOut,
             'myeet_license' => $this->myeetLicense($request),
         ]);
+    }
+
+    /** @param array<string,mixed> $token */
+    private function licenseReadOnlyFrom(Request $request, array $token): ?int
+    {
+        return ($token['license_read_only'] ?? false) === true || SeatPolicy::isCountableToken($token)
+            ? LicenseMiddleware::state($request)?->writeTokensReadOnlyFrom
+            : null;
     }
 
     /** @return array{state: string, valid_until: int, readonly_until: int}|null */

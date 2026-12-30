@@ -79,7 +79,7 @@ try {
     // uloženého tokenu. Výsledek jde do příznaku i do záznamu běhu úlohy.
     $mismatch = $consistency->refresh('cron');
     $service->forgetCachedRow();
-    $state = $service->current();
+    $state = $service->trackWriteTokenOverage();
     $telemetryOn = $telemetry !== null && $telemetry->isEnabled();
     echo "[cron-license-renew] OK state={$state->state} last_check_ok=" . ($state->lastCheckOk ? '1' : '0')
         . ' telemetry=' . ($telemetryOn ? '1' : '0')

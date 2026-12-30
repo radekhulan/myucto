@@ -123,15 +123,40 @@ describe('Licenční upozornění', () => {
     expect(wrapper.find('[data-instance-critical-pay]').exists()).toBe(true)
   })
 
+  it('překročení jen API tokeny oznámí termín a nehrozí pozastavením licence', async () => {
+    auth.isManagedInstallation = false
+    const now = Math.floor(Date.now() / 1000)
+    const license = {
+      state: 'overage', overage_deadline: now + 14 * 86400, max_companies: null, companies_active: 1,
+      users_active: 6, users_licensed: 5, write_token_seats: 2, write_tokens_read_only_from: now + 10 * 86400,
+    }
+    auth.license = license
+    const wrapper = mountLicense()
+    expect(wrapper.text()).toContain(cs.license.write_tokens_grace_title)
+    expect(wrapper.text()).not.toContain(cs.license.banner_overage)
+    expect(wrapper.get('[data-write-tokens-buy]').attributes('href')).toBe('/activation/purchase#upgrade')
+    expect(wrapper.get('[data-write-tokens-users]').attributes('href')).toBe('/admin/users?tab=licence')
+    expect(mountLicense(false).find('[data-write-tokens-notice]').exists()).toBe(false)
+
+    auth.license = { ...license, state: 'active', write_tokens_read_only_from: now - 60 }
+    await nextTick()
+    expect(wrapper.text()).toContain(cs.license.write_tokens_paused_title)
+
+    auth.license = { ...license, users_active: 8 }
+    await nextTick()
+    expect(wrapper.text()).toContain(cs.license.write_tokens_grace_title)
+    expect(wrapper.text()).toContain(cs.license.banner_overage)
+  })
+
   it('zachová odpočet, posledních pět dní, překročení limitu a skrytí po aktivaci', async () => {
     auth.isManagedInstallation = false
     const now = Math.floor(Date.now() / 1000)
     auth.license = { state: 'trial', trial_ends_at: now + 6 * 86400 }
     const wrapper = mountLicense()
-    expect(wrapper.classes()).toContain('bg-primary-50')
+    expect(wrapper.get('div').classes()).toContain('bg-primary-50')
     auth.license.trial_ends_at = now + 5 * 86400
     await nextTick()
-    expect(wrapper.classes()).toContain('bg-warning-50')
+    expect(wrapper.get('div').classes()).toContain('bg-warning-50')
     auth.license = { state: 'overage', max_companies: null }
     await nextTick()
     expect(wrapper.text()).toContain(cs.license.banner_overage_nodeadline)

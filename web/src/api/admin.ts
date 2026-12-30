@@ -238,6 +238,8 @@ export interface LicenseUsageWriteTokens {
   tokens: number
   seats: number
   payroll_users: number
+  /** Unix timestamp, odkdy jsou tokeny kvůli překročení jen pro čtení. */
+  read_only_from?: number | null
   companies: Array<{ supplier_id: number; supplier_name: string | null; tokens: number; payroll: boolean }>
   multi: Array<{ kind: 'api' | 'mcp'; id: number; name: string; user_name: string; user_email: string; companies: number; payroll: boolean }>
 }
@@ -245,6 +247,8 @@ export interface LicenseUsageWriteTokens {
 export interface LicenseUsage {
   active_users: number
   seats: number
+  /** Počet uživatelů podle licence, 0 = neurčuje ho. */
+  seats_licensed?: number
   read_only: number
   payroll: { users: number; employees: number }
   accounting_office: boolean

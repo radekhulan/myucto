@@ -11,7 +11,7 @@ const loading = ref(false)
 const error = ref(false)
 
 const tiles = computed(() => usage.value === null ? [] : [
-  { key: 'seats', value: usage.value.seats, label: 'users.licence.seats', hint: 'users.licence.seats_hint' },
+  { key: 'seats', value: usage.value.seats_licensed ? t('users.licence.seats_of', { active: usage.value.seats, licensed: usage.value.seats_licensed }) : usage.value.seats, label: 'users.licence.seats', hint: 'users.licence.seats_hint' },
   { key: 'read_only', value: usage.value.read_only, label: 'users.licence.read_only', hint: 'users.licence.read_only_hint' },
   ...(props.payrollModuleAvailable ? [
     { key: 'payroll_users', value: usage.value.payroll.users, label: 'users.licence.payroll_users', hint: 'users.licence.payroll_users_hint' },
@@ -19,6 +19,8 @@ const tiles = computed(() => usage.value === null ? [] : [
   ] : []),
   { key: 'write_tokens', value: usage.value.write_tokens.counted ? usage.value.write_tokens.seats : 0, label: 'users.licence.write_tokens_seats', hint: usage.value.write_tokens.counted ? 'users.licence.write_tokens_hint' : 'users.licence.write_tokens_not_counted' },
 ])
+
+const overLimit = computed(() => !!usage.value?.seats_licensed && usage.value.seats > usage.value.seats_licensed)
 
 const buckets = computed(() => {
   const split = usage.value?.seat_split
@@ -61,7 +63,7 @@ onMounted(load)
       <dl class="grid gap-3 sm:grid-cols-2" :class="payrollModuleAvailable ? 'xl:grid-cols-5' : 'xl:grid-cols-3'">
         <div v-for="tile in tiles" :key="tile.key" class="rounded-lg border border-neutral-200 bg-surface p-4" :data-licence-tile="tile.key">
           <dt class="text-sm text-neutral-500">{{ t(tile.label) }}</dt>
-          <dd class="mt-1 text-2xl font-semibold tabular-nums">{{ tile.value }}</dd>
+          <dd class="mt-1 text-2xl font-semibold tabular-nums" :class="{ 'text-danger-700': tile.key === 'seats' && overLimit }">{{ tile.value }}</dd>
           <dd class="mt-1 text-xs text-neutral-500">{{ t(tile.hint) }}</dd>
         </div>
       </dl>

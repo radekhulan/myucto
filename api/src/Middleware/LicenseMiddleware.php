@@ -19,6 +19,7 @@ use MyInvoice\Http\RequestPath;
 use MyInvoice\Service\License\LicenseConsistency;
 use MyInvoice\Service\License\LicenseService;
 use MyInvoice\Service\License\LicenseState;
+use MyInvoice\Service\License\SeatPolicy;
 use MyInvoice\Service\License\CommercialFeatureAccess;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -31,7 +32,8 @@ use Slim\Psr7\Factory\ResponseFactory;
  * Licenční brána (E4). Běží těsně za AuthMiddleware:
  *   1. Po autentizaci spustí denní obnovu tokenu (mutex uvnitř LicenseService).
  *   2. Vypočtený stav uloží do request atributu (čtou ho Actions + /auth/me).
- *   3. V degradovaném / prošlém-trial stavu ponechá MIT základ plně funkční,
+ *   3. Při překročeném počtu uživatelů po lhůtě přepne započítávaný API token na čtení.
+ *   4. V degradovaném / prošlém-trial stavu ponechá MIT základ plně funkční,
  *      ale zablokuje komerční účetní moduly i pro čtení.
  */
 final class LicenseMiddleware implements MiddlewareInterface
@@ -62,7 +64,7 @@ final class LicenseMiddleware implements MiddlewareInterface
         }
 
         try {
-            $state = $this->license->current();
+            $state = $this->license->trackWriteTokenOverage();
         } catch (\Throwable $e) {
             // Když stav nejde spočítat (DB výpadek při startu), nech request projít.
             $this->logger->error('license.state.failed', ['error' => $e->getMessage()]);
@@ -77,7 +79,7 @@ final class LicenseMiddleware implements MiddlewareInterface
             return $handler->handle($request);
         }
 
-        $request = $request->withAttribute(self::ATTR_STATE, $state);
+        $request = self::restrictWriteToken($request->withAttribute(self::ATTR_STATE, $state), $state);
 
         if ($method === 'OPTIONS') {
             return $handler->handle($request);
@@ -116,6 +118,23 @@ final class LicenseMiddleware implements MiddlewareInterface
             'license_commercial_feature_unavailable',
             'Tato účetní funkce vyžaduje aktivní komerční licenci MyÚčto. Bezplatné funkce převzaté z MyInvoice zůstávají plně dostupné.',
             403,
+        );
+    }
+
+    /**
+     * Překročený počet uživatelů: započítávaný token se po lhůtě chová jako
+     * token pro čtení. Uložený rozsah se nemění, po dokoupení zase zapisuje.
+     */
+    private static function restrictWriteToken(Request $request, LicenseState $state): Request
+    {
+        $token = $request->getAttribute(AuthMiddleware::ATTR_API_TOKEN);
+        if (!is_array($token) || !$state->writeTokensReadOnly() || !SeatPolicy::isCountableToken($token)) {
+            return $request;
+        }
+
+        return $request->withAttribute(
+            AuthMiddleware::ATTR_API_TOKEN,
+            ['scope' => 'read', 'license_read_only' => true] + $token,
         );
     }
 

@@ -22,6 +22,10 @@ export interface LicenseSummary {
    * něco, co je zaplacené.
    */
   tier_commercial: boolean
+  /** Kolik z `users_active` zabírají započítávané API tokeny se zápisem. */
+  write_token_seats?: number
+  /** Unix timestamp, odkdy jsou tyto tokeny jen pro čtení; null = počet uživatelů není překročen. */
+  write_tokens_read_only_from?: number | null
   payroll_features?: boolean
   payroll_enabled?: boolean
   payroll_tier?: string | null

@@ -41,6 +41,16 @@ describe('Přehled licence', () => {
     wrapper.unmount()
   })
 
+  it('u licence s počtem uživatelů ukáže obsazená místa proti zaplaceným', async () => {
+    m.licenseUsage.mockResolvedValue({ ...base, seats: 6, seats_licensed: 5 })
+    const wrapper = mount(LicenseUsageOverview)
+    await flushPromises()
+    const value = wrapper.get('[data-licence-tile="seats"] dd')
+    expect(value.text()).toBe('users.licence.seats_of:{"active":6,"licensed":5}')
+    expect(value.classes()).toContain('text-danger-700')
+    wrapper.unmount()
+  })
+
   it('u účetní kanceláře rozdělí místa na uživatele jedné firmy a kancelář', async () => {
     m.licenseUsage.mockResolvedValue({
       ...base,

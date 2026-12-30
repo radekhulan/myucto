@@ -332,6 +332,23 @@ Pro Mzdy se stejné skupiny počítají jen z tokenů, které mohou zapisovat do
 alespoň v jedné firmě se zapnutými Mzdami. Při vypnutém parametru se žádné místo
 za tokeny nepřičítá.
 
+**Když tokeny překročí licenci.** Zabírají-li uživatelé a započítávané tokeny víc míst,
+než licence pokrývá, správce uvidí nad každou stránkou upozornění s datem, od kterého
+budou tokeny jen pro čtení. Lhůta je 14 dní. Potom:
+
+- všechny započítávané tokeny dál čtou, zápis ale vrátí `403 token_license_read_only`,
+- v `Uživatel → API tokeny` mají štítek **Jen čtení kvůli licenci**,
+- práce uživatelů v aplikaci, připojení MCP a přihlášení z mobilní aplikace se nemění,
+- komerční moduly běží dál, pokud rozsah nepřekračují i samotní uživatelé nebo firmy.
+
+Zápis obnovíte jedním z těchto kroků, tokeny přitom není třeba měnit:
+
+1. V upozornění klikněte na **Dokoupit uživatele** a navyšte jejich počet
+   (viz [§ 104.5](#1045-krok-za-krokem-navyseni-poctu-uzivatelu-nebo-zmena-tarifu)).
+2. Klikněte na **Zobrazit obsazená místa**. Záložka `Systém → Uživatelé → Licence` ukáže,
+   kolik míst z licence zabírají uživatelé a kolik tokeny jednotlivých firem.
+   Nepotřebný token zrušte nebo nepotřebný účet deaktivujte.
+
 **Překročení rozsahu (overage).** Když aktivních uživatelů nebo firem přibude
 nad rámec klíče, aplikace na to upozorní a poskytne lhůtu 14 dní na rozšíření
 předplatného (nebo srovnání počtů). Provoz zůstává plný, jen nejde zakládat

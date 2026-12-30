@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WriteTokensLicenseNotice from '@/components/settings/WriteTokensLicenseNotice.vue'
 import { ref, onMounted, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { tokensApi, type ApiToken, type CreateTokenPayload, type CreateTokenResult, type TokenIpRule, type TokenRole } from '@/api/tokens'
@@ -21,6 +22,7 @@ const toast = useToast()
 const list = ref<ApiToken[]>([])
 const tokenRoles = ref<TokenRole[]>([])
 const writeTokensCounted = ref(false)
+const writeTokensReadOnlyFrom = ref<number | null>(null)
 const loading = ref(false)
 const error = ref('')
 
@@ -96,6 +98,7 @@ async function load() {
     list.value = overview.tokens
     tokenRoles.value = overview.roles ?? []
     writeTokensCounted.value = overview.writeTokensCounted
+    writeTokensReadOnlyFrom.value = overview.writeTokensReadOnlyFrom ?? null
     systemWriteInstance.value = overview.systemWriteAvailable
   } catch (e: any) {
     error.value = e?.response?.data?.error?.message || t('common.error')
@@ -369,6 +372,13 @@ function syncIpToken() {
   if (fresh) ipToken.value = fresh
 }
 
+const countedTokens = computed(() => list.value.filter(tk => tk.license_countable && !tk.is_revoked && !tk.is_expired))
+
+function licenseReadOnly(tk: ApiToken): boolean {
+  return writeTokensReadOnlyFrom.value !== null && writeTokensReadOnlyFrom.value * 1000 <= Date.now()
+    && countedTokens.value.includes(tk)
+}
+
 function badgeClass(tk: ApiToken): string {
   if (tk.is_revoked) return 'bg-neutral-100 text-neutral-500'
   if (tk.is_expired || tk.supplier_blocked) return 'bg-warning-50 text-warning-600'
@@ -433,6 +443,13 @@ onMounted(() => {
       {{ error }}
     </div>
 
+    <!-- Správce licence má stejné oznámení v liště nad každou stránkou. -->
+    <WriteTokensLicenseNotice
+      v-if="writeTokensReadOnlyFrom !== null && countedTokens.length && !auth.isSuperadmin" class="mb-4"
+      :read-only-from="writeTokensReadOnlyFrom"
+      :active="auth.license?.users_active ?? 0" :licensed="auth.license?.users_licensed ?? 0" :can-manage="false"
+    />
+
     <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-x-auto">
       <table class="w-full text-sm">
         <thead class="bg-neutral-50 text-neutral-600 text-xs uppercase">
@@ -465,6 +482,10 @@ onMounted(() => {
                 <span v-else class="px-2 py-0.5 rounded text-xs font-medium"
                   :class="tk.scope === 'read' ? 'bg-neutral-100 text-neutral-600' : 'bg-primary-100 text-primary-700'">
                   {{ tk.scope === 'read' ? t('api_tokens.scope_read') : t('api_tokens.scope_read_write') }}
+                </span>
+                <span v-if="licenseReadOnly(tk)" class="px-2 py-0.5 rounded text-xs font-medium bg-danger-50 text-danger-700"
+                  :title="t('license.write_tokens_badge_hint')" data-token-license-read-only>
+                  {{ t('license.write_tokens_badge') }}
                 </span>
                 <!-- Bez tohohle štítku nešlo z ničeho poznat, jestli token schopnost
                      opravdu dostal — a step-up větev ji přitom tiše zahazovala. -->

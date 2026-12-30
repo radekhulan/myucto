@@ -18,6 +18,7 @@ final class ErrorCatalog
 {
     /** @var array<string,string> CZ → EN */
     private const MAP = [
+        'API token je teď jen pro čtení, protože počet uživatelů překračuje licenci. Zápis se obnoví po dokoupení uživatelů v Systém → Zakoupení, nebo po uvolnění místa podle Systém → Uživatelé → Licence.' => 'The API token is currently read-only because the number of users exceeds the licence. Write access returns once you buy more users in System → Purchase, or free up a seat according to System → Users → Licence.',
         'Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování. Přidejte vratku do fondu s původním řádkem.' => 'A funding or cost refund must be linked to its original line. Add the refund to the pool containing the original line.',
         'Náhled neodpovídá aktuálním podkladům financování. Vytvořte nový náhled a výsledek znovu zkontrolujte.' => 'The preview does not match the current funding records. Prepare a new preview and review the result again.',
         'Akceptace výpočtu vyžaduje výslovné potvrzení a popis, jak jste výpočet ověřili.' => 'Accepting the calculation requires an explicit confirmation and a description of how you verified it.',

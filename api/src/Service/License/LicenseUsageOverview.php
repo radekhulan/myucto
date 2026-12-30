@@ -65,9 +65,13 @@ final class LicenseUsageOverview
             ];
         }
 
+        $state = $this->license->current();
+
         return [
             'active_users' => count($users),
             'seats' => $userSeats + ($counted ? $tokens['seats'] : 0),
+            // 0 = licence počet neurčuje (zkušební období, bez licence).
+            'seats_licensed' => $state->usersLicensed,
             'read_only' => max(0, count($users) - $userSeats),
             'payroll' => [
                 'users' => $this->payroll->countActiveUsers() + ($counted ? $tokens['payroll_users'] : 0),
@@ -75,7 +79,7 @@ final class LicenseUsageOverview
             ],
             'accounting_office' => $accountingOffice,
             'seat_split' => $split,
-            'write_tokens' => $tokens,
+            'write_tokens' => $tokens + ['read_only_from' => $state->writeTokensReadOnlyFrom],
         ];
     }
 
