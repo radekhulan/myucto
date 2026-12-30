@@ -884,18 +884,6 @@ final class PayrollSubmissionTransportAttemptRepository
         return $rows;
     }
 
-    public function hasAttemptForUpdate(int $supplierId, string $environment, int $submissionId): bool
-    {
-        $statement = $this->db->pdo()->prepare(
-            'SELECT 1 FROM ' . self::TABLE . '
-              WHERE supplier_id = ? AND environment = ? AND submission_id = ?
-              LIMIT 1 FOR UPDATE',
-        );
-        $statement->execute([$supplierId, $environment, $submissionId]);
-
-        return $statement->fetchColumn() !== false;
-    }
-
     /**
      * Další volné pořadové číslo pokusu.
      *

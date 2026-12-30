@@ -58,8 +58,10 @@ final class PayrollDispatchGate
         //    odmítne), a rozhodnout o tom umí jen člověk, který ji vidí.
         $status = (string) ($row['submission_status'] ?? '');
         if ($status === 'rejected') {
-            return 'Úřad podání nepřijal. Opravte údaje, které vytkl, a pak'
-                . ' pokus zahoďte a podejte znovu.';
+            return 'Úřad podání nepřijal, důvod je na záložce Odesláno.'
+                . ' Opravte, co vytkl, a připravte podání znovu. Je-li obsah'
+                . ' správně (chyba byla třeba v certifikátu), pokus zahoďte'
+                . ' a odešlete totéž podání ještě jednou.';
         }
         if (in_array(
             $status,
@@ -278,5 +280,19 @@ final class PayrollDispatchGate
                 [self::ABANDONED_ERROR_CODE, self::RETRY_CONFIRMED_ERROR_CODE],
                 true,
             );
+    }
+
+    /**
+     * Zůstal po pokusu u úřadu doklad, kvůli kterému podání nejde zrušit a
+     * sestavit znovu? Neodeslaný ani vědomě zahozený pokus nic takového
+     * nedrží. Potvrzené opakování ano: posílá se stejný GUID právě proto, že
+     * původní zpráva u úřadu být může.
+     *
+     * @param array<string,mixed> $attempt
+     */
+    public static function attemptBlocksWithdrawal(array $attempt): bool
+    {
+        return !self::attemptAllowsRetry($attempt)
+            || ($attempt['error_code'] ?? null) === self::RETRY_CONFIRMED_ERROR_CODE;
     }
 }

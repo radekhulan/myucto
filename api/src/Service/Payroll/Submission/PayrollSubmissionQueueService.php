@@ -159,7 +159,7 @@ final class PayrollSubmissionQueueService
                     $item['agenda_code'],
                     $item['submission_kind'],
                     $item['submission_status'],
-                    $item['attempt'] === null ? 0 : 1,
+                    $item['attempt'] !== null && PayrollDispatchGate::attemptBlocksWithdrawal($item['attempt']) ? 1 : 0,
                     $item['outbox'] !== null && !in_array($item['outbox']['dispatch_state'], ['failed', 'cancelled'], true),
                     $item['registration_action'] === 'A1',
                 ) === null;
