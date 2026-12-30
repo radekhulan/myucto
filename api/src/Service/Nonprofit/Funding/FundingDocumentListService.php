@@ -104,7 +104,8 @@ final class FundingDocumentListService
             // Původ zápisu z posouzení: po odúčtování podle něj doklad zůstane rozpoznaný.
             $origin = $use['cost']['origin'] ?? [];
             if (!$use['current']) $notCurrent += $use['amount_cents'];
-            $links[] = ['entry_id' => (int) ($use['cost']['entry_id'] ?? 0), 'account_id' => $use['cost']['account_id'] ?? null,
+            $links[] = ['entry_id' => (int) ($use['cost']['entry_id'] ?? 0),
+                'line_id' => isset($use['cost']['line_id']) ? (int) $use['cost']['line_id'] : null, 'account_id' => $use['cost']['account_id'] ?? null,
                 'source_type' => $origin['type'] ?? null, 'source_id' => isset($origin['id']) ? (int) $origin['id'] : null,
                 'date' => (string) $use['cost']['date'], 'amount_cents' => $use['amount_cents'], 'review' => false, 'reason' => $use['current'] ? null : self::NOT_CURRENT,
                 'entry_label' => '#' . (int) ($use['cost']['entry_id'] ?? 0)];

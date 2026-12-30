@@ -2548,7 +2548,8 @@ final class JournalEntryRepository
             'with'    => "sel AS (SELECT je.id FROM journal_entries je WHERE {$whereSql} AND je.posted_at IS NOT NULL)",
             'lines'   => $lineSource,
             'account' => 'JOIN chart_of_accounts ca ON ca.supplier_id = fl.supplier_id AND ca.id = fl.account_id AND ca.account_code BETWEEN ? AND ?',
-            'params'  => [...$whereParams, ...$lineParams, $accountFrom, $accountTo],
+            'with_params' => $whereParams,
+            'params'  => [...$lineParams, $accountFrom, $accountTo],
         ], false, $limit);
     }
 
@@ -2563,7 +2564,7 @@ final class JournalEntryRepository
      *
      * @return list<array<string,mixed>>
      */
-    public function documentSelectionFromShares(int $supplierId, JournalDocumentShares $shares, int $limit): array
+    public function documentSelectionFromShares(int $supplierId, JournalDocumentShares $shares, int $limit, bool $allocations = true): array
     {
         if ($shares->isEmpty()) {
             return [];
@@ -2572,16 +2573,17 @@ final class JournalEntryRepository
         return $this->documentGroups($supplierId, [
             'with'    => 'picked AS (SELECT j.* FROM ' . JournalDocumentShares::TABLE . " j),
                 sel AS (SELECT DISTINCT e.id FROM picked p JOIN journal_entries e ON e.id = p.entry_id AND e.supplier_id = {$s})",
-            'lines'   => "(SELECT p.entry_id, {$s} AS supplier_id, p.account_id, p.cents, p.review, p.reason, p.document_no FROM picked p) fl",
+            'lines'   => "(SELECT p.line_id AS id, p.entry_id, {$s} AS supplier_id, p.account_id, p.cents, p.review, p.reason, p.document_no FROM picked p) fl",
             'account' => 'LEFT JOIN chart_of_accounts ca ON ca.supplier_id = fl.supplier_id AND ca.id = fl.account_id',
-            'params'  => [$shares->json()],
-        ], true, $limit);
+            'with_params' => [$shares->json()],
+            'params'  => [],
+        ], true, $limit, $allocations);
     }
 
     /**
      * Doklady, kterým patří existující zápisy, podle stejného pravidla jako soupiska dokladů. Zápis bez
      * dokladu ve výsledku není. Slouží ke snímku dokladu: vazba interního dokladu nebo skupiny
-     * zaúčtování na zápis zaniká s jeho smazáním.
+     * zaúčtování na zápis zaniká s jeho smazáním. Zápis společné alokace jednoho vlastníka nemá, její plány se proto nečtou.
      *
      * @param list<int> $entryIds
      * @return array<int,array{type:string,id:int,number:?string}> podle id zápisu
@@ -2591,7 +2593,7 @@ final class JournalEntryRepository
         $shares = array_map(static fn(int $id): array => ['entry_id' => $id, 'account_id' => null, 'source_type' => null, 'source_id' => null,
             'date' => null, 'amount_cents' => 0, 'review' => false, 'reason' => null], array_values(array_unique($entryIds)));
         $owners = [];
-        foreach ($this->documentSelectionFromShares($supplierId, JournalDocumentShares::of($shares), max(1, count($shares))) as $row) {
+        foreach ($this->documentSelectionFromShares($supplierId, JournalDocumentShares::of($shares), max(1, count($shares)), false) as $row) {
             if ($row['doc_kind'] === 'entry') continue;
             foreach ($row['entry_ids'] as $id) $owners[$id] = ['type' => (string) $row['doc_kind'], 'id' => $row['doc_id'], 'number' => $row['our_no']];
         }
@@ -2603,10 +2605,17 @@ final class JournalEntryRepository
      * i {@see documentSelectionFromShares()}. Výběr dodá CTE `sel` (id zápisů), odvozenou tabulku
      * řádků `fl` a připojení účtu `ca`; pravidla dokladu jsou jen tady.
      *
-     * @param array{with:string, lines:string, account:string, params:list<int|string>} $source
+     * Řádek společné alokace nebo jejího zrušení patří dokladu svého zdrojového řádku podle uloženého
+     * plánu ({@see JointAllocationLineOrigins}); zápis alokace tak může být u více dokladů. Když zdroj
+     * doložit nejde, zůstane samostatným zápisem a nese `allocation_unresolved`. `allocation_entry_ids`
+     * a `allocation_amount` říkají, které zápisy dokladu jsou alokace a kolik z částky z nich pochází,
+     * `origin_entry_ids` jsou zdrojové zápisy alokací a začátky jejich řetězů oprav (i mimo výběr) a `allocation_source_missing` říká,
+     * že zdrojový zápis mezitím z deníku zmizel.
+     *
+     * @param array{with:string, lines:string, account:string, with_params:list<int|string>, params:list<int|string>} $source
      * @return list<array<string,mixed>>
      */
-    private function documentGroups(int $supplierId, array $source, bool $shares, int $limit): array
+    private function documentGroups(int $supplierId, array $source, bool $shares, int $limit, bool $withAllocations = true): array
     {
         // Kořen řetězu oprav: storno (`reversed_by`, i storno storna) a opravný zápis dvojice
         // (`journal_pair_reversals`, i jeho storno nebo další oprava) nesou jen typ zdroje,
@@ -2637,7 +2646,7 @@ final class JournalEntryRepository
         // doklad, jinak zdroj zápisu. Uzavření knih (source_id = období) a otevření knih jen
         // převádějí zůstatky a vynulovaly by součet; skladové sloty uzávěrky náklady mění, zůstávají.
         $settled = "kstl.doc_type IN ('invoice', 'purchase_invoice')";
-        $owner = "CASE
+        $ownerOf = static fn (string $entry): string => "CASE
                             WHEN jdp.entry_id IS NOT NULL THEN jdp.doc_type
                             WHEN {$settled} THEN kstl.doc_type
                             WHEN root.source_type = 'manual' AND kid.id IS NOT NULL THEN 'internal_document'
@@ -2649,31 +2658,38 @@ final class JournalEntryRepository
                             WHEN {$settled} THEN kstl.doc_id
                             WHEN root.source_type = 'manual' AND kid.id IS NOT NULL THEN kid.id
                             WHEN root.source_type <> 'manual' AND root.source_id IS NOT NULL THEN root.source_id
-                            ELSE root.id
+                            ELSE {$entry}
                         END AS doc_id";
         $ownerJoins = "LEFT JOIN journal_document_postings jdp ON jdp.supplier_id = root.supplier_id AND jdp.entry_id = root.id
               LEFT JOIN invoice_settlements kstl ON root.source_type = 'settlement'
                         AND kstl.supplier_id = root.supplier_id AND kstl.id = root.source_id
               LEFT JOIN internal_documents kid ON root.source_type = 'manual'
                         AND kid.supplier_id = root.supplier_id AND kid.journal_entry_id = root.id";
+        $allocations = $withAllocations ? (new JointAllocationLineOrigins($this->db))->forSelection($supplierId, $source['with'], $source['with_params']) : null;
+        $joint = $allocations !== null;
+        // V Deníku se alokace a její zrušení ve stejném výběru vyrovnají; díly z Grantů se sčítají samostatně.
+        // Bez doloženého zdroje mají proto společný klíč, aby nezůstaly jako dva opačné zápisy.
+        $settledPair = $joint && !$shares ? 'ae.paired' : '0';
+        $entryKey = $joint && !$shares ? 'IF(ae.paired = 1, LEAST(je.id, ae.counterpart_id), root.id)' : 'root.id';
         $keys = "SELECT je.id AS entry_id, je.entry_date,
                         COALESCE(NULLIF(je.document_no, ''), CONCAT('#', je.id)) AS entry_label,
-                        {$owner},
+                        {$ownerOf($entryKey)},
                         (origin.root_id IS NULL OR origin.root_id = je.id) AS is_root,
                         (origin.root_id IS NOT NULL AND EXISTS (
                             SELECT 1 FROM doc_origins chain WHERE chain.root_id = origin.root_id AND chain.id NOT IN (SELECT id FROM sel)
-                        )) AS corrected_outside" . ($shares ? ', 0 AS gone' : '') . "
+                        )) AS corrected_outside" . ($shares ? ', 0 AS gone' : '')
+                        . ($joint ? ', 0 AS source_entry, je.id AS rep_entry, ae.entry_id IS NOT NULL AS is_allocation, NULL AS origin_entries, 0 AS source_gone' : '') . "
                    FROM sel
                    JOIN journal_entries je ON je.id = sel.id
               LEFT JOIN doc_origins origin ON origin.id = je.id
                    JOIN journal_entries root ON root.supplier_id = je.supplier_id AND root.id = COALESCE(origin.root_id, je.id)
-              {$ownerJoins}";
+              {$ownerJoins}" . ($joint ? ' LEFT JOIN allocated_entries ae ON ae.entry_id = je.id' : '');
         if ($shares) {
             // Díl nesmí ze soupisky zmizet ani s uzavřením knih, ani se smazaným zápisem (odúčtovaný
             // doklad); ten patří dokladu podle snímku zdroje uloženého u vazby.
             $keys .= "
                  UNION ALL
-                 SELECT root.id, root.entry_date, root.entry_label, {$owner}, 0, 0, 1
+                 SELECT root.id, root.entry_date, root.entry_label, {$ownerOf('root.id')}, 0, 0, 1" . ($joint ? ', 0, root.id, 0, NULL, 0' : '') . "
                    FROM (SELECT p.entry_id AS id, {$s} AS supplier_id, MIN(p.entry_date) AS entry_date,
                                 COALESCE(MAX(p.source_type), 'manual') AS source_type, MAX(p.source_id) AS source_id,
                                 MAX(p.entry_label) AS entry_label
@@ -2700,8 +2716,63 @@ final class JournalEntryRepository
             $entryIds = 'k.entry_id';
             $snapshotNo = $bankOwner = '';
         }
+        $allocated = $sourceJoin = $sourceKey = '';
+        $allocationColumns = '0 AS allocation_unresolved, 0 AS allocation_source_missing, NULL AS allocation_entry_ids, NULL AS origin_entry_ids, 0 AS allocation_amount';
+        $correctedOutside = 'MAX(k.corrected_outside)';
+        $repEntry = 'k.entry_id';
+        if ($joint) {
+            // Zdrojový zápis po zrušení alokace může z deníku zmizet, pak doklad určí odkaz ve snímku (stejně jako
+            // u dílů); ruční zápis takový odkaz nemá a zůstane bez zdroje. DISTINCT drží tabulky materializované:
+            // JSON_TABLE nemá index a sloučená by se četla pro každý řádek výběru.
+            $allocated = ', allocated AS (SELECT j.* FROM ' . JointAllocationLineOrigins::ENTRIES . ' j),
+                allocated_lines AS (SELECT DISTINCT j.line_id, j.source_entry FROM ' . JointAllocationLineOrigins::LINES . " j),
+                allocated_entries AS (
+                    SELECT DISTINCT a.entry_id, a.counterpart_id, a.counterpart_id IS NOT NULL AND a.counterpart_id IN (SELECT id FROM sel) AS paired
+                      FROM allocated a WHERE a.source_entry IS NULL
+                ),
+                allocated_sources AS (
+                    SELECT DISTINCT a.entry_id, a.source_entry, a.source_type, a.source_id, se.id AS origin_entry
+                      FROM allocated a
+                 LEFT JOIN journal_entries se ON se.id = a.source_entry AND se.supplier_id = {$s}
+                     WHERE a.source_entry IS NOT NULL AND (se.id IS NOT NULL OR (a.source_type <> 'manual' AND a.source_id IS NOT NULL))
+                )";
+            // Zrušení není storno (`reversed_by`), ale další zápis; druhý z dvojice mimo výběr se hlásí stejně.
+            // Vyrovnaná dvojice doklad nemění, proto nedává žádný důvod ani podklady.
+            $keys .= "
+                 UNION ALL
+                 SELECT je.id, COALESCE(root.origin_date, je.entry_date), COALESCE(NULLIF(je.document_no, ''), CONCAT('#', je.id)), {$ownerOf('root.id')}, 0,
+                        {$settledPair} = 0 AND ((ae.counterpart_id IS NOT NULL AND ae.paired = 0)
+                        OR (root.chain_root IS NOT NULL AND EXISTS (SELECT 1 FROM doc_origins chain WHERE chain.root_id = root.chain_root AND chain.id NOT IN (SELECT id FROM sel))))" . ($shares ? ', 0' : '') . ",
+                        root.source_entry, IF(root.found, root.id, je.id), 1,
+                        IF({$settledPair} = 1, NULL, NULLIF(CONCAT_WS(',', root.origin_entry, IF(root.found, root.id, NULL)), '')),
+                        {$settledPair} = 0 AND root.origin_entry IS NULL
+                   FROM (SELECT al.entry_id AS allocation_entry, al.source_entry, al.origin_entry, origin.root_id AS chain_root, {$s} AS supplier_id, COALESCE(re.id, al.source_entry) AS id,
+                                re.id IS NOT NULL AS found, re.entry_date AS origin_date, IF(re.id IS NULL, al.source_type, re.source_type) AS source_type,
+                                IF(re.id IS NULL, al.source_id, re.source_id) AS source_id
+                           FROM allocated_sources al
+                      LEFT JOIN doc_origins origin ON origin.id = al.source_entry
+                      LEFT JOIN journal_entries re ON re.supplier_id = {$s} AND re.id = COALESCE(origin.root_id, al.source_entry)) root
+                   JOIN sel ON sel.id = root.allocation_entry
+                   JOIN allocated_entries ae ON ae.entry_id = root.allocation_entry
+                   JOIN journal_entries je ON je.id = sel.id
+              {$ownerJoins}";
+            $sourceJoin = 'LEFT JOIN allocated_lines al ON al.line_id = fl.id
+                          LEFT JOIN allocated_sources asrc ON asrc.entry_id = fl.entry_id AND asrc.source_entry = al.source_entry';
+            $sourceKey = ' AND k.source_entry = COALESCE(asrc.source_entry, 0)';
+            $lineAmount = $shares ? 'IF(fl.review = 1, 0, fl.cents) / 100'
+                : "(CASE WHEN fl.side = 'debit' THEN fl.signed_amount ELSE -fl.signed_amount END) * (CASE WHEN ca.account_type = 'revenue' THEN -1 ELSE 1 END)";
+            $fromAllocation = "SUM(IF(k.source_entry <> 0, {$lineAmount}, 0))";
+            // Bez filtru dimenze se vyrovná i samotná alokace; na změně zdroje ani na zrušení mimo výběr pak nezávisí.
+            $counts = $shares ? '1' : "{$fromAllocation} <> 0";
+            $allocationColumns = "MAX(k.is_allocation = 1 AND k.source_entry = 0) AS allocation_unresolved,
+                               (MAX(k.source_gone) = 1 AND {$counts}) AS allocation_source_missing, GROUP_CONCAT(DISTINCT k.origin_entries) AS origin_entry_ids,
+                               GROUP_CONCAT(DISTINCT IF(k.is_allocation = 1, k.entry_id, NULL)) AS allocation_entry_ids, {$fromAllocation} AS allocation_amount";
+            $correctedOutside = "(MAX(k.source_entry = 0 AND k.corrected_outside) = 1 OR (MAX(k.source_entry <> 0 AND k.corrected_outside) = 1 AND {$counts}))";
+            $repEntry = 'k.rep_entry';
+        }
 
-        $sql = "SELECT g.doc_kind, g.doc_id, g.amount, g.first_entry_date, g.corrected_outside, g.mixed_sides, g.entry_ids, g.entry_labels, g.accounts, g.rep_id{$extra},
+        $sql = "SELECT g.doc_kind, g.doc_id, g.amount, g.first_entry_date, g.corrected_outside, g.mixed_sides, g.entry_ids, g.entry_labels, g.accounts, g.rep_id,
+                       g.allocation_unresolved, g.allocation_source_missing, g.allocation_entry_ids, g.origin_entry_ids, g.allocation_amount{$extra},
                        je.description,
                        -- Doklad smazaný po převzetí zůstává vlastníkem zápisů; číslo pak nese zápis.
                        COALESCE(CASE g.doc_kind
@@ -2750,14 +2821,16 @@ final class JournalEntryRepository
                        COALESCE(NULLIF(dcd.partner_ic, ''), NULLIF(dc.ic, ''), NULLIF(cd.partner_ic, ''), NULLIF(rev_cd.partner_ic, '')) AS partner_ic
                   FROM (SELECT k.doc_kind, k.doc_id,
                                {$measures},
-                               COALESCE(MIN(CASE WHEN k.is_root THEN k.entry_id END), MIN(k.entry_id)) AS rep_id,
-                               MIN(k.entry_date) AS first_entry_date, MAX(k.corrected_outside) AS corrected_outside,
+                               {$allocationColumns},
+                               COALESCE(MIN(CASE WHEN k.is_root THEN k.entry_id END), MIN({$repEntry})) AS rep_id,
+                               MIN(k.entry_date) AS first_entry_date, {$correctedOutside} AS corrected_outside,
                                GROUP_CONCAT(DISTINCT {$entryIds} ORDER BY k.entry_id) AS entry_ids,
                                GROUP_CONCAT(DISTINCT k.entry_label ORDER BY k.entry_label SEPARATOR ', ') AS entry_labels,
                                GROUP_CONCAT(DISTINCT ca.account_code ORDER BY ca.account_code SEPARATOR ', ') AS accounts
                           FROM {$source['lines']}
                           {$source['account']}
-                          JOIN ({$keys}) k ON k.entry_id = fl.entry_id
+                          {$sourceJoin}
+                          JOIN ({$keys}) k ON k.entry_id = fl.entry_id{$sourceKey}
                          GROUP BY k.doc_kind, k.doc_id
                         {$having}) g
                   -- Nejdřív skupiny dokladů, pak hlavička zápisu po primárním klíči. Bez
@@ -2774,10 +2847,10 @@ final class JournalEntryRepository
              LEFT JOIN currencies dccy ON dccy.id = COALESCE(di.currency_id, dpi.currency_id)
              LEFT JOIN clients dc ON dc.supplier_id = {$tenant} AND dc.id = COALESCE(di.client_id, dpi.vendor_id, doi.partner_id, did.partner_id)
                  LIMIT " . (max(1, $limit) + 1);
-        $sql = "WITH RECURSIVE {$source['with']}, {$origins}
+        $sql = "WITH RECURSIVE {$source['with']}, {$origins}{$allocated}
                 SELECT d.* FROM ({$sql}) d ORDER BY COALESCE(d.document_date, d.first_entry_date), d.rep_id";
         $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute([...$source['params'], $supplierId]);
+        $stmt->execute([...$source['with_params'], ...($joint ? [$allocations['entries'], $allocations['lines']] : []), ...$source['params'], $supplierId]);
         return array_map(static function (array $r) use ($shares): array {
             $r['doc_id'] = (int) $r['doc_id'];
             $r['entry_ids'] = $r['entry_ids'] === null ? [] : array_map('intval', explode(',', (string) $r['entry_ids']));
@@ -2791,6 +2864,12 @@ final class JournalEntryRepository
             $r['document_total'] = $r['document_total'] === null ? null : round((float) $r['document_total'], 2);
             $r['corrected_outside'] = (bool) $r['corrected_outside'];
             $r['mixed_sides'] = (bool) $r['mixed_sides'];
+            $r['allocation_unresolved'] = (bool) $r['allocation_unresolved'];
+            $r['allocation_source_missing'] = (bool) $r['allocation_source_missing'];
+            foreach (['allocation_entry_ids', 'origin_entry_ids'] as $ids) {
+                $r[$ids] = $r[$ids] === null ? [] : array_values(array_unique(array_map('intval', explode(',', (string) $r[$ids]))));
+            }
+            $r['allocation_amount'] = round((float) $r['allocation_amount'], 2);
             $r['reverse_charge'] = (bool) $r['reverse_charge'];
             $snapshot = json_decode((string) $r['partner_snapshot'], true);
             if (is_array($snapshot)) {
@@ -2898,7 +2977,7 @@ final class JournalEntryRepository
     }
 
     /**
-     * Řádky deníku pro soupisku jako odvozená tabulka `fl` (entry_id, supplier_id, account_id,
+     * Řádky deníku pro soupisku jako odvozená tabulka `fl` (id, entry_id, supplier_id, account_id,
      * side, signed_amount): s filtrem dimenze jen řádky s její hodnotou dílem rozpadu
      * ({@see DimensionFilter::lineSource()}), jinak všechny řádky firmy.
      *
@@ -2909,7 +2988,7 @@ final class JournalEntryRepository
     {
         $dimension = $filters['dimension'] ?? null;
         if (!$dimension instanceof DimensionFilter) {
-            return ['(SELECT fl.entry_id, fl.supplier_id, fl.account_id, fl.side, fl.signed_amount FROM journal_entry_lines fl WHERE fl.supplier_id = ?) fl', [$supplierId]];
+            return ['(SELECT fl.id, fl.entry_id, fl.supplier_id, fl.account_id, fl.side, fl.signed_amount FROM journal_entry_lines fl WHERE fl.supplier_id = ?) fl', [$supplierId]];
         }
         // Meze data jen zužují poddotaz dimenze, zápisy vybírá buildWhere(). Filtr jen na
         // období dostane jeho hranice, jinak by poddotaz četl celou historii firmy.

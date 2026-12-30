@@ -15,6 +15,7 @@ final readonly class JournalDocumentShares
     /** Odvozená tabulka dílů, parametr je {@see self::json()}. */
     public const TABLE = "JSON_TABLE(?, '$[*]' COLUMNS(
             entry_id BIGINT PATH '$.entry',
+            line_id BIGINT PATH '$.line',
             account_id BIGINT PATH '$.account',
             source_type VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci PATH '$.type',
             source_id BIGINT PATH '$.source',
@@ -33,9 +34,10 @@ final readonly class JournalDocumentShares
      * který se sčítá mezi díly v pořádku), `entry_label` = číslo zápisu a `document_no` = číslo
      * dokladu ze snímku; použijí se, jen když zápis (doklad) už není. Seskupení zná jeden doklad na
      * zápis: liší-li se snímky dílů, platí celý (typ, id i číslo) první, který nese id dokladu. Zápis společné
-     * alokace může spojovat víc faktur; smazat ho nejde, a existující zápis snímek dílu nepoužívá.
+     * alokace může spojovat víc faktur; smazat ho nejde, existující zápis snímek dílu nepoužívá a doklad
+     * dílu určí jeho `line_id` (řádek deníku). Bez něj zůstane díl alokace účetním zápisem ke kontrole.
      *
-     * @param iterable<array{entry_id:int, account_id:?int, source_type:?string, source_id:?int, date:?string, amount_cents:int, review:bool, reason:?string, entry_label?:?string, document_no?:?string}> $shares
+     * @param iterable<array{entry_id:int, line_id?:?int, account_id:?int, source_type:?string, source_id:?int, date:?string, amount_cents:int, review:bool, reason:?string, entry_label?:?string, document_no?:?string}> $shares
      */
     public static function of(iterable $shares): self
     {
@@ -43,7 +45,7 @@ final readonly class JournalDocumentShares
         foreach ($shares as $share) {
             // Prázdné hodnoty se vynechají: chybějící cesta je v JSON_TABLE NULL.
             $rows[] = array_filter([
-                'entry' => $share['entry_id'], 'account' => $share['account_id'], 'type' => $share['source_type'], 'source' => $share['source_id'],
+                'entry' => $share['entry_id'], 'line' => $share['line_id'] ?? null, 'account' => $share['account_id'], 'type' => $share['source_type'], 'source' => $share['source_id'],
                 'date' => $share['date'], 'cents' => $share['amount_cents'], 'review' => (int) $share['review'], 'reason' => $share['reason'],
                 'label' => $share['entry_label'] ?? null, 'number' => $share['document_no'] ?? null,
             ], static fn(int|string|null $value): bool => $value !== null);
