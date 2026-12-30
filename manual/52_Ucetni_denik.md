@@ -775,11 +775,13 @@ je ve složce jen jednou. Soubory bankovního pohybu, vypořádání nebo uzavř
 z banky, pohybu GoPay a pokladního dokladu, které jsou samy řádkem soupisky, vyžadují i oprávnění k bance nebo k pokladně. Totéž platí pro bankovní
 nebo pokladní zápis bez vazby na pohyb či doklad, například po převodu z jiného programu.
 K vypořádání a uzavření platby kartou, výplatě mezd a výplatě z GoPay se přiloží i soubory připojené
-k jejich bankovnímu pohybu. Zaplatil-li jeden pohyb víc výplat, je soubor v balíčku jednou, u prvního jejich
-řádku. Ostatní mají stav **Doloženo společným souborem** s odkazem na jeho složku. Takové potvrzení může
-obsahovat výplaty jiných lidí, proto ho před předáním balíčku zkontrolujte; řádky uvádí **Kontrolní seznam**.
-K platbě, vratce a poplatku GoPay ne: pohyb výplaty je souhrn celého
-vyúčtování. PDF výpisu z banky ani vyúčtování GoPay se k nim
+k jejich bankovnímu pohybu. K platbě, vratce a poplatku GoPay ne: pohyb výplaty je souhrn celého
+vyúčtování. Má-li jeden pohyb v soupisce víc řádků (hromadná výplata mezd, platba kartou
+a její vypořádání), je soubor v balíčku jednou, u prvního z nich. Ostatní mají stav **Doloženo společným souborem**
+s odkazem na jeho složku. Potvrzení hromadné výplaty může obsahovat údaje jiných lidí, proto ho před předáním
+balíčku zkontrolujte; takové řádky uvádí **Kontrolní seznam**.
+
+PDF výpisu z banky ani vyúčtování GoPay se k řádkům, které jsou samy platbou,
 nepřikládá ani tehdy, když je k pohybu připojené, a s ním ani jeho podpis a další soubory téhož dokumentu;
 pohyb doložte potvrzením o platbě nahraným jako samostatný dokument.
 
@@ -788,10 +790,10 @@ dokladů a ostatních položek.
 
 Soupiska v balíčku má navíc sloupec **Podklady v balíčku** s odkazem na složku a sloupec
 **Stav podkladu**: originál přiložen, bez originálu v evidenci, originál nepřístupný (chybí
-oprávnění), vystavená v aplikaci (originál nepřiložen) nebo soubor chybí v úložišti. List
+oprávnění), vystavená v aplikaci (originál nepřiložen), doloženo společným souborem nebo soubor chybí v úložišti. List
 **Kontrolní seznam** shrnuje, které řádky je potřeba doložit jinak: doklady bez originálu,
 nepřístupné podklady, bankovní pohyby a pohyby GoPay (výpis z banky ani vyúčtování se nepřikládá, protože obsahuje i jiné
-pohyby), přijaté doklady s úhradou bez podkladu, řádky ze sloupce **K ověření** a počet
+pohyby), potvrzení hromadných výplat ke kontrole, přijaté doklady a ostatní položky s úhradou bez podkladu, řádky ze sloupce **K ověření** a počet
 nezaúčtovaných konceptů.
 
 U přijatých faktur, účtenek, záloh, daňových dokladů k platbě, dobropisů a ostatních pohledávek
@@ -818,6 +820,14 @@ zálohou*, *Záloha neuhrazena*, *Přeplaceno*, *Započteno na fakturu* nebo *Ne
 částečně (jistina uhrazená celá, nezaplacený úrok nebo poplatek 70,00 CZK)*. Účetní doklad PDF ukazuje jen
 jistinu, zbytek k úhradě na něm proto být nemusí. Stornovaná úhrada se nepočítá a na listu **Úhrady** není.
 Úhrady položek vidíte s právem číst ostatní pohledávky a závazky.
+
+Položka založená ze zůstatku ručního zápisu nebo interního dokladu vlastní zápis nemá. Její úhradu, dokumenty
+i doklady o úhradě proto najdete u řádku toho zápisu. Text ve sloupci **Úhrada** jmenuje položku a platí pro ni,
+ne pro celý zápis: například *Uhrazeno (položka OZ-1 na 40,00 CZK, ne celý zápis)*. Je-li ze zápisu položek víc,
+sloupec uvede jejich počet a nejhorší stav v pořadí *Neuhrazeno*, *Uhrazeno částečně*, *Přeplaceno*, *Uhrazeno*;
+úhrady všech jsou na listu **Úhrady**. Dokument připojený k položce dokládá zápis, jen když položka kryje celou
+jeho částku; jinak se přiloží a řádek zůstane mezi doklady bez originálu. Je-li zápis sám platbou (například přijatá
+půjčka zapsaná z výpisu), úhradu položky řádek neuvádí; najdete ji v detailu položky.
 
 **Doklady o úhradě v balíčku.** Volba **Přidat doklady o úhradě** je ve výchozím stavu
 vypnutá. Přidá do složky dokladu podsložku `uhrady` se soubory připojenými:

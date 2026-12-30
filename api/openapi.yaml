@@ -23046,8 +23046,10 @@ paths:
         bankovním pohybem, vypořádáním nebo uzavřením platby kartou, výplatou mezd z banky, pohybem GoPay
         či pokladním dokladem (nebo zápisem takové platby bez
         vazby na ni), i `bank` nebo `cash`, a bez PDF výpisu z banky, jeho podpisu a dalších souborů);
-        soubor bankovního pohybu společného pro víc řádků (hromadná výplata mezd) je jen u prvního z nich, ostatní
-        na jeho složku odkazují; řádek bez přístupu zůstane se stavem bez souboru. U přijatých dokladů a ostatních pohledávek a závazků soupiska uvádí
+        soubor bankovního pohybu společného pro víc řádků (hromadná výplata mezd, platba kartou a její vypořádání) je jen u prvního z nich v daném balíčku,
+        ostatní mají stav „Doloženo společným souborem“ a na jeho složku odkazují; řádek bez přístupu zůstane se stavem bez souboru.
+        Dokument položky založené ze zůstatku zápisu se přiloží k řádku zápisu; kryje-li položka jen část zápisu,
+        zůstane řádek ve stavu „Bez originálu v evidenci“. U přijatých dokladů a ostatních pohledávek a závazků (i založených ze zůstatku zápisu, tam u řádku zápisu) soupiska uvádí
         i sloupce Úhrada a Doložení úhrady a list Úhrady s evidovanými úhradami. `include_payments`
         přidá do podsložky `uhrady/` soubory připojené k bankovnímu pohybu, pokladnímu dokladu a zápisu
         platby (i k úhradám zálohové faktury), u pokladního dokladu vystaveného v aplikaci bez souboru

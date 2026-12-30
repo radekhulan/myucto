@@ -282,6 +282,7 @@ final class JournalDocumentPackageService
         if ($list['documents'] === []) {
             throw new ReportException('empty_selection', 'Filtru neodpovídá žádný doklad s částkou k doložení.', 422);
         }
+        $list['documents'] = $this->payments->withOriginItems($supplierId, $list['documents']);
         $items = $this->collect($supplierId, $userId, $list['documents'], $access, $forWorker);
         $bytes = 0;
         foreach ($items as $item) {
@@ -328,7 +329,8 @@ final class JournalDocumentPackageService
             $files = $this->paymentFiles->forRows($supplierId, $userId, $payments['rows'], $access, $readFiles);
             foreach ($payments['rows'] as $row) {
                 if ($row['source'] !== null) {
-                    $sources[$row['index'] - 1][JournalDocumentPaymentFiles::key($row['source'])] = $files[JournalDocumentPaymentFiles::rowKey($row)];
+                    $key = JournalDocumentPaymentFiles::rowKey($row);
+                    $sources[$row['index'] - 1][$key] = $files[$key];
                 }
             }
         }
@@ -347,10 +349,14 @@ final class JournalDocumentPackageService
     {
         $idsByKind = [];
         $entryIds = [];
+        $itemIds = [];
         foreach ($documents as $doc) {
             $idsByKind[(string) $doc['doc_kind']][] = (int) $doc['doc_id'];
             array_push($entryIds, ...$doc['entry_ids']);
+            // Dokumenty položky založené ze zůstatku zápisu patří k řádku toho zápisu.
+            array_push($itemIds, ...array_keys($doc['origin_items'] ?? []));
         }
+        $itemIds = array_values(array_unique([...$itemIds, ...($idsByKind['other_item'] ?? [])]));
         $entryIds = array_values(array_unique($entryIds));
 
         $purchase = $this->purchaseOriginals($supplierId, $idsByKind['purchase_invoice'] ?? []);
@@ -361,7 +367,11 @@ final class JournalDocumentPackageService
         $dms = [];
         // Po dávkách jako ostatní dotazy balíčku (zápisů s řetězci oprav může být několik tisíc).
         foreach ([...self::ENTITY_TYPES, 'entry' => 'journal_entry'] as $kind => $entityType) {
-            foreach (array_chunk($kind === 'entry' ? $entryIds : ($idsByKind[$kind] ?? []), 500) as $chunk) {
+            foreach (array_chunk(match ($kind) {
+                'entry'      => $entryIds,
+                'other_item' => $itemIds,
+                default      => $idsByKind[$kind] ?? [],
+            }, 500) as $chunk) {
                 foreach ($this->documents->listByEntities($supplierId, $entityType, $chunk, $viewer) as $row) {
                     $dms[$kind][$row['entity_id']][] = $row;
                 }
@@ -422,6 +432,7 @@ final class JournalDocumentPackageService
             $files = [];
             $fileMissing = false;
             $seen = [];
+            $ofEntry = [];
             // O souborech řádku, který je sám platbou, rozhoduje JournalDocumentPaymentFiles::select().
             $payment = $payments[$i] ?? null;
 
@@ -478,7 +489,7 @@ final class JournalDocumentPackageService
                         $seen[$file['sha256']] = true;
                         $files[] = ['kind' => 'document', 'document_id' => $row['id'],
                             'name' => $file['original_name'] ?? $row['original_name'],
-                            'size' => $file['size_bytes'], 'sha256' => $file['sha256'], 'filename' => $file['filename']];
+                            'size' => $file['size_bytes'], 'sha256' => $file['sha256'], 'filename' => $file['filename'], 'part' => $row['part'] ?? false];
                     }
                 }
             }
@@ -499,6 +510,7 @@ final class JournalDocumentPackageService
             }
             foreach ($payment === null ? $doc['entry_ids'] : [] as $entryId) {
                 foreach ($attachments[$entryId] ?? [] as $row) {
+                    $ofEntry[$row['sha256']] = true;
                     if (isset($seen[$row['sha256']])) {
                         continue;
                     }
@@ -508,9 +520,12 @@ final class JournalDocumentPackageService
                 }
             }
             // Dokument, který přišel i přes zápis položky, nepřístupný není.
-            if ($kind === 'other_item' && array_any($hiddenItems[$id] ?? [], static fn (array $row): bool => !isset($seen[$row['sha256']]))) {
+            $hidden = array_merge([], ...array_map(static fn (int $item): array => $hiddenItems[$item] ?? [], $kind === 'other_item' ? [$id] : array_keys($doc['origin_items'] ?? [])));
+            if (array_any($hidden, static fn (array $row): bool => !isset($seen[$row['sha256']]))) {
                 $denied = true;
             }
+            // Stejný soubor přiložený i k zápisu je podklad zápisu.
+            $files = array_map(static fn (array $f): array => isset($ofEntry[$f['sha256']]) ? ['part' => false] + $f : $f, $files);
             $present = array_values(array_filter($files, static fn (array $f): bool => !($f['kind'] === 'original' && $f['path'] === null)));
             $presentSha = array_fill_keys(array_column($present, 'sha256'), true);
             foreach ($files as $file) {
@@ -522,10 +537,11 @@ final class JournalDocumentPackageService
             }
 
             $accountingType = self::ACCOUNTING_DOCUMENT_TYPES[$kind] ?? null;
+            // Příloha vydané faktury (výkaz práce) originálem faktury není.
+            $originals = array_filter($present, static fn (array $f): bool => $f['kind'] !== 'invoice_attachment');
+            $partOnly = $originals !== [] && array_all($originals, static fn (array $f): bool => $f['part'] ?? false);
             $status = match (true) {
-                // Příloha vydané faktury (výkaz práce) originálem faktury není.
-                array_filter($present, static fn (array $f): bool => $f['kind'] !== 'invoice_attachment') !== []
-                                                                 => self::STATUS_ATTACHED,
+                $originals !== [] && !$partOnly                  => self::STATUS_ATTACHED,
                 $fileMissing                                     => self::STATUS_FILE_MISSING,
                 ($shared[$i]['holder'] ?? $i) !== $i             => self::STATUS_SHARED,
                 // Originálem faktury vystavené v aplikaci je aplikace; nepřístupné přílohy uvede poznámka.
@@ -568,6 +584,13 @@ final class JournalDocumentPackageService
         foreach ($doc['entry_ids'] as $entryId) {
             array_push($linked, ...($dms['entry'][$entryId] ?? []));
         }
+        // Podklad položky, která kryje jen část zápisu, zápis nedokládá; je poslední, aby stejný soubor
+        // připojený i k zápisu samotnému zůstal podkladem zápisu.
+        $origins = $doc['origin_items'] ?? [];
+        arsort($origins);
+        foreach ($origins as $itemId => $whole) {
+            array_push($linked, ...array_map(static fn (array $row): array => $row + ['part' => !$whole], $dms['other_item'][$itemId] ?? []));
+        }
         return $linked;
     }
 
@@ -578,7 +601,7 @@ final class JournalDocumentPackageService
      * se o společném souboru nedozví nikdo, kdo ho sám nesmí dostat.
      *
      * @param array<int,array<string,mixed>> $payments řádek → výsledek {@see JournalDocumentPaymentFiles::select()}, soubory ostatních řádků se odeberou
-     * @return array<int, array{holder:int, shas:list<string>, payouts:int, payroll:bool}> řádek → řádek se souborem a počet plateb pohybu
+     * @return array<int, array{holder:int, shas:list<string>, count:int, payroll:bool}> řádek → řádek se souborem a počet výplat pohybu, bez hromadné výplaty počet řádků
      */
     private function shareMovementFiles(int $supplierId, array &$payments): array
     {
@@ -593,10 +616,12 @@ final class JournalDocumentPackageService
         $payouts = $this->paymentFiles->payrollPayouts($supplierId, array_keys($byMovement));
         $out = [];
         foreach ($byMovement as $tx => $rows) {
-            $count = max($payouts[$tx] ?? 0, count($rows));
+            // Údaje jiných osob nese jen hromadná výplata; platba kartou má víc řádků, ale je jedna.
+            $payroll = ($payouts[$tx] ?? 0) > 1;
+            $count = $payroll ? $payouts[$tx] : count($rows);
             $holder = array_key_first($rows);
             foreach ($count > 1 ? $rows : [] as $i => $shas) {
-                $out[$i] = ['holder' => $holder, 'shas' => $shas, 'payouts' => $count, 'payroll' => ($payouts[$tx] ?? 0) > 0];
+                $out[$i] = ['holder' => $holder, 'shas' => $shas, 'count' => $count, 'payroll' => $payroll];
                 if ($i !== $holder) {
                     $payments[$i]['files'] = array_values(array_filter($payments[$i]['files'], static fn (array $f): bool => !isset($f['movement'])));
                 }
@@ -778,6 +803,7 @@ final class JournalDocumentPackageService
                 // Soubor pojmenovaný jako podsložka by po rozbalení na Windows kolidoval.
                 $used = $withPayments ? [rtrim(self::PAYMENTS_FOLDER, '/') => true] : [];
                 $names = [];
+                $partAdded = false;
                 foreach ($item['files'] as $file) {
                     $source = $this->sourcePath($supplierId, $file);
                     if ($source === null) {
@@ -791,7 +817,9 @@ final class JournalDocumentPackageService
                         $bytes += (int) (@filesize($source) ?: 0);
                         $names[] = basename($entry);
                         $packedShas[$n][(string) $file['sha256']] = true;
-                        if ($file['kind'] !== 'invoice_attachment') {
+                        if ($file['part'] ?? false) {
+                            $partAdded = true;
+                        } elseif ($file['kind'] !== 'invoice_attachment') {
                             $items[$n]['original_added'] = true;
                         }
                     }
@@ -817,13 +845,20 @@ final class JournalDocumentPackageService
                 if ($item['status'] === self::STATUS_ATTACHED && !($items[$n]['original_added'] ?? false)) {
                     $items[$n]['status'] = self::STATUS_FILE_MISSING;
                 }
+                $items[$n]['part_only'] = $partAdded && !($items[$n]['original_added'] ?? false);
                 $items[$n]['names'] = $names;
-                // Řádek hromadné platby dokládá soubor u jiného řádku, jen když se tam opravdu uložil.
-                if (($item['shared']['holder'] ?? $n) !== $n) {
+                // Společný soubor pohybu platí, jen když se u prvního řádku opravdu uložil; jinak o něm řádek mlčí.
+                if ($item['shared'] !== null) {
                     $lost = array_diff($item['shared']['shas'], array_keys($packedShas[$item['shared']['holder']] ?? []));
-                    $items[$n]['file_missing'] = $item['file_missing'] || $lost !== [];
-                    if ($item['status'] === self::STATUS_SHARED && count($lost) === count($item['shared']['shas'])) {
-                        $items[$n]['status'] = self::STATUS_FILE_MISSING;
+                    $items[$n]['file_missing'] = $items[$n]['file_missing'] || $lost !== [];
+                    if (count($lost) === count($item['shared']['shas'])) {
+                        $items[$n]['shared'] = null;
+                        if ($item['status'] === self::STATUS_SHARED) {
+                            $items[$n]['status'] = self::STATUS_FILE_MISSING;
+                        }
+                    } elseif ($items[$n]['status'] === self::STATUS_FILE_MISSING) {
+                        // Vlastní soubor řádku se ztratil, platbu dál dokládá společný.
+                        $items[$n]['status'] = self::STATUS_SHARED;
                     }
                 }
                 foreach ($this->packPaymentFiles($zip, $supplierId, $item['folder'], $payments['sources'][$n] ?? [], $absDir, $cashPrints, $tempFiles) as $key => $packed) {
@@ -953,6 +988,7 @@ final class JournalDocumentPackageService
         $out = [];
         $used = [];
         $bySha = [];
+        $prints = [];
         $add = static function (string $path, string $name) use ($zip, $folder, &$used): ?string {
             $entry = self::uniqueName(self::fileName($name, self::FILE_NAME_MAX - strlen(self::PAYMENTS_FOLDER)), $used);
             return $zip->addFile($path, $folder . '/' . self::PAYMENTS_FOLDER . $entry) ? $entry : null;
@@ -977,9 +1013,12 @@ final class JournalDocumentPackageService
                         }
                         $cashPrints[$id] = self::tempFile($absDir, $this->cashDocumentPdf->render($data), $tempFiles);
                     }
-                    $name = $add($cashPrints[$id], 'pokladni-doklad.pdf');
-                    if ($name !== null) {
+                    // Jeden pokladní doklad může v témže řádku soupisky hradit víc položek.
+                    if (($name = $prints[$id] ?? null) === null && ($name = $add($cashPrints[$id], 'pokladni-doklad.pdf')) !== null) {
+                        $prints[$id] = $name;
                         $out[$key]['added'][] = $cashPrints[$id];
+                    }
+                    if ($name !== null) {
                         $out[$key]['names'][] = $name;
                     }
                 } catch (\Throwable $e) {
@@ -1018,7 +1057,7 @@ final class JournalDocumentPackageService
         $byItem = [];
         foreach ($payments['rows'] as $i => $row) {
             $n = $row['index'] - 1;
-            $file = $row['source'] !== null ? $payments['sources'][$n][JournalDocumentPaymentFiles::key($row['source'])] : null;
+            $file = $row['source'] !== null ? $payments['sources'][$n][JournalDocumentPaymentFiles::rowKey($row)] : null;
             $byItem[$n][] = $file;
             $names = $file['names'] ?? [];
             $payments['rows'][$i]['files'] = $names !== [] ? self::cellList($names) : null;
@@ -1187,8 +1226,11 @@ final class JournalDocumentPackageService
         }
         if ($item['shared'] !== null && $item['status'] !== self::STATUS_FILE_MISSING) {
             $holder = $items[$item['shared']['holder']];
-            $extra[] = 'potvrzení společné pro ' . $item['shared']['payouts'] . ($item['shared']['payroll'] ? ' výplat' : ' plateb')
+            $extra[] = ($item['shared']['payroll'] ? 'potvrzení společné pro víc výplat a odvodů (' : 'soubor společný pro víc řádků soupisky (') . $item['shared']['count'] . ')'
                 . ($holder['index'] !== $item['index'] ? ' je ve složce ' . $holder['folder'] : '');
+        }
+        if ($item['part_only'] ?? false) {
+            $extra[] = 'přiložený podklad patří ostatní položce, ne celému zápisu';
         }
         if ($item['partly_denied']) {
             $extra[] = 'část podkladů nepřístupná (chybí oprávnění)';
@@ -1222,7 +1264,7 @@ final class JournalDocumentPackageService
             'issued'        => ['Vystavené faktury bez přiloženého originálu (doklad je vystavený v aplikaci)', []],
             'bank'          => ['Bankovní pohyby: výpis z banky se nepřikládá (obsahuje i jiné pohyby), doložte potvrzením o platbě', []],
             'gopay'         => ['Pohyby GoPay: vyúčtování se nepřikládá (obsahuje i jiné pohyby), doložte jiným dokladem k platbě nebo poplatku', []],
-            'shared'        => ['Potvrzení společné pro víc plateb (před předáním balíčku ho zkontrolujte, může obsahovat údaje jiných osob)', []],
+            'shared'        => ['Potvrzení společné pro víc výplat a odvodů (před předáním balíčku ho zkontrolujte, může obsahovat údaje jiných osob)', []],
             'payment'       => ['Úhrada bez podkladu (doklad neuhrazený nebo úhrada v evidenci chybí či není úplná, viz sloupec „Úhrada“ soupisky)', []],
             'payment_denied' => ['Úhrada nehodnocena (chybí oprávnění k přijatým fakturám nebo ostatním pohledávkám a závazkům)', []],
             ...($withPayments ? [
@@ -1252,7 +1294,7 @@ final class JournalDocumentPackageService
             if ($item['file_missing'] && $item['status'] !== self::STATUS_FILE_MISSING) $add('file_missing');
             if ($item['statement']) $add('bank');
             if ($item['gopay'] ?? false) $add('gopay');
-            if (($item['shared'] ?? null) !== null) $add('shared');
+            if ($item['shared']['payroll'] ?? false) $add('shared');
             if ($item['payment_missing'] ?? false) $add('payment');
             if ($item['payment_denied'] ?? false) $add('payment_denied');
             if ($withPayments) {

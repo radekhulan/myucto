@@ -28,4 +28,17 @@ trait InsertsPayrollPaymentMatch
         return $exec("INSERT INTO payroll_payment_matches (supplier_id, liability_id, bank_statement_id, bank_transaction_id, event_kind, amount_minor, idempotency_key_hash)
                       VALUES (?, ?, ?, ?, 'matched', 10000, ?)", [$supplierId, $liability, (int) $statement->fetchColumn(), $tx, random_bytes(32)]);
     }
+
+    /** Vrácení celé spárované částky jiným pohybem opačného směru. */
+    private function reversePayrollPaymentMatch(PDO $pdo, int $matchId, int $tx): int
+    {
+        // Údaje předem: spoušť zapisuje do bank_transactions, INSERT … SELECT z ní proto skončí chybou 1442.
+        $source = $pdo->prepare('SELECT m.supplier_id, m.liability_id, (SELECT statement_id FROM bank_transactions WHERE id = ?) AS statement_id, m.amount_minor FROM payroll_payment_matches m WHERE m.id = ?');
+        $source->execute([$tx, $matchId]);
+        [$supplierId, $liability, $statement, $amount] = $source->fetch(PDO::FETCH_NUM);
+        $pdo->prepare("INSERT INTO payroll_payment_matches (supplier_id, liability_id, bank_statement_id, bank_transaction_id, event_kind, source_match_id, amount_minor, idempotency_key_hash)
+                       VALUES (?, ?, ?, ?, 'reversed', ?, ?, ?)")
+            ->execute([$supplierId, $liability, $statement, $tx, $matchId, -(int) $amount, random_bytes(32)]);
+        return (int) $pdo->lastInsertId();
+    }
 }

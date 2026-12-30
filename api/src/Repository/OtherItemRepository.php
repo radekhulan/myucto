@@ -456,13 +456,13 @@ final class OtherItemRepository
      * položka s doplacenou jistinou a nezaplaceným úrokem nebo poplatkem splátek je otevřená.
      *
      * @param list<int> $itemIds
-     * @return array<int, array{side:string, status:string, currency:string, amount:float, paid:float, remaining:float, charges_paid:float, charges_remaining:float, open:bool}>
+     * @return array<int, array{number:string, side:string, status:string, currency:string, amount:float, paid:float, remaining:float, charges_paid:float, charges_remaining:float, open:bool}>
      */
     public function paymentStatesFor(array $itemIds, int $supplierId): array
     {
         $out = [];
         foreach (array_chunk(array_values(array_unique($itemIds)), 500) as $chunk) {
-            $stmt = $this->db->pdo()->prepare('SELECT oi.id, oi.side, oi.status, UPPER(oi.currency) AS currency, oi.amount, oi.settled_outside_amount AS outside, '
+            $stmt = $this->db->pdo()->prepare('SELECT oi.id, oi.side, oi.status, oi.document_no, UPPER(oi.currency) AS currency, oi.amount, oi.settled_outside_amount AS outside, '
                 . self::PAID_SQL . ' AS paid, ' . self::PLANNED_CHARGES_SQL . ' AS charges, ' . self::PAID_CHARGES_SQL . ' AS charges_paid, '
                 . self::OPEN_PAYMENT_SQL . ' AS is_open
                   FROM other_items oi
@@ -471,6 +471,7 @@ final class OtherItemRepository
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
                 $paid = round((float) $r['paid'] + (float) $r['outside'], 2);
                 $out[(int) $r['id']] = [
+                    'number'            => trim((string) $r['document_no']) !== '' ? trim((string) $r['document_no']) : '#' . $r['id'],
                     'side'              => (string) $r['side'],
                     'status'            => (string) $r['status'],
                     'currency'          => (string) $r['currency'],
@@ -481,6 +482,50 @@ final class OtherItemRepository
                     'charges_remaining' => max(round((float) $r['charges'] - (float) $r['charges_paid'], 2), 0.0),
                     'open'              => (bool) $r['is_open'],
                 ];
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Položky založené ze zůstatku zápisu: vlastní zápis nemají, jejich předpisem je řádek zápisu
+     * (vazba `origin`, {@see OtherItemService::hasJournalOrigin()}). Zrušený předpis (storno položky) se nepočítá.
+     *
+     * Celý zápis se posuzuje za každou položku zvlášť, ne za všechny dohromady jako v JournalEntryDocuments::originItems():
+     * tam jde o to, komu zápis patří, tady o to, zda stav a podklad jedné položky vypovídají o celém zápisu.
+     *
+     * @param list<int> $entryIds
+     * @return array<int, array<int,bool>> zápis → položka → odpovídá její předpis celému zápisu?
+     */
+    public function originItemsOf(array $entryIds, int $supplierId): array
+    {
+        $out = [];
+        foreach (array_chunk(array_values(array_unique($entryIds)), 500) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            // Indexy zápisu jsou vynucené jako v JournalEntryDocuments::originItems(): bez nich smí optimalizátor číst celou firmu.
+            $stmt = $this->db->pdo()->prepare(
+                "SELECT a.entry_id, a.doc_id, SUM(a.amount) AS amount
+                   FROM journal_settlement_allocations a FORCE INDEX (uq_jsa_line_doc)
+                  WHERE a.supplier_id = ? AND a.entry_id IN ({$in}) AND a.doc_type = 'other_item' AND a.kind = 'origin' AND a.released_on IS NULL
+                  GROUP BY a.entry_id, a.doc_id
+                  ORDER BY a.entry_id, a.doc_id"
+            );
+            $stmt->execute([$supplierId, ...$chunk]);
+            $origins = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            if ($origins === []) {
+                continue;
+            }
+            $entries = array_values(array_unique(array_column($origins, 'entry_id')));
+            // Částka zápisu se sčítá jednou za zápis, ne za každou položku; červené storno ji snižuje.
+            $stmt = $this->db->pdo()->prepare(
+                "SELECT l.entry_id, SUM(l.signed_amount) FROM journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry)
+                  WHERE l.supplier_id = ? AND l.entry_id IN (" . implode(',', array_fill(0, count($entries), '?')) . ") AND l.side = 'debit'
+                  GROUP BY l.entry_id"
+            );
+            $stmt->execute([$supplierId, ...$entries]);
+            $totals = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+            foreach ($origins as $r) {
+                $out[(int) $r['entry_id']][(int) $r['doc_id']] = abs((float) $r['amount'] - (float) ($totals[$r['entry_id']] ?? 0)) < 0.005;
             }
         }
         return $out;
