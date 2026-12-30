@@ -1075,6 +1075,7 @@ final class JournalDocumentPackageService
                         // Místo na disku potřebuje ZIP, který se teprve uloží.
                         @unlink($part['path']);
                     }
+                    $tempFiles = array_values(array_diff($tempFiles, array_column($merged['parts'] ?? [], 'path')));
                     if ($e->reason === DocumentMergeException::CANCELLED) {
                         $this->abandon($zip, $absPath, $jobId, $userId, $supplierId);
                         return;

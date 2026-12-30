@@ -6,7 +6,6 @@ namespace MyInvoice\Tests\Unit\Service\Pdf\DocumentMerge;
 
 use Mpdf\Mpdf;
 use Mpdf\Output\Destination;
-use MyInvoice\Service\Import\ImageToPdfConverter;
 use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeException;
 use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeLimits;
 use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeService;
@@ -458,7 +457,7 @@ final class DocumentMergeServiceTest extends TestCase
     {
         file_put_contents($this->in . '/vstup', $bytes());
         $code = 'require $argv[1]; $s = new ' . DocumentMergeService::class . '(new ' . MergeSourcePreparer::class . '(new ' . PopplerPdfConverter::class . '(' . var_export(self::NO_POPPLER, true) . '), new '
-            . ImageToPdfConverter::class . '(), new ' . ImagickPdfWriter::class . '())); $r = $s->merge(["title" => "T"], [["folder" => "D", "title" => "D", "files" => [["path" => $argv[2] . "/vstup", "entry" => "D/a"]]]], $argv[3], PHP_INT_MAX, fn () => true);'
+            . ImagickPdfWriter::class . '())); $r = $s->merge(["title" => "T"], [["folder" => "D", "title" => "D", "files" => [["path" => $argv[2] . "/vstup", "entry" => "D/a"]]]], $argv[3], PHP_INT_MAX, fn () => true);'
             . ' echo json_encode($r["files"]["D/a"]["reason"]);';
         $process = proc_open([PHP_BINARY, '-d', 'memory_limit=160M', '-d', 'display_errors=1', '-r', $code, '--', dirname(__DIR__, 5) . '/vendor/autoload.php', $this->in, $this->out],
             [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
@@ -505,7 +504,7 @@ final class DocumentMergeServiceTest extends TestCase
         foreach ([$annotated, SyntheticPdf::build(['X'], compressed: true)] as $pdf) {
             file_put_contents($this->in . '/a.pdf', $pdf);
             $seconds = 10.0;
-            $this->assertFails(DocumentMergeException::FAILED, fn () => (new MergeSourcePreparer(new PopplerPdfConverter(self::NO_POPPLER), new ImageToPdfConverter(), new ImagickPdfWriter()))
+            $this->assertFails(DocumentMergeException::FAILED, fn () => (new MergeSourcePreparer(new PopplerPdfConverter(self::NO_POPPLER), new ImagickPdfWriter()))
                 ->prepare($this->in . '/a.pdf', new DocumentMergeLimits(), $seconds, static fn (): string => '/dev/full', static fn () => null));
         }
     }
@@ -533,7 +532,7 @@ final class DocumentMergeServiceTest extends TestCase
         }
         // Výstup služby na plný disk: tempnam() vrátí odkaz na /dev/full.
         $method = new \ReflectionMethod(DocumentMergeService::class, 'compose');
-        $service = new DocumentMergeService(new MergeSourcePreparer(new PopplerPdfConverter(self::NO_POPPLER), new ImageToPdfConverter(), new ImagickPdfWriter()));
+        $service = new DocumentMergeService(new MergeSourcePreparer(new PopplerPdfConverter(self::NO_POPPLER), new ImagickPdfWriter()));
         $files = [];
         $this->assertFails(DocumentMergeException::FAILED, static function () use ($method, $service, &$files): void {
             $method->invokeArgs($service, ['/dev/full', 0, [[['document' => 0, 'files' => [], 'continued' => false, 'last' => true]]], ['title' => 'T'],
@@ -824,6 +823,63 @@ final class DocumentMergeServiceTest extends TestCase
         $timeout = new \ReflectionMethod(ImagickPdfWriter::class, 'timeout');
         self::assertSame(30, $timeout->invoke(null, 0x712));
         self::assertGreaterThan(86_400 * 365, $timeout->invoke(null, 0x69C));
+    }
+
+    /** Drobný text musí zůstat čitelný: obrázek se nezmenšuje jako pro AI vytěžení. */
+    public function testImagesKeepTheirResolution(): void
+    {
+        $receipt = imagecreatetruecolor(800, 5000);
+        $photo = imagecreatetruecolor(4000, 3000);
+        for ($i = 0; $i < 40_000; $i++) {
+            imagefilledrectangle($photo, $x = random_int(0, 3999), $y = random_int(0, 2999), $x + 9, $y + 9, random_int(0, 0xFFFFFF));
+        }
+        foreach (['uctenka.png' => [$receipt, imagepng(...), 800, 5000], 'uctenka.webp' => [$receipt, imagewebp(...), 800, 5000], 'uctenka.jpg' => [$receipt, imagejpeg(...), 800, 5000],
+            'fotka.jpg' => [$photo, static fn ($i) => imagejpeg($i, null, 95), 3464, 2598]] as $name => [$image, $write, $width, $height]) {
+            ob_start();
+            $write($image);
+            $result = $this->merge([$this->document('0001-X', [$name => (string) ob_get_clean()])]);
+            self::assertSame([null, []], [$result['files']['0001-X/' . $name]['reason'], $result['files']['0001-X/' . $name]['missing']], $name);
+            self::assertMatchesRegularExpression("~/Width {$width}\\s*/Height {$height}|/Height {$height}\\s*/Width {$width}~", (string) file_get_contents($result['parts'][0]['path']), $name);
+            $this->clean($result);
+        }
+    }
+
+    public function testTransparentImageHasWhiteBackground(): void
+    {
+        $this->requirePoppler();
+        $image = imagecreatetruecolor(300, 400);
+        imagealphablending($image, false);
+        imagesavealpha($image, true);
+        imagefilledrectangle($image, 0, 0, 299, 399, imagecolorallocatealpha($image, 0, 0, 0, 127));
+        imagefilledrectangle($image, 0, 0, 100, 100, imagecolorallocatealpha($image, 0, 0, 0, 0));
+        foreach (['png' => imagepng(...), 'webp' => imagewebp(...)] as $name => $write) {
+            ob_start();
+            $write($image);
+            $result = $this->merge([$this->document('0001-X', ['a.' . $name => (string) ob_get_clean()])]);
+            [$dark, $light] = $this->corner($result['parts'][0]['path'], 3);
+            self::assertLessThan(60, $dark, $name);
+            self::assertGreaterThan(230, $light, $name);
+            $this->clean($result);
+        }
+    }
+
+    public function testCutOffImageIsReported(): void
+    {
+        $image = imagecreatetruecolor(300, 400);
+        imagefilledellipse($image, 150, 200, 200, 300, 0xFF8800);
+        foreach (['jpg' => imagejpeg(...), 'gif' => imagegif(...)] as $name => $write) {
+            ob_start();
+            $write($image);
+            $bytes = (string) ob_get_clean();
+            self::assertSame(['konec obrázku, soubor není celý'], $this->single('a.' . $name, substr($bytes, 0, intdiv(strlen($bytes) * 2, 3)))['missing'], $name);
+            self::assertSame([], $this->single('b.' . $name, $bytes . 'data navic')['missing'], $name);
+        }
+        foreach (['png' => imagepng(...), 'webp' => imagewebp(...)] as $name => $write) {
+            ob_start();
+            $write($image);
+            $bytes = (string) ob_get_clean();
+            self::assertSame(MergeSource::DAMAGED, $this->single('c.' . $name, substr($bytes, 0, intdiv(strlen($bytes) * 2, 3)))['reason'], $name);
+        }
     }
 
     /** Vstup z Imagicku; bez něj prázdný a test se přeskočí. */
@@ -1143,7 +1199,7 @@ final class DocumentMergeServiceTest extends TestCase
     /** @param list<array<string,mixed>> $documents */
     private function merge(array $documents, ?DocumentMergeLimits $limits = null, ?\Closure $alive = null, ?string $poppler = self::NO_POPPLER, int $maxBytes = 500 * self::MB, ?bool $imagick = null): array
     {
-        $service = new DocumentMergeService(new MergeSourcePreparer(new PopplerPdfConverter($poppler), new ImageToPdfConverter(), new ImagickPdfWriter($imagick)));
+        $service = new DocumentMergeService(new MergeSourcePreparer(new PopplerPdfConverter($poppler), new ImagickPdfWriter($imagick)));
         return $service->merge(['title' => 'Podklady k vyúčtování', 'lines' => [['Období', '2026']], 'checklist' => [['Doklady bez originálu', 2, '5, 7']]],
             $documents, $this->out, $maxBytes, $alive ?? static fn (): bool => true, $limits ?? new DocumentMergeLimits());
     }

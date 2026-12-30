@@ -25,7 +25,7 @@ final class JournalDocumentPackagePdf
     /** @param ?\Closure(string):(float|false) $freeSpace volné místo ve složce; test ho nahrazuje */
     public function __construct(private readonly DocumentMergeService $merger, ?\Closure $freeSpace = null)
     {
-        $this->freeSpace = $freeSpace ?? static fn (string $directory): float|false => @disk_free_space($directory);
+        $this->freeSpace = $freeSpace ?? static fn (string $directory): float|false => function_exists('disk_free_space') ? @disk_free_space($directory) : false;
     }
 
     /**
@@ -70,12 +70,16 @@ final class JournalDocumentPackagePdf
         }
         $result = $this->merger->merge(self::cover($list), $documents, $directory, max(0, $maxBytes - $packageBytes), $alive);
         // ZIP se teprve uloží: při nedostatku místa ustoupí PDF, ne celý balíček.
-        $free = ($this->freeSpace)($directory);
-        if ($free !== false && $packageBytes + array_sum(array_column($result['parts'], 'bytes')) + self::DISK_RESERVE >= $free) {
+        try {
+            $free = ($this->freeSpace)($directory);
+            if ($free !== false && $packageBytes + array_sum(array_column($result['parts'], 'bytes')) + self::DISK_RESERVE >= $free) {
+                throw DocumentMergeException::noDiskSpace();
+            }
+        } catch (\Throwable $e) {
             foreach ($result['parts'] as $part) {
                 @unlink($part['path']);
             }
-            throw DocumentMergeException::noDiskSpace();
+            throw $e;
         }
         $skipped = $changed = [];
         foreach ($result['files'] as $entry => $file) {
@@ -105,8 +109,10 @@ final class JournalDocumentPackagePdf
             $lines[] = ['Zdroj', (string) $funding['title']];
             $lines[] = ['Evidence', (string) $funding['basis']];
             if (($funding['period_from'] ?? null) !== null) {
-                $lines[] = ['Období', self::period($funding['period_from'], $funding['period_to'] ?? null)];
+                $lines[] = ['Účetní období', self::period($funding['period_from'], $funding['period_to'] ?? null)];
             }
+            $lines[] = ['Způsobilé náklady', self::period($funding['valid_from'] ?? null, $funding['valid_to'] ?? null)];
+            $lines[] = ['Stav zdroje', (string) $funding['status']];
         } else {
             $lines[] = ['Období', self::period($filters['date_from'] ?? null, $filters['date_to'] ?? null)];
             $lines[] = ['Účty soupisky', ($filters['line_account_from'] ?? '') . ' až ' . ($filters['line_account_to'] ?? '')];
@@ -123,6 +129,9 @@ final class JournalDocumentPackagePdf
         }
         $lines[] = ['Počet dokladů', (string) count($list['documents'])];
         $lines[] = ['K doložení celkem', self::amount((float) ($list['totals']['amount'] ?? 0)) . ' Kč'];
+        if ((float) ($list['totals']['review'] ?? 0) !== 0.0) {
+            $lines[] = ['Ke kontrole celkem', self::amount((float) $list['totals']['review']) . ' Kč'];
+        }
         return ['title' => 'Podklady k vyúčtování', 'lines' => $lines, 'checklist' => $list['package']['checklist']];
     }
 

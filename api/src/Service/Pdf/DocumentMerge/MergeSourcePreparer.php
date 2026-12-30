@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Pdf\DocumentMerge;
 
-use MyInvoice\Service\Import\ImageToPdfConverter;
 use MyInvoice\Support\Imaging\ImagickGuard;
 use MyInvoice\Support\PdfBytes;
 use setasign\Fpdi\PdfParser\CrossReference\CrossReferenceException;
@@ -12,10 +11,12 @@ use setasign\Fpdi\PdfParser\CrossReference\CrossReferenceException;
 /** Připraví soubor k vložení: rozpozná typ podle obsahu, obrázek převede na PDF a PDF zkontroluje. */
 final class MergeSourcePreparer
 {
-    /** Bitmapa a její otočená kopie podle EXIF, 4 bajty na pixel. */
+    /** Bitmapa a její kopie bez průhlednosti, 4 bajty na pixel. */
     private const IMAGE_BYTES_PER_PIXEL = 8;
-    /** Převodník drží soubor i jeho kopie pro čtení EXIF. */
-    private const IMAGE_COPIES = 5;
+    /** Soubor a výsledný JPEG. */
+    private const IMAGE_COPIES = 2;
+    /** Do této velikosti se JPEG a PNG vloží beze změny i s větším počtem pixelů. */
+    private const DIRECT_BYTES = 3 * 1024 * 1024;
     private const IMAGE_RESERVE = 32 * 1024 * 1024;
     /** V této části souboru se hledá druhý snímek animace. */
     private const ANIMATION_SCAN = 32 * 1024 * 1024;
@@ -24,7 +25,6 @@ final class MergeSourcePreparer
 
     public function __construct(
         private readonly PopplerPdfConverter $converter,
-        private readonly ImageToPdfConverter $images,
         private readonly ImagickPdfWriter $imagick,
     ) {}
 
@@ -145,9 +145,9 @@ final class MergeSourcePreparer
             return MergeSource::skipped(MergeSource::DAMAGED);
         }
         $pixels = $info[0] * $info[1];
+        $page = RasterPdfWriter::describe($path, $info);
         $free = DocumentMergeLimits::freeMemory();
         if ($pixels > $limits->imagePixels || ($free !== null && $pixels * self::IMAGE_BYTES_PER_PIXEL + $size * self::IMAGE_COPIES + self::IMAGE_RESERVE > $free)) {
-            $page = RasterPdfWriter::describe($path, $info);
             if ($page === null) {
                 $source = $viaImagick();
                 return $source->reason === null ? self::withAnimationNote($source, $path, $coder) : MergeSource::skipped(MergeSource::TOO_LARGE);
@@ -155,17 +155,36 @@ final class MergeSourcePreparer
             RasterPdfWriter::save([$page], $target);
             return MergeSource::copy($target, 1);
         }
-        try {
-            $pdf = $this->images->convert((string) file_get_contents($path), $info['mime']);
-        } catch (\Exception) {
+        // Dekódování ověří i soubor, který se vloží beze změny.
+        [$image, $damaged] = self::decode($path, $coder);
+        if ($image === null || ($page === null && $coder === 'jpeg')) {
             // GD nezná všechny varianty formátů (animované WebP, komprimované BMP).
             $source = $this->imagick->isAvailable() ? $viaImagick() : MergeSource::skipped(MergeSource::DAMAGED);
             return $source->reason === null ? self::withAnimationNote($source, $path, $coder) : $source;
         }
-        if (@file_put_contents($target, $pdf) !== strlen($pdf)) {
-            throw DocumentMergeException::failed('Dočasný soubor obrázku nelze uložit.');
+        if ($page === null || ($pixels > RasterPdfWriter::PIXELS && $size > self::DIRECT_BYTES)) {
+            $page = ['rotate' => $page['rotate'] ?? 0] + RasterPdfWriter::flatten($image, $tempFile());
+        }
+        unset($image);
+        RasterPdfWriter::save([$page], $target);
+        if ($damaged) {
+            return MergeSource::copy($target, 1, missing: ['konec obrázku, soubor není celý']);
         }
         return self::withAnimationNote(MergeSource::copy($target, 1), $path, $coder);
+    }
+
+    /** @return array{0:?\GdImage, 1:bool} [obrázek, null = GD ho nepřečte; soubor je useknutý] */
+    private static function decode(string $path, string $coder): array
+    {
+        $bytes = (string) file_get_contents($path);
+        $image = @imagecreatefromstring($bytes);
+        // Useknutý JPEG a GIF GD přečte bez hlášení a zbytek obrázku nechá prázdný; chybí jim ale koncová značka.
+        $cut = match ($coder) {
+            'jpeg'  => (int) strrpos($bytes, "\xFF\xD9") < (int) strrpos($bytes, "\xFF\xDA"),
+            'gif'   => !str_contains($bytes, "\x00;"),
+            default => false,
+        };
+        return [$image ?: null, $cut];
     }
 
     /** Z animace se na stranu vejde jen první snímek. */

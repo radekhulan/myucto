@@ -3443,6 +3443,16 @@ final class JournalDocumentPackageTest extends TestCase
         $job = $this->jobs->find($jobId, $this->supplierId);
         $this->files[] = (string) $this->service->resultFile((string) $job['result_path']);
         self::assertSame(['completed_with_warnings', ['merged_pdf_error' => 'Sloučené PDF se nevytvořilo: na serveru není dost místa na disku.'], []], [$job['status'], $job['report'], $left]);
+
+        // Jiná chyba až po složení dílů.
+        $container = Bootstrap::buildContainer();
+        $container->set(Connection::class, $this->db);
+        $container->set(JournalDocumentPackagePdf::class, new JournalDocumentPackagePdf($container->get(DocumentMergeService::class), static fn (): float => throw new \Error('synteticka chyba')));
+        $jobId = $this->mergedJob(self::BANK);
+        $container->get(JournalDocumentPackageService::class)->run($jobId);
+        $job = $this->jobs->find($jobId, $this->supplierId);
+        $this->files[] = (string) $this->service->resultFile((string) $job['result_path']);
+        self::assertSame(['completed_with_warnings', ['merged_pdf_error' => 'Sloučené PDF se nepodařilo vytvořit.'], []], [$job['status'], $job['report'], $this->temporaryFiles()]);
     }
 
     /** Společný soubor, který vložit nejde: žádný doklad netvrdí, že v PDF je. Otisk v evidenci o obsahu nerozhoduje. */

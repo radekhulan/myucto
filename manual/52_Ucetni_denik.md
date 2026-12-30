@@ -395,7 +395,7 @@ Podrobnosti jsou v [§ 52.14.14](#521414-ostatni-pohledavky-a-zavazky).
 | Příloha se nenahraje, **Tato příloha už je u zápisu evidována** | Stejný obsah nejde k témuž zápisu nahrát dvakrát | Příloha už u zápisu je. |
 | Export hlásí překročení limitu | Export je omezený na 5 000 zápisů | Zúžte filtr (typicky **Datum od / Datum do**) a export zopakujte po částech. |
 | Soupiska dokladů hlásí **Zadejte rozsah účtů** | Soupiska počítá částky jen z účtů v rozsahu | V dialogu vyplňte **Účet od** a **Účet do** (například 5 až 5 pro náklady). |
-| Balíček podkladů hlásí překročení limitu | Balíček je omezený na 1 000 dokladů a 500 MB souborů včetně účetních dokladů a dokladů o úhradě | Zúžte filtr (typicky **Datum od / Datum do** nebo dimenzi) a připravte víc menších balíčků. |
+| Balíček podkladů hlásí překročení limitu | Balíček je omezený na 1 000 dokladů a 500 MB souborů včetně účetních dokladů a dokladů o úhradě; sloučené PDF, které se nevejde, se jen vynechá | Zúžte filtr (typicky **Datum od / Datum do** nebo dimenzi) a připravte víc menších balíčků. |
 | Stažení balíčku hlásí změnu oprávnění | Od spuštění balíčku se změnila vaše práva k fakturám, dokumentům, bance, pokladně nebo účetním dokladům | Připravte balíček znovu, aby odpovídal vašim současným přístupům. |
 | Nový balíček nejde připravit, **Uchovávat můžete nejvýš 10 balíčků** | Máte uložených 10 balíčků (včetně neúspěšných a zrušených) | Smažte v seznamu balíček, který už nepotřebujete, a spusťte přípravu znovu. |
 | V seznamu balíčků je balíček s názvem zdroje | Seznam je společný s balíčky připravenými v [Grantech](117_Granty_a_ucelove_dary.md), společný je i limit 10 balíčků | Jde o záměr. Balíček můžete stáhnout nebo smazat i odsud. |
@@ -966,7 +966,7 @@ aplikace stažení odmítne a balíček je potřeba připravit znovu. Hotový ba
 v okamžiku přípravy: dokument smazaný nebo skrytý později v něm zůstává, dokud balíček nesmažete.
 Hotový balíček je ke stažení 7 dní,
 pak ho noční úklid smaže; smazat ho můžete i sami ikonou koše (po potvrzení). Balíček je omezený
-na **1 000 dokladů** a **500 MB** včetně vygenerovaných účetních dokladů.
+na **1 000 dokladů** a **500 MB** včetně vygenerovaných účetních dokladů. Sloučené PDF, které se do limitu nevejde, se vynechá a balíček vznikne bez něj.
 
 #### 52.14.3.5 Rozklik na detail zápisu
 

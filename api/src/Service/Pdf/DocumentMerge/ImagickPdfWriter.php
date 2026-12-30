@@ -15,8 +15,6 @@ use MyInvoice\Support\Imaging\ImagickGuard;
  */
 final class ImagickPdfWriter
 {
-    /** Delší hrana barevné strany (px), u A4 asi 270 bodů na palec. */
-    private const EDGE = 3200;
     private const QUALITY = 80;
     private const MAX_PAGES = 1000;
     /** Rozlišení, podle kterého se ještě určí velikost strany; mimo rozsah bývá údaj nesmyslný. */
@@ -159,8 +157,10 @@ final class ImagickPdfWriter
             } else {
                 $image->setImageBackgroundColor('white');
                 $image->setImageAlphaChannel(\Imagick::ALPHACHANNEL_REMOVE);
-                if (max($image->getImageWidth(), $image->getImageHeight()) > self::EDGE) {
-                    $image->thumbnailImage(self::EDGE, self::EDGE, true);
+                [$width, $height] = [$image->getImageWidth(), $image->getImageHeight()];
+                if ($width * $height > RasterPdfWriter::PIXELS) {
+                    $scale = sqrt(RasterPdfWriter::PIXELS / ($width * $height));
+                    $image->thumbnailImage(max(1, (int) ($width * $scale)), max(1, (int) ($height * $scale)));
                 }
                 $image->setImageFormat('jpeg');
                 $image->setImageCompression(\Imagick::COMPRESSION_JPEG);

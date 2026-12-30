@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Pdf\DocumentMerge;
 
 /**
- * Obrázek JPEG nebo PNG jako jedna strana PDF bez dekódování: data se do PDF přenesou tak, jak jsou.
- * Pro obrázky, jejichž bitmapa by se nevešla do paměti ({@see \MyInvoice\Service\Import\ImageToPdfConverter} je dekóduje).
+ * Obrázek jako jedna strana PDF: data JPEG a PNG se do PDF přenesou tak, jak jsou, ostatní převede {@see flatten()}.
+ * Převodník importu {@see \MyInvoice\Service\Import\ImageToPdfConverter} se nehodí: zmenšuje pro AI vytěžení a na tisk by drobný text nestačil.
  */
 final class RasterPdfWriter
 {
+    /** Kolik pixelů zůstane po převodu; strana A4 v 300 bodech na palec se vejde celá, dlouhá účtenka také. */
+    public const PIXELS = 9_000_000;
+    private const QUALITY = 80;
     private const LONG_EDGE = 841.89;
     /** Víc částí PNG skutečný obrázek nemá; každá zabírá paměť. */
     private const MAX_PNG_CHUNKS = 100_000;
@@ -26,6 +29,28 @@ final class RasterPdfWriter
             IMAGETYPE_PNG  => self::png($source),
             default        => null,
         };
+    }
+
+    /**
+     * Obrázek na bílém pozadí jako JPEG v souboru $file, nejvýš {@see PIXELS} pixelů.
+     *
+     * @return array{width:int, height:int, rotate:int, image:string, data:list<array{0:string,1:int,2:int}>}
+     */
+    public static function flatten(\GdImage $image, string $file): array
+    {
+        [$width, $height] = [imagesx($image), imagesy($image)];
+        $scale = min(1.0, sqrt(self::PIXELS / ($width * $height)));
+        [$w, $h] = [max(1, (int) ($width * $scale)), max(1, (int) ($height * $scale))];
+        $page = imagecreatetruecolor($w, $h);
+        imagefilledrectangle($page, 0, 0, $w, $h, 0xFFFFFF);
+        imagecopyresampled($page, $image, 0, 0, 0, 0, $w, $h, $width, $height);
+        ob_start();
+        imagejpeg($page, null, self::QUALITY);
+        $bytes = (string) ob_get_clean();
+        if ($bytes === '' || @file_put_contents($file, $bytes) !== strlen($bytes)) {
+            throw DocumentMergeException::failed('Dočasný soubor obrázku nelze uložit.');
+        }
+        return ['width' => $w, 'height' => $h, 'rotate' => 0, 'image' => '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode', 'data' => [[$file, 0, strlen($bytes)]]];
     }
 
     /**
