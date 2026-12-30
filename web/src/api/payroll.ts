@@ -4096,6 +4096,8 @@ export interface PayrollSubmissionQueueItem {
   period_end: string
   /** Akce registrace ČSSZ (A1 přihláška, A2 odhláška, A3 změna, A4 oprava); jinak `null`. */
   registration_action?: string | null
+  /** Podání odešlo a rozhoduje o něm úřad; lhůta k podání už neběží. */
+  awaiting_response?: boolean
   can_withdraw: boolean
   obligation_kind: string
   obligation_status: PayrollSubmissionObligationStatus
@@ -4160,6 +4162,8 @@ export interface PayrollSubmissionQueueResponse {
   summary: {
     total: number
     ready: number
+    /** Odeslaná podání, na jejichž odpověď se čeká. */
+    waiting: number
     blocked: number
     overdue: number
   }
@@ -8959,6 +8963,13 @@ export interface PayrollJmhzTransportAttempt {
   submission_kind: string | null
   submission_status: string | null
   corrects_submission_id: number | null
+  /** Agenda a předmět podání; historie slévá JMHZ, registrace i nemocenské. */
+  agenda_code?: string | null
+  subject_reference?: string | null
+  subject_label?: string | null
+  subject_employee_id?: number | null
+  /** Akce registrace ČSSZ (A1 až A4); jinak `null`. */
+  registration_action?: string | null
   /** CorrelationID přidělené branou VREP; bez něj se na výsledek nelze zeptat. */
   correlation_reference: string | null
   request_sha256: string | null

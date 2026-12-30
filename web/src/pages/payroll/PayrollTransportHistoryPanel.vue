@@ -68,6 +68,7 @@ import ProductionSendConfirmDialog from '@/components/payroll/ProductionSendConf
 import PayrollSubmissionManualAcceptance from '@/components/payroll/PayrollSubmissionManualAcceptance.vue'
 import PayrollPossiblyDeliveredNotice from '@/components/payroll/PayrollPossiblyDeliveredNotice.vue'
 import { useProductionSendConfirm } from '@/composables/useProductionSendConfirm'
+import { usePayrollLabels } from '@/composables/usePayrollLabels'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { isTestEnvironmentRejection, useSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
 import { jmhzBlockerLabel } from './jmhzBlockerRemediation'
@@ -76,6 +77,7 @@ import JmhzProtocolErrorRemediation from './JmhzProtocolErrorRemediation.vue'
 import IsdsSendMethods from '@/components/submission/IsdsSendMethods.vue'
 
 const { t, te } = useI18n()
+const { submissionAgendaLabel } = usePayrollLabels()
 const props = defineProps<{ targetPeriod?: string | null, targetSubmission?: number | null }>()
 const auth = useAuthStore()
 const {
@@ -325,6 +327,9 @@ const variableSymbolValid = computed(() =>
   /^[0-9]{1,10}$/.test(variableSymbol.value.trim()),
 )
 
+const JMHZ_AGENDA = 'JMHZ25'
+const REGISTRATION_AGENDAS = ['PREZEC26', 'REGZEC25']
+
 interface AttemptGroup {
   submissionId: number
   /** Období hlášení; nese ho každý řádek ledgeru, uvnitř skupiny je stejné. */
@@ -333,6 +338,12 @@ interface AttemptGroup {
   submissionKind: string | null
   submissionStatus: string | null
   correctsSubmissionId: number | null
+  /** Chybějící agenda = JMHZ (starší odpověď serveru, osiřelý pokus). */
+  agendaCode: string
+  subjectReference: string | null
+  subjectLabel: string | null
+  subjectEmployeeId: number | null
+  registrationAction: string | null
   attempts: PayrollJmhzTransportAttempt[]
   /**
    * Odchozí zpráva datové schránky, pokud podání odešlo tudy. Skupina pak
@@ -363,6 +374,11 @@ const groups = computed<AttemptGroup[]>(() => {
         submissionKind: attempt.submission_kind,
         submissionStatus: attempt.submission_status,
         correctsSubmissionId: attempt.corrects_submission_id,
+        agendaCode: attempt.agenda_code ?? JMHZ_AGENDA,
+        subjectReference: attempt.subject_reference ?? null,
+        subjectLabel: attempt.subject_label ?? null,
+        subjectEmployeeId: attempt.subject_employee_id ?? null,
+        registrationAction: attempt.registration_action ?? null,
         attempts: [],
         dispatched: null,
       }
@@ -385,6 +401,11 @@ const groups = computed<AttemptGroup[]>(() => {
       submissionKind: sent.submission_kind,
       submissionStatus: sent.submission_status,
       correctsSubmissionId: sent.corrects_submission_id,
+      agendaCode: sent.agenda_code,
+      subjectReference: null,
+      subjectLabel: null,
+      subjectEmployeeId: null,
+      registrationAction: null,
       attempts: [],
       dispatched: sent,
     }
@@ -514,8 +535,26 @@ function protocolPeriodKey(protocol: PayrollJmhzImportedProtocol): string {
     : ''
 }
 
+function isJmhz(group: AttemptGroup): boolean {
+  return group.agendaCode === JMHZ_AGENDA
+}
+
+/** Registrace nemá mzdové období: začátek je první den k podání, rozhoduje den události. */
+function isRegistration(group: AttemptGroup): boolean {
+  return REGISTRATION_AGENDAS.includes(group.agendaCode)
+}
+
+/**
+ * Pozdější podání nahrazuje jen podání téže věci. Přihláška jednoho zaměstnance
+ * nic neříká o odmítnuté přihlášce druhého, i když obě patří do stejného měsíce.
+ */
+function sameMatter(left: AttemptGroup, right: AttemptGroup): boolean {
+  if (left.agendaCode !== right.agendaCode || left.registrationAction !== right.registrationAction) return false
+  return isJmhz(left) || left.subjectReference === right.subjectReference
+}
+
 function groupPeriodKey(group: AttemptGroup): string {
-  return group.periodStart ? group.periodStart.slice(0, 7) : ''
+  return (isRegistration(group) ? group.periodEnd : group.periodStart)?.slice(0, 7) ?? ''
 }
 
 function chainRoot(group: AttemptGroup): number {
@@ -546,8 +585,9 @@ function replacementsFor(periodGroups: AttemptGroup[]): Map<number, Replacement>
       })
       continue
     }
-    if (group.submissionStatus === 'rejected' && later.length > 0) {
-      result.set(group.submissionId, { by: later[0]!.submissionId, reason: 'resubmitted' })
+    const resubmitted = later.find(other => sameMatter(group, other))
+    if (group.submissionStatus === 'rejected' && resubmitted) {
+      result.set(group.submissionId, { by: resubmitted.submissionId, reason: 'resubmitted' })
     }
   }
   return result
@@ -668,7 +708,7 @@ const timeline = computed<TimelineEntry[]>(() => {
     const attached = new Map<number, PayrollJmhzImportedProtocol[]>()
     const orphans: PayrollJmhzImportedProtocol[] = []
     for (const protocol of period.protocols) {
-      const owner = periodKey === '' ? null : protocolOwner(protocol, ordered)
+      const owner = periodKey === '' ? null : protocolOwner(protocol, ordered.filter(isJmhz))
       if (owner === null) orphans.push(protocol)
       else attached.set(owner, [...(attached.get(owner) ?? []), protocol])
     }
@@ -851,6 +891,7 @@ function reverifyMessage(result: PayrollJmhzProtocolReverification): string {
 function canCancel(group: AttemptGroup): boolean {
   const target = actionTargetGroup(group)
   return canWrite.value
+    && isJmhz(group)
     // Nahrazené (opravené nebo stornované) podání už není platný stav období.
     && !replacements.value.has(group.submissionId)
     && target !== null
@@ -900,6 +941,7 @@ function canCorrect(group: AttemptGroup): boolean {
   const target = actionTargetGroup(group)
   if (
     !canWrite.value
+    || !isJmhz(group)
     || replacements.value.has(group.submissionId)
     || target === null
     || !RESULT_STATUSES.includes(group.submissionStatus ?? '')
@@ -925,9 +967,19 @@ function canCorrect(group: AttemptGroup): boolean {
  * u pokusu chybí (podání už v evidenci není), zůstane jen odkaz na podání —
  * chybějící období není důvod neukázat stavy.
  */
+function groupTitle(group: AttemptGroup): string {
+  if (isJmhz(group)) return periodLabel(group)
+  return group.registrationAction
+    ? t(`payroll.submissions.queue.registration_action.${group.registrationAction}`)
+    : submissionAgendaLabel(group.agendaCode)
+}
+
 function periodLabel(group: AttemptGroup): string {
   if (!group.periodStart || !group.periodEnd) {
     return t('payroll.submissions.transport.group.period_unknown')
+  }
+  if (isRegistration(group)) {
+    return t('payroll.submissions.transport.group.event_on', { date: formatDate(group.periodEnd) })
   }
   return t('payroll.submissions.transport.group.period', {
     start: formatDate(group.periodStart),
@@ -2203,8 +2255,19 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
           <div class="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-200 p-4 sm:p-6">
             <div>
               <h3 class="text-base font-semibold text-neutral-900">
-                {{ periodLabel(entry.group) }}
+                {{ groupTitle(entry.group) }}
+                <template v-if="!isJmhz(entry.group) && entry.group.subjectLabel">
+                  ·
+                  <RouterLink
+                    v-if="entry.group.subjectEmployeeId"
+                    :to="{ path: '/payroll/people', query: { person: String(entry.group.subjectEmployeeId) } }"
+                    class="text-primary-700 hover:underline"
+                    :data-test="`transport-subject-${entry.group.submissionId}`"
+                  >{{ entry.group.subjectLabel }}</RouterLink>
+                  <template v-else>{{ entry.group.subjectLabel }}</template>
+                </template>
               </h3>
+              <p v-if="!isJmhz(entry.group)" class="mt-1 text-sm text-neutral-700">{{ periodLabel(entry.group) }}</p>
               <p class="mt-1 text-xs text-neutral-500">
                 {{ t('payroll.submissions.transport.group.submission', {
                   id: entry.group.submissionId,

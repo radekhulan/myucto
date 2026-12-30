@@ -501,7 +501,7 @@ final class PayrollSubmissionQueueRepository
      *
      * @param array<string,mixed> $row
      */
-    private static function registrationAction(array $row): ?string
+    public static function registrationAction(array $row): ?string
     {
         $agenda = (string) $row['agenda_code'];
         if ($agenda !== PayrollRegistrationSubmissionService::AGENDA_PREZEC

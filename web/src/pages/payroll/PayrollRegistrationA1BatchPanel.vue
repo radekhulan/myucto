@@ -487,7 +487,7 @@ onMounted(() => {
         </div>
         <div class="sm:col-span-2 lg:col-span-3">
           <button type="submit" :class="btnFilled('primary')" class="whitespace-nowrap" :disabled="!canApplyDefaults" data-test="registration-a1-defaults-apply">
-            {{ busy ? t('common.loading') : t('payroll.registrationA1.defaults.apply', { count: defaultsTargets.length }) }}
+            {{ busy ? t('common.loading') : t('payroll.registrationA1.defaults.apply', { count: defaultsTargets.length }, defaultsTargets.length) }}
           </button>
         </div>
       </form>

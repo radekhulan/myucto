@@ -93,7 +93,7 @@ const offset = ref(0)
 const agendaFilter = ref<string | null>(null)
 const sort = ref<PayrollSubmissionQueueSort>('due')
 const agendas = ref<{ agenda_code: string; count: number }[]>([])
-const summary = ref({ total: 0, ready: 0, blocked: 0, overdue: 0 })
+const summary = ref({ total: 0, ready: 0, waiting: 0, blocked: 0, overdue: 0 })
 const loading = ref(true)
 const error = ref('')
 const selected = ref<Set<number>>(new Set())
@@ -556,7 +556,7 @@ watch([() => props.environment, () => props.targetSubmission], () => {
   sweeping.value = false
   items.value = []
   total.value = 0
-  summary.value = { total: 0, ready: 0, blocked: 0, overdue: 0 }
+  summary.value = { total: 0, ready: 0, waiting: 0, blocked: 0, overdue: 0 }
   isdsPending.value = null
   isdsSentSummary.value = ''
   batchResult.value = null
@@ -720,7 +720,7 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
       {{ isdsSentSummary }}
     </div>
 
-    <div v-if="!targetSubmission" class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div v-if="!targetSubmission" class="grid grid-cols-2 gap-3 sm:grid-cols-5">
       <div class="rounded-xl border border-neutral-200 bg-surface p-3">
         <div class="text-xs uppercase text-neutral-500">
           {{ t('payroll.submissions.queue.summary_total') }}
@@ -732,6 +732,12 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
           {{ t('payroll.submissions.queue.summary_ready') }}
         </div>
         <div class="mt-1 text-2xl font-semibold text-success-800">{{ summary.ready }}</div>
+      </div>
+      <div class="rounded-xl border border-neutral-200 bg-surface p-3">
+        <div class="text-xs uppercase text-neutral-500">
+          {{ t('payroll.submissions.queue.summary_waiting') }}
+        </div>
+        <div class="mt-1 text-2xl font-semibold text-neutral-700" data-test="queue-summary-waiting">{{ summary.waiting }}</div>
       </div>
       <div class="rounded-xl border border-neutral-200 bg-surface p-3">
         <div class="text-xs uppercase text-neutral-500">
@@ -878,6 +884,8 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
               <td class="px-3 py-2 align-top whitespace-nowrap">
                 <div>{{ formatDate(item.due_on) }}</div>
                 <span
+                  v-if="!item.awaiting_response"
+                  data-test="queue-due-label"
                   :class="['mt-1 inline-block rounded px-1.5 py-0.5 text-xs', deadlineClass(item)]"
                 >
                   {{ dueLabel(item) }}
@@ -947,7 +955,7 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
                     <span class="whitespace-nowrap">{{ t('payroll.submissions.queue.isds_continue') }}</span>
                   </button>
                   <button
-                    v-else
+                    v-else-if="!item.awaiting_response"
                     type="button"
                     :class="btnFilledSm('primary')"
                     :disabled="!item.dispatch.dispatchable || batch !== null"
@@ -1088,7 +1096,7 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
                 {{ submissionAgendaLabel(item.agenda_code) }}
               </span>
             </label>
-            <span :class="['rounded px-1.5 py-0.5 text-xs', deadlineClass(item)]">
+            <span v-if="!item.awaiting_response" :class="['rounded px-1.5 py-0.5 text-xs', deadlineClass(item)]">
               {{ dueLabel(item) }}
             </span>
           </div>
@@ -1157,7 +1165,7 @@ useWindowRefresh(() => load(true), () => !loading.value && batch.value === null
             <span class="whitespace-nowrap">{{ t('payroll.submissions.queue.isds_continue') }}</span>
           </button>
           <button
-            v-else
+            v-else-if="!item.awaiting_response"
             type="button"
             :class="[btnFilledSm('primary'), 'mt-3 w-full justify-center']"
             :disabled="!item.dispatch.dispatchable || batch !== null"

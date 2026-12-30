@@ -11671,7 +11671,7 @@
         "col_action": "What to do",
         "agenda": {
           "PREZEC26": "Employee registration for social insurance",
-          "REGZEC25": "Change to an employee's social insurance registration",
+          "REGZEC25": "Employee registration with the CSSA",
           "REGZEL26": "Employer registration with the Social Security Administration",
           "HOZ_2026": "Bulk notification to the health insurer",
           "PPZ_2026": "Contribution payment overview for the health insurer"
@@ -11913,6 +11913,7 @@
         },
         "group": {
           "period": "Period {start} – {end}",
+          "event_on": "Event date {date}",
           "period_unknown": "Period could not be resolved",
           "submission": "Submission no. {id}",
           "attempts": "Attempts: {total}"
@@ -12517,7 +12518,7 @@
         "detail_created": "Created",
         "detail_correlation": "Submission identifier",
         "detail_parts": "Parts ({count})",
-        "detail_artifacts": "Artifacts ({count})",
+        "detail_artifacts": "Files ({count})",
         "artifact_downloading": "Downloading…",
         "artifact_download_failed": "The archived submission artifact could not be downloaded.",
         "detail_issues": "Checks and issues ({count})",
@@ -12827,6 +12828,7 @@
         "empty_description": "There is no prepared submission left unsent in this environment.",
         "summary_total": "Total in queue",
         "summary_ready": "Ready to send",
+        "summary_waiting": "Awaiting the authority",
         "summary_blocked": "Cannot be sent yet",
         "summary_overdue": "Overdue",
         "col_agenda": "Agenda",

@@ -46,6 +46,9 @@ final readonly class CsszFormVrepTransportService
      */
     public const PRODUCTION_OPEN = false;
 
+    /** @var list<string> */
+    public const AGENDAS = ['NEMPRI', 'HZUPN', 'OZUSPOJ'];
+
     /** Agenda povinnosti → formulář, třída a místo VS v datové větě. */
     private const DOCUMENTS = [
         'NEMPRI' => [

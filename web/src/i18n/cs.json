@@ -11671,7 +11671,7 @@
         "col_action": "Co s tím",
         "agenda": {
           "PREZEC26": "Přihláška zaměstnance k sociálnímu pojištění",
-          "REGZEC25": "Změna v registraci zaměstnance u ČSSZ",
+          "REGZEC25": "Registrace zaměstnance u ČSSZ",
           "REGZEL26": "Registrace zaměstnavatele u ČSSZ",
           "HOZ_2026": "Hromadné oznámení zdravotní pojišťovně",
           "PPZ_2026": "Přehled o platbě pojistného zdravotní pojišťovně"
@@ -11913,6 +11913,7 @@
         },
         "group": {
           "period": "Období {start} – {end}",
+          "event_on": "Den události {date}",
           "period_unknown": "Období se nepodařilo dohledat",
           "submission": "Podání č. {id}",
           "attempts": "Pokusů: {total}"
@@ -12517,7 +12518,7 @@
         "detail_created": "Vytvořeno",
         "detail_correlation": "Identifikátor podání",
         "detail_parts": "Části ({count})",
-        "detail_artifacts": "Artefakty ({count})",
+        "detail_artifacts": "Soubory ({count})",
         "artifact_downloading": "Stahuji…",
         "artifact_download_failed": "Archivovaný artefakt podání se nepodařilo stáhnout.",
         "detail_issues": "Kontroly a problémy ({count})",
@@ -12827,6 +12828,7 @@
         "empty_description": "V tomhle prostředí nemáte žádné připravené podání, které by ještě neodešlo.",
         "summary_total": "Celkem ve frontě",
         "summary_ready": "K odeslání",
+        "summary_waiting": "Čeká na úřad",
         "summary_blocked": "Zatím nelze odeslat",
         "summary_overdue": "Po lhůtě",
         "col_agenda": "Agenda",
@@ -15214,7 +15216,7 @@
         "due_on": "Lhůta",
         "fingerprint": "Otisk souboru",
         "downloading": "Stahuji…",
-        "download_failed": "Artefakt se nepodařilo stáhnout.",
+        "download_failed": "Soubor se nepodařilo stáhnout.",
         "artifact_missing": "K podání není uložený žádný soubor ke stažení.",
         "isds_action": "Připravit do ISDS",
         "isds_preparing": "Připravuji…",
@@ -15473,7 +15475,7 @@
         "not_found": "Vztah nebyl nalezen nebo už skončil."
       },
       "defaults": {
-        "intro": "Neúplný profil A1 má {count} vztahů v období. Údaje, které mají lidé společné (režim práce, provoz, pozice, profese CZ-ISCO, vzdělání, obec pracoviště), nastavíte najednou všem nebo jen vybraným.",
+        "intro": "Vztahy v období s neúplným profilem A1: {count}. Údaje, které mají lidé společné (režim práce, provoz, pozice, profese CZ-ISCO, vzdělání, obec pracoviště), nastavíte najednou všem nebo jen vybraným.",
         "open": "Nastavit společné údaje A1",
         "close": "Skrýt",
         "work_mode": "Režim práce",
@@ -15490,7 +15492,7 @@
         },
         "split_house_number": "Číslo domu oddělit z ulice („Dlouhá 12/3“ → ulice, číslo popisné a orientační), kde v profilu chybí",
         "overwrite": "Přepsat i údaje, které už v profilu vyplněné jsou",
-        "apply": "Nastavit u {count} vztahů",
+        "apply": "Nastavit u {count} vztahů | Nastavit u {count} vztahu | Nastavit u {count} vztahů | Nastavit u {count} vztahů",
         "done": "Hotovo: úplný profil {verified}, stále neúplný {draft}, přeskočeno {skipped}, chyba {failed}. Zbývající vady jsou u řádků níže.",
         "failed": "Společné údaje A1 se nepodařilo nastavit.",
         "profession_code": "Profese (CZ-ISCO)",

@@ -57,6 +57,10 @@ final class PayrollDispatchGate
         //    může přijít, nebo taky ne (ČSSZ zprávu převezme a zpracovat ji
         //    odmítne), a rozhodnout o tom umí jen člověk, který ji vidí.
         $status = (string) ($row['submission_status'] ?? '');
+        if ($status === 'rejected') {
+            return 'Úřad podání nepřijal. Opravte údaje, které vytkl, a pak'
+                . ' pokus zahoďte a podejte znovu.';
+        }
         if (in_array(
             $status,
             PayrollSubmissionStateMachine::REOPENABLE_STATUSES,

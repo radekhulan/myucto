@@ -158,6 +158,10 @@ final class PayrollSubmissionQueueTest extends TestCase
             'zahodit a podat znovu',
             (string) $row['dispatch']['blocked_reason'],
         );
+        self::assertTrue($row['awaiting_response']);
+        $summary = $this->queue->queue($this->supplierId, 'test', 200, 0)['summary'];
+        self::assertSame(1, $summary['waiting']);
+        self::assertSame(0, $summary['blocked'], 'Odeslané podání není nic, co by účetní měla dodělat.');
     }
 
     /**

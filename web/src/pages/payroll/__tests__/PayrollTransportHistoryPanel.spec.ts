@@ -265,6 +265,65 @@ describe('PayrollTransportHistoryPanel', () => {
     expect(wrapper.find('[data-test="transport-group-71"]').exists()).toBe(true)
   })
 
+  function registration(overrides: Record<string, unknown> = {}) {
+    return attempt({
+      agenda_code: 'REGZEC25',
+      registration_action: 'A1',
+      subject_reference: 'payroll_employment:1',
+      subject_label: 'Jana Zkušební',
+      subject_employee_id: 501,
+      period_start: '2026-07-24',
+      period_end: '2026-08-01',
+      ...overrides,
+    })
+  }
+
+  it('přihláška ukáže jméno a den nástupu a stojí v měsíci události', async () => {
+    m.jmhzTransportHistory.mockResolvedValue({ environment: 'production', attempts: [registration()] })
+    const wrapper = mount(PayrollTransportHistoryPanel)
+    await flushPromises()
+
+    const card = wrapper.get('[data-test="transport-group-70"]')
+    expect(card.text()).toContain('payroll.submissions.queue.registration_action.A1')
+    expect(card.text()).toContain('Jana Zkušební')
+    expect(card.text()).toContain('payroll.submissions.transport.group.event_on')
+    expect(wrapper.text()).toContain('payroll.submissions.transport.imported.period 8 2026')
+    expect(wrapper.text()).not.toContain('payroll.submissions.transport.imported.period 7 2026')
+  })
+
+  it('přijaté přihlášce nenabídne storno ani opravu měsíčního hlášení', async () => {
+    m.jmhzTransportHistory.mockResolvedValue({
+      environment: 'production',
+      attempts: [
+        registration({ id: 1, submission_id: 70, status: 'completed' }),
+        attempt({ id: 2, submission_id: 71, status: 'completed' }),
+      ],
+    })
+    const wrapper = mount(PayrollTransportHistoryPanel)
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="transport-cancel-71"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="transport-correct-71"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="transport-cancel-70"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="transport-correct-70"]').exists()).toBe(false)
+  })
+
+  it('odmítnutou přihlášku neschová přijatá přihláška jiného zaměstnance', async () => {
+    m.jmhzTransportHistory.mockResolvedValue({
+      environment: 'production',
+      attempts: [
+        registration({ id: 3, submission_id: 72, subject_reference: 'payroll_employment:3' }),
+        registration({ id: 2, submission_id: 71, submission_status: 'rejected', subject_reference: 'payroll_employment:2' }),
+        registration({ id: 1, submission_id: 70, submission_status: 'rejected', subject_reference: 'payroll_employment:3' }),
+      ],
+    })
+    const wrapper = mount(PayrollTransportHistoryPanel)
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="transport-group-71"]').attributes('data-zone')).toBe('current')
+    expect(wrapper.find('[data-test="transport-group-70"]').exists()).toBe(false)
+  })
+
   // Ostré odeslání se ptá; dialog se teleportuje do <body>, ne do wrapperu.
   async function confirmProductionSend(): Promise<void> {
     const buttons = document.querySelectorAll<HTMLButtonElement>(
