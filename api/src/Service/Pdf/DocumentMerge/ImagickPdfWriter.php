@@ -154,9 +154,13 @@ final class ImagickPdfWriter
                 $image->setImageCompressionQuality(self::QUALITY);
             }
             $image->stripImage();
-            $image->writeImage(($scan ? 'png:' : 'jpeg:') . $file);
+            $bytes = $image->getImageBlob();
         } finally {
             $image->clear();
+        }
+        // Zápis zvlášť: plný disk není vada obrázku.
+        if (@file_put_contents($file, $bytes) !== strlen($bytes)) {
+            throw DocumentMergeException::failed('Dočasný soubor obrázku nelze uložit.');
         }
         $info = getimagesize($file);
         $page = $info === false ? null : RasterPdfWriter::describe($file, $info);

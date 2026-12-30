@@ -8,7 +8,6 @@ use Mpdf\Mpdf;
 use Mpdf\Output\Destination;
 use MyInvoice\Infrastructure\Config\RuntimePaths;
 use MyInvoice\Service\Pdf\MpdfFontConfig;
-use setasign\Fpdi\PdfParser\StreamReader;
 
 /**
  * Sloučené PDF z připravených souborů (#356): titulní strana s kontrolním seznamem, potom u každého
@@ -84,7 +83,8 @@ final class DocumentMergeService
             $done = true;
             return ['parts' => $result, 'files' => $files];
         } catch (DocumentMergeException $e) {
-            throw $e;
+            // Nová výjimka: původní drží přes zásobník volání rozečtené soubory a ty by na Windows nešly smazat.
+            throw $e->reason === DocumentMergeException::CANCELLED ? $e = DocumentMergeException::cancelled() : $e;
         } catch (\Throwable $e) {
             throw new DocumentMergeException(DocumentMergeException::FAILED, 'Sloučené PDF se nepodařilo vytvořit.', $e);
         } finally {
@@ -164,8 +164,22 @@ final class DocumentMergeService
         }
         $tick();
         $pages = $pdf->page;
-        $pdf->Output($output, Destination::FILE);
+        // Hlášení o neúplném zápisu nahrazuje vlastní kontrola.
+        @$pdf->Output($output, Destination::FILE);
+        if (!self::isComplete($output)) {
+            throw DocumentMergeException::failed('Díl sloučeného PDF se neuložil celý.');
+        }
         return $pages;
+    }
+
+    /** mPDF neúplný zápis (plný disk) nehlásí: konec souboru musí ukazovat na tabulku odkazů. */
+    private static function isComplete(string $path): bool
+    {
+        clearstatcache(true, $path);
+        $size = (int) @filesize($path);
+        return $size > 0
+            && preg_match('/startxref\s+(\d+)\s+%%EOF\s*$/', (string) @file_get_contents($path, false, null, max(0, $size - 64)), $m) === 1
+            && @file_get_contents($path, false, null, (int) $m[1], 4) === 'xref';
     }
 
     /** @param \Closure():void $tick */
@@ -174,7 +188,7 @@ final class DocumentMergeService
         if (!is_file((string) $source->path)) {
             throw new \RuntimeException('Soubor během skládání zmizel.');
         }
-        $count = $pdf->setSourceFile(StreamReader::createByFile((string) $source->path));
+        $count = $pdf->setSourceFile(PdfStreamReader::open((string) $source->path));
         if ($count !== $source->pages + count($source->overlays)) {
             throw new \RuntimeException('Soubor se během skládání změnil.');
         }
@@ -214,6 +228,8 @@ final class DocumentMergeService
         $pdf = new Mpdf(['mode' => 'utf-8', 'format' => 'A4', 'tempDir' => $tmpDir, 'PDFA' => false, 'PDFAauto' => false] + MpdfFontConfig::options());
         $pdf->SetCreator(self::CREATOR);
         $pdf->SetCompression(true);
+        // Text dokladu, který vypadá jako zástupný znak pro počet stran, se nesmí nahradit.
+        $pdf->aliasNbPg = $pdf->aliasNbPgGp = '{' . bin2hex(random_bytes(8)) . '}';
         $pdf->WriteHTML('body{font-size:9pt} h1{font-size:15pt} h2{font-size:12pt} td{vertical-align:top;padding:1mm 3mm 1mm 0} .path{font-family:geistmono} .item{margin-bottom:1.5mm} .warn{border:0.4mm solid #000;padding:2mm;font-weight:bold}',
             \Mpdf\HTMLParserMode::HEADER_CSS);
         return $pdf;
@@ -336,7 +352,8 @@ final class DocumentMergeService
 
     private static function h(string $text): string
     {
-        return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        // Rozdělená závorka: {PAGENO} a {DATE …} by mPDF nahradilo číslem strany a datem.
+        return str_replace('{', '{<span></span>', htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
     }
 
     private static function partName(int $index, int $count): string

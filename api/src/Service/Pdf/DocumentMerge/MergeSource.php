@@ -13,6 +13,10 @@ final readonly class MergeSource
     public const UNKNOWN_ENCRYPTION = 'unknown_encryption';
     public const DAMAGED = 'damaged';
 
+    private const TEXT_LENGTH = 1000;
+    private const ROW_LENGTH = 90;
+    private const PAGE_ROWS = 50;
+
     public const REASONS = [
         self::UNSUPPORTED_TYPE   => 'soubor není PDF ani obrázek, který jde vložit',
         self::TOO_LARGE          => 'soubor je příliš velký nebo by jeho vložení trvalo příliš dlouho',
@@ -36,6 +40,16 @@ final readonly class MergeSource
         public array $values = [],
         public array $missing = [],
     ) {}
+
+    /** Odhad stran, které na oddělovací straně zabere text o souboru. */
+    public function textPages(): int
+    {
+        $rows = 0;
+        foreach ([...$this->values, ...$this->missing] as $text) {
+            $rows += 1 + intdiv(min(strlen($text), self::TEXT_LENGTH), self::ROW_LENGTH);
+        }
+        return intdiv($rows, self::PAGE_ROWS);
+    }
 
     /**
      * @param array<int,int> $overlays

@@ -19,8 +19,11 @@ use setasign\Fpdi\PdfParser\Type\PdfType;
 /** Zápis hodnot přečtených přes FPDI zpět do souboru PDF. */
 final class PdfSyntax
 {
-    /** @param ?\Closure(string):string $string převod obsahu řetězce (dešifrování) */
-    public static function serialize(PdfType $value, ?\Closure $string = null): string
+    /**
+     * @param ?\Closure(string):string $string převod obsahu řetězce (dešifrování)
+     * @param ?array<int,int> $numbers nová čísla objektů, na které hodnota odkazuje
+     */
+    public static function serialize(PdfType $value, ?\Closure $string = null, ?array $numbers = null): string
     {
         return match (true) {
             $value instanceof PdfString, $value instanceof PdfHexString => $string !== null ? '<' . bin2hex($string(self::bytes($value))) . '>'
@@ -29,10 +32,10 @@ final class PdfSyntax
             $value instanceof PdfName                    => '/' . $value->value,
             $value instanceof PdfBoolean                 => $value->value ? 'true' : 'false',
             $value instanceof PdfNull                    => 'null',
-            $value instanceof PdfIndirectObjectReference => $value->value . ' ' . $value->generationNumber . ' R',
+            $value instanceof PdfIndirectObjectReference => $numbers !== null ? $numbers[$value->value] . ' 0 R' : $value->value . ' ' . $value->generationNumber . ' R',
             $value instanceof PdfToken                   => $value->value,
-            $value instanceof PdfArray                   => '[' . implode(' ', array_map(static fn (PdfType $v): string => self::serialize($v, $string), $value->value)) . ']',
-            $value instanceof PdfDictionary              => '<<' . implode(' ', array_map(static fn (string|int $k, PdfType $v): string => '/' . $k . ' ' . self::serialize($v, $string),
+            $value instanceof PdfArray                   => '[' . implode(' ', array_map(static fn (PdfType $v): string => self::serialize($v, $string, $numbers), $value->value)) . ']',
+            $value instanceof PdfDictionary              => '<<' . implode(' ', array_map(static fn (string|int $k, PdfType $v): string => '/' . $k . ' ' . self::serialize($v, $string, $numbers),
                 array_keys($value->value), $value->value)) . '>>',
             default                                      => throw new \UnexpectedValueException('Neočekávaný typ objektu PDF.'),
         };

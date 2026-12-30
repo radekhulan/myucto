@@ -63,7 +63,7 @@ final class MergeSourcePreparer
             }
         };
         $target = $tempFile();
-        $reason = $timed(static fn (float $seconds): ?string => PdfRewriter::rewrite($path, $target, $seconds, $tick));
+        $reason = $timed(static fn (float $seconds): ?string => PdfRewriter::rewrite($path, $target, $seconds, $limits->maxObjects(), $tick));
         $source = $reason === null ? $this->copy($target, $signed, $limits, $tempFile, $tick) : MergeSource::skipped($reason);
         if ($source !== null && $source->reason !== MergeSource::DAMAGED) {
             return $source;
@@ -96,22 +96,25 @@ final class MergeSourcePreparer
         }
     }
 
-    /** @return array{0:bool, 1:bool} [podepsané, FPDI ho samo úplně nepřečte: šifrované nebo hybridní]; soubor se čte po částech */
+    /** @return array{0:bool, 1:bool} [podepsané, FPDI ho samo nepřečte úplně nebo dost rychle: šifrované, hybridní, s rozsáhlou tabulkou odkazů]; soubor se čte po částech */
     private static function scan(string $path): array
     {
         $signed = $rewrite = false;
+        $sections = $rows = 0;
         $file = fopen($path, 'rb');
         $carry = '';
         while ($file !== false && !feof($file)) {
             $bytes = $carry . fread($file, self::SCAN_CHUNK);
             $signed = $signed || preg_match('~/ByteRange\s*\[\s*\d+\s+\d+\s+\d+\s+\d+\s*\]~', $bytes) === 1;
             $rewrite = $rewrite || preg_match('~/Encrypt\s*(?:<<|\d+\s+\d+\s+R)|/XRefStm\s+\d~', $bytes) === 1;
+            $sections += preg_match_all('~[\r\n]\d+ \d+ *[\r\n]+(?=\d+ \d+ [nf]\s)~', $bytes);
+            $rows += preg_match_all('~\d \d+ [nf]\s~', $bytes);
             $carry = substr($bytes, -self::SCAN_OVERLAP);
         }
         if ($file !== false) {
             fclose($file);
         }
-        return [$signed, $rewrite];
+        return [$signed, $rewrite || $sections > DocumentMergeLimits::PLAIN_XREF_SECTIONS || $rows > DocumentMergeLimits::PLAIN_XREF_ROWS];
     }
 
     /**

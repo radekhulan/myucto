@@ -427,6 +427,29 @@ final class DocumentMergeServiceTest extends TestCase
             $exif = "Exif\0\0MM\0*" . pack('N', 8) . pack('n', 1) . pack('nnNnn', 0x0112, 3, 1, 6, 0) . pack('N', 0);
             return substr_replace((string) ob_get_clean(), "\xFF\xE1" . pack('n', strlen($exif) + 2) . $exif, 2, 0) . random_bytes(42 * self::MB);
         }, null];
+        $wrap = static fn (string $stream): string => "%PDF-1.5\n1 0 obj\n{$stream}\nendobj\nstartxref\n9\n%%EOF";
+        yield 'tabulka s miliony řádků' => [static fn (): string => $wrap(SyntheticPdf::stream((string) gzcompress(str_repeat("\1", 30 * self::MB)),
+            '/Type/XRef/Root 1 0 R/Size ' . 30 * self::MB . '/W[0 1 0]/Filter/FlateDecode')), MergeSource::TOO_LARGE];
+        yield 'object stream s dlouhou hlavičkou' => [static fn (): string => self::packed(str_repeat('1 0 2 0 ', 3 * self::MB)), MergeSource::TOO_LARGE];
+        yield 'velké object streamy' => [static fn (): string => self::packed(str_repeat(' ', 60 * self::MB)), MergeSource::TOO_LARGE];
+        $many = implode(' ', array_fill(0, 9000, '500 0 R'));
+        yield 'totéž razítko na všech stranách' => [static fn (): string => SyntheticPdf::build(array_fill(0, 100, 'X'), '/Annots 499 0 R',
+            [499 => "[{$many}]", 500 => '<</Subtype/Stamp/F 4/Rect[100 300 260 360]/AP<</N 600 0 R>>>>', 600 => self::appearance()]), MergeSource::TOO_LARGE];
+        $body = "%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n";
+        $rows = static fn (string $row): string => $body . "xref\n0 1500000\n" . str_repeat($row, 1_500_000) . "trailer\n<</Root 1 0 R/Size 1500000>>\nstartxref\n" . strlen($body) . "\n%%EOF";
+        yield 'klasická tabulka' => [static fn (): string => $rows("0000000009 00000 n \n"), MergeSource::TOO_LARGE];
+        yield 'klasická tabulka s krátkými řádky' => [static fn (): string => $rows("9 0 n\n"), MergeSource::TOO_LARGE];
+        yield 'komentáře' => [static fn (): string => SyntheticPdf::build(['X'], '', [500 => '<</A ' . str_repeat("%\n", 2 * self::MB) . '1>>'], resources: '/G 500 0 R'), MergeSource::TOO_LARGE];
+    }
+
+    /** PDF 1.5, jehož object stream má v hlavičce daný text. */
+    private static function packed(string $head): string
+    {
+        $pdf = "%PDF-1.5\n";
+        $at = strlen($pdf);
+        $pdf .= "5 0 obj\n" . SyntheticPdf::stream((string) gzcompress($head . '<</Type/Catalog>>'), '/Type/ObjStm/N 1/First ' . strlen($head) . '/Filter/FlateDecode') . "\nendobj\n";
+        $xref = strlen($pdf);
+        return $pdf . "6 0 obj\n" . SyntheticPdf::stream(pack('CNn', 2, 5, 0) . pack('CNn', 1, $at, 0), '/Type/XRef/Size 7/Index[1 1 5 1]/Root 1 0 R/W[1 4 2]') . "\nendobj\nstartxref\n{$xref}\n%%EOF";
     }
 
     /** Vyčerpání paměti nejde zachytit, proto se zkouší v samostatném procesu s malým limitem. */
@@ -487,6 +510,132 @@ final class DocumentMergeServiceTest extends TestCase
         }
     }
 
+    public function testLockedAndDamagedFileIsReportedAsDamaged(): void
+    {
+        $locked = SyntheticPdf::build(['X'], encryption: new SyntheticPdfEncryption('aes-128'));
+        self::assertSame(MergeSource::DAMAGED, $this->single('a.pdf', str_replace("\nendstream", 'xendstream', $locked))['reason']);
+    }
+
+    public function testIncompletePartIsNotReturned(): void
+    {
+        $complete = new \ReflectionMethod(DocumentMergeService::class, 'isComplete');
+        $this->merge([$this->document('0001-X', ['a.pdf' => SyntheticPdf::build(['X'])])]);
+        $path = $this->out . '/' . $this->leftovers()[0];
+        self::assertTrue($complete->invoke(null, $path));
+        $bytes = (string) file_get_contents($path);
+        foreach (['useknutý konec' => substr($bytes, 0, -40), 'chybějící střed' => substr_replace($bytes, '', 500, 300), 'prázdný' => ''] as $name => $broken) {
+            file_put_contents($path, $broken);
+            self::assertFalse($complete->invoke(null, $path), $name);
+        }
+        unlink($path);
+        if (!file_exists('/dev/full')) {
+            return;
+        }
+        // Výstup služby na plný disk: tempnam() vrátí odkaz na /dev/full.
+        $method = new \ReflectionMethod(DocumentMergeService::class, 'compose');
+        $service = new DocumentMergeService(new MergeSourcePreparer(new PopplerPdfConverter(self::NO_POPPLER), new ImageToPdfConverter(), new ImagickPdfWriter()));
+        $files = [];
+        $this->assertFails(DocumentMergeException::FAILED, static function () use ($method, $service, &$files): void {
+            $method->invokeArgs($service, ['/dev/full', 0, [[['document' => 0, 'files' => [], 'continued' => false, 'last' => true]]], ['title' => 'T'],
+                [['folder' => 'D', 'title' => 'D', 'files' => []]], [[]], &$files, static fn () => null]);
+        });
+    }
+
+    /** Ve slovníku zdrojů je „FS“ nebo „Metadata“ obyčejné jméno. */
+    public function testResourceNamesAreKept(): void
+    {
+        $this->requirePoppler();
+        foreach (['FS', 'Metadata', 'XFA', 'G1'] as $name) {
+            $pdf = SyntheticPdf::build([''], '', [500 => "<</{$name} 501 0 R>>", 501 => SyntheticPdf::stream('1 0 0 rg 0 0 400 400 re f', '/Type/XObject/Subtype/Form/BBox[0 0 400 400]'),
+                502 => SyntheticPdf::stream("/{$name} Do")], compressed: true, contents: '502 0 R', resources: '/XObject 500 0 R');
+            file_put_contents($this->in . '/vzor.pdf', $pdf);
+            $result = $this->merge([$this->document('0001-X', ['a.pdf' => $pdf])]);
+            $this->assertSamePicture($this->in . '/vzor.pdf', 1, $result['parts'][0]['path'], 3);
+            $this->clean($result);
+        }
+    }
+
+    public function testPagesFollowTheTreeNotTheCounts(): void
+    {
+        $page = static fn (int $i): string => "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F 3 0 R>>>>/Contents {$i} 0 R>>";
+        $text = static fn (string $t): string => SyntheticPdf::stream("BT /F 12 Tf 40 40 Td ({$t}) Tj ET");
+        $objects = [520 => '<</Type/Pages/Parent 2 0 R/Kids[530 0 R 531 0 R]/Count 2>>', 521 => '<</Type/Pages/Parent 2 0 R/Kids[532 0 R]/Count 1>>',
+            522 => '<</Type/Pages/Parent 2 0 R/Kids[]/Count 0>>', 530 => $page(540), 531 => $page(541), 532 => $page(542), 540 => $text('PRVNI'), 541 => $text('DRUHA'), 542 => $text('TRETI')];
+        foreach (['prázdný uzel' => '520 0 R 521 0 R 522 0 R]/Count 3', 'malý počet' => '530 0 R 531 0 R 532 0 R]/Count 1', 'uzly po jedné straně' => '530 0 R 531 0 R 521 0 R]/Count 3'] as $name => $kids) {
+            foreach ([false, true] as $compressed) {
+                $result = $this->merge([$this->document('0001-X', ['a.pdf' => SyntheticPdf::build(['X'], '', [2 => "<</Type/Pages/Kids[{$kids}>>"] + $objects, compressed: $compressed)])]);
+                self::assertSame([null, []], [$result['files']['0001-X/a.pdf']['reason'], $result['files']['0001-X/a.pdf']['missing']], $name);
+                self::assertSame(['PRVNI', 'DRUHA', 'TRETI'], array_map(trim(...), array_slice($this->texts($result['parts'][0]['path']), 2)), $name);
+                $this->clean($result);
+            }
+        }
+    }
+
+    /** Doba práce nesmí růst s druhou mocninou velikosti. */
+    public function testLargeStructuresAreReadInLinearTime(): void
+    {
+        $objects = [];
+        $resources = '';
+        for ($group = 0; $group < 200; $group++) {
+            $id = 1000 + 200 * $group;
+            $objects[$id] = '<<' . implode('', array_map(static fn (int $i): string => "/K{$i} " . ($id + $i) . ' 0 R', range(1, 99))) . '>>';
+            $objects += array_fill($id + 1, 99, '<</A 1/B(x)>>');
+            $resources .= "/G{$group} {$id} 0 R";
+        }
+        $sections = SyntheticPdf::build(['X'], '', $objects, resources: $resources);
+        // Totéž PDF 1.4 s tabulkou odkazů po jednom řádku.
+        $table = "xref\n0 1\n0000000000 65535 f \n";
+        preg_match_all('/(?<=\n)(\d+) 0 obj/', $sections, $m, PREG_OFFSET_CAPTURE);
+        foreach ($m[1] as [$id, $offset]) {
+            $table .= sprintf("%d 1\n%010d 00000 n \n", $id, $offset);
+        }
+        $at = strpos($sections, "\nxref\n") + 1;
+        $files = ['objekty 1.5' => SyntheticPdf::build(['X'], '', $objects, compressed: true, resources: $resources),
+            'části tabulky' => substr($sections, 0, $at) . $table . "trailer\n<</Root 1 0 R>>\nstartxref\n{$at}\n%%EOF",
+            'dlouhé mezery' => SyntheticPdf::build(['X'], '', [500 => '<</A ' . str_repeat(' ', 8 * self::MB) . '1>>'], resources: '/G 500 0 R'),
+            'dlouhý řetězec' => SyntheticPdf::build(['X'], '', [500 => '<</A(' . str_repeat('x', 4 * self::MB) . ')>>'], resources: '/G 500 0 R', compressed: true)];
+        foreach ($files as $name => $pdf) {
+            $last = $started = microtime(true);
+            $gap = 0;
+            $result = $this->merge([$this->document('0001-X', ['a.pdf' => $pdf])], alive: static function () use (&$last, &$gap): bool {
+                $gap = max($gap, microtime(true) - $last);
+                $last = microtime(true);
+                return true;
+            });
+            self::assertNull($result['files']['0001-X/a.pdf']['reason'], $name);
+            self::assertLessThan(6, microtime(true) - $started, $name);
+            self::assertLessThan(3, $gap, $name . ': zrušení se musí ověřovat průběžně');
+            $this->clean($result);
+        }
+    }
+
+    public function testSlowDecryptionIsRefusedInAdvance(): void
+    {
+        $pdf = SyntheticPdf::build(['X'], '', [500 => SyntheticPdf::stream('%' . str_repeat('abcdefgh', self::MB))], contents: '[11 0 R 500 0 R]', encryption: new SyntheticPdfEncryption('rc4-128'));
+        $started = microtime(true);
+        self::assertSame(MergeSource::TOO_LARGE, $this->single('a.pdf', $pdf, new DocumentMergeLimits(convertFileSeconds: 1.5))['reason']);
+        self::assertLessThan(1, microtime(true) - $started, 'Rozhoduje se předem, ne po dešifrování.');
+    }
+
+    public function testTextLikePlaceholderIsKept(): void
+    {
+        $pdf = SyntheticPdf::build(['X'], '/Annots[500 0 R]', [500 => '<</Subtype/Widget/FT/Tx/T(a)/F 4/Rect[1 1 9 9]/V({nb} {nbpg} {PAGENO} {DATE Y})>>']);
+        $result = $this->merge([$this->document('0001-X', ['a.pdf' => $pdf])]);
+        self::assertStringContainsString('{nb} {nbpg} {PAGENO} {DATE Y}', $this->texts($result['parts'][0]['path'])[1]);
+    }
+
+    public function testLongTextCountsIntoThePart(): void
+    {
+        $fields = [];
+        for ($i = 500; $i < 900; $i++) {
+            $fields[$i] = "<</Subtype/Widget/FT/Tx/T(a{$i})/F 4/Rect[1 1 9 9]/V(" . str_repeat('slovo ', 150) . ')>>';
+        }
+        $files = array_fill_keys(array_map(static fn (int $i): string => "{$i}.pdf", range(1, 4)), SyntheticPdf::build(['X'], '/Annots[' . implode(' 0 R ', array_keys($fields)) . ' 0 R]', $fields));
+        $result = $this->merge([$this->document('0001-X', $files)], new DocumentMergeLimits(partPages: 220));
+        self::assertGreaterThan(1, count($result['parts']));
+        self::assertLessThan(300, max(array_column($result['parts'], 'pages')));
+    }
+
     public function testDamagedPageContentIsReported(): void
     {
         $bad = SyntheticPdf::stream('neni zlib', '/Filter/FlateDecode');
@@ -508,7 +657,7 @@ final class DocumentMergeServiceTest extends TestCase
         $locked = SyntheticPdf::build(['X'], encryption: new SyntheticPdfEncryption('aes-128'));
         foreach (['jiný způsob zabezpečení' => ['/Filter/Standard', '/Filter/Neznamy1'], 'neznámá šifra' => ['/CFM/AESV2', '/CFM/AESV9'],
             'jiné šifrování řetězců' => ['/StrF/StdCF', '/StrF/Jinak'], 'neznámá verze' => ['/V 4/R 4', '/V 9/R 4'],
-            'neúplná data šifry' => ["\nendstream", 'xendstream']] as $name => [$from, $to]) {
+            ] as $name => [$from, $to]) {
             $changed = str_replace($from, $to, $locked, $count);
             self::assertGreaterThan(0, $count, $name);
             yield $name => [$changed, MergeSource::UNKNOWN_ENCRYPTION];

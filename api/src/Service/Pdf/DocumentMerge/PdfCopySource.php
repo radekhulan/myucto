@@ -6,7 +6,6 @@ namespace MyInvoice\Service\Pdf\DocumentMerge;
 
 use setasign\Fpdi\PdfParser\CrossReference\CrossReferenceException;
 use setasign\Fpdi\PdfParser\PdfParser;
-use setasign\Fpdi\PdfParser\StreamReader;
 use setasign\Fpdi\PdfParser\Type\PdfArray;
 use setasign\Fpdi\PdfParser\Type\PdfBoolean;
 use setasign\Fpdi\PdfParser\Type\PdfDictionary;
@@ -29,14 +28,9 @@ use setasign\Fpdi\PdfReader\PdfReader;
  */
 final class PdfCopySource
 {
-    /** Obsah z víc proudů, který se u celého souboru ještě nechá spojit FPDI v paměti. */
-    private const JOIN_BYTES = 16 * 1024 * 1024;
-    /** Kolik dat se smí při kontrole souboru rozbalit; malý soubor jich může mít neomezeně. */
-    private const MAX_INFLATED = 1024 * 1024 * 1024;
-    /** Obsah v jiné než běžné kompresi se nad tuto velikost nerozbaluje, jen kopíruje. */
-    private const MAX_OTHER_FILTER = 16 * 1024 * 1024;
     /** Malý vstup, protože se může rozbalit na tisícinásobek. */
     private const CHUNK = 8192;
+    private const TICK_OBJECTS = 200;
     private const TICK_BYTES = 16 * 1024 * 1024;
     /** Kolik údajů jednoho souboru se vypíše slovy. */
     private const MAX_VALUES = 500;
@@ -61,7 +55,7 @@ final class PdfCopySource
     /** @param \Closure():void $tick */
     private function __construct(private readonly string $path, private readonly \Closure $tick)
     {
-        $this->parser = new PdfParser(StreamReader::createByFile($path));
+        $this->parser = new PdfParser(PdfStreamReader::open($path));
     }
 
     /**
@@ -99,6 +93,10 @@ final class PdfCopySource
         if ($count * DocumentMergeLimits::PAGE_COST > $maxCost) {
             return MergeSource::skipped(MergeSource::TOO_LARGE);
         }
+        $numbers = $this->pageNumbers($count);
+        if (count($numbers) !== $count) {
+            return MergeSource::skipped(MergeSource::DAMAGED);
+        }
         $form = $this->resolve(PdfDictionary::get($this->parser->getCatalog(), 'AcroForm'));
         $stale = $form instanceof PdfDictionary && $this->isTrue($form, 'NeedAppearances');
         if ($this->isTrue($this->parser->getCatalog(), 'NeedsRendering')) {
@@ -107,9 +105,15 @@ final class PdfCopySource
         $layers = PdfLayers::of($this->parser->getCatalog(), $this->resolve(...));
         $overlays = [];
         $joined = [];
+        $drawn = 0;
+        $maxObjects = intdiv($maxCost, DocumentMergeLimits::OBJECT_COST);
         for ($n = 1; $n <= $count; $n++) {
             ($this->tick)();
             $page = $reader->getPage($n);
+            // Při nesprávných počtech ve stromu stran FPDI některou stranu vynechá a jinou zopakuje.
+            if ($page->getPageObject()->objectNumber !== $numbers[$n - 1]) {
+                return MergeSource::skipped(MergeSource::DAMAGED);
+            }
             $size = $page->getWidthAndHeight();
             if ($size === false || $size[0] <= 0 || $size[1] <= 0) {
                 return MergeSource::skipped(MergeSource::DAMAGED);
@@ -118,7 +122,8 @@ final class PdfCopySource
             if ($this->checkContents($page, $n)) {
                 $joined[$n] = $page;
             }
-            $annotations = PdfAnnotations::of($page, $n, $this->parser, $stale, $layers, self::MAX_VALUES - count($this->values), $this->tick);
+            $annotations = PdfAnnotations::of($page, $n, $this->parser, $stale, $layers, self::MAX_VALUES - count($this->values), $maxObjects - $drawn, $this->tick);
+            $drawn += count($annotations->drawings);
             array_push($this->values, ...$annotations->values);
             array_push($this->missing, ...$annotations->missing);
             foreach ($annotations->drawings as $drawing) {
@@ -129,7 +134,7 @@ final class PdfCopySource
                     $this->missing[] = 'strana ' . $n . ', anotace s nečitelným vzhledem';
                 }
             }
-            if (count($this->seen) * DocumentMergeLimits::OBJECT_COST > $maxCost) {
+            if (count($this->seen) + $drawn > $maxObjects) {
                 return MergeSource::skipped(MergeSource::TOO_LARGE);
             }
         }
@@ -153,8 +158,35 @@ final class PdfCopySource
                 $this->missing[] = 'vyplněná pole, razítka a poznámky (strana ' . implode(', ', array_slice($pages, 0, 20)) . (count($pages) > 20 ? ' a další' : '') . ')';
             }
         }
-        $source = MergeSource::copy($path, $count, $signed, count($this->seen), $map, $this->values, array_values(array_unique($this->missing)), $this->repeatedBytes);
+        $source = MergeSource::copy($path, $count, $signed, count($this->seen) + $drawn, $map, $this->values, array_values(array_unique($this->missing)), $this->repeatedBytes);
         return $source->cost > $maxCost ? MergeSource::skipped(MergeSource::TOO_LARGE) : $source;
+    }
+
+    /**
+     * Čísla objektů stran v pořadí podle stromu, bez ohledu na počty, které soubor uvádí.
+     *
+     * @return list<int> nejvýš o jednu víc než očekávaný počet
+     */
+    private function pageNumbers(int $expected): array
+    {
+        $pages = [];
+        $nodes = [];
+        $stack = [PdfDictionary::get($this->parser->getCatalog(), 'Pages')];
+        while (($value = array_pop($stack)) !== null && count($pages) <= $expected) {
+            ($this->tick)();
+            $number = $value instanceof PdfIndirectObjectReference ? $value->value : null;
+            $node = PdfDictionary::ensure($this->resolve($value));
+            if (!isset($node->value['Kids'])) {
+                $pages[] = (int) $number;
+                continue;
+            }
+            if ($number !== null && isset($nodes[$number])) {
+                throw new \LengthException('Strom stran je zacyklený.');
+            }
+            $nodes[(int) $number] = true;
+            array_push($stack, ...array_reverse(PdfArray::ensure($this->resolve($node->value['Kids']))->value));
+        }
+        return $pages;
     }
 
     /**
@@ -186,7 +218,7 @@ final class PdfCopySource
             return false;
         }
         $this->joinedBytes += $bytes;
-        return $this->joinedBytes > self::JOIN_BYTES;
+        return $this->joinedBytes > DocumentMergeLimits::JOIN_BYTES;
     }
 
     /** @return array{0:int,1:int,2:bool} [velikost, velikost po rozbalení, jde rozbalit] */
@@ -242,7 +274,7 @@ final class PdfCopySource
             return inflate_get_status($context) === ZLIB_STREAM_END;
         }
         $data = $stream->getStream();
-        if ($filter instanceof PdfNull || strlen($data) > self::MAX_OTHER_FILTER) {
+        if ($filter instanceof PdfNull || strlen($data) > DocumentMergeLimits::OTHER_FILTER_BYTES) {
             $this->count(strlen($data));
             $write($data);
             return $filter instanceof PdfNull || $plain;
@@ -260,7 +292,7 @@ final class PdfCopySource
     private function count(int $bytes): void
     {
         $this->inflated += $bytes;
-        if ($this->inflated > self::MAX_INFLATED) {
+        if ($this->inflated > DocumentMergeLimits::INFLATED_BYTES) {
             throw new \OverflowException('Obsah stran je po rozbalení příliš velký.');
         }
         $this->untilTick -= $bytes;
@@ -294,6 +326,9 @@ final class PdfCopySource
                     continue;
                 }
                 $this->seen[$value->value] = true;
+                if (count($this->seen) % self::TICK_OBJECTS === 0) {
+                    ($this->tick)();
+                }
                 try {
                     $stack[] = $this->parser->getIndirectObject($value->value)->value;
                 } catch (CrossReferenceException $e) {
@@ -332,7 +367,7 @@ final class PdfCopySource
             }
             $map = $this->append($target, $base, $reader, $count, $overlays, $joined, $maxBytes);
             try {
-                $check = new PdfReader(new PdfParser(StreamReader::createByFile($target)));
+                $check = new PdfReader(new PdfParser(PdfStreamReader::open($target)));
                 if ($check->getPageCount() === $count + count($map)) {
                     foreach ($map as $page) {
                         $check->getPage($page)->getWidthAndHeight();

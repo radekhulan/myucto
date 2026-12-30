@@ -67,9 +67,10 @@ final class PdfAnnotations
     /**
      * @param bool $staleAppearances formulář žádá prohlížeč o překreslení polí, uložený vzhled nemusí platit
      * @param int $maxValues kolik údajů se ještě vypíše slovy
+     * @param int $maxDrawings kolik vzhledů se ještě smí nakreslit
      * @param \Closure():void $tick
      */
-    public static function of(Page $page, int $number, PdfParser $parser, bool $staleAppearances, PdfLayers $layers, int $maxValues, \Closure $tick): self
+    public static function of(Page $page, int $number, PdfParser $parser, bool $staleAppearances, PdfLayers $layers, int $maxValues, int $maxDrawings, \Closure $tick): self
     {
         $result = new self($parser, $number, $page->getRotation(), $staleAppearances, $layers, $maxValues);
         try {
@@ -87,6 +88,9 @@ final class PdfAnnotations
                 }
             } catch (\Exception) {
                 $result->missing[] = $result->at('anotace, kterou nejde přečíst');
+            }
+            if (count($result->drawings) > $maxDrawings) {
+                throw new \OverflowException('Strana má příliš mnoho anotací.');
             }
         }
         $result->values = array_values(array_unique($result->values));

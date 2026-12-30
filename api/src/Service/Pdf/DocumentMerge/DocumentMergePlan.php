@@ -27,7 +27,7 @@ final class DocumentMergePlan
         $files = 0;
         $fits = static function (array $sources) use (&$cost, &$pages, &$files, $limits): bool {
             return $cost + array_sum(array_map(static fn (MergeSource $s): int => $s->cost, $sources)) <= $limits->partCost
-                && $pages + 1 + array_sum(array_map(static fn (MergeSource $s): int => $s->pages, $sources)) <= $limits->partPages
+                && $pages + 1 + array_sum(array_map(static fn (MergeSource $s): int => $s->pages + $s->textPages(), $sources)) <= $limits->partPages
                 && $files + count(array_filter($sources, static fn (MergeSource $s): bool => $s->path !== null)) <= $limits->partFiles;
         };
         $open = static function () use (&$parts, &$cost, &$pages, &$files): void {
@@ -55,7 +55,7 @@ final class DocumentMergePlan
                 }
                 $segment['files'][] = $n;
                 $cost += $source->cost;
-                $pages += $source->pages;
+                $pages += $source->pages + $source->textPages();
                 $files += $source->path !== null ? 1 : 0;
             }
             $segment['last'] = true;

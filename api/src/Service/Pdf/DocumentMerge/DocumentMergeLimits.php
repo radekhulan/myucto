@@ -31,6 +31,20 @@ final readonly class DocumentMergeLimits
     public const PAGE_COST = 20 * 1024;
     public const OBJECT_COST = 1024;
 
+    /** Obsah stran z víc proudů, který se u celého souboru ještě spojí v paměti. */
+    public const JOIN_BYTES = 16 * 1024 * 1024;
+    /** Kolik dat se smí při kontrole souboru rozbalit; malý soubor jich může mít neomezeně. */
+    public const INFLATED_BYTES = 1024 * 1024 * 1024;
+    /** Obsah v jiné než běžné kompresi se nad tuto velikost nerozbaluje, jen kopíruje. */
+    public const OTHER_FILTER_BYTES = 16 * 1024 * 1024;
+    /** Rozbalený object stream; při nedostatku paměti nejvýš čtvrtina volné. */
+    public const OBJECT_STREAM_BYTES = 64 * 1024 * 1024;
+    /** Části tabulky odkazů: každé uložení změn přidá jednu. */
+    public const XREF_SECTIONS = 1000;
+    /** Tabulku s víc částmi nebo řádky čte FPDI pomalu nebo celou do paměti; dostane přepsanou kopii. */
+    public const PLAIN_XREF_SECTIONS = 200;
+    public const PLAIN_XREF_ROWS = 50_000;
+
     /** Paměť, která musí zůstat volná nad odhadem skládání. */
     private const MEMORY_RESERVE = 64 * 1024 * 1024;
     /** Paměť na jednotku ceny, s rezervou nad naměřených 1,25. */
@@ -62,6 +76,12 @@ final readonly class DocumentMergeLimits
         $fits = (int) (($free - self::MEMORY_RESERVE) / self::MEMORY_PER_COST);
         return $fits < self::MIN_COST ? null : new self(min($this->partCost, $fits), $this->partPages, $this->partFiles,
             min($this->fileCost, $fits), $this->imagePixels, $this->convertFileSeconds, $this->convertTotalSeconds, $this->scanFileSeconds);
+    }
+
+    /** Nejvíc objektů (i řádků tabulky odkazů a kreslených anotací) jednoho souboru. */
+    public function maxObjects(): int
+    {
+        return intdiv($this->fileCost, self::OBJECT_COST);
     }
 
     /** Volná paměť do memory_limit; null = bez omezení. */

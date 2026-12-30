@@ -6,7 +6,6 @@ namespace MyInvoice\Service\Pdf\DocumentMerge;
 
 use MyInvoice\Service\Import\PdfStandardDecryptor;
 use setasign\Fpdi\PdfParser\PdfParser;
-use setasign\Fpdi\PdfParser\StreamReader;
 use setasign\Fpdi\PdfParser\Type\PdfArray;
 use setasign\Fpdi\PdfParser\Type\PdfDictionary;
 use setasign\Fpdi\PdfParser\Type\PdfIndirectObject;
@@ -31,13 +30,14 @@ final class PdfRewriter
 {
     /** Z katalogu se přenáší jen to, co ovlivní vzhled stran; přílohy ani metadata ne. */
     private const CATALOG_KEYS = ['Type', 'Pages', 'AcroForm', 'NeedsRendering', 'OCProperties'];
-    /** Na vzhled nemají vliv a mohou mít vlastní šifrování: metadata, přiložený soubor, data formuláře XFA. */
-    private const SKIPPED_KEYS = ['Metadata', 'FS', 'XFA'];
     private const MAX_REFERENCES = 32;
-    private const MAX_XREF_BYTES = 32 * 1024 * 1024;
-    private const MAX_XREF_SECTIONS = 1000;
-    private const MAX_OBJECT_STREAM = 64 * 1024 * 1024;
-    private const CACHED_OBJECT_STREAMS = 16;
+    /** Nejdelší řádek tabulky odkazů: tři osmibajtová čísla a prediktor, v textové podobě 20 bajtů. */
+    private const XREF_ROW_BYTES = 25;
+    private const MAX_TREE_DEPTH = 100;
+    /** Paměť na záznam o poloze objektu v object streamu. */
+    private const POSITION_BYTES = 64;
+    /** Rychlost RC4 v PHP (B/s), opatrně; uvnitř jednoho proudu se čas ani zrušení ověřit nedá. */
+    private const RC4_SPEED = 4 * 1024 * 1024;
     /** Data proudu při čtení; u šifrovaného i kopie bez inicializačního vektoru a výsledek. S rezervou. */
     private const MEMORY_PER_BYTE = 2.2;
     private const MEMORY_PER_ENCRYPTED_BYTE = 3.5;
@@ -48,35 +48,50 @@ final class PdfRewriter
     /** @var array<int, array{0:int,1:int,2:int}> objekt → [druh 1 = v souboru, 2 = v object streamu; pozice; generace nebo pořadí] */
     private array $entries = [];
     private ?PdfDictionary $trailer = null;
-    /** @var array<int, array{0:PdfParser, 1:array<int,int>}> */
+    /** @var array<int, array{0:PdfParser, 1:array<int,int>, 2:int}> obsah, pozice objektů a velikost v paměti */
     private array $objectStreams = [];
     private ?PdfStandardDecryptor $decryptor = null;
+    private bool $rc4 = false;
 
-    private function __construct(private readonly string $path)
-    {
-        $this->parser = new PdfParser(StreamReader::createByFile($path));
+    /** @param \Closure():void $tick */
+    private function __construct(
+        private readonly string $path,
+        private readonly float $deadline,
+        private readonly int $maxObjects,
+        private readonly \Closure $tick,
+    ) {
+        $this->parser = new PdfParser(PdfStreamReader::open($path));
     }
 
     /**
      * @param float $seconds nejdelší doba; RC4 počítá PHP, řádově jednotky MB za sekundu
+     * @param int $maxObjects víc objektů by se nevešlo do paměti
      * @param \Closure():void $tick
      * @return ?string null = v cílovém souboru je kopie, jinak důvod {@see MergeSource::REASONS}
      */
-    public static function rewrite(string $source, string $target, float $seconds, \Closure $tick): ?string
+    public static function rewrite(string $source, string $target, float $seconds, int $maxObjects, \Closure $tick): ?string
     {
-        $rewriter = null;
         try {
-            $rewriter = new self($source);
-            return $rewriter->write($target, microtime(true) + $seconds, $tick);
+            return (new self($source, microtime(true) + $seconds, $maxObjects, $tick))->write($target);
         } catch (DocumentMergeException $e) {
             throw $e;
+        } catch (\OverflowException) {
+            return MergeSource::TOO_LARGE;
         } catch (\Exception | \TypeError | \ValueError) {
-            return isset($rewriter?->trailer?->value['Encrypt']) ? MergeSource::UNKNOWN_ENCRYPTION : MergeSource::DAMAGED;
+            return MergeSource::DAMAGED;
         }
     }
 
-    /** @param \Closure():void $tick */
-    private function write(string $target, float $deadline, \Closure $tick): ?string
+    /** Zrušení a čas; víc než povolenou dobu soubor nedostane. */
+    private function check(): void
+    {
+        ($this->tick)();
+        if (microtime(true) > $this->deadline) {
+            throw new \OverflowException('Převod PDF trvá příliš dlouho.');
+        }
+    }
+
+    private function write(string $target): ?string
     {
         $this->readEntries();
         $trailer = $this->trailer ?? throw new \UnexpectedValueException('PDF nemá trailer.');
@@ -112,26 +127,36 @@ final class PdfRewriter
             if (!$root instanceof PdfIndirectObjectReference) {
                 throw new \UnexpectedValueException('PDF nemá katalog.');
             }
+            $tree = [];
+            $pages = PdfDictionary::get(PdfDictionary::ensure($this->object($root->value)[0]), 'Pages');
+            if ($pages instanceof PdfIndirectObjectReference) {
+                $this->countLeaves($pages->value, $tree, 0);
+            }
             $offsets = [];
             $queue = [$root->value];
-            $queued = [$root->value => true];
+            // Souvislá nová čísla: s tabulkou odkazů o mnoha částech pracuje FPDI velmi pomalu.
+            $numbers = [$root->value => 1];
             while (($number = array_pop($queue)) !== null) {
-                $tick();
-                if (microtime(true) > $deadline) {
-                    return MergeSource::TOO_LARGE;
-                }
+                $this->check();
                 [$value, $generation, $encrypted] = $this->object($number);
                 if ($number === $root->value) {
                     $value = PdfDictionary::create(array_intersect_key(PdfDictionary::ensure($value)->value, array_flip(self::CATALOG_KEYS)));
                 }
                 $dictionary = $value instanceof PdfStream ? $value->value : $value;
                 if ($dictionary instanceof PdfDictionary) {
-                    $dictionary->value = array_diff_key($dictionary->value, array_flip(self::SKIPPED_KEYS));
+                    $this->strip($dictionary);
+                    if (isset($tree[$number])) {
+                        $dictionary->value['Kids'] = PdfArray::create($tree[$number][0]);
+                        $dictionary->value['Count'] = PdfNumeric::create($tree[$number][1]);
+                    }
                 }
                 foreach (self::references($dictionary) as $reference) {
-                    if (!isset($queued[$reference])) {
-                        $queued[$reference] = true;
+                    if (!isset($numbers[$reference])) {
+                        $numbers[$reference] = count($numbers) + 1;
                         $queue[] = $reference;
+                        if (count($numbers) > $this->maxObjects) {
+                            throw new \OverflowException('PDF má příliš mnoho objektů.');
+                        }
                     }
                 }
                 $decrypt = fn (string $bytes): string => $encrypted ? $this->decrypt($bytes, $number, $generation) : $bytes;
@@ -139,13 +164,16 @@ final class PdfRewriter
                     // Hodnota podpisu se nešifruje a na straně není vidět.
                     unset($dictionary->value['Contents']);
                 }
-                $offsets[$number] = $position;
-                $write($number . " 0 obj\n");
+                $offsets[$numbers[$number]] = $position;
+                $write($numbers[$number] . " 0 obj\n");
                 if ($value instanceof PdfStream) {
                     if ($this->decryptor !== null && $this->usesCryptFilter($dictionary)) {
                         return MergeSource::UNKNOWN_ENCRYPTION;
                     }
                     $length = $this->length($value);
+                    if ($this->rc4 && $length / self::RC4_SPEED > $this->deadline - microtime(true)) {
+                        return MergeSource::TOO_LARGE;
+                    }
                     $free = DocumentMergeLimits::freeMemory();
                     if ($free !== null && $length * $perByte + self::MEMORY_RESERVE > $free) {
                         return MergeSource::TOO_LARGE;
@@ -157,25 +185,73 @@ final class PdfRewriter
                     }
                     $data = $decrypt($data);
                     $dictionary->value['Length'] = PdfNumeric::create(strlen($data));
-                    $write(PdfSyntax::serialize($dictionary, $decrypt) . "\nstream\n");
+                    $write(PdfSyntax::serialize($dictionary, $decrypt, $numbers) . "\nstream\n");
                     $write($data);
                     unset($data);
                     $write("\nendstream\nendobj\n");
                 } else {
-                    $write(PdfSyntax::serialize($value, $decrypt) . "\nendobj\n");
+                    $write(PdfSyntax::serialize($value, $decrypt, $numbers) . "\nendobj\n");
                 }
             }
             ksort($offsets);
             $xref = $position;
-            $write("xref\n0 1\n0000000000 65535 f \n");
-            foreach ($offsets as $number => $offset) {
-                $write(sprintf("%d 1\n%010d 00000 n \n", $number, $offset));
+            $write("xref\n0 " . (count($offsets) + 1) . "\n0000000000 65535 f \n");
+            foreach ($offsets as $offset) {
+                $write(sprintf("%010d 00000 n \n", $offset));
             }
-            $write("trailer\n<</Size " . (array_key_last($offsets) + 1) . "/Root {$root->value} 0 R>>\nstartxref\n{$xref}\n%%EOF\n");
+            $write("trailer\n<</Size " . (count($offsets) + 1) . "/Root 1 0 R>>\nstartxref\n{$xref}\n%%EOF\n");
             return null;
         } finally {
             fclose($file);
         }
+    }
+
+    /**
+     * Vynechá, co na vzhled nemá vliv a může mít vlastní šifrování: metadata, přiložený soubor a data
+     * formuláře XFA. Ve slovníku zdrojů jsou klíče libovolná jména, rozhoduje proto druh slovníku.
+     */
+    private function strip(PdfDictionary $dictionary): void
+    {
+        $values = &$dictionary->value;
+        if (isset($values['Fields'])) {
+            unset($values['XFA']);
+        }
+        if (isset($values['FS']) && $this->name(PdfDictionary::get($dictionary, 'Subtype')) === 'FileAttachment') {
+            unset($values['FS']);
+        }
+        if (isset($values['Metadata'])) {
+            $target = isset($values['Type']) ? null : $this->resolve($values['Metadata']);
+            if ($target === null || ($target instanceof PdfStream && $this->name(PdfDictionary::get($target->value, 'Type')) === 'Metadata')) {
+                unset($values['Metadata']);
+            }
+        }
+    }
+
+    /**
+     * Strom stran bez prázdných uzlů a se skutečnými počty; podle nesprávných by FPDI některé strany
+     * vynechalo a jiné zopakovalo.
+     *
+     * @param array<int, array{0:list<PdfType>, 1:int}> $tree uzel → potomci a počet stran
+     */
+    private function countLeaves(int $number, array &$tree, int $depth): int
+    {
+        $this->check();
+        $node = PdfDictionary::ensure($this->object($number)[0]);
+        if (!isset($node->value['Kids'])) {
+            return 1;
+        }
+        if (isset($tree[$number]) || $depth > self::MAX_TREE_DEPTH) {
+            throw new \LengthException('Strom stran je zacyklený.');
+        }
+        $tree[$number] = [[], 0];
+        foreach (PdfArray::ensure($this->resolve($node->value['Kids']))->value as $kid) {
+            $leaves = $this->countLeaves(PdfIndirectObjectReference::ensure($kid)->value, $tree, $depth + 1);
+            if ($leaves > 0) {
+                $tree[$number][0][] = $kid;
+                $tree[$number][1] += $leaves;
+            }
+        }
+        return $tree[$number][1];
     }
 
     private function decrypt(string $bytes, int $number, int $generation): string
@@ -196,6 +272,7 @@ final class PdfRewriter
             return false;
         }
         if ($version < 4) {
+            $this->rc4 = true;
             return true;
         }
         $filter = $this->name(PdfDictionary::get($encryption, 'StmF'));
@@ -205,6 +282,7 @@ final class PdfRewriter
         }
         $filter = $this->resolve(PdfDictionary::get($filters, $filter));
         $method = $filter instanceof PdfDictionary ? $this->name(PdfDictionary::get($filter, 'CFM')) : null;
+        $this->rc4 = $method === 'V2';
         return in_array($method, $version === 4 ? ['V2', 'AESV2'] : ['AESV3'], true);
     }
 
@@ -236,6 +314,8 @@ final class PdfRewriter
             try {
                 $this->readSections($start);
                 return;
+            } catch (DocumentMergeException | \OverflowException $e) {
+                throw $e;
             } catch (\Exception | \TypeError $e) {
                 // Odkazy mohou být počítané i od začátku souboru, ne od hlavičky PDF.
             }
@@ -252,7 +332,8 @@ final class PdfRewriter
                 continue;
             }
             $seen[$offset] = true;
-            if (count($seen) > self::MAX_XREF_SECTIONS) {
+            $this->check();
+            if (count($seen) > DocumentMergeLimits::XREF_SECTIONS) {
                 throw new \LengthException('Tabulka odkazů má příliš mnoho částí.');
             }
             [$entries, $dictionary] = $this->readSection($offset);
@@ -264,10 +345,18 @@ final class PdfRewriter
                 $entries = $used + $this->readSection((int) $hybrid->value)[0] + $entries;
             }
             $this->entries += $entries;
+            $this->limitEntries(count($this->entries));
             $next = PdfDictionary::get($dictionary, 'Prev');
             if ($next instanceof PdfNumeric) {
                 $queue[] = (int) $next->value;
             }
+        }
+    }
+
+    private function limitEntries(int $count): void
+    {
+        if ($count > $this->maxObjects) {
+            throw new \OverflowException('PDF má příliš mnoho objektů.');
         }
     }
 
@@ -285,7 +374,7 @@ final class PdfRewriter
     /** @return array{0:array<int, array{0:int,1:int,2:int}>, 1:PdfDictionary} */
     private function readTable(int $position): array
     {
-        $text = (string) file_get_contents($this->path, false, null, $position, self::MAX_XREF_BYTES);
+        $text = (string) file_get_contents($this->path, false, null, $position, $this->maxObjects * self::XREF_ROW_BYTES);
         $at = 4;
         $entries = [];
         while (preg_match('/\G\s*(\d+)\s+(\d+)\s+(?=\d|t)/', $text, $m, 0, $at) === 1) {
@@ -296,6 +385,7 @@ final class PdfRewriter
                 }
                 $at += strlen($entry[0]);
                 $entries[$number] ??= [$entry[3] === 'n' ? 1 : 0, (int) $entry[1], (int) $entry[2]];
+                $this->limitEntries(count($entries));
             }
         }
         if (preg_match('/\G\s*trailer/', $text, $m, 0, $at) !== 1) {
@@ -319,7 +409,7 @@ final class PdfRewriter
         if (count($widths) !== 3 || min($widths) < 0 || max($widths) > 8 || $row < 1 || count($index) % 2 !== 0) {
             throw new \UnexpectedValueException('Tabulka odkazů má neznámou stavbu.');
         }
-        $data = $this->inflate($dictionary, $stream->getStream(), self::MAX_XREF_BYTES);
+        $data = $this->inflate($dictionary, $stream->getStream(), $this->maxObjects * self::XREF_ROW_BYTES);
         $at = 0;
         $entries = [];
         $read = static function (int $width) use ($data, &$at): int {
@@ -333,6 +423,7 @@ final class PdfRewriter
             for ($number = $first; $number < $first + $count && $at + $row <= strlen($data); $number++) {
                 $kind = $widths[0] === 0 ? 1 : $read($widths[0]);
                 $entries[$number] ??= [$kind, $read($widths[1]), $read($widths[2])];
+                $this->limitEntries(count($entries));
             }
         }
         return [$entries, $dictionary];
@@ -358,7 +449,7 @@ final class PdfRewriter
         return [new PdfNull(), 0, false];
     }
 
-    /** @return array{0:PdfParser, 1:array<int,int>} obsah object streamu a pozice jeho objektů */
+    /** @return array{0:PdfParser, 1:array<int,int>, 2:int} obsah object streamu a pozice jeho objektů */
     private function objectStream(int $number): array
     {
         if (isset($this->objectStreams[$number])) {
@@ -369,23 +460,29 @@ final class PdfRewriter
         }
         [$stream, $generation] = $this->object($number);
         $stream = PdfStream::ensure($stream);
-        if ($this->usesCryptFilter($stream->value) || $this->length($stream) > self::MAX_OBJECT_STREAM) {
+        if ($this->usesCryptFilter($stream->value)) {
             throw new \UnexpectedValueException('Object stream nejde přečíst.');
         }
-        $data = $this->decrypt($stream->getStream(), $number, $generation);
-        $data = $this->inflate($stream->value, $data, self::MAX_OBJECT_STREAM);
-        $first = (int) PdfNumeric::ensure($this->resolve(PdfDictionary::get($stream->value, 'First')))->value;
-        $header = array_map(intval(...), preg_split('/\s+/', trim(substr($data, 0, $first)), -1, PREG_SPLIT_NO_EMPTY) ?: []);
-        $positions = [];
-        foreach (array_chunk($header, 2) as $pair) {
-            if (count($pair) === 2) {
-                $positions[$pair[0]] = $first + $pair[1];
-            }
+        $used = array_sum(array_column($this->objectStreams, 2));
+        $free = DocumentMergeLimits::freeMemory();
+        $limit = $free === null ? DocumentMergeLimits::OBJECT_STREAM_BYTES : min(DocumentMergeLimits::OBJECT_STREAM_BYTES, intdiv($free + $used, 4));
+        if ($this->length($stream) > $limit) {
+            throw new \OverflowException('Object stream je příliš velký.');
         }
-        if (count($this->objectStreams) >= self::CACHED_OBJECT_STREAMS) {
+        $data = $this->decrypt($stream->getStream(), $number, $generation);
+        $data = $this->inflate($stream->value, $data, $limit);
+        $first = (int) PdfNumeric::ensure($this->resolve(PdfDictionary::get($stream->value, 'First')))->value;
+        $positions = [];
+        for ($at = $pairs = 0; $at < $first && preg_match('/\G\s*(\d+)\s+(\d+)/', $data, $m, 0, $at) === 1; $at += strlen($m[0])) {
+            $positions[(int) $m[1]] = $first + (int) $m[2];
+            $this->limitEntries(++$pairs);
+        }
+        $size = strlen($data) + count($positions) * self::POSITION_BYTES;
+        while ($this->objectStreams !== [] && $used + $size > $limit) {
+            $used -= $this->objectStreams[array_key_first($this->objectStreams)][2];
             unset($this->objectStreams[array_key_first($this->objectStreams)]);
         }
-        return $this->objectStreams[$number] = [new PdfParser(StreamReader::createByString($data . ' ')), $positions];
+        return $this->objectStreams[$number] = [new PdfParser(PdfStreamReader::of($data . ' ')), $positions, $size];
     }
 
     /** Hodnota na pozici v souboru nebo v rozbaleném object streamu. */
@@ -472,10 +569,13 @@ final class PdfRewriter
         }
         $context = inflate_init(ZLIB_ENCODING_DEFLATE);
         $out = '';
-        foreach (str_split($data, 65536) as $chunk) {
+        foreach (str_split($data, 8192) as $chunk) {
             $part = @inflate_add($context, $chunk);
-            if ($part === false || strlen($out) + strlen($part) > $maxBytes) {
+            if ($part === false) {
                 throw new \UnexpectedValueException('Tabulku odkazů nejde rozbalit.');
+            }
+            if (strlen($out) + strlen($part) > $maxBytes) {
+                throw new \OverflowException('Tabulka odkazů je po rozbalení příliš velká.');
             }
             $out .= $part;
             if (inflate_get_status($context) === ZLIB_STREAM_END) {
