@@ -17,14 +17,15 @@ final class MergeSourcePreparer
     /** Převodník drží soubor i jeho kopie pro čtení EXIF. */
     private const IMAGE_COPIES = 5;
     private const IMAGE_RESERVE = 32 * 1024 * 1024;
-    /** Delší hrana obrázku zmenšeného přes Imagick (px). */
-    private const IMAGE_EDGE = 3200;
+    /** V této části souboru se hledá druhý snímek animace. */
+    private const ANIMATION_SCAN = 32 * 1024 * 1024;
     private const SCAN_CHUNK = 1024 * 1024;
     private const SCAN_OVERLAP = 512;
 
     public function __construct(
         private readonly PopplerPdfConverter $converter,
         private readonly ImageToPdfConverter $images,
+        private readonly ImagickPdfWriter $imagick,
     ) {}
 
     /**
@@ -43,7 +44,7 @@ final class MergeSourcePreparer
             return MergeSource::skipped(MergeSource::TOO_LARGE);
         }
         if (!PdfBytes::isPdf($head)) {
-            return $this->image($path, $head, $size, $limits, $tempFile);
+            return $this->image($path, $size, $convertSeconds, $limits, $tempFile, $tick);
         }
         [$signed, $rewrite] = self::scan($path);
         if (!$rewrite) {
@@ -113,12 +114,27 @@ final class MergeSourcePreparer
         return [$signed, $rewrite];
     }
 
-    /** @param \Closure():string $tempFile */
-    private function image(string $path, string $head, int $size, DocumentMergeLimits $limits, \Closure $tempFile): MergeSource
+    /**
+     * @param \Closure():string $tempFile
+     * @param \Closure():void $tick
+     */
+    private function image(string $path, int $size, float &$convertSeconds, DocumentMergeLimits $limits, \Closure $tempFile, \Closure $tick): MergeSource
     {
-        $mime = $this->images->detectImageMime($head);
-        if ($mime === null || !$this->images->isSupportedImage($mime)) {
+        $coder = ImagickGuard::rasterCoder($path);
+        if ($coder === null) {
             return MergeSource::skipped(MergeSource::UNSUPPORTED_TYPE);
+        }
+        $target = $tempFile();
+        $viaImagick = function () use ($path, $coder, $target, &$convertSeconds, $limits, $tempFile, $tick): MergeSource {
+            $started = microtime(true);
+            try {
+                return $this->imagick->write($path, $coder, $target, min($limits->scanFileSeconds, $convertSeconds), $limits->fileCost, $tempFile, $tick);
+            } finally {
+                $convertSeconds -= microtime(true) - $started;
+            }
+        };
+        if (in_array($coder, ['tiff', 'heic'], true)) {
+            return $viaImagick();
         }
         // Rozměry z hlavičky, ještě před dekódováním: malý soubor může mít obří bitmapu.
         $info = @getimagesize($path);
@@ -127,56 +143,36 @@ final class MergeSourcePreparer
         }
         $pixels = $info[0] * $info[1];
         $free = DocumentMergeLimits::freeMemory();
-        $target = $tempFile();
         if ($pixels > $limits->imagePixels || ($free !== null && $pixels * self::IMAGE_BYTES_PER_PIXEL + $size * self::IMAGE_COPIES + self::IMAGE_RESERVE > $free)) {
-            return RasterPdfWriter::write($path, $info, $target) || $this->shrink($path, $target, $tempFile)
-                ? MergeSource::copy($target, 1) : MergeSource::skipped(MergeSource::TOO_LARGE);
+            $page = RasterPdfWriter::describe($path, $info);
+            if ($page === null) {
+                $source = $viaImagick();
+                return $source->reason === null ? self::withAnimationNote($source, $path, $coder) : MergeSource::skipped(MergeSource::TOO_LARGE);
+            }
+            RasterPdfWriter::save([$page], $target);
+            return MergeSource::copy($target, 1);
         }
         try {
-            $pdf = $this->images->convert((string) file_get_contents($path), $mime);
+            $pdf = $this->images->convert((string) file_get_contents($path), $info['mime']);
         } catch (\Exception) {
-            return MergeSource::skipped(MergeSource::DAMAGED);
+            // GD nezná všechny varianty formátů (animované WebP, komprimované BMP).
+            $source = $this->imagick->isAvailable() ? $viaImagick() : MergeSource::skipped(MergeSource::DAMAGED);
+            return $source->reason === null ? self::withAnimationNote($source, $path, $coder) : $source;
         }
-        if (file_put_contents($target, $pdf) !== strlen($pdf)) {
-            throw new \RuntimeException('Dočasný soubor obrázku nelze uložit.');
+        if (@file_put_contents($target, $pdf) !== strlen($pdf)) {
+            throw DocumentMergeException::failed('Dočasný soubor obrázku nelze uložit.');
         }
-        return MergeSource::copy($target, 1);
+        return self::withAnimationNote(MergeSource::copy($target, 1), $path, $coder);
     }
 
-    /**
-     * Zmenšená kopie přes Imagick, který velkou bitmapu odkládá mimo paměť PHP.
-     *
-     * @param \Closure():string $tempFile
-     */
-    private function shrink(string $path, string $target, \Closure $tempFile): bool
+    /** Z animace se na stranu vejde jen první snímek. */
+    private static function withAnimationNote(MergeSource $source, string $path, string $coder): MergeSource
     {
-        $coder = class_exists(\Imagick::class) ? ImagickGuard::rasterCoder($path) : null;
-        if ($coder === null) {
-            return false;
+        $pattern = ['gif' => '/\x21\xF9\x04.{4}\x00/s', 'webp' => '/ANMF/'][$coder] ?? null;
+        if ($pattern === null) {
+            return $source;
         }
-        try {
-            $jpeg = $tempFile();
-            $done = ImagickGuard::withLimits(static function () use ($coder, $path, $jpeg): bool {
-                $size = ImagickGuard::ping($coder . ':' . $path . '[0]');
-                if ($size === null || !ImagickGuard::withinPixelLimit(...$size)) {
-                    return false;
-                }
-                $image = new \Imagick($coder . ':' . $path . '[0]');
-                try {
-                    $image->setImageBackgroundColor('white');
-                    $image->setImageAlphaChannel(\Imagick::ALPHACHANNEL_REMOVE);
-                    $image->thumbnailImage(self::IMAGE_EDGE, self::IMAGE_EDGE, true);
-                    $image->setImageFormat('jpeg');
-                    $image->setImageCompressionQuality(80);
-                    return $image->writeImage('jpeg:' . $jpeg);
-                } finally {
-                    $image->clear();
-                }
-            });
-            $info = $done ? getimagesize($jpeg) : false;
-            return $info !== false && RasterPdfWriter::write($jpeg, $info, $target);
-        } catch (\ImagickException) {
-            return false;
-        }
+        $frames = preg_match_all($pattern, (string) file_get_contents($path, false, null, 0, self::ANIMATION_SCAN));
+        return $frames > 1 ? $source->withMissing('další snímky animace, vložený je jen první') : $source;
     }
 }

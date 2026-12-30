@@ -10,6 +10,7 @@ use MyInvoice\Service\Http\OutboundUrlGuard;
 use MyInvoice\Service\Http\TsaUrlPolicy;
 use MyInvoice\Service\Import\ImageToPdfConverter;
 use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeLimits;
+use MyInvoice\Service\Pdf\DocumentMerge\ImagickPdfWriter;
 use MyInvoice\Service\Pdf\DocumentMerge\MergeSourcePreparer;
 use MyInvoice\Service\Pdf\DocumentMerge\PopplerPdfConverter;
 use MyInvoice\Service\Pdf\PdfSigner;
@@ -112,7 +113,7 @@ final class PdfSignerTest extends TestCase
         $path = (string) tempnam(sys_get_temp_dir(), 'sig-');
         file_put_contents($path, $this->signer()->sign($this->makeMpdf(), $this->cfg()));
         $seconds = 0.0;
-        $source = (new MergeSourcePreparer(new PopplerPdfConverter(), new ImageToPdfConverter()))
+        $source = (new MergeSourcePreparer(new PopplerPdfConverter(), new ImageToPdfConverter(), new ImagickPdfWriter()))
             ->prepare($path, new DocumentMergeLimits(), $seconds, static fn (): string => '', static fn () => null);
         unlink($path);
 

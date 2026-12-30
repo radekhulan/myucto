@@ -10,6 +10,7 @@ use MyInvoice\Service\Import\ImageToPdfConverter;
 use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeException;
 use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeLimits;
 use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeService;
+use MyInvoice\Service\Pdf\DocumentMerge\ImagickPdfWriter;
 use MyInvoice\Service\Pdf\DocumentMerge\MergeSource;
 use MyInvoice\Service\Pdf\DocumentMerge\MergeSourcePreparer;
 use MyInvoice\Service\Pdf\DocumentMerge\PopplerPdfConverter;
@@ -434,7 +435,7 @@ final class DocumentMergeServiceTest extends TestCase
     {
         file_put_contents($this->in . '/vstup', $bytes());
         $code = 'require $argv[1]; $s = new ' . DocumentMergeService::class . '(new ' . MergeSourcePreparer::class . '(new ' . PopplerPdfConverter::class . '(' . var_export(self::NO_POPPLER, true) . '), new '
-            . ImageToPdfConverter::class . '())); $r = $s->merge(["title" => "T"], [["folder" => "D", "title" => "D", "files" => [["path" => $argv[2] . "/vstup", "entry" => "D/a"]]]], $argv[3], PHP_INT_MAX, fn () => true);'
+            . ImageToPdfConverter::class . '(), new ' . ImagickPdfWriter::class . '())); $r = $s->merge(["title" => "T"], [["folder" => "D", "title" => "D", "files" => [["path" => $argv[2] . "/vstup", "entry" => "D/a"]]]], $argv[3], PHP_INT_MAX, fn () => true);'
             . ' echo json_encode($r["files"]["D/a"]["reason"]);';
         $process = proc_open([PHP_BINARY, '-d', 'memory_limit=160M', '-d', 'display_errors=1', '-r', $code, '--', dirname(__DIR__, 5) . '/vendor/autoload.php', $this->in, $this->out],
             [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
@@ -481,7 +482,7 @@ final class DocumentMergeServiceTest extends TestCase
         foreach ([$annotated, SyntheticPdf::build(['X'], compressed: true)] as $pdf) {
             file_put_contents($this->in . '/a.pdf', $pdf);
             $seconds = 10.0;
-            $this->assertFails(DocumentMergeException::FAILED, fn () => (new MergeSourcePreparer(new PopplerPdfConverter(self::NO_POPPLER), new ImageToPdfConverter()))
+            $this->assertFails(DocumentMergeException::FAILED, fn () => (new MergeSourcePreparer(new PopplerPdfConverter(self::NO_POPPLER), new ImageToPdfConverter(), new ImagickPdfWriter()))
                 ->prepare($this->in . '/a.pdf', new DocumentMergeLimits(), $seconds, static fn (): string => '/dev/full', static fn () => null));
         }
     }
@@ -572,21 +573,33 @@ final class DocumentMergeServiceTest extends TestCase
         imagecopy($palette, $image, 0, 0, 0, 0, 300, 400);
         imagetruecolortopalette($palette, false, 16);
         $limit = new DocumentMergeLimits(imagePixels: 1000);
-        foreach (['jpeg' => [$image, imagejpeg(...)], 'png' => [$image, imagepng(...)], 'png s paletou' => [$palette, imagepng(...)], 'webp' => [$image, imagewebp(...)]] as $name => [$source, $write]) {
+        foreach (['jpeg' => [$image, imagejpeg(...)], 'png' => [$image, imagepng(...)], 'png s paletou' => [$palette, imagepng(...)], 'webp' => [$image, imagewebp(...)],
+            'gif' => [$palette, imagegif(...)], 'bmp' => [$image, imagebmp(...)]] as $name => [$source, $write]) {
             ob_start();
             $write($source);
             $bytes = (string) ob_get_clean();
             yield $name => [$bytes, null];
             yield $name . ' nad strop dekódování' => [$bytes, $limit];
         }
+        foreach (['tiff', 'heic'] as $format) {
+            yield $format => [self::imagick(static function () use ($image, $format): string {
+                ob_start();
+                imagepng($image);
+                $converted = new \Imagick();
+                $converted->readImageBlob((string) ob_get_clean());
+                $converted->setImageFormat($format);
+                return $converted->getImageBlob();
+            }), null];
+        }
     }
 
     #[DataProvider('images')]
     public function testPhotoBecomesPage(string $bytes, ?DocumentMergeLimits $limits): void
     {
-        if ($limits !== null && str_starts_with($bytes, 'RIFF') && !class_exists(\Imagick::class)) {
-            self::markTestSkipped('Velký WebP zmenšuje Imagick.');
+        if (!class_exists(\Imagick::class) && ($bytes === '' || ($limits !== null && preg_match('/^(RIFF|GIF|BM)/', $bytes) === 1))) {
+            self::markTestSkipped('Tento obrázek převádí Imagick.');
         }
+        self::assertNotSame('', $bytes, 'Imagick formát nezapsal.');
         $this->requirePoppler();
         $result = $this->merge([$this->document('0001-X', ['foto' => $bytes])], $limits);
         self::assertNull($result['files']['0001-X/foto']['reason']);
@@ -599,6 +612,162 @@ final class DocumentMergeServiceTest extends TestCase
                 self::assertEqualsWithDelta(($color >> $shift) & 255, ($actual >> $shift) & 255, 25);
             }
         }
+    }
+
+    /** Vstup z Imagicku; bez něj prázdný a test se přeskočí. */
+    private static function imagick(\Closure $create): string
+    {
+        if (!class_exists(\Imagick::class)) {
+            return '';
+        }
+        try {
+            return $create();
+        } catch (\ImagickException) {
+            return '';
+        }
+    }
+
+    /**
+     * TIFF ze stran s černým čtvercem v levém horním rohu.
+     *
+     * @param list<array{0:int,1:int}> $sizes
+     * @param \Closure(\Imagick,int):mixed $set nastavení strany
+     */
+    private static function tiff(array $sizes, \Closure $set): string
+    {
+        $tiff = new \Imagick();
+        foreach ($sizes as $n => [$width, $height]) {
+            $page = new \Imagick();
+            $page->newImage($width, $height, 'white');
+            $mark = new \Imagick();
+            $mark->newImage(intdiv($width, 4), intdiv($height, 4), 'black');
+            $page->compositeImage($mark, \Imagick::COMPOSITE_OVER, 0, 0);
+            $page->setImageFormat('tiff');
+            $set($page, $n);
+            $tiff->addImage($page);
+        }
+        $tiff->setImageFormat('tiff');
+        return $tiff->getImagesBlob();
+    }
+
+    private static function fax(\Imagick $page, float $x = 100, ?float $y = null): void
+    {
+        $page->setImageType(\Imagick::IMGTYPE_BILEVEL);
+        $page->setImageUnits(\Imagick::RESOLUTION_PIXELSPERINCH);
+        $page->setImageResolution($x, $y ?? $x);
+        $page->setImageCompression(\Imagick::COMPRESSION_GROUP4);
+    }
+
+    /** @return array{0:int,1:int} [barva v levém horním rohu, barva uprostřed] */
+    private function corner(string $pdf, int $page, bool $right = false): array
+    {
+        $picture = $this->picture($pdf, $page);
+        [$w, $h] = [imagesx($picture), imagesy($picture)];
+        return [imagecolorat($picture, (int) ($w * ($right ? 0.9 : 0.1)), (int) ($h * 0.1)) & 255, imagecolorat($picture, intdiv($w, 2), intdiv($h, 2)) & 255];
+    }
+
+    public function testAllPagesOfScanAreCopied(): void
+    {
+        $this->requireImagick();
+        $this->requirePoppler();
+        // 40 stran je víc, než dovolí běžná pojistka na počet snímků.
+        $sizes = array_map(static fn (int $n): array => [400, 500 + 10 * $n], range(0, 39));
+        $scan = self::tiff($sizes, static fn (\Imagick $page) => self::fax($page));
+        $limit = \Imagick::getResourceLimit((int) constant('Imagick::RESOURCETYPE_LISTLENGTH'));
+        $result = $this->merge([$this->document('0001-X', ['sken.tif' => $scan, 'b.pdf' => SyntheticPdf::build(['DALSI'])])]);
+        self::assertSame([null, []], [$result['files']['0001-X/sken.tif']['reason'], $result['files']['0001-X/sken.tif']['missing']]);
+        self::assertSame($limit, \Imagick::getResourceLimit((int) constant('Imagick::RESOURCETYPE_LISTLENGTH')), 'Pojistka se musí vrátit.');
+        $expected = array_map(static fn (array $s): array => [(int) round($s[0] * 0.254), (int) round($s[1] * 0.254)], $sizes);
+        self::assertSame($expected, array_slice($this->sizes($result['parts'][0]['path']), 2, 40));
+        foreach ([3, 42] as $page) {
+            [$dark, $light] = $this->corner($result['parts'][0]['path'], $page);
+            self::assertLessThan(10, $dark);
+            self::assertGreaterThan(245, $light);
+        }
+        self::assertStringContainsString('DALSI', $this->texts($result['parts'][0]['path'])[42]);
+    }
+
+    /** @return iterable<string, array{0:\Closure, 1:array{0:int,1:int}, 2?:bool}> */
+    public static function scans(): iterable
+    {
+        yield 'černobílý' => [static fn (\Imagick $p) => self::fax($p), [102, 152]];
+        yield 'faxové rozlišení' => [static fn (\Imagick $p) => self::fax($p, 200, 100), [51, 152]];
+        yield 'rozlišení na centimetr' => [static function (\Imagick $p): void {
+            $p->setImageUnits(\Imagick::RESOLUTION_PIXELSPERCENTIMETER);
+            $p->setImageResolution(40, 40);
+        }, [100, 150]];
+        yield 'bez rozlišení' => [static fn (\Imagick $p) => $p->setImageResolution(0, 0), [198, 297]];
+        yield 'barevný LZW' => [static fn (\Imagick $p) => $p->setImageCompression(\Imagick::COMPRESSION_LZW), [198, 297]];
+        yield 'barevný JPEG' => [static fn (\Imagick $p) => $p->setImageCompression(\Imagick::COMPRESSION_JPEG), [198, 297]];
+        yield 'CMYK' => [static fn (\Imagick $p) => $p->transformImageColorspace(\Imagick::COLORSPACE_CMYK), [198, 297]];
+        yield 'průhledný' => [static fn (\Imagick $p) => $p->transparentPaintImage('white', 0.0, 0.0, false), [198, 297]];
+        yield 'otočený' => [static function (\Imagick $p): void {
+            self::fax($p, 200, 100);
+            $p->setImageOrientation(\Imagick::ORIENTATION_RIGHTTOP);
+        }, [152, 51], true];
+    }
+
+    /** @param array{0:int,1:int} $size očekávaný rozměr strany v mm */
+    #[DataProvider('scans')]
+    public function testScanKeepsSizeAndOrientation(\Closure $set, array $size, bool $right = false): void
+    {
+        $this->requireImagick();
+        $this->requirePoppler();
+        $result = $this->merge([$this->document('0001-X', ['sken.tif' => self::tiff([[400, 600]], $set)])]);
+        self::assertSame([null, []], [$result['files']['0001-X/sken.tif']['reason'], $result['files']['0001-X/sken.tif']['missing']]);
+        foreach ($this->sizes($result['parts'][0]['path'])[2] as $i => $mm) {
+            self::assertEqualsWithDelta($size[$i], $mm, 1);
+        }
+        [$dark, $light] = $this->corner($result['parts'][0]['path'], 3, $right);
+        self::assertLessThan(60, $dark);
+        self::assertGreaterThan(230, $light);
+    }
+
+    public function testUnreadableScanPageIsReported(): void
+    {
+        $this->requireImagick();
+        $scan = self::tiff([[400, 600], [404, 604], [408, 608]], static fn (\Imagick $page) => self::fax($page));
+        // Šířka druhé strany (značka 256) nad povolený rozměr.
+        $damaged = (string) preg_replace('/\x00\x01(\x03\x00\x01\x00\x00\x00)\x94\x01\x00\x00/', "\x00\x01\x04\x00\x01\x00\x00\x00\x94\x01\x01\x00", $scan, -1, $count);
+        self::assertSame(1, $count);
+        $file = $this->single('sken.tif', $damaged);
+        self::assertNull($file['reason']);
+        self::assertCount(1, $file['missing']);
+        self::assertStringContainsString('strana 2, kter', $file['missing'][0]);
+        self::assertSame(1, $file['to'] - $file['from'], 'Ostatní strany se zkopírují.');
+        self::assertSame(MergeSource::DAMAGED, $this->single('x.tif', "II*\0" . str_repeat('x', 50))['reason']);
+        foreach ([new DocumentMergeLimits(scanFileSeconds: 0.0), new DocumentMergeLimits(convertTotalSeconds: 0.0)] as $i => $limits) {
+            self::assertSame(MergeSource::TOO_LARGE, $this->single("y{$i}.tif", $scan, $limits)['reason']);
+        }
+    }
+
+    public function testAnimationIsReported(): void
+    {
+        $this->requireImagick();
+        foreach (['gif', 'webp'] as $format) {
+            $animation = new \Imagick();
+            foreach (['red', 'blue', 'green'] as $color) {
+                $frame = new \Imagick();
+                $frame->newImage(60, 80, $color);
+                $frame->setImageFormat($format);
+                $frame->setImageDelay(10);
+                $animation->addImage($frame);
+            }
+            $file = $this->single('a.' . $format, $animation->getImagesBlob());
+            self::assertSame([null, ['další snímky animace, vložený je jen první']], [$file['reason'], $file['missing']], $format);
+        }
+    }
+
+    /** Podoba instalace na Windows: ani Poppler, ani Imagick. */
+    public function testWithoutOtherProgramsOnlyScansArePlaceholders(): void
+    {
+        $image = imagecreatetruecolor(30, 40);
+        ob_start();
+        imagejpeg($image);
+        $files = ['a.jpg' => (string) ob_get_clean(), 'b.pdf' => SyntheticPdf::build(['B']), 'c.pdf' => SyntheticPdf::build(['C'], compressed: true),
+            'd.pdf' => SyntheticPdf::build(['D'], encryption: new SyntheticPdfEncryption('aes-256')), 'e.tif' => "II*\0" . str_repeat("\0", 20), 'f.heic' => "\0\0\0\x18ftypheic" . str_repeat("\0", 20)];
+        $result = $this->merge([$this->document('0001-X', $files)], poppler: self::NO_POPPLER, imagick: false);
+        self::assertSame([null, null, null, null, MergeSource::UNSUPPORTED_TYPE, MergeSource::UNSUPPORTED_TYPE], array_column($result['files'], 'reason'));
     }
 
     public function testRotatedPhotoAboveTheLimit(): void
@@ -756,9 +925,9 @@ final class DocumentMergeServiceTest extends TestCase
     }
 
     /** @param list<array<string,mixed>> $documents */
-    private function merge(array $documents, ?DocumentMergeLimits $limits = null, ?\Closure $alive = null, ?string $poppler = self::NO_POPPLER, int $maxBytes = 500 * self::MB): array
+    private function merge(array $documents, ?DocumentMergeLimits $limits = null, ?\Closure $alive = null, ?string $poppler = self::NO_POPPLER, int $maxBytes = 500 * self::MB, ?bool $imagick = null): array
     {
-        $service = new DocumentMergeService(new MergeSourcePreparer(new PopplerPdfConverter($poppler), new ImageToPdfConverter()));
+        $service = new DocumentMergeService(new MergeSourcePreparer(new PopplerPdfConverter($poppler), new ImageToPdfConverter(), new ImagickPdfWriter($imagick)));
         return $service->merge(['title' => 'Podklady k vyúčtování', 'lines' => [['Období', '2026']], 'checklist' => [['Doklady bez originálu', 2, '5, 7']]],
             $documents, $this->out, $maxBytes, $alive ?? static fn (): bool => true, $limits ?? new DocumentMergeLimits());
     }
@@ -859,6 +1028,13 @@ final class DocumentMergeServiceTest extends TestCase
         file_put_contents($path, "#!/bin/sh\n{$script}\n");
         chmod($path, 0700);
         return $path;
+    }
+
+    private function requireImagick(): void
+    {
+        if (!class_exists(\Imagick::class)) {
+            self::markTestSkipped('Imagick není nainstalovaný.');
+        }
     }
 
     private function requirePoppler(): void

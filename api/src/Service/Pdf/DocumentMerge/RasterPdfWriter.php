@@ -17,37 +17,41 @@ final class RasterPdfWriter
 
     /**
      * @param array<int|string,mixed> $info výsledek getimagesize()
-     * @return bool false = tuto variantu formátu přímo vložit nejde
+     * @return ?array{width:int, height:int, rotate:int, image:string, data:list<array{0:string,1:int,2:int}>} podklad pro {@see save()}; null = tuto variantu formátu přímo vložit nejde
      */
-    public static function write(string $source, array $info, string $target): bool
+    public static function describe(string $source, array $info): ?array
     {
         return match ($info[2]) {
-            IMAGETYPE_JPEG => self::jpeg($source, $info, $target),
-            IMAGETYPE_PNG  => self::png($source, $target),
-            default        => false,
+            IMAGETYPE_JPEG => self::jpeg($source, $info),
+            IMAGETYPE_PNG  => self::png($source),
+            default        => null,
         };
     }
 
-    /** @param array<int|string,mixed> $info */
-    private static function jpeg(string $source, array $info, string $target): bool
+    /**
+     * @param array<int|string,mixed> $info
+     * @return ?array<string,mixed>
+     */
+    private static function jpeg(string $source, array $info): ?array
     {
         $space = [1 => '/DeviceGray', 3 => '/DeviceRGB', 4 => '/DeviceCMYK'][$info['channels'] ?? 3] ?? null;
         if ($space === null || ($info['bits'] ?? 8) !== 8) {
-            return false;
+            return null;
         }
         // Programy Adobe ukládají CMYK v JPEG obráceně.
         $inverted = $space === '/DeviceCMYK' && str_contains((string) file_get_contents($source, false, null, 0, 65536), "Adobe\0");
         $exif = function_exists('exif_read_data') ? @exif_read_data($source) : false;
         $rotate = [3 => 180, 6 => 90, 8 => 270][(int) ($exif['Orientation'] ?? 0)] ?? 0;
-        return self::page($target, $info[0], $info[1], $rotate, "/ColorSpace{$space}/BitsPerComponent 8/Filter/DCTDecode"
-            . ($inverted ? '/Decode[1 0 1 0 1 0 1 0]' : ''), [[$source, 0, (int) filesize($source)]]);
+        return ['width' => $info[0], 'height' => $info[1], 'rotate' => $rotate, 'image' => "/ColorSpace{$space}/BitsPerComponent 8/Filter/DCTDecode"
+            . ($inverted ? '/Decode[1 0 1 0 1 0 1 0]' : ''), 'data' => [[$source, 0, (int) filesize($source)]]];
     }
 
-    private static function png(string $source, string $target): bool
+    /** @return ?array<string,mixed> */
+    private static function png(string $source): ?array
     {
         $file = fopen($source, 'rb');
         if ($file === false) {
-            return false;
+            return null;
         }
         try {
             $size = (int) filesize($source);
@@ -60,14 +64,14 @@ final class RasterPdfWriter
                 $chunk = unpack('Nlength/a4type', (string) fread($file, 8));
                 $length = $chunk['length'];
                 if ($offset + 12 + $length > $size || ++$chunks > self::MAX_PNG_CHUNKS || ($chunk['type'] === 'PLTE' && $length > self::PALETTE_BYTES)) {
-                    return false;
+                    return null;
                 }
                 if ($chunk['type'] === 'IHDR' && $length === 13) {
                     $header = unpack('Nwidth/Nheight/Cdepth/Ccolor/Ccompression/Cfilter/Cinterlace', (string) fread($file, 13));
                 } elseif ($chunk['type'] === 'PLTE' && $length > 0) {
                     $palette = (string) fread($file, $length);
                 } elseif ($chunk['type'] === 'tRNS') {
-                    return false;
+                    return null;
                 } elseif ($chunk['type'] === 'IDAT') {
                     $data[] = [$source, $offset + 8, $length];
                 } elseif ($chunk['type'] === 'IEND') {
@@ -80,55 +84,75 @@ final class RasterPdfWriter
         // Průhlednost a prokládané řádky PDF v této podobě neumí.
         $colors = [0 => 1, 2 => 3, 3 => 1][$header['color'] ?? -1] ?? null;
         if ($colors === null || $header['interlace'] !== 0 || $data === [] || ($header['color'] === 3 && $palette === '')) {
-            return false;
+            return null;
         }
         $space = match ($header['color']) {
             0       => '/DeviceGray',
             2       => '/DeviceRGB',
             default => '[/Indexed/DeviceRGB ' . (intdiv(strlen($palette), 3) - 1) . '<' . bin2hex($palette) . '>]',
         };
-        return self::page($target, $header['width'], $header['height'], 0, "/ColorSpace{$space}/BitsPerComponent {$header['depth']}/Filter/FlateDecode"
-            . "/DecodeParms<</Predictor 15/Colors {$colors}/BitsPerComponent {$header['depth']}/Columns {$header['width']}>>", $data);
+        return ['width' => $header['width'], 'height' => $header['height'], 'rotate' => 0, 'image' => "/ColorSpace{$space}/BitsPerComponent {$header['depth']}/Filter/FlateDecode"
+            . "/DecodeParms<</Predictor 15/Colors {$colors}/BitsPerComponent {$header['depth']}/Columns {$header['width']}>>", 'data' => $data];
     }
 
-    /** @param list<array{0:string,1:int,2:int}> $data části souborů [cesta, začátek, délka] */
-    private static function page(string $target, int $width, int $height, int $rotate, string $image, array $data): bool
+    /**
+     * @param list<array{width:int, height:int, rotate:int, image:string, data:list<array{0:string,1:int,2:int}>, points?:?array{0:float,1:float}}> $pages
+     *        `data` = části souborů [cesta, začátek, délka], `points` = velikost strany, bez ní se obrázek vejde na A4
+     */
+    public static function save(array $pages, string $target): void
     {
-        $scale = self::LONG_EDGE / max($width, $height);
-        [$w, $h] = [sprintf('%.2F', max(1, $width * $scale)), sprintf('%.2F', max(1, $height * $scale))];
-        $contents = "q {$w} 0 0 {$h} 0 0 cm /I Do Q";
-        $objects = [
-            '<</Type/Catalog/Pages 2 0 R>>',
-            '<</Type/Pages/Kids[3 0 R]/Count 1>>',
-            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 {$w} {$h}]/Rotate {$rotate}/Resources<</XObject<</I 5 0 R>>>>/Contents 4 0 R>>",
-            '<</Length ' . strlen($contents) . ">>\nstream\n{$contents}\nendstream",
-        ];
-        $out = "%PDF-1.5\n%\xE2\xE3\xCF\xD3\n";
-        $xref = '';
-        foreach ($objects as $i => $object) {
-            $xref .= sprintf("%010d 00000 n \n", strlen($out));
-            $out .= ($i + 1) . " 0 obj\n{$object}\nendobj\n";
-        }
-        $xref .= sprintf("%010d 00000 n \n", strlen($out));
-        $length = array_sum(array_column($data, 2));
-        $out .= "5 0 obj\n<</Type/XObject/Subtype/Image/Width {$width}/Height {$height}{$image}/Length {$length}>>\nstream\n";
-        $end = "\nendstream\nendobj\n";
-        $start = strlen($out) + $length + strlen($end);
         $file = fopen($target, 'wb');
-        if ($file === false || fwrite($file, $out) !== strlen($out)) {
-            throw new \RuntimeException('Dočasný soubor obrázku nelze uložit.');
+        if ($file === false) {
+            throw DocumentMergeException::failed('Dočasný soubor obrázku nelze uložit.');
         }
-        foreach ($data as [$path, $offset, $bytes]) {
-            $source = fopen($path, 'rb');
-            if ($source === false || stream_copy_to_stream($source, $file, $bytes, $offset) !== $bytes) {
-                throw new \RuntimeException('Dočasný soubor obrázku nelze uložit.');
+        $position = 0;
+        $offsets = [];
+        $write = static function (string $bytes) use ($file, &$position): void {
+            if (@fwrite($file, $bytes) !== strlen($bytes)) {
+                throw DocumentMergeException::failed('Dočasný soubor obrázku nelze uložit.');
             }
-            fclose($source);
+            $position += strlen($bytes);
+        };
+        $begin = static function (int $number) use ($write, &$offsets, &$position): void {
+            $offsets[$number] = $position;
+            $write($number . " 0 obj\n");
+        };
+        try {
+            $write("%PDF-1.5\n%\xE2\xE3\xCF\xD3\n");
+            $begin(1);
+            $write("<</Type/Catalog/Pages 2 0 R>>\nendobj\n");
+            $begin(2);
+            $write('<</Type/Pages/Kids[' . implode(' ', array_map(static fn (int $i): string => (3 + 3 * $i) . ' 0 R', array_keys($pages))) . ']/Count ' . count($pages) . ">>\nendobj\n");
+            foreach ($pages as $i => $page) {
+                $number = 3 + 3 * $i;
+                $scale = self::LONG_EDGE / max($page['width'], $page['height']);
+                [$w, $h] = $page['points'] ?? [$page['width'] * $scale, $page['height'] * $scale];
+                [$w, $h] = [sprintf('%.2F', max(1, $w)), sprintf('%.2F', max(1, $h))];
+                $begin($number);
+                $write("<</Type/Page/Parent 2 0 R/MediaBox[0 0 {$w} {$h}]/Rotate {$page['rotate']}/Resources<</XObject<</I " . ($number + 2) . ' 0 R>>>>/Contents ' . ($number + 1) . " 0 R>>\nendobj\n");
+                $contents = "q {$w} 0 0 {$h} 0 0 cm /I Do Q";
+                $begin($number + 1);
+                $write('<</Length ' . strlen($contents) . ">>\nstream\n{$contents}\nendstream\nendobj\n");
+                $begin($number + 2);
+                $write("<</Type/XObject/Subtype/Image/Width {$page['width']}/Height {$page['height']}{$page['image']}/Length " . array_sum(array_column($page['data'], 2)) . ">>\nstream\n");
+                foreach ($page['data'] as [$path, $offset, $bytes]) {
+                    $source = fopen($path, 'rb');
+                    if ($source === false || @stream_copy_to_stream($source, $file, $bytes, $offset) !== $bytes) {
+                        throw DocumentMergeException::failed('Dočasný soubor obrázku nelze uložit.');
+                    }
+                    $position += $bytes;
+                    fclose($source);
+                }
+                $write("\nendstream\nendobj\n");
+            }
+            $start = $position;
+            $write("xref\n0 " . (count($offsets) + 1) . "\n0000000000 65535 f \n");
+            foreach ($offsets as $offset) {
+                $write(sprintf("%010d 00000 n \n", $offset));
+            }
+            $write('trailer' . "\n<</Size " . (count($offsets) + 1) . "/Root 1 0 R>>\nstartxref\n{$start}\n%%EOF\n");
+        } finally {
+            fclose($file);
         }
-        $tail = $end . "xref\n0 6\n0000000000 65535 f \n{$xref}trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n{$start}\n%%EOF\n";
-        if (fwrite($file, $tail) !== strlen($tail) || !fclose($file)) {
-            throw new \RuntimeException('Dočasný soubor obrázku nelze uložit.');
-        }
-        return true;
     }
 }

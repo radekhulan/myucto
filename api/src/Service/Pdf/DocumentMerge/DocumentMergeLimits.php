@@ -25,6 +25,8 @@ final readonly class DocumentMergeLimits
     /** Převod nebo dešifrování jednoho souboru a všech souborů balíčku dohromady (s). */
     public const CONVERT_FILE_SECONDS = 30;
     public const CONVERT_TOTAL_SECONDS = 300;
+    /** Převod jednoho skenu: vícestránkový TIFF potřebuje asi půl sekundy na stranu. */
+    public const SCAN_FILE_SECONDS = 120;
 
     public const PAGE_COST = 20 * 1024;
     public const OBJECT_COST = 1024;
@@ -44,6 +46,7 @@ final readonly class DocumentMergeLimits
         public int $imagePixels = self::IMAGE_PIXELS,
         public float $convertFileSeconds = self::CONVERT_FILE_SECONDS,
         public float $convertTotalSeconds = self::CONVERT_TOTAL_SECONDS,
+        public float $scanFileSeconds = self::SCAN_FILE_SECONDS,
     ) {}
 
     /**
@@ -58,7 +61,7 @@ final readonly class DocumentMergeLimits
         }
         $fits = (int) (($free - self::MEMORY_RESERVE) / self::MEMORY_PER_COST);
         return $fits < self::MIN_COST ? null : new self(min($this->partCost, $fits), $this->partPages, $this->partFiles,
-            min($this->fileCost, $fits), $this->imagePixels, $this->convertFileSeconds, $this->convertTotalSeconds);
+            min($this->fileCost, $fits), $this->imagePixels, $this->convertFileSeconds, $this->convertTotalSeconds, $this->scanFileSeconds);
     }
 
     /** Volná paměť do memory_limit; null = bez omezení. */
