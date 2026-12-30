@@ -395,7 +395,7 @@ Podrobnosti jsou v [§ 52.14.14](#521414-ostatni-pohledavky-a-zavazky).
 | Příloha se nenahraje, **Tato příloha už je u zápisu evidována** | Stejný obsah nejde k témuž zápisu nahrát dvakrát | Příloha už u zápisu je. |
 | Export hlásí překročení limitu | Export je omezený na 5 000 zápisů | Zúžte filtr (typicky **Datum od / Datum do**) a export zopakujte po částech. |
 | Soupiska dokladů hlásí **Zadejte rozsah účtů** | Soupiska počítá částky jen z účtů v rozsahu | V dialogu vyplňte **Účet od** a **Účet do** (například 5 až 5 pro náklady). |
-| Balíček podkladů hlásí překročení limitu | Balíček je omezený na 1 000 dokladů a 500 MB souborů včetně účetních dokladů | Zúžte filtr (typicky **Datum od / Datum do** nebo dimenzi) a připravte víc menších balíčků. |
+| Balíček podkladů hlásí překročení limitu | Balíček je omezený na 1 000 dokladů a 500 MB souborů včetně účetních dokladů a dokladů o úhradě | Zúžte filtr (typicky **Datum od / Datum do** nebo dimenzi) a připravte víc menších balíčků. |
 | Stažení balíčku hlásí změnu oprávnění | Od spuštění balíčku se změnila vaše práva k fakturám, dokumentům, bance, pokladně nebo účetním dokladům | Připravte balíček znovu, aby odpovídal vašim současným přístupům. |
 | Nový balíček nejde připravit, **Uchovávat můžete nejvýš 10 balíčků** | Máte uložených 10 balíčků (včetně neúspěšných a zrušených) | Smažte v seznamu balíček, který už nepotřebujete, a spusťte přípravu znovu. |
 | Balíček nejde smazat, **Soubor balíčku se teď nedá smazat** | Soubor se právě stahuje | Počkejte, až stahování skončí, a smazání zopakujte. |
@@ -787,17 +787,48 @@ U přijatých faktur, účtenek, záloh, daňových dokladů k platbě a dobropi
 i sloupce **Úhrada** a **Doložení úhrady**. **Úhrada** říká, v jakém rozsahu je doklad podle
 evidence uhrazený: například *Uhrazeno*, *Uhrazeno částečně (500,00 z 1 000,00 CZK)*, *Uhrazeno
 zálohou*, *Záloha neuhrazena*, *Přeplaceno*, *Započteno na fakturu* nebo *Neuhrazeno*; dobropis má
-*Vráceno* a *Nevráceno*. **Doložení úhrady** má dvě hodnoty:
+*Vráceno* a *Nevráceno*. **Doložení úhrady** má tyto hodnoty:
 
-- **Souhrn z evidované úhrady** - úhradu dokládají údaje na listu **Úhrady**. Samotné doklady
-  o úhradě (potvrzení o platbě, výpis) balíček nepřikládá.
+- **Přiložený doklad** - ke každé úhradě dokladu je v balíčku soubor. Objeví se jen s volbou
+  **Přidat doklady o úhradě přijatých dokladů** (níže).
+- **Souhrn z evidované úhrady** - úhradu dokládají údaje na listu **Úhrady**. Je-li soubor jen k části
+  úhrad nebo k němu nemáte oprávnění, hodnota to uvede.
 - **Chybí podklad** - doklad není uhrazený, je uhrazený jen zčásti nebo s rozdílem, případně je
   označený jako uhrazený, ale žádnou úhradu v evidenci nemá. Platí to i pro fakturu, jejíž záloha
   není v evidenci uhrazená vůbec nebo celá, přestože na faktuře samotné už nic k úhradě nezbývá, a pro zálohu
-  zadanou jen částkou (*Záloha bez vazby na zálohovou fakturu*). U ručně zadané zálohy propojte
+  zadanou jen částkou (*Záloha bez vazby na zálohovou fakturu*). S volbou **Přidat doklady o úhradě přijatých
+  dokladů** také tehdy, když soubor dokladu o úhradě chybí v úložišti. U ručně zadané zálohy propojte
   zálohovou fakturu v detailu konečné faktury před jejím zaúčtováním.
   Dobropis započtený na fakturu v jiné měně sem patří, když zápočet v přepočtu na koruny nekryje celý jeho
   nevrácený zbytek, nebo u jedné z měn chybí kurz.
+
+**Doklady o úhradě v balíčku.** Volba **Přidat doklady o úhradě přijatých dokladů** je ve výchozím stavu
+vypnutá. Přidá do složky dokladu podsložku `uhrady` se soubory připojenými:
+
+- k bankovnímu pohybu, kterým je doklad uhrazený,
+- k zápisu platby v deníku (z banky, pokladny i zápočtu), a to jako dokument i jako příloha zápisu,
+- k pokladnímu dokladu. Nemá-li pokladní doklad vystavený v MyÚčtu žádný soubor, přiloží se jeho PDF.
+
+Za **Přiložený doklad** se považuje každý soubor, který jste k platbě nahráli, u banky i pokladny stejně.
+MyÚčto neposuzuje, co je v něm: zda úhradu opravdu dokládá, zkontrolujte sami. PDF pokladního dokladu
+vytvořené v MyÚčtu je jen výpis z evidence, a proto u něj zůstává **Souhrn z evidované úhrady**.
+
+U faktury a daňového dokladu hrazených zálohou se přiloží i doklady o úhradě zálohové faktury. Hradí-li
+jeden pohyb víc dokladů, je soubor ve složce každého z nich. List **Úhrady** má navíc sloupec **Doklad
+o úhradě** s názvy souborů a odkazem na podsložku. Soubory se počítají do limitu velikosti balíčku.
+
+Úhradu nedokládá originál přijaté faktury, i když je připojený i k platbě. Nemá-li faktura nahrané PDF, je
+originálem každý dokument připojený k ní v sekci **Dokumenty**; potvrzení o platbě proto připojte jen k platbě.
+Na vynechaný soubor upozorní poznámka na listu **Úhrady**. PDF výpisu z banky se nepřikládá
+nikdy, protože obsahuje i jiné pohyby. Soubory k bankovnímu pohybu vyžadují oprávnění k bance, k pokladnímu
+dokladu k pokladně a soubory ze sekce **Dokumenty** také oprávnění k dokumentům.
+
+Úhrada zápočtem dobropisu a úhrada mimo evidenci vlastní soubor nemají. Doklad s takovou úhradou proto
+zůstává se **Souhrnem z evidované úhrady**, i když k jeho ostatním úhradám soubory jsou.
+
+> [!TIP]
+> Potvrzení o platbě připojte k bankovnímu pohybu. Zůstane u něj, i když se zaúčtování pohybu zruší
+> a provede znovu. Příloha zápisu zůstává u zrušeného zápisu.
 
 **Záloha odečtená v zaúčtování.** Odečítá-li zápis faktury zálohu na účtu poskytnutých záloh (314,
 u majetku a zásob 051, 052, 053, 151, 152 a 153), musí k ní MyÚčto znát zálohovou fakturu a její úhradu. Platí to

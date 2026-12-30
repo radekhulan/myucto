@@ -1604,10 +1604,11 @@ final class JournalDocumentPaymentsTest extends TestCase
 
         $row = $this->rows($id)[0];
         self::assertSame([
-            'index' => 1, 'our_no' => 'DOC', 'amount' => 700.0, 'advance_amount' => null, 'currency' => 'CZK',
+            'index' => 1, 'our_no' => 'DOC', 'document_id' => $id, 'amount' => 700.0, 'advance_amount' => null, 'currency' => 'CZK',
             'movement_amount' => 1000.0, 'movement_part' => 700.0, 'movement_currency' => 'CZK', 'payer' => '1000000005/0100',
             'payee' => 'Někdo jiný', 'account' => '1000000005/0100', 'variable_symbol' => '20990001', 'message' => 'Platba faktury',
             'channel' => 'Banka', 'date' => self::PAID_ON, 'reference' => 'výpis 7', 'notes' => ['nezaúčtováno'],
+            'source' => ['channel' => 'bank', 'id' => $tx],
         ], $row);
         self::assertNull($this->rows($nameless)[0]['payee'], 'Dodavatel se do příjemce nedoplňuje.');
 

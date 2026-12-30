@@ -40,6 +40,7 @@ use PDO;
  */
 final class JournalDocumentPaymentsService
 {
+    public const EVIDENCE_ATTACHED = 'Přiložený doklad';
     public const EVIDENCE_SUMMARY = 'Souhrn z evidované úhrady';
     public const EVIDENCE_MISSING = 'Chybí podklad';
     public const DENIED = 'bez oprávnění';
@@ -71,7 +72,8 @@ final class JournalDocumentPaymentsService
      * @param array<string,mixed> $access přístupy ({@see JournalDocumentPackageService::accessFromRequest()})
      * @param string $company název firmy balíčku (strana zápočtové dohody)
      * @return array{columns:list<array{payment:string, evidence:string}>, rows:list<array<string,mixed>>}
-     *         sloupce ve stejném pořadí jako $documents; řádky listu v pořadí dokladů
+     *         sloupce ve stejném pořadí jako $documents; řádky listu v pořadí dokladů. Řádek nese i `source`
+     *         (kanál a ID zdroje úhrady, null = zdroj není nebo je nedostupný) a `document_id` hrazeného dokladu
      */
     public function build(int $supplierId, array $documents, array $access, string $company): array
     {
@@ -167,7 +169,7 @@ final class JournalDocumentPaymentsService
             ];
             foreach ($listed as $r) {
                 $currency = ($r['code'] ?? null) === 'credit_note_applied' ? ($state['offset_currency'] ?? $state['currency']) : $state['currency'];
-                $rows[] = $head + ['amount' => $r['amount'], 'advance_amount' => null, 'currency' => $currency]
+                $rows[] = $head + ['document_id' => $id, 'amount' => $r['amount'], 'advance_amount' => null, 'currency' => $currency]
                     + $this->line($r, $details, $state);
             }
             foreach ($linked as $advanceId => $advance) {
@@ -177,7 +179,7 @@ final class JournalDocumentPaymentsService
                 ) as $r) {
                     $line = $this->line($r, $details, $advance);
                     array_unshift($line['notes'], (self::isCorrection($advance) ? 'úhrada opravného dokladu ' : 'úhrada zálohy ') . $advance['number'] . ' (celá)');
-                    $rows[] = $head + ['amount' => null, 'advance_amount' => $r['amount'], 'currency' => $advance['currency']] + $line;
+                    $rows[] = $head + ['document_id' => $advanceId, 'amount' => null, 'advance_amount' => $r['amount'], 'currency' => $advance['currency']] + $line;
                 }
             }
         }
@@ -1202,13 +1204,16 @@ final class JournalDocumentPaymentsService
     {
         $out = ['channel' => $r['channel'], 'date' => $r['date'], 'reference' => $r['reference'], 'movement_amount' => null,
             'movement_part' => null, 'movement_currency' => null, 'payer' => null, 'payee' => null, 'account' => null,
-            'variable_symbol' => null, 'message' => null, 'notes' => []];
+            'variable_symbol' => null, 'message' => null, 'notes' => [], 'source' => null];
         $id = $r['source_id'] ?? null;
+        if ($id !== null && in_array($r['code'] ?? null, ['bank', 'cash', 'offset', 'settlement'], true)) {
+            $out['source'] = ['channel' => $r['code'], 'id' => $id];
+        }
         switch ($r['code'] ?? null) {
             case 'bank':
                 $tx = $details['bank'][$id] ?? null;
                 if ($tx === null) {
-                    return ['date' => null, 'reference' => null, 'notes' => [self::MOVEMENT_UNAVAILABLE]] + $out;
+                    return ['date' => null, 'reference' => null, 'notes' => [self::MOVEMENT_UNAVAILABLE], 'source' => null] + $out;
                 }
                 if (!$r['posted']) {
                     $out['notes'][] = 'nezaúčtováno';

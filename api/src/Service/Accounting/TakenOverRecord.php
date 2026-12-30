@@ -29,6 +29,7 @@ final class TakenOverRecord
     public const JOURNAL_ENTRY = 'journal_entry';
     public const INVOICE = 'invoice';
     public const PURCHASE_INVOICE = 'purchase_invoice';
+    public const CASH_DOCUMENT = 'cash_document';
 
     /**
      * Mapa převodu => druh záznamu MyÚčta => `kind` v mapě.
@@ -40,31 +41,37 @@ final class TakenOverRecord
             self::JOURNAL_ENTRY    => 'ucetni-denik',
             self::INVOICE          => ['faktura-vydana', 'prodejka'],
             self::PURCHASE_INVOICE => ['faktura-prijata', 'zavazek'],
+            self::CASH_DOCUMENT    => 'pokladni-pohyb',
         ],
         'helios_import_map' => [
             self::JOURNAL_ENTRY    => 'journal_entry',
             self::INVOICE          => 'invoice',
             self::PURCHASE_INVOICE => 'purchase_invoice',
+            self::CASH_DOCUMENT    => 'cash_document',
         ],
         'money_s3_import_map' => [
             self::JOURNAL_ENTRY    => 'journal_entry',
             self::INVOICE          => 'invoice',
             self::PURCHASE_INVOICE => 'purchase_invoice',
+            self::CASH_DOCUMENT    => 'cash_document',
         ],
         'pohoda_import_map' => [
             self::JOURNAL_ENTRY    => 'journal_entry',
             self::INVOICE          => 'invoice',
             self::PURCHASE_INVOICE => 'purchase_invoice',
+            self::CASH_DOCUMENT    => 'cash_document',
         ],
         'premier_import_map' => [
             self::JOURNAL_ENTRY    => 'journal_entry',
             self::INVOICE          => 'invoice',
             self::PURCHASE_INVOICE => 'purchase_invoice',
+            self::CASH_DOCUMENT    => 'cash_document',
         ],
         'stereo_nx_import_map' => [
             self::JOURNAL_ENTRY    => 'accounting_journal',
             self::INVOICE          => 'issued',
             self::PURCHASE_INVOICE => 'purchase',
+            self::CASH_DOCUMENT    => 'cash',
         ],
     ];
 

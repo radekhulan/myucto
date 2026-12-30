@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Architecture;
 
+use MyInvoice\Repository\MoneyS3ImportRepository;
+use MyInvoice\Repository\PohodaImportRepository;
+use MyInvoice\Repository\PremierImportRepository;
 use MyInvoice\Service\Accounting\TakenOverRecord;
+use MyInvoice\Service\Migration\Myucto\MyuctoImportProfile;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
@@ -57,7 +61,7 @@ final class TakenOverRecordMapsTest extends TestCase
     {
         foreach (TakenOverRecord::MAPS as $map => $kinds) {
             self::assertSame(
-                [TakenOverRecord::JOURNAL_ENTRY, TakenOverRecord::INVOICE, TakenOverRecord::PURCHASE_INVOICE],
+                [TakenOverRecord::JOURNAL_ENTRY, TakenOverRecord::INVOICE, TakenOverRecord::PURCHASE_INVOICE, TakenOverRecord::CASH_DOCUMENT],
                 array_keys($kinds),
                 $map,
             );
@@ -68,6 +72,25 @@ final class TakenOverRecordMapsTest extends TestCase
             self::assertStringContainsString($map, TakenOverRecord::documentSql('purchase_invoice', 'pi'));
         }
         self::assertStringContainsString("'accounting_journal'", TakenOverRecord::journalEntrySql('je'));
+    }
+
+    /** Druh pokladního dokladu v mapě je ten, pod kterým ho převod opravdu zapisuje. */
+    public function testCashDocumentKindIsTheOneTheImporterWrites(): void
+    {
+        $kinds = array_map(static fn (array $kinds): string => $kinds[TakenOverRecord::CASH_DOCUMENT], TakenOverRecord::MAPS);
+        self::assertSame(MoneyS3ImportRepository::KIND_CASH_DOCUMENT, $kinds['money_s3_import_map']);
+        self::assertSame(PohodaImportRepository::KIND_CASH_DOCUMENT, $kinds['pohoda_import_map']);
+        self::assertSame(PremierImportRepository::KIND_CASH_DOCUMENT, $kinds['premier_import_map']);
+        self::assertSame('cash_documents', MyuctoImportProfile::HELIOS_MAP_TARGETS[$kinds['helios_import_map']]);
+        foreach ([
+            'MoneyS3/CashBankImporter.php'       => 'MoneyS3ImportRepository::KIND_CASH_DOCUMENT, $key, $id',
+            'Pohoda/CashBankImporter.php'        => 'PohodaImportRepository::KIND_CASH_DOCUMENT, $key, $id',
+            'Premier/VatDocumentImporter.php'    => 'map->put($ctx->supplierId, PremierImportRepository::KIND_CASH_DOCUMENT,',
+            'StereoNx/StereoNxImporter.php'      => "\$this->put(\$ctx, '{$kinds['stereo_nx_import_map']}', \$key, \$hash, \$id);",
+            'Abra/AbraAccountingImporter.php'    => "foreach (['banka', '{$kinds['abra_flexi_import_map']}'] as \$evidence) {",
+        ] as $file => $write) {
+            self::assertStringContainsString($write, (string) file_get_contents(dirname(__DIR__, 2) . '/src/Service/Migration/' . $file), $file);
+        }
     }
 
     public function testEveryMapIndexesTakenOverRecordLookup(): void

@@ -1630,7 +1630,7 @@ final class ReportXlsxExporter
             $check->getColumnDimension('A')->setWidth(70);
             $check->getColumnDimension('B')->setWidth(10);
             $check->getColumnDimension('C')->setWidth(80);
-            $this->documentPayments($ss->createSheet(), (array) ($package['payments'] ?? []));
+            $this->documentPayments($ss->createSheet(), (array) ($package['payments'] ?? []), (bool) ($package['payment_files'] ?? false));
             $ss->setActiveSheetIndex(0);
         }
 
@@ -1643,8 +1643,9 @@ final class ReportXlsxExporter
      * Částka, na kterou chybí právo, je v buňce textem.
      *
      * @param list<array<string,mixed>> $rows
+     * @param bool $withFiles balíček přikládá doklady o úhradě: navíc sloupec s nimi
      */
-    private function documentPayments(Worksheet $sheet, array $rows): void
+    private function documentPayments(Worksheet $sheet, array $rows, bool $withFiles): void
     {
         $sheet->setTitle('Úhrady');
         $sheet->setCellValue('A1', 'Úhrady přijatých dokladů soupisky');
@@ -1655,11 +1656,16 @@ final class ReportXlsxExporter
             ['Měna pohybu', 'movement_currency'], ['Plátce', 'payer'], ['Příjemce', 'payee'], ['Účet protistrany', 'account'],
             ['Variabilní symbol', 'variable_symbol'], ['Zpráva', 'message'], ['Číslo výpisu / dokladu / dohody', 'reference'], ['Poznámka', 'notes'],
         ];
+        if ($withFiles) {
+            $columns[] = ['Doklad o úhradě', 'files'];
+        }
         $cols = count($columns);
         $lastCol = Coordinate::stringFromColumnIndex($cols);
         $sheet->mergeCells("A1:{$lastCol}1"); // dlouhý text jinak roztáhne úzký sloupec Pořadí
         foreach ([
-            2 => 'Údaje jsou z evidence úhrad v MyÚčtu. Balíček doklady o úhradě (potvrzení o platbě, výpis z banky) nepřikládá.',
+            2 => 'Údaje jsou z evidence úhrad v MyÚčtu. ' . ($withFiles
+                ? 'Soubory připojené k bankovnímu pohybu, pokladnímu dokladu nebo zápisu platby jsou ve složce dokladu v podsložce uhrady. PDF výpisu z banky se nepřikládá.'
+                : 'Balíček doklady o úhradě (potvrzení o platbě, výpis z banky) nepřikládá.'),
             3 => 'Započtená částka je v měně dokladu, částka a díl pohybu v měně pohybu, bez přepočtu; platba dodavateli kladně, vratka záporně. '
                 . 'Sloupec Úhrada zálohy uvádí úhrady zálohové faktury v plné výši, i když ji čerpá víc dokladů, proto ho nesčítejte.',
         ] as $row => $text) {
@@ -1683,6 +1689,9 @@ final class ReportXlsxExporter
                     $sheet->setCellValue([$c + 1, $r], $value);
                 } else {
                     $sheet->setCellValueExplicit([$c + 1, $r], (string) $value, DataType::TYPE_STRING);
+                    if ($key === 'files') {
+                        $sheet->getCell([$c + 1, $r])->getHyperlink()->setUrl((string) $row['files_folder']);
+                    }
                 }
             }
             $r++;
@@ -1694,7 +1703,7 @@ final class ReportXlsxExporter
         }
         $this->finishTable($sheet, $head, $r - 1, $cols, 5);
         $sheet->getStyle("J{$head}:{$lastCol}" . ($r - 1))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
-        foreach (['message', 'notes'] as $key) { // volný text by automatickou šířkou roztáhl list
+        foreach ($withFiles ? ['message', 'notes', 'files'] : ['message', 'notes'] as $key) { // volný text by automatickou šířkou roztáhl list
             $col = Coordinate::stringFromColumnIndex((int) array_search($key, array_column($columns, 1), true) + 1);
             $sheet->getColumnDimension($col)->setAutoSize(false)->setWidth(45);
             $sheet->getStyle("{$col}{$head}:{$col}" . ($r - 1))->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_TOP);

@@ -10,6 +10,7 @@ use MyInvoice\Repository\DocumentFileRepository;
 use MyInvoice\Repository\DocumentRepository;
 use MyInvoice\Repository\DocumentViewerContext;
 use MyInvoice\Repository\ImportJobRepository;
+use MyInvoice\Service\Accounting\Cash\CashDocumentService;
 use MyInvoice\Service\Accounting\TakenOverRecord;
 use MyInvoice\Repository\InvoiceAttachmentRepository;
 use MyInvoice\Security\AccessLevel;
@@ -25,6 +26,7 @@ use MyInvoice\Service\Export\RetainedExportCleaner;
 use MyInvoice\Service\Import\PurchaseInvoicePdfArchiver;
 use MyInvoice\Service\Invoice\IssuedInvoiceOriginalPdfStore;
 use MyInvoice\Service\Pdf\AccountingDocumentPdfRenderer;
+use MyInvoice\Service\Pdf\CashDocumentPdfRenderer;
 use MyInvoice\Support\Slugifier;
 use PDO;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -45,7 +47,8 @@ use ZipArchive;
  * se ukládají do parametrů úlohy a stažení je ověřuje znovu.
  *
  * Úhrady přijatých dokladů uvádí soupiska jen jako údaje z evidence
- * ({@see JournalDocumentPaymentsService}); doklady o úhradě balíček nepřikládá.
+ * ({@see JournalDocumentPaymentsService}). Doklady o úhradě přidá volba při spuštění do podsložky
+ * `uhrady/` ({@see JournalDocumentPaymentFiles}); stav originálu dokladu nemění.
  *
  * Nic se neslučuje ani nepřevádí: podepsané nebo šifrované PDF jde do balíčku jako
  * původní soubor (sloučené PDF je samostatný další krok).
@@ -116,6 +119,8 @@ final class JournalDocumentPackageService
     /** Délka částí cesty v ZIPu: celá cesta se vejde do limitu cest Windows i po rozbalení do hlubší složky. */
     private const FOLDER_NAME_MAX = 40;
     private const FILE_NAME_MAX = 80;
+    /** Podsložka dokladů o úhradě; o její délku mají soubory v ní kratší název. */
+    private const PAYMENTS_FOLDER = 'uhrady/';
 
     public function __construct(
         private readonly Connection $db,
@@ -131,6 +136,9 @@ final class JournalDocumentPackageService
         private readonly AccountingDocumentService $accountingDocuments,
         private readonly AccountingDocumentPdfRenderer $accountingDocumentPdf,
         private readonly JournalDocumentPaymentsService $payments,
+        private readonly JournalDocumentPaymentFiles $paymentFiles,
+        private readonly CashDocumentService $cashDocuments,
+        private readonly CashDocumentPdfRenderer $cashDocumentPdf,
         private readonly ReportXlsxExporter $xlsx,
         private readonly ActivityLogger $logger,
     ) {}
@@ -229,7 +237,9 @@ final class JournalDocumentPackageService
      * @param array<string,mixed> $query parametry výběru ({@see queryFrom()})
      * @param array<string,mixed> $access přístupy ({@see accessFromRequest()})
      * @param ?int $userId uživatel, pro kterého se balíček skládá (viditelnost jeho soukromých dokumentů)
-     * @return array{list:array<string,mixed>, items:list<array<string,mixed>>, bytes:int}
+     * @param bool $withPayments přiložit doklady o úhradě
+     * @return array{list:array<string,mixed>, items:list<array<string,mixed>>, bytes:int, payments:?array<string,mixed>}
+     *         `payments` úhrady soupisky a soubory k nim ({@see payments()}), null = spuštění bez dokladů o úhradě
      * @throws ReportException neplatný výběr, prázdný výběr, nad limit dokladů nebo velikosti
      */
     public function prepare(
@@ -241,6 +251,7 @@ final class JournalDocumentPackageService
         int $maxDocuments = self::MAX_DOCUMENTS,
         int $maxBytes = self::MAX_BYTES,
         bool $forWorker = false,
+        bool $withPayments = false,
     ): array
     {
         $selection = $this->filterParser->documentList($query, $supplierId);
@@ -273,6 +284,18 @@ final class JournalDocumentPackageService
                 $bytes += (int) $file['size'];
             }
         }
+        // Úhrady i soubory k nim se čtou jednou, aby doložení vycházelo ze stejných řádků jako přiložené soubory.
+        $payments = $forWorker || $withPayments
+            ? $this->payments($supplierId, $userId, $list, $access, $withPayments, $forWorker) : null;
+        foreach ($payments['sources'] ?? [] as $sources) {
+            $sizes = [];
+            foreach ($sources as $source) {
+                foreach ($source['files'] as $file) {
+                    $sizes[$file['sha256']] = (int) $file['size'];
+                }
+            }
+            $bytes += array_sum($sizes);
+        }
         if ($bytes > $maxBytes) {
             throw new ReportException(
                 'too_large',
@@ -281,7 +304,31 @@ final class JournalDocumentPackageService
                 422,
             );
         }
-        return ['list' => $list, 'items' => $items, 'bytes' => $bytes];
+        return ['list' => $list, 'items' => $items, 'bytes' => $bytes, 'payments' => $payments];
+    }
+
+    /**
+     * Úhrady dokladů soupisky a u volby dokladů o úhradě i jejich soubory.
+     *
+     * @param array<string,mixed> $list
+     * @param array<string,mixed> $access
+     * @return array{columns:list<array<string,mixed>>, rows:list<array<string,mixed>>, sources:array<int,array<string,array<string,mixed>>>}
+     *         `sources` = index řádku soupisky (od 0) → zdroje jeho úhrad
+     */
+    private function payments(int $supplierId, ?int $userId, array $list, array $access, bool $withFiles, bool $readFiles): array
+    {
+        $payments = $this->payments->build($supplierId, $list['documents'], $access, (string) ($list['entity']['name'] ?? ''));
+        $sources = [];
+        if ($withFiles) {
+            $files = $this->paymentFiles->forRows($supplierId, $userId, $payments['rows'], $access, $readFiles);
+            foreach ($payments['rows'] as $row) {
+                if ($row['source'] !== null) {
+                    $key = JournalDocumentPaymentFiles::key($row['source']);
+                    $sources[$row['index'] - 1][$key] = $files[$key];
+                }
+            }
+        }
+        return $payments + ['sources' => $sources];
     }
 
     /**
@@ -325,7 +372,7 @@ final class JournalDocumentPackageService
             }
         }
         $documentFiles = ($access['documents'] ?? false) ? $this->documentFiles->listActiveByDocuments($supplierId, $documentIds) : [];
-        $attachments = $this->journalAttachments($supplierId, $entryIds);
+        $attachments = $this->paymentFiles->journalAttachments($supplierId, $entryIds);
         $invoiceAttachments = $this->invoiceAttachments($supplierId, $idsByKind['invoice'] ?? []);
 
         $items = [];
@@ -536,34 +583,6 @@ final class JournalDocumentPackageService
     }
 
     /**
-     * @param list<int> $entryIds
-     * @return array<int, list<array<string,mixed>>>
-     */
-    private function journalAttachments(int $supplierId, array $entryIds): array
-    {
-        $rows = [];
-        $out = [];
-        foreach (array_chunk(array_values(array_unique($entryIds)), 500) as $chunk) {
-            $in = implode(',', array_fill(0, count($chunk), '?'));
-            $stmt = $this->db->pdo()->prepare(
-                "SELECT entry_id, sha256, filename, original_name, size_bytes FROM journal_entry_attachments
-                  WHERE supplier_id = ? AND entry_id IN ({$in}) ORDER BY entry_id, uploaded_at, id"
-            );
-            $stmt->execute([$supplierId, ...$chunk]);
-            array_push($rows, ...$stmt->fetchAll(PDO::FETCH_ASSOC));
-        }
-        foreach ($rows as $row) {
-            $out[(int) $row['entry_id']][] = [
-                'sha256'        => (string) $row['sha256'],
-                'filename'      => (string) $row['filename'],
-                'original_name' => (string) ($row['original_name'] ?: $row['filename']),
-                'size_bytes'    => (int) ($row['size_bytes'] ?? 0),
-            ];
-        }
-        return $out;
-    }
-
-    /**
      * @param list<int> $ids
      * @return list<array<string,mixed>>
      */
@@ -595,6 +614,7 @@ final class JournalDocumentPackageService
         $supplierId = (int) $job['supplier_id'];
         $userId = (int) $job['created_by'] ?: null;
         $params = (array) ($job['params'] ?? []);
+        $withPayments = (bool) ($params['include_payments'] ?? false);
         $absPath = null;
         $zip = null;
         // Účetní doklady PDF jdou do ZIPu přes dočasné soubory: ZipArchive čte obsah až při
@@ -605,7 +625,7 @@ final class JournalDocumentPackageService
             $this->jobs->updateProgress($jobId, ['current_step' => 'Výběr dokladů…']);
             try {
                 $plan = $this->prepare($supplierId, $userId, (array) ($params['query'] ?? []), (array) ($params['access'] ?? []),
-                    isset($params['prepared_by']) ? (string) $params['prepared_by'] : null, self::MAX_DOCUMENTS, $maxBytes, true);
+                    isset($params['prepared_by']) ? (string) $params['prepared_by'] : null, self::MAX_DOCUMENTS, $maxBytes, true, $withPayments);
             } catch (ReportException $e) {
                 $this->jobs->markFailed($jobId, $e->getMessage());
                 $this->logFinished($jobId, $userId, $supplierId, 'failed', ['error' => $e->errorCode]);
@@ -613,6 +633,9 @@ final class JournalDocumentPackageService
             }
             $items = $plan['items'];
             $list = $plan['list'];
+            $payments = $plan['payments'];
+            /** @var array<int,string> $cashPrints pokladní doklad → jeho PDF (hradí-li víc dokladů, skládá se jednou) */
+            $cashPrints = [];
 
             $relDir = 'sup-' . $supplierId;
             $absDir = $this->storageBaseDir() . DIRECTORY_SEPARATOR . $relDir;
@@ -649,7 +672,8 @@ final class JournalDocumentPackageService
                     $this->abandon($zip, $absPath, $jobId, $userId, $supplierId);
                     return;
                 }
-                $used = [];
+                // Soubor pojmenovaný jako podsložka by po rozbalení na Windows kolidoval.
+                $used = $withPayments ? [rtrim(self::PAYMENTS_FOLDER, '/') => true] : [];
                 $names = [];
                 foreach ($item['files'] as $file) {
                     $source = $this->sourcePath($supplierId, $file);
@@ -674,13 +698,7 @@ final class JournalDocumentPackageService
                             $this->accountingDocuments->build($supplierId, $item['accounting_document'], (int) $item['doc_id']),
                         );
                         $entry = $item['folder'] . '/' . self::uniqueName('ucetni-doklad.pdf', $used);
-                        $tmp = tempnam($absDir, 'jdp_');
-                        if ($tmp !== false) {
-                            $tempFiles[] = $tmp;
-                        }
-                        if ($tmp === false || file_put_contents($tmp, $pdf) === false) {
-                            throw new \RuntimeException('Dočasný soubor účetního dokladu nelze uložit.');
-                        }
+                        $tmp = self::tempFile($absDir, $pdf, $tempFiles);
                         $zip->addFile($tmp, $entry);
                         $added++;
                         $bytes += strlen($pdf);
@@ -696,9 +714,20 @@ final class JournalDocumentPackageService
                     $items[$n]['status'] = self::STATUS_FILE_MISSING;
                 }
                 $items[$n]['names'] = $names;
+                foreach ($this->packPaymentFiles($zip, $supplierId, $item['folder'], $payments['sources'][$n] ?? [], $absDir, $cashPrints, $tempFiles) as $key => $packed) {
+                    $payments['sources'][$n][$key] += $packed;
+                    foreach ($packed['added'] as $source) {
+                        $sources[] = $source;
+                        $added++;
+                        $bytes += (int) (@filesize($source) ?: 0);
+                    }
+                    if ($packed['print_failed'] && !in_array($item['index'], $failedDocuments, true)) {
+                        $failedDocuments[] = $item['index'];
+                    }
+                }
                 if ($bytes > $maxBytes) {
                     throw new ReportException('too_large', sprintf(
-                        'Balíček přesáhl %d MB i s účetními doklady. Zúžte filtr a připravte víc menších balíčků.',
+                        'Balíček přesáhl %d MB i s účetními ' . ($withPayments ? 'a pokladními ' : '') . 'doklady. Zúžte filtr a připravte víc menších balíčků.',
                         self::megabytes($maxBytes)), 422);
                 }
                 $this->jobs->updateProgress($jobId, ['processed' => $n + 1, 'created_count' => $added]);
@@ -712,19 +741,23 @@ final class JournalDocumentPackageService
                 return;
             }
 
-            $payments = $this->payments->build($supplierId, $list['documents'], (array) ($params['access'] ?? []),
-                (string) ($list['entity']['name'] ?? ''));
+            if ($withPayments) {
+                $payments = self::withPaymentFiles($payments, $items);
+            }
             foreach ($payments['columns'] as $n => $column) {
-                $items[$n]['payment_missing'] = $column['evidence'] === JournalDocumentPaymentsService::EVIDENCE_MISSING;
+                // Uhrazený doklad, kterému jen chybí soubor v úložišti, má v kontrolním seznamu vlastní řádek.
+                $items[$n]['payment_missing'] = $column['evidence'] === JournalDocumentPaymentsService::EVIDENCE_MISSING && !($column['files']['settled'] ?? false);
                 $items[$n]['payment_denied'] = $column['evidence'] === JournalDocumentPaymentsService::DENIED;
+                $items[$n]['payment_files'] = $column['files'] ?? [];
             }
             $list['package'] = [
                 'rows'      => array_map(fn (array $item, array $column): array => [
-                    'folder' => $item['names'] !== [] ? $item['folder'] . '/' : null,
+                    'folder' => $item['names'] !== [] || ($item['payment_files']['packed'] ?? false) ? $item['folder'] . '/' : null,
                     'status' => $this->statusText($item),
                 ] + $column, $items, $payments['columns']),
                 'payments'  => $payments['rows'],
-                'checklist' => self::checklist($list, $items, (array) ($params['access'] ?? [])),
+                'payment_files' => $withPayments,
+                'checklist' => self::checklist($list, $items, (array) ($params['access'] ?? []), $withPayments),
             ];
             $sheet = $this->xlsx->journalDocumentList($list);
             $zip->addFromString('soupiska.xlsx', $sheet['bytes']);
@@ -759,7 +792,7 @@ final class JournalDocumentPackageService
                 'failed_count' => count($failedDocuments), 'current_step' => 'Hotovo']);
             $this->jobs->appendLog($jobId, 'Balíček dokončen: ' . count($items) . ' dokladů, ' . $added . ' souborů.');
             if ($failedDocuments !== []) {
-                $this->jobs->appendLog($jobId, 'Účetní doklad PDF se nepodařilo vytvořit u řádků soupisky: ' . implode(', ', $failedDocuments) . '.');
+                $this->jobs->appendLog($jobId, ($withPayments ? 'Účetní nebo pokladní' : 'Účetní') . ' doklad PDF se nepodařilo vytvořit u řádků soupisky: ' . implode(', ', $failedDocuments) . '.');
                 $this->jobs->markCompletedWithWarnings($jobId);
             } else {
                 $this->jobs->markCompleted($jobId);
@@ -788,6 +821,137 @@ final class JournalDocumentPackageService
                 @unlink($tmp);
             }
         }
+    }
+
+    /**
+     * Zabalí doklady o úhradě jednoho řádku soupisky do jeho podsložky. Stejný obsah z víc zdrojů
+     * (pohyb i jeho zápis) je ve složce jednou a dokládá všechny řádky, které ho mají.
+     *
+     * @param array<string,array<string,mixed>> $sources zdroje úhrad ({@see JournalDocumentPaymentFiles::forRows()})
+     * @param array<int,string> $cashPrints
+     * @param list<string> $tempFiles
+     * @return array<string, array{added:list<string>, names:list<string>, proof:bool, missing:bool, print_failed:bool}>
+     */
+    private function packPaymentFiles(ZipArchive $zip, int $supplierId, string $folder, array $sources, string $absDir, array &$cashPrints, array &$tempFiles): array
+    {
+        $out = [];
+        $used = [];
+        $bySha = [];
+        $add = static function (string $path, string $name) use ($zip, $folder, &$used): ?string {
+            $entry = self::uniqueName(self::fileName($name, self::FILE_NAME_MAX - strlen(self::PAYMENTS_FOLDER)), $used);
+            return $zip->addFile($path, $folder . '/' . self::PAYMENTS_FOLDER . $entry) ? $entry : null;
+        };
+        foreach ($sources as $key => $source) {
+            $out[$key] = ['added' => [], 'names' => [], 'proof' => false, 'missing' => false, 'print_failed' => false];
+            foreach ($source['files'] as $file) {
+                $sha = (string) $file['sha256'];
+                if (!isset($bySha[$sha]) && ($path = $this->sourcePath($supplierId, $file)) !== null && ($name = $add($path, (string) $file['name'])) !== null) {
+                    $bySha[$sha] = $name;
+                    $out[$key]['added'][] = $path;
+                }
+            }
+            if ($source['print']) {
+                try {
+                    $id = (int) $source['id'];
+                    if (!isset($cashPrints[$id])) {
+                        $data = $this->cashDocuments->pdfData($supplierId, $id);
+                        // Stornovaný doklad by PDF vydalo také, úhradu ale už nedokládá.
+                        if ($data['document']['status'] !== 'posted') {
+                            throw new \RuntimeException('Pokladní doklad se během přípravy změnil.');
+                        }
+                        $cashPrints[$id] = self::tempFile($absDir, $this->cashDocumentPdf->render($data), $tempFiles);
+                    }
+                    $name = $add($cashPrints[$id], 'pokladni-doklad.pdf');
+                    if ($name !== null) {
+                        $out[$key]['added'][] = $cashPrints[$id];
+                        $out[$key]['names'][] = $name;
+                    }
+                } catch (\Throwable $e) {
+                    $out[$key]['print_failed'] = true;
+                }
+            }
+        }
+        // Až po zabalení všech: soubor chybějící v jednom úložišti může ležet v druhém.
+        foreach ($sources as $key => $source) {
+            foreach ($source['files'] as $file) {
+                $name = $bySha[(string) $file['sha256']] ?? null;
+                if ($name === null) {
+                    $out[$key]['missing'] = true;
+                    continue;
+                }
+                // Nahraný soubor úhradu dokládá u banky i pokladny stejně; PDF pokladního dokladu z aplikace ne.
+                $out[$key]['proof'] = true;
+                if (!in_array($name, $out[$key]['names'], true)) {
+                    $out[$key]['names'][] = $name;
+                }
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Doložení úhrady podle zabalených souborů. „Přiložený doklad“ jen tehdy, když ho má každý řádek úhrady.
+     * Co chybí v samotné úhradě („Chybí podklad“, stornovaný doklad), soubory nemění.
+     *
+     * @param array<string,mixed> $payments ({@see payments()}, zdroje doplněné o výsledek {@see packPaymentFiles()})
+     * @param list<array<string,mixed>> $items
+     * @return array<string,mixed>
+     */
+    private static function withPaymentFiles(array $payments, array $items): array
+    {
+        $byItem = [];
+        foreach ($payments['rows'] as $i => $row) {
+            $n = $row['index'] - 1;
+            $file = $row['source'] !== null ? $payments['sources'][$n][JournalDocumentPaymentFiles::key($row['source'])] : null;
+            $byItem[$n][] = $file;
+            $names = $file['names'] ?? [];
+            $payments['rows'][$i]['files'] = $names !== [] ? self::cellList($names) : null;
+            $payments['rows'][$i]['files_folder'] = $items[$n]['folder'] . '/' . self::PAYMENTS_FOLDER;
+            if ($file === null) {
+                continue;
+            }
+            foreach ([
+                'soubor dokladu o úhradě chybí v úložišti'               => $file['missing'],
+                'doklad o úhradě nepřístupný (chybí oprávnění)'          => $file['denied'],
+                'soubor u úhrady je originál přijaté faktury, úhradu nedokládá' => $file['original'],
+                'PDF výpisu z banky se nepřikládá'                        => $file['statement'],
+                'PDF pokladního dokladu se nepodařilo vytvořit'           => $file['print_failed'],
+            ] as $note => $applies) {
+                if ($applies) {
+                    $payments['rows'][$i]['notes'][] = $note;
+                }
+            }
+        }
+        foreach ($byItem as $n => $files) {
+            $any = static fn (string $key): bool => array_any($files, static fn (?array $f): bool => (bool) ($f[$key] ?? false));
+            $payments['columns'][$n]['files'] = ['packed' => array_any($files, static fn (?array $f): bool => ($f['names'] ?? []) !== []),
+                'missing' => $any('missing'), 'denied' => $any('denied'), 'print_failed' => $any('print_failed'),
+                'settled' => $payments['columns'][$n]['evidence'] === JournalDocumentPaymentsService::EVIDENCE_SUMMARY];
+            if (!$payments['columns'][$n]['files']['settled']) {
+                continue;
+            }
+            $payments['columns'][$n]['evidence'] = match (true) {
+                $any('missing') => JournalDocumentPaymentsService::EVIDENCE_MISSING,
+                array_all($files, static fn (?array $f): bool => (bool) ($f['proof'] ?? false)) => JournalDocumentPaymentsService::EVIDENCE_ATTACHED,
+                default => JournalDocumentPaymentsService::EVIDENCE_SUMMARY
+                    . ($any('proof') ? '; doklad přiložen jen k části úhrad' : '')
+                    . ($any('denied') ? '; doklad o úhradě nepřístupný' : ''),
+            };
+        }
+        return $payments;
+    }
+
+    /** @param list<string> $tempFiles */
+    private static function tempFile(string $dir, string $bytes, array &$tempFiles): string
+    {
+        $tmp = tempnam($dir, 'jdp_');
+        if ($tmp !== false) {
+            $tempFiles[] = $tmp;
+        }
+        if ($tmp === false || file_put_contents($tmp, $bytes) === false) {
+            throw new \RuntimeException('Dočasný soubor vygenerovaného PDF nelze uložit.');
+        }
+        return $tmp;
     }
 
     /** Úloha pořád běží a nikdo ji nezrušil ani nesmazal (ani reaper jako neaktivní). */
@@ -919,9 +1083,10 @@ final class JournalDocumentPackageService
      * @param array<string,mixed> $list
      * @param list<array<string,mixed>> $items
      * @param array<string,mixed> $access
+     * @param bool $withPayments balíček přikládá doklady o úhradě
      * @return list<array{0:string, 1:int, 2:string}> [kontrola, počet, doklady]
      */
-    public static function checklist(array $list, array $items, array $access): array
+    public static function checklist(array $list, array $items, array $access, bool $withPayments = false): array
     {
         $groups = [
             'missing'       => ['Doklady bez originálu v evidenci', []],
@@ -933,6 +1098,11 @@ final class JournalDocumentPackageService
             'bank'          => ['Bankovní pohyby: výpis z banky se nepřikládá (obsahuje i jiné pohyby), doložte potvrzením o platbě', []],
             'payment'       => ['Úhrada bez podkladu (doklad neuhrazený nebo úhrada v evidenci chybí či není úplná, viz sloupec „Úhrada“ soupisky)', []],
             'payment_denied' => ['Úhrada nehodnocena (chybí oprávnění k přijatým fakturám)', []],
+            ...($withPayments ? [
+                'pf_missing'      => ['Soubor dokladu o úhradě chybí v úložišti (evidence ho uvádí, na disku není)', []],
+                'pf_denied'       => ['Doklad o úhradě nepřístupný (chybí oprávnění k dokumentům, bance nebo pokladně)', []],
+                'pf_print_failed' => ['PDF pokladního dokladu se nepodařilo vytvořit', []],
+            ] : []),
             'no_ad'         => ['Druh dokladu bez účetního dokladu PDF (účetní doklad má jen přijatá faktura, pokladní a interní doklad a ostatní položka)', []],
             'ad_denied'     => ['Účetní doklad PDF nepřiložen (chybí oprávnění k agendě dokladu)', []],
             'ad_failed'     => ['Účetní doklad PDF se nepodařilo vytvořit', []],
@@ -956,6 +1126,11 @@ final class JournalDocumentPackageService
             if ($item['doc_kind'] === 'bank') $add('bank');
             if ($item['payment_missing'] ?? false) $add('payment');
             if ($item['payment_denied'] ?? false) $add('payment_denied');
+            if ($withPayments) {
+                foreach (['missing', 'denied', 'print_failed'] as $problem) {
+                    if ($item['payment_files'][$problem] ?? false) $add('pf_' . $problem);
+                }
+            }
             if ($withAccountingDocument) {
                 if ($item['accounting_document_unavailable']) {
                     $add('no_ad');
@@ -1003,7 +1178,7 @@ final class JournalDocumentPackageService
     }
 
     /** Bezpečný název souboru v ZIPu s příponou, zkrácený pro cesty Windows. */
-    private static function fileName(string $name): string
+    private static function fileName(string $name, int $max = self::FILE_NAME_MAX): string
     {
         $name = ExportFilename::sanitize(basename(str_replace('\\', '/', $name)), 'soubor');
         $name = trim($name, '.') ?: 'soubor';
@@ -1011,12 +1186,12 @@ final class JournalDocumentPackageService
         if (preg_match('/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i', $name) === 1) {
             $name = '_' . $name;
         }
-        if (strlen($name) <= self::FILE_NAME_MAX) {
+        if (strlen($name) <= $max) {
             return $name;
         }
         $ext = pathinfo($name, PATHINFO_EXTENSION);
         $ext = $ext !== '' && strlen($ext) <= 10 ? '.' . $ext : '';
-        return substr($name, 0, self::FILE_NAME_MAX - strlen($ext)) . $ext;
+        return substr($name, 0, $max - strlen($ext)) . $ext;
     }
 
     /** @param array<string,bool> $used */

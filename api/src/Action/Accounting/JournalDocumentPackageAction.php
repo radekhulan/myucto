@@ -67,6 +67,7 @@ final class JournalDocumentPackageAction
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         }
         $access = JournalDocumentPackageService::accessFromRequest($request, filter_var($body['include_accounting_document'] ?? false, FILTER_VALIDATE_BOOLEAN));
+        $includePayments = filter_var($body['include_payments'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         $preparedBy = trim((string) ($user['name'] ?? '')) ?: null;
 
@@ -82,7 +83,7 @@ final class JournalDocumentPackageAction
         // s neplatným výběrem dostal svou chybu, ne „už se připravuje“). Úloha je pak ověří
         // znovu nad aktuálními daty.
         try {
-            $plan = $this->packages->prepare($supplierId, $userId, $query, $access, $preparedBy);
+            $plan = $this->packages->prepare($supplierId, $userId, $query, $access, $preparedBy, withPayments: $includePayments);
         } catch (ReportException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         }
@@ -108,7 +109,7 @@ final class JournalDocumentPackageAction
             if ($this->tooMany($supplierId, $userId)) {
                 return $this->tooManyResponse($response);
             }
-            $params = ['query' => $query, 'access' => $access, 'prepared_by' => $preparedBy];
+            $params = ['query' => $query, 'access' => $access, 'prepared_by' => $preparedBy, 'include_payments' => $includePayments];
             $jobId = $this->jobs->create($supplierId, JournalDocumentPackageService::SOURCE, $params, $userId);
         } finally {
             $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
@@ -318,6 +319,7 @@ final class JournalDocumentPackageAction
             'date_from'        => $query['date_from'] ?? null,
             'date_to'          => $query['date_to'] ?? null,
             'include_accounting_document' => ((($job['params'] ?? [])['access'] ?? [])['accounting_document'] ?? []) !== [],
+            'include_payments'  => (bool) (($job['params'] ?? [])['include_payments'] ?? false),
             'line_account_from' => $query['line_account_from'] ?? null,
             'line_account_to'   => $query['line_account_to'] ?? null,
             // Další filtry Deníku kromě období a rozsahu účtů (dimenze, účet, hledání…), aby se
