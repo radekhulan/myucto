@@ -15,12 +15,12 @@ final readonly class MergeSource
     public const NOT_CONVERTIBLE = 'not_convertible';
 
     public const REASONS = [
-        self::UNSUPPORTED_TYPE => 'soubor není PDF ani podporovaný obrázek',
-        self::TOO_LARGE        => 'soubor je na vložení příliš velký',
-        self::ENCRYPTED        => 'PDF jde otevřít jen s heslem',
-        self::UNKNOWN_ENCRYPTION => 'zašifrované PDF se nepodařilo dešifrovat',
-        self::DAMAGED          => 'soubor se nepodařilo přečíst',
-        self::NOT_CONVERTIBLE  => 'formát PDF na tomto serveru nejde převést',
+        self::UNSUPPORTED_TYPE   => 'soubor není PDF ani obrázek, který jde vložit',
+        self::TOO_LARGE          => 'soubor je příliš velký nebo by jeho vložení trvalo příliš dlouho',
+        self::ENCRYPTED          => 'soubor je chráněný heslem a bez hesla ho nejde otevřít',
+        self::UNKNOWN_ENCRYPTION => 'soubor je zabezpečený způsobem, který vložení neumožňuje',
+        self::DAMAGED            => 'soubor je poškozený nebo ho nejde přečíst',
+        self::NOT_CONVERTIBLE    => 'soubor je uložený v podobě, kterou se nepodařilo převést',
     ];
 
     /**

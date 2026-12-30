@@ -302,6 +302,7 @@ final class DocumentMergeServiceTest extends TestCase
         self::assertStringContainsString('nevloženo', $pages[1]);
         self::assertStringContainsString('0001-PF/zprava.xml', $pages[2]);
         self::assertStringContainsString('soubor není PDF', $pages[2]);
+        self::assertStringContainsString('Originál najdete v balíčku ZIP ve složce 0001-PF pod názvem zprava.xml', (string) preg_replace('/\s+/', ' ', $pages[2]));
     }
 
     public function testSignedPdfIsCopiedWithNoticeAboveThePage(): void

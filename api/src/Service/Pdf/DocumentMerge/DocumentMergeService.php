@@ -155,7 +155,7 @@ final class DocumentMergeService
                     self::textPage($pdf);
                     $pdf->Bookmark(basename($entry) . ' (nevloženo)', 1);
                     $pdf->WriteHTML('<h2>Soubor není ve sloučeném PDF</h2><p class="path">' . self::h($entry) . '</p><p>Důvod: '
-                        . self::h(MergeSource::REASONS[$source->reason]) . '.</p><p>Původní soubor je v balíčku na uvedené cestě.</p>');
+                        . self::h(MergeSource::REASONS[$source->reason]) . '.</p><p>Originál najdete v balíčku ZIP ve složce ' . self::h(dirname($entry)) . ' pod názvem ' . self::h(basename($entry)) . '.</p>');
                 } else {
                     self::copyPages($pdf, $source, $entry, $tick);
                 }
