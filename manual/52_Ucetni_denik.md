@@ -771,8 +771,13 @@ výběrem jako soupiska. Obsahuje `soupiska.xlsx` a ke každému řádku soupisk
 pojmenovanou pořadím a naším číslem dokladu (například `0001-PF-1`) s originály: PDF přijaté
 faktury, PDF převzaté vydané faktury, soubory ze sekce **Dokumenty** propojené s dokladem
 nebo se zápisem (včetně oddělených podpisů) a přílohy zápisu. Stejný soubor připojený víckrát
-je ve složce jen jednou. Volba **Přidat k řádkům účetní doklad (PDF)** je ve výchozím stavu
-vypnutá a přidá do složky `ucetni-doklad.pdf` u přijatých faktur, pokladních a interních
+je ve složce jen jednou. Soubory bankovního pohybu, vypořádání nebo uzavření platby kartou, výplaty mezd
+z banky, pohybu GoPay a pokladního dokladu, které jsou samy řádkem soupisky, vyžadují i oprávnění k bance nebo k pokladně. Totéž platí pro bankovní
+nebo pokladní zápis bez vazby na pohyb či doklad, například po převodu z jiného programu. PDF výpisu z banky se k nim
+nepřikládá ani tehdy, když je k pohybu připojené, a s ním ani jeho podpis a další soubory téhož dokumentu;
+pohyb doložte potvrzením o platbě nahraným jako samostatný dokument.
+
+Volba **Přidat k řádkům účetní doklad (PDF)** je ve výchozím stavu vypnutá a přidá do složky `ucetni-doklad.pdf` u přijatých faktur, pokladních a interních
 dokladů a ostatních položek.
 
 Soupiska v balíčku má navíc sloupec **Podklady v balíčku** s odkazem na složku a sloupec

@@ -15,6 +15,7 @@ use MyInvoice\Repository\DocumentRepository;
 use MyInvoice\Repository\ImportJobRepository;
 use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Repository\DocumentViewerContext;
+use MyInvoice\Service\Bank\BankTransactionReleaseService;
 use MyInvoice\Service\Invoice\IssuedInvoiceOriginalPdfStore;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\EffectiveRole;
@@ -27,6 +28,7 @@ use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\Reports\JournalDocumentListService;
 use MyInvoice\Service\Accounting\Reports\JournalDocumentPackageService;
 use MyInvoice\Service\Accounting\Reports\JournalDocumentPaymentFiles;
+use MyInvoice\Service\Accounting\Reports\JournalSourceLabel;
 use MyInvoice\Service\Accounting\Reports\JournalListFilterParser;
 use MyInvoice\Service\Accounting\Reports\ReportException;
 use MyInvoice\Service\Accounting\Reports\ReportXlsxExporter;
@@ -241,7 +243,7 @@ final class JournalDocumentPackageTest extends TestCase
         $raw = (string) $zip->getFromName('soupiska.xlsx');
         $zip->close();
         $checklist = $this->checklist($raw);
-        self::assertSame(2, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům nebo k fakturám)'][0]);
+        self::assertSame(2, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, bance nebo pokladně)'][0]);
         foreach ([$raw, json_encode($checklist)] as $text) {
             self::assertStringNotContainsString('tajna', (string) $text, 'Název nepřístupného souboru se neprozradí.');
         }
@@ -1200,7 +1202,7 @@ final class JournalDocumentPackageTest extends TestCase
         $foreignSig = $this->dmsDocument('cizi.pdf.p7s', 'cizi podpis', 'internal_document', $internal['id'], ['signature_for_id' => $private]);
         $this->db->pdo()->prepare('DELETE FROM document_links WHERE document_id = ?')->execute([$foreignSig]);
 
-        [$zip, $entries] = $this->runPackage(['line_account_from' => '5', 'line_account_to' => '6'], $this->access(self::ALL));
+        [$zip, $entries] = $this->runPackage(['line_account_from' => '5', 'line_account_to' => '6'], $this->access(self::BANK));
         $zip->close();
         $byFolder = [];
         foreach ($entries as $entry) {
@@ -1930,6 +1932,21 @@ final class JournalDocumentPackageTest extends TestCase
         $pdo->prepare('UPDATE bank_statements SET pdf_hash = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')
             ->execute([hash('sha256', '%PDF-1.4 podepsany vypis'), $tx]);
 
+        // Totéž u staršího originálu bez uloženého otisku a s cestou, která ho nenese.
+        $old = $this->purchase('PF-S3', 'DOD-S3', 50.00);
+        $this->postPurchase($old, [['518', 'debit', 50.00], ['321', 'credit', 50.00]]);
+        $oldPdf = '%PDF-1.4 starsi original s3';
+        $oldRel = 'supplier-' . $this->supplierId . '/starsi-' . bin2hex(random_bytes(4)) . '.pdf';
+        file_put_contents($this->archive->archiveRoot() . '/' . $oldRel, $oldPdf);
+        $this->files[] = $this->archive->archiveRoot() . '/' . $oldRel;
+        $pdo->prepare("UPDATE purchase_invoices SET pdf_path = ?, pdf_original_name = 'starsi.pdf', pdf_hash = NULL WHERE id = ?")->execute([$oldRel, $old]);
+        $oldSigned = $this->dmsDocument('kopie-s3.pdf', $oldPdf, 'internal_document', $this->internalDocument('ID-S3', 10.00)['id']);
+        $oldSignature = $this->dmsDocument('s3.p7s', 'podpis s3', 'bank_transaction', $this->bankPayment([$old => 50.00]));
+        $pdo->prepare('UPDATE documents SET signature_for_id = ? WHERE id = ?')->execute([$oldSigned, $oldSignature]);
+        // Kopie originálu a výpisu v příloze zápisu platby, bez vazby na dokument.
+        $entry = $this->paymentEntry('bank', $tx, 30.00);
+        $this->journalAttachment($entry, 'kopie-originalu.pdf', $pdf);
+        $this->journalAttachment($entry, 'kopie-vypisu.pdf', '%PDF-1.4 podepsany vypis');
         // K platbě je připojený jen podpis, podepsaný originál je pouze u faktury.
         $scan = $this->purchase('PF-S2', 'DOD-S2', 50.00);
         $this->postPurchase($scan, [['518', 'debit', 50.00], ['321', 'credit', 50.00]]);
@@ -1939,7 +1956,12 @@ final class JournalDocumentPackageTest extends TestCase
 
         [$entries, $sheet] = $this->packed(self::QUERY, self::BANK);
         self::assertSame(['0001-PF-S1/uhrady/pokladni-doklad.pdf'], array_values(array_filter($entries, static fn (string $e): bool => str_contains($e, '/uhrady/'))));
-        self::assertSame(['Souhrn z evidované úhrady', 'Souhrn z evidované úhrady'], [$sheet->getCell('S9')->getValue(), $sheet->getCell('S10')->getValue()]);
+        $proofs = [];
+        for ($r = 9; is_numeric($sheet->getCell('A' . $r)->getValue()); $r++) {
+            $proofs[(string) $sheet->getCell('C' . $r)->getValue()] = $sheet->getCell('S' . $r)->getValue();
+        }
+        ksort($proofs);
+        self::assertSame(['ID-S3' => null] + array_fill_keys(['PF-S1', 'PF-S2', 'PF-S3'], 'Souhrn z evidované úhrady'), $proofs);
     }
 
     /** Zápočet z převodu dokládá zápis, na který odkazuje; je-li to zápis pohybu, i soubory pohybu. */
@@ -1968,6 +1990,17 @@ final class JournalDocumentPackageTest extends TestCase
         [$entries, , , , $text] = $this->packed(self::QUERY, ['bank' => 0] + self::BANK);
         self::assertSame(['0001-PF-W1/uhrady/interni-doklad.pdf', 'soupiska.xlsx'], $entries, 'Zápočet ze zápisu pohybu vyžaduje právo k bance.');
         self::assertStringNotContainsString('potvrzeni.pdf', $text);
+        // Zápočet nad zápisem mezd: právo k bance, jeho source_id ale není pohyb, i když číslo souhlasí.
+        $wage = $this->purchase('PF-W3', 'DOD-W3', 10.00);
+        $this->postPurchase($wage, [['518', 'debit', 10.00], ['321', 'credit', 10.00]]);
+        $payroll = $this->paymentEntry('payroll_payment', $tx, 10.00);
+        $settle($wage, 10.00, $payroll);
+        $this->journalAttachment($payroll, 'mzdy.pdf', '%PDF-1.4 mzdy');
+        [$entries] = $this->packed(self::QUERY, self::BANK);
+        self::assertSame(['0003-PF-W3/uhrady/mzdy.pdf'], array_values(array_filter($entries, static fn (string $e): bool => str_contains($e, 'PF-W3'))));
+        [$entries] = $this->packed(self::QUERY, ['bank' => 0] + self::BANK);
+        self::assertSame(['0001-PF-W1/uhrady/interni-doklad.pdf', 'soupiska.xlsx'], $entries);
+        $this->db->pdo()->prepare('DELETE FROM invoice_settlements WHERE doc_id = ?')->execute([$wage]);
         // Zápis pohybu z výpisu cizí firmy soubory nedá ani přes zápočet.
         $pdo->prepare('UPDATE bank_statements SET supplier_id = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')->execute([$this->sourceSupplierId, $tx]);
         [$entries] = $this->packed(self::QUERY, self::BANK);
@@ -1976,6 +2009,141 @@ final class JournalDocumentPackageTest extends TestCase
         $this->posting->reverseManual($this->supplierId, $manual, ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
         [$entries] = $this->packed(self::QUERY, self::BANK);
         self::assertSame(['soupiska.xlsx'], $entries);
+    }
+
+    /** Řádek, který je sám platbou: práva k bance a pokladně a žádný výpis, s volbou dokladů o úhradě i bez ní. */
+    public function testPaymentRowsRequireTheirRightAndSkipTheStatement(): void
+    {
+        $doc = $this->purchase('PF-M1', 'DOD-M1', 200.00);
+        $this->postPurchase($doc, [['518', 'debit', 200.00], ['321', 'credit', 200.00]]);
+        $post = fn (string $source, int $id, string $account): int => $this->posting->postDocument($this->supplierId, $source, $id,
+            self::lines([['321', 'debit', 90.00], ['568', 'debit', 10.00], [$account, 'credit', 100.00]]), ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        $statement = '%PDF-1.4 vypis m';
+        $tx = $this->bankPayment([$doc => 100.00]);
+        $entry = $post('bank', $tx, '221');
+        $this->db->pdo()->prepare('UPDATE bank_statements SET pdf_hash = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')->execute([hash('sha256', $statement), $tx]);
+        $this->dmsDocument('tajne-pohyb.pdf', '%PDF-1.4 pohyb', 'bank_transaction', $tx);
+        $this->journalAttachment($entry, 'tajne-zapis.pdf', '%PDF-1.4 zapis');
+        $linked = $this->dmsDocument('vypis-m.pdf', $statement, 'bank_transaction', $tx);
+        $this->documentFile($linked, 'attachment', 'vypis-m.xml', 'dalsi soubor vypisu');
+        $signature = $this->dmsDocument('vypis-m.p7s', 'podpis vypisu m', 'bank_transaction', $tx);
+        $this->db->pdo()->prepare('UPDATE documents SET signature_for_id = ? WHERE id = ?')->execute([$linked, $signature]);
+        $card = $post('card_settlement', $this->bankTransaction(-100.00), '379');
+        $this->journalAttachment($card, 'tajne-karta.pdf', '%PDF-1.4 karta');
+        $this->journalAttachment($card, 'vypis-m-karta.pdf', $statement);
+        $writeOff = $post('card_writeoff', $this->bankTransaction(-100.00), '379');
+        $this->journalAttachment($writeOff, 'tajne-uzavreni.pdf', '%PDF-1.4 uzavreni');
+        $this->journalAttachment($writeOff, 'vypis-m-uzavreni.pdf', $statement);
+        // Platba kartou, u které je jen výpis: důvod chybějícího podkladu vidí i uživatel bez práva k bance.
+        $this->journalAttachment($post('card_settlement', $this->bankTransaction(-100.00), '379'), 'vypis-m-jediny.pdf', $statement);
+        // Zdroj výplaty mezd a GoPay není pohyb výpisu, i když má stejné číslo: jeho dokumenty k řádku nepatří.
+        foreach (['payroll_payment' => 'mzdy', 'gopay' => 'gopay'] as $source => $name) {
+            $wallet = $post($source, $tx, '379');
+            $this->journalAttachment($wallet, "tajne-{$name}.pdf", '%PDF-1.4 ' . $name);
+            $this->journalAttachment($wallet, "vypis-m-{$name}.pdf", $statement);
+        }
+        // Starší výpis bez určené firmy.
+        $old = $this->bankTransaction(-1.00);
+        $this->db->pdo()->prepare('UPDATE bank_statements SET pdf_hash = ? WHERE supplier_id IS NULL AND id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')->execute([hash('sha256', '%PDF-1.4 stary vypis'), $old]);
+        $this->journalAttachment($writeOff, 'vypis-m-stary.pdf', '%PDF-1.4 stary vypis');
+        $this->db->pdo()->prepare('UPDATE bank_statements SET file_hash = ? WHERE supplier_id IS NULL AND id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')->execute([hash('sha256', '%PDF-1.4 stary nahrany vypis'), $old]);
+        $this->journalAttachment($writeOff, 'vypis-m-stary-nahrany.pdf', '%PDF-1.4 stary nahrany vypis');
+        // Zápis platby, který ztratil vazbu na pohyb (převod, zrušené zaúčtování).
+        $detached = $post('bank', $this->bankTransaction(-100.00), '379');
+        $this->journalAttachment($detached, 'tajne-odpojeny.pdf', '%PDF-1.4 odpojeny');
+        $this->journalAttachment($detached, 'vypis-m-odpojeny.pdf', $statement);
+        $detachedCash = $post('cash', $this->cashPayment($this->purchase('PF-M3', 'DOD-M3', 1.00), 1.00), '211');
+        $this->journalAttachment($detachedCash, 'tajne-pokladna-odpojena.pdf', '%PDF-1.4 odpojena pokladna');
+        $this->db->pdo()->prepare('UPDATE journal_entries SET source_id = NULL WHERE id IN (?, ?)')->execute([$detached, $detachedCash]);
+        // K pohybu je připojený jen podpis výpisu, výpis sám leží v Dokumentech bez vazby.
+        $second = $this->purchase('PF-M2', 'DOD-M2', 100.00);
+        $this->postPurchase($second, [['518', 'debit', 100.00], ['321', 'credit', 100.00]]);
+        $signedTx = $this->bankPayment([$second => 100.00]);
+        $post('bank', $signedTx, '221');
+        $other = '%PDF-1.4 druhy vypis';
+        $this->db->pdo()->prepare('UPDATE bank_statements SET pdf_hash = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')->execute([hash('sha256', $other), $signedTx]);
+        $unlinked = $this->dmsDocument('vypis-m2.pdf', $other, 'bank_transaction', $signedTx);
+        $this->db->pdo()->prepare('DELETE FROM document_links WHERE document_id = ?')->execute([$unlinked]);
+        $alone = $this->dmsDocument('vypis-m2.p7s', 'podpis druheho vypisu', 'bank_transaction', $signedTx);
+        $this->db->pdo()->prepare('UPDATE documents SET signature_for_id = ? WHERE id = ?')->execute([$unlinked, $alone]);
+        $cash = $this->cashPayment($doc, 100.00);
+        $post('cash', $cash, '211');
+        $this->dmsDocument('tajne-pokladna.pdf', '%PDF-1.4 pokladna', 'cash_document', $cash);
+        // Výpis jako jediný podklad interního dokladu zůstává jeho originálem.
+        $internal = $this->internalDocument('ID-M1', 80.00);
+        $this->dmsDocument('poplatky.pdf', $statement, 'internal_document', $internal['id']);
+
+        $own = static fn (array $entries): array => array_values(array_filter($entries, static fn (string $e): bool => !str_contains($e, '/uhrady/')));
+        $byName = static fn (array $entries): array => array_count_values(array_map(basename(...), $own($entries)));
+        [$without, , , $checklist] = $this->packed(self::QUERY, self::BANK, false);
+        [$with, , , , $text] = $this->packed(self::QUERY, self::BANK);
+        self::assertStringNotContainsString('vypis-m', $text);
+        self::assertSame($without, $own($with), 'Volba soubory jen přidává.');
+        self::assertGreaterThan(count($without), count($with));
+        $expected = ['tajne-pohyb.pdf' => 1, 'tajne-zapis.pdf' => 1, 'tajne-karta.pdf' => 1, 'tajne-uzavreni.pdf' => 1, 'tajne-odpojeny.pdf' => 1, 'tajne-mzdy.pdf' => 1, 'tajne-gopay.pdf' => 1, 'tajne-pokladna.pdf' => 1, 'tajne-pokladna-odpojena.pdf' => 1, 'poplatky.pdf' => 1, 'soupiska.xlsx' => 1];
+        self::assertEqualsCanonicalizing($expected, $byName($without));
+        self::assertEqualsCanonicalizing(array_keys($expected), array_keys($byName($without)));
+        self::assertSame(8, $checklist['Bankovní pohyby: výpis z banky se nepřikládá (obsahuje i jiné pohyby), doložte potvrzením o platbě'][0], 'Pohyby, karty, mzdy, GoPay i zápis bez pohybu.');
+
+        foreach ([false, true] as $withPayments) {
+            [$entries, , , $checklist, $text] = $this->packed(self::QUERY, ['bank' => 0] + self::BANK, $withPayments);
+            self::assertEqualsCanonicalizing(['tajne-pokladna.pdf', 'tajne-pokladna-odpojena.pdf', 'poplatky.pdf', 'soupiska.xlsx'], array_keys($byName($entries)));
+            self::assertSame(8, $checklist['Bankovní pohyby: výpis z banky se nepřikládá (obsahuje i jiné pohyby), doložte potvrzením o platbě'][0]);
+            self::assertSame(6, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, bance nebo pokladně)'][0]);
+            foreach (['tajne-pohyb', 'tajne-zapis', 'tajne-karta', 'tajne-uzavreni', 'tajne-odpojeny', 'tajne-mzdy', 'tajne-gopay', 'vypis-m'] as $name) {
+                self::assertStringNotContainsString($name, $text);
+            }
+            [$entries, , , $checklist, $text] = $this->packed(self::QUERY, ['cash' => 0] + self::BANK, $withPayments);
+            self::assertEqualsCanonicalizing(['tajne-pohyb.pdf', 'tajne-zapis.pdf', 'tajne-karta.pdf', 'tajne-uzavreni.pdf', 'tajne-odpojeny.pdf', 'tajne-mzdy.pdf', 'tajne-gopay.pdf', 'poplatky.pdf', 'soupiska.xlsx'], array_keys($byName($entries)));
+            self::assertSame(2, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, bance nebo pokladně)'][0]);
+            self::assertStringNotContainsString('tajne-pokladna', $text);
+        }
+    }
+
+    public function testUnreadableFileHashMatchesNothing(): void
+    {
+        $attachment = ['sha256' => 'a', 'document' => null];
+        self::assertFalse(JournalDocumentPaymentFiles::sameAs($attachment, [], ['' => true]), 'Nečitelný originál nevyřadí jiné přílohy.');
+        self::assertFalse(JournalDocumentPaymentFiles::sameAs(['sha256' => '', 'document' => 7], [7 => ''], ['' => true]));
+        self::assertTrue(JournalDocumentPaymentFiles::sameAs($attachment, [], ['a' => true]));
+        self::assertTrue(JournalDocumentPaymentFiles::sameAs(['sha256' => 'b', 'document' => 7], [7 => 'a'], ['a' => true]), 'Podpis originálu.');
+    }
+
+    /** Počet dotazů neroste s počtem řádků, které jsou samy platbou. */
+    public function testPaymentRowsQueryCountIsConstant(): void
+    {
+        $add = function (): void {
+            $tx = $this->bankTransaction(-10.00);
+            $entry = $this->posting->postDocument($this->supplierId, 'bank', $tx, self::lines([['568', 'debit', 10.00], ['221', 'credit', 10.00]]),
+                ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+            $this->journalAttachment($entry, "p{$tx}.pdf", '%PDF-1.4 ' . $tx);
+            $this->dmsDocument("d{$tx}.pdf", '%PDF-1.4 d' . $tx, 'bank_transaction', $tx);
+        };
+        $count = function (int $rows): int {
+            $selects = fn (): int => (int) $this->db->pdo()->query("SHOW SESSION STATUS LIKE 'Com_select'")->fetch(\PDO::FETCH_NUM)[1];
+            $before = $selects();
+            $prepared = $this->service->prepare($this->supplierId, $this->userId, self::QUERY, $this->access(self::BANK), null);
+            $queries = $selects() - $before;
+            self::assertCount($rows, $prepared['items']);
+            self::assertCount(2, $prepared['items'][$rows - 1]['files']);
+            return $queries;
+        };
+        $add();
+        $count(1);
+        $one = $count(1);
+        for ($i = 0; $i < 11; $i++) {
+            $add();
+        }
+        self::assertSame($one, $count(12));
+    }
+
+    /** Nový druh zápisu se musí zařadit: bankovní platba, pokladna, nebo není platba. */
+    public function testEveryJournalSourceIsClassifiedForPaymentFiles(): void
+    {
+        self::assertEqualsCanonicalizing(JournalSourceLabel::known(), array_keys(JournalDocumentPaymentFiles::SOURCE_RIGHTS));
+        foreach (BankTransactionReleaseService::TRANSACTION_SOURCE_TYPES as $type) {
+            self::assertSame('bank', JournalDocumentPaymentFiles::rightForSource($type), $type);
+        }
     }
 
     /** DDKP i konečná faktura mají soubory úhrad zálohy; ze dvou záloh s jedním souborem je doklad jen k části. */

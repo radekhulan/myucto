@@ -23041,7 +23041,10 @@ paths:
         ZIP se soupiskou dokladů (stejný výběr jako GET /accounting/reports/journal/document-list,
         parametry filtru v těle), složkou originálů ke každému řádku soupisky a listem
         Kontrolní seznam. Do balíčku jdou jen soubory, ke kterým má uživatel při spuštění
-        přístup (přijaté a vydané faktury, Dokumenty v jeho viditelnosti, přílohy zápisů);
+        přístup (přijaté a vydané faktury, Dokumenty v jeho viditelnosti, přílohy zápisů; u řádků, které jsou samy
+        bankovním pohybem, vypořádáním nebo uzavřením platby kartou, výplatou mezd z banky, pohybem GoPay
+        či pokladním dokladem (nebo zápisem takové platby bez
+        vazby na ni), i `bank` nebo `cash`, a bez PDF výpisu z banky, jeho podpisu a dalších souborů);
         řádek bez přístupu zůstane se stavem bez souboru. U přijatých dokladů soupiska uvádí
         i sloupce Úhrada a Doložení úhrady a list Úhrady s evidovanými úhradami. `include_payments`
         přidá do podsložky `uhrady/` soubory připojené k bankovnímu pohybu, pokladnímu dokladu a zápisu

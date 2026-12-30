@@ -374,25 +374,42 @@ final class JournalDocumentPackageService
         $documentFiles = ($access['documents'] ?? false) ? $this->documentFiles->listActiveByDocuments($supplierId, $documentIds) : [];
         $attachments = $this->paymentFiles->journalAttachments($supplierId, $entryIds);
         $invoiceAttachments = $this->invoiceAttachments($supplierId, $idsByKind['invoice'] ?? []);
+        // Řádek, který je sám platbou. Zápis platby bez vazby na pohyb (převod, zrušené zaúčtování) je v soupisce
+        // samostatný zápis; pozná se podle svého druhu.
+        $sourceTypes = array_column($this->rowsByIds($supplierId, 'journal_entries', 'source_type', $idsByKind['entry'] ?? []), 'source_type', 'id');
+        $payments = [];
+        foreach ($documents as $i => $doc) {
+            $right = JournalDocumentPaymentFiles::rightForSource((string) ($doc['doc_kind'] === 'entry' ? $sourceTypes[(int) $doc['doc_id']] ?? '' : $doc['doc_kind']));
+            if ($right !== null) {
+                $payments[$i] = JournalDocumentPaymentFiles::candidates(self::linkedDocuments($doc, $dms), $documentFiles,
+                    array_merge(...array_map(static fn (int $entryId): array => $attachments[$entryId] ?? [], $doc['entry_ids'])), $right, $access);
+            }
+        }
+        $payments = $payments !== [] ? $this->paymentFiles->select($supplierId, $payments, null, $readFiles) : [];
 
         $items = [];
         foreach ($documents as $i => $doc) {
             $kind = (string) $doc['doc_kind'];
             $id = (int) $doc['doc_id'];
             $files = [];
-            $denied = false;
             $fileMissing = false;
             $seen = [];
+            // O souborech řádku, který je sám platbou, rozhoduje JournalDocumentPaymentFiles::select().
+            $payment = $payments[$i] ?? null;
 
             $original = match ($kind) {
                 'purchase_invoice' => $purchase[$id] ?? null,
                 'invoice'          => ($issued[$id] ?? null) ?: null,
                 default            => null,
             };
-            $linked = $dms[$kind][$id] ?? [];
-            foreach ($doc['entry_ids'] as $entryId) {
-                array_push($linked, ...($dms['entry'][$entryId] ?? []));
+            $linked = $payment === null ? self::linkedDocuments($doc, $dms) : [];
+            foreach ($payment['files'] ?? [] as $file) {
+                if (!isset($seen[$file['sha256']])) {
+                    $seen[$file['sha256']] = true;
+                    $files[] = $file;
+                }
             }
+            $denied = $payment['denied'] ?? false;
             if ($original !== null) {
                 $allowed = (bool) ($access[$kind === 'invoice' ? 'invoices' : 'purchase_invoices'] ?? false);
                 if (!$allowed) {
@@ -452,7 +469,7 @@ final class JournalDocumentPackageService
                     }
                 }
             }
-            foreach ($doc['entry_ids'] as $entryId) {
+            foreach ($payment === null ? $doc['entry_ids'] : [] as $entryId) {
                 foreach ($attachments[$entryId] ?? [] as $row) {
                     if (isset($seen[$row['sha256']])) {
                         continue;
@@ -494,12 +511,29 @@ final class JournalDocumentPackageService
                 'status'     => $status,
                 'partly_denied' => $denied && $status !== self::STATUS_DENIED,
                 'file_missing'  => $fileMissing,
+                'statement'     => $kind === 'bank' || ($payment['statement'] ?? false),
                 'accounting_document' => $accountingType !== null && in_array($accountingType, (array) ($access['accounting_document'] ?? []), true)
                     ? $accountingType : null,
                 'accounting_document_unavailable' => $accountingType === null,
             ];
         }
         return $items;
+    }
+
+    /**
+     * Dokumenty připojené k dokladu řádku a k jeho zápisům.
+     *
+     * @param array<string,mixed> $doc řádek soupisky
+     * @param array<string, array<int, list<array<string,mixed>>>> $dms druh → ID dokladu nebo zápisu → dokumenty
+     * @return list<array<string,mixed>>
+     */
+    private static function linkedDocuments(array $doc, array $dms): array
+    {
+        $linked = $dms[$doc['doc_kind']][(int) $doc['doc_id']] ?? [];
+        foreach ($doc['entry_ids'] as $entryId) {
+            array_push($linked, ...($dms['entry'][$entryId] ?? []));
+        }
+        return $linked;
     }
 
     /**
@@ -1090,7 +1124,7 @@ final class JournalDocumentPackageService
     {
         $groups = [
             'missing'       => ['Doklady bez originálu v evidenci', []],
-            'denied'        => ['Originál nepřístupný (chybí oprávnění k dokumentům nebo k fakturám)', []],
+            'denied'        => ['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, bance nebo pokladně)', []],
             'partly_denied' => ['Část podkladů nepřístupná (chybí oprávnění)', []],
             // Originál i jiný podklad (příloha faktury nebo zápisu); který, uvádí stav řádku v soupisce.
             'file_missing'  => ['Soubor podkladu chybí v úložišti (evidence ho uvádí, na disku není)', []],
@@ -1123,7 +1157,7 @@ final class JournalDocumentPackageService
             };
             if ($item['partly_denied']) $add('partly_denied');
             if ($item['file_missing'] && $item['status'] !== self::STATUS_FILE_MISSING) $add('file_missing');
-            if ($item['doc_kind'] === 'bank') $add('bank');
+            if ($item['statement']) $add('bank');
             if ($item['payment_missing'] ?? false) $add('payment');
             if ($item['payment_denied'] ?? false) $add('payment_denied');
             if ($withPayments) {
