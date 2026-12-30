@@ -751,7 +751,8 @@ plánu; faktura a její alokace ve stejném výběru jsou jeden řádek a část
 uvedený u každé z nich. Když původní doklad z plánu určit nejde, zůstane alokace účetním zápisem s důvodem ve sloupci
 **K ověření**. Důvod dostane i doklad, jehož alokace byla zrušena zápisem mimo filtr nebo jehož původní zápis už v Deníku není.
 Balíček podkladů přidá i přílohy původního zápisu, který je mimo filtr. Soubor připojený k samotnému zápisu alokace
-(například výpočet klíče) je v něm jednou u prvního dokladu, ostatní na něj ve sloupci stavu odkazují; originál faktury nenahrazuje.
+(například výpočet klíče) je v něm jednou u prvního dokladu, ostatní na něj ve sloupci stavu odkazují; originál faktury nenahrazuje. Je-li tentýž soubor zároveň vlastním podkladem dokladu
+(například potvrzení o platbě připojené i k bankovnímu pohybu), zůstává i u něj.
 
 Každý řádek nese pořadí, druh dokladu, **naše číslo**, **číslo dokladu protistrany**, datum (DUZP,
 u zápisu bez dokladu datum zápisu), protistranu a IČO, popis, účty, čísla zápisů, měnu,

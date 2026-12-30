@@ -134,7 +134,8 @@ final class JointAllocationDocumentListTest extends TestCase
         self::assertSame(['PF-1', [self::OUTSIDE, self::MISSING]], [$rows['360']['our_no'], self::sorted($rows['360']['checks'])]);
         self::assertSame(['entry', [self::UNRESOLVED, self::NO_DOCUMENT]], [$rows['240']['doc_kind'], self::sorted($rows['240']['checks'])]);
         self::assertSame(['PF-3', [self::OUTSIDE]], [$rows['120']['our_no'], $rows['120']['checks']]);
-        self::assertSame([], $rows['360']['origin_entry_ids'], 'Smazaný zápis se balíčku nepředává.');
+        self::assertSame([[], []], [$rows['360']['origin_entry_ids'], $rows['360']['source_entry_ids']], 'Smazaný zápis se balíčku nepředává.');
+        self::assertSame([$reversed], $rows['120']['source_entry_ids']);
         self::assertSame([], $this->build($this->mainOnly())['documents'], 'Alokace a její zrušení se vyrovnají i bez zdrojového zápisu.');
     }
 
@@ -282,6 +283,7 @@ final class JointAllocationDocumentListTest extends TestCase
         $origins = $document['origin_entry_ids'];
         sort($origins);
         self::assertSame([$root, $correction], $origins);
+        self::assertSame([$correction], $document['source_entry_ids'], 'Začátek řetězu zdrojem alokace není.');
         // Začátek řetězu leží mimo výběr; v celém deníku je řetěz úplný a důvod zmizí.
         $outside = 'Storno nebo oprava dokladu leží mimo filtr (jiné období, koncept nebo jiný filtr Deníku)';
         self::assertContains($outside, $document['checks']);
