@@ -151,17 +151,24 @@ const payrollError = ref<string | null>(null)
 /** Odkaz na objednávku na webu, když změna licence z aplikace není proveditelná. */
 const payrollBuyUrl = ref<string | null>(null)
 const payrollSuccess = ref<string | null>(null)
-const payrollEmployeesTarget = ref(0)
+const payrollEmployeesTarget = ref<number | '' | null>(0)
 const payrollUsersTarget = ref(0)
-const payrollQuotedEmployeesTarget = ref(0)
+const payrollQuotedEmployeesTarget = ref<number | null>(0)
 const payrollQuotedUsersTarget = ref(0)
+const payrollKeepsUnlimited = computed(() => {
+  const current = status.value
+  return !!current?.payroll_enabled && current.payroll_max_employees === null
+    && (payrollEmployeesTarget.value === null || payrollEmployeesTarget.value === '')
+})
 const payrollTargetsValid = computed(() => {
   const current = status.value
+  const employees = payrollEmployeesTarget.value
   return !!current
-    && Number.isInteger(payrollEmployeesTarget.value)
+    && (payrollKeepsUnlimited.value || (typeof employees === 'number'
+      && Number.isInteger(employees)
+      && employees >= current.payroll_employees_active
+      && employees <= 4294967295))
     && Number.isInteger(payrollUsersTarget.value)
-    && payrollEmployeesTarget.value >= current.payroll_employees_active
-    && payrollEmployeesTarget.value <= 4294967295
     && payrollUsersTarget.value >= current.payroll_users_active
     && payrollUsersTarget.value >= 1
     && payrollUsersTarget.value <= 100
@@ -393,7 +400,12 @@ async function load() {
     status.value = current
     upgradeUsers.value = nextUserCount(status.value)
     targetTier.value = status.value.tier ?? 'single'
-    payrollEmployeesTarget.value = status.value.payroll_employees_active
+    // Výchozí hodnota drží zaplacené pásmo, jinak by ho změna počtu uživatelů snížila.
+    payrollEmployeesTarget.value = !status.value.payroll_enabled
+      ? status.value.payroll_employees_active
+      : status.value.payroll_max_employees === null
+        ? null
+        : Math.max(status.value.payroll_employees_active, status.value.payroll_max_employees)
     payrollUsersTarget.value = Math.max(status.value.payroll_users_active, status.value.payroll_users_licensed, 1)
     const previous = auth.license
     if (previous && (previous.payroll_enabled !== current.payroll_enabled
@@ -758,7 +770,7 @@ async function calcPayrollQuote(enabled: boolean): Promise<void> {
   payrollSuccess.value = null
   try {
     payrollQuotedEmployeesTarget.value = enabled
-      ? payrollEmployeesTarget.value
+      ? payrollKeepsUnlimited.value ? null : Number(payrollEmployeesTarget.value)
       : status.value.payroll_employees_active
     payrollQuotedUsersTarget.value = enabled
       ? payrollUsersTarget.value
@@ -1589,7 +1601,7 @@ onMounted(async () => {
         <div class="mt-3 grid gap-3 sm:grid-cols-2">
           <label class="text-sm">
             <span class="mb-1 block text-xs uppercase tracking-wider text-neutral-500">{{ t('license.payroll_employees_target') }}</span>
-            <input v-model.number="payrollEmployeesTarget" type="number" :min="status.payroll_employees_active" max="4294967295" step="1" class="h-9 w-full rounded-md border border-neutral-300 px-3 text-sm" @input="payrollQuote = null" />
+            <input v-model.number="payrollEmployeesTarget" type="number" :min="status.payroll_employees_active" max="4294967295" step="1" :placeholder="status.payroll_enabled && status.payroll_max_employees === null ? t('license.unlimited') : undefined" class="h-9 w-full rounded-md border border-neutral-300 px-3 text-sm" @input="payrollQuote = null" />
           </label>
           <label class="text-sm">
             <span class="mb-1 block text-xs uppercase tracking-wider text-neutral-500">{{ t('license.payroll_users_target') }}</span>
@@ -1607,7 +1619,8 @@ onMounted(async () => {
           </button>
         </div>
         <div v-if="payrollQuote" class="mt-4 rounded-md border border-payroll-300 bg-surface p-3 text-sm">
-          <p class="font-medium">{{ payrollQuote.scheduled ? t('license.payroll_disable_scheduled') : t('license.upgrade_amount', { amount: fmtAmount(payrollQuote.amount, payrollQuote.currency) }) }}</p>
+          <p class="font-medium">{{ !payrollQuote.new_enabled ? t('license.payroll_disable_scheduled') : payrollQuote.scheduled ? t('license.payroll_reduce_scheduled') : t('license.upgrade_amount', { amount: fmtAmount(payrollQuote.amount, payrollQuote.currency) }) }}</p>
+          <p v-if="payrollQuote.new_enabled" class="mt-1" data-test="payroll-new-scope">{{ t('license.payroll_new_scope', { employees: payrollQuote.new_max_employees ?? t('license.unlimited'), users: payrollQuotedUsersTarget }) }}</p>
           <p v-if="payrollQuote.recurring_delta !== null" class="mt-1 text-neutral-500">{{ t('license.payroll_recurring_delta', { amount: fmtAmount(payrollQuote.recurring_delta, payrollQuote.currency) }) }}</p>
           <button type="button" :disabled="payrollBusy" :class="[btnFilled(payrollQuote.scheduled ? 'warning' : 'success'), 'mt-3']" @click="applyPayrollChange">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>

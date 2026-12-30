@@ -112,6 +112,10 @@ Změna za běhu předplatného se dělá přímo v aplikaci, nový nákup není 
    firem**: zvolte **Cílový tarif** a postupujte stejně.
 5. Mzdy zapnete nebo rozšíříte v sekci **Mzdový doplněk** (**Spočítat cenu
    a zapnout Mzdy**, případně **Spočítat změnu rozsahu Mezd**).
+   **Cílový počet zaměstnanců** je předvyplněný podle zaplaceného pásma,
+   u neomezeného je pole prázdné. Měníte-li jen počet uživatelů mezd, nechte ho
+   beze změny. Nižší pásmo zvolte zvlášť, bez přidávání uživatelů. Snížení platí
+   od dalšího období.
 
 Při zamítnutí doplatku za změnu mezd zůstane v platnosti stávající rozsah
 licence. Stejnou objednávku doplatíte tlačítkem **Zaplatit jinou kartou** v sekci

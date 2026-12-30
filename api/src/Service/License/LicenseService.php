@@ -1017,10 +1017,9 @@ final class LicenseService
         }
         $employeesActive = $this->countActivePayrollEmployees();
         $usersActive = $this->countActivePayrollUsers();
-        $employeesTarget ??= $employeesActive;
         $usersTarget ??= max($usersActive, 1);
-        if ($employeesTarget < $employeesActive
-            || $employeesTarget > self::MAX_PAYROLL_EMPLOYEES_TARGET
+        if (($employeesTarget !== null && ($employeesTarget < $employeesActive
+                || $employeesTarget > self::MAX_PAYROLL_EMPLOYEES_TARGET))
             || $usersTarget < max($usersActive, 1)
             || $usersTarget > self::MAX_PAYROLL_USERS_TARGET
         ) {
@@ -1060,10 +1059,9 @@ final class LicenseService
         }
         $employeesActive = $this->countActivePayrollEmployees();
         $usersActive = $this->countActivePayrollUsers();
-        $employeesTarget ??= $employeesActive;
         $usersTarget ??= max($usersActive, 1);
-        if ($employeesTarget < $employeesActive
-            || $employeesTarget > self::MAX_PAYROLL_EMPLOYEES_TARGET
+        if (($employeesTarget !== null && ($employeesTarget < $employeesActive
+                || $employeesTarget > self::MAX_PAYROLL_EMPLOYEES_TARGET))
             || $usersTarget < max($usersActive, 1)
             || $usersTarget > self::MAX_PAYROLL_USERS_TARGET
         ) {

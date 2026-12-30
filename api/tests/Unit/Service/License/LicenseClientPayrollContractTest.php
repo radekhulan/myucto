@@ -65,4 +65,20 @@ final class LicenseClientPayrollContractTest extends TestCase
         self::assertSame(4, $change['payroll_users_target']);
         self::assertSame('quote', $change['quote_token']);
     }
+
+    public function testUnsetEmployeeTargetIsSentAsNullToKeepThePaidTier(): void
+    {
+        $mock = new MockHandler([new Response(200, [], '{"ok":true}'), new Response(200, [], '{"ok":true}')]);
+        $client = new LicenseClient(new Config([]), http: new Client(['handler' => HandlerStack::create($mock)]));
+
+        $client->payrollQuote('key', 'iid', true, 10, 2, null, 3);
+        $quote = json_decode((string) $mock->getLastRequest()?->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertArrayHasKey('payroll_employees_target', $quote);
+        self::assertNull($quote['payroll_employees_target']);
+
+        $client->payrollChange('key', 'iid', true, 10, 2, null, 3, 'quote');
+        $change = json_decode((string) $mock->getLastRequest()?->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertNull($change['payroll_employees_target']);
+        self::assertSame(3, $change['payroll_users_target']);
+    }
 }

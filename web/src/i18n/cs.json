@@ -29726,6 +29726,8 @@
     "payroll_target_invalid": "Cílové počty musí být celá čísla a nesmí být nižší než aktuální využití.",
     "payroll_overage_desc": "Aktuální počet zaměstnanců nebo uživatelů překračuje rozsah mzdového doplňku. Zvolte vyšší cílový počet a doplaťte poměrnou část do konce období.",
     "payroll_disable_scheduled": "Vypnutí Mezd bude naplánováno od dalšího období. Za současné období se peníze nevracejí.",
+    "payroll_reduce_scheduled": "Nižší rozsah Mezd začne platit od dalšího období. Za současné období se peníze nevracejí.",
+    "payroll_new_scope": "Nový rozsah: zaměstnanci do počtu {employees}, uživatelé mezd {users}",
     "payroll_recurring_delta": "Změna pravidelné platby: {amount}",
     "refresh_cta": "Aktualizovat stav licence ze serveru",
     "refresh_busy": "Aktualizuji…",

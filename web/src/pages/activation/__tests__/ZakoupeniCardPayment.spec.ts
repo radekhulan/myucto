@@ -363,6 +363,60 @@ describe('zrušené, ale zaplacené předplatné', () => {
     expect(api.changePayroll).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    { max: 50, active: 10, value: '50', sent: 50 },
+    { max: 25, active: 30, value: '30', sent: 30 },
+    { max: null, active: 10, value: '', sent: null },
+  ])('změna uživatelů mezd zachová zaplacené pásmo $max', async ({ max, active, value, sent }) => {
+    api.status.mockResolvedValue({
+      ...status(invoicePaid({ state: 'active', auto_renew: true })),
+      payroll_enabled: true, payroll_max_employees: max, payroll_employees_active: active, payroll_users_active: 1,
+    })
+    api.payrollQuote.mockResolvedValue({ new_enabled: true, new_max_employees: max, amount: 100, currency: 'CZK', quote_token: 'q', scheduled: false })
+    api.changePayroll.mockRejectedValue(new Error('x'))
+    const wrapper = await mountPage()
+    const payroll = wrapper.get('#payroll-addon')
+    const [employees, users] = payroll.findAll('input[type="number"]')
+    expect((employees!.element as HTMLInputElement).value).toBe(value)
+    await users!.setValue('2')
+    await payroll.get('button').trigger('click')
+    await flushPromises()
+    expect(api.payrollQuote).toHaveBeenCalledWith(true, sent, 2)
+    expect(payroll.find('[data-test="payroll-new-scope"]').exists()).toBe(true)
+    await payroll.findAll('button').find(button => /license\.(pay_once|upgrade_pay)_cta/.test(button.text()))!.trigger('click')
+    await flushPromises()
+    expect(api.changePayroll).toHaveBeenCalledWith(true, 'q', sent, 2)
+  })
+
+  it('prázdný počet zaměstnanců u omezeného pásma cenu nespočítá', async () => {
+    api.status.mockResolvedValue({
+      ...status(invoicePaid({ state: 'active', auto_renew: true })),
+      payroll_enabled: true, payroll_max_employees: 50, payroll_employees_active: 10,
+    })
+    const wrapper = await mountPage()
+    const payroll = wrapper.get('#payroll-addon')
+    await payroll.findAll('input[type="number"]')[0]!.setValue('')
+    expect(payroll.text()).toContain('license.payroll_target_invalid')
+    expect(payroll.get('button').attributes('disabled')).toBeDefined()
+  })
+
+  it.each([
+    { enabled: true, text: 'license.payroll_reduce_scheduled', not: 'license.payroll_disable_scheduled' },
+    { enabled: false, text: 'license.payroll_disable_scheduled', not: 'license.payroll_reduce_scheduled' },
+  ])('odliší snížení rozsahu od vypnutí mezd ($enabled)', async ({ enabled, text, not }) => {
+    api.status.mockResolvedValue({
+      ...status(invoicePaid({ state: 'active', auto_renew: true })),
+      payroll_enabled: true, payroll_max_employees: 25, payroll_users_licensed: 3,
+    })
+    api.payrollQuote.mockResolvedValue({ new_enabled: enabled, new_max_employees: enabled ? 25 : null, amount: 0, recurring_delta: -100, currency: 'CZK', quote_token: 'q', scheduled: true })
+    const wrapper = await mountPage()
+    const payroll = wrapper.get('#payroll-addon')
+    await payroll.findAll('button')[enabled ? 0 : 1]!.trigger('click')
+    await flushPromises()
+    expect(payroll.text()).toContain(text)
+    expect(payroll.text()).not.toContain(not)
+  })
+
   it('po návratu na Zakoupení nabídne existující doplatek bez nové objednávky', async () => {
     api.status.mockResolvedValue({ ...status(invoicePaid({ state: 'active', auto_renew: true })), payroll_enabled: true })
     api.payrollPaymentRetry.mockResolvedValue({ order_id: '232', pay_url: PAY_URL })

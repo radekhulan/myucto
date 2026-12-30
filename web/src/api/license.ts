@@ -694,18 +694,18 @@ export const licenseApi = {
   switchToAnnual: (quote_token: string) =>
     api.post<AnnualSwitchResult>('/license/period', { quote_token, checkout: true }).then((r) => r.data),
 
-  payrollQuote: (enabled: boolean, payroll_employees_target: number, payroll_users_target: number) =>
+  payrollQuote: (enabled: boolean, payroll_employees_target: number | null, payroll_users_target: number) =>
     api.post<PayrollQuote>('/license/payroll/quote', {
       enabled,
-      payroll_employees_target,
+      payroll_employees_target: payroll_employees_target ?? undefined,
       payroll_users_target,
     }).then((r) => r.data),
 
-  changePayroll: (enabled: boolean, quote_token: string, payroll_employees_target: number, payroll_users_target: number) =>
+  changePayroll: (enabled: boolean, quote_token: string, payroll_employees_target: number | null, payroll_users_target: number) =>
     api.post<PayrollChangeResult>('/license/payroll', {
       enabled,
       quote_token,
-      payroll_employees_target,
+      payroll_employees_target: payroll_employees_target ?? undefined,
       payroll_users_target,
     }).then((r) => r.data),
 

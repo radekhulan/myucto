@@ -29726,6 +29726,8 @@
     "payroll_target_invalid": "Target counts must be whole numbers and cannot be below current usage.",
     "payroll_overage_desc": "The current employee or payroll user count exceeds the add-on scope. Choose a higher target and pay the prorated remainder of the current period.",
     "payroll_disable_scheduled": "Payroll will be disabled at the start of the next period. The current period is not refunded.",
+    "payroll_reduce_scheduled": "The lower Payroll scope takes effect at the start of the next period. The current period is not refunded.",
+    "payroll_new_scope": "New scope: maximum employees: {employees}, payroll users: {users}",
     "payroll_recurring_delta": "Recurring payment change: {amount}",
     "refresh_cta": "Refresh licence status from the server",
     "refresh_busy": "Refreshing…",

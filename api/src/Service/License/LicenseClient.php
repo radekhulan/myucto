@@ -353,7 +353,7 @@ final class LicenseClient
         bool $enabled,
         int $employeesActive,
         int $usersActive,
-        int $employeesTarget,
+        ?int $employeesTarget,
         int $usersTarget,
     ): array {
         return $this->post('/api/license/payroll/quote', [
@@ -374,7 +374,7 @@ final class LicenseClient
         bool $enabled,
         int $employeesActive,
         int $usersActive,
-        int $employeesTarget,
+        ?int $employeesTarget,
         int $usersTarget,
         string $quoteToken,
     ): array {
