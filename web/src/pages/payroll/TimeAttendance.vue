@@ -1331,8 +1331,8 @@ function overtimeAveragingSummary(item: PayrollTimeOverviewItem): string {
   if (limits.averaging_minutes === null) return t('payroll.time.overtime.averaging_unknown')
   const parts = [t('payroll.time.overtime.averaging_summary', {
     weeks: limits.averaging_weeks,
-    from: limits.averaging_from,
-    to: limits.averaging_to,
+    from: formatDate(limits.averaging_from),
+    to: formatDate(limits.averaging_to),
     used: formatPayrollMinutes(limits.averaging_minutes),
     limit: formatPayrollMinutes(limits.averaging_limit_minutes),
   })]
@@ -4493,8 +4493,8 @@ onMounted(async () => {
         <ul v-if="averagingPeriods.length" class="mb-4 space-y-1 text-sm text-neutral-600" data-test="overtime-averaging-list">
           <li v-for="row in averagingPeriods" :key="row.id">
             {{ t('payroll.time.overtime.averaging_row', {
-              from: row.valid_from,
-              to: row.valid_to ?? '—',
+              from: formatDate(row.valid_from),
+              to: formatDate(row.valid_to),
               weeks: row.weeks,
               basis: row.basis === 'collective_agreement'
                 ? (row.collective_agreement_reference ?? '')

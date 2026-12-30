@@ -9179,6 +9179,7 @@
         "period_closed": "{from} – {to}",
         "credit_monthly": "Měsíční zvýhodnění {amount} Kč",
         "credit_manual_review": "Sazbu zvýhodnění nelze určit - nutná ruční kontrola.",
+        "no_claim": "Bez uplatnění",
         "claim_ok": "Nárok je doložený a lze jej uplatnit.",
         "columns": {
           "person": "Osoba",
@@ -9263,7 +9264,7 @@
           "reason": "Důvod uplatnění",
           "evidence_status": "Stav doložení",
           "evidence_reference": "Odkaz na doklad (volitelné)",
-          "evidence_reference_placeholder": "document:rodny-list",
+          "evidence_reference_placeholder": "např. rodný list",
           "evidence_reference_hint": "Nepovinná dohledávka do mzdové dokumentace. Za ověření nároku odpovídá uživatel; prázdné pole uložení ani výpočet neblokuje.",
           "effective_from": "Nárok od (první den měsíce)",
           "effective_to": "Nárok do (poslední den měsíce)",
@@ -11080,7 +11081,7 @@
           "production": "Produkce"
         },
         "environment_notice": {
-          "production": "Podává se do PRODUKCE ČSSZ - přihláška půjde do ostrého registru pojištěnců. Na zkoušku přepněte prostředí vpravo nahoře na Test.",
+          "production": "Podává se do PRODUKCE ČSSZ - přihláška půjde do ostrého registru pojištěnců. Na zkoušku zvolte v poli Prostředí hodnotu Test ČSSZ.",
           "test": "Podává se do TESTOVACÍHO prostředí ČSSZ - zaměstnance to nepřihlásí. Ostré podání vyžaduje přepnout prostředí na Produkci."
         },
         "missing": {

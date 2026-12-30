@@ -1351,7 +1351,7 @@ onMounted(load)
             <p class="mt-1 text-xs text-neutral-400">
               {{ t('payroll.rulesets.provenance.checked', {
                 by: detail.technical_review.checked_by ?? '—',
-                on: detail.technical_review.checked_on ?? '—',
+                on: formatDate(detail.technical_review.checked_on),
               }) }}
             </p>
           </div>
@@ -1366,7 +1366,7 @@ onMounted(load)
             <p class="mt-1 text-xs text-neutral-400">
               {{ t('payroll.rulesets.provenance.approved', {
                 by: detail.approval.approved_by ?? '—',
-                on: detail.approval.approved_on ?? '—',
+                on: formatDate(detail.approval.approved_on),
               }) }}
             </p>
           </div>

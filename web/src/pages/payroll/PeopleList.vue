@@ -1525,6 +1525,13 @@ async function saveNew(personId: number, choice: { use_open_agreement?: number; 
   }
 }
 
+function firstEmploymentStart(personId: number): string | null {
+  return (details.value[personId]?.employments ?? [])
+    .map(item => item.actual_start_date ?? item.start_date)
+    .filter((date): date is string => date !== null)
+    .sort()[0] ?? null
+}
+
 function updateEmployment(personId: number, updated: PayrollEmployment) {
   const employments = details.value[personId]?.employments
   if (!employments) return
@@ -2660,6 +2667,7 @@ onMounted(async () => {
           <div data-panel-anchor="dependants" class="scroll-mt-24">
             <PayrollPersonDependantsPanel
               :person-id="expandedId"
+              :employment-starts-on="firstEmploymentStart(expandedId)"
               :can-write="auth.canWrite('payroll.person.write')"
             />
           </div>
@@ -2860,7 +2868,7 @@ onMounted(async () => {
         <div class="flex flex-wrap items-center justify-between gap-3">
           <p class="min-w-0 text-sm text-neutral-800">
             <span class="font-semibold">{{ t('payroll.people.card_save.unsaved', { count: unsavedSectionLabels.length }, unsavedSectionLabels.length) }}</span>
-            <span class="text-neutral-600" data-test="person-card-save-sections"> {{ unsavedSectionLabels.join(', ') }}</span>
+            <span class="ml-1 text-neutral-600" data-test="person-card-save-sections">{{ unsavedSectionLabels.join(', ') }}</span>
           </p>
           <div class="flex flex-wrap items-center gap-2">
             <button

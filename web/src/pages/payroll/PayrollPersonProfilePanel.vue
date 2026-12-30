@@ -40,6 +40,7 @@ import { registrationItemLabel } from './registrationMissingItems'
 import { usePersonCardSaveSection } from './personCardSave'
 import PayrollPaymentSymbolInput from './PayrollPaymentSymbolInput.vue'
 import DateInput from '@/components/ui/DateInput.vue'
+import { formatDate } from '@/composables/useFormat'
 
 const props = defineProps<{
   personId: number
@@ -1978,7 +1979,7 @@ onMounted(load)
                     <p class="text-sm font-medium text-neutral-800">{{ t('payroll.people.profile.account_verification') }}</p>
                     <p v-if="row.verified_on && row.verification_source" class="mt-1 text-xs text-success-600" data-test="verification-status">
                       {{ t('payroll.people.profile.verified_summary', {
-                        date: row.verified_on,
+                        date: formatDate(row.verified_on),
                         source: t(`payroll.people.profile.verification_source.${row.verification_source}`),
                       }) }}
                     </p>

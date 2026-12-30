@@ -99,8 +99,9 @@ function registration(overrides: Record<string, unknown> = {}) {
 
 async function openMenuAndRemove(wrapper: ReturnType<typeof mountPanel>, index = 0) {
   await wrapper.findAll('[data-test="external-jmhz-row"]')[index].get('button[aria-haspopup="menu"]').trigger('click')
-  const item = [...document.querySelectorAll<HTMLElement>('[data-menu-item]')].find(el => el.textContent?.includes('payroll.external_jmhz.remove'))
-  item?.click()
+  const item = await vi.waitUntil(() => [...document.querySelectorAll<HTMLElement>('[data-menu-item]')]
+    .find(el => el.textContent?.includes('payroll.external_jmhz.remove')))
+  item.click()
   await flushPromises()
 }
 

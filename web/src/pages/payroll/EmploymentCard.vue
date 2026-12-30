@@ -2556,7 +2556,7 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
                 <FieldNote :error="fieldError('cz_isco_code')" :warning="fieldWarning('cz_isco_code')" />
               </div>
             </div>
-            <p v-if="jmhzOptions" class="mt-2 text-xs text-success-700">{{ t('payroll.people.jmhz_evidence.external_codebook_verified', { date: jmhzOptions.external_codebooks.verified_through }) }}</p>
+            <p v-if="jmhzOptions" class="mt-2 text-xs text-success-700">{{ t('payroll.people.jmhz_evidence.external_codebook_verified', { date: formatDate(jmhzOptions.external_codebooks.verified_through) }) }}</p>
           </section>
 
           <!-- 2. Evidence pro ČSSZ -->

@@ -1280,7 +1280,7 @@ onMounted(() => void load())
         >
           {{ t('payroll.sicknessCases.protectionPeriod.within', {
             end: item.protection_period.employment_end ?? '',
-            until: item.protection_period.protection_until ?? '',
+            until: item.protection_period.protection_until ? formatDate(item.protection_period.protection_until) : '',
           }) }}
         </p>
         <div

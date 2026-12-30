@@ -36,6 +36,7 @@ final class PayrollChecklistEvidenceSql
         'social_jmhz_deregistration' => 'deregistration_obligation',
         'health_insurance_registration' => 'health_start_obligation',
         'health_insurance_deregistration' => 'health_end_obligation',
+        'tax_declaration' => 'tax_declaration_record',
         'enforcement_insolvency_review' => 'enforcement_termination_notice',
         'takeover_deductions_review' => 'deduction_record',
         'takeover_sickness_review' => 'sickness_absence_start',
@@ -131,6 +132,23 @@ final class PayrollChecklistEvidenceSql
                      'payroll_health_notification:', item.employment_id, ':employment_end:%'
                    )
                AND {$done}
+          )
+          -- Prohlášení k dani (§ 38k ZDP) je rozhodnuté, jakmile je v zákonné
+          -- evidenci osoby zapsané jako podepsané, nebo nepodepsané na dobu
+          -- vztahu; neověřený stav povinnost nesplní.
+          WHEN 'tax_declaration' THEN EXISTS (
+            SELECT 1
+              FROM payroll_employments evidence_employment
+              JOIN payroll_person_tax_declarations declaration
+                ON declaration.supplier_id = evidence_employment.supplier_id
+               AND declaration.employee_id = evidence_employment.employee_id
+             WHERE evidence_employment.supplier_id = item.supplier_id
+               AND evidence_employment.id = item.employment_id
+               AND declaration.status IN ('signed', 'not-signed')
+               AND (declaration.effective_to IS NULL
+                    OR declaration.effective_to >= evidence_employment.start_date)
+               AND (evidence_employment.end_date IS NULL
+                    OR declaration.effective_from <= evidence_employment.end_date)
           )
           -- § 295 odst. 2 o. s. ř.: ke každému případu, který u osoby ke dni
           -- skončení běžel, je vystavené oznámení soudu / exekutorovi. Bez

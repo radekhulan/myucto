@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDate } from '@/composables/useFormat'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiErrorCode, apiErrorMessage, externalJmhzSubmissionTarget } from '@/api/errors'
@@ -230,7 +231,7 @@ function unavailableReason(preview: PayrollJmhzPvpojPreview): string | null {
     return t(auth.submissionTestEnvironmentAllowed
       ? 'payroll.submissions.overview.jmhz_dispatch_not_open'
       : 'payroll.submissions.overview.jmhz_dispatch_not_open_production_only', {
-      date: item.earliest_submission_on,
+      date: formatDate(item.earliest_submission_on),
     })
   }
   if (item.latest_submission && item.latest_submission.status !== 'ready') {

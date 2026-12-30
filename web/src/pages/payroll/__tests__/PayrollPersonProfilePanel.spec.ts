@@ -49,7 +49,8 @@ vi.mock('@/composables/useToast', () => ({
   }),
 }))
 
-vi.mock('vue-i18n', () => ({
+vi.mock('vue-i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-i18n')>()),
   useI18n: () => ({
     t: (key: string, params?: { items?: string }) => params?.items ? `${key}:${params.items}` : key,
     locale: { value: 'cs' },

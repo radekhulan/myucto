@@ -145,7 +145,7 @@ onMounted(load)
         {{ t('payroll.employer.accident_insurance.current', {
           rate: current.rate_per_mille,
           institution: current.institution_code,
-          date: current.effective_from,
+          date: formatDate(current.effective_from),
         }) }}
       </p>
       <p v-else class="mb-4 text-sm text-warning-700">{{ t('payroll.employer.accident_insurance.not_set') }}</p>

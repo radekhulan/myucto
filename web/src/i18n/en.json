@@ -9179,6 +9179,7 @@
         "period_closed": "{from} – {to}",
         "credit_monthly": "Monthly credit {amount} CZK",
         "credit_manual_review": "The credit rate cannot be resolved — manual review required.",
+        "no_claim": "Not claimed",
         "claim_ok": "The claim is documented and can be applied.",
         "columns": {
           "person": "Person",
@@ -9263,7 +9264,7 @@
           "reason": "Reason for the claim",
           "evidence_status": "Documentation status",
           "evidence_reference": "Document reference (optional)",
-          "evidence_reference_placeholder": "document:birth-certificate",
+          "evidence_reference_placeholder": "e.g. birth certificate",
           "evidence_reference_hint": "Optional lookup into payroll documentation. The user is responsible for verifying the claim; an empty field does not block saving or calculation.",
           "effective_from": "Claim from (first day of the month)",
           "effective_to": "Claim until (last day of the month)",
@@ -11080,7 +11081,7 @@
           "production": "Production"
         },
         "environment_notice": {
-          "production": "Filing goes to ČSSZ PRODUCTION - the registration lands in the live register of insured persons. For a trial run, switch the environment in the top right to Test.",
+          "production": "Filing goes to ČSSZ PRODUCTION - the registration lands in the live register of insured persons. For a trial run, choose the test option in the Environment field.",
           "test": "Filing goes to the ČSSZ TEST environment - it will not register the employee. A real filing requires switching the environment to Production."
         },
         "missing": {
