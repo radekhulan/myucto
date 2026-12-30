@@ -60,8 +60,8 @@ final class PayrollDispatchGate
         if ($status === 'rejected') {
             return 'Úřad podání nepřijal, důvod je na záložce Odesláno.'
                 . ' Opravte, co vytkl, a připravte podání znovu. Je-li obsah'
-                . ' správně (chyba byla třeba v certifikátu), pokus zahoďte'
-                . ' a odešlete totéž podání ještě jednou.';
+                . ' správně (chyba byla třeba v certifikátu), stačí pokus'
+                . ' zahodit a podat znovu.';
         }
         if (in_array(
             $status,

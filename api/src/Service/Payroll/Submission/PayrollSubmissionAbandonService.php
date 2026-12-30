@@ -137,6 +137,12 @@ final readonly class PayrollSubmissionAbandonService
         if ($before === null || $before['environment'] !== $environment) {
             throw new \DomainException('Podání nebylo nalezeno ve stejné firmě a prostředí.');
         }
+        $replacement = $this->repository->replacementOf($supplierId, $environment, $submissionId);
+        if ($replacement !== null) {
+            throw new \DomainException(
+                "Za tohle podání už je připravené nebo odeslané nové (č. {$replacement}). Původní už znovu neposílejte.",
+            );
+        }
         $obligation = $this->repository->findObligationOfSubmission($supplierId, $environment, $submissionId);
         $rejected = $before['status'] === 'rejected';
         $dualDispatch = $obligation !== null && PayrollDispatchGate::allowsVrepAndIsds($obligation['agenda_code']);

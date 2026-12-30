@@ -1917,6 +1917,49 @@ final class PayrollSubmissionRepository
                     AND (candidate.acceptance_state = "rejected"
                          OR ' . self::SUPERSEDED_ARTIFACT_SQL . '))';
 
+    /**
+     * Číslo nového podání, které nastoupilo za úřadem odmítnuté: tatáž
+     * událost, u hlášení s jediným řádným podáním za období totéž období.
+     * Zrušené ani samo odmítnuté nové podání nic nenahrazuje.
+     *
+     * Aliasy `submission` a `obligation` musí dotaz dodat.
+     */
+    public const REPLACEMENT_SUBMISSION_SQL = '(SELECT MAX(replacement.id)
+                 FROM payroll_obligations newer
+                 JOIN payroll_submissions replacement
+                   ON replacement.supplier_id = newer.supplier_id
+                  AND replacement.environment = newer.environment
+                  AND replacement.obligation_id = newer.id
+                WHERE submission.status = "rejected"
+                  AND submission.submission_kind = "regular"
+                  AND newer.supplier_id = obligation.supplier_id
+                  AND newer.environment = obligation.environment
+                  AND newer.agenda_code = obligation.agenda_code
+                  AND newer.subject_reference = obligation.subject_reference
+                  AND newer.obligation_kind = obligation.obligation_kind
+                  AND (newer.source_event_reference = obligation.source_event_reference
+                       OR newer.regular_period_scope_on = obligation.period_start)
+                  AND replacement.id > submission.id
+                  AND replacement.submission_kind = "regular"
+                  AND replacement.status NOT IN ("rejected", "cancelled_in_time"))';
+
+    public function replacementOf(int $supplierId, string $environment, int $submissionId): ?int
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT ' . self::REPLACEMENT_SUBMISSION_SQL . '
+               FROM payroll_submissions submission
+               JOIN payroll_obligations obligation
+                 ON obligation.supplier_id = submission.supplier_id
+                AND obligation.environment = submission.environment
+                AND obligation.id = submission.obligation_id
+              WHERE submission.supplier_id = ? AND submission.environment = ? AND submission.id = ?',
+        );
+        $statement->execute([$supplierId, $environment, $submissionId]);
+        $id = $statement->fetchColumn();
+
+        return $id === false || $id === null ? null : (int) $id;
+    }
+
     /** Nahradilo tenhle odchozí dokument novější znění téhož podání? */
     public function isSupersededOutboundXml(int $supplierId, string $environment, int $artifactId): bool
     {

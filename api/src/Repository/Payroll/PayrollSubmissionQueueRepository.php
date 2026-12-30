@@ -203,7 +203,10 @@ final class PayrollSubmissionQueueRepository
            AND (
                 submission.status IN (' . self::QUEUED_STATUSES_SQL . ')
              OR obligation.status NOT IN ("fulfilled", "cancelled")
-           )';
+           )
+           -- Odmítnuté podání, za které už nastoupilo nové, nic nedluží
+           -- a jeho opakované odeslání by založilo duplicitu.
+           AND ' . PayrollSubmissionRepository::REPLACEMENT_SUBMISSION_SQL . ' IS NULL';
 
     /**
      * Řazení. Výchozí je podle lhůty — fronta se čte shora dolů a co je
