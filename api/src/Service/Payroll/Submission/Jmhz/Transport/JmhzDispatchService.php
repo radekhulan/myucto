@@ -1283,6 +1283,42 @@ readonly class JmhzDispatchService
     }
 
     /**
+     * Uložený protokol pokusu, bez dotazu na ČSSZ. Důvod odmítnutí musí být
+     * k přečtení i později a i tehdy, když výsledek dotáhla automatika.
+     */
+    public function storedReport(int $supplierId, string $environment, int $attemptId): ?JmhzDispatchOutcome
+    {
+        $attempt = $this->requireAttempt($supplierId, $environment, $attemptId);
+        $stored = $this->attempts->protocolReceipt($supplierId, $environment, $attemptId);
+        if ($stored === null || $this->submissions === null) {
+            return null;
+        }
+        $receipt = $this->submissions->storedReceipt(
+            $supplierId,
+            $environment,
+            $stored['submission_id'],
+            $stored['receipt_id'],
+        );
+        if ($receipt === null) {
+            return null;
+        }
+        $report = $this->protocols->parse(
+            $this->submissions->artifactBytes($supplierId, $receipt['artifact_id']),
+            1,
+            (string) $attempt['correlation_reference'],
+        );
+        $period = $this->submissions->obligationOf($supplierId, $environment, $stored['submission_id']);
+
+        return new JmhzDispatchOutcome(
+            $attempt,
+            null,
+            $report,
+            reportingYear: $report->periodYear
+                ?? ($period === null ? null : (int) substr((string) $period['period_end'], 0, 4)),
+        );
+    }
+
+    /**
      * Reference znovu ověřeného protokolu. Klíč `(firma, prostředí, kód
      * protokolu, reference)` je jedinečný, takže nový řádek nemůže převzít
      * referenci neověřeného předchůdce.

@@ -6,6 +6,7 @@ vi.mock('@/composables/useSessionAwarePolling', () => ({ useSessionAwarePolling:
 const m = vi.hoisted(() => ({
   jmhzTransportHistory: vi.fn(),
   pollJmhzTransportAttempt: vi.fn(),
+  jmhzTransportStoredProtocol: vi.fn(),
   closeJmhzTransportAttempt: vi.fn(),
   reverifyJmhzProtocol: vi.fn(),
   cancelJmhzSubmission: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock('@/api/payroll', () => ({
   payrollApi: {
     jmhzTransportHistory: m.jmhzTransportHistory,
     pollJmhzTransportAttempt: m.pollJmhzTransportAttempt,
+    jmhzTransportStoredProtocol: m.jmhzTransportStoredProtocol,
     closeJmhzTransportAttempt: m.closeJmhzTransportAttempt,
     reverifyJmhzProtocol: m.reverifyJmhzProtocol,
     cancelJmhzSubmission: m.cancelJmhzSubmission,
@@ -174,6 +176,7 @@ function protocol(overrides: Record<string, unknown> = {}) {
 
 describe('PayrollTransportHistoryPanel', () => {
   beforeEach(() => {
+    m.jmhzTransportStoredProtocol.mockReset().mockRejectedValue(new Error('bez protokolu'))
     vi.clearAllMocks()
     m.canWrite.mockReturnValue(true)
     m.testAllowed = true
@@ -306,6 +309,24 @@ describe('PayrollTransportHistoryPanel', () => {
     expect(wrapper.find('[data-test="transport-correct-71"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="transport-cancel-70"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="transport-correct-70"]').exists()).toBe(false)
+  })
+
+  it('odmítnuté podání ukáže důvod rovnou z uloženého protokolu', async () => {
+    const rejected = registration({ status: 'completed', submission_status: 'rejected' })
+    m.jmhzTransportHistory.mockResolvedValue({ environment: 'test', attempts: [rejected] })
+    m.jmhzTransportStoredProtocol.mockResolvedValue({
+      attempt: rejected, acknowledgement: null, settled: true,
+      report: { status: 'Rejected', errors: [{
+        code: 999, origin: 'platform', message: 'je nutné použít REGZEC2027', control_id: null, control: null,
+        remediation: null, form_guid: null, ik_mpsv: null, id_ppv: null, test_environment_form_2027: true,
+      }] },
+    })
+    const wrapper = mount(PayrollTransportHistoryPanel)
+    await flushPromises()
+
+    expect(m.pollJmhzTransportAttempt).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-test="transport-report-1"]').text()).toContain('je nutné použít REGZEC2027')
+    expect(wrapper.find('[data-test="transport-report-test-form-1-0"]').exists()).toBe(true)
   })
 
   it('odmítnutou přihlášku neschová přijatá přihláška jiného zaměstnance', async () => {

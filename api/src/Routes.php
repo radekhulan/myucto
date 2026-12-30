@@ -2615,6 +2615,10 @@ final class Routes
                 '/submissions/jmhz-transport/{attemptId:[0-9]+}',
                 [PayrollJmhzTransportAction::class, 'poll'],
             );
+            $g->get(
+                '/submissions/jmhz-transport/{attemptId:[0-9]+}/protocol',
+                [PayrollJmhzTransportAction::class, 'protocol'],
+            );
             $g->post(
                 '/submissions/jmhz-transport/{attemptId:[0-9]+}/close',
                 [PayrollJmhzTransportAction::class, 'close'],

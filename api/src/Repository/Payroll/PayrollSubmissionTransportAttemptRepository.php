@@ -392,6 +392,35 @@ final class PayrollSubmissionTransportAttemptRepository
     }
 
     /**
+     * Uložený protokol, který dotáhl tenhle pokus. Ověřený má přednost před
+     * neověřeným, mezi stejnými platí nejnovější.
+     *
+     * @return array{submission_id:int,receipt_id:int}|null
+     */
+    public function protocolReceipt(int $supplierId, string $environment, int $attemptId): ?array
+    {
+        self::assertEnvironment($environment);
+        $statement = $this->db->pdo()->prepare(
+            'SELECT receipt.submission_id, receipt.id AS receipt_id
+               FROM ' . self::TABLE . ' attempt
+               JOIN payroll_submission_receipts receipt
+                 ON receipt.supplier_id = attempt.supplier_id
+                AND receipt.environment = attempt.environment
+                AND receipt.submission_id = attempt.submission_id
+                AND receipt.correlation_reference = attempt.correlation_reference
+              WHERE attempt.supplier_id = ? AND attempt.environment = ? AND attempt.id = ?
+              ORDER BY receipt.verification_status = "trusted" DESC, receipt.id DESC
+              LIMIT 1',
+        );
+        $statement->execute([$supplierId, $environment, $attemptId]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+
+        return is_array($row)
+            ? ['submission_id' => (int) $row['submission_id'], 'receipt_id' => (int) $row['receipt_id']]
+            : null;
+    }
+
+    /**
      * Roky, které smí nabídnout filtr — staví se z DAT, ne z pevného rozsahu.
      *
      * Bere se ROK OBDOBÍ, protože podle něj se i filtruje. Zdrojem jsou VŠECHNA

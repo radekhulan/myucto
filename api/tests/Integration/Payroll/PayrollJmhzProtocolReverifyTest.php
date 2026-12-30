@@ -312,6 +312,32 @@ final class PayrollJmhzProtocolReverifyTest extends TestCase
     }
 
     /** Přehled „Stav odeslání" nabídne tlačítko právě do chvíle ověření. */
+    /** Důvod odmítnutí musí jít přečíst i po návratu na stránku, bez dotazu na ČSSZ. */
+    public function testRejectionReasonsAreReadFromTheStoredProtocol(): void
+    {
+        $submission = $this->submitted('stored-report');
+        $attempt = $this->attempts->open(
+            $this->supplierId,
+            'production',
+            $submission['id'],
+            self::CHANNEL,
+            1,
+            'jmhz-send-stored-' . $this->supplierId,
+            str_repeat('e', 64),
+            null,
+        );
+        $this->attempts->markSent((int) $attempt['id'], $submission['correlation'], 200, (int) $attempt['row_version']);
+        self::assertNull($this->dispatch->storedReport($this->supplierId, 'production', (int) $attempt['id']));
+
+        $this->storeUnverified($submission, $this->protocols()->sign($this->protocol('ERROR')));
+        $outcome = $this->dispatch->storedReport($this->supplierId, 'production', (int) $attempt['id']);
+
+        self::assertSame(20118, $outcome?->report?->allErrors()[0]->code);
+        self::assertSame(2026, $outcome->reportingYear);
+        $this->expectException(JmhzTransportException::class);
+        $this->dispatch->storedReport($this->sourceSupplierId, 'production', (int) $attempt['id']);
+    }
+
     public function testTransportHistoryOffersReverificationUntilVerified(): void
     {
         $submission = $this->submitted('history');

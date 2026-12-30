@@ -299,6 +299,30 @@ final class PayrollJmhzTransportAction
     }
 
     /**
+     * Uložený protokol pokusu ve stejném tvaru jako dotaz na výsledek.
+     *
+     * @param array{attemptId:string} $args
+     */
+    public function protocol(Request $request, Response $response, array $args): Response
+    {
+        if (($denied = $this->authorize($request, $response, AccessLevel::READ)) !== null) {
+            return $denied;
+        }
+
+        return $this->run($request, $response, function (string $environment) use ($request, $args): JmhzDispatchOutcome {
+            return $this->dispatch->storedReport(
+                $this->currentSupplierId($request),
+                $environment,
+                $this->id($args, 'attemptId'),
+            ) ?? throw new JmhzTransportException(
+                'jmhz_protocol_reverify_not_found',
+                'Protokol k tomuto odeslání zatím není uložený.',
+                404,
+            );
+        });
+    }
+
+    /**
      * Historie slévá pokusy všech agend, ale na výsledek se každá ptá svou
      * třídou podání a variabilní symbol má v datové větě jinde. `null` = JMHZ.
      */

@@ -12029,6 +12029,7 @@
           "no_errors": "The protocol contains no errors.",
           "area": "Area: {area}",
           "attributes": "Affected attributes:",
+          "test_form_2027": "The CSSA test environment requires the 2027 form for employment starting from 5 October 2026. In production it applies only from 1 January 2027, so there is nothing to correct in this registration. Try sending with an employee starting in 2027.",
           "control_unknown": "Our catalog does not know this control — the message is therefore shown exactly as it arrived from ČSSZ.",
           "ik_mpsv": "IK MPSV {value}",
           "id_ppv": "ID PPV {value}",

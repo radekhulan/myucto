@@ -9318,6 +9318,8 @@ export interface PayrollJmhzProtocolError {
    * originál podání je u ČSSZ.
    */
   original_at_cssz?: boolean
+  /** Testovací ČSSZ chce formulář 2027 dřív než ostrá; na přihlášce není co opravovat. */
+  test_environment_form_2027?: boolean
 }
 
 /** `status` je jméno případu výčtu na backendu, tedy PascalCase. */
@@ -12388,6 +12390,14 @@ export const payrollApi = {
   ) => api.get<PayrollJmhzTransportPoll>(
     `/payroll/submissions/jmhz-transport/${attemptId}`,
     { params: { variable_symbol: variableSymbol, environment } },
+  ).then(response => response.data),
+  /** Uložený protokol pokusu; ČSSZ se znovu nedotazuje. */
+  jmhzTransportStoredProtocol: (
+    attemptId: number,
+    environment: PayrollJmhzTransportEnvironment,
+  ) => api.get<PayrollJmhzTransportPoll>(
+    `/payroll/submissions/jmhz-transport/${attemptId}/protocol`,
+    { params: { environment } },
   ).then(response => response.data),
   /**
    * Uzavření transakce. Podací protokol ho vyžaduje, ale až po dotažení

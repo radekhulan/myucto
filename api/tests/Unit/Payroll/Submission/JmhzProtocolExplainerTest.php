@@ -59,6 +59,21 @@ final class JmhzProtocolExplainerTest extends TestCase
         self::assertSame('Kontrola, kterou katalog nezná', $explained[0]['message']);
     }
 
+    public function testEarlierFormDateOfTheTestEnvironmentIsRecognized(): void
+    {
+        $explained = $this->explain(
+            'JMHZ25_LT_G: 20999 - Pokud je datum nástupu větší nebo roven 05.10.2026, je nutné použít REGZEC2027',
+            '20999',
+        );
+        self::assertTrue($explained[0]['test_environment_form_2027']);
+
+        $production = $this->explain(
+            'JMHZ25_LT_G: 20999 - Pokud je datum nástupu větší nebo roven 01.01.2027, je nutné použít REGZEC2027',
+            '20999',
+        );
+        self::assertFalse($production[0]['test_environment_form_2027']);
+    }
+
     public function testJanuaryControlUsesTheReportingYearForPartialProtocols(): void
     {
         $report = (new JmhzProtocolParser())->parse(JmhzTransportSample::partialProtocol(

@@ -1123,6 +1123,7 @@ async function load(silent = false, signal?: AbortSignal) {
     imported.value = protocols.protocols ?? []
     importedTotal.value = protocols.total ?? 0
     loadError.value = ''
+    void loadStoredReports(sequence)
   } catch (exception: unknown) {
     if (signal?.aborted || sequence !== loadSequence) return
     // Odmítnutý test (server je mimo vývoj, i když klient měl starý stav) není
@@ -1232,6 +1233,29 @@ function replaceAttempt(updated: PayrollJmhzTransportAttempt) {
       }
       : attempt),
   )
+}
+
+const storedReportFailed = ref<Record<number, boolean>>({})
+
+/** Odmítnuté a částečně přijaté podání má důvody vidět rovnou, i po návratu na stránku. */
+async function loadStoredReports(sequence: number) {
+  const requested = requestEnvironment.value
+  const pending = groups.value
+    .filter(group => ['rejected', 'partially_accepted'].includes(group.submissionStatus ?? ''))
+    .flatMap(group => group.attempts)
+    .filter(attempt => attempt.status === 'completed' && !polls.value[attempt.id]?.report)
+  await Promise.all(pending.map(async (attempt) => {
+    let failed = false
+    try {
+      const result = await payrollApi.jmhzTransportStoredProtocol(attempt.id, requested)
+      if (sequence !== loadSequence) return
+      polls.value = { ...polls.value, [attempt.id]: result }
+    } catch {
+      failed = true
+    }
+    if (sequence !== loadSequence) return
+    storedReportFailed.value = { ...storedReportFailed.value, [attempt.id]: failed }
+  }))
 }
 
 async function poll(attempt: PayrollJmhzTransportAttempt) {
@@ -3209,6 +3233,13 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                 </div>
               </dl>
 
+              <p
+                v-if="storedReportFailed[attempt.id]"
+                class="mt-4 text-sm text-warning-700"
+                :data-test="`transport-stored-report-failed-${attempt.id}`"
+              >
+                {{ t('payroll.submissions.transport.imported.errors_failed') }}
+              </p>
               <div
                 v-if="polls[attempt.id]"
                 :data-test="`transport-poll-result-${attempt.id}`"
@@ -3253,6 +3284,13 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                       </div>
                       <p class="mt-1 font-medium">{{ error.message }}</p>
                       <p
+                        v-if="error.test_environment_form_2027"
+                        class="mt-2 rounded-md border border-warning-300 bg-warning-50 p-2 text-xs text-warning-900"
+                        :data-test="`transport-report-test-form-${attempt.id}-${index}`"
+                      >
+                        {{ t('payroll.submissions.transport.report.test_form_2027') }}
+                      </p>
+                      <p
                         v-if="error.original_at_cssz"
                         class="mt-2 rounded-md border border-warning-300 bg-warning-50 p-2 text-xs text-warning-900"
                         :data-test="`transport-report-original-${attempt.id}-${index}`"
@@ -3287,7 +3325,7 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                         </div>
                       </template>
                       <p
-                        v-else
+                        v-else-if="!error.test_environment_form_2027"
                         class="mt-2 text-xs text-neutral-600"
                         :data-test="`transport-report-uncatalogued-${attempt.id}-${index}`"
                       >

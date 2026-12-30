@@ -12029,6 +12029,7 @@
           "no_errors": "Protokol neobsahuje žádnou chybu.",
           "area": "Oblast: {area}",
           "attributes": "Dotčené atributy:",
+          "test_form_2027": "Testovací prostředí ČSSZ chce formulář pro rok 2027 už u nástupů od 5. 10. 2026. V ostrém prostředí platí až pro nástupy od 1. 1. 2027, takže na přihlášce není co opravovat. Odeslání si vyzkoušejte na zaměstnanci s nástupem v roce 2027.",
           "control_unknown": "Tuhle kontrolu náš katalog nezná - hláška je proto zobrazená tak, jak přišla z ČSSZ.",
           "ik_mpsv": "IK MPSV {value}",
           "id_ppv": "ID PPV {value}",
