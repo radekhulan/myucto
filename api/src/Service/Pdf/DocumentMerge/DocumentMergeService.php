@@ -38,7 +38,8 @@ final class DocumentMergeService
 
     /**
      * @param array{title:string, lines?:list<array{0:string,1:string}>, checklist?:list<array{0:string,1:int,2:string}>} $cover
-     * @param list<array{folder:string, title:string, lines?:list<array{0:string,1:string}>, files:list<array{path:string, entry:string}>}> $documents
+     * @param list<array{folder:string, title:string, lines?:list<array{0:string,1:string}>, empty?:string, files:list<array{path:string, entry:string}>}> $documents
+     *        `empty` = věta u dokladu bez souborů,
      *        `entry` = cesta souboru v ZIPu, v celém vstupu jedinečná
      * @param string $directory složka pro díly a dočasné soubory
      * @param int $maxBytes kolik smí mít všechny díly dohromady
@@ -298,7 +299,7 @@ final class DocumentMergeService
         $html[] = '<h1>' . self::h($document['title']) . ($segment['continued'] ? ' (pokračování z předchozího dílu)' : '') . '</h1>'
             . '<p class="path">' . self::h($document['folder']) . '</p>' . self::linesHtml($document['lines'] ?? []);
         if ($document['files'] === []) {
-            return [...$html, '<p>K dokladu není v balíčku žádný soubor.</p>'];
+            return [...$html, '<p>' . self::h($document['empty'] ?? 'K dokladu není v balíčku žádný soubor.') . '</p>'];
         }
         $html[] = '<h2>Soubory</h2>';
         foreach ($segment['files'] as $index) {

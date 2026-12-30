@@ -23,7 +23,7 @@ export interface FundingChoices {
 export interface FundingPreview { source_key: string; policy: FundingPolicy; input_hash: string; expected_revision: number; report: FundingAmounts; financial_authorization: false }
 export interface FundingConfirmation { source_key: string; policy: FundingPolicy; input_hash: string; expected_revision: number; reason: string; idempotency_key: string }
 /** Balíček podkladů zdroje (#356): volby spuštění a založená úloha; její stav a stažení řeší accountingApi. */
-export interface PackageOptions { include_accounting_document: boolean; include_payments: boolean }
+export interface PackageOptions { include_accounting_document: boolean; include_payments: boolean; merged_pdf: boolean }
 export interface PackageStarted { job_id: number; status: string; documents: number }
 const options = (supplier: number) => ({ headers: { 'X-Supplier-Id': String(supplier) } })
 export const fundingApi = {

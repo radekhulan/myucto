@@ -36,6 +36,7 @@ function job(changes: Partial<JournalDocumentPackageJob> = {}): JournalDocumentP
     current_step: null, last_error: null, cancel_requested: false, result_name: 'podklady.zip', result_size: 2048,
     created_at: '2099-01-10 10:00:00', finished_at: '2099-01-10 10:01:00', expires_at: '2099-01-17 10:01:00',
     date_from: '2099-01-01', date_to: '2099-12-31', include_accounting_document: false, include_payments: false,
+    merged_pdf: false, merging_pdf: false, merged_pdf_error: null,
     line_account_from: '5', line_account_to: '5', other_filters: [], download_error: null, ...changes,
   }
 }
@@ -71,7 +72,7 @@ describe('JournalDocumentPackage', () => {
 
     await wrapper.find('[data-test="document-package-start"]').trigger('click')
     await flushPromises()
-    expect(m.start).toHaveBeenCalledWith(PARAMS, false, false)
+    expect(m.start).toHaveBeenCalledWith(PARAMS, false, false, false)
 
     // Rozpracovaný balíček: průběh, zrušení a nový start je zablokovaný.
     expect(wrapper.find('[data-test="document-package-cancel"]').exists()).toBe(true)
@@ -96,7 +97,7 @@ describe('JournalDocumentPackage', () => {
     await wrapper.find('[data-test="document-package-payments"]').setValue(true)
     await wrapper.find('[data-test="document-package-start"]').trigger('click')
     await flushPromises()
-    expect(launch).toHaveBeenCalledWith({ include_accounting_document: false, include_payments: true })
+    expect(launch).toHaveBeenCalledWith({ include_accounting_document: false, include_payments: true, merged_pdf: false })
     expect(m.start).not.toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -112,9 +113,44 @@ describe('JournalDocumentPackage', () => {
     await option.setValue(true)
     await wrapper.find('[data-test="document-package-start"]').trigger('click')
     await flushPromises()
-    expect(m.start).toHaveBeenCalledWith(PARAMS, false, true)
+    expect(m.start).toHaveBeenCalledWith(PARAMS, false, true, false)
     expect(wrapper.find('[data-test="document-package-with-payments"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="document-package-with-ad"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('sloučené PDF je vypnuté, volba se pošle serveru a průběh i výsledek ji ukáže', async () => {
+    m.jobs.mockResolvedValueOnce([]).mockResolvedValue([job({ status: 'running', merged_pdf: true, merging_pdf: true })])
+    m.start.mockResolvedValue({ job_id: 7, status: 'queued', documents: 1 })
+    const wrapper = mountPackage()
+    await flushPromises()
+    const option = wrapper.find('[data-test="document-package-merged-pdf"]')
+    expect((option.element as HTMLInputElement).checked).toBe(false)
+    await option.setValue(true)
+    await wrapper.find('[data-test="document-package-start"]').trigger('click')
+    await flushPromises()
+    expect(m.start).toHaveBeenCalledWith(PARAMS, false, false, true)
+    expect(wrapper.find('[data-test="document-package-merging-pdf"]').exists()).toBe(true)
+    m.jobs.mockResolvedValue([job({ merged_pdf: true })])
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(wrapper.find('[data-test="document-package-merging-pdf"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="document-package-with-merged-pdf"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('balíček bez sloučeného PDF uvede důvod, ne upozornění na doklady', async () => {
+    const failed = { status: 'completed_with_warnings', merged_pdf: true, merged_pdf_error: 'Synthetic reason' } as const
+    m.jobs.mockResolvedValueOnce([job({ status: 'running', merged_pdf: true })])
+      .mockResolvedValue([job(failed), job({ ...failed, id: 6, failed_count: 2 })])
+    const wrapper = mountPackage()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(m.toast.warning).toHaveBeenCalledWith('accounting.journal.document_package.done_without_merged_pdf')
+    expect(wrapper.findAll('[data-test="document-package-merged-pdf-error"]').map((e) => e.text())).toEqual(['Synthetic reason', 'Synthetic reason'])
+    expect(wrapper.text().split('document_package.warnings_notice')).toHaveLength(2)
+    expect(wrapper.find('[data-test="document-package-with-merged-pdf"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -126,7 +162,7 @@ describe('JournalDocumentPackage', () => {
     await wrapper.find('[data-test="document-package-accounting-document"]').setValue(true)
     await wrapper.find('[data-test="document-package-start"]').trigger('click')
     await flushPromises()
-    expect(m.start).toHaveBeenCalledWith(PARAMS, true, false)
+    expect(m.start).toHaveBeenCalledWith(PARAMS, true, false, false)
     expect(wrapper.find('[data-test="document-package-with-ad"]').exists()).toBe(true)
     wrapper.unmount()
   })

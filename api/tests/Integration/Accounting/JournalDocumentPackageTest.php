@@ -26,6 +26,7 @@ use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\Reports\JournalDocumentListService;
+use MyInvoice\Service\Accounting\Reports\JournalDocumentPackagePdf;
 use MyInvoice\Service\Accounting\Reports\JournalDocumentPackageService;
 use MyInvoice\Service\Accounting\Reports\JournalDocumentPaymentFiles;
 use MyInvoice\Service\Accounting\Reports\JournalDocumentPaymentsService;
@@ -43,11 +44,13 @@ use MyInvoice\Service\Import\PurchaseInvoicePdfArchiver;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Tests\Support\InsertsPayrollPaymentMatch;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
+use MyInvoice\Tests\Support\SyntheticPdf;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response as Psr7Response;
+use Smalot\PdfParser\Parser;
 
 /**
  * Balíček podkladů k vyúčtování z filtru Deníku (#356 krok 2): ZIP nese přesně řádky
@@ -3343,6 +3346,215 @@ final class JournalDocumentPackageTest extends TestCase
         $text = json_encode([$entries, array_map(static fn ($ws): array => [$ws->toArray(),
             array_map(static fn ($link): string => $link->getUrl(), $ws->getHyperlinkCollection())], $book->getAllSheets())], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
         return [$entries, $sheet, $book->getSheetByName('Úhrady') ?? self::fail('Chybí list Úhrady.'), $this->checklist($contents['soupiska.xlsx']), $text];
+    }
+
+    /** Sloučené PDF: titulní strana, u každého dokladu účetní doklad, originál a úhrada; společný soubor jen jednou. */
+    public function testMergedPdfFollowsTheFilesOfThePackage(): void
+    {
+        [$first, $second] = $this->twoPaidPurchases();
+        $this->dmsDocument('tabulka.xlsx', 'synteticka tabulka', 'purchase_invoice', $first);
+
+        [$job, $contents] = $this->mergedPackage(self::BANK, ['access' => $this->access(self::BANK, true)]);
+        self::assertSame('completed', $job['status'], (string) $job['last_error']);
+        self::assertSame(['0001-PF-M1/puvodni-1.pdf', '0002-PF-M2/puvodni-2.pdf'], array_values(preg_grep('/puvodni/', array_keys($contents))));
+        self::assertSame(SyntheticPdf::build(['ORIGINAL JEDNA', 'ORIGINAL JEDNA B']), $contents['0001-PF-M1/puvodni-1.pdf'], 'Originál zůstává beze změny.');
+        self::assertArrayHasKey('0002-PF-M2/uhrady/spolecne.pdf', $contents, 'V ZIPu má potvrzení každý doklad.');
+
+        $pages = $this->pages($contents['podklady.pdf']);
+        $text = implode(' ', $pages);
+        $at = function (string $needle) use ($pages): int {
+            foreach ($pages as $n => $page) {
+                if (str_contains($page, $needle)) {
+                    return $n;
+                }
+            }
+            self::fail('V PDF chybí: ' . $needle);
+        };
+        self::assertStringContainsString('Podklady k vyúčtování', $pages[0]);
+        self::assertStringContainsString('Syntetická účetní', $pages[0]);
+        self::assertStringContainsString('Doklady bez originálu v evidenci', $pages[0]);
+        self::assertLessThan($at('ORIGINAL JEDNA B'), $at('ORIGINAL JEDNA'));
+        self::assertLessThan($at('SPOLECNE POTVRZENI'), $at('ORIGINAL JEDNA B'));
+        self::assertLessThan($at('ORIGINAL DVA'), $at('SPOLECNE POTVRZENI'));
+        self::assertSame([1, 3], [$at('Protistrana'), $at('ORIGINAL JEDNA')], 'Mezi oddělovací stranou a originálem je účetní doklad.');
+        self::assertSame(1, substr_count($text, 'SPOLECNE POTVRZENI'));
+        self::assertStringContainsString('viz 0001-PF-M1/uhrady/spolecne.pdf', str_replace('/ ', '/', $text));
+        self::assertStringContainsString('tabulka.xlsx', $text);
+        $checks = $this->checklist($contents['soupiska.xlsx']);
+        self::assertSame([1, '0001-PF-M1/tabulka.xlsx'], $checks['Soubory, které nejsou ve sloučeném PDF (jsou jen ve složkách balíčku, důvod uvádí PDF)']);
+        self::assertSame(count($contents) - 1, (int) $job['created_count'], 'Počet souborů bez soupisky.');
+
+        // Bez volby je balíček stejný jako dřív.
+        [, $plain] = $this->mergedPackage(self::BANK, ['merged_pdf' => false, 'access' => $this->access(self::BANK, true)]);
+        self::assertSame(array_values(array_diff(array_keys($contents), ['podklady.pdf'])), array_keys($plain));
+        self::assertArrayNotHasKey('Soubory, které nejsou ve sloučeném PDF (jsou jen ve složkách balíčku, důvod uvádí PDF)', $this->checklist($plain['soupiska.xlsx']));
+    }
+
+    /** Co v ZIPu kvůli právům není, není ani v PDF, včetně názvu. */
+    public function testMergedPdfRespectsRights(): void
+    {
+        [$first] = $this->twoPaidPurchases();
+        $this->dmsDocument('tajna-priloha.pdf', SyntheticPdf::build(['TAJNA PRILOHA']), 'purchase_invoice', $first);
+        [, $contents] = $this->mergedPackage(['documents' => 0, 'bank' => 0] + self::BANK);
+        $text = implode(' ', $this->pages($contents['podklady.pdf']));
+        self::assertStringContainsString('ORIGINAL JEDNA', $text);
+        self::assertDoesNotMatchRegularExpression('/TAJNA|tajna|SPOLECNE|spolecne/', $text . implode(' ', array_keys($contents)));
+
+        [, $contents] = $this->mergedPackage(['accounting' => 1]);
+        self::assertSame(['podklady.pdf', 'soupiska.xlsx'], array_keys($contents));
+        $text = implode(' ', $this->pages($contents['podklady.pdf']));
+        self::assertDoesNotMatchRegularExpression('/ORIGINAL|puvodni|TAJNA|tajna|SPOLECNE|spolecne/', $text);
+        self::assertStringContainsString('chybí oprávnění', $text);
+    }
+
+    /** PDF, které se nevejde do limitu nebo se nepovede, balíček neshodí a důvod je v úloze i v kontrolním seznamu. */
+    public function testPackageSurvivesWithoutMergedPdf(): void
+    {
+        [$first] = $this->twoPaidPurchases();
+        // Samotné PDF by se do limitu vešlo, vedle originálů už ne.
+        $this->dmsDocument('tabulka.xlsx', random_bytes(500_000), 'purchase_invoice', $first);
+        [, $contents] = $this->mergedPackage(self::BANK, ['merged_pdf' => false]);
+        $bytes = array_sum(array_map(strlen(...), array_diff_key($contents, ['soupiska.xlsx' => true])));
+
+        [$job, $contents, $jobId] = $this->mergedPackage(self::BANK, [], $bytes + 100);
+        $reason = 'Sloučené PDF se nevytvořilo: balíček by s ním překročil povolenou velikost.';
+        self::assertSame(['completed_with_warnings', 0, ['merged_pdf_error' => $reason]], [$job['status'], (int) $job['failed_count'], $job['report']]);
+        self::assertArrayNotHasKey('podklady.pdf', $contents);
+        self::assertArrayHasKey('0002-PF-M2/puvodni-2.pdf', $contents);
+        self::assertArrayHasKey($reason . ' Soubory dokladů v balíčku jsou.', $this->checklist($contents['soupiska.xlsx']));
+        self::assertSame([true, false, $reason], array_map(fn (string $k): mixed => $this->json($this->call('GET', $jobId, rights: self::BANK))[$k], ['merged_pdf', 'merging_pdf', 'merged_pdf_error']));
+        self::assertSame([], $this->temporaryFiles());
+        foreach ([$reason, 'Sloučené PDF se nepodařilo vytvořit.', 'Sloučené PDF se nevytvořilo: na serveru není dost místa na disku.',
+            'Sloučené PDF se nevytvořilo: server nemá pro úlohu dost volné paměti.'] as $message) {
+            $this->assertTranslated($message);
+        }
+        self::assertSame([true, true, false], [JournalDocumentPackagePdf::fitsDisk(1, false), JournalDocumentPackagePdf::fitsDisk(1, 1e9), JournalDocumentPackagePdf::fitsDisk(1_000_000_000, 1e9)]);
+    }
+
+    /** Zrušení zabere i uprostřed skládání, úloha se do té doby hlásí a po zrušení nezůstane žádný soubor. */
+    public function testMergedPdfCanBeCancelledAndKeepsTheJobAlive(): void
+    {
+        $this->twoPaidPurchases();
+        $pdo = $this->db->pdo();
+        foreach (['packed' => ['packed'], 'merging' => ['packed', 'merging'], 'merged' => ['packed', 'merging', 'merged']] as $moment => $reached) {
+            $jobId = $this->mergedJob(self::BANK);
+            $steps = [];
+            $this->service->run($jobId, JournalDocumentPackageService::MAX_BYTES, function (string $at) use ($pdo, $jobId, $moment, &$steps): void {
+                $steps[] = $at;
+                if ($at === $moment) {
+                    $pdo->prepare('UPDATE import_jobs SET cancel_requested = 1 WHERE id = ?')->execute([$jobId]);
+                }
+            }, 0);
+            self::assertSame('cancelled', $this->jobs->find($jobId, $this->supplierId)['status'], $moment);
+            self::assertSame($reached, $steps, 'Zrušení přeruší už samotné skládání.');
+            self::assertSame([], glob($this->service->storageBaseDir() . '/sup-' . $this->supplierId . '/' . $jobId . '-*') ?: []);
+            self::assertSame([], $this->temporaryFiles());
+        }
+
+        // Zrušení, které přijde až uprostřed skládání.
+        $calls = 0;
+        $list = ['documents' => [['kind_label' => 'Faktura', 'amount' => 1.0]], 'package' => ['rows' => [[]], 'checklist' => []]];
+        $items = [['index' => 1, 'folder' => '0001-X', 'our_no' => 'X', 'status' => '', 'shared_in' => []]];
+        $source = tempnam(sys_get_temp_dir(), 'vstup');
+        file_put_contents($source, SyntheticPdf::build(['A', 'B', 'C']));
+        $this->files[] = $source;
+        $directory = $this->service->storageBaseDir() . '/sup-' . $this->supplierId;
+        try {
+            Bootstrap::buildContainer()->get(JournalDocumentPackagePdf::class)->build($list, $items,
+                [[['path' => $source, 'entry' => '0001-X/a.pdf', 'content' => 'a']]], $directory, 1 << 30, static function () use (&$calls): bool { return ++$calls < 4; });
+            self::fail('Skládání se mělo zrušit.');
+        } catch (\MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeException $e) {
+            self::assertSame('cancelled', $e->reason);
+        }
+        self::assertSame([], $this->temporaryFiles());
+
+        // Tep při skládání: jinak by čištění po delší době prohlásilo úlohu za mrtvou.
+        $jobId = $this->mergedJob(self::BANK);
+        $beats = [];
+        $this->service->run($jobId, JournalDocumentPackageService::MAX_BYTES, function (string $at) use ($pdo, $jobId, &$beats): void {
+            if ($at === 'merging') {
+                $pdo->exec("SET timestamp = UNIX_TIMESTAMP('2099-01-01 10:00:00')");
+            } elseif ($at === 'merged') {
+                $beats = $pdo->query('SELECT current_step, updated_at FROM import_jobs WHERE id = ' . $jobId)->fetch(\PDO::FETCH_ASSOC);
+                $pdo->exec('SET timestamp = DEFAULT');
+            }
+        }, 0);
+        self::assertSame([JournalDocumentPackageService::STEP_MERGED_PDF, '2099-01-01 10:00:00'], array_values($beats));
+        $job = $this->jobs->find($jobId, $this->supplierId);
+        $this->files[] = (string) $this->service->resultFile((string) $job['result_path']);
+        self::assertSame('completed', $job['status']);
+    }
+
+    /** Volba je vypnutá, projde z požadavku do úlohy a přehled ukáže, že se PDF skládá. */
+    public function testMergedPdfOptionOfTheJob(): void
+    {
+        $this->twoPaidPurchases();
+        $jobId = (int) $this->json($this->start(self::QUERY))['job_id'];
+        self::assertSame([false, false, null], array_map(fn (string $k): mixed => $this->json($this->call('GET', $jobId))[$k], ['merged_pdf', 'merging_pdf', 'merged_pdf_error']));
+        $this->db->pdo()->exec("UPDATE import_jobs SET status = 'cancelled' WHERE supplier_id = " . $this->supplierId);
+        $jobId = (int) $this->json($this->start(self::QUERY + ['merged_pdf' => true]))['job_id'];
+        self::assertTrue($this->jobs->find($jobId, $this->supplierId)['params']['merged_pdf']);
+        $this->db->pdo()->prepare("UPDATE import_jobs SET status = 'running', current_step = ? WHERE id = ?")->execute([JournalDocumentPackageService::STEP_MERGED_PDF, $jobId]);
+        self::assertSame([true, true], array_map(fn (string $k): mixed => $this->json($this->call('GET', $jobId))[$k], ['merged_pdf', 'merging_pdf']));
+    }
+
+    /** @return array{0:int,1:int} dvě faktury s originálem uhrazené jedním pohybem se společným potvrzením */
+    private function twoPaidPurchases(): array
+    {
+        $ids = [];
+        foreach ([1 => ['ORIGINAL JEDNA', 'ORIGINAL JEDNA B'], 2 => ['ORIGINAL DVA']] as $n => $texts) {
+            $ids[] = $id = $this->purchase('PF-M' . $n, 'DOD-M' . $n, 1000.00 * $n);
+            $this->postPurchase($id, [['518', 'debit', 1000.00 * $n], ['321', 'credit', 1000.00 * $n]]);
+            $this->purchasePdf($id, SyntheticPdf::build($texts), 'puvodni-' . $n . '.pdf');
+        }
+        $this->dmsDocument('spolecne.pdf', SyntheticPdf::build(['SPOLECNE POTVRZENI']), 'bank_transaction', $this->bankPayment([$ids[0] => 1000.00, $ids[1] => 2000.00]));
+        return $ids;
+    }
+
+    /**
+     * @param array<string,int> $rights
+     * @param array<string,mixed> $params
+     */
+    private function mergedJob(array $rights, array $params = []): int
+    {
+        return $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE,
+            $params + ['query' => self::QUERY, 'access' => $this->access($rights), 'prepared_by' => 'Syntetická účetní', 'include_payments' => true, 'merged_pdf' => true], $this->userId);
+    }
+
+    /**
+     * @param array<string,int> $rights
+     * @param array<string,mixed> $params
+     * @return array{0:array<string,mixed>, 1:array<string,string>, 2:int} úloha, obsah ZIPu seřazený podle názvu, id
+     */
+    private function mergedPackage(array $rights, array $params = [], int $maxBytes = JournalDocumentPackageService::MAX_BYTES): array
+    {
+        $jobId = $this->mergedJob($rights, $params);
+        $this->service->run($jobId, $maxBytes);
+        $job = $this->jobs->find($jobId, $this->supplierId);
+        $path = $this->service->resultFile((string) $job['result_path']);
+        self::assertNotNull($path, (string) $job['last_error']);
+        $this->files[] = $path;
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($path) === true);
+        $contents = [];
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $contents[(string) $zip->getNameIndex($i)] = (string) $zip->getFromIndex($i);
+        }
+        $zip->close();
+        ksort($contents);
+        return [$job, $contents, $jobId];
+    }
+
+    /** @return list<string> text po stranách */
+    private function pages(string $pdf): array
+    {
+        return array_map(static fn ($page): string => (string) preg_replace('/\s+/u', ' ', $page->getText()), (new Parser())->parseContent($pdf)->getPages());
+    }
+
+    /** @return list<string> */
+    private function temporaryFiles(): array
+    {
+        return glob($this->service->storageBaseDir() . '/sup-' . $this->supplierId . '/jdp_*') ?: [];
     }
 
     /** @param array<string,int> $rights */

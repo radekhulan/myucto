@@ -730,7 +730,7 @@ final class DocumentMergeServiceTest extends TestCase
             yield $name => [$bytes, null];
             yield $name . ' nad strop dekódování' => [$bytes, $limit];
         }
-        foreach (['tiff', 'heic'] as $format) {
+        foreach (['tiff', 'heic', 'heif'] as $format) {
             yield $format => [self::imagick(static function () use ($image, $format): string {
                 ob_start();
                 imagepng($image);
@@ -761,6 +761,43 @@ final class DocumentMergeServiceTest extends TestCase
                 self::assertEqualsWithDelta(($color >> $shift) & 255, ($actual >> $shift) & 255, 25);
             }
         }
+    }
+
+    /** Sken zvedá strop počtu snímků; po zrušení i chybě musí platit původní, jinak by zůstal zvednutý celému procesu. */
+    public function testImagickLimitsAreRestored(): void
+    {
+        $this->requireImagick();
+        if (!defined('Imagick::RESOURCETYPE_LISTLENGTH')) {
+            self::markTestSkipped('Imagick nemá strop počtu snímků.');
+        }
+        $type = (int) constant('Imagick::RESOURCETYPE_LISTLENGTH');
+        $before = \Imagick::getResourceLimit($type);
+        $path = $this->in . '/sken.tiff';
+        file_put_contents($path, self::tiff([[100, 100], [100, 100]], static fn () => null));
+        $writer = new ImagickPdfWriter();
+        $write = fn (\Closure $temp, \Closure $tick): mixed => $writer->write($path, 'tiff', $this->in . '/cil.pdf', 30.0, self::MB, $temp, $tick);
+        $temp = fn (): string => $this->in . '/strana-' . bin2hex(random_bytes(4));
+        $count = 0;
+        foreach (['zrušení' => [$temp, static function () use (&$count): void { if (++$count === 2) throw DocumentMergeException::cancelled(); }],
+            'nezapsatelný soubor' => [static fn (): string => '/neexistuje/strana', static fn () => null]] as $name => [$file, $tick]) {
+            try {
+                $write($file, $tick);
+            } catch (\Throwable) {
+            }
+            self::assertSame($before, \Imagick::getResourceLimit($type), $name);
+        }
+        self::assertSame(2, $count);
+
+        // Chyba uprostřed práce s Imagickem.
+        $guarded = new \ReflectionMethod(ImagickPdfWriter::class, 'guarded');
+        $during = null;
+        try {
+            $guarded->invoke(null, 5.0, static function () use ($type, &$during): never { $during = \Imagick::getResourceLimit($type); throw new \RuntimeException('chyba'); });
+        } catch (\RuntimeException $e) {
+            self::assertSame('chyba', $e->getMessage());
+        }
+        self::assertGreaterThan(1000, $during);
+        self::assertSame($before, \Imagick::getResourceLimit($type));
     }
 
     /** Vstup z Imagicku; bez něj prázdný a test se přeskočí. */

@@ -804,6 +804,23 @@ pohyb doložte potvrzením o platbě nahraným jako samostatný dokument.
 Volba **Přidat k řádkům účetní doklad (PDF)** je ve výchozím stavu vypnutá a přidá do složky `ucetni-doklad.pdf` u přijatých faktur, pokladních a interních
 dokladů a ostatních položek.
 
+Volba **Přidat jedno sloučené PDF všech podkladů** je také ve výchozím stavu vypnutá. Přidá do balíčku `podklady.pdf` s kopiemi
+souborů pro prohlížení a tisk; složky s originály zůstávají beze změny. PDF začíná titulní stranou s kontrolním
+seznamem. Každý doklad má oddělovací stranu s údaji ze soupisky, za ní účetní doklad, originály a doklady
+o úhradě, pokud jsou v balíčku. U velkého balíčku se rozdělí na díly `podklady-1.pdf`, `podklady-2.pdf`…; ve kterém dílu doklad je,
+uvádí titulní strana prvního z nich.
+
+- Vkládají se PDF a obrázky (JPEG, PNG, GIF, WebP, BMP, TIFF, HEIC). Vyplněná pole, razítka a poznámky se na kopii vykreslí;
+  co vykreslit nejde, vypíše oddělovací strana dokladu.
+- Elektronický podpis platí jen v původním souboru. Kopie podepsaného PDF to má uvedené na každé straně.
+- Soubor, který vložit nejde (například tabulka, PDF chráněné heslem nebo na serveru bez rozšíření Imagick sken TIFF a fotka HEIC),
+  má v PDF zástupnou stranu s důvodem a cestou k originálu v balíčku. Seznam je i v **Kontrolním seznamu**.
+- Stejný soubor u víc dokladů (například potvrzení společné platby) je v PDF jednou, u dalších dokladů je odkaz.
+- U faktury vystavené v MyÚčtu bez přiloženého originálu je jen oddělovací strana, případně účetní doklad.
+
+Limit velikosti platí pro balíček i s PDF. Když se PDF nevejde nebo se ho nepodaří vytvořit, balíček vznikne bez něj
+a důvod uvidíte v seznamu balíčků i v **Kontrolním seznamu**.
+
 Soupiska v balíčku má navíc sloupec **Podklady v balíčku** s odkazem na složku a sloupec
 **Stav podkladu**: originál přiložen, bez originálu v evidenci, originál nepřístupný (chybí
 oprávnění), vystavená v aplikaci (originál nepřiložen), doloženo společným souborem nebo soubor chybí v úložišti. List

@@ -111,6 +111,7 @@ final class JournalDocumentPackageAction
         }
         $access = JournalDocumentPackageService::accessFromRequest($request, filter_var($body['include_accounting_document'] ?? false, FILTER_VALIDATE_BOOLEAN));
         $includePayments = filter_var($body['include_payments'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $mergedPdf = filter_var($body['merged_pdf'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
         $preparedBy = trim((string) ($user['name'] ?? '')) ?: null;
 
@@ -152,7 +153,8 @@ final class JournalDocumentPackageAction
             if ($this->tooMany($supplierId, $userId)) {
                 return $this->tooManyResponse($request, $response, $supplierId, $userId);
             }
-            $params = ['query' => $query, 'access' => $access, 'prepared_by' => $preparedBy, 'include_payments' => $includePayments];
+            $params = ['query' => $query, 'access' => $access, 'prepared_by' => $preparedBy, 'include_payments' => $includePayments,
+                'merged_pdf' => $mergedPdf];
             if ($funding !== null) {
                 // Název a období jen popisují úlohu v seznamu; doklady si úloha načte znovu podle zdroje.
                 $params['funding'] = $funding + array_intersect_key($plan['list']['funding'], ['title' => 0, 'period_from' => 0, 'period_to' => 0]);
@@ -406,6 +408,10 @@ final class JournalDocumentPackageAction
             'date_to'          => $query['date_to'] ?? null,
             'include_accounting_document' => ((($job['params'] ?? [])['access'] ?? [])['accounting_document'] ?? []) !== [],
             'include_payments'  => (bool) (($job['params'] ?? [])['include_payments'] ?? false),
+            'merged_pdf'        => (bool) (($job['params'] ?? [])['merged_pdf'] ?? false),
+            'merging_pdf'       => $job['status'] === 'running' && ($job['current_step'] ?? null) === JournalDocumentPackageService::STEP_MERGED_PDF,
+            'merged_pdf_error'  => is_string($job['report']['merged_pdf_error'] ?? null)
+                ? ErrorCatalog::lookup($job['report']['merged_pdf_error'], Locale::current()) : null,
             'line_account_from' => $query['line_account_from'] ?? null,
             'line_account_to'   => $query['line_account_to'] ?? null,
             // Další filtry Deníku kromě období a rozsahu účtů (dimenze, účet, hledání…), aby se

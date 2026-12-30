@@ -23060,14 +23060,18 @@ paths:
         přidá do podsložky `uhrady/` soubory připojené k bankovnímu pohybu, pokladnímu dokladu a zápisu
         platby (i k úhradám zálohové faktury), u pokladního dokladu vystaveného v aplikaci bez souboru
         jeho PDF. Soubory pohybu vyžadují `bank`, pokladního dokladu `cash`, dokumenty navíc `documents`;
-        PDF výpisu z banky ani vyúčtování GoPay se nepřikládá nikdy. Bez volby balíček doklady o úhradě neobsahuje. Úhrady přijatých dokladů vyžadují čtení `purchase_invoices`,
+        PDF výpisu z banky ani vyúčtování GoPay se nepřikládá nikdy. Bez volby balíček doklady o úhradě neobsahuje. `merged_pdf`
+        přidá do kořene ZIPu `podklady.pdf` (u velkého balíčku díly `podklady-1.pdf`, `podklady-2.pdf`…) s kopiemi souborů balíčku pro prohlížení a tisk;
+        soubory ve složkách zůstávají beze změny. Nepodaří-li se PDF vytvořit, balíček vznikne bez něj
+        (`completed_with_warnings`, důvod v `merged_pdf_error`). Úhrady přijatých dokladů vyžadují čtení `purchase_invoices`,
         úhrady ostatních položek čtení `other_items`, údaje pohybu (plátce, příjemce,
         účet, variabilní symbol, zpráva, částka pohybu) navíc `bank`, protistrana a částka pokladního
         dokladu navíc `cash`; bez práva je v buňce text „bez oprávnění“. `include_accounting_document`
         přidá Účetní doklad PDF (jen s právem tisku účetního dokladu). Výběr se ověří hned:
         prázdný výběr 422 `empty_selection`, nad 1000 dokladů 422 `too_many_rows`, originály a doklady o úhradě nad
         500 MB 422 `too_large`, pole místo jedné hodnoty v parametru filtru 422 `validation_failed`.
-        Úloha limit velikosti hlídá znovu i s vygenerovanými účetními a pokladními doklady (pak skončí `failed`).
+        Úloha limit velikosti hlídá znovu i s vygenerovanými účetními a pokladními doklady (pak skončí `failed`);
+        nevejde-li se do něj sloučené PDF, vynechá se jen ono.
         Jeden uživatel má nejvýš jednu rozpracovanou úlohu ve všech firmách (409 `already_running`,
         v jiné firmě `already_running_other_company`).
         Zápis, takže token dostane 403 `token_write_forbidden`.
@@ -23089,6 +23093,7 @@ paths:
                 dimension_descendants: { type: boolean }
                 include_accounting_document: { type: boolean, default: false }
                 include_payments: { type: boolean, default: false, description: Přiložit doklady o úhradě }
+                merged_pdf: { type: boolean, default: false, description: Přidat sloučené PDF podkladů }
       responses:
         '201':
           description: Úloha založena
@@ -61499,6 +61504,9 @@ components:
         date_to: { type: [string, "null"], format: date }
         include_accounting_document: { type: boolean }
         include_payments: { type: boolean, description: Balíček přikládá doklady o úhradě }
+        merged_pdf: { type: boolean, description: Balíček má mít i sloučené PDF podkladů }
+        merging_pdf: { type: boolean, description: Úloha právě skládá sloučené PDF }
+        merged_pdf_error: { type: [string, "null"], description: "Proč v hotovém balíčku sloučené PDF není, jinak null" }
         line_account_from: { type: [string, "null"], description: Rozsah účtů soupisky od }
         line_account_to: { type: [string, "null"], description: Rozsah účtů soupisky do }
         other_filters:
