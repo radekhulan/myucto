@@ -8,6 +8,10 @@ use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\Http\OutboundUrlGuard;
 use MyInvoice\Service\Http\TsaUrlPolicy;
+use MyInvoice\Service\Import\ImageToPdfConverter;
+use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeLimits;
+use MyInvoice\Service\Pdf\DocumentMerge\MergeSourcePreparer;
+use MyInvoice\Service\Pdf\DocumentMerge\PopplerPdfConverter;
 use MyInvoice\Service\Pdf\PdfSigner;
 use MyInvoice\Service\Pdf\SigningConfig;
 use MyInvoice\Tests\Support\OpensslConfigTrait;
@@ -101,6 +105,21 @@ final class PdfSignerTest extends TestCase
         self::assertStringStartsWith($orig, $signed, 'incremental update změnil originál');
         // ByteRange už nesmí obsahovat placeholder mezery
         self::assertDoesNotMatchRegularExpression('/\/ByteRange \[0 {10,}/', $signed);
+    }
+
+    public function testMergedPdfRecognizesTheSignatureAndCopiesPages(): void
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'sig-');
+        file_put_contents($path, $this->signer()->sign($this->makeMpdf(), $this->cfg()));
+        $seconds = 0.0;
+        $source = (new MergeSourcePreparer(new PopplerPdfConverter(), new ImageToPdfConverter()))
+            ->prepare($path, new DocumentMergeLimits(), $seconds, static fn (): string => '', static fn () => null);
+        unlink($path);
+
+        self::assertNull($source->reason);
+        self::assertTrue($source->signed);
+        self::assertSame(1, $source->pages);
+        self::assertSame([], $source->missing);
     }
 
     public function testSignsFromCertificateBytesWithoutCertificateFile(): void

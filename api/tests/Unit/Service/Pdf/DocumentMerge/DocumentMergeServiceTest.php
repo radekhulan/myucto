@@ -1,0 +1,610 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Tests\Unit\Service\Pdf\DocumentMerge;
+
+use Mpdf\Mpdf;
+use Mpdf\Output\Destination;
+use MyInvoice\Service\Import\ImageToPdfConverter;
+use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeException;
+use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeLimits;
+use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeService;
+use MyInvoice\Service\Pdf\DocumentMerge\MergeSource;
+use MyInvoice\Service\Pdf\DocumentMerge\MergeSourcePreparer;
+use MyInvoice\Service\Pdf\DocumentMerge\PopplerPdfConverter;
+use MyInvoice\Service\Pdf\MpdfFontConfig;
+use MyInvoice\Tests\Support\SyntheticPdf;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Smalot\PdfParser\Parser;
+
+final class DocumentMergeServiceTest extends TestCase
+{
+    private const MB = 1024 * 1024;
+    private const NO_POPPLER = '/neexistuje/pdfunite';
+
+    private string $in;
+    private string $out;
+
+    protected function setUp(): void
+    {
+        $base = sys_get_temp_dir() . '/myucto-merge-' . bin2hex(random_bytes(6));
+        $this->in = $base . '/in';
+        $this->out = $base . '/out';
+        mkdir($this->in, 0700, true);
+        mkdir($this->out, 0700, true);
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ([$this->in, $this->out] as $dir) {
+            foreach (array_diff(scandir($dir) ?: [], ['.', '..']) as $file) {
+                unlink($dir . '/' . $file);
+            }
+            rmdir($dir);
+        }
+        rmdir(dirname($this->in));
+    }
+
+    public function testPagesFollowTheChecklistDocumentByDocument(): void
+    {
+        $result = $this->merge([
+            $this->document('0001-PF', ['faktura.pdf' => SyntheticPdf::build(['ALFA1', 'ALFA2']), 'uhrady/potvrzeni.pdf' => SyntheticPdf::build(['BETA'])]),
+            ['folder' => '0002-FV', 'title' => 'Vydaná faktura', 'lines' => [['Stav podkladu', 'Vystavená v aplikaci']], 'files' => []],
+            $this->document('0003-PF', ['faktura.pdf' => SyntheticPdf::build(['GAMA'])]),
+        ]);
+
+        self::assertSame(['podklady.pdf'], array_column($result['parts'], 'name'));
+        $pages = $this->texts($result['parts'][0]['path']);
+        self::assertSame($result['parts'][0]['pages'], count($pages));
+        self::assertStringContainsString('Kontrolní seznam', $pages[0]);
+        self::assertStringContainsString('2× Doklady bez originálu: 5, 7', $pages[0]);
+        foreach (['0001-PF', 'ALFA1', 'ALFA2', 'BETA', 'Vystavená v aplikaci', '0003-PF', 'GAMA'] as $i => $expected) {
+            self::assertStringContainsString($expected, $pages[$i + 1]);
+        }
+        self::assertSame(['reason' => null, 'signed' => false, 'missing' => [], 'part' => 1, 'from' => 3, 'to' => 4], $result['files']['0001-PF/faktura.pdf']);
+        self::assertSame(5, $result['files']['0001-PF/uhrady/potvrzeni.pdf']['from']);
+        self::assertSame(8, $result['files']['0003-PF/faktura.pdf']['from']);
+        self::assertSame([basename($result['parts'][0]['path'])], $this->leftovers(), 'Zůstává jen hotový díl.');
+    }
+
+    /** Vzhled anotace: barevné plochy bez písem, aby výsledek nezávisel na písmech serveru. */
+    private static function appearance(string $box = '0 0 80 20', string $extra = '', string $color = '1 0 0'): string
+    {
+        [$x, $y, $r, $t] = array_map(floatval(...), explode(' ', $box));
+        [$w, $h] = [$r - $x, $t - $y];
+        return SyntheticPdf::stream("{$color} rg {$x} {$y} {$w} {$h} re f 0 0 1 rg {$x} {$y} " . $w / 4 . ' ' . $h / 2 . ' re f',
+            "/Type/XObject/Subtype/Form/BBox[{$box}]/Resources<<>>{$extra}");
+    }
+
+    /** @return iterable<string, array{0:array<int,string>, 1?:string, 2?:array{0:int,1:int}, 3?:bool}> */
+    public static function drawnAnnotations(): iterable
+    {
+        $annotation = static fn (string $rest, string $flags = '/F 4'): string => '<</Type/Annot/Rect[100 300 260 360]' . $flags . $rest . '/AP<</N 600 0 R>>>>';
+        $look = [600 => self::appearance()];
+        yield 'vyplněné pole' => [[500 => $annotation('/Subtype/Widget/FT/Tx/T(a)/V(1200)')] + $look];
+        yield 'razítko' => [[500 => $annotation('/Subtype/Stamp')] + $look];
+        yield 'text' => [[500 => $annotation('/Subtype/FreeText/Contents(Schvaleno)')] + $look];
+        yield 'podpis' => [[500 => $annotation('/Subtype/Widget/FT/Sig/V 501 0 R'), 501 => '<</Type/Sig>>'] + $look];
+        yield 'posunutý BBox' => [[500 => $annotation('/Subtype/Stamp'), 600 => self::appearance('-30 50 10 90')]];
+        yield 'otočení maticí' => [[500 => $annotation('/Subtype/Stamp'), 600 => self::appearance('10 20 90 40', '/Matrix[0 1 -1 0 35 -7]')]];
+        yield 'zkosení maticí' => [[500 => $annotation('/Subtype/Stamp'), 600 => self::appearance('0 0 80 20', '/Matrix[1 0.3 0.5 1 5 5]')]];
+        yield 'zaškrtnuté políčko' => [[500 => '<</Subtype/Widget/FT/Btn/AS/Ano/F 4/Rect[100 300 160 360]/AP<</N<</Ano 600 0 R/Off 601 0 R>>>>>>', 601 => self::appearance(color: '0 1 0')] + $look];
+        yield 'nezaškrtnuté políčko' => [[500 => '<</Subtype/Widget/FT/Btn/AS/Off/F 4/Rect[100 300 160 360]/AP<</N<</Ano 600 0 R/Off 601 0 R>>>>>>', 601 => self::appearance(color: '0 1 0')] + $look];
+        // Násobení barev: text pod zvýrazněním musí zůstat vidět.
+        yield 'zvýraznění přes obsah' => [[500 => '<</Subtype/Highlight/F 4/Rect[90 290 300 380]/QuadPoints[90 380 300 380 90 290 300 290]/AP<</N 600 0 R>>>>',
+            600 => SyntheticPdf::stream('/G gs 1 1 0 rg 0 0 80 20 re f', '/Type/XObject/Subtype/Form/BBox[0 0 80 20]/Resources<</ExtGState<</G<</BM/Multiply>>>>>>')]];
+        foreach ([90, 180, 270] as $rotation) {
+            yield "strana otočená o {$rotation}" => [[500 => $annotation('/Subtype/Stamp')] + $look, "/Rotate {$rotation}"];
+            yield "neotáčená značka na straně {$rotation}" => [[500 => $annotation('/Subtype/Stamp', '/F 20')] + $look, "/Rotate {$rotation}"];
+        }
+        yield 'strana s posunutým počátkem' => [[500 => $annotation('/Subtype/Stamp')] + $look, '/CropBox[50 200 500 700]/Rotate 90'];
+        yield 'strana na šířku' => [[500 => $annotation('/Subtype/Stamp')] + $look, '', [1191, 842]];
+        yield 'komprimované PDF' => [[500 => $annotation('/Subtype/Widget/FT/Tx/T(a)/V(1200)')] + $look, '', [595, 842], true];
+    }
+
+    /**
+     * Vzor je vykreslení původního souboru Popplerem, který anotace umí.
+     *
+     * @param array<int,string> $objects
+     * @param array{0:int,1:int} $size
+     */
+    #[DataProvider('drawnAnnotations')]
+    public function testAnnotationsLookTheSameOnTheCopy(array $objects, string $page = '', array $size = [595, 842], bool $compressed = false): void
+    {
+        $this->requirePoppler();
+        $contents = SyntheticPdf::stream('0 0 0 rg 150 310 20 120 re f 0.5 0.5 0.5 rg 60 220 30 30 re f');
+        $pdf = SyntheticPdf::build([''], $page . '/Annots[500 0 R]', $objects + [700 => $contents], $size, $compressed, contents: '700 0 R');
+        $result = $this->merge([$this->document('0001-X', ['a.pdf' => $pdf])], poppler: null);
+        self::assertNull($result['files']['0001-X/a.pdf']['reason']);
+        self::assertSame([], $result['files']['0001-X/a.pdf']['missing']);
+        $this->assertSamePicture($this->in . '/0001-X-a.pdf', 1, $result['parts'][0]['path'], 3);
+
+        // Kontrola vzoru: bez anotace strana vypadá jinak.
+        file_put_contents($this->in . '/bez.pdf', SyntheticPdf::build([''], $page, [700 => $contents], $size, contents: '700 0 R'));
+        self::assertGreaterThan(20, $this->difference($this->in . '/0001-X-a.pdf', 1, $this->in . '/bez.pdf', 1));
+    }
+
+    /** @return iterable<string, array{0:array<int,string>, 1:?string, 2?:?string, 3?:string}> */
+    public static function describedAnnotations(): iterable
+    {
+        $widget = static fn (string $rest, string $flags = '/F 4'): string => '<</Type/Annot/Subtype/Widget/Rect[10 10 90 30]' . $flags . $rest . '>>';
+        $markup = static fn (string $rest, string $flags = '/F 4'): string => '<</Type/Annot/Rect[10 10 90 30]' . $flags . $rest . '>>';
+        $look = [600 => self::appearance()];
+        yield 'pole bez vzhledu' => [[500 => $widget('/FT/Tx/T(castka)/V(1200)')], 'strana 1, pole „castka“: 1200'];
+        yield 'text UTF-16' => [[500 => $widget('/FT/Tx/T(a)/V<FEFF017D006C0075016500FD>')], 'pole „a“: Žluťý'];
+        yield 'text PDFDocEncoding' => [[500 => $widget("/FT/Tx/T(a)/V(\x9Dek \x9Eab)")], 'pole „a“: šek žab'];
+        yield 'hodnota a název zděděné z rodiče' => [[500 => $widget('/T(b)/Parent 501 0 R'), 501 => '<</FT/Tx/T(a)/V(1200)/Kids[500 0 R]>>'], 'pole „a.b“: 1200'];
+        yield 'výběr více hodnot' => [[500 => $widget('/FT/Ch/T(a)/V[(jedna)(dva)]')], 'pole „a“: jedna, dva'];
+        yield 'zaškrtnuté políčko bez vzhledu' => [[500 => $widget('/FT/Btn/T(a)/AS/Ano')], 'pole „a“: zaškrtnuto (Ano)'];
+        yield 'vzhled k překreslení' => [[500 => $widget('/FT/Tx/T(a)/V(1200)/AP<</N 600 0 R>>')] + $look, 'pole „a“: 1200', null, '/AcroForm<</NeedAppearances true>>'];
+        yield 'vzhled bez písem' => [[500 => $widget('/FT/Tx/T(a)/V(1200)/AP<</N 600 0 R>>'), 600 => SyntheticPdf::stream('', '/Subtype/Form/BBox[0 0 9 9]')], 'pole „a“: 1200'];
+        yield 'netisknutelné vyplněné pole' => [[500 => $widget('/FT/Tx/T(a)/V(1200)/AP<</N 600 0 R>>', '')] + $look, 'pole „a“: 1200'];
+        yield 'heslo' => [[500 => $widget('/FT/Tx/T(a)/V(tajne)/Ff 8192')], 'pole „a“: (heslo se nevypisuje)'];
+        yield 'poznámka se značkou' => [[500 => $markup('/Subtype/Text/Contents(Overit)/AP<</N 600 0 R>>')] + $look, 'poznámka: Overit'];
+        yield 'text bez vzhledu' => [[500 => $markup('/Subtype/FreeText/Contents(Schvaleno)')], 'text: Schvaleno'];
+        yield 'zvýraznění bez vzhledu' => [[500 => $markup('/Subtype/Highlight')], null, 'strana 1, zvýraznění'];
+        yield 'razítko s nečitelným vzhledem' => [[500 => $markup('/Subtype/Stamp/AP<</N 501 0 R>>'), 501 => '[1 2]'], null, 'strana 1, razítko'];
+        yield 'netisknutelné razítko' => [[500 => $markup('/Subtype/Stamp/AP<</N 600 0 R>>', '')] + $look, null, 'razítko (netisknutelné)'];
+        yield 'přiložený soubor' => [[500 => $markup('/Subtype/FileAttachment/AP<</N 600 0 R>>')] + $look, null, 'přiložený soubor'];
+        yield 'nečitelná anotace' => [[500 => '[1 2]'], null, 'anotace, kterou nejde přečíst'];
+        yield 'dynamický formulář XFA' => [[501 => '1'], null, 'XFA', '/NeedsRendering true'];
+        // Na straně nic neukazují, proto se o nich nepíše.
+        yield 'odkaz' => [[500 => $markup('/Subtype/Link/A<</S/URI/URI(https://example.invalid)>>')], null];
+        yield 'vyskakovací okno' => [[500 => $markup('/Subtype/Popup/Contents(x)')], null];
+        yield 'prázdné pole' => [[500 => $widget('/FT/Tx/T(a)/V<FEFF>')], null];
+        yield 'pole bez hodnoty' => [[500 => $widget('/FT/Tx/T(a)')], null];
+        yield 'nezaškrtnuté políčko' => [[500 => $widget('/FT/Btn/T(a)/AS/Off')], null];
+        yield 'tlačítko' => [[500 => $widget('/FT/Btn/T(a)/Ff 65536', '')], null];
+        yield 'skryté vyplněné pole' => [[500 => $widget('/FT/Tx/T(a)/V(1)', '/F 2')], null];
+        yield 'nepodepsané pole podpisu' => [[500 => $widget('/FT/Sig/T(a)')], null];
+        yield 'smazaná anotace' => [[501 => '1'], null];
+    }
+
+    /** @param array<int,string> $objects */
+    #[DataProvider('describedAnnotations')]
+    public function testWhatCannotBeDrawnIsDescribed(array $objects, ?string $value, ?string $missing = null, string $catalog = ''): void
+    {
+        $pdf = SyntheticPdf::build(['OBSAH'], '/Annots[500 0 R]', $objects, catalog: $catalog);
+        $result = $this->merge([$this->document('0001-X', ['a.pdf' => $pdf])]);
+        self::assertNull($result['files']['0001-X/a.pdf']['reason']);
+        $pages = $this->texts($result['parts'][0]['path']);
+        self::assertStringContainsString('OBSAH', $pages[2], 'Strana se kopíruje vždy.');
+        if ($value !== null) {
+            self::assertStringContainsString($value, $pages[1]);
+        } else {
+            self::assertStringNotContainsString('Údaje z polí', $pages[1]);
+        }
+        if ($missing !== null) {
+            self::assertStringContainsString('V kopii chybí: ', $pages[1]);
+            self::assertStringContainsString($missing, $pages[1]);
+            self::assertStringContainsString('1× Soubory, u kterých v kopii něco chybí', $pages[0]);
+            self::assertStringContainsString($missing, implode(' ', $result['files']['0001-X/a.pdf']['missing']));
+        } else {
+            self::assertStringNotContainsString('V kopii chybí', $pages[1]);
+            self::assertSame([], $result['files']['0001-X/a.pdf']['missing']);
+        }
+    }
+
+    public function testAnnotationsStayWithTheirPages(): void
+    {
+        $this->requirePoppler();
+        $objects = [500 => '<</Subtype/Stamp/F 4/Rect[100 300 260 360]/AP<</N 600 0 R>>>>', 600 => self::appearance()];
+        // Anotace jen na druhé straně; před hlavičkou PDF jsou cizí bajty.
+        $pdf = SyntheticPdf::build(['PRVNI', 'DRUHA', 'TRETI'], objects: [12 => '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F 3 0 R>>>>/Contents 13 0 R/Annots[500 0 R]>>'] + $objects);
+        foreach (['', "\n\n"] as $i => $junk) {
+            $result = $this->merge([$this->document("000{$i}-X", ['a.pdf' => $junk . $pdf, 'b.pdf' => SyntheticPdf::build(['DALSI'])])]);
+            $pages = $this->texts($result['parts'][0]['path']);
+            self::assertCount(6, $pages);
+            foreach (['PRVNI', 'DRUHA', 'TRETI', 'DALSI'] as $n => $text) {
+                self::assertStringContainsString($text, $pages[$n + 2]);
+            }
+            foreach ([1, 2, 3] as $n) {
+                $this->assertSamePicture($this->in . "/000{$i}-X-a.pdf", $n, $result['parts'][0]['path'], $n + 2);
+            }
+        }
+    }
+
+    public function testPlaceholderNamesTheReason(): void
+    {
+        $result = $this->merge([$this->document('0001-PF', ['zprava.xml' => '<?xml version="1.0"?><Invoice/>'])]);
+        $pages = $this->texts($result['parts'][0]['path']);
+        self::assertCount(3, $pages);
+        self::assertStringContainsString('1× Soubory, které nejsou ve sloučeném PDF', $pages[0]);
+        self::assertStringContainsString('nevloženo', $pages[1]);
+        self::assertStringContainsString('0001-PF/zprava.xml', $pages[2]);
+        self::assertStringContainsString('soubor není PDF', $pages[2]);
+    }
+
+    public function testSignedPdfIsCopiedWithNoticeAboveThePage(): void
+    {
+        $signature = [500 => '<</Subtype/Widget/Rect[1 1 90 30]/F 4/FT/Sig/V 501 0 R>>', 501 => '<</Type/Sig/ByteRange [0 10 20 30]/Contents<00>>>',
+            502 => '<</Subtype/Widget/Rect[1 1 90 30]/F 4/FT/Tx/T(castka)/V(1200)>>'];
+        $result = $this->merge([$this->document('0001-PF', ['podepsana.pdf' => SyntheticPdf::build(['OBSAH'], '/Annots[500 0 R 502 0 R]', $signature)])]);
+        self::assertTrue($result['files']['0001-PF/podepsana.pdf']['signed']);
+        $pages = $this->texts($result['parts'][0]['path']);
+        self::assertStringContainsString('platný podpis má jen originál', $pages[1]);
+        self::assertStringContainsString('pole „castka“: 1200', $pages[1]);
+        self::assertStringContainsString('OBSAH', $pages[2]);
+        self::assertStringContainsString('Platný elektronický podpis má jen originál', $pages[2]);
+        self::assertSame([210, 303], $this->sizes($result['parts'][0]['path'])[2]);
+    }
+
+    public function testPageContentIsCopiedWhateverItsSize(): void
+    {
+        $half = str_repeat(' ', 17 * self::MB);
+        $mark = SyntheticPdf::stream((string) gzcompress('1 0 0 rg 100 300 200 200 re f'), '/Filter/FlateDecode');
+        $big = SyntheticPdf::stream((string) gzcompress($half), '/Filter/FlateDecode');
+        // Víc proudů nad 32 MB by FPDI bez hlášení vynechalo.
+        $pdf = SyntheticPdf::build([''], objects: [500 => $big, 501 => $mark], contents: '[500 0 R 500 0 R 501 0 R]');
+        $huge = SyntheticPdf::build([''], objects: [500 => SyntheticPdf::stream((string) gzcompress($half . $half . '0 1 0 rg 20 20 60 60 re f'), '/Filter/FlateDecode'), 501 => $mark],
+            contents: '[500 0 R 501 0 R]');
+        $result = $this->merge([$this->document('0001-X', ['a.pdf' => $pdf, 'b.pdf' => $huge])]);
+        self::assertSame([[], []], array_column($result['files'], 'missing'));
+        $this->requirePoppler();
+        foreach (['a.pdf' => 3, 'b.pdf' => 4] as $name => $page) {
+            $this->assertSamePicture($this->in . '/0001-X-' . $name, 1, $result['parts'][0]['path'], $page);
+        }
+    }
+
+    public function testDamagedPageContentIsReported(): void
+    {
+        $bad = SyntheticPdf::stream('neni zlib', '/Filter/FlateDecode');
+        $pdf = SyntheticPdf::build(['OBSAH'], objects: [500 => $bad], contents: '[500 0 R 11 0 R]');
+        $result = $this->merge([$this->document('0001-X', ['a.pdf' => $pdf])]);
+        self::assertSame(['strana 1, část obsahu, kterou nejde rozbalit'], $result['files']['0001-X/a.pdf']['missing']);
+        self::assertStringContainsString('OBSAH', $this->texts($result['parts'][0]['path'])[2]);
+    }
+
+    /** @return iterable<string, array{0:string, 1:string}> */
+    public static function unusable(): iterable
+    {
+        foreach (['aes128', 'aes256-r5', 'aes256-r6', 'rc4-128-user-password'] as $name) {
+            yield $name => [(string) file_get_contents(dirname(__DIR__, 4) . "/Fixtures/pdf-encrypted/{$name}.pdf"), MergeSource::ENCRYPTED];
+        }
+        $good = SyntheticPdf::build(['OBSAH']);
+        yield 'uříznuté' => [substr($good, 0, (int) (strlen($good) / 2)), MergeSource::DAMAGED];
+        yield 'jen hlavička' => ["%PDF-1.4\n", MergeSource::DAMAGED];
+        yield 'prázdný soubor' => ['', MergeSource::DAMAGED];
+        yield 'XML' => ['<?xml version="1.0"?><Invoice/>', MergeSource::UNSUPPORTED_TYPE];
+        yield 'poškozený obrázek' => ["\xFF\xD8\xFF" . str_repeat('x', 50), MergeSource::DAMAGED];
+        yield 'chybějící konec proudu' => [str_replace('endstream', 'xxxxxxxxx', $good), MergeSource::DAMAGED];
+        // Obrázek 60 000 × 60 000 bodů v souboru o pár bajtech, bez dat.
+        yield 'obří bitmapa' => ["\x89PNG\r\n\x1a\n" . pack('N', 13) . 'IHDR' . pack('NN', 60000, 60000) . "\x08\x02\0\0\0" . pack('N', 0), MergeSource::TOO_LARGE];
+    }
+
+    #[DataProvider('unusable')]
+    public function testUnusableFileGetsPlaceholder(string $bytes, string $reason): void
+    {
+        self::assertSame($reason, $this->single('soubor.pdf', $bytes)['reason']);
+    }
+
+    public function testObjectsCountIntoTheCostOfTheFile(): void
+    {
+        $objects = [500 => '[' . implode(' ', array_map(static fn (int $i): string => (500 + $i) . ' 0 R', range(1, 9000))) . ']'];
+        for ($i = 1; $i <= 9000; $i++) {
+            $objects[500 + $i] = '1';
+        }
+        $pdf = SyntheticPdf::build(['OBSAH'], objects: $objects, resources: '/X 500 0 R');
+        self::assertNull($this->single('a.pdf', $pdf)['reason']);
+        self::assertSame(MergeSource::TOO_LARGE, $this->single('b.pdf', $pdf, new DocumentMergeLimits(fileCost: 5 * self::MB))['reason']);
+    }
+
+    public function testRotationAndPageSizeAreKept(): void
+    {
+        $result = $this->merge([$this->document('0001-PF', [
+            'otocena.pdf' => SyntheticPdf::build(['OTOCENA'], '/Rotate 90'),
+            'a3-sirka.pdf' => SyntheticPdf::build(['SIRKA'], size: [1191, 842]),
+            'uctenka.pdf' => SyntheticPdf::build(['UCTENKA'], size: [227, 1200]),
+        ])]);
+        self::assertSame([[297, 210], [420, 297], [80, 423]], array_slice($this->sizes($result['parts'][0]['path']), 2));
+        self::assertStringContainsString('OTOCENA', $this->texts($result['parts'][0]['path'])[2]);
+    }
+
+    public function testOrdinaryInvoicesAreCopied(): void
+    {
+        $mpdf = new Mpdf(['tempDir' => sys_get_temp_dir() . '/myucto-merge-mpdf', ...MpdfFontConfig::options()]);
+        $mpdf->WriteHTML('<h1>FAKTURA SYN-1</h1><a href="https://example.invalid/platba">Zaplatit</a><table><tr><td>1 200,00</td></tr></table>');
+        $files = ['aplikace.pdf' => $mpdf->Output('', Destination::STRING_RETURN), 'bila-mista.pdf' => "\n\n" . SyntheticPdf::build(['MEZERA'])];
+        $result = $this->merge([$this->document('0001-PF', $files)]);
+        self::assertSame([null, null], array_column($result['files'], 'reason'));
+        self::assertStringContainsString('FAKTURA SYN-1', $this->texts($result['parts'][0]['path'])[2]);
+    }
+
+    /** @return iterable<string, array{0:string, 1:?DocumentMergeLimits}> */
+    public static function images(): iterable
+    {
+        $image = imagecreatetruecolor(300, 400);
+        imagefilledrectangle($image, 0, 0, 299, 399, 0xFFFFFF);
+        imagefilledrectangle($image, 20, 30, 140, 90, 0xFF0000);
+        imagefilledrectangle($image, 200, 300, 280, 380, 0x0000FF);
+        $palette = imagecreatetruecolor(300, 400);
+        imagecopy($palette, $image, 0, 0, 0, 0, 300, 400);
+        imagetruecolortopalette($palette, false, 16);
+        $limit = new DocumentMergeLimits(imagePixels: 1000);
+        foreach (['jpeg' => [$image, imagejpeg(...)], 'png' => [$image, imagepng(...)], 'png s paletou' => [$palette, imagepng(...)], 'webp' => [$image, imagewebp(...)]] as $name => [$source, $write]) {
+            ob_start();
+            $write($source);
+            $bytes = (string) ob_get_clean();
+            yield $name => [$bytes, null];
+            yield $name . ' nad strop dekódování' => [$bytes, $limit];
+        }
+    }
+
+    #[DataProvider('images')]
+    public function testPhotoBecomesPage(string $bytes, ?DocumentMergeLimits $limits): void
+    {
+        if ($limits !== null && str_starts_with($bytes, 'RIFF') && !class_exists(\Imagick::class)) {
+            self::markTestSkipped('Velký WebP zmenšuje Imagick.');
+        }
+        $this->requirePoppler();
+        $result = $this->merge([$this->document('0001-X', ['foto' => $bytes])], $limits);
+        self::assertNull($result['files']['0001-X/foto']['reason']);
+        $picture = $this->picture($result['parts'][0]['path'], 3);
+        $width = imagesx($picture);
+        self::assertEqualsWithDelta(400 / 300, imagesy($picture) / $width, 0.02);
+        foreach ([[80, 60, 0xFF0000], [240, 340, 0x0000FF], [240, 60, 0xFFFFFF]] as [$x, $y, $color]) {
+            $actual = imagecolorat($picture, (int) ($x * $width / 300), (int) ($y * $width / 300));
+            foreach ([16, 8, 0] as $shift) {
+                self::assertEqualsWithDelta(($color >> $shift) & 255, ($actual >> $shift) & 255, 25);
+            }
+        }
+    }
+
+    public function testRotatedPhotoAboveTheLimit(): void
+    {
+        $image = imagecreatetruecolor(300, 200);
+        ob_start();
+        imagejpeg($image);
+        // EXIF s orientací 6 (fotka z telefonu na výšku).
+        $exif = "Exif\0\0MM\0*" . pack('N', 8) . pack('n', 1) . pack('nnNnn', 0x0112, 3, 1, 6, 0) . pack('N', 0);
+        $jpeg = substr_replace((string) ob_get_clean(), "\xFF\xE1" . pack('n', strlen($exif) + 2) . $exif, 2, 0);
+        foreach ([null, new DocumentMergeLimits(imagePixels: 1000)] as $i => $limits) {
+            $result = $this->merge([$this->document("000{$i}-X", ['foto.jpg' => $jpeg])], $limits);
+            self::assertSame([198, 297], $this->sizes($result['parts'][0]['path'])[2]);
+        }
+    }
+
+    public function testCompressedPdfNeedsPoppler(): void
+    {
+        $plain = SyntheticPdf::build(['KOMPRIMOVANA'], compressed: true);
+        self::assertSame(MergeSource::NOT_CONVERTIBLE, $this->single('a.pdf', $plain, poppler: self::NO_POPPLER)['reason']);
+
+        $this->requirePoppler();
+        $result = $this->merge([$this->document('0001-PF', ['a.pdf' => $plain])], poppler: null);
+        self::assertStringContainsString('KOMPRIMOVANA', $this->texts($result['parts'][0]['path'])[2]);
+        $filled = SyntheticPdf::build(['OBSAH'], '/Annots[500 0 R]', [500 => '<</Type/Annot/Subtype/Widget/Rect[10 10 90 30]/FT/Tx/T(a)/V(1200)>>'], compressed: true);
+        $result = $this->merge([$this->document('0002-PF', ['b.pdf' => $filled])], poppler: null);
+        self::assertStringContainsString('pole „a“: 1200', $this->texts($result['parts'][0]['path'])[1], 'Převod nesmí vyplněné pole zamlčet.');
+        self::assertSame(MergeSource::NOT_CONVERTIBLE,
+            $this->single('c.pdf', $plain, new DocumentMergeLimits(convertTotalSeconds: 0.0), null)['reason'], 'Vyčerpaný čas balíčku.');
+    }
+
+    public function testPopplerTimeoutAndFailure(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('Náhradní nástroj je skript shellu.');
+        }
+        $pdf = SyntheticPdf::build(['OBSAH'], compressed: true);
+        $started = microtime(true);
+        self::assertSame(MergeSource::NOT_CONVERTIBLE,
+            $this->single('a.pdf', $pdf, new DocumentMergeLimits(convertFileSeconds: 0.3), $this->tool('exec sleep 20'))['reason']);
+        self::assertLessThan(5, microtime(true) - $started);
+        self::assertSame(MergeSource::NOT_CONVERTIBLE, $this->single('b.pdf', $pdf, poppler: $this->tool('cp "$1" "$2"; exit 1'))['reason']);
+        $converted = $this->in . '/hotove.pdf';
+        file_put_contents($converted, SyntheticPdf::build(['OBSAH']));
+        self::assertNull($this->single('c.pdf', $pdf, poppler: $this->tool("cp '{$converted}' \"\$2\""))['reason']);
+        self::assertSame(MergeSource::NOT_CONVERTIBLE,
+            $this->single('d.pdf', $pdf, poppler: $this->tool("cp '{$converted}' \"\$2\"; echo 'Syntax Error: Page 2 missing' >&2"))['reason'], 'Neúplná oprava.');
+
+        // Zrušení úlohy převod přeruší.
+        $calls = 0;
+        $started = microtime(true);
+        $this->assertFails(DocumentMergeException::CANCELLED, fn () => $this->merge([$this->document('0001-PF', ['a.pdf' => $pdf])],
+            alive: static function () use (&$calls): bool { return ++$calls < 4; }, poppler: $this->tool('exec sleep 20')));
+        self::assertLessThan(5, microtime(true) - $started);
+    }
+
+    public function testLargePackageIsSplitBetweenDocuments(): void
+    {
+        $limits = new DocumentMergeLimits(partPages: 26);
+        $result = $this->merge([
+            $this->document('0001-A', ['a.pdf' => SyntheticPdf::build(['A1', 'A2'])]),
+            $this->document('0002-B', ['b.pdf' => SyntheticPdf::build(['B1', 'B2', 'B3'])]),
+            $this->document('0003-C', ['c1.pdf' => SyntheticPdf::build(['C1', 'C2', 'C3']), 'c2.pdf' => SyntheticPdf::build(['C4', 'C5', 'C6', 'C7'])]),
+        ], limits: $limits);
+
+        self::assertSame(['podklady-1.pdf', 'podklady-2.pdf', 'podklady-3.pdf', 'podklady-4.pdf'], array_column($result['parts'], 'name'));
+        self::assertSame([1, 2, 3, 4], array_column($result['files'], 'part'));
+        $first = $this->texts($result['parts'][0]['path'])[0];
+        self::assertStringContainsString('Počet dílů: 4', $first);
+        self::assertMatchesRegularExpression('/Díl 2 \(podklady-2\.pdf\): 0002-B/u', $first);
+        self::assertMatchesRegularExpression('/Díl 4 \(podklady-4\.pdf\): 0003-C \(část\)/u', $first);
+        self::assertStringContainsString('Další soubory dokladu jsou v dílu podklady-4.pdf', $this->texts($result['parts'][2]['path'])[1]);
+        $last = $this->texts($result['parts'][3]['path']);
+        self::assertStringContainsString('pokračování z předchozího dílu', $last[1]);
+        self::assertStringContainsString('C4', $last[2]);
+        $long = $this->merge([$this->document('0001-A', ['a.pdf' => SyntheticPdf::build(['A']), 'd.pdf' => SyntheticPdf::build(range('B', 'Z')), 'e.pdf' => SyntheticPdf::build(['X'])])], $limits);
+        self::assertSame([1, 2, 3], array_column($long['files'], 'part'), 'Soubor nad strop dílu má vlastní díl.');
+        self::assertCount(2, $this->merge([
+            $this->document('0001-A', ['a.pdf' => SyntheticPdf::build(['A']), 'b.pdf' => SyntheticPdf::build(['B'])]),
+        ], limits: new DocumentMergeLimits(partFiles: 1))['parts'], 'Strop otevřených souborů.');
+    }
+
+    public function testNothingRemainsWhenOnePartFails(): void
+    {
+        $documents = [
+            $this->document('0001-A', ['a.pdf' => SyntheticPdf::build(['A1', 'A2'])]),
+            $this->document('0002-B', ['b.pdf' => SyntheticPdf::build(['B1', 'B2', 'B3'])]),
+        ];
+        // Soubor druhého dílu zmizí, až když je první díl hotový.
+        $alive = function () use ($documents): bool {
+            foreach ($this->leftovers() as $file) {
+                clearstatcache();
+                if (filesize($this->out . '/' . $file) > 0) {
+                    @unlink($documents[1]['files'][0]['path']);
+                }
+            }
+            return true;
+        };
+        $this->assertFails(DocumentMergeException::FAILED, fn () => $this->merge($documents, limits: new DocumentMergeLimits(partPages: 25), alive: $alive));
+        self::assertFileDoesNotExist($documents[1]['files'][0]['path']);
+    }
+
+    public function testCancellationWorksAtEveryStep(): void
+    {
+        $image = imagecreatetruecolor(30, 40);
+        ob_start();
+        imagepng($image);
+        $documents = [$this->document('0001-A', ['a.png' => (string) ob_get_clean(), 'b.pdf' => SyntheticPdf::build(array_fill(0, 60, 'B'))])];
+        $total = 0;
+        $this->clean($this->merge($documents, alive: static function () use (&$total): bool { $total++; return true; }));
+        self::assertGreaterThan(7, $total);
+        for ($stop = 1; $stop <= $total; $stop++) {
+            $calls = 0;
+            $this->assertFails(DocumentMergeException::CANCELLED,
+                fn () => $this->merge($documents, alive: static function () use (&$calls, $stop): bool { return ++$calls < $stop; }));
+        }
+    }
+
+    public function testLimitsStopTheWholePdf(): void
+    {
+        $documents = [$this->document('0001-A', ['a.pdf' => SyntheticPdf::build(['A'])])];
+        $this->assertFails(DocumentMergeException::TOO_LARGE, fn () => $this->merge($documents, maxBytes: 100));
+        // Vstup se vejde, hotové PDF s titulní stranou už ne.
+        $this->assertFails(DocumentMergeException::TOO_LARGE, fn () => $this->merge($documents, maxBytes: (int) filesize($documents[0]['files'][0]['path'])));
+
+        $limits = new DocumentMergeLimits();
+        self::assertSame($limits, $limits->within(null));
+        self::assertSame([100 * self::MB, 200 * self::MB], [$limits->within(480 * self::MB)->partCost, $limits->within(480 * self::MB)->fileCost]);
+        self::assertLessThan(100 * self::MB, $limits->within(200 * self::MB)->fileCost);
+        self::assertNull($limits->within(70 * self::MB));
+    }
+
+    /** @param array<string,string> $files */
+    private function document(string $folder, array $files): array
+    {
+        $out = [];
+        foreach ($files as $name => $bytes) {
+            $path = $this->in . '/' . $folder . '-' . str_replace('/', '-', $name);
+            file_put_contents($path, $bytes);
+            $out[] = ['path' => $path, 'entry' => $folder . '/' . $name];
+        }
+        return ['folder' => $folder, 'title' => 'Doklad ' . $folder, 'lines' => [['K doložení', '1 200,00 Kč']], 'files' => $out];
+    }
+
+    /** @param list<array<string,mixed>> $documents */
+    private function merge(array $documents, ?DocumentMergeLimits $limits = null, ?\Closure $alive = null, ?string $poppler = self::NO_POPPLER, int $maxBytes = 500 * self::MB): array
+    {
+        $service = new DocumentMergeService(new MergeSourcePreparer(new PopplerPdfConverter($poppler), new ImageToPdfConverter()));
+        return $service->merge(['title' => 'Podklady k vyúčtování', 'lines' => [['Období', '2026']], 'checklist' => [['Doklady bez originálu', 2, '5, 7']]],
+            $documents, $this->out, $maxBytes, $alive ?? static fn (): bool => true, $limits ?? new DocumentMergeLimits());
+    }
+
+    /** @return array{reason:?string, signed:bool, part:int, from:int, to:int} */
+    private function single(string $name, string $bytes, ?DocumentMergeLimits $limits = null, ?string $poppler = self::NO_POPPLER): array
+    {
+        $before = $this->leftovers();
+        $result = $this->merge([$this->document('0001-X', [$name => $bytes])], $limits, poppler: $poppler);
+        $this->clean($result, $before);
+        return $result['files']['0001-X/' . $name];
+    }
+
+    /** @param list<string> $before soubory předchozího běhu */
+    private function clean(array $result, array $before = []): void
+    {
+        foreach ($result['parts'] as $part) {
+            unlink($part['path']);
+        }
+        self::assertSame($before, $this->leftovers());
+    }
+
+    private function assertFails(string $reason, \Closure $run): void
+    {
+        try {
+            $run();
+        } catch (DocumentMergeException $e) {
+            self::assertSame($reason, $e->reason, (string) $e->getPrevious());
+            self::assertSame([], $this->leftovers(), 'Po chybě nesmí zůstat žádný soubor.');
+            return;
+        }
+        self::fail('Skládání mělo skončit důvodem ' . $reason . '.');
+    }
+
+    /** @return list<string> */
+    private function leftovers(): array
+    {
+        return array_values(array_diff(scandir($this->out) ?: [], ['.', '..']));
+    }
+
+    /** @return list<string> */
+    private function texts(string $path): array
+    {
+        return array_map(static fn ($page): string => (string) preg_replace('/\s+/u', ' ', $page->getText()), (new Parser())->parseFile($path)->getPages());
+    }
+
+    /** @return list<array{0:int,1:int}> rozměry stran v mm */
+    private function sizes(string $path): array
+    {
+        return array_map(static function ($page): array {
+            $box = $page->getDetails()['MediaBox'];
+            return [(int) round($box[2] * 25.4 / 72), (int) round($box[3] * 25.4 / 72)];
+        }, (new Parser())->parseFile($path)->getPages());
+    }
+
+    private function picture(string $path, int $page): \GdImage
+    {
+        $target = $this->in . '/obraz-' . bin2hex(random_bytes(4));
+        exec('pdftoppm -png -cropbox -r 36 -singlefile -f ' . $page . ' -l ' . $page . ' ' . escapeshellarg($path) . ' ' . escapeshellarg($target) . ' 2>&1', $output, $code);
+        self::assertSame(0, $code, implode("\n", $output));
+        $image = imagecreatefrompng($target . '.png');
+        self::assertNotFalse($image);
+        return $image;
+    }
+
+    /** Počet bodů, které se na dvou stranách zřetelně liší; vyhlazené hrany se nepočítají. */
+    private function difference(string $a, int $pageA, string $b, int $pageB): int
+    {
+        [$first, $second] = [$this->picture($a, $pageA), $this->picture($b, $pageB)];
+        self::assertEqualsWithDelta(imagesx($first), imagesx($second), 1);
+        self::assertEqualsWithDelta(imagesy($first), imagesy($second), 1);
+        $count = 0;
+        for ($y = 1; $y < min(imagesy($first), imagesy($second)) - 1; $y++) {
+            for ($x = 1; $x < min(imagesx($first), imagesx($second)) - 1; $x++) {
+                $near = false;
+                foreach ([[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as [$dx, $dy]) {
+                    $near = $near || self::close(imagecolorat($first, $x, $y), imagecolorat($second, $x + $dx, $y + $dy));
+                }
+                $count += $near ? 0 : 1;
+            }
+        }
+        return $count;
+    }
+
+    private static function close(int $a, int $b): bool
+    {
+        return abs(($a >> 16 & 255) - ($b >> 16 & 255)) < 60 && abs(($a >> 8 & 255) - ($b >> 8 & 255)) < 60 && abs(($a & 255) - ($b & 255)) < 60;
+    }
+
+    private function assertSamePicture(string $original, int $originalPage, string $copy, int $copyPage): void
+    {
+        self::assertLessThan(20, $this->difference($original, $originalPage, $copy, $copyPage), 'Kopie strany vypadá jinak než originál.');
+    }
+
+    private function tool(string $script): string
+    {
+        $path = $this->in . '/nastroj-' . bin2hex(random_bytes(4));
+        file_put_contents($path, "#!/bin/sh\n{$script}\n");
+        chmod($path, 0700);
+        return $path;
+    }
+
+    private function requirePoppler(): void
+    {
+        exec('command -v pdfunite 2>&1', $output, $code);
+        if ($code !== 0) {
+            self::markTestSkipped('Poppler není nainstalovaný.');
+        }
+    }
+}

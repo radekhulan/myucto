@@ -1,0 +1,87 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Tests\Support;
+
+/** Malá syntetická PDF se zvolenou stavbou, kterou knihovny na generování nenabízejí. */
+final class SyntheticPdf
+{
+    /**
+     * Jedna strana na každý text. Objekty volajícího číslujte od 500.
+     *
+     * @param list<string> $texts
+     * @param string $page další položky slovníku každé strany (např. `/Annots[500 0 R]`, `/Rotate 90`)
+     * @param array<int,string> $objects další objekty
+     * @param array{0:int,1:int} $size rozměr strany v bodech
+     * @param bool $compressed PDF 1.5 s komprimovanou tabulkou odkazů a objekty v object streamu
+     */
+    public static function build(array $texts, string $page = '', array $objects = [], array $size = [595, 842], bool $compressed = false, string $catalog = '', ?string $contents = null, string $resources = ''): string
+    {
+        $all = [1 => "<</Type/Catalog/Pages 2 0 R{$catalog}>>", 3 => '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'];
+        $kids = '';
+        foreach ($texts as $i => $text) {
+            $id = 10 + 2 * $i;
+            $kids .= "{$id} 0 R ";
+            $all[$id] = "<</Type/Page/Parent 2 0 R/MediaBox[0 0 {$size[0]} {$size[1]}]/Resources<</Font<</F 3 0 R>>{$resources}>>/Contents "
+                . ($contents ?? ($id + 1) . ' 0 R') . "{$page}>>";
+            $all[$id + 1] = self::stream("BT /F 12 Tf 40 40 Td ({$text}) Tj ET");
+        }
+        $all[2] = '<</Type/Pages/Kids[' . $kids . ']/Count ' . count($texts) . '>>';
+        return self::assemble($objects + $all, $compressed);
+    }
+
+    public static function stream(string $data, string $dictionary = ''): string
+    {
+        return "<<{$dictionary}/Length " . strlen($data) . ">>\nstream\n{$data}\nendstream";
+    }
+
+    /** @param array<int,string> $objects */
+    private static function assemble(array $objects, bool $compressed): string
+    {
+        ksort($objects);
+        $last = max(array_keys($objects));
+        $packed = [];
+        if ($compressed) {
+            $head = $body = '';
+            foreach ($objects as $id => $object) {
+                if (!str_contains($object, "stream\n")) {
+                    $packed[$id] = count($packed);
+                    $head .= $id . ' ' . strlen($body) . ' ';
+                    $body .= $object . "\n";
+                }
+            }
+            $container = ++$last;
+            $objects[$container] = self::stream((string) gzcompress($head . $body),
+                '/Type/ObjStm/N ' . count($packed) . '/First ' . strlen($head) . '/Filter/FlateDecode');
+        }
+        $pdf = "%PDF-1.5\n%\xE2\xE3\xCF\xD3\n";
+        $offsets = [];
+        foreach ($objects as $id => $object) {
+            if (!isset($packed[$id])) {
+                $offsets[$id] = strlen($pdf);
+                $pdf .= "{$id} 0 obj\n{$object}\nendobj\n";
+            }
+        }
+        $start = strlen($pdf);
+        if (!$compressed) {
+            $pdf .= "xref\n0 " . ($last + 1) . "\n0000000000 65535 f \n";
+            for ($id = 1; $id <= $last; $id++) {
+                $pdf .= isset($offsets[$id]) ? sprintf("%010d 00000 n \n", $offsets[$id]) : "0000000000 65535 f \n";
+            }
+            return $pdf . 'trailer' . "\n<</Size " . ($last + 1) . "/Root 1 0 R>>\nstartxref\n{$start}\n%%EOF\n";
+        }
+        $xref = $last + 1;
+        $offsets[$xref] = $start;
+        $rows = pack('CNn', 0, 0, 65535);
+        for ($id = 1; $id <= $xref; $id++) {
+            $rows .= match (true) {
+                isset($packed[$id])  => pack('CNn', 2, $container, $packed[$id]),
+                isset($offsets[$id]) => pack('CNn', 1, $offsets[$id], 0),
+                default              => pack('CNn', 0, 0, 65535),
+            };
+        }
+        return $pdf . "{$xref} 0 obj\n" . self::stream((string) gzcompress($rows), '/Type/XRef/Size ' . ($xref + 1) . '/Root 1 0 R/W[1 4 2]/Filter/FlateDecode')
+            . "\nendobj\nstartxref\n{$start}\n%%EOF\n";
+    }
+}

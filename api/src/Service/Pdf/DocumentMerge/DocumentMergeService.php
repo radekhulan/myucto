@@ -1,0 +1,349 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Service\Pdf\DocumentMerge;
+
+use Mpdf\Mpdf;
+use Mpdf\Output\Destination;
+use MyInvoice\Infrastructure\Config\RuntimePaths;
+use MyInvoice\Service\Pdf\MpdfFontConfig;
+use setasign\Fpdi\PdfParser\StreamReader;
+
+/**
+ * Sloučené PDF z připravených souborů (#356): titulní strana s kontrolním seznamem, potom u každého
+ * dokladu oddělovací strana a kopie stran jeho souborů v pořadí, v jakém je volající předá.
+ *
+ * Soubor, ze kterého kopie nejde vytvořit, má zástupnou stranu s důvodem a cestou k originálu. Vyplněná
+ * pole, razítka a poznámky se na kopii nakreslí; co nakreslit nejde, vypíše oddělovací strana dokladu.
+ * Elektronický podpis platí jen v původním souboru, strany podepsaného PDF proto nesou označení.
+ *
+ * Služba nerozhoduje o právech ani nic nedohledává: v PDF je jen to, co dostane na vstupu. Přesáhne-li
+ * výsledek strop dílu ({@see DocumentMergeLimits}), vznikne víc dílů. Nepodaří-li se některý složit,
+ * nevrátí se žádný: chybějící díl by se snadno přehlédl.
+ */
+final class DocumentMergeService
+{
+    private const CREATOR = 'MyÚčto.cz';
+    /** Pruh s označením kopie nad stranou podepsaného PDF (mm); obsah strany nepřekrývá. */
+    private const STRIP_MM = 6;
+    /** Zrušení úlohy se ověřuje i uvnitř dlouhých souborů. */
+    private const TICK_PAGES = 25;
+    /** Nejdelší výčet na titulní straně; úplný stav nesou oddělovací strany. */
+    private const MAX_LISTED = 300;
+    private const MAX_TEXT = 4000;
+    /** Vypsané hodnoty jednoho souboru na oddělovací straně. */
+    private const MAX_VALUES = 500;
+
+    public function __construct(private readonly MergeSourcePreparer $preparer) {}
+
+    /**
+     * @param array{title:string, lines?:list<array{0:string,1:string}>, checklist?:list<array{0:string,1:int,2:string}>} $cover
+     * @param list<array{folder:string, title:string, lines?:list<array{0:string,1:string}>, files:list<array{path:string, entry:string}>}> $documents
+     *        `entry` = cesta souboru v ZIPu, v celém vstupu jedinečná
+     * @param string $directory složka pro díly a dočasné soubory
+     * @param int $maxBytes kolik smí mít všechny díly dohromady
+     * @param \Closure():bool $alive volá se průběžně a často; false = úloha je zrušená
+     * @return array{parts:list<array{path:string, name:string, pages:int, bytes:int}>, files:array<string, array{reason:?string, signed:bool, missing:list<string>, part:int, from:int, to:int}>}
+     *         díly uklidí volající; `from`–`to` strany v dílu, u nevloženého souboru zástupná strana
+     * @throws DocumentMergeException žádný díl nevznikl, dočasné soubory jsou uklizené
+     */
+    public function merge(array $cover, array $documents, string $directory, int $maxBytes, \Closure $alive, DocumentMergeLimits $limits = new DocumentMergeLimits()): array
+    {
+        $temp = [];
+        $outputs = [];
+        $done = false;
+        $tick = static function () use ($alive): void {
+            if (!$alive()) {
+                throw DocumentMergeException::cancelled();
+            }
+        };
+        try {
+            $limits = $limits->within(DocumentMergeLimits::freeMemory())
+                ?? throw new DocumentMergeException(DocumentMergeException::NOT_ENOUGH_MEMORY,
+                    'Sloučené PDF se nevytvořilo: server nemá pro úlohu dost volné paměti.');
+            $sources = $this->prepare($documents, $limits, $directory, $temp, $tick);
+            $parts = DocumentMergePlan::split($sources, $limits);
+            $files = [];
+            $bytes = 0;
+            $result = [];
+            foreach (array_keys($parts) as $n) {
+                $output = self::tempFile($directory, $outputs);
+                $pages = $this->compose($output, $n, $parts, $cover, $documents, $sources, $files, $tick);
+                // mPDF drží cyklické odkazy: bez úklidu by se paměť a otevřené zdroje dílů sčítaly.
+                gc_collect_cycles();
+                clearstatcache(true, $output);
+                $size = (int) filesize($output);
+                $bytes += $size;
+                if ($bytes > $maxBytes) {
+                    throw self::tooLarge();
+                }
+                $result[] = ['path' => $output, 'name' => self::partName($n, count($parts)), 'pages' => $pages, 'bytes' => $size];
+            }
+            $tick();
+            $done = true;
+            return ['parts' => $result, 'files' => $files];
+        } catch (DocumentMergeException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            throw new DocumentMergeException(DocumentMergeException::FAILED, 'Sloučené PDF se nepodařilo vytvořit.', $e);
+        } finally {
+            // Ve Windows nejde smazat soubor, který ještě někdo drží otevřený.
+            gc_collect_cycles();
+            foreach ($done ? $temp : [...$temp, ...$outputs] as $file) {
+                @unlink($file);
+            }
+        }
+    }
+
+    /**
+     * @param list<array<string,mixed>> $documents
+     * @param list<string> $temp
+     * @param \Closure():void $tick
+     * @return list<list<MergeSource>>
+     */
+    private function prepare(array $documents, DocumentMergeLimits $limits, string $directory, array &$temp, \Closure $tick): array
+    {
+        $convertSeconds = $limits->convertTotalSeconds;
+        $tempFile = static function () use ($directory, &$temp): string {
+            return self::tempFile($directory, $temp);
+        };
+        $out = [];
+        foreach ($documents as $document) {
+            $sources = [];
+            foreach ($document['files'] as $file) {
+                $tick();
+                $sources[] = $this->preparer->prepare($file['path'], $limits, $convertSeconds, $tempFile, $tick);
+            }
+            $out[] = $sources;
+        }
+        return $out;
+    }
+
+    /**
+     * Složí a uloží jeden díl.
+     *
+     * @param list<list<array{document:int, files:list<int>, continued:bool, last:bool}>> $parts
+     * @param array<string,mixed> $cover
+     * @param list<array<string,mixed>> $documents
+     * @param list<list<MergeSource>> $sources
+     * @param array<string,array<string,mixed>> $files
+     * @param \Closure():void $tick
+     * @return int počet stran
+     */
+    private function compose(string $output, int $n, array $parts, array $cover, array $documents, array $sources, array &$files, \Closure $tick): int
+    {
+        $pdf = $this->mpdf();
+        $pdf->SetTitle($cover['title'] . (count($parts) > 1 ? ' – díl ' . ($n + 1) : ''));
+        self::textPage($pdf);
+        $pdf->Bookmark('Kontrolní seznam', 0);
+        $pdf->WriteHTML($n === 0 ? self::coverHtml($cover, $parts, $documents, $sources)
+            : '<h1>' . self::h($cover['title']) . '</h1><p>Díl ' . ($n + 1) . ' z ' . count($parts) . '. Kontrolní seznam je v prvním dílu '
+                . self::h(self::partName(0, count($parts))) . '.</p>');
+        foreach ($parts[$n] as $segment) {
+            $tick();
+            $document = $documents[$segment['document']];
+            self::textPage($pdf);
+            $pdf->Bookmark($document['folder'] . ($segment['continued'] ? ' (pokračování)' : ''), 0);
+            $pdf->WriteHTML(self::documentHtml($document, $segment, $sources[$segment['document']], self::partName($n + 1, count($parts))));
+            foreach ($segment['files'] as $index) {
+                $tick();
+                $entry = $document['files'][$index]['entry'];
+                $source = $sources[$segment['document']][$index];
+                $from = $pdf->page + 1;
+                if ($source->path === null) {
+                    self::textPage($pdf);
+                    $pdf->Bookmark(basename($entry) . ' (nevloženo)', 1);
+                    $pdf->WriteHTML('<h2>Soubor není ve sloučeném PDF</h2><p class="path">' . self::h($entry) . '</p><p>Důvod: '
+                        . self::h(MergeSource::REASONS[$source->reason]) . '.</p><p>Původní soubor je v balíčku na uvedené cestě.</p>');
+                } else {
+                    self::copyPages($pdf, $source, $entry, $tick);
+                }
+                $files[$entry] = ['reason' => $source->reason, 'signed' => $source->signed, 'missing' => $source->missing, 'part' => $n + 1, 'from' => $from, 'to' => $pdf->page];
+            }
+        }
+        $tick();
+        $pages = $pdf->page;
+        $pdf->Output($output, Destination::FILE);
+        return $pages;
+    }
+
+    /** @param \Closure():void $tick */
+    private static function copyPages(Mpdf $pdf, MergeSource $source, string $entry, \Closure $tick): void
+    {
+        if (!is_file((string) $source->path)) {
+            throw new \RuntimeException('Soubor během skládání zmizel.');
+        }
+        $count = $pdf->setSourceFile(StreamReader::createByFile((string) $source->path));
+        if ($count !== $source->pages + count($source->overlays)) {
+            throw new \RuntimeException('Soubor se během skládání změnil.');
+        }
+        $strip = $source->signed ? self::STRIP_MM : 0;
+        for ($page = 1; $page <= $source->pages; $page++) {
+            if ($page % self::TICK_PAGES === 0) {
+                $tick();
+            }
+            // Odkazy se nepřenášejí: vedly by z cizího dokumentu na libovolnou adresu.
+            $template = $pdf->importPage($page, importExternalLinks: false);
+            $size = $pdf->getTemplateSize($template);
+            // Skutečný rozměr s orientací P: u L by mPDF šířku a výšku prohodil.
+            $pdf->AddPageByArray(['orientation' => 'P', 'sheet-size' => [$size['width'], $size['height'] + $strip],
+                'margin-left' => 0, 'margin-right' => 0, 'margin-top' => 0, 'margin-bottom' => 0]);
+            if ($page === 1) {
+                $pdf->Bookmark(basename($entry), 1);
+            }
+            $pdf->useTemplate($template, 0, $strip, $size['width'], $size['height']);
+            if (isset($source->overlays[$page])) {
+                $pdf->useTemplate($pdf->importPage($source->overlays[$page], importExternalLinks: false), 0, $strip, $size['width'], $size['height']);
+            }
+            if ($strip > 0) {
+                $pdf->SetFont(MpdfFontConfig::DEFAULT_FONT, '', 6);
+                // Označení na začátku, aby ho dlouhá cesta u úzké strany nevytlačila.
+                $pdf->WriteText(2, 4, mb_strimwidth('Kopie. Platný elektronický podpis má jen originál: ' . $entry, 0, max(20, (int) ($size['width'] / 1.2)), '…'));
+            }
+        }
+    }
+
+    private function mpdf(): Mpdf
+    {
+        $tmpDir = RuntimePaths::storage('cache/mpdf');
+        if (!is_dir($tmpDir)) {
+            @mkdir($tmpDir, 0755, true);
+        }
+        // Kopírované strany archivní formát nesplňují, výsledek ho proto nesmí deklarovat.
+        $pdf = new Mpdf(['mode' => 'utf-8', 'format' => 'A4', 'tempDir' => $tmpDir, 'PDFA' => false, 'PDFAauto' => false] + MpdfFontConfig::options());
+        $pdf->SetCreator(self::CREATOR);
+        $pdf->SetCompression(true);
+        $pdf->WriteHTML('body{font-size:9pt} h1{font-size:15pt} h2{font-size:12pt} td{vertical-align:top;padding:1mm 3mm 1mm 0} .path{font-family:geistmono} .item{margin-bottom:1.5mm} .warn{border:0.4mm solid #000;padding:2mm;font-weight:bold}',
+            \Mpdf\HTMLParserMode::HEADER_CSS);
+        return $pdf;
+    }
+
+    private static function textPage(Mpdf $pdf): void
+    {
+        $pdf->AddPageByArray(['orientation' => 'P', 'sheet-size' => [210, 297],
+            'margin-left' => 16, 'margin-right' => 16, 'margin-top' => 16, 'margin-bottom' => 16]);
+    }
+
+    /**
+     * @param array<string,mixed> $cover
+     * @param list<list<array{document:int, files:list<int>, continued:bool, last:bool}>> $parts
+     * @param list<array<string,mixed>> $documents
+     * @param list<list<MergeSource>> $sources
+     */
+    private static function coverHtml(array $cover, array $parts, array $documents, array $sources): string
+    {
+        $html = '<h1>' . self::h($cover['title']) . '</h1>' . self::linesHtml($cover['lines'] ?? [])
+            . '<p>Kopie souborů balíčku pro prohlížení a tisk. Rozhodující jsou původní soubory v balíčku; elektronický podpis platí jen v nich.</p>';
+        $skipped = [];
+        $incomplete = [];
+        foreach ($documents as $d => $document) {
+            foreach ($document['files'] as $f => $file) {
+                if ($sources[$d][$f]->reason !== null) {
+                    $skipped[] = $file['entry'] . ' – ' . MergeSource::REASONS[$sources[$d][$f]->reason];
+                } elseif ($sources[$d][$f]->missing !== []) {
+                    $incomplete[] = $file['entry'] . ' – ' . self::shorten(implode('; ', $sources[$d][$f]->missing), 300);
+                }
+            }
+        }
+        $html .= '<h2>Kontrolní seznam</h2>';
+        foreach ($cover['checklist'] ?? [] as [$text, $count, $labels]) {
+            $html .= '<div class="item"><b>' . (int) $count . '×</b> ' . self::h($text)
+                . ($labels !== '' ? ': ' . self::h(self::shorten($labels)) : '') . '</div>';
+        }
+        foreach ([['Soubory, které nejsou ve sloučeném PDF (jsou jen v balíčku)', $skipped], ['Soubory, u kterých v kopii něco chybí', $incomplete]] as [$text, $lines]) {
+            $html .= '<div class="item"><b>' . count($lines) . '×</b> ' . $text . '</div>';
+            foreach (array_slice($lines, 0, self::MAX_LISTED) as $line) {
+                $html .= '<div class="path">' . self::h($line) . '</div>';
+            }
+            if (count($lines) > self::MAX_LISTED) {
+                $html .= '<div>… a další ' . (count($lines) - self::MAX_LISTED) . ', viz oddělovací strany dokladů</div>';
+            }
+        }
+        if (count($parts) > 1) {
+            $html .= '<h2>Počet dílů: ' . count($parts) . '</h2>';
+            foreach ($parts as $n => $segments) {
+                $folders = array_map(static fn (array $s): string => $documents[$s['document']]['folder'] . ($s['continued'] || !$s['last'] ? ' (část)' : ''), $segments);
+                $html .= '<div class="item"><b>Díl ' . ($n + 1) . '</b> (' . self::h(self::partName($n, count($parts))) . '): ' . self::h(implode(', ', $folders)) . '</div>';
+            }
+        }
+        return $html;
+    }
+
+    /**
+     * @param array<string,mixed> $document
+     * @param array{document:int, files:list<int>, continued:bool, last:bool} $segment
+     * @param list<MergeSource> $sources
+     */
+    private static function documentHtml(array $document, array $segment, array $sources, string $nextPart): string
+    {
+        $html = '<h1>' . self::h($document['title']) . ($segment['continued'] ? ' (pokračování z předchozího dílu)' : '') . '</h1>'
+            . '<p class="path">' . self::h($document['folder']) . '</p>' . self::linesHtml($document['lines'] ?? []);
+        if ($document['files'] === []) {
+            return $html . '<p>K dokladu není v balíčku žádný soubor.</p>';
+        }
+        $html .= '<h2>Soubory</h2>';
+        foreach ($segment['files'] as $index) {
+            $source = $sources[$index];
+            $html .= '<div class="item"><span class="path">' . self::h($document['files'][$index]['entry']) . '</span> – ' . self::h(match (true) {
+                $source->reason !== null => 'nevloženo: ' . MergeSource::REASONS[$source->reason],
+                $source->signed          => 'počet stran: ' . $source->pages . ', kopie podepsaného PDF (platný podpis má jen originál)',
+                default                  => 'počet stran: ' . $source->pages,
+            }) . '</div>';
+            if ($source->missing !== []) {
+                $html .= '<div class="warn">V kopii chybí: ' . self::h(self::shorten(implode('; ', $source->missing))) . '. Úplný je jen původní soubor.</div>';
+            }
+            if ($source->values !== []) {
+                $html .= '<div>Údaje z polí a poznámek, které na kopii strany nejsou vidět:</div>';
+                foreach (array_slice($source->values, 0, self::MAX_VALUES) as $value) {
+                    $html .= '<div>– ' . self::h(self::shorten($value, 1000)) . '</div>';
+                }
+                if (count($source->values) > self::MAX_VALUES) {
+                    $html .= '<div class="warn">Dalších ' . (count($source->values) - self::MAX_VALUES) . ' údajů je jen v původním souboru.</div>';
+                }
+            }
+        }
+        return $html . ($segment['last'] ? '' : '<p><b>Další soubory dokladu jsou v dílu ' . self::h($nextPart) . '.</b></p>');
+    }
+
+    /** @param list<array{0:string,1:string}> $lines */
+    private static function linesHtml(array $lines): string
+    {
+        $html = '';
+        foreach ($lines as [$label, $value]) {
+            $html .= '<tr><td>' . self::h($label) . '</td><td>' . self::h(self::shorten($value, 1000)) . '</td></tr>';
+        }
+        return $html === '' ? '' : '<table>' . $html . '</table>';
+    }
+
+    private static function shorten(string $text, int $max = self::MAX_TEXT): string
+    {
+        return mb_strlen($text) > $max ? mb_substr($text, 0, $max) . '… (zkráceno)' : $text;
+    }
+
+    private static function h(string $text): string
+    {
+        return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    private static function partName(int $index, int $count): string
+    {
+        return $count > 1 ? 'podklady-' . ($index + 1) . '.pdf' : 'podklady.pdf';
+    }
+
+    private static function tooLarge(): DocumentMergeException
+    {
+        return new DocumentMergeException(DocumentMergeException::TOO_LARGE, 'Sloučené PDF se nevytvořilo: balíček by s ním překročil povolenou velikost.');
+    }
+
+    /** @param list<string> $files */
+    private static function tempFile(string $directory, array &$files): string
+    {
+        $file = @tempnam($directory, 'jdp_');
+        if ($file === false) {
+            throw new \RuntimeException('Nelze založit dočasný soubor sloučeného PDF.');
+        }
+        $files[] = $file;
+        return $file;
+    }
+}
