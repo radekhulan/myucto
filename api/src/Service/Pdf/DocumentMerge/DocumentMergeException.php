@@ -17,6 +17,12 @@ final class DocumentMergeException extends \RuntimeException
         parent::__construct($message, 0, $previous);
     }
 
+    /** Chyba, která nesouvisí s obsahem jednoho souboru (plný disk); nesmí se vydávat za poškozený doklad. */
+    public static function failed(string $detail): self
+    {
+        return new self(self::FAILED, 'Sloučené PDF se nepodařilo vytvořit.', new \RuntimeException($detail));
+    }
+
     public static function cancelled(): self
     {
         return new self(self::CANCELLED, 'Skládání sloučeného PDF bylo zrušeno.');

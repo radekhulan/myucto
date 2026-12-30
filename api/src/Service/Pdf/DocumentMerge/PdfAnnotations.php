@@ -38,8 +38,6 @@ final class PdfAnnotations
 
     /** Na straně nic nezobrazují. */
     private const SILENT = ['Link', 'Popup', 'PrinterMark', 'TrapNet'];
-    /** Obsah je vidět až po otevření, na straně jen značka. */
-    private const ICONS = ['Text', 'FileAttachment'];
     private const LABELS = [
         'Text' => 'poznámka', 'FreeText' => 'text', 'Stamp' => 'razítko', 'Highlight' => 'zvýraznění', 'Underline' => 'podtržení',
         'Squiggly' => 'podtržení', 'StrikeOut' => 'přeškrtnutí', 'Ink' => 'kresba', 'Line' => 'čára', 'Square' => 'obdélník', 'Circle' => 'elipsa',
@@ -47,6 +45,8 @@ final class PdfAnnotations
         'Watermark' => 'vodoznak', 'Redact' => 'začernění',
     ];
     private const PARENT_DEPTH = 32;
+    /** Delší hodnota se na oddělovací straně stejně zkrátí. */
+    private const TEXT_BYTES = 8000;
 
     /** @var list<array{0:int,1:list<float>}> vzhledy k nakreslení v pořadí: číslo objektu a matice */
     public private(set) array $drawings = [];
@@ -60,12 +60,18 @@ final class PdfAnnotations
         private readonly int $page,
         private readonly int $rotation,
         private readonly bool $staleAppearances,
+        private readonly PdfLayers $layers,
+        private readonly int $maxValues,
     ) {}
 
-    /** @param bool $staleAppearances formulář žádá prohlížeč o překreslení polí, uložený vzhled nemusí platit */
-    public static function of(Page $page, int $number, PdfParser $parser, bool $staleAppearances): self
+    /**
+     * @param bool $staleAppearances formulář žádá prohlížeč o překreslení polí, uložený vzhled nemusí platit
+     * @param int $maxValues kolik údajů se ještě vypíše slovy
+     * @param \Closure():void $tick
+     */
+    public static function of(Page $page, int $number, PdfParser $parser, bool $staleAppearances, PdfLayers $layers, int $maxValues, \Closure $tick): self
     {
-        $result = new self($parser, $number, $page->getRotation(), $staleAppearances);
+        $result = new self($parser, $number, $page->getRotation(), $staleAppearances, $layers, $maxValues);
         try {
             $list = $result->get($page->getPageDictionary(), 'Annots');
             $entries = $list instanceof PdfNull ? [] : PdfArray::ensure($list)->value;
@@ -73,6 +79,7 @@ final class PdfAnnotations
             $entries = [new PdfArray()];
         }
         foreach ($entries as $entry) {
+            $tick();
             try {
                 $annotation = $result->resolve($entry);
                 if (!$annotation instanceof PdfNull) {
@@ -91,7 +98,7 @@ final class PdfAnnotations
     {
         $subtype = self::name($this->get($annotation, 'Subtype'));
         $flags = $this->integer($annotation, 'F');
-        if (in_array($subtype, self::SILENT, true) || ($flags & self::HIDDEN) !== 0) {
+        if (in_array($subtype, self::SILENT, true) || ($flags & self::HIDDEN) !== 0 || $this->layers->hides(PdfDictionary::get($annotation, 'OC'))) {
             return;
         }
         $rectangle = Rectangle::byPdfArray($this->get($annotation, 'Rect'), $this->parser);
@@ -113,8 +120,9 @@ final class PdfAnnotations
         }
         $label = self::LABELS[$subtype] ?? 'anotace ' . $subtype;
         $text = $this->text($this->get($annotation, 'Contents'));
-        if ($text !== '' && (!$drawn || !$complete || in_array($subtype, self::ICONS, true))) {
-            $this->values[] = $this->at($label . ': ' . $text . $note);
+        // Komentář je u značky vidět až po otevření; jen textové pole ho má přímo na straně.
+        if ($text !== '' && !($subtype === 'FreeText' && $drawn && $complete)) {
+            $this->describe($label . ': ' . $text . $note);
         }
         if ((!$drawn && !($text !== '' && in_array($subtype, ['Text', 'FreeText'], true))) || $subtype === 'FileAttachment') {
             $this->missing[] = $this->at($label . $note);
@@ -124,7 +132,7 @@ final class PdfAnnotations
     /**
      * Zařadí vzhled anotace ke kreslení.
      *
-     * @param bool $complete vzhled má vlastní písma, takže se vykreslí celý
+     * @param bool $complete vzhled obsahuje text nebo obrázek a má k nim písma, takže hodnotu opravdu ukáže
      */
     private function draw(PdfDictionary $annotation, Rectangle $rectangle, bool $noRotate, bool &$complete): bool
     {
@@ -152,7 +160,7 @@ final class PdfAnnotations
         if ($number === null || !$appearance instanceof PdfStream || self::name($this->get($appearance->value, 'Subtype')) !== 'Form') {
             return false;
         }
-        $complete = $this->get($appearance->value, 'Resources') instanceof PdfDictionary;
+        $complete = $this->showsContent($appearance, self::name($this->inherited($annotation, 'FT')) !== 'Btn');
         $box = Rectangle::byPdfArray($this->get($appearance->value, 'BBox'), $this->parser);
         $matrix = $this->get($appearance->value, 'Matrix');
         $matrix = $matrix instanceof PdfArray && count($matrix->value) === 6
@@ -187,13 +195,20 @@ final class PdfAnnotations
         $type = self::name($this->inherited($widget, 'FT'));
         $flags = $this->inherited($widget, 'Ff');
         $flags = $flags instanceof PdfNumeric ? (int) $flags->value : 0;
-        // Podpis se u kopie označí zvlášť; tlačítko údaj nenese.
-        if ($shown || $type === 'Sig' || ($type === 'Btn' && ($flags & self::FIELD_PUSH_BUTTON) !== 0)) {
+        if ($shown) {
+            return;
+        }
+        if ($type === 'Sig' || ($type === 'Btn' && ($flags & self::FIELD_PUSH_BUTTON) !== 0)) {
+            // Údaj nenesou, ale jejich vzhled na kopii chybí. Netisknutelné tlačítko bývá jen ovládací prvek.
+            if (!$drawn && $this->get($widget, 'AP') instanceof PdfDictionary) {
+                $type === 'Btn' && $note !== '' ? $this->describe('tlačítko' . $note)
+                    : $this->missing[] = $this->at(($type === 'Sig' ? 'viditelný podpis' : 'tlačítko') . $note);
+            }
             return;
         }
         if ($type === 'Btn') {
             $state = self::name($this->get($widget, 'AS')) ?? self::name($this->inherited($widget, 'V'));
-            $value = $state === null || $state === 'Off' || $drawn ? '' : 'zaškrtnuto (' . $state . ')';
+            $value = $state === null || $state === 'Off' ? '' : 'zaškrtnuto (' . $state . ')';
         } else {
             $raw = $this->inherited($widget, 'V');
             $value = $raw instanceof PdfStream ? $this->decode($raw->getUnfilteredStream()) : $this->text($raw);
@@ -203,8 +218,45 @@ final class PdfAnnotations
         }
         if ($value !== '') {
             $name = $this->fieldName($widget);
-            $this->values[] = $this->at('pole' . ($name !== '' ? ' „' . $name . '“' : '') . ': ' . $value . $note);
+            $this->describe('pole' . ($name !== '' ? ' „' . $name . '“' : '') . ': ' . $value . $note);
         }
+    }
+
+    private function describe(string $text): void
+    {
+        if (count($this->values) < $this->maxValues) {
+            $this->values[] = $this->at($text);
+        } else {
+            $this->missing[] = 'další údaje z polí a poznámek, vypsaná je jen část';
+        }
+    }
+
+    /**
+     * Vzhled má všechna písma a obrázky, které používá.
+     *
+     * @param bool $needsText musí i něco vypisovat; u zaškrtávacího pole stačí kresba
+     */
+    private function showsContent(PdfStream $appearance, bool $needsText): bool
+    {
+        try {
+            $content = $appearance->getUnfilteredStream();
+        } catch (\Exception) {
+            return false;
+        }
+        $resources = $this->get($appearance->value, 'Resources');
+        $has = function (string $kind, array $names) use ($resources): bool {
+            $list = $resources instanceof PdfDictionary ? $this->get($resources, $kind) : null;
+            foreach ($names as $name) {
+                if (!$list instanceof PdfDictionary || $this->get($list, $name) instanceof PdfNull) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        $fonts = preg_match_all('~/([^\s/<>\[\]()]+)\s+[-+.\d]+\s+Tf\b~', $content, $m) > 0 ? array_unique($m[1]) : [];
+        $objects = preg_match_all('~/([^\s/<>\[\]()]+)\s+Do\b~', $content, $m) > 0 ? array_unique($m[1]) : [];
+        $text = preg_match('~[)>\]]\s*(?:Tj|TJ|\'|")~', $content) === 1;
+        return (!$needsText || $objects !== [] || ($text && $fonts !== [])) && $has('Font', $fonts) && $has('XObject', $objects);
     }
 
     private function fieldName(PdfDictionary $field): string
@@ -294,6 +346,7 @@ final class PdfAnnotations
     /** Text PDF: UTF-16BE nebo UTF-8 se značkou, jinak PDFDocEncoding. */
     private function decode(string $bytes): string
     {
+        $bytes = substr($bytes, 0, self::TEXT_BYTES);
         if (str_starts_with($bytes, "\xFE\xFF")) {
             $text = mb_convert_encoding(substr($bytes, 2), 'UTF-8', 'UTF-16BE');
         } elseif (str_starts_with($bytes, "\xEF\xBB\xBF")) {

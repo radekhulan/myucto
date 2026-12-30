@@ -15,9 +15,10 @@ final class SyntheticPdf
      * @param array<int,string> $objects další objekty
      * @param array{0:int,1:int} $size rozměr strany v bodech
      * @param ?SyntheticPdfEncryption $encryption zamčení souboru
+     * @param list<int> $hybrid objekty dostupné jen přes komprimovanou část hybridní tabulky (/XRefStm)
      * @param bool $compressed PDF 1.5 s komprimovanou tabulkou odkazů a objekty v object streamu
      */
-    public static function build(array $texts, string $page = '', array $objects = [], array $size = [595, 842], bool $compressed = false, string $catalog = '', ?string $contents = null, string $resources = '', ?SyntheticPdfEncryption $encryption = null): string
+    public static function build(array $texts, string $page = '', array $objects = [], array $size = [595, 842], bool $compressed = false, string $catalog = '', ?string $contents = null, string $resources = '', ?SyntheticPdfEncryption $encryption = null, array $hybrid = []): string
     {
         $all = [1 => "<</Type/Catalog/Pages 2 0 R{$catalog}>>", 3 => '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'];
         $kids = '';
@@ -29,7 +30,7 @@ final class SyntheticPdf
             $all[$id + 1] = self::stream("BT /F 12 Tf 40 40 Td ({$text}) Tj ET");
         }
         $all[2] = '<</Type/Pages/Kids[' . $kids . ']/Count ' . count($texts) . '>>';
-        return self::assemble($objects + $all, $compressed, $encryption);
+        return self::assemble($objects + $all, $compressed, $encryption, $hybrid);
     }
 
     public static function stream(string $data, string $dictionary = ''): string
@@ -38,15 +39,15 @@ final class SyntheticPdf
     }
 
     /** @param array<int,string> $objects */
-    private static function assemble(array $objects, bool $compressed, ?SyntheticPdfEncryption $encryption): string
+    private static function assemble(array $objects, bool $compressed, ?SyntheticPdfEncryption $encryption, array $hybrid): string
     {
         ksort($objects);
         $last = max(array_keys($objects));
         $packed = [];
-        if ($compressed) {
+        if ($compressed || $hybrid !== []) {
             $head = $body = '';
             foreach ($objects as $id => $object) {
-                if (!str_contains($object, "stream\n")) {
+                if ($hybrid === [] ? !str_contains($object, "stream\n") : in_array($id, $hybrid, true)) {
                     $packed[$id] = count($packed);
                     $head .= $id . ' ' . strlen($body) . ' ';
                     $body .= $object . "\n";
@@ -71,6 +72,15 @@ final class SyntheticPdf
                 $offsets[$id] = strlen($pdf);
                 $pdf .= "{$id} 0 obj\n{$object}\nendobj\n";
             }
+        }
+        if ($hybrid !== []) {
+            $rows = $index = '';
+            foreach ($packed as $id => $position) {
+                $index .= $id . ' 1 ';
+                $rows .= pack('CNn', 2, $container, $position);
+            }
+            $trailer .= '/XRefStm ' . strlen($pdf);
+            $pdf .= ($last + 1) . " 0 obj\n" . self::stream($rows, '/Type/XRef/Size ' . ($last + 2) . "/Index[{$index}]/Root 1 0 R/W[1 4 2]") . "\nendobj\n";
         }
         $start = strlen($pdf);
         if (!$compressed) {

@@ -19,17 +19,18 @@ use setasign\Fpdi\PdfParser\Type\PdfToken;
 use setasign\Fpdi\PdfParser\Type\PdfType;
 
 /**
- * Pracovní kopie PDF, které jde otevřít bez hesla, ale je zašifrované (heslo vlastníka jen omezuje
- * oprávnění; tak zamykají faktury některé fakturační systémy). Klíč z prázdného hesla počítá
+ * Pracovní kopie PDF, které bezplatné FPDI nepřečte: s komprimovanou nebo hybridní tabulkou odkazů
+ * (PDF 1.5 a novější) a zašifrované, které jde otevřít bez hesla. Heslo vlastníka totiž jen omezuje
+ * oprávnění a faktury tak zamykají některé fakturační systémy. Klíč z prázdného hesla počítá
  * {@see PdfStandardDecryptor}, jiné heslo se nezkouší.
  *
- * FPDI zašifrovaný soubor odmítne už při čtení tabulky odkazů, proto si ji třída čte sama (klasickou
- * i komprimovanou) a objekty potřebné ke kopírování stran zapíše dešifrované do nového PDF.
+ * Tabulku odkazů si třída čte sama a objekty potřebné ke kopírování stran zapíše do nového PDF
+ * beze změny obsahu, takže se nic neztratí ani z formulářových polí.
  */
-final class PdfUnlocker
+final class PdfRewriter
 {
     /** Z katalogu se přenáší jen to, co ovlivní vzhled stran; přílohy ani metadata ne. */
-    private const CATALOG_KEYS = ['Type', 'Pages', 'AcroForm', 'NeedsRendering'];
+    private const CATALOG_KEYS = ['Type', 'Pages', 'AcroForm', 'NeedsRendering', 'OCProperties'];
     /** Na vzhled nemají vliv a mohou mít vlastní šifrování: metadata, přiložený soubor, data formuláře XFA. */
     private const SKIPPED_KEYS = ['Metadata', 'FS', 'XFA'];
     private const MAX_REFERENCES = 32;
@@ -37,8 +38,9 @@ final class PdfUnlocker
     private const MAX_XREF_SECTIONS = 1000;
     private const MAX_OBJECT_STREAM = 64 * 1024 * 1024;
     private const CACHED_OBJECT_STREAMS = 16;
-    /** Data proudu, jejich kopie bez inicializačního vektoru a výsledek, s rezervou. */
-    private const MEMORY_PER_STREAM_BYTE = 3.5;
+    /** Data proudu při čtení; u šifrovaného i kopie bez inicializačního vektoru a výsledek. S rezervou. */
+    private const MEMORY_PER_BYTE = 2.2;
+    private const MEMORY_PER_ENCRYPTED_BYTE = 3.5;
     private const MEMORY_RESERVE = 32 * 1024 * 1024;
 
     private PdfParser $parser;
@@ -58,16 +60,18 @@ final class PdfUnlocker
     /**
      * @param float $seconds nejdelší doba; RC4 počítá PHP, řádově jednotky MB za sekundu
      * @param \Closure():void $tick
-     * @return ?string null = v cílovém souboru je dešifrovaná kopie, jinak důvod {@see MergeSource::REASONS}
+     * @return ?string null = v cílovém souboru je kopie, jinak důvod {@see MergeSource::REASONS}
      */
-    public static function unlock(string $source, string $target, float $seconds, \Closure $tick): ?string
+    public static function rewrite(string $source, string $target, float $seconds, \Closure $tick): ?string
     {
+        $rewriter = null;
         try {
-            return (new self($source))->write($target, microtime(true) + $seconds, $tick);
+            $rewriter = new self($source);
+            return $rewriter->write($target, microtime(true) + $seconds, $tick);
         } catch (DocumentMergeException $e) {
             throw $e;
         } catch (\Exception | \TypeError | \ValueError) {
-            return MergeSource::UNKNOWN_ENCRYPTION;
+            return isset($rewriter?->trailer?->value['Encrypt']) ? MergeSource::UNKNOWN_ENCRYPTION : MergeSource::DAMAGED;
         }
     }
 
@@ -76,27 +80,29 @@ final class PdfUnlocker
     {
         $this->readEntries();
         $trailer = $this->trailer ?? throw new \UnexpectedValueException('PDF nemá trailer.');
-        $encryption = $this->resolve(PdfDictionary::get($trailer, 'Encrypt'));
-        if (!$encryption instanceof PdfDictionary || !$this->isSupported($encryption)) {
-            return MergeSource::UNKNOWN_ENCRYPTION;
+        if (isset($trailer->value['Encrypt'])) {
+            $encryption = $this->resolve($trailer->value['Encrypt']);
+            if (!$encryption instanceof PdfDictionary || !$this->isSupported($encryption)) {
+                return MergeSource::UNKNOWN_ENCRYPTION;
+            }
+            // Dešifrátor hledá slovník a identifikátor v celém souboru; dostane jen je, aby se velké PDF nečetlo do paměti.
+            $id = $this->resolve(PdfDictionary::get($trailer, 'ID'));
+            $this->decryptor = PdfStandardDecryptor::fromPdf("%PDF-1.7\n1 0 obj\n" . $this->direct($encryption) . "\nendobj\ntrailer\n<</ID "
+                . ($id instanceof PdfArray ? $this->direct($id) : '[]') . '/Encrypt 1 0 R>>');
+            if ($this->decryptor === null) {
+                return MergeSource::ENCRYPTED;
+            }
         }
-        // Dešifrátor hledá slovník a identifikátor v celém souboru; dostane jen je, aby se velké PDF nečetlo do paměti.
-        $id = $this->resolve(PdfDictionary::get($trailer, 'ID'));
-        $decryptor = PdfStandardDecryptor::fromPdf("%PDF-1.7\n1 0 obj\n" . $this->direct($encryption) . "\nendobj\ntrailer\n<</ID "
-            . ($id instanceof PdfArray ? $this->direct($id) : '[]') . '/Encrypt 1 0 R>>');
-        if ($decryptor === null) {
-            return MergeSource::ENCRYPTED;
-        }
-        $this->decryptor = $decryptor;
+        $perByte = $this->decryptor === null ? self::MEMORY_PER_BYTE : self::MEMORY_PER_ENCRYPTED_BYTE;
 
         $file = fopen($target, 'wb');
         if ($file === false) {
-            throw new DocumentMergeException(DocumentMergeException::FAILED, 'Sloučené PDF se nepodařilo vytvořit.', new \RuntimeException('Dešifrovanou kopii nelze uložit.'));
+            throw DocumentMergeException::failed('Pracovní kopii PDF nelze uložit.');
         }
         $position = 0;
         $write = static function (string $bytes) use ($file, &$position): void {
-            if (fwrite($file, $bytes) !== strlen($bytes)) {
-                throw new DocumentMergeException(DocumentMergeException::FAILED, 'Sloučené PDF se nepodařilo vytvořit.', new \RuntimeException('Dešifrovanou kopii nelze uložit.'));
+            if (@fwrite($file, $bytes) !== strlen($bytes)) {
+                throw DocumentMergeException::failed('Pracovní kopii PDF nelze uložit.');
             }
             $position += strlen($bytes);
         };
@@ -128,10 +134,7 @@ final class PdfUnlocker
                         $queue[] = $reference;
                     }
                 }
-                $decrypt = static function (string $bytes) use ($decryptor, $number, $generation, $encrypted): string {
-                    return !$encrypted || $bytes === '' ? $bytes : ($decryptor->decryptStream($bytes, $number, $generation)
-                        ?? throw new \UnexpectedValueException('Data PDF nejde dešifrovat.'));
-                };
+                $decrypt = fn (string $bytes): string => $encrypted ? $this->decrypt($bytes, $number, $generation) : $bytes;
                 if ($dictionary instanceof PdfDictionary && isset($dictionary->value['ByteRange'])) {
                     // Hodnota podpisu se nešifruje a na straně není vidět.
                     unset($dictionary->value['Contents']);
@@ -139,17 +142,17 @@ final class PdfUnlocker
                 $offsets[$number] = $position;
                 $write($number . " 0 obj\n");
                 if ($value instanceof PdfStream) {
-                    if ($this->usesCryptFilter($dictionary)) {
+                    if ($this->decryptor !== null && $this->usesCryptFilter($dictionary)) {
                         return MergeSource::UNKNOWN_ENCRYPTION;
                     }
                     $length = $this->length($value);
                     $free = DocumentMergeLimits::freeMemory();
-                    if ($free !== null && $length * self::MEMORY_PER_STREAM_BYTE + self::MEMORY_RESERVE > $free) {
+                    if ($free !== null && $length * $perByte + self::MEMORY_RESERVE > $free) {
                         return MergeSource::TOO_LARGE;
                     }
                     $data = $value->getStream();
                     // Nepravdivou délku pozná až načtení proudu.
-                    if ($free !== null && strlen($data) > $length && strlen($data) * self::MEMORY_PER_STREAM_BYTE + self::MEMORY_RESERVE > $free) {
+                    if ($free !== null && strlen($data) > $length && strlen($data) * $perByte + self::MEMORY_RESERVE > $free) {
                         return MergeSource::TOO_LARGE;
                     }
                     $data = $decrypt($data);
@@ -173,6 +176,12 @@ final class PdfUnlocker
         } finally {
             fclose($file);
         }
+    }
+
+    private function decrypt(string $bytes, int $number, int $generation): string
+    {
+        return $this->decryptor === null || $bytes === '' ? $bytes
+            : ($this->decryptor->decryptStream($bytes, $number, $generation) ?? throw new \UnexpectedValueException('Data PDF nejde dešifrovat.'));
     }
 
     /** Proudy i řetězce musí mít stejné šifrování, které dešifrátor umí. */
@@ -246,27 +255,39 @@ final class PdfUnlocker
             if (count($seen) > self::MAX_XREF_SECTIONS) {
                 throw new \LengthException('Tabulka odkazů má příliš mnoho částí.');
             }
-            $value = $this->valueAt($this->parser, $offset + $this->base);
-            $dictionary = match (true) {
-                $value instanceof PdfToken && $value->value === 'xref'                       => $this->readTable($offset + $this->base),
-                $value instanceof PdfIndirectObject && $value->value instanceof PdfStream => $this->readXrefStream($value->value),
-                default => throw new \UnexpectedValueException('Tabulka odkazů na uvedené pozici není.'),
-            };
+            [$entries, $dictionary] = $this->readSection($offset);
             $this->trailer ??= $dictionary;
-            // Skrytá komprimovaná část platí před starší tabulkou.
-            foreach (['XRefStm', 'Prev'] as $key) {
-                $next = PdfDictionary::get($dictionary, $key);
-                if ($next instanceof PdfNumeric) {
-                    $queue[] = (int) $next->value;
-                }
+            $hybrid = PdfDictionary::get($dictionary, 'XRefStm');
+            if ($hybrid instanceof PdfNumeric) {
+                // Objekty z komprimované části uvádí hybridní tabulka jako volné, skutečnou pozici má až tato část.
+                $used = array_filter($entries, static fn (array $e): bool => $e[0] !== 0);
+                $entries = $used + $this->readSection((int) $hybrid->value)[0] + $entries;
+            }
+            $this->entries += $entries;
+            $next = PdfDictionary::get($dictionary, 'Prev');
+            if ($next instanceof PdfNumeric) {
+                $queue[] = (int) $next->value;
             }
         }
     }
 
-    private function readTable(int $position): PdfDictionary
+    /** @return array{0:array<int, array{0:int,1:int,2:int}>, 1:PdfDictionary} */
+    private function readSection(int $offset): array
+    {
+        $value = $this->valueAt($this->parser, $offset + $this->base);
+        return match (true) {
+            $value instanceof PdfToken && $value->value === 'xref'                    => $this->readTable($offset + $this->base),
+            $value instanceof PdfIndirectObject && $value->value instanceof PdfStream => $this->readXrefStream($value->value),
+            default => throw new \UnexpectedValueException('Tabulka odkazů na uvedené pozici není.'),
+        };
+    }
+
+    /** @return array{0:array<int, array{0:int,1:int,2:int}>, 1:PdfDictionary} */
+    private function readTable(int $position): array
     {
         $text = (string) file_get_contents($this->path, false, null, $position, self::MAX_XREF_BYTES);
         $at = 4;
+        $entries = [];
         while (preg_match('/\G\s*(\d+)\s+(\d+)\s+(?=\d|t)/', $text, $m, 0, $at) === 1) {
             $at += strlen($m[0]);
             for ($number = (int) $m[1], $end = $number + (int) $m[2]; $number < $end; $number++) {
@@ -274,16 +295,17 @@ final class PdfUnlocker
                     throw new \UnexpectedValueException('Tabulka odkazů je neúplná.');
                 }
                 $at += strlen($entry[0]);
-                $this->entries[$number] ??= [$entry[3] === 'n' ? 1 : 0, (int) $entry[1], (int) $entry[2]];
+                $entries[$number] ??= [$entry[3] === 'n' ? 1 : 0, (int) $entry[1], (int) $entry[2]];
             }
         }
         if (preg_match('/\G\s*trailer/', $text, $m, 0, $at) !== 1) {
             throw new \UnexpectedValueException('PDF nemá trailer.');
         }
-        return PdfDictionary::ensure($this->valueAt($this->parser, $position + $at + strlen($m[0])));
+        return [$entries, PdfDictionary::ensure($this->valueAt($this->parser, $position + $at + strlen($m[0])))];
     }
 
-    private function readXrefStream(PdfStream $stream): PdfDictionary
+    /** @return array{0:array<int, array{0:int,1:int,2:int}>, 1:PdfDictionary} */
+    private function readXrefStream(PdfStream $stream): array
     {
         $dictionary = $stream->value;
         if ($this->name(PdfDictionary::get($dictionary, 'Type')) !== 'XRef') {
@@ -299,6 +321,7 @@ final class PdfUnlocker
         }
         $data = $this->inflate($dictionary, $stream->getStream(), self::MAX_XREF_BYTES);
         $at = 0;
+        $entries = [];
         $read = static function (int $width) use ($data, &$at): int {
             $value = 0;
             for ($i = 0; $i < $width; $i++) {
@@ -309,10 +332,10 @@ final class PdfUnlocker
         foreach (array_chunk($index, 2) as [$first, $count]) {
             for ($number = $first; $number < $first + $count && $at + $row <= strlen($data); $number++) {
                 $kind = $widths[0] === 0 ? 1 : $read($widths[0]);
-                $this->entries[$number] ??= [$kind, $read($widths[1]), $read($widths[2])];
+                $entries[$number] ??= [$kind, $read($widths[1]), $read($widths[2])];
             }
         }
-        return $dictionary;
+        return [$entries, $dictionary];
     }
 
     /** @return array{0:PdfType, 1:int, 2:bool} [hodnota, generace, je zašifrovaná sama] */
@@ -349,7 +372,7 @@ final class PdfUnlocker
         if ($this->usesCryptFilter($stream->value) || $this->length($stream) > self::MAX_OBJECT_STREAM) {
             throw new \UnexpectedValueException('Object stream nejde přečíst.');
         }
-        $data = $this->decryptor?->decryptStream($stream->getStream(), $number, $generation) ?? throw new \UnexpectedValueException('Data PDF nejde dešifrovat.');
+        $data = $this->decrypt($stream->getStream(), $number, $generation);
         $data = $this->inflate($stream->value, $data, self::MAX_OBJECT_STREAM);
         $first = (int) PdfNumeric::ensure($this->resolve(PdfDictionary::get($stream->value, 'First')))->value;
         $header = array_map(intval(...), preg_split('/\s+/', trim(substr($data, 0, $first)), -1, PREG_SPLIT_NO_EMPTY) ?: []);

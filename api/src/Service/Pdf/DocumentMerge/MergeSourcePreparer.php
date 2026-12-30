@@ -14,6 +14,8 @@ final class MergeSourcePreparer
 {
     /** Bitmapa a její otočená kopie podle EXIF, 4 bajty na pixel. */
     private const IMAGE_BYTES_PER_PIXEL = 8;
+    /** Převodník drží soubor i jeho kopie pro čtení EXIF. */
+    private const IMAGE_COPIES = 5;
     private const IMAGE_RESERVE = 32 * 1024 * 1024;
     /** Delší hrana obrázku zmenšeného přes Imagick (px). */
     private const IMAGE_EDGE = 3200;
@@ -41,88 +43,78 @@ final class MergeSourcePreparer
             return MergeSource::skipped(MergeSource::TOO_LARGE);
         }
         if (!PdfBytes::isPdf($head)) {
-            return $this->image($path, $head, $limits, $tempFile);
+            return $this->image($path, $head, $size, $limits, $tempFile);
         }
-        [$signed, $encrypted] = self::scan($path);
-        try {
-            $source = $this->copy($path, $signed, $limits, $tempFile);
-            if ($source->reason !== MergeSource::ENCRYPTED) {
+        [$signed, $rewrite] = self::scan($path);
+        if (!$rewrite) {
+            $source = $this->copy($path, $signed, $limits, $tempFile, $tick);
+            if ($source !== null && in_array($source->reason, [null, MergeSource::TOO_LARGE], true)) {
                 return $source;
             }
-            $encrypted = true;
-        } catch (CrossReferenceException) {
-            // Komprimovaná tabulka odkazů.
         }
+        $timed = static function (\Closure $work) use (&$convertSeconds, $limits): mixed {
+            $started = microtime(true);
+            try {
+                return $work(min($limits->convertFileSeconds, $convertSeconds));
+            } finally {
+                $convertSeconds -= microtime(true) - $started;
+                gc_collect_cycles();
+            }
+        };
         $target = $tempFile();
-        if ($encrypted) {
-            return $this->unlocked($path, $target, $signed, $limits, $convertSeconds, $tempFile, $tick);
+        $reason = $timed(static fn (float $seconds): ?string => PdfRewriter::rewrite($path, $target, $seconds, $tick));
+        $source = $reason === null ? $this->copy($target, $signed, $limits, $tempFile, $tick) : MergeSource::skipped($reason);
+        if ($source !== null && $source->reason !== MergeSource::DAMAGED) {
+            return $source;
         }
-        $started = microtime(true);
-        $converted = $this->converter->convert($path, $target, min($limits->convertFileSeconds, $convertSeconds), $tick);
-        $convertSeconds -= microtime(true) - $started;
-        try {
-            return $converted ? $this->copy($target, $signed, $limits, $tempFile) : MergeSource::skipped(MergeSource::NOT_CONVERTIBLE);
-        } catch (CrossReferenceException) {
-            return MergeSource::skipped(MergeSource::NOT_CONVERTIBLE);
-        }
+        // Poškozený soubor umí opravit Poppler, část údajů z formulářů ale při tom zahodí.
+        $target = $tempFile();
+        $converted = $timed(fn (float $seconds): bool => $this->converter->convert($path, $target, $seconds, $tick));
+        $source = $converted ? $this->copy($target, $signed, $limits, $tempFile, $tick) : null;
+        return match (true) {
+            $source === null         => MergeSource::skipped(MergeSource::DAMAGED),
+            $source->reason !== null => $source,
+            default                  => $source->withMissing('soubor byl poškozený a před vložením se opravil, údaje z polí a poznámky nemusí být úplné'),
+        };
     }
 
     /**
-     * Zamčené PDF, které se otevře bez hesla: kopíruje se z dešifrované pracovní kopie.
-     *
      * @param \Closure():string $tempFile
      * @param \Closure():void $tick
+     * @return ?MergeSource null = FPDI tabulku odkazů nepřečte
      */
-    private function unlocked(string $path, string $target, bool $signed, DocumentMergeLimits $limits, float &$convertSeconds, \Closure $tempFile, \Closure $tick): MergeSource
+    private function copy(string $path, bool $signed, DocumentMergeLimits $limits, \Closure $tempFile, \Closure $tick): ?MergeSource
     {
-        $started = microtime(true);
         try {
-            $reason = PdfUnlocker::unlock($path, $target, min($limits->convertFileSeconds, $convertSeconds), $tick);
-        } finally {
-            $convertSeconds -= microtime(true) - $started;
-            gc_collect_cycles();
-        }
-        try {
-            return $reason === null ? $this->copy($target, $signed, $limits, $tempFile) : MergeSource::skipped($reason);
+            return PdfCopySource::prepare($path, $signed, $limits->fileCost, $tempFile, $tick);
         } catch (CrossReferenceException) {
-            return MergeSource::skipped(MergeSource::UNKNOWN_ENCRYPTION);
-        }
-    }
-
-    /**
-     * @param \Closure():string $tempFile
-     * @throws CrossReferenceException komprimovaná tabulka odkazů
-     */
-    private function copy(string $path, bool $signed, DocumentMergeLimits $limits, \Closure $tempFile): MergeSource
-    {
-        try {
-            return PdfCopySource::prepare($path, $signed, $limits->fileCost, $tempFile);
+            return null;
         } finally {
             // FPDI drží zdroj otevřený přes cyklické odkazy; u stovek souborů by došly popisovače.
             gc_collect_cycles();
         }
     }
 
-    /** @return array{0:bool, 1:bool} [podepsané, zašifrované]; soubor se čte po částech */
+    /** @return array{0:bool, 1:bool} [podepsané, FPDI ho samo úplně nepřečte: šifrované nebo hybridní]; soubor se čte po částech */
     private static function scan(string $path): array
     {
-        $signed = $encrypted = false;
+        $signed = $rewrite = false;
         $file = fopen($path, 'rb');
         $carry = '';
         while ($file !== false && !feof($file)) {
             $bytes = $carry . fread($file, self::SCAN_CHUNK);
             $signed = $signed || preg_match('~/ByteRange\s*\[\s*\d+\s+\d+\s+\d+\s+\d+\s*\]~', $bytes) === 1;
-            $encrypted = $encrypted || preg_match('~/Encrypt\s*(?:<<|\d+\s+\d+\s+R)~', $bytes) === 1;
+            $rewrite = $rewrite || preg_match('~/Encrypt\s*(?:<<|\d+\s+\d+\s+R)|/XRefStm\s+\d~', $bytes) === 1;
             $carry = substr($bytes, -self::SCAN_OVERLAP);
         }
         if ($file !== false) {
             fclose($file);
         }
-        return [$signed, $encrypted];
+        return [$signed, $rewrite];
     }
 
     /** @param \Closure():string $tempFile */
-    private function image(string $path, string $head, DocumentMergeLimits $limits, \Closure $tempFile): MergeSource
+    private function image(string $path, string $head, int $size, DocumentMergeLimits $limits, \Closure $tempFile): MergeSource
     {
         $mime = $this->images->detectImageMime($head);
         if ($mime === null || !$this->images->isSupportedImage($mime)) {
@@ -136,7 +128,7 @@ final class MergeSourcePreparer
         $pixels = $info[0] * $info[1];
         $free = DocumentMergeLimits::freeMemory();
         $target = $tempFile();
-        if ($pixels > $limits->imagePixels || ($free !== null && $pixels * self::IMAGE_BYTES_PER_PIXEL + self::IMAGE_RESERVE > $free)) {
+        if ($pixels > $limits->imagePixels || ($free !== null && $pixels * self::IMAGE_BYTES_PER_PIXEL + $size * self::IMAGE_COPIES + self::IMAGE_RESERVE > $free)) {
             return RasterPdfWriter::write($path, $info, $target) || $this->shrink($path, $target, $tempFile)
                 ? MergeSource::copy($target, 1) : MergeSource::skipped(MergeSource::TOO_LARGE);
         }

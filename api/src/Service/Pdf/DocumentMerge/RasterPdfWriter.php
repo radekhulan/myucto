@@ -11,6 +11,9 @@ namespace MyInvoice\Service\Pdf\DocumentMerge;
 final class RasterPdfWriter
 {
     private const LONG_EDGE = 841.89;
+    /** Víc částí PNG skutečný obrázek nemá; každá zabírá paměť. */
+    private const MAX_PNG_CHUNKS = 100_000;
+    private const PALETTE_BYTES = 768;
 
     /**
      * @param array<int|string,mixed> $info výsledek getimagesize()
@@ -51,11 +54,12 @@ final class RasterPdfWriter
             $header = null;
             $palette = '';
             $data = [];
+            $chunks = 0;
             for ($offset = 8; $offset + 12 <= $size; $offset += $length + 12) {
                 fseek($file, $offset);
                 $chunk = unpack('Nlength/a4type', (string) fread($file, 8));
                 $length = $chunk['length'];
-                if ($offset + 12 + $length > $size) {
+                if ($offset + 12 + $length > $size || ++$chunks > self::MAX_PNG_CHUNKS || ($chunk['type'] === 'PLTE' && $length > self::PALETTE_BYTES)) {
                     return false;
                 }
                 if ($chunk['type'] === 'IHDR' && $length === 13) {

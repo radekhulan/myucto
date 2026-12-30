@@ -32,8 +32,8 @@ final class DocumentMergeService
     /** Nejdelší výčet na titulní straně; úplný stav nesou oddělovací strany. */
     private const MAX_LISTED = 300;
     private const MAX_TEXT = 4000;
-    /** Vypsané hodnoty jednoho souboru na oddělovací straně. */
-    private const MAX_VALUES = 500;
+    /** mPDF odmítne víc než 1 000 000 bajtů HTML najednou. */
+    private const HTML_CHUNK = 200_000;
 
     public function __construct(private readonly MergeSourcePreparer $preparer) {}
 
@@ -88,7 +88,7 @@ final class DocumentMergeService
         } catch (\Throwable $e) {
             throw new DocumentMergeException(DocumentMergeException::FAILED, 'Sloučené PDF se nepodařilo vytvořit.', $e);
         } finally {
-            // Ve Windows nejde smazat soubor, který ještě někdo drží otevřený.
+            // Uvolní zdroje, které mPDF a FPDI drží otevřené přes cyklické odkazy.
             gc_collect_cycles();
             foreach ($done ? $temp : [...$temp, ...$outputs] as $file) {
                 @unlink($file);
@@ -137,15 +137,15 @@ final class DocumentMergeService
         $pdf->SetTitle($cover['title'] . (count($parts) > 1 ? ' – díl ' . ($n + 1) : ''));
         self::textPage($pdf);
         $pdf->Bookmark('Kontrolní seznam', 0);
-        $pdf->WriteHTML($n === 0 ? self::coverHtml($cover, $parts, $documents, $sources)
-            : '<h1>' . self::h($cover['title']) . '</h1><p>Díl ' . ($n + 1) . ' z ' . count($parts) . '. Kontrolní seznam je v prvním dílu '
-                . self::h(self::partName(0, count($parts))) . '.</p>');
+        self::writeHtml($pdf, $n === 0 ? self::coverHtml($cover, $parts, $documents, $sources)
+            : ['<h1>' . self::h($cover['title']) . '</h1><p>Díl ' . ($n + 1) . ' z ' . count($parts) . '. Kontrolní seznam je v prvním dílu '
+                . self::h(self::partName(0, count($parts))) . '.</p>']);
         foreach ($parts[$n] as $segment) {
             $tick();
             $document = $documents[$segment['document']];
             self::textPage($pdf);
             $pdf->Bookmark($document['folder'] . ($segment['continued'] ? ' (pokračování)' : ''), 0);
-            $pdf->WriteHTML(self::documentHtml($document, $segment, $sources[$segment['document']], self::partName($n + 1, count($parts))));
+            self::writeHtml($pdf, self::documentHtml($document, $segment, $sources[$segment['document']], self::partName($n + 1, count($parts))));
             foreach ($segment['files'] as $index) {
                 $tick();
                 $entry = $document['files'][$index]['entry'];
@@ -230,10 +230,11 @@ final class DocumentMergeService
      * @param list<list<array{document:int, files:list<int>, continued:bool, last:bool}>> $parts
      * @param list<array<string,mixed>> $documents
      * @param list<list<MergeSource>> $sources
+     * @return list<string> samostatné bloky HTML
      */
-    private static function coverHtml(array $cover, array $parts, array $documents, array $sources): string
+    private static function coverHtml(array $cover, array $parts, array $documents, array $sources): array
     {
-        $html = '<h1>' . self::h($cover['title']) . '</h1>' . self::linesHtml($cover['lines'] ?? [])
+        $html[] = '<h1>' . self::h($cover['title']) . '</h1>' . self::linesHtml($cover['lines'] ?? [])
             . '<p>Kopie souborů balíčku pro prohlížení a tisk. Rozhodující jsou původní soubory v balíčku; elektronický podpis platí jen v nich.</p>';
         $skipped = [];
         $incomplete = [];
@@ -246,25 +247,25 @@ final class DocumentMergeService
                 }
             }
         }
-        $html .= '<h2>Kontrolní seznam</h2>';
+        $html[] = '<h2>Kontrolní seznam</h2>';
         foreach ($cover['checklist'] ?? [] as [$text, $count, $labels]) {
-            $html .= '<div class="item"><b>' . (int) $count . '×</b> ' . self::h($text)
+            $html[] = '<div class="item"><b>' . (int) $count . '×</b> ' . self::h($text)
                 . ($labels !== '' ? ': ' . self::h(self::shorten($labels)) : '') . '</div>';
         }
-        foreach ([['Soubory, které nejsou ve sloučeném PDF (jsou jen v balíčku)', $skipped], ['Soubory, u kterých v kopii něco chybí', $incomplete]] as [$text, $lines]) {
-            $html .= '<div class="item"><b>' . count($lines) . '×</b> ' . $text . '</div>';
+        foreach ([['Soubory, které nejsou ve sloučeném PDF (jsou jen v balíčku)', $skipped], ['Soubory, jejichž kopie se od originálu liší', $incomplete]] as [$text, $lines]) {
+            $html[] = '<div class="item"><b>' . count($lines) . '×</b> ' . $text . '</div>';
             foreach (array_slice($lines, 0, self::MAX_LISTED) as $line) {
-                $html .= '<div class="path">' . self::h($line) . '</div>';
+                $html[] = '<div class="path">' . self::h($line) . '</div>';
             }
             if (count($lines) > self::MAX_LISTED) {
-                $html .= '<div>… a další ' . (count($lines) - self::MAX_LISTED) . ', viz oddělovací strany dokladů</div>';
+                $html[] = '<div>… a další ' . (count($lines) - self::MAX_LISTED) . ', viz oddělovací strany dokladů</div>';
             }
         }
         if (count($parts) > 1) {
-            $html .= '<h2>Počet dílů: ' . count($parts) . '</h2>';
+            $html[] = '<h2>Počet dílů: ' . count($parts) . '</h2>';
             foreach ($parts as $n => $segments) {
                 $folders = array_map(static fn (array $s): string => $documents[$s['document']]['folder'] . ($s['continued'] || !$s['last'] ? ' (část)' : ''), $segments);
-                $html .= '<div class="item"><b>Díl ' . ($n + 1) . '</b> (' . self::h(self::partName($n, count($parts))) . '): ' . self::h(implode(', ', $folders)) . '</div>';
+                $html[] = '<div class="item"><b>Díl ' . ($n + 1) . '</b> (' . self::h(self::partName($n, count($parts))) . '): ' . self::h(implode(', ', $folders)) . '</div>';
             }
         }
         return $html;
@@ -274,36 +275,48 @@ final class DocumentMergeService
      * @param array<string,mixed> $document
      * @param array{document:int, files:list<int>, continued:bool, last:bool} $segment
      * @param list<MergeSource> $sources
+     * @return list<string> samostatné bloky HTML
      */
-    private static function documentHtml(array $document, array $segment, array $sources, string $nextPart): string
+    private static function documentHtml(array $document, array $segment, array $sources, string $nextPart): array
     {
-        $html = '<h1>' . self::h($document['title']) . ($segment['continued'] ? ' (pokračování z předchozího dílu)' : '') . '</h1>'
+        $html[] = '<h1>' . self::h($document['title']) . ($segment['continued'] ? ' (pokračování z předchozího dílu)' : '') . '</h1>'
             . '<p class="path">' . self::h($document['folder']) . '</p>' . self::linesHtml($document['lines'] ?? []);
         if ($document['files'] === []) {
-            return $html . '<p>K dokladu není v balíčku žádný soubor.</p>';
+            return [...$html, '<p>K dokladu není v balíčku žádný soubor.</p>'];
         }
-        $html .= '<h2>Soubory</h2>';
+        $html[] = '<h2>Soubory</h2>';
         foreach ($segment['files'] as $index) {
             $source = $sources[$index];
-            $html .= '<div class="item"><span class="path">' . self::h($document['files'][$index]['entry']) . '</span> – ' . self::h(match (true) {
+            $html[] = '<div class="item"><span class="path">' . self::h($document['files'][$index]['entry']) . '</span> – ' . self::h(match (true) {
                 $source->reason !== null => 'nevloženo: ' . MergeSource::REASONS[$source->reason],
                 $source->signed          => 'počet stran: ' . $source->pages . ', kopie podepsaného PDF (platný podpis má jen originál)',
                 default                  => 'počet stran: ' . $source->pages,
             }) . '</div>';
             if ($source->missing !== []) {
-                $html .= '<div class="warn">V kopii chybí: ' . self::h(self::shorten(implode('; ', $source->missing))) . '. Úplný je jen původní soubor.</div>';
+                $html[] = '<div class="warn">Na kopii chybí nebo je jinak: ' . self::h(self::shorten(implode('; ', $source->missing))) . '. Úplný je jen původní soubor.</div>';
             }
             if ($source->values !== []) {
-                $html .= '<div>Údaje z polí a poznámek, které na kopii strany nejsou vidět:</div>';
-                foreach (array_slice($source->values, 0, self::MAX_VALUES) as $value) {
-                    $html .= '<div>– ' . self::h(self::shorten($value, 1000)) . '</div>';
-                }
-                if (count($source->values) > self::MAX_VALUES) {
-                    $html .= '<div class="warn">Dalších ' . (count($source->values) - self::MAX_VALUES) . ' údajů je jen v původním souboru.</div>';
+                $html[] = '<div>Údaje z polí a poznámek, které na kopii strany nejsou vidět:</div>';
+                foreach ($source->values as $value) {
+                    $html[] = '<div>– ' . self::h(self::shorten($value, 1000)) . '</div>';
                 }
             }
         }
-        return $html . ($segment['last'] ? '' : '<p><b>Další soubory dokladu jsou v dílu ' . self::h($nextPart) . '.</b></p>');
+        return $segment['last'] ? $html : [...$html, '<p><b>Další soubory dokladu jsou v dílu ' . self::h($nextPart) . '.</b></p>'];
+    }
+
+    /** @param list<string> $blocks */
+    private static function writeHtml(Mpdf $pdf, array $blocks): void
+    {
+        $html = '';
+        foreach ($blocks as $block) {
+            if (strlen($html) + strlen($block) > self::HTML_CHUNK) {
+                $pdf->WriteHTML($html);
+                $html = '';
+            }
+            $html .= $block;
+        }
+        $pdf->WriteHTML($html);
     }
 
     /** @param list<array{0:string,1:string}> $lines */
@@ -341,7 +354,7 @@ final class DocumentMergeService
     {
         $file = @tempnam($directory, 'jdp_');
         if ($file === false) {
-            throw new \RuntimeException('Nelze založit dočasný soubor sloučeného PDF.');
+            throw DocumentMergeException::failed('Nelze založit dočasný soubor sloučeného PDF.');
         }
         $files[] = $file;
         return $file;
