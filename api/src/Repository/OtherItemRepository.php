@@ -508,8 +508,8 @@ final class OtherItemRepository
                         a.amount, a.interest_amount AS interest, a.fee_amount AS fee,
                         COALESCE(a.bank_transaction_id, a.cash_document_id, ja.entry_id) AS source_id,
                         IF(a.bank_transaction_id IS NULL, NULL, EXISTS (SELECT 1 FROM journal_entries je
-                            WHERE je.supplier_id = a.supplier_id AND je.source_type = 'bank' AND je.source_id = a.bank_transaction_id
-                              AND je.posted_at IS NOT NULL AND je.reversed_by IS NULL)) AS posted
+                            WHERE je.supplier_id = a.supplier_id AND je.source_type = 'bank' AND je.active_source_id = a.bank_transaction_id
+                              AND je.posted_at IS NOT NULL)) AS posted
                    FROM other_item_allocations a
               LEFT JOIN bank_transactions bt ON bt.id = a.bank_transaction_id
               LEFT JOIN bank_statements bs ON bs.id = bt.statement_id AND bs.supplier_id = a.supplier_id

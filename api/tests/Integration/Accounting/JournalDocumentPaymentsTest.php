@@ -1874,7 +1874,6 @@ final class JournalDocumentPaymentsTest extends TestCase
         self::assertSame($one, $count($docs));
     }
 
-    /** Doklady za hranicí jedné dávky dotazů mají stejný stav i řádky. */
     // ── ostatní pohledávky a závazky ───────────────────────────────────────
 
     /** Rozsah úhrady rozhoduje stejné pravidlo jako výpis agendy, i s úrokem a poplatkem splátek. */
@@ -1903,9 +1902,14 @@ final class JournalDocumentPaymentsTest extends TestCase
         $reversed = $this->item(1000);
         $this->allocate($reversed, 1000, ['reversed' => true]);
         $add('Neuhrazeno', self::MISSING, $reversed, true);
-        $cancelled = $this->item(1000, ['status' => 'reversed']);
-        $this->allocate($cancelled, 1000);
-        $cases[$cancelled] = ['Stornováno', '', null];
+        foreach (['reversed', 'cancelled'] as $status) {
+            $cancelled = $this->item(1000, ['status' => $status]);
+            $this->allocate($cancelled, 1000);
+            $cases[$cancelled] = ['Stornováno', '', null];
+        }
+        $over = $this->item(1000);
+        $this->allocate($over, 1200);
+        $add('Přeplaceno', self::SUMMARY, $over);
 
         // Splátky rozdělené na jistinu, úrok a poplatek; poslední položka splátky dělené nemá.
         $split = $this->item(1000);
@@ -1939,7 +1943,7 @@ final class JournalDocumentPaymentsTest extends TestCase
     public function testOtherItemPdfAndPackageShareRows(): void
     {
         $id = $this->item(1000, ['outside' => 50]);
-        $this->allocate($id, 300, ['interest' => 12.5, 'fee' => 2.5]);
+        $tx = $this->allocate($id, 300, ['interest' => 12.5, 'fee' => 2.5]);
         $this->allocate($id, 200, ['cash' => true]);
         $this->allocate($id, 100, ['journal' => 'ID-77']);
         $this->allocate($id, 90, ['reversed' => true]);
@@ -1958,6 +1962,12 @@ final class JournalDocumentPaymentsTest extends TestCase
         self::assertSame(['navíc úrok a poplatky 15,00 CZK', 'nezaúčtováno'], $rows[0]['notes']);
         self::assertSame([315.0, 315.0, 200.0, 200.0], [$rows[0]['movement_amount'], $rows[0]['movement_part'], $rows[1]['movement_amount'], $rows[1]['movement_part']]);
         self::assertSame(['bank', 'cash', 'journal'], array_column(array_filter(array_column($rows, 'source')), 'channel'));
+
+        // Zaúčtovaná je platba až se zaúčtovaným zápisem, rozepsaný zápis nestačí.
+        $entry = $this->entry('bank', $tx, 'B-1');
+        self::assertSame(['navíc úrok a poplatky 15,00 CZK'], $this->itemBuild([$id])['rows'][0]['notes']);
+        $this->exec('UPDATE journal_entries SET posted_at = NULL WHERE id = ?', [$entry]);
+        self::assertSame(['navíc úrok a poplatky 15,00 CZK', 'nezaúčtováno'], $this->itemBuild([$id])['rows'][0]['notes']);
     }
 
     /** Pohledávka: platí protistrana, přijatá úhrada je kladná. Závazek naopak. */
@@ -2064,6 +2074,22 @@ final class JournalDocumentPaymentsTest extends TestCase
         self::assertSame($one, $count($ids));
     }
 
+    /** Totéž u položek: stav, řádky i zdroje zápisů z druhé dávky. */
+    public function testOtherItemsBeyondOneBatchAreEvaluated(): void
+    {
+        $id = $this->item(100);
+        $this->allocate($id, 100);
+        $docs = array_map(static fn (int $i): array => ['doc_kind' => 'other_item', 'doc_id' => 900000000 + $i, 'our_no' => ''], range(1, 500));
+        $built = $this->service->build($this->supplierId, [...$docs, ['doc_kind' => 'other_item', 'doc_id' => $id, 'our_no' => 'X']], self::ALL, 'Naše firma');
+        self::assertSame(['payment' => 'Uhrazeno', 'evidence' => self::SUMMARY], $built['columns'][500]);
+        self::assertSame([[501, 100.0]], array_map(static fn (array $r): array => [$r['index'], $r['amount']], $built['rows']));
+
+        $missing = array_map(static fn (int $i): array => ['doc_kind' => 'entry', 'doc_id' => 900000000 + $i, 'our_no' => ''], range(1, 500));
+        $entry = ['doc_kind' => 'entry', 'doc_id' => $this->entry('bank', null, 'Z-DAVKA'), 'our_no' => ''];
+        self::assertSame('Doklad je sám platbou', $this->service->build($this->supplierId, [...$missing, $entry], self::ALL, 'Naše firma')['columns'][500]['payment']);
+    }
+
+    /** Doklady za hranicí jedné dávky dotazů mají stejný stav i řádky. */
     public function testDocumentsBeyondOneBatchAreEvaluated(): void
     {
         $id = $this->purchase(1000, ['advance' => $this->advance(300, paid: 300), 'advance_paid' => 300]);

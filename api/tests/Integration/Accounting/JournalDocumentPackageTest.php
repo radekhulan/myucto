@@ -245,7 +245,7 @@ final class JournalDocumentPackageTest extends TestCase
         $raw = (string) $zip->getFromName('soupiska.xlsx');
         $zip->close();
         $checklist = $this->checklist($raw);
-        self::assertSame(2, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, bance nebo pokladně)'][0]);
+        self::assertSame(2, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, ostatním položkám, bance nebo pokladně)'][0]);
         foreach ([$raw, json_encode($checklist)] as $text) {
             self::assertStringNotContainsString('tajna', (string) $text, 'Název nepřístupného souboru se neprozradí.');
         }
@@ -1038,7 +1038,7 @@ final class JournalDocumentPackageTest extends TestCase
         $this->files[] = (string) $this->service->resultFile((string) $this->jobs->find($jobId, $this->supplierId)['result_path']);
 
         self::assertSame(200, $this->call('GET', $jobId, 'download', null, null, $rights)->getStatusCode());
-        foreach (['bank', 'cash', 'purchase_invoices'] as $lost) {
+        foreach (['bank', 'cash', 'purchase_invoices', 'other_items'] as $lost) {
             $denied = $this->call('GET', $jobId, 'download', null, null, [$lost => 0] + $rights);
             self::assertSame(403, $denied->getStatusCode(), $lost);
             self::assertSame('access_changed', $this->json($denied)['error']['code'] ?? null, $lost);
@@ -1273,7 +1273,11 @@ final class JournalDocumentPackageTest extends TestCase
     {
         $payroll = ['viewer_is_admin' => false, 'viewer_can_view_payroll_documents' => true];
         $lost = ['viewer_is_admin' => false, 'viewer_can_view_payroll_documents' => false];
-        $base = ['purchase_invoices' => true, 'invoices' => true, 'accounting_document' => []];
+        $base = ['purchase_invoices' => true, 'other_items' => true, 'invoices' => true, 'accounting_document' => []];
+        // Balíček z doby bez uloženého práva k ostatním položkám ho vyžaduje také.
+        $old = array_diff_key($base, ['other_items' => true]);
+        self::assertTrue(JournalDocumentPackageService::accessStillGranted($old, $base));
+        self::assertFalse(JournalDocumentPackageService::accessStillGranted($old, ['other_items' => false] + $base));
         // Bez práva k Dokumentům šly do balíčku jen originály faktur: ztráta mzdové viditelnosti stažení nebrání.
         self::assertTrue(JournalDocumentPackageService::accessStillGranted(
             $base + ['documents' => false, 'viewer' => $payroll], $base + ['documents' => false, 'viewer' => $lost]));
@@ -1632,7 +1636,7 @@ final class JournalDocumentPackageTest extends TestCase
         [$entries, $sheet, $payments] = $this->packed(self::QUERY, self::BANK);
         self::assertSame(['0001-PF-O1/faktura.pdf', 'soupiska.xlsx'], $entries);
         self::assertSame('Souhrn z evidované úhrady', $sheet->getCell('S9')->getValue());
-        self::assertSame(['nezaúčtováno; soubor u úhrady je originál přijaté faktury, úhradu nedokládá', 'nezaúčtováno; PDF výpisu z banky se nepřikládá', 'nezaúčtováno; PDF výpisu z banky se nepřikládá'],
+        self::assertSame(['nezaúčtováno; soubor u úhrady je originál přijaté faktury, úhradu nedokládá', 'nezaúčtováno; PDF výpisu z banky ani vyúčtování GoPay se nepřikládá', 'nezaúčtováno; PDF výpisu z banky ani vyúčtování GoPay se nepřikládá'],
             array_map(static fn (int $r): ?string => $payments->getCell('Q' . $r)->getValue(), [6, 7, 8]));
 
         // Kdo k Dokumentům nesmí, nedostane upozornění na soubor, který by se stejně nepřiložil.
@@ -1941,7 +1945,9 @@ final class JournalDocumentPackageTest extends TestCase
         self::assertSame(1, $checklist['Úhrada nehodnocena (chybí oprávnění k přijatým fakturám nebo ostatním pohledávkám a závazkům)'][0]);
         self::assertStringNotContainsString('potvrzeni.pdf', $text);
 
-        self::assertFalse(JournalDocumentPackageService::accessStillGranted($this->access(self::BANK), $this->access(['other_items' => 0] + self::BANK)));
+        [$entries, , , , $text] = $this->packed(self::QUERY, ['documents' => 0] + self::BANK);
+        self::assertSame(['zapocet.pdf'], $this->inPayments($entries, $folder), 'Příloha zápisu právo k Dokumentům nepotřebuje.');
+        self::assertDoesNotMatchRegularExpression('/potvrzeni\.pdf|stvrzenka\.pdf|dohoda\.pdf/', $text);
     }
 
     /** Pohyb hradící dvě položky dá soubor každé; podklad položky, výpis ani soubor stornované úhrady nic nedokládá. */
@@ -1976,6 +1982,84 @@ final class JournalDocumentPackageTest extends TestCase
         self::assertStringContainsString('OZ-D', $checklist['Úhrada bez podkladu (doklad neuhrazený nebo úhrada v evidenci chybí či není úplná, viz sloupec „Úhrada“ soupisky)'][1]);
         self::assertSame(['pokladni-doklad.pdf'], $this->inPayments($entries, $folders['OZ-E']));
         self::assertSame(['Uhrazeno', 'Souhrn z evidované úhrady'], $this->paymentCells($sheet, 'OZ-E'));
+    }
+
+    /** Jeden zápis může patřit k úhradám více řádků soupisky: jeho soubory dostane každý z nich. */
+    public function testEntryOffsettingTwoOtherItemsGivesItsFilesToBoth(): void
+    {
+        $internal = $this->internalDocument('ID-2OZ', 300.00);
+        foreach (['OZ-Z1' => 100.00, 'OZ-Z2' => 200.00] as $number => $amount) {
+            $this->itemOffset($this->otherItem($number, $amount), $amount, $internal['id']);
+        }
+        $this->dmsDocument('dohoda-dve.pdf', '%PDF-1.4 dohoda dve', 'internal_document', $internal['id']);
+        $this->journalAttachment($internal['entry'], 'zapocet-dve.pdf', '%PDF-1.4 zapocet dve');
+        [$entries, $sheet] = $this->packed(self::QUERY, self::BANK);
+        foreach (['OZ-Z1', 'OZ-Z2'] as $number) {
+            self::assertSame(['dohoda-dve.pdf', 'zapocet-dve.pdf'], $this->inPayments($entries, $this->foldersByNumber($sheet)[$number]), $number);
+            self::assertSame(['Uhrazeno', 'Přiložený doklad'], $this->paymentCells($sheet, $number));
+        }
+    }
+
+    /**
+     * Podklad položky nedokládá jen její vlastní úhradu, stejně s ní i bez ní v balíčku. Jiný soubor téže platby
+     * úhradu dál dokládá a u přijaté faktury vazba souboru na cizí položku nic nemění.
+     */
+    public function testItemOwnDocumentIsExcludedOnlyFromItsOwnPayment(): void
+    {
+        $internal = $this->internalDocument('ID-SP', 300.00);
+        [$first, $second] = [$this->otherItem('OZ-S1', 100.00), $this->otherItem('OZ-S2', 200.00)];
+        $this->itemOffset($first, 100.00, $internal['id']);
+        $this->itemOffset($second, 200.00, $internal['id']);
+        $agreement = $this->dmsDocument('dohoda-sp.pdf', '%PDF-1.4 dohoda sp', 'internal_document', $internal['id']);
+        $doc = $this->purchase('PF-S', 'DOD-S', 50.00);
+        $this->postPurchase($doc, [['518', 'debit', 50.00], ['321', 'credit', 50.00]]);
+        $confirmation = $this->dmsDocument('potvrzeni-sp.pdf', '%PDF-1.4 potvrzeni sp', 'bank_transaction', $this->bankPayment([$doc => 50.00]));
+        foreach ([$agreement, $confirmation] as $document) {
+            $this->db->pdo()->prepare("INSERT INTO document_links (document_id, entity_type, entity_id, supplier_id) VALUES (?, 'other_item', ?, ?)")->execute([$document, $first, $this->supplierId]);
+        }
+
+        [$entries, $sheet, , , $text] = $this->packed(self::QUERY, self::BANK);
+        $folders = $this->foldersByNumber($sheet);
+        self::assertSame([], $this->inPayments($entries, $folders['OZ-S1']));
+        self::assertSame('Souhrn z evidované úhrady', $this->paymentCells($sheet, 'OZ-S1')[1]);
+        self::assertSame(['dohoda-sp.pdf'], $this->inPayments($entries, $folders['OZ-S2']));
+        self::assertSame('Přiložený doklad', $this->paymentCells($sheet, 'OZ-S2')[1]);
+        self::assertSame(['potvrzeni-sp.pdf'], $this->inPayments($entries, $folders['PF-S']));
+        self::assertSame(1, substr_count($text, 'soubor u úhrady je podklad samotné položky'));
+        self::assertStringNotContainsString('originál přijaté faktury, úhradu', $text);
+
+        $this->journalAttachment($internal['entry'], 'vypis-zapoctu.pdf', '%PDF-1.4 vypis zapoctu');
+        [$entries, $sheet] = $this->packed(self::QUERY, self::BANK);
+        self::assertSame(['vypis-zapoctu.pdf'], $this->inPayments($entries, $folders['OZ-S1']));
+        self::assertSame('Přiložený doklad', $this->paymentCells($sheet, 'OZ-S1')[1]);
+    }
+
+    /** Originál přijaté faktury u platby položky: poznámka jmenuje skutečný důvod. Bez práva k položkám se neukáže ani jejich dokument. */
+    public function testNoteNamesInvoiceOriginalAndItemDocumentsNeedTheItemRight(): void
+    {
+        $item = $this->otherItem('OZ-N', 100.00);
+        $tx = $this->itemPayment([$item => 100.00]);
+        $this->purchase('PF-NO', 'DOD-NO', 70.00);
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET pdf_hash = ? WHERE supplier_id = ? AND varsymbol = ?')->execute([hash('sha256', '%PDF-1.4 faktura no'), $this->supplierId, 'PF-NO']);
+        $this->dmsDocument('faktura-no.pdf', '%PDF-1.4 faktura no', 'bank_transaction', $tx);
+        $this->dmsDocument('smlouva-n.pdf', '%PDF-1.4 smlouva n', 'other_item', $item);
+        [$entries, , , , $text] = $this->packed(self::QUERY, self::BANK);
+        self::assertStringContainsString('soubor u úhrady je originál přijaté faktury, úhradu nedokládá', $text);
+        self::assertStringNotContainsString('podklad samotné položky', $text);
+        self::assertCount(1, array_filter($entries, static fn (string $e): bool => str_ends_with($e, '/smlouva-n.pdf')));
+
+        foreach ([true, false] as $withPayments) {
+            [$entries, , , $checklist, $text] = $this->packed(self::QUERY, ['other_items' => 0] + self::BANK, $withPayments);
+            self::assertSame(['soupiska.xlsx'], $entries);
+            self::assertStringNotContainsString('smlouva-n', $text);
+            self::assertSame(1, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, ostatním položkám, bance nebo pokladně)'][0]);
+        }
+        // Tentýž dokument i u zápisu položky: přístupný je přes něj, nic nechybí.
+        $entry = (int) $this->db->pdo()->query("SELECT journal_entry_id FROM other_items WHERE id = {$item}")->fetchColumn();
+        $this->dmsDocument('smlouva-zapis.pdf', '%PDF-1.4 smlouva n', 'journal_entry', $entry);
+        [$entries, , , $checklist] = $this->packed(self::QUERY, ['other_items' => 0] + self::BANK);
+        self::assertCount(1, array_filter($entries, static fn (string $e): bool => str_ends_with($e, '/smlouva-zapis.pdf')));
+        self::assertSame(0, $checklist['Část podkladů nepřístupná (chybí oprávnění)'][0]);
     }
 
     /** Zápočet převzatým zápisem pohybu: jeho soubory jen s právem k bance. */
@@ -2182,13 +2266,13 @@ final class JournalDocumentPackageTest extends TestCase
             [$entries, , , $checklist, $text] = $this->packed(self::QUERY, ['bank' => 0] + self::BANK, $withPayments);
             self::assertEqualsCanonicalizing(['tajne-pokladna.pdf', 'tajne-pokladna-odpojena.pdf', 'poplatky.pdf', 'soupiska.xlsx'], array_keys($byName($entries)));
             self::assertSame(7, $checklist['Bankovní pohyby: výpis z banky se nepřikládá (obsahuje i jiné pohyby), doložte potvrzením o platbě'][0]);
-            self::assertSame(6, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, bance nebo pokladně)'][0]);
+            self::assertSame(6, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, ostatním položkám, bance nebo pokladně)'][0]);
             foreach (['tajne-pohyb', 'tajne-zapis', 'tajne-karta', 'tajne-uzavreni', 'tajne-odpojeny', 'tajne-mzdy', 'tajne-gopay', 'vypis-m'] as $name) {
                 self::assertStringNotContainsString($name, $text);
             }
             [$entries, , , $checklist, $text] = $this->packed(self::QUERY, ['cash' => 0] + self::BANK, $withPayments);
             self::assertEqualsCanonicalizing(['tajne-pohyb.pdf', 'tajne-zapis.pdf', 'tajne-karta.pdf', 'tajne-uzavreni.pdf', 'tajne-odpojeny.pdf', 'tajne-mzdy.pdf', 'tajne-gopay.pdf', 'poplatky.pdf', 'soupiska.xlsx'], array_keys($byName($entries)));
-            self::assertSame(2, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, bance nebo pokladně)'][0]);
+            self::assertSame(2, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, ostatním položkám, bance nebo pokladně)'][0]);
             self::assertStringNotContainsString('tajne-pokladna', $text);
         }
     }
@@ -2215,19 +2299,46 @@ final class JournalDocumentPackageTest extends TestCase
         $clearing = $this->goPayClearing($movement('k-vyplata'), '%PDF-1.4 vyuctovani');
         $post('gopay', $this->goPayMovement($clearing, 'payout'));
         $post('gopay', $this->goPayMovement($clearing, 'clearing_fee'));
+        // Výplata spárovaná jen s avízem, zaúčtování převodu čeká na výpis.
+        $waiting = $this->goPayClearing($notice = $movement('k-avizu'), '%PDF-1.4 vyuctovani 2');
+        $this->db->pdo()->prepare('UPDATE gopay_clearings SET bank_transaction_id = NULL, payout_match_transaction_id = ? WHERE id = ?')->execute([$notice, $waiting]);
+        $post('gopay', $this->goPayMovement($waiting, 'payout'));
 
         $names = static fn (array $entries): array => array_values(array_diff(array_map(basename(...), $entries), ['soupiska.xlsx']));
         foreach ([false, true] as $withPayments) {
             [$entries, $sheet, , $checklist] = $this->packed(self::QUERY, self::BANK, $withPayments);
-            self::assertEqualsCanonicalizing(['k-vyporadani.pdf', 'k-uzavreni.pdf', 'k-mzdy.pdf', 'k-vyplata.pdf'], $names($entries), 'Potvrzení o výplatě se k poplatku nepřikládá.');
+            self::assertEqualsCanonicalizing(['k-vyporadani.pdf', 'k-uzavreni.pdf', 'k-mzdy.pdf', 'k-vyplata.pdf', 'k-avizu.pdf'], $names($entries), 'Potvrzení o výplatě se k poplatku nepřikládá.');
             self::assertSame(1, $checklist['Doklady bez originálu v evidenci'][0], 'Jen poplatek GoPay.');
-            self::assertSame(2, $checklist['Pohyby GoPay: vyúčtování se nepřikládá (obsahuje i jiné pohyby), doložte jiným dokladem k platbě nebo poplatku'][0]);
+            self::assertSame(3, $checklist['Pohyby GoPay: vyúčtování se nepřikládá (obsahuje i jiné pohyby), doložte jiným dokladem k platbě nebo poplatku'][0]);
             self::assertSame('Doklad je sám platbou', $sheet->getCell('R9')->getValue());
         }
         [$entries, , , $checklist, $text] = $this->packed(self::QUERY, ['bank' => 0] + self::BANK);
         self::assertSame([], $names($entries));
         self::assertStringNotContainsString('k-mzdy', $text);
-        self::assertSame(4, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, bance nebo pokladně)'][0]);
+        self::assertSame(5, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, ostatním položkám, bance nebo pokladně)'][0]);
+    }
+
+    /** Vyúčtování GoPay nese víc pohybů jako výpis: nepřiloží se ze zápisu, Dokumentů, od pohybu ani k úhradě položky. */
+    public function testGoPayClearingPdfIsNotAddedToPayments(): void
+    {
+        $pdf = '%PDF-1.4 vyuctovani gopay';
+        $tx = $this->bankTransaction(-10.00);
+        $clearing = $this->goPayClearing($tx, $pdf);
+        $fee = $this->posting->postDocument($this->supplierId, 'gopay', $this->goPayMovement($clearing, 'clearing_fee'),
+            self::lines([['568', 'debit', 10.00], ['379', 'credit', 10.00]]), ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        $this->journalAttachment($fee, 'vyuctovani-priloha.pdf', $pdf);
+        $this->dmsDocument('vyuctovani-dokument.pdf', $pdf, 'journal_entry', $fee);
+        $this->journalAttachment($fee, 'vyuctovani.xml', 'xml' . $tx);
+        $this->journalAttachment($fee, 'faktura-poplatek.pdf', '%PDF-1.4 poplatek');
+        $this->posting->postDocument($this->supplierId, 'gopay', $this->goPayMovement($clearing, 'payout'),
+            self::lines([['568', 'debit', 10.00], ['379', 'credit', 10.00]]), ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        $this->dmsDocument('vyuctovani-pohyb.pdf', $pdf, 'bank_transaction', $tx);
+        $this->dmsDocument('vyuctovani-uhrada.pdf', $pdf, 'bank_transaction', $this->itemPayment([$this->otherItem('OZ-GP', 10.00) => 10.00]));
+        [$entries, , , $checklist, $text] = $this->packed(self::QUERY, self::BANK);
+        self::assertSame(['faktura-poplatek.pdf'], array_values(array_map(basename(...), array_diff($entries, ['soupiska.xlsx']))));
+        self::assertStringNotContainsString('vyuctovani', $text);
+        self::assertSame(0, $checklist['Bankovní pohyby: výpis z banky se nepřikládá (obsahuje i jiné pohyby), doložte potvrzením o platbě'][0], 'Řádek GoPay má vlastní důvod.');
+        self::assertSame(2, $checklist['Pohyby GoPay: vyúčtování se nepřikládá (obsahuje i jiné pohyby), doložte jiným dokladem k platbě nebo poplatku'][0]);
     }
 
     /** Výpis jen v Dokumentech u zápisu platby kartou: bez práva k Dokumentům zůstane důvod, název ne. */
@@ -2375,6 +2486,41 @@ final class JournalDocumentPackageTest extends TestCase
         $one = $count([$rows[0]]);
         self::assertGreaterThan(3, $one);
         self::assertSame($one, $count($rows));
+    }
+
+    /** Totéž u ostatních položek; podklady položek a pohyby výplat i z druhé dávky. */
+    public function testOtherItemPaymentFilesAreReadInBatches(): void
+    {
+        $rows = [];
+        for ($i = 1; $i <= 12; $i++) {
+            $item = $this->otherItem('OZ-Q' . $i, 20.00);
+            $tx = $this->itemPayment([$item => 10.00]);
+            $this->dmsDocument("oq{$i}.pdf", '%PDF-1.4 oq' . $i, 'bank_transaction', $tx);
+            $this->dmsDocument("os{$i}.pdf", '%PDF-1.4 os' . $i, 'other_item', $item);
+            $this->dmsDocument("ou{$i}.pdf", '%PDF-1.4 os' . $i, 'bank_transaction', $tx);
+            $rows[] = ['document_kind' => 'other_item', 'document_id' => $item, 'source' => ['channel' => 'bank', 'id' => $tx]];
+        }
+        $service = Bootstrap::buildContainer()->get(JournalDocumentPaymentFiles::class);
+        $selects = fn (): int => (int) $this->db->pdo()->query("SHOW SESSION STATUS LIKE 'Com_select'")->fetch(\PDO::FETCH_NUM)[1];
+        $count = function (array $rows) use ($service, $selects): int {
+            $before = $selects();
+            $files = $service->forRows($this->supplierId, $this->userId, $rows, $this->access(self::BANK), true);
+            $queries = $selects() - $before;
+            foreach ($rows as $row) {
+                $file = $files[JournalDocumentPaymentFiles::rowKey($row)];
+                self::assertCount($row['document_id'] < 900000000 ? 1 : 0, $file['files']);
+                self::assertSame($row['document_id'] < 900000000, $file['own']);
+            }
+            return $queries;
+        };
+        $one = $count([$rows[0]]);
+        self::assertGreaterThan(3, $one);
+        self::assertSame($one, $count($rows));
+        $missing = array_map(static fn (int $i): array => ['document_kind' => 'other_item', 'document_id' => 900000000 + $i, 'source' => ['channel' => 'cash', 'id' => 900000000 + $i]], range(1, 500));
+        $count([...$missing, $rows[0]]);
+
+        $payout = $this->goPayMovement($this->goPayClearing($tx = $this->bankTransaction(-10.00), '%PDF-1.4 davka'), 'payout');
+        self::assertSame([$payout => $tx], $service->movements($this->supplierId, ['gopay' => [...range(900000001, 900000500), $payout]])['gopay']);
     }
 
     /**

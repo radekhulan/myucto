@@ -773,7 +773,10 @@ faktury, PDF převzaté vydané faktury, soubory ze sekce **Dokumenty** propojen
 nebo se zápisem (včetně oddělených podpisů) a přílohy zápisu. Stejný soubor připojený víckrát
 je ve složce jen jednou. Soubory bankovního pohybu, vypořádání nebo uzavření platby kartou, výplaty mezd
 z banky, pohybu GoPay a pokladního dokladu, které jsou samy řádkem soupisky, vyžadují i oprávnění k bance nebo k pokladně. Totéž platí pro bankovní
-nebo pokladní zápis bez vazby na pohyb či doklad, například po převodu z jiného programu. PDF výpisu z banky se k nim
+nebo pokladní zápis bez vazby na pohyb či doklad, například po převodu z jiného programu.
+K vypořádání a uzavření platby kartou, výplatě mezd a výplatě z GoPay se přiloží i soubory připojené
+k jejich bankovnímu pohybu. K platbě, vratce a poplatku GoPay ne: pohyb výplaty je souhrn celého
+vyúčtování. PDF výpisu z banky ani vyúčtování GoPay se k nim
 nepřikládá ani tehdy, když je k pohybu připojené, a s ním ani jeho podpis a další soubory téhož dokumentu;
 pohyb doložte potvrzením o platbě nahraným jako samostatný dokument.
 
@@ -784,7 +787,7 @@ Soupiska v balíčku má navíc sloupec **Podklady v balíčku** s odkazem na sl
 **Stav podkladu**: originál přiložen, bez originálu v evidenci, originál nepřístupný (chybí
 oprávnění), vystavená v aplikaci (originál nepřiložen) nebo soubor chybí v úložišti. List
 **Kontrolní seznam** shrnuje, které řádky je potřeba doložit jinak: doklady bez originálu,
-nepřístupné podklady, bankovní pohyby (výpis z banky se nepřikládá, protože obsahuje i jiné
+nepřístupné podklady, bankovní pohyby a pohyby GoPay (výpis z banky ani vyúčtování se nepřikládá, protože obsahuje i jiné
 pohyby), přijaté doklady s úhradou bez podkladu, řádky ze sloupce **K ověření** a počet
 nezaúčtovaných konceptů.
 
@@ -831,9 +834,10 @@ o úhradě** s názvy souborů a odkazem na podsložku. Soubory se počítají d
 
 Úhradu nedokládá originál přijaté faktury, i když je připojený i k platbě. Nemá-li faktura nahrané PDF, je
 originálem každý dokument připojený k ní v sekci **Dokumenty**; potvrzení o platbě proto připojte jen k platbě.
-U ostatní pohledávky a závazku nedokládá úhradu dokument připojený k položce samotné.
-Na vynechaný soubor upozorní poznámka na listu **Úhrady**. PDF výpisu z banky se nepřikládá
-nikdy, protože obsahuje i jiné pohyby. Soubory k bankovnímu pohybu vyžadují oprávnění k bance, k pokladnímu
+U ostatní pohledávky a závazku nedokládá úhradu dokument připojený k položce samotné; ostatní soubory
+u téže platby ji dokládají dál. Dokumenty připojené k položce vyžadují i právo číst ostatní pohledávky a závazky.
+Na vynechaný soubor upozorní poznámka na listu **Úhrady**. PDF výpisu z banky ani vyúčtování
+GoPay se nepřikládá nikdy, protože obsahuje i jiné pohyby. Soubory k bankovnímu pohybu vyžadují oprávnění k bance, k pokladnímu
 dokladu k pokladně a soubory ze sekce **Dokumenty** také oprávnění k dokumentům.
 
 Úhrada zápočtem dobropisu a úhrada mimo evidenci vlastní soubor nemají. Doklad s takovou úhradou proto
@@ -873,8 +877,8 @@ i když faktura uvádí nižší částku, protože záloha mohla být doplacen�
   Není-li zaúčtovaná sama úhrada zálohy, zaúčtujte nejdřív ji.
   Ručně zadanou zálohu balíček uzná, jen když s ní částka k úhradě odpovídá závazku v převzatém zápisu.
 
-U stornovaného dokladu, dokladu bez částky k úhradě a bankovního pohybu nebo pokladního dokladu,
-který je sám platbou, zůstává **Doložení úhrady** prázdné.
+U stornovaného dokladu, dokladu bez částky k úhradě a řádku, který je sám platbou (bankovní pohyb,
+pokladní doklad, platba kartou, výplata mezd, pohyb GoPay), zůstává **Doložení úhrady** prázdné.
 
 List **Úhrady** má řádek na každou úhradu: způsob, datum, částku započtenou na doklad v měně dokladu,
 u banky a pokladny i částku pohybu, díl pro doklad a měnu pohybu, plátce, příjemce, účet protistrany,

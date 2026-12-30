@@ -23041,7 +23041,8 @@ paths:
         ZIP se soupiskou dokladů (stejný výběr jako GET /accounting/reports/journal/document-list,
         parametry filtru v těle), složkou originálů ke každému řádku soupisky a listem
         Kontrolní seznam. Do balíčku jdou jen soubory, ke kterým má uživatel při spuštění
-        přístup (přijaté a vydané faktury, Dokumenty v jeho viditelnosti, přílohy zápisů; u řádků, které jsou samy
+        přístup (přijaté a vydané faktury, Dokumenty v jeho viditelnosti, dokumenty připojené k ostatní
+        pohledávce nebo závazku jen s `other_items`, přílohy zápisů; u řádků, které jsou samy
         bankovním pohybem, vypořádáním nebo uzavřením platby kartou, výplatou mezd z banky, pohybem GoPay
         či pokladním dokladem (nebo zápisem takové platby bez
         vazby na ni), i `bank` nebo `cash`, a bez PDF výpisu z banky, jeho podpisu a dalších souborů);
@@ -23050,7 +23051,7 @@ paths:
         přidá do podsložky `uhrady/` soubory připojené k bankovnímu pohybu, pokladnímu dokladu a zápisu
         platby (i k úhradám zálohové faktury), u pokladního dokladu vystaveného v aplikaci bez souboru
         jeho PDF. Soubory pohybu vyžadují `bank`, pokladního dokladu `cash`, dokumenty navíc `documents`;
-        PDF výpisu z banky se nepřikládá nikdy. Bez volby balíček doklady o úhradě neobsahuje. Úhrady přijatých dokladů vyžadují čtení `purchase_invoices`,
+        PDF výpisu z banky ani vyúčtování GoPay se nepřikládá nikdy. Bez volby balíček doklady o úhradě neobsahuje. Úhrady přijatých dokladů vyžadují čtení `purchase_invoices`,
         úhrady ostatních položek čtení `other_items`, údaje pohybu (plátce, příjemce,
         účet, variabilní symbol, zpráva, částka pohybu) navíc `bank`, protistrana a částka pokladního
         dokladu navíc `cash`; bez práva je v buňce text „bez oprávnění“. `include_accounting_document`

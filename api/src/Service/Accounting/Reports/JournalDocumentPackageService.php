@@ -205,7 +205,8 @@ final class JournalDocumentPackageService
 
     /**
      * Platí přístupy uložené v úloze i teď? Balíček nesmí po odebrání práva vydat soubory,
-     * ke kterým by uživatel už přístup neměl.
+     * ke kterým by uživatel už přístup neměl. Balíček z doby, kdy se právo k ostatním položkám neukládalo,
+     * mohl jejich dokumenty obsahovat, a proto ho vyžaduje také.
      *
      * @param array<string,mixed> $stored
      * @param array<string,mixed> $current
@@ -213,7 +214,7 @@ final class JournalDocumentPackageService
     public static function accessStillGranted(array $stored, array $current): bool
     {
         foreach (['documents', 'purchase_invoices', 'other_items', 'invoices', 'bank', 'cash'] as $key) {
-            if (($stored[$key] ?? false) && !($current[$key] ?? false)) {
+            if (($stored[$key] ?? $key === 'other_items') && !($current[$key] ?? false)) {
                 return false;
             }
         }
@@ -324,8 +325,7 @@ final class JournalDocumentPackageService
             $files = $this->paymentFiles->forRows($supplierId, $userId, $payments['rows'], $access, $readFiles);
             foreach ($payments['rows'] as $row) {
                 if ($row['source'] !== null) {
-                    $key = JournalDocumentPaymentFiles::key($row['source']);
-                    $sources[$row['index'] - 1][$key] = $files[$key];
+                    $sources[$row['index'] - 1][JournalDocumentPaymentFiles::key($row['source'])] = $files[JournalDocumentPaymentFiles::rowKey($row)];
                 }
             }
         }
@@ -371,6 +371,13 @@ final class JournalDocumentPackageService
             foreach ($this->documents->listByEntities($supplierId, 'bank_transaction', $chunk, $viewer) as $row) {
                 $dms['movement'][$row['entity_id']][] = $row;
             }
+        }
+        // Dokument připojený k položce vydá i sekce Dokumenty jen s právem k položkám. Balíček řekne jen to, že je
+        // podklad nepřístupný, stejně jako u ostatních druhů dokladů; název neuvede.
+        $hiddenItems = [];
+        if (!($access['other_items'] ?? false)) {
+            $hiddenItems = $dms['other_item'] ?? [];
+            unset($dms['other_item']);
         }
         $documentIds = [];
         foreach ($dms as $byEntity) {
@@ -491,6 +498,10 @@ final class JournalDocumentPackageService
                     $files[] = ['kind' => 'journal_attachment', 'name' => $row['original_name'], 'size' => $row['size_bytes'],
                         'sha256' => $row['sha256'], 'filename' => $row['filename']];
                 }
+            }
+            // Dokument, který přišel i přes zápis položky, nepřístupný není.
+            if ($kind === 'other_item' && array_any($hiddenItems[$id] ?? [], static fn (array $row): bool => !isset($seen[$row['sha256']]))) {
+                $denied = true;
             }
             $present = array_values(array_filter($files, static fn (array $f): bool => !($f['kind'] === 'original' && $f['path'] === null)));
             $presentSha = array_fill_keys(array_column($present, 'sha256'), true);
@@ -961,9 +972,9 @@ final class JournalDocumentPackageService
             foreach ([
                 'soubor dokladu o úhradě chybí v úložišti'               => $file['missing'],
                 'doklad o úhradě nepřístupný (chybí oprávnění)'          => $file['denied'],
-                ($row['document_kind'] === 'other_item' ? 'soubor u úhrady je podklad samotné položky, úhradu nedokládá'
-                    : 'soubor u úhrady je originál přijaté faktury, úhradu nedokládá') => $file['original'],
-                'PDF výpisu z banky se nepřikládá'                        => $file['statement'],
+                'soubor u úhrady je originál přijaté faktury, úhradu nedokládá' => $file['original'],
+                'soubor u úhrady je podklad samotné položky, úhradu nedokládá' => $file['own'],
+                'PDF výpisu z banky ani vyúčtování GoPay se nepřikládá'   => $file['statement'],
                 'PDF pokladního dokladu se nepodařilo vytvořit'           => $file['print_failed'],
             ] as $note => $applies) {
                 if ($applies) {
@@ -1139,7 +1150,7 @@ final class JournalDocumentPackageService
     {
         $groups = [
             'missing'       => ['Doklady bez originálu v evidenci', []],
-            'denied'        => ['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, bance nebo pokladně)', []],
+            'denied'        => ['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, ostatním položkám, bance nebo pokladně)', []],
             'partly_denied' => ['Část podkladů nepřístupná (chybí oprávnění)', []],
             // Originál i jiný podklad (příloha faktury nebo zápisu); který, uvádí stav řádku v soupisce.
             'file_missing'  => ['Soubor podkladu chybí v úložišti (evidence ho uvádí, na disku není)', []],

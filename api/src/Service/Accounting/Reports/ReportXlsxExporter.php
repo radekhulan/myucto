@@ -1664,9 +1664,9 @@ final class ReportXlsxExporter
         $sheet->mergeCells("A1:{$lastCol}1"); // dlouhý text jinak roztáhne úzký sloupec Pořadí
         foreach ([
             2 => 'Údaje jsou z evidence úhrad v MyÚčtu. ' . ($withFiles
-                ? 'Soubory připojené k bankovnímu pohybu, pokladnímu dokladu nebo zápisu platby jsou ve složce dokladu v podsložce uhrady. PDF výpisu z banky se nepřikládá.'
+                ? 'Soubory připojené k bankovnímu pohybu, pokladnímu dokladu nebo zápisu platby jsou ve složce dokladu v podsložce uhrady. PDF výpisu z banky ani vyúčtování GoPay se nepřikládá.'
                 : 'Balíček doklady o úhradě (potvrzení o platbě, výpis z banky) nepřikládá.'),
-            3 => 'Započtená částka je v měně dokladu, částka a díl pohybu v měně pohybu, bez přepočtu; platba dodavateli nebo závazku kladně, vratka záporně, u pohledávky kladně přijatá platba. '
+            3 => 'Započtená částka je v měně dokladu, částka a díl pohybu v měně pohybu, bez přepočtu; platba dodavateli nebo úhrada závazku kladně, vratka záporně, u pohledávky kladně přijatá platba. '
                 . 'Sloupec Úhrada zálohy uvádí úhrady zálohové faktury v plné výši, i když ji čerpá víc dokladů, proto ho nesčítejte.',
         ] as $row => $text) {
             $sheet->setCellValueExplicit("A{$row}", $text, DataType::TYPE_STRING);

@@ -20,7 +20,7 @@ use PDO;
  * Úhradu nedokládá a do balíčku se jako doklad o úhradě nedává:
  *  - originál přijaté faktury (stejný otisk), i když ho aplikace nebo uživatel připojí k platbě,
  *  - podklad hrazené ostatní položky, který je připojený i k její platbě,
- *  - PDF výpisu z banky, protože obsahuje i jiné pohyby.
+ *  - PDF výpisu z banky a vyúčtování GoPay, protože obsahují i jiné pohyby.
  *
  * Údaje pohybu skrývá list bez práva `bank` a údaje pokladního dokladu bez práva `cash`; soubory je nesou
  * také, proto platí totéž právo i pro ně. Dokumenty navíc potřebují právo k Dokumentům a svou viditelnost.
@@ -80,18 +80,23 @@ final class JournalDocumentPaymentFiles
      * @param array<string,mixed> $access přístupy ({@see JournalDocumentPackageService::accessFromRequest()})
      * @param bool $readFiles dopočítat otisk starších originálů bez uloženého otisku (jen úloha na pozadí)
      * @return array<string, array{channel:string, id:int, files:list<array<string,mixed>>, denied:bool, original:bool, statement:bool, print:bool}>
-     *         klíč zdroje ({@see key()}) → soubory; `denied` = doklad existuje, uživatel k němu nemá přístup,
-     *         `original` = vynechaný originál hrazeného dokladu, `statement` = vynechané PDF výpisu, `print` = místo souboru se přiloží pokladní doklad z aplikace
+     *         klíč řádku ({@see rowKey()}) → soubory; `denied` = doklad existuje, uživatel k němu nemá přístup,
+     *         `original` = vynechaný originál přijaté faktury, `own` = vynechaný podklad hrazené položky, `statement` = vynechané PDF výpisu, `print` = místo souboru se přiloží pokladní doklad z aplikace
      */
     public function forRows(int $supplierId, ?int $userId, array $rows, array $access, bool $readFiles): array
     {
         $out = [];
         $ids = [];
+        $items = [];
         foreach ($rows as $row) {
             $source = $row['source'] ?? null;
             if ($source !== null) {
                 $ids[$source['channel']][$source['id']] = $source['id'];
-                $out[self::key($source)] = $source + ['files' => [], 'denied' => false, 'original' => false, 'statement' => false, 'print' => false];
+                $key = self::rowKey($row);
+                $out[$key] = $source + ['files' => [], 'denied' => false, 'original' => false, 'own' => false, 'statement' => false, 'print' => false];
+                if ($row['document_kind'] === 'other_item') {
+                    $items[$key] = (int) $row['document_id'];
+                }
             }
         }
         if ($out === []) {
@@ -119,7 +124,7 @@ final class JournalDocumentPaymentFiles
 
         $moreFiles = $documentsAllowed
             ? $this->documentFiles->listActiveByDocuments($supplierId, array_map(static fn (array $l): int => $l[1]['id'], $linked)) : [];
-        $files = array_fill_keys(array_keys($out), []);
+        $files = array_fill_keys(array_map(self::key(...), $out), []);
         foreach ($linked as [$keys, $row]) {
             foreach ($keys as $key => $right) {
                 array_push($files[$key], ...self::candidates([$row], $moreFiles, [], $right, $access));
@@ -130,11 +135,8 @@ final class JournalDocumentPaymentFiles
                 array_push($files[$key], ...self::candidates([], [], $rowsOfEntry, $right, $access));
             }
         }
-        $paid = ['purchase_invoice' => [], 'other_item' => []];
-        foreach ($rows as $row) {
-            $paid[$row['document_kind']][] = $row['document_id'];
-        }
-        $selected = $this->select($supplierId, $files, $paid['purchase_invoice'], $readFiles, $paid['other_item']);
+        $invoiceIds = array_column(array_filter($rows, static fn (array $r): bool => $r['document_kind'] === 'purchase_invoice'), 'document_id');
+        $selected = $this->select($supplierId, array_map(static fn (array $s): array => $files[self::key($s)], $out), $invoiceIds, $readFiles, $items);
         $nativeCash = $this->nativeCash($supplierId, array_values($ids['cash'] ?? []));
         foreach ($out as $key => $source) {
             $out[$key] = $selected[$key] + $source;
@@ -185,10 +187,10 @@ final class JournalDocumentPaymentFiles
      * @param array<array-key, list<array<string,mixed>>> $filesBySource zdroj → soubory z {@see candidates()}
      * @param ?list<int> $invoiceIds faktury, jejichž úhrady se dokládají; null = řádek je sám platbou, originál faktury se nevyřazuje
      * @param bool $readFiles dopočítat otisk starších originálů bez uloženého otisku
-     * @param list<int> $itemIds ostatní položky, jejichž úhrady se dokládají
+     * @param array<string,int> $items klíč → ostatní položka, jejíž úhradu soubory dokládají
      * @return array<array-key, array{files:list<array<string,mixed>>, denied:bool, original:bool, statement:bool}>
      */
-    public function select(int $supplierId, array $filesBySource, ?array $invoiceIds, bool $readFiles, array $itemIds = []): array
+    public function select(int $supplierId, array $filesBySource, ?array $invoiceIds, bool $readFiles, array $items = []): array
     {
         $files = array_merge(...array_values($filesBySource));
         // Otisk hlavního souboru dokumentu; podepsaný dokument mezi soubory být nemusí, stačí jeho podpis.
@@ -198,9 +200,10 @@ final class JournalDocumentPaymentFiles
         $hashes = array_values(array_filter(array_unique([...array_column($files, 'sha256'), ...$documents]), static fn (string $h): bool => $h !== ''));
         $statements = $this->statements($supplierId, $hashes);
         $originals = [];
+        $itemOriginals = $this->itemOriginals($supplierId, array_values($items), $hashes);
         if ($invoiceIds !== null) {
             $sizes = array_fill_keys([...array_column($files, 'size'), ...array_column($signed, 'size_bytes')], true);
-            $originals = $this->purchaseOriginals($supplierId, $hashes) + $this->itemOriginals($supplierId, $itemIds, $hashes)
+            $originals = $this->purchaseOriginals($supplierId, $hashes)
                 + ($readFiles && $hashes !== [] ? $this->originalsWithoutHash($supplierId, $invoiceIds, $sizes) : []);
         }
         $is = static fn (array $file, array $set): bool => self::sameAs($file, $documents, $set);
@@ -208,13 +211,16 @@ final class JournalDocumentPaymentFiles
         $out = [];
         foreach ($filesBySource as $key => $sourceFiles) {
             $accessible = array_filter($sourceFiles, static fn (array $f): bool => !$f['denied']);
-            $belongs = static fn (array $f): bool => $f['sha256'] !== '' && !$is($f, $originals) && !$is($f, $statements);
+            // Podklad položky patří jen k ní: tentýž soubor u společné platby může dokládat úhradu jiného dokladu.
+            $own = $itemOriginals[$items[$key] ?? 0] ?? [];
+            $belongs = static fn (array $f): bool => $f['sha256'] !== '' && !$is($f, $originals) && !$is($f, $own) && !$is($f, $statements);
             $selected = array_values(array_filter($accessible, $belongs));
             $readable = array_column($selected, 'sha256', 'sha256');
             $out[$key] = [
                 'files'     => $selected,
                 'denied'    => array_any($sourceFiles, static fn (array $f): bool => $f['denied'] && $belongs($f) && !isset($readable[$f['sha256']])),
                 'original'  => array_any($accessible, static fn (array $f): bool => $is($f, $originals)),
+                'own'       => array_any($accessible, static fn (array $f): bool => $is($f, $own)),
                 // U řádku, který je sám platbou, vysvětluje vynechaný výpis chybějící podklad i tomu, kdo k němu nemá právo.
                 'statement' => array_any($invoiceIds === null ? $sourceFiles : $accessible, static fn (array $f): bool => $is($f, $statements)),
             ];
@@ -262,7 +268,8 @@ final class JournalDocumentPaymentFiles
 
     /**
      * Bankovní pohyb řádku soupisky, jehož zápis nemá druh `bank`: vypořádání a uzavření platby kartou
-     * (`source_id` je přímo pohyb), výplata mezd (přes spárování) a výplata GoPay (přes vyúčtování). Ostatní
+     * (`source_id` je přímo pohyb), výplata mezd (přes spárování) a výplata GoPay (přes vyúčtování, i když
+     * výplata zatím čeká na zaúčtování a má jen spárované avízo). Ostatní
      * pohyby GoPay (platba, vratka, poplatek) vlastní bankovní pohyb nemají: výplata je souhrn celého
      * vyúčtování a potvrzení o ní je nedokládá.
      *
@@ -277,8 +284,9 @@ final class JournalDocumentPaymentFiles
         }
         foreach ([
             'payroll_payment' => 'SELECT m.id, m.bank_transaction_id AS tx FROM payroll_payment_matches m WHERE m.supplier_id = ? AND m.bank_transaction_id IS NOT NULL AND m.id IN ',
-            'gopay'           => "SELECT m.id, c.bank_transaction_id AS tx FROM gopay_movements m
-                                    JOIN gopay_clearings c ON c.id = m.clearing_id AND c.supplier_id = m.supplier_id AND c.bank_transaction_id IS NOT NULL
+            'gopay'           => "SELECT m.id, COALESCE(c.bank_transaction_id, c.payout_match_transaction_id) AS tx FROM gopay_movements m
+                                    JOIN gopay_clearings c ON c.id = m.clearing_id AND c.supplier_id = m.supplier_id
+                                     AND (c.bank_transaction_id IS NOT NULL OR c.payout_match_transaction_id IS NOT NULL)
                                    WHERE m.supplier_id = ? AND m.movement_type = 'payout' AND m.id IN ",
         ] as $kind => $sql) {
             foreach (array_chunk($idsByKind[$kind] ?? [], self::CHUNK) as $chunk) {
@@ -301,6 +309,17 @@ final class JournalDocumentPaymentFiles
             array_push($out, ...$this->rows('SELECT id, sha256, size_bytes FROM documents WHERE supplier_id = ? AND id IN (' . self::marks($chunk) . ')', [$supplierId, ...$chunk]));
         }
         return $out;
+    }
+
+    /**
+     * Klíč souborů řádku listu Úhrady. U ostatní položky nese i ji: jeden pohyb nebo zápis může hradit
+     * víc položek a podkladem je u každé jiný dokument.
+     *
+     * @param array<string,mixed> $row
+     */
+    public static function rowKey(array $row): string
+    {
+        return self::key($row['source']) . ($row['document_kind'] === 'other_item' ? '#' . $row['document_id'] : '');
     }
 
     /** @param array{channel:string, id:int} $source */
@@ -435,23 +454,23 @@ final class JournalDocumentPaymentFiles
     }
 
     /**
-     * Které z otisků jsou podkladem hrazených ostatních položek (dokument připojený k položce). Je v balíčku
-     * jako její originál; že je připojený i k platbě, z něj doklad o úhradě nedělá.
+     * Které z otisků jsou podkladem ostatní položky (dokument připojený k ní). Je v balíčku jako její
+     * originál; že je připojený i k její platbě, z něj doklad o úhradě nedělá.
      *
      * @param list<int> $itemIds
      * @param list<string> $hashes
-     * @return array<string,true>
+     * @return array<int, array<string,true>> položka → otisky
      */
     private function itemOriginals(int $supplierId, array $itemIds, array $hashes): array
     {
         $out = [];
         $wanted = array_fill_keys($hashes, true);
         foreach ($hashes !== [] ? array_chunk(array_values(array_unique($itemIds)), self::CHUNK) : [] as $chunk) {
-            foreach ($this->rows("SELECT d.sha256 FROM document_links l
+            foreach ($this->rows("SELECT l.entity_id, d.sha256 FROM document_links l
                                     JOIN documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id AND d.deleted_at IS NULL
                                    WHERE l.supplier_id = ? AND l.entity_type = 'other_item' AND l.entity_id IN (" . self::marks($chunk) . ')', [$supplierId, ...$chunk]) as $row) {
                 if (isset($wanted[(string) $row['sha256']])) {
-                    $out[(string) $row['sha256']] = true;
+                    $out[(int) $row['entity_id']][(string) $row['sha256']] = true;
                 }
             }
         }
@@ -485,7 +504,9 @@ final class JournalDocumentPaymentFiles
     }
 
     /**
-     * Které z otisků jsou soubor výpisu z banky (PDF přiložené k výpisu, nebo výpis nahraný jako PDF).
+     * Které z otisků jsou soubor výpisu z banky (PDF přiložené k výpisu, nebo výpis nahraný jako PDF),
+     * nebo vyúčtování GoPay (PDF i nahrané XML): to také nese pohyby jiných dokladů. Otisk PDF vyúčtování index nemá,
+     * prochází se jen vyúčtování firmy (jedno na výplatu, tedy nejvýš stovky ročně).
      * Počítá se i starší výpis bez určené firmy: soubor se jen vynechá, údaje výpisu se neukazují.
      *
      * @param list<string> $hashes
@@ -500,8 +521,12 @@ final class JournalDocumentPaymentFiles
                                   UNION
                                   SELECT os.file_hash FROM bank_statements os WHERE os.supplier_id IS NULL AND os.file_hash IN ({$in})
                                   UNION
-                                  SELECT ps.pdf_hash FROM bank_statements ps WHERE (ps.supplier_id = ? OR ps.supplier_id IS NULL) AND ps.pdf_hash IN ({$in})",
-                [$supplierId, ...$chunk, ...$chunk, $supplierId, ...$chunk]) as $row) {
+                                  SELECT ps.pdf_hash FROM bank_statements ps WHERE (ps.supplier_id = ? OR ps.supplier_id IS NULL) AND ps.pdf_hash IN ({$in})
+                                  UNION
+                                  SELECT gc.pdf_hash FROM gopay_clearings gc WHERE gc.supplier_id = ? AND gc.pdf_hash IN ({$in})
+                                  UNION
+                                  SELECT gx.file_hash FROM gopay_clearings gx WHERE gx.supplier_id = ? AND gx.file_hash IN ({$in})",
+                [$supplierId, ...$chunk, ...$chunk, $supplierId, ...$chunk, $supplierId, ...$chunk, $supplierId, ...$chunk]) as $row) {
                 $out[strtolower((string) $row['hash'])] = true;
             }
         }
