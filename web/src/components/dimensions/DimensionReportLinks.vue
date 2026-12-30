@@ -29,6 +29,8 @@ const query = computed(() => ({
     dimension_descendants: props.descendants === false ? '0' : '1',
   } : {}),
 }))
+// Odkaz „Doklady“ do Deníku má jen záložka Výsledovka ve Výkazech po dimenzi (DimensionProfit.vue):
+// soupiska dokladů dokládá náklady hodnoty. Tyto sestavy a peněžní tok stojí i na rozvahových účtech.
 const links = computed(() => [
   { key: 'profit', name: 'accounting-dimension-profit', label: t('dimensions.reports_title'), query: {
     from: props.from, to: props.to,

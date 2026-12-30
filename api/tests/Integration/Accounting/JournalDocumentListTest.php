@@ -20,6 +20,7 @@ use MyInvoice\Service\Accounting\Dimension\DimensionService;
 use MyInvoice\Service\Accounting\EntryForm\EntryForm;
 use MyInvoice\Service\Accounting\EntryForm\EntryFormService;
 use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Service\Accounting\Reports\DimensionProfitService;
 use MyInvoice\Service\Accounting\Reports\JournalDocumentListService;
 use MyInvoice\Service\Accounting\Reports\ReportException;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
@@ -50,6 +51,7 @@ final class JournalDocumentListTest extends TestCase
     private PostingService $posting;
     private DimensionService $dimensions;
     private JournalDocumentListService $service;
+    private DimensionProfitService $profit;
     private ChartOfAccountsSeeder $seeder;
     private AccountingPeriodRepository $periods;
     private EntryFormService $entryForms;
@@ -77,6 +79,7 @@ final class JournalDocumentListTest extends TestCase
             $this->posting = $container->get(PostingService::class);
             $this->dimensions = $container->get(DimensionService::class);
             $this->service = $container->get(JournalDocumentListService::class);
+            $this->profit = $container->get(DimensionProfitService::class);
             $this->seeder = $container->get(ChartOfAccountsSeeder::class);
             $this->periods = $container->get(AccountingPeriodRepository::class);
             $this->entryForms = $container->get(EntryFormService::class);
@@ -147,6 +150,62 @@ final class JournalDocumentListTest extends TestCase
 
         self::assertSame([500.00], array_column($this->select([$this->valueA]), 'amount'));
         self::assertSame([], $this->select([$this->valueA], [], false));
+    }
+
+    /** Odkaz „Doklady“ z výsledovky: řádek hodnoty a soupiska z Deníku dávají stejné náklady. */
+    public function testProfitRowCostEqualsTheDocumentListOfTheLinkedJournal(): void
+    {
+        $split = $this->purchase('PF-ROZPAD', 'DOD-ROZPAD', 100.01);
+        $this->postPurchase($split, [
+            ['518', 'debit', 100.01, ['dimension_splits' => [$this->type => [$this->valueA => 0.3333, $this->valueA1 => 0.3333, $this->valueB => 0.3334]]]],
+            ['321', 'credit', 100.01, ['dimensions' => [$this->type => $this->valueA]]],
+        ]);
+        $child = $this->purchase('PF-PODR', 'DOD-PODR', 500.00);
+        $this->postPurchase($child, [['518', 'debit', 500.00, ['dimensions' => [$this->type => $this->valueA1]]], ['321', 'credit', 500.00]]);
+        $refund = $this->purchase('PF-VRATKA', 'DOD-VRATKA', -40.00);
+        $this->postPurchase($refund, [['321', 'debit', 40.00], ['518', 'credit', 40.00, ['dimensions' => [$this->type => $this->valueA]]]]);
+        // Mzdy a starší zápisy nesou jen textový kód střediska; bez hodnoty zůstane poslední řádek.
+        $this->manual([['521', 'debit', 30.00, ['cost_center' => 'DOT-B']], ['331', 'credit', 30.00]]);
+        $this->manual([['518', 'debit', 11.00], ['211', 'credit', 11.00]]);
+        $outside = $this->purchase('PF-MIMO', 'DOD-MIMO', 70.00);
+        $this->postPurchase($outside, [['518', 'debit', 70.00, ['dimensions' => [$this->type => $this->valueA]]], ['321', 'credit', 70.00]], self::YEAR . '-06-01');
+
+        $from = self::YEAR . '-04-01';
+        $to = self::YEAR . '-04-30';
+        $report = $this->profit->build($this->supplierId, $this->type, $from, $to, [$this->supplierId]);
+        $rows = array_column($report['rows'], null, 'value_id');
+        $list = fn (int $value, bool $descendants = true): float => round(array_sum(array_column(
+            $this->select([$value], ['date_from' => $from, 'date_to' => $to], $descendants), 'amount')), 2);
+
+        foreach ([$this->valueA, $this->valueA1, $this->valueB] as $value) {
+            self::assertSame((float) $rows[$value]['total']['cost'], $list($value));
+            self::assertSame((float) $rows[$value]['own']['cost'], $list($value, false));
+        }
+        self::assertGreaterThan(500.0, $list($this->valueA), 'Nadřízená hodnota nese i podřízené a díl rozpadu.');
+        self::assertSame(590.01, round($list($this->valueA) + $list($this->valueB), 2), 'Rozpad se mezi hodnoty rozdělí beze zbytku, textové středisko patří své hodnotě.');
+        $all = $this->service->build($this->supplierId, ['date_from' => $from, 'date_to' => $to], '5', '5')['totals']['amount'];
+        self::assertSame(601.01, $all);
+        self::assertSame((float) $report['totals']['cost'], $all, 'Odkaz bez zvolené větve: celé období včetně nákladů bez hodnoty.');
+    }
+
+    /**
+     * Rozdíl proti výsledovce po dimenzi: počáteční stavy zadané nebo převzaté na nákladovém
+     * účtu výsledovka započte, soupiska ne, protože k nim není prvotní doklad. Popisuje ho
+     * manuál u odkazu „Doklady“.
+     */
+    public function testOpeningBalanceOnCostAccountIsInTheProfitRowButNotInTheDocumentList(): void
+    {
+        $doc = $this->purchase('PF-PS', 'DOD-PS', 200.00);
+        $this->postPurchase($doc, [['518', 'debit', 200.00, ['dimensions' => [$this->type => $this->valueA]]], ['321', 'credit', 200.00]]);
+        $this->posting->postDocument($this->supplierId, 'opening', $this->periodId, self::lines([
+            ['518', 'debit', 90.00, ['dimensions' => [$this->type => $this->valueA]]], ['701', 'credit', 90.00],
+        ]), ['entry_date' => self::YEAR . '-01-01', 'posted_by' => $this->userId]);
+
+        $report = $this->profit->build($this->supplierId, $this->type, self::YEAR . '-01-01', self::YEAR . '-12-31', [$this->supplierId]);
+        $row = array_column($report['rows'], null, 'value_id')[$this->valueA];
+
+        self::assertSame(290.00, (float) $row['total']['cost']);
+        self::assertSame([200.00], array_column($this->select([$this->valueA], ['date_from' => self::YEAR . '-01-01', 'date_to' => self::YEAR . '-12-31']), 'amount'));
     }
 
     public function testPaymentWithTheSameDimensionIsNotCountedButBankFeeIsItsOwnDocument(): void

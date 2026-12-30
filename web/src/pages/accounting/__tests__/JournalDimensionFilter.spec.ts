@@ -70,6 +70,7 @@ vi.mock('@/composables/useSavedFilters', () => ({
 }))
 
 import Journal from '@/pages/accounting/Journal.vue'
+import { journalDimensionQuery } from '@/utils/dimensionFilter'
 import { journalListFilterParams } from '@/api/listQueries'
 import type { JournalFilters } from '@/api/accounting'
 import DimensionReportFilters from '@/components/dimensions/DimensionReportFilters.vue'
@@ -140,6 +141,15 @@ describe('Journal – filtr dimenze', () => {
     expect(chip.text()).toContain('Projekt')
     expect(chip.text()).toContain('P5 – Projekt pět')
     expect(chip.text()).toContain('accounting.journal.filter_dimension_only_value')
+  })
+
+  it('odkaz Doklady z výsledovky přenese období i hodnotu včetně podřízených', async () => {
+    m.routeQuery = journalDimensionQuery('2099-02-01', '2099-11-30', [5])
+    mountJournal()
+    await flushPromises()
+    expect(lastListCall()).toMatchObject({
+      date_from: '2099-02-01', date_to: '2099-11-30', dimension_value_id: '5', dimension_descendants: true,
+    })
   })
 
   it('výběr hodnoty filtruje deník a zrcadlí se do URL; zrušení chipu filtr odebere', async () => {

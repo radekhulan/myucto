@@ -46947,6 +46947,8 @@
     "profit_no_activity": "V tomto období nejsou pro zvolený výběr žádné zaúčtované výnosy ani náklady.",
     "other_reports": "Další účetní sestavy",
     "other_reports_short": "Sestavy",
+    "documents_link": "Doklady",
+    "documents_link_hint": "Otevře Účetní deník se stejným výběrem. Soupisku i balíček dokladů tam připravíte v nabídce … → Soupiska dokladů.",
     "balance_range_adjusted": "Rozvaha zobrazuje stav k jednomu dni. Rozsah z odkazu zasahoval do více účetních období, proto je vybrané období obsahující koncové datum.",
     "trial_range_adjusted": "Obratová předvaha umí jedno účetní období. Rozsah z odkazu byl omezen na období obsahující koncové datum; upravené datumy jsou ve filtrech a URL.",
     "other_reports_hint": "Rozvaha, obratová předvaha a hlavní kniha se otevřou pro aktuální firmu, období a vybranou hodnotu dimenze. Součet skupiny firem se v těchto sestavách nepřenáší.",

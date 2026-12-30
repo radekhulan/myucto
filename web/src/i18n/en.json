@@ -46947,6 +46947,8 @@
     "profit_no_activity": "There is no posted revenue or cost for this selection in the chosen period.",
     "other_reports": "Other accounting reports",
     "other_reports_short": "Reports",
+    "documents_link": "Documents",
+    "documents_link_hint": "Opens the accounting journal with the same selection. Prepare the document list or package there under … → Document list.",
     "balance_range_adjusted": "The balance sheet shows a position on one date. The linked range spanned multiple accounting periods, so the period containing the end date was selected.",
     "trial_range_adjusted": "The trial balance supports one accounting period. The linked range was limited to the period containing its end date; the adjusted dates appear in the filters and URL.",
     "other_reports_hint": "The balance sheet, trial balance and general ledger open for the current company, period and selected dimension value. A group-wide total does not carry over to these reports.",

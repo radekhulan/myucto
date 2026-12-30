@@ -189,8 +189,8 @@ describe('Výkazy po dimenzi', () => {
     const w = mount(DimensionProfit, { global: { stubs } })
     await flushPromises()
     const links = w.findAll('[data-test="profit-other-reports"] a[data-to]')
-    expect(links).toHaveLength(3)
-    for (const link of links) {
+    expect(links).toHaveLength(4)
+    for (const link of links.slice(0, 3)) {
       expect(JSON.parse(link.attributes('data-to') ?? '{}').query).toEqual({
         from: '2094-01-01', to: '2094-12-31', dimension_value_id: '5', dimension_descendants: '1',
       })
@@ -200,6 +200,85 @@ describe('Výkazy po dimenzi', () => {
     expect(JSON.parse(rowLinks[0]!.attributes('data-to') ?? '{}').query).toEqual({
       from: '2094-01-01', to: '2094-12-31', dimension_value_id: '5', dimension_descendants: '1',
     })
+  })
+
+  const target = (w: ReturnType<typeof mount>, key: string) => JSON.parse(w.get(`[data-test="${key}"]`).attributes('data-to') ?? '{}')
+
+  it('odkaz Doklady otevře Deník se stejným obdobím a hodnotou včetně podřízených', async () => {
+    m.routeQuery = { type_id: '1', value_id: '5', responsible_user_id: '4', from: '2094-02-01', to: '2094-11-30' }
+    const w = mount(DimensionProfit, { global: { stubs } })
+    await flushPromises()
+    const expected = { name: 'accounting-journal', query: {
+      date_from: '2094-02-01', date_to: '2094-11-30', dimension_value_id: '5', dimension_descendants: '1',
+    } }
+    expect(target(w, 'profit-row-documents-5')).toEqual(expected)
+    expect(target(w, 'profit-documents')).toEqual(expected)
+  })
+
+  it('bez zvolené větve otevře odkaz Doklady celé období', async () => {
+    m.routeQuery = { type_id: '1', from: '2094-01-01', to: '2094-12-31' }
+    const w = mount(DimensionProfit, { global: { stubs } })
+    await flushPromises()
+    expect(target(w, 'profit-documents').query).toEqual({ date_from: '2094-01-01', date_to: '2094-12-31' })
+  })
+
+  it('peněžní tok odkaz Doklady nemá, ani když je načtená výsledovka', async () => {
+    m.routeQuery = { type_id: '1', from: '2094-01-01', to: '2094-12-31' }
+    const w = mount(DimensionProfit, { global: { stubs } })
+    await flushPromises()
+    expect(w.find('[data-test="profit-documents"]').exists()).toBe(true)
+    await w.get('[data-test="tab-cash-flow"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test="profit-other-reports"]').exists()).toBe(true)
+    expect(w.find('[data-test="profit-documents"]').exists()).toBe(false)
+  })
+
+  it('při načítání a po chybě se odkaz Doklady neřídí předchozí sestavou', async () => {
+    m.routeQuery = { type_id: '2', from: '2094-01-01', to: '2094-12-31' }
+    const w = mount(DimensionProfit, { global: { stubs } })
+    await flushPromises()
+    expect(w.find('[data-test="profit-documents"]').exists()).toBe(true)
+    let fail = (_: Error) => {}
+    m.profit.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+    await w.get('[data-test="profit-accounts"]').setValue(true)
+    await flushPromises()
+    expect(w.find('[data-test="profit-documents"]').exists()).toBe(false)
+    fail(new Error('x'))
+    await flushPromises()
+    expect(w.find('[data-test="profit-other-reports"]').exists()).toBe(true)
+    expect(w.find('[data-test="profit-documents"]').exists()).toBe(false)
+  })
+
+  it.each([
+    ['součet skupiny firem', { type_id: '2', scope: 'group' }, { supplier_ids: [1, 3] }],
+    ['období v peněžním deníku', { type_id: '1' }, { basis: 'cash_journal' }],
+  ])('odkaz Doklady nenabídne: %s', async (_label, query, change) => {
+    m.routeQuery = { ...query, from: '2094-01-01', to: '2094-12-31' }
+    m.profit.mockResolvedValue({ ...profitReport, ...change })
+    const w = mount(DimensionProfit, { global: { stubs } })
+    await flushPromises()
+    expect(w.find('[data-test="profit-table"]').exists()).toBe(true)
+    expect(w.find('[data-test="profit-row-documents-5"]').exists()).toBe(false)
+    expect(w.find('[data-test="profit-documents"]').exists()).toBe(false)
+  })
+
+  it('firma v daňové evidenci odkaz nemá ani u staršího roku z deníku', async () => {
+    m.accountingMode = 'tax_evidence'
+    m.routeQuery = { type_id: '1', from: '2094-01-01', to: '2094-12-31' }
+    m.profit.mockResolvedValue({ ...profitReport, basis: 'journal' })
+    const w = mount(DimensionProfit, { global: { stubs } })
+    await flushPromises()
+    expect(w.find('[data-test="profit-table"]').exists()).toBe(true)
+    expect(w.find('[data-test="profit-row-documents-5"]').exists()).toBe(false)
+    expect(w.find('[data-test="profit-documents"]').exists()).toBe(false)
+  })
+
+  it('výběr podle odpovědné osoby nechá odkaz Doklady jen u řádků hodnot', async () => {
+    m.routeQuery = { type_id: '1', responsible_user_id: '4', from: '2094-01-01', to: '2094-12-31' }
+    const w = mount(DimensionProfit, { global: { stubs } })
+    await flushPromises()
+    expect(w.find('[data-test="profit-row-documents-5"]').exists()).toBe(true)
+    expect(w.find('[data-test="profit-documents"]').exists()).toBe(false)
   })
 
   it('po změně filtrů načte výsledovku bez potvrzovacího tlačítka', async () => {
