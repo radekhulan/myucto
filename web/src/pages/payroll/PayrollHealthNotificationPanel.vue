@@ -26,7 +26,6 @@ import {
   type HealthDutyItem,
   type HealthDutyKind,
   type HealthDutySummary,
-  type HealthInsurerChannel,
   type HealthIsdsAttachmentFormat,
   type HealthPreparedOverview,
   type HealthPreparedBulkNotification,
@@ -415,6 +414,8 @@ async function loadCapability() {
   }
 }
 
+defineExpose({ reloadCapability: loadCapability })
+
 let runSequence = 0
 async function loadRuns() {
   const sequence = ++runSequence
@@ -778,43 +779,6 @@ const FORMAT_LABELS: Record<HealthIsdsAttachmentFormat, string> = {
   text_pdf: 'payroll.health_notifications.isds_pdf_supported',
   text_pdf_and_xml: 'payroll.health_notifications.isds_both_supported',
   none: 'payroll.health_notifications.alternative_route',
-}
-
-const savingFormat = ref<string | null>(null)
-const formatError = ref<{ insurer: string; message: string } | null>(null)
-const formatSaved = ref<string | null>(null)
-
-function formatOptions(channel: HealthInsurerChannel) {
-  return (channel.isds_attachment_options ?? []).map(value => ({
-    value,
-    label: t(`payroll.health_notifications.isds_format.${value}`)
-      + (value === channel.isds_attachment_default
-        ? ` ${t('payroll.health_notifications.isds_format.default_suffix')}`
-        : ''),
-  }))
-}
-
-async function saveIsdsFormat(channel: HealthInsurerChannel, format: HealthIsdsAttachmentFormat | null) {
-  if (!format || format === channel.isds_attachment_format || savingFormat.value !== null) return
-  const code = channel.insurer_code
-  const source = capability.value
-  savingFormat.value = code
-  formatError.value = null
-  formatSaved.value = null
-  try {
-    const saved = await payrollHealthNotificationApi.saveIsdsFormat(code, format)
-    if (capability.value !== source || !source) return
-    source.channels[code] = saved
-    formatSaved.value = code
-  } catch (exception) {
-    if (capability.value !== source) return
-    formatError.value = {
-      insurer: code,
-      message: serverErrorMessage(exception, t('payroll.health_notifications.isds_format.failed')),
-    }
-  } finally {
-    savingFormat.value = null
-  }
 }
 
 const actions = computed<ActionItem[]>(() => [
@@ -1466,32 +1430,6 @@ onMounted(() => {
               rel="noopener noreferrer"
               class="mt-1 block text-payroll-600 underline"
             >{{ channel.portal_url }}</a>
-            <label
-              v-if="canWrite && (channel.isds_attachment_options?.length ?? 0) > 1"
-              class="mt-2 block font-medium text-neutral-700"
-            >
-              {{ t('payroll.health_notifications.isds_format.label') }}
-              <SearchableSelect
-                :model-value="channel.isds_attachment_format"
-                class="mt-1"
-                :data-test="`health-isds-format-${channel.insurer_code}`"
-                :options="formatOptions(channel)"
-                :clearable="false"
-                :disabled="savingFormat !== null"
-                accent="payroll"
-                @update:model-value="saveIsdsFormat(channel, $event as HealthIsdsAttachmentFormat | null)"
-              />
-            </label>
-            <span
-              v-if="formatSaved === channel.insurer_code"
-              class="mt-1 block text-success-700"
-              role="status"
-            >{{ t('payroll.health_notifications.isds_format.saved') }}</span>
-            <span
-              v-if="formatError?.insurer === channel.insurer_code"
-              class="mt-1 block text-danger-700"
-              role="alert"
-            >{{ formatError.message }}</span>
           </div>
         </div>
       </section>

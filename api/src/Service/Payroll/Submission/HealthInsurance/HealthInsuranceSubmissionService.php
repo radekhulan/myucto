@@ -132,7 +132,7 @@ final readonly class HealthInsuranceSubmissionService
         }
         $channels = [];
         foreach ($this->channels->channels() as $code => $channel) {
-            $channels[$code] = $this->channelDescription(
+            $channels[$code] = $this->channelSettings(
                 $supplierId,
                 (string) $code,
             );
@@ -185,17 +185,20 @@ final readonly class HealthInsuranceSubmissionService
     /**
      * Uloží, v jakém formátu firma posílá podání pojišťovně datovou schránkou.
      * Platí pro nově připravená podání; výchozí volba odchylku smaže, aby firma
-     * dál sledovala výchozí formát katalogu.
+     * dál sledovala výchozí formát katalogu. Volbu, která začne platit až
+     * v budoucnu, lze uložit předem, do té doby se podání řídí dnešním pravidlem.
      *
      * @return array{channel:array<string,mixed>,previous:string}
      */
     public function saveIsdsAttachmentFormat(int $supplierId, string $insurerCode, string $format, ?int $userId): array
     {
-        $previous = (string) $this->channelDescription($supplierId, $insurerCode)['isds_attachment_format'];
-        $today = $this->today();
-        $channel = $this->channels->forInsurer($insurerCode);
-        $chosen = HealthInsurerIsdsAttachmentFormat::tryFrom($format);
-        if ($chosen === null || !in_array($chosen, $channel->isdsAttachmentOptionsOn($today), true)) {
+        $current = $this->channelSettings($supplierId, $insurerCode);
+        $choice = $current['isds_attachment_choice'] ?? [
+            'format' => $current['isds_attachment_format'],
+            'default' => $current['isds_attachment_default'],
+            'options' => $current['isds_attachment_options'],
+        ];
+        if (!in_array($format, $choice['options'], true)) {
             throw new HealthNotificationException(
                 'zp_isds_attachment_option_unavailable',
                 'Tento formát přílohy pojišťovna pro datovou schránku nepřipouští. Vyberte některý z nabízených.',
@@ -204,11 +207,11 @@ final readonly class HealthInsuranceSubmissionService
         $this->facts->saveIsdsAttachmentFormat(
             $supplierId,
             $insurerCode,
-            $chosen === $channel->isdsAttachmentFormatOn($today) ? null : $chosen->value,
+            $format === $choice['default'] ? null : $format,
             $userId,
         );
 
-        return ['channel' => $this->channelDescription($supplierId, $insurerCode), 'previous' => $previous];
+        return ['channel' => $this->channelSettings($supplierId, $insurerCode), 'previous' => $choice['format']];
     }
 
     /**
@@ -1967,6 +1970,23 @@ final readonly class HealthInsuranceSubmissionService
                 $supplierId,
                 $duty->insurerCode,
                 bulkNotification: true,
+            ),
+        ];
+    }
+
+    /**
+     * Kanál pro nastavení firmy. Volba do budoucna nepatří do `channelDescription`,
+     * protože ten se zmrazuje do zdroje podání a změnil by jeho otisk.
+     *
+     * @return array<string,mixed>
+     */
+    private function channelSettings(int $supplierId, string $insurerCode): array
+    {
+        return [
+            ...$this->channelDescription($supplierId, $insurerCode),
+            'isds_attachment_choice' => $this->channels->forInsurer($insurerCode)->isdsAttachmentChoice(
+                $this->today(),
+                HealthInsurerIsdsAttachmentFormat::tryFrom((string) $this->facts->isdsAttachmentFormat($supplierId, $insurerCode)),
             ),
         ];
     }

@@ -541,6 +541,20 @@ describe('PayrollSubmissions', () => {
     wrapper.unmount()
   })
 
+  it('formát příloh pro pojišťovny otevře viditelné tlačítko přímo na záložce', async () => {
+    m.routeParams = { tab: 'health' }
+    const wrapper = mount(PayrollSubmissions, {
+      global: { stubs: { PayrollHealthNotificationPanel: true, PayrollHealthFormatDialog: true, PayrollSubmissionOverviewPanel: true, RouterLink: true } },
+    })
+    await flushPromises()
+    const button = wrapper.get('[data-test="health-formats-open"]')
+    expect(button.element.closest('details')).toBeNull()
+    expect(wrapper.find('payroll-health-format-dialog-stub').exists()).toBe(false)
+    await button.trigger('click')
+    expect(wrapper.find('payroll-health-format-dialog-stub').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('lets transport history own its own filters and loads REGZEL only on that tab', async () => {
     m.routeParams = { tab: 'transport' }
     const wrapper = mount(PayrollSubmissions, { global: { stubs: { PayrollTransportHistoryPanel: true, RouterLink: true } } })

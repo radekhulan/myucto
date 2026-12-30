@@ -43,6 +43,57 @@ final readonly class HealthInsurerChannel
         return $this->isdsAttachmentRuleOn($date)['options'] ?? [];
     }
 
+    /**
+     * Pravidlo, ve kterém firma volí: platné k danému dni, nebo nejbližší příští,
+     * dokud ještě na výběr není. Bez něj pojišťovna volbu nepřipouští.
+     *
+     * @return array{from:string,to:?string,format:HealthInsurerIsdsAttachmentFormat,options:list<HealthInsurerIsdsAttachmentFormat>}|null
+     */
+    private function isdsAttachmentChoiceRuleOn(string $date): ?array
+    {
+        $current = $this->isdsAttachmentRuleOn($date);
+        if ($current !== null && count($current['options']) > 1) {
+            return $current;
+        }
+        $next = null;
+        foreach ($this->isdsAttachmentRules as $rule) {
+            if ($rule['from'] > $date
+                && count($rule['options']) > 1
+                && ($next === null || $rule['from'] < $next['from'])
+            ) {
+                $next = $rule;
+            }
+        }
+
+        return $next;
+    }
+
+    /**
+     * Volba formátu pro nastavení firmy. `from` je vyplněné, jen když volba
+     * začne platit až v budoucnu.
+     *
+     * @return array{from:?string,format:string,default:string,options:list<string>}|null
+     */
+    public function isdsAttachmentChoice(
+        string $date,
+        ?HealthInsurerIsdsAttachmentFormat $preferred = null,
+    ): ?array {
+        $rule = $this->isdsAttachmentChoiceRuleOn($date);
+        if ($rule === null) {
+            return null;
+        }
+
+        return [
+            'from' => $rule['from'] > $date ? $rule['from'] : null,
+            'format' => $this->isdsAttachmentFormatOn(max($rule['from'], $date), $preferred)->value,
+            'default' => $rule['format']->value,
+            'options' => array_map(
+                static fn (HealthInsurerIsdsAttachmentFormat $option): string => $option->value,
+                $rule['options'],
+            ),
+        ];
+    }
+
     /** @return array{from:string,to:?string,format:HealthInsurerIsdsAttachmentFormat,options:list<HealthInsurerIsdsAttachmentFormat>}|null */
     private function isdsAttachmentRuleOn(string $date): ?array
     {

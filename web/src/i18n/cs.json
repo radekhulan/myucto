@@ -15092,6 +15092,13 @@
       "isds_pdf_supported": "Vytěžitelné PDF lze připravit do ISDS",
       "isds_both_supported": "PDF i XML lze připravit do ISDS",
       "isds_format": {
+        "open": "Formát příloh pro pojišťovny",
+        "intro": "Určete, co MyÚčto přiloží k datové zprávě s PPZ a HOZ. Volba platí pro celou firmu a pro nově připravená podání. Změňte ji, když vám pojišťovna sama sdělí, který formát chce.",
+        "current": "Posílá se nyní: {format}",
+        "from": "Platí od {date}. Do té doby se posílá: {format}.",
+        "fixed": "Volba není, pojišťovna přijímá datovou schránkou jen tento formát.",
+        "saved_from": "Uloženo. Platí pro podání připravená od {date}.",
+        "load_failed": "Formáty příloh se nepodařilo načíst.",
         "label": "Příloha datové zprávy",
         "text_pdf": "PDF",
         "xml": "XML",

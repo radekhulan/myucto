@@ -15,7 +15,6 @@ const m = vi.hoisted(() => ({
   runs: vi.fn(),
   submissionDetail: vi.fn(),
   downloadSubmissionArtifact: vi.fn(),
-  saveIsdsFormat: vi.fn(),
   prepareBulk: vi.fn(),
   downloadBulk: vi.fn(),
 }))
@@ -35,7 +34,6 @@ vi.mock('@/api/dataBox', () => ({
 vi.mock('@/api/payrollHealthNotifications', () => ({
   payrollHealthNotificationApi: {
     capability: m.capability,
-    saveIsdsFormat: m.saveIsdsFormat,
     duties: m.duties,
     registerPeriodObligations: m.registerPeriod,
     preparePaymentOverview: m.prepare,
@@ -356,45 +354,6 @@ describe('PayrollHealthNotificationPanel', () => {
     expect(limits.text()).toContain('payroll.health_notifications.kind.insurer_change')
     expect(limits.text()).toContain('payroll.health_notifications.kind.employee_data_change')
     expect(limits.text()).toContain('payroll.health_notifications.kind.state_category_other')
-  })
-
-  it('formát přílohy nabídne jen tam, kde pojišťovna připouští víc možností, a volbu uloží', async () => {
-    const channel = {
-      ...CHANNEL_209,
-      isds_attachment_format: 'text_pdf_and_xml',
-      isds_attachment_default: 'text_pdf_and_xml',
-      isds_attachment_options: ['text_pdf_and_xml', 'text_pdf', 'xml'],
-    }
-    m.capability.mockResolvedValue({
-      ...await m.capability(),
-      channels: { 205: { ...CHANNEL_205, isds_attachment_options: ['xml'] }, 209: channel },
-    })
-    m.saveIsdsFormat.mockResolvedValueOnce({ ...channel, isds_attachment_format: 'text_pdf' })
-    const wrapper = mount(PayrollHealthNotificationPanel)
-    await flushPromises()
-
-    const select = () => wrapper.findAllComponents(SearchableSelect)
-      .find(component => component.attributes('data-test') === 'health-isds-format-209') as
-        unknown as { props: (name: string) => unknown }
-    expect(wrapper.find('[data-test="health-isds-format-205"]').exists()).toBe(false)
-    expect(select().props('modelValue')).toBe('text_pdf_and_xml')
-    expect(wrapper.get('[data-test="health-notifications-limits"]').text())
-      .toContain('payroll.health_notifications.isds_both_supported')
-
-    pick(wrapper, 'health-isds-format-209', 'text_pdf_and_xml')
-    expect(m.saveIsdsFormat).not.toHaveBeenCalled()
-    pick(wrapper, 'health-isds-format-209', 'text_pdf')
-    await flushPromises()
-    expect(m.saveIsdsFormat).toHaveBeenCalledExactlyOnceWith('209', 'text_pdf')
-    expect(select().props('modelValue')).toBe('text_pdf')
-    expect(wrapper.text()).toContain('payroll.health_notifications.isds_format.saved')
-
-    m.saveIsdsFormat.mockRejectedValueOnce(new Error('Formát se nepodařilo uložit.'))
-    pick(wrapper, 'health-isds-format-209', 'xml')
-    await flushPromises()
-    expect(select().props('modelValue')).toBe('text_pdf')
-    expect(wrapper.text()).toContain('Formát se nepodařilo uložit.')
-    expect(wrapper.text()).not.toContain('payroll.health_notifications.isds_format.saved')
   })
 
   it('u nedoloženého kódu ukáže konkrétní důvod, ne obecnou hlášku', async () => {

@@ -15092,6 +15092,13 @@
       "isds_pdf_supported": "Extractable PDF can be prepared for ISDS",
       "isds_both_supported": "PDF and XML can be prepared for ISDS",
       "isds_format": {
+        "open": "Attachment formats for insurers",
+        "intro": "Choose what MyÚčto attaches to data messages with PPZ and HOZ. The choice applies to the whole company and to newly prepared submissions. Change it when the insurer tells you which format it wants.",
+        "current": "Currently sent: {format}",
+        "from": "Effective from {date}. Until then the attachment is: {format}.",
+        "fixed": "No choice available, the insurer accepts only this format by data box.",
+        "saved_from": "Saved. Applies to submissions prepared from {date}.",
+        "load_failed": "The attachment formats could not be loaded.",
         "label": "Data message attachment",
         "text_pdf": "PDF",
         "xml": "XML",

@@ -54,6 +54,13 @@ export interface HealthInsurerChannel {
   isds_attachment_default?: HealthIsdsAttachmentFormat
   /** Mezi čím smí firma volit; jediná položka = pojišťovna volbu nepřipouští. */
   isds_attachment_options?: HealthIsdsAttachmentFormat[]
+  /** Volba pro nastavení firmy; `from` = platí až od tohoto dne, null = pojišťovna volbu nepřipouští. */
+  isds_attachment_choice?: {
+    from: string | null
+    format: HealthIsdsAttachmentFormat
+    default: HealthIsdsAttachmentFormat
+    options: HealthIsdsAttachmentFormat[]
+  } | null
   isds_attachment_rules: Array<{
     from: string
     to: string | null

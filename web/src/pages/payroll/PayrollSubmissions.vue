@@ -22,6 +22,7 @@ import PayrollEldpPanel from './PayrollEldpPanel.vue'
 import PayrollDiscountIntentsPanel from './PayrollDiscountIntentsPanel.vue'
 import PayrollSicknessCasesPanel from './PayrollSicknessCasesPanel.vue'
 import PayrollHealthNotificationPanel from './PayrollHealthNotificationPanel.vue'
+import PayrollHealthFormatDialog from './PayrollHealthFormatDialog.vue'
 import PayrollSubmissionInboxPanel from './PayrollSubmissionInboxPanel.vue'
 import PayrollSubmissionOverviewPanel from './PayrollSubmissionOverviewPanel.vue'
 import PayrollMonthlyChecklistPanel from './PayrollMonthlyChecklistPanel.vue'
@@ -42,6 +43,9 @@ import { PAYROLL_SUBMISSION_TABS, type PayrollSubmissionTab } from './payrollSub
 import { sicknessAbsenceContext, withoutSicknessAbsenceContext } from './payrollSicknessCaseLinks'
 
 type SubmissionTab = PayrollSubmissionTab
+
+const healthFormatsOpen = ref(false)
+const healthPanel = ref<InstanceType<typeof PayrollHealthNotificationPanel> | null>(null)
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -743,6 +747,24 @@ function rememberDetails(tab: string, event: Event) {
       nezávisí, proto stojí mimo společný skeleton.
     -->
     <template v-else-if="activeTab === 'health'">
+      <div class="flex justify-end">
+        <button
+          type="button"
+          :class="btnOutline('neutral')"
+          data-test="health-formats-open"
+          @click="healthFormatsOpen = true"
+        >
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.settings" />
+          </svg>
+          {{ t('payroll.health_notifications.isds_format.open') }}
+        </button>
+      </div>
+      <PayrollHealthFormatDialog
+        v-if="healthFormatsOpen"
+        @close="healthFormatsOpen = false"
+        @saved="healthPanel?.reloadCapability?.()"
+      />
       <section class="space-y-3" data-test="submissions-action-card">
         <PayrollMonthlyChecklistPanel
           v-model:environment="environment"
@@ -770,6 +792,7 @@ function rememberDetails(tab: string, event: Event) {
         </summary>
         <div class="border-t border-neutral-200 p-4 sm:p-6">
           <PayrollHealthNotificationPanel
+            ref="healthPanel"
             embedded
             v-model:period="overviewPeriod"
             v-model:environment="environment"

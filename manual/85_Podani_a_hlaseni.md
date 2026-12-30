@@ -2882,11 +2882,13 @@ a datem přípravy. [Stanovisko VZP k JMHZ, HOZ a PPZ](https://www.vzp.cz/o-nas/
 | 211 | ZP MV ČR | jen strojově čitelné PDF; nový XML/B2B kanál je oddělený |
 | 213 | RBP | XML podle zveřejněného schématu. Lze zvolit PDF nebo PDF i XML |
 
-**Změna formátu.** Na záložce **Zdravotní pojišťovny** najdete v části
-**Možnosti elektronického podání** u pojišťovny pole **Příloha datové
-zprávy**. Volba platí pro celou firmu a pro nově připravená podání. Pole
-chybí tam, kde pojišťovna jinou možnost nepřipouští. Změňte ho, když vám
-pojišťovna sama sdělí, který formát chce.
+**Změna formátu.** Na záložce **Zdravotní pojišťovny** klikněte vpravo
+nahoře na **Formát příloh pro pojišťovny**. Přehled ukáže u každé pojišťovny,
+co se posílá, a pole **Příloha datové zprávy** pro změnu. Volba platí pro celou
+firmu a pro nově připravená podání. Pokud začne platit až později, je u ní
+datum a uložit ji můžete předem. Kde pojišťovna jinou možnost nepřipouští,
+pole chybí a přehled uvádí důvod. Formát změňte, když vám pojišťovna sama
+sdělí, který chce.
 
 Při volbě **PDF i XML v jedné zprávě** je PDF hlavní příloha a XML druhá.
 Obě mají stejný obsah. Posíláte-li zprávu ručně, stáhněte z fronty oba

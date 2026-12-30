@@ -1778,6 +1778,46 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
         }
     }
 
+    public function testChoiceEffectiveFromJanuaryIsSavedInDecemberWithoutTouchingDecemberSubmissions(): void
+    {
+        $december = $this->serviceAt('2026-12-30 12:00:00 Europe/Prague');
+        $channels = $december->capability($this->supplierId)['channels'];
+        self::assertSame(
+            ['from' => '2027-01-01', 'format' => 'text_pdf', 'default' => 'text_pdf', 'options' => ['text_pdf', 'text_pdf_and_xml']],
+            $channels['111']['isds_attachment_choice'],
+        );
+        self::assertNull($channels['213']['isds_attachment_choice']['from']);
+        foreach (['205', '207', '211'] as $code) {
+            self::assertNull($channels[$code]['isds_attachment_choice'], $code);
+        }
+
+        $before = $december->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '111');
+        $saved = $december->saveIsdsAttachmentFormat($this->supplierId, '111', 'text_pdf_and_xml', null);
+        self::assertSame('text_pdf', $saved['previous']);
+        self::assertSame('text_pdf', $saved['channel']['isds_attachment_format']);
+        self::assertSame('text_pdf_and_xml', $saved['channel']['isds_attachment_choice']['format']);
+        $after = $december->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '111');
+        self::assertSame([$before['submission_id'], 'text_pdf'], [$after['submission_id'], $after['attachment_format']]);
+
+        $january = $this->serviceAt('2027-01-01 00:00:00 Europe/Prague');
+        $channel = $january->capability($this->supplierId)['channels']['111'];
+        self::assertSame('text_pdf_and_xml', $channel['isds_attachment_format']);
+        self::assertNull($channel['isds_attachment_choice']['from']);
+        self::assertSame(
+            'text_pdf_and_xml',
+            $january->preparePaymentOverview($this->supplierId, 'production', $this->revisionId, '111')['attachment_format'],
+        );
+
+        $december->saveIsdsAttachmentFormat($this->supplierId, '111', 'text_pdf', null);
+        self::assertSame(0, (int) $this->db->pdo()->query('SELECT COUNT(*) FROM payroll_health_isds_formats WHERE supplier_id = ' . $this->supplierId)->fetchColumn());
+        try {
+            $december->saveIsdsAttachmentFormat($this->supplierId, '111', 'xml', null);
+            self::fail('Samotné XML VZP datovou schránkou nepřijímá.');
+        } catch (HealthNotificationException $e) {
+            self::assertSame('zp_isds_attachment_option_unavailable', $e->errorCode);
+        }
+    }
+
     public function testOzpHozRefreezesDecemberDataInV4AndKeepsTheOriginalXml(): void
     {
         $pdo = $this->db->pdo();
