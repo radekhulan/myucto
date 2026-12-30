@@ -424,8 +424,12 @@ final class PayrollSubmissionQueueTest extends TestCase
         $seed('cancelled_in_time', 991);
         self::assertNotNull($this->row($rejected), 'Cizí ani zrušené podání odmítnuté nenahrazuje.');
 
+        $rejectedAgain = $seed('rejected', 991);
+        self::assertNull($this->row($rejected), 'Z odmítnutých zůstává jen poslední.');
+        self::assertNotNull($this->row($rejectedAgain));
+
         $new = $seed('ready', 991);
-        self::assertNull($this->row($rejected));
+        self::assertNull($this->row($rejectedAgain));
         self::assertNotNull($this->row($new));
 
         $this->expectException(\DomainException::class);

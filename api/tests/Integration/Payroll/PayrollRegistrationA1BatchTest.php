@@ -8,6 +8,7 @@ use MyInvoice\Action\Payroll\PayrollRegistrationA1BatchAction;
 use MyInvoice\Action\Payroll\PayrollRegistrationAction;
 use MyInvoice\Service\Payroll\PayrollPersonCreateService;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
+use MyInvoice\Service\Payroll\Submission\PayrollSubmissionQueueService;
 use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationA1BatchService;
 use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationIdentityService;
 use MyInvoice\Tests\Support\PayrollFullFlowTrait;
@@ -272,6 +273,29 @@ final class PayrollRegistrationA1BatchTest extends TestCase
     }
 
     /** Neplatné období je validační chyba, ne pád. */
+    /** ČSSZ odmítla přihlášku, protože vztah už eviduje: se zapsaným ID PPV není co posílat. */
+    public function testRejectedRegistrationLeavesTheQueueOnceItsIdPpvIsRecorded(): void
+    {
+        [$employeeId, $employmentId] = $this->person('Evi', 'Dovaná', 9, 'employment');
+        $this->saveA1Profile($employmentId, $this->a1Profile());
+        $result = $this->batch->prepare($this->supplierId, 'test', [$employmentId], $this->actors[0]);
+        $submissionId = (int) $result['results'][0]['submission_id'];
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_submissions
+                SET status = "rejected", submitted_at = NOW(), decided_at = NOW()
+              WHERE supplier_id = ? AND id = ?',
+        )->execute([$this->supplierId, $submissionId]);
+        $queue = $this->container->get(PayrollSubmissionQueueService::class);
+        $queued = fn (): array => array_map(
+            'intval',
+            array_column($queue->queue($this->supplierId, 'test', 200, 0)['items'], 'submission_id'),
+        );
+        self::assertContains($submissionId, $queued());
+
+        $this->assignIdPpv($employeeId, $employmentId, '4002831000041');
+        self::assertNotContains($submissionId, $queued());
+    }
+
     public function testInvalidPeriodIsAValidationError(): void
     {
         $action = $this->container->get(PayrollRegistrationA1BatchAction::class);

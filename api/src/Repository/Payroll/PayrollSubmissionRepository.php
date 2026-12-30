@@ -1920,7 +1920,7 @@ final class PayrollSubmissionRepository
     /**
      * Číslo nového podání, které nastoupilo za úřadem odmítnuté: tatáž
      * událost, u hlášení s jediným řádným podáním za období totéž období.
-     * Zrušené ani samo odmítnuté nové podání nic nenahrazuje.
+     * Zrušené nové podání nic nenahrazuje.
      *
      * Aliasy `submission` a `obligation` musí dotaz dodat.
      */
@@ -1941,7 +1941,7 @@ final class PayrollSubmissionRepository
                        OR newer.regular_period_scope_on = obligation.period_start)
                   AND replacement.id > submission.id
                   AND replacement.submission_kind = "regular"
-                  AND replacement.status NOT IN ("rejected", "cancelled_in_time"))';
+                  AND replacement.status <> "cancelled_in_time")';
 
     public function replacementOf(int $supplierId, string $environment, int $submissionId): ?int
     {
