@@ -622,6 +622,48 @@ final class AdvanceDeductionRepository
     }
 
     /**
+     * Kolik Kč živé zaúčtování konečných faktur odečítá na účtech `$synthetics` (s analytikami),
+     * v jakékoli měně faktury a bez přeúčtování mezi těmito účty ({@see deductibleOfEntry()}).
+     * `$returned` = kolik na ně naopak vrací opravné doklady.
+     *
+     * @param list<int> $ids
+     * @param list<string> $synthetics
+     * @return array<int,float>
+     */
+    public function deductedOnAccounts(int $supplierId, string $docType, array $ids, array $synthetics, bool $returned = false): array
+    {
+        $ids = self::ids($ids);
+        if ($ids === [] || $synthetics === []) {
+            return [];
+        }
+        $stmt = $this->db->pdo()->prepare('SELECT id FROM chart_of_accounts WHERE supplier_id = ? AND ('
+            . implode(' OR ', array_fill(0, count($synthetics), 'account_code LIKE ?')) . ') ORDER BY id');
+        $stmt->execute([$supplierId, ...array_map(static fn (string $code): string => $code . '%', $synthetics)]);
+        $accounts = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+        if ($accounts === []) {
+            return [];
+        }
+        $stmt = $this->db->pdo()->query(
+            'SELECT de.doc_id, e.id AS entry_id, l.account_id, l.side, l.signed_amount, l.is_red_storno
+               FROM (' . DocumentPostingGroup::entriesSql($docType, $supplierId) . ") de
+               JOIN journal_entries e ON e.id = de.entry_id AND e.supplier_id = {$supplierId} AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+               JOIN journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) ON l.entry_id = e.id AND l.supplier_id = e.supplier_id AND l.account_id IN (" . implode(',', $accounts) . ')
+              WHERE de.doc_id IN (' . implode(',', $ids) . ')
+              ORDER BY de.doc_id, e.id, l.line_no, l.id'
+        );
+        $entries = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $entries[(int) $r['doc_id']][(int) $r['entry_id']][] = $r;
+        }
+        $side = self::deductionSide($docType);
+        if ($returned) {
+            $side = $side === 'debit' ? 'credit' : 'debit';
+        }
+        return array_map(static fn (array $lines): float => round(array_sum(
+            array_map(static fn (array $entry): float => self::deductibleOfEntry($entry, $side), $lines)), 2), $entries);
+    }
+
+    /**
      * Konečné faktury, jejichž čerpání (převzaté i zadané v saldokontu) spolu s vazbou na
      * zálohu přesahuje stranu čerpání živého zaúčtování: faktura přeúčtovaná s menším
      * odpočtem, odpočet přesunutý na jiný účet nebo čerpání převodu nad rámec zápisu.

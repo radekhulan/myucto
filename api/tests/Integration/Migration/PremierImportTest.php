@@ -482,6 +482,17 @@ final class PremierImportTest extends TestCase
             json_encode($saldo['partners'], JSON_UNESCAPED_UNICODE));
         $this->importer->run($supplierId, $this->userId, $backup, SyntheticPremierBackup::YEAR1, false);
         self::assertSame([['PF250013/2025', 'PF250012/2025', '1000.00']], $this->fetch($deductions, $supplierId));
+
+        // Balíček podkladů: převedená záloha je zaplacená, dokud její úhradu nikdo nezruší.
+        $container = Bootstrap::buildContainer();
+        $container->set(Connection::class, $this->db);
+        $payments = $container->get(\MyInvoice\Service\Accounting\Reports\JournalDocumentPaymentsService::class);
+        $ids = array_column($this->fetch("SELECT varsymbol, id FROM purchase_invoices WHERE supplier_id = ? AND varsymbol IN ('PF250012/2025', 'PF250013/2025')", $supplierId), 1, 0);
+        $column = static fn (): array => array_values($payments->build($supplierId,
+            [['doc_kind' => 'purchase_invoice', 'doc_id' => (int) $ids['PF250013/2025'], 'our_no' => '']], ['purchase_invoices' => true], 'Firma')['columns'][0]);
+        self::assertSame(['Uhrazeno', 'Souhrn z evidované úhrady'], $column());
+        $this->db->pdo()->prepare('DELETE FROM payment_matches WHERE supplier_id = ? AND purchase_invoice_id = ?')->execute([$supplierId, $ids['PF250012/2025']]);
+        self::assertStringStartsWith('Úhrada zálohy není v MyÚčtu evidovaná', $column()[0]);
     }
 
     /**

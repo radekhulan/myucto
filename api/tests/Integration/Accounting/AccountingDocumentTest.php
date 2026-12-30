@@ -1136,18 +1136,18 @@ final class AccountingDocumentTest extends TestCase
     }
 
     /**
-     * Rozpis úhrad (settlementRows) musí znát každý kanál součtu settled(): nový kanál jen v settled()
+     * Rozpis úhrad (settlementRowsFor) musí znát každý kanál součtu settled(): nový kanál jen v settled()
      * by na straně skončil jako „Nevysvětlený rozdíl". Porovnává tabulky v SQL obou míst.
      */
     public function testSettlementRowsCoverEveryTableOfSettled(): void
     {
         preg_match_all('/\b(?:FROM|JOIN)\s+([a-z_]+)/i', PurchaseSettledExpr::settled('pi'), $m);
         $settledTables = array_values(array_unique(array_diff($m[1], ['bank_transactions', 'bank_statements', 'currencies', 'offset_agreements', 'journal_entries', 'journal_entry_lines'])));
-        $method = new \ReflectionMethod(\MyInvoice\Repository\PurchaseInvoiceRepository::class, 'settlementRows');
+        $method = new \ReflectionMethod(\MyInvoice\Repository\PurchaseInvoiceRepository::class, 'settlementRowsFor');
         $source = implode('', array_slice(file((string) $method->getFileName()), $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1));
         self::assertNotSame([], $settledTables);
         foreach ($settledTables as $table) {
-            self::assertMatchesRegularExpression('/\b(?:FROM|JOIN)\s+' . $table . '\b/', $source, "settlementRows() nezná kanál {$table} ze settled().");
+            self::assertMatchesRegularExpression('/\b(?:FROM|JOIN)\s+' . $table . '\b/', $source, "settlementRowsFor() nezná kanál {$table} ze settled().");
         }
         self::assertStringContainsString('settled_outside_amount', $source);
     }

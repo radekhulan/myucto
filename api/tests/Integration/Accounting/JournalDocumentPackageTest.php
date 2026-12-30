@@ -929,6 +929,113 @@ final class JournalDocumentPackageTest extends TestCase
         self::assertSame('a, b', JournalDocumentPackageService::cellList(['a', 'b']));
     }
 
+    /** Rozdělený doklad: k doložení jen díl dimenze, úhrady vždy v plné výši; bez práva na sken se částky nemění. */
+    public function testPaymentsAreInThePackageSheetAndChecklist(): void
+    {
+        $split = $this->purchase('PF-U1', 'DOD-U1', 12000.00);
+        $this->postPurchase($split, [
+            ['518', 'debit', 7000.00, ['dimensions' => [$this->type => $this->valueA]]],
+            ['518', 'debit', 5000.00, ['dimensions' => [$this->type => $this->valueB]]],
+            ['321', 'credit', 12000.00],
+        ]);
+        $this->purchasePdf($split, '%PDF-1.4 sken', 'sken-u1.pdf');
+        $pdo = $this->db->pdo();
+        foreach ([4000, 8000] as $amount) {
+            $tx = $this->bankTransaction(-$amount);
+            $pdo->prepare("UPDATE bank_statements SET supplier_id = ?, statement_number = '3' WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)")->execute([$this->supplierId, $tx]);
+            $pdo->prepare("UPDATE bank_transactions SET counterparty_name = '=Příjemce', posted_at = ? WHERE id = ?")->execute(['2099-05-0' . ($amount / 4000), $tx]);
+            $pdo->prepare('INSERT INTO payment_matches (supplier_id, bank_transaction_id, purchase_invoice_id, amount) VALUES (?, ?, ?, ?)')->execute([$this->supplierId, $tx, $split, $amount]);
+        }
+        $open = $this->purchase('PF-U2', 'DOD-U2', 70.00);
+        $this->postPurchase($open, [['518', 'debit', 70.00, ['dimensions' => [$this->type => $this->valueA]]], ['321', 'credit', 70.00]]);
+
+        $rights = ['bank' => 1] + self::ALL;
+        foreach ([[$this->valueA, 7000.0, $rights], [$this->valueB, 5000.0, $rights], [$this->valueA, 7000.0, ['documents' => 0] + $rights]] as [$value, $amount, $granted]) {
+            [$zip] = $this->runPackage(self::QUERY + ['dimension_value_id' => (string) $value], $this->access($granted));
+            $bytes = $zip->getFromName('soupiska.xlsx');
+            self::assertNotFalse($zip->locateName('sken-u1.pdf', \ZipArchive::FL_NODIR));
+            $zip->close();
+            $sheet = $this->sheet($bytes);
+            self::assertSame(['Úhrada', 'Doložení úhrady', null], [$sheet->getCell('R8')->getValue(), $sheet->getCell('S8')->getValue(), $sheet->getCell('T8')->getValue()]);
+            self::assertSame(['PF-U1', $amount, 'Uhrazeno', 'Souhrn z evidované úhrady'], [$sheet->getCell('C9')->getValue(), (float) $sheet->getCell('O9')->getValue(),
+                $sheet->getCell('R9')->getValue(), $sheet->getCell('S9')->getValue()]);
+            $payments = $sheet->getParent()->getSheetByName('Úhrady');
+            self::assertNotNull($payments);
+            self::assertSame('Naše číslo', $payments->getCell('B5')->getValue());
+            self::assertSame([[1, 'PF-U1', 'Banka', 4000.0, 'CZK', 4000.0, '=Příjemce', 'výpis 3'], [1, 'PF-U1', 'Banka', 8000.0, 'CZK', 8000.0, '=Příjemce', 'výpis 3']],
+                array_map(static fn (int $r): array => [(int) $payments->getCell('A' . $r)->getValue(), $payments->getCell('B' . $r)->getValue(), $payments->getCell('C' . $r)->getValue(),
+                    (float) $payments->getCell('E' . $r)->getValue(), $payments->getCell('G' . $r)->getValue(), (float) $payments->getCell('H' . $r)->getValue(),
+                    $payments->getCell('L' . $r)->getValue(), $payments->getCell('P' . $r)->getValue()], [6, 7]));
+            self::assertNull($payments->getCell('A8')->getValue());
+            self::assertSame([45.0, 45.0], [$payments->getColumnDimension('O')->getWidth(), $payments->getColumnDimension('Q')->getWidth()]);
+            $missing = array_values(array_filter($this->checklist($bytes), static fn (string $k): bool => str_starts_with($k, 'Úhrada bez podkladu'), ARRAY_FILTER_USE_KEY));
+            self::assertSame([$value === $this->valueA ? [1, '2 PF-U2'] : [0, '']], $missing);
+        }
+
+        // Díl dimenze zůstává i bez práva na sken.
+        [$zip] = $this->runPackage(self::QUERY + ['dimension_value_id' => (string) $this->valueA], $this->access(['purchase_invoices' => 0, 'documents' => 0] + $rights));
+        $sheet = $this->sheet($zip->getFromName('soupiska.xlsx'));
+        $zip->close();
+        $due = array_map(static fn (int $r): float => (float) $sheet->getCell('O' . $r)->getCalculatedValue(), range(9, $sheet->getHighestRow()));
+        self::assertSame([7000.0, 70.0, 7070.0], array_values(array_filter($due)));
+
+        // Sken přijaté faktury patří k právu na přijaté faktury: bez něj tu není ani jeho název a odkaz.
+        [$zip] = $this->runPackage(self::QUERY, $this->access(['purchase_invoices' => 0, 'documents' => 0] + $rights));
+        $bytes = $zip->getFromName('soupiska.xlsx');
+        self::assertSame(1, $zip->numFiles);
+        $zip->close();
+        $sheet = $this->sheet($bytes);
+        self::assertStringNotContainsString('sken-u1', json_encode(array_map(static fn ($ws): array => $ws->toArray(), $sheet->getParent()->getAllSheets()), JSON_THROW_ON_ERROR));
+        $due = array_map(static fn (int $r): float => (float) $sheet->getCell('O' . $r)->getCalculatedValue(), range(9, $sheet->getHighestRow()));
+        self::assertSame([12000.0, 70.0, 12070.0], array_values(array_filter($due)), 'K doložení a celkem se bez práva nemění.');
+        self::assertSame(['bez oprávnění', 'bez oprávnění'], [$sheet->getCell('R9')->getValue(), $sheet->getCell('S9')->getValue()]);
+        self::assertSame('K dokladům soupisky není žádná zobrazitelná úhrada.', $sheet->getParent()->getSheetByName('Úhrady')->getCell('A6')->getValue());
+        self::assertSame([[0, ''], [2, '1 PF-U1, 2 PF-U2']], array_values(array_filter($this->checklist($bytes), static fn (string $k): bool => str_starts_with($k, 'Úhrada '), ARRAY_FILTER_USE_KEY)));
+    }
+
+    /** Úhrady se čtou až při sestavení: párování zrušené po zadání úlohy v balíčku není. */
+    public function testPaymentUnmatchedAfterTheJobWasCreatedIsNotListed(): void
+    {
+        $doc = $this->purchase('PF-U4', 'DOD-U4', 40.00);
+        $this->postPurchase($doc, [['518', 'debit', 40.00], ['321', 'credit', 40.00]]);
+        $pdo = $this->db->pdo();
+        $tx = $this->bankTransaction(-40);
+        $pdo->prepare('UPDATE bank_statements SET supplier_id = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')->execute([$this->supplierId, $tx]);
+        $pdo->prepare('INSERT INTO payment_matches (supplier_id, bank_transaction_id, purchase_invoice_id, amount) VALUES (?, ?, ?, 40)')->execute([$this->supplierId, $tx, $doc]);
+        $jobId = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE,
+            ['query' => self::QUERY, 'access' => $this->access(['bank' => 1] + self::ALL), 'prepared_by' => 'Syntetická účetní'], $this->userId);
+        $pdo->prepare('DELETE FROM payment_matches WHERE bank_transaction_id = ?')->execute([$tx]);
+        $this->service->run($jobId);
+        $path = (string) $this->service->resultFile((string) $this->jobs->find($jobId, $this->supplierId)['result_path']);
+        $this->files[] = $path;
+
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($path));
+        $sheet = $this->sheet((string) $zip->getFromName('soupiska.xlsx'));
+        $zip->close();
+        self::assertSame(['Neuhrazeno', 'Chybí podklad'], [$sheet->getCell('R9')->getValue(), $sheet->getCell('S9')->getValue()]);
+        self::assertSame('K dokladům soupisky není žádná zobrazitelná úhrada.', $sheet->getParent()->getSheetByName('Úhrady')->getCell('A6')->getValue());
+    }
+
+    /** Údaje úhrad jsou v balíčku podle práv k přijatým fakturám, bance a pokladně, jejich odebrání po vytvoření zneplatní stažení. */
+    public function testLosingPaymentRightBlocksTheDownload(): void
+    {
+        $doc = $this->purchase('PF-U3', 'DOD-U3', 30.00);
+        $this->postPurchase($doc, [['518', 'debit', 30.00], ['321', 'credit', 30.00]]);
+        $rights = ['bank' => 1] + self::ALL;
+        $jobId = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE,
+            ['query' => self::QUERY, 'access' => $this->access($rights), 'prepared_by' => 'Syntetická účetní'], $this->userId);
+        $this->service->run($jobId);
+        $this->files[] = (string) $this->service->resultFile((string) $this->jobs->find($jobId, $this->supplierId)['result_path']);
+
+        self::assertSame(200, $this->call('GET', $jobId, 'download', null, null, $rights)->getStatusCode());
+        foreach (['bank', 'cash', 'purchase_invoices'] as $lost) {
+            $denied = $this->call('GET', $jobId, 'download', null, null, [$lost => 0] + $rights);
+            self::assertSame(403, $denied->getStatusCode(), $lost);
+            self::assertSame('access_changed', $this->json($denied)['error']['code'] ?? null, $lost);
+        }
+    }
+
     public function testStandaloneDocumentListKeepsItsColumns(): void
     {
         $doc = $this->purchase('PF-11', 'DOD-11', 11.00);

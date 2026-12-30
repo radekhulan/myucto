@@ -1560,8 +1560,11 @@ final class SyntheticAgenda
      *
      * @return array<string,string>
      */
-    public static function filesWithUnpaidDeductedAdvance(bool $fullPrice, bool $advancePaid = false): array
+    public static function filesWithUnpaidDeductedAdvance(bool $fullPrice, bool $advancePaid = false, bool $eur = false): array
     {
+        // V eurech (kurz 25) odečítá faktura ze zálohy 1 210 jen 1 195, doplatek zůstává 500.
+        [$rate, $deducted] = $eur ? [25.0, 1195.0] : [1.0, 1210.0];
+        $fx = static fn (float $amount): array => $eur ? ['Mena' => 'EUR', 'Kurz' => 25.0, 'CastkaCM' => $amount] : [];
         $files = self::filesWithPartialPayments();
         $append = static function (string $path, array $fields, array $rows) use (&$files): void {
             $table = strtoupper(pathinfo($path, PATHINFO_FILENAME));
@@ -1569,19 +1572,19 @@ final class SyntheticAgenda
             $files[$path] = Ms3FixtureWriter::table($fields, array_merge($existing, $rows));
         };
         $line = ['Zdroj' => 'FP', 'Doklad' => 'FP25090', 'Datum' => '2025-11-20', 'ParSym' => '2025990', 'ParICO' => self::VENDOR_ICO];
-        $append('ROK.002/UcDenik.DAT', array_merge(self::JOURNAL_FIELDS, [['ParSym', 'C', 20]]), [
-            $line + ['Cislo' => 190, 'Popis' => 'Služby', 'UcMD' => '518000', 'UcD' => '321000', 'Castka' => 1710.0],
-            $line + ['Cislo' => 191, 'Popis' => 'Odpočet zálohy ZF25090', 'UcMD' => '321000', 'UcD' => '314000', 'Castka' => 1210.0],
+        $append('ROK.002/UcDenik.DAT', array_merge(self::JOURNAL_FIELDS, [['ParSym', 'C', 20], ['Mena', 'C', 3], ['Kurz', 'E', 10], ['CastkaCM', 'E', 10]]), [
+            $line + ['Cislo' => 190, 'Popis' => 'Služby', 'UcMD' => '518000', 'UcD' => '321000', 'Castka' => (500.0 + $deducted) * $rate] + $fx(500.0 + $deducted),
+            $line + ['Cislo' => 191, 'Popis' => 'Odpočet zálohy ZF25090', 'UcMD' => '321000', 'UcD' => '314000', 'Castka' => $deducted * $rate] + $fx($deducted),
         ]);
         $doc = static fn (int $cislo, string $druh, string $no, string $sym, string $date, float $base, float $total, float $advance): array => [
             'D_ICO' => self::VENDOR_ICO, 'D_DIC' => 'CZ' . self::VENDOR_ICO, 'D_Nazev' => 'Dodavatel Alfa s.r.o.', 'D_Ulice' => 'Vzorová 1', 'D_Mesto' => 'Praha', 'D_Psc' => '110 00',
             'KodDPH' => self::KOD_DPH_PURCHASE, 'Uhrada' => 'převodem', 'Cislo' => $cislo, 'Druh' => $druh, 'Doklad' => $no, 'PrijatDokl' => 'D-' . $no, 'VarSymbol' => $sym,
             'Vystaveno' => $date, 'DatUcPr' => $date, 'PlnenoDPH' => $date, 'Splatno' => $date, 'Doruceno' => $date,
-            'Zaklad_0' => $base, 'CelkemSDPH' => $total, 'SumZaloha' => $advance, 'Popis' => 'Služby',
-        ];
+            'Zaklad_0' => $base * $rate, 'CelkemSDPH' => $total * $rate, 'SumZaloha' => $advance * $rate, 'Popis' => 'Služby',
+        ] + ($eur ? ['Mena' => 'EUR', 'PocetJedn' => 1, 'Kurs' => 25.0, 'ValutyZak0' => $base] : []);
         $append('ROK.002/PFaktury.DAT', array_merge(self::PURCHASE_FIELDS, [['Cislo', 'L', 4], ['SumZaloha', 'E', 10]]), [
             $doc(90, 'Z', 'ZF25090', '2025989', '2025-11-01', 1210.0, 1210.0, 0.0) + ($advancePaid ? ['Uhrazeno' => '2025-11-05', 'UDoklad' => 'BV25090'] : []),
-            $doc(91, 'N', 'FP25090', '2025990', '2025-11-20', $fullPrice ? 1710.0 : 500.0, 1710.0, $fullPrice ? 0.0 : -1210.0),
+            $doc(91, 'N', 'FP25090', '2025990', '2025-11-20', $fullPrice ? 500.0 + $deducted : 500.0, 500.0 + $deducted, $fullPrice ? 0.0 : -$deducted),
         ]);
         if ($advancePaid) {
             $append('ROK.002/UcDenik.DAT', array_merge(self::JOURNAL_FIELDS, [['ParSym', 'C', 20]]), [
@@ -1594,8 +1597,8 @@ final class SyntheticAgenda
         $append('ROK.002/PFaktPol.DAT', [
             ['Cislo', 'L', 4], ['Popis', 'C', 60], ['Cena', 'E', 10], ['PocetMJ', 'E', 10], ['Zaloha', 'B', 1], ['CisloZaFak', 'L', 4], ['RokZaFak', 'C', 3],
         ], [
-            ['Cislo' => 91, 'Popis' => 'Služby', 'Cena' => 1710.0, 'PocetMJ' => 1.0],
-            ['Cislo' => 91, 'Popis' => 'Odpočet zálohy ZF25090', 'Cena' => -1210.0, 'PocetMJ' => 1.0, 'Zaloha' => 1, 'CisloZaFak' => 90],
+            ['Cislo' => 91, 'Popis' => 'Služby', 'Cena' => (500.0 + $deducted) * $rate, 'PocetMJ' => 1.0],
+            ['Cislo' => 91, 'Popis' => 'Odpočet zálohy ZF25090', 'Cena' => -$deducted * $rate, 'PocetMJ' => 1.0, 'Zaloha' => 1, 'CisloZaFak' => 90],
         ]);
         return $files;
     }

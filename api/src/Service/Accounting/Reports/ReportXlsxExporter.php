@@ -1507,10 +1507,10 @@ final class ReportXlsxExporter
         $headers = ['Pořadí', 'Druh dokladu', 'Naše číslo', 'Číslo protistrany', 'Datum', 'Protistrana', 'IČO', 'Popis',
             'Účty', 'Zápisy deníku', 'K ověření', 'Měna', 'Celkem dokladu', 'DPH reverse charge (Kč)', 'K doložení (Kč)'];
         // Soupiska v balíčku podkladů (JournalDocumentPackageService) má navíc odkaz na složku
-        // s originály a stav podkladu; samostatná soupiska XLSX zůstává beze změny.
+        // s originály, stav podkladu a úhradu; samostatná soupiska XLSX zůstává beze změny.
         $package = isset($data['package']) && is_array($data['package']) ? $data['package'] : null;
         if ($package !== null) {
-            array_push($headers, 'Podklady v balíčku', 'Stav podkladu');
+            array_push($headers, 'Podklady v balíčku', 'Stav podkladu', 'Úhrada', 'Doložení úhrady');
         }
         $cols = count($headers);
         $lastCol = Coordinate::stringFromColumnIndex($cols);
@@ -1588,6 +1588,8 @@ final class ReportXlsxExporter
                     $sheet->getCell([16, $r])->getHyperlink()->setUrl($folder);
                 }
                 $sheet->setCellValueExplicit([17, $r], (string) ($row['status'] ?? ''), DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit([18, $r], (string) ($row['payment'] ?? ''), DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit([19, $r], (string) ($row['evidence'] ?? ''), DataType::TYPE_STRING);
             }
             $r++;
         }
@@ -1598,7 +1600,7 @@ final class ReportXlsxExporter
         }
         $this->finishTable($sheet, $head, max($head, $r - 1), $cols, 13);
         if ($package !== null) {
-            $sheet->getStyle('P' . $head . ':Q' . max($head, $r - 1))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
+            $sheet->getStyle('P' . $head . ':S' . max($head, $r - 1))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
         }
 
         $t = $data['totals'] ?? [];
@@ -1628,11 +1630,75 @@ final class ReportXlsxExporter
             $check->getColumnDimension('A')->setWidth(70);
             $check->getColumnDimension('B')->setWidth(10);
             $check->getColumnDimension('C')->setWidth(80);
+            $this->documentPayments($ss->createSheet(), (array) ($package['payments'] ?? []));
             $ss->setActiveSheetIndex(0);
         }
 
         // Data filtru ověřila akce (IsoDate), meze období jdou z databáze.
         return $this->out($ss, 'soupiska-dokladu-' . ((string) ($filters['date_from'] ?? '') ?: 'vse') . '_' . ((string) ($filters['date_to'] ?? '') ?: 'vse') . '.xlsx');
+    }
+
+    /**
+     * List „Úhrady“ balíčku podkladů: řádek na úhradu dokladu soupisky ({@see JournalDocumentPaymentsService}).
+     * Částka, na kterou chybí právo, je v buňce textem.
+     *
+     * @param list<array<string,mixed>> $rows
+     */
+    private function documentPayments(Worksheet $sheet, array $rows): void
+    {
+        $sheet->setTitle('Úhrady');
+        $sheet->setCellValue('A1', 'Úhrady přijatých dokladů soupisky');
+        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
+        $columns = [
+            ['Pořadí', 'index'], ['Naše číslo', 'our_no'], ['Způsob', 'channel'], ['Datum', 'date'], ['Započteno na doklad', 'amount'],
+            ['Úhrada zálohy', 'advance_amount'], ['Měna', 'currency'], ['Částka pohybu', 'movement_amount'], ['Díl pro doklad', 'movement_part'],
+            ['Měna pohybu', 'movement_currency'], ['Plátce', 'payer'], ['Příjemce', 'payee'], ['Účet protistrany', 'account'],
+            ['Variabilní symbol', 'variable_symbol'], ['Zpráva', 'message'], ['Číslo výpisu / dokladu / dohody', 'reference'], ['Poznámka', 'notes'],
+        ];
+        $cols = count($columns);
+        $lastCol = Coordinate::stringFromColumnIndex($cols);
+        $sheet->mergeCells("A1:{$lastCol}1"); // dlouhý text jinak roztáhne úzký sloupec Pořadí
+        foreach ([
+            2 => 'Údaje jsou z evidence úhrad v MyÚčtu. Balíček doklady o úhradě (potvrzení o platbě, výpis z banky) nepřikládá.',
+            3 => 'Započtená částka je v měně dokladu, částka a díl pohybu v měně pohybu, bez přepočtu; platba dodavateli kladně, vratka záporně. '
+                . 'Sloupec Úhrada zálohy uvádí úhrady zálohové faktury v plné výši, i když ji čerpá víc dokladů, proto ho nesčítejte.',
+        ] as $row => $text) {
+            $sheet->setCellValueExplicit("A{$row}", $text, DataType::TYPE_STRING);
+            $sheet->mergeCells("A{$row}:{$lastCol}{$row}");
+            $sheet->getStyle("A{$row}")->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_TOP);
+        }
+        $head = 5;
+        $this->headerRow($sheet, $head, array_column($columns, 0));
+        $r = $head + 1;
+        foreach ($rows as $row) {
+            foreach ($columns as $c => [, $key]) {
+                $value = $key === 'notes' ? implode('; ', $row['notes']) : $row[$key];
+                if ($value === null || $value === '') {
+                    continue;
+                }
+                if ($key === 'date') {
+                    $sheet->setCellValue([$c + 1, $r], ExcelDate::PHPToExcel(new \DateTimeImmutable((string) $value)));
+                    $sheet->getStyle([$c + 1, $r])->getNumberFormat()->setFormatCode('dd.mm.yyyy');
+                } elseif (is_int($value) || is_float($value)) {
+                    $sheet->setCellValue([$c + 1, $r], $value);
+                } else {
+                    $sheet->setCellValueExplicit([$c + 1, $r], (string) $value, DataType::TYPE_STRING);
+                }
+            }
+            $r++;
+        }
+        if ($rows === []) {
+            $sheet->setCellValueExplicit("A{$r}", 'K dokladům soupisky není žádná zobrazitelná úhrada.', DataType::TYPE_STRING);
+            $sheet->mergeCells("A{$r}:{$lastCol}{$r}");
+            $r++;
+        }
+        $this->finishTable($sheet, $head, $r - 1, $cols, 5);
+        $sheet->getStyle("J{$head}:{$lastCol}" . ($r - 1))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
+        foreach (['message', 'notes'] as $key) { // volný text by automatickou šířkou roztáhl list
+            $col = Coordinate::stringFromColumnIndex((int) array_search($key, array_column($columns, 1), true) + 1);
+            $sheet->getColumnDimension($col)->setAutoSize(false)->setWidth(45);
+            $sheet->getStyle("{$col}{$head}:{$col}" . ($r - 1))->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_TOP);
+        }
     }
 
     /**

@@ -44,6 +44,9 @@ use ZipArchive;
  * přístup nemá, v soupisce zůstane se stavem „nepřístupný“, bez názvu souboru. Přístupy
  * se ukládají do parametrů úlohy a stažení je ověřuje znovu.
  *
+ * Úhrady přijatých dokladů uvádí soupiska jen jako údaje z evidence
+ * ({@see JournalDocumentPaymentsService}); doklady o úhradě balíček nepřikládá.
+ *
  * Nic se neslučuje ani nepřevádí: podepsané nebo šifrované PDF jde do balíčku jako
  * původní soubor (sloučené PDF je samostatný další krok).
  */
@@ -127,6 +130,7 @@ final class JournalDocumentPackageService
         private readonly IssuedInvoiceOriginalPdfStore $issuedArchive,
         private readonly AccountingDocumentService $accountingDocuments,
         private readonly AccountingDocumentPdfRenderer $accountingDocumentPdf,
+        private readonly JournalDocumentPaymentsService $payments,
         private readonly ReportXlsxExporter $xlsx,
         private readonly ActivityLogger $logger,
     ) {}
@@ -164,9 +168,10 @@ final class JournalDocumentPackageService
     }
 
     /**
-     * Přístupy uživatele k souborům podkladů v okamžiku spuštění.
+     * Přístupy uživatele k souborům podkladů a k údajům úhrad (`bank` pohyb, `cash` pokladní doklad)
+     * v okamžiku spuštění.
      *
-     * @return array{documents:bool, purchase_invoices:bool, invoices:bool, accounting_document:list<string>, viewer:array<string,bool>}
+     * @return array{documents:bool, purchase_invoices:bool, invoices:bool, bank:bool, cash:bool, accounting_document:list<string>, viewer:array<string,bool>}
      */
     public static function accessFromRequest(Request $request, bool $withAccountingDocument): array
     {
@@ -182,6 +187,8 @@ final class JournalDocumentPackageService
             'documents'           => RequestAuthorization::allows($request, 'documents', AccessLevel::READ),
             'purchase_invoices'   => RequestAuthorization::allows($request, 'purchase_invoices', AccessLevel::READ),
             'invoices'            => RequestAuthorization::allows($request, 'invoices', AccessLevel::READ),
+            'bank'                => RequestAuthorization::allows($request, 'bank', AccessLevel::READ),
+            'cash'                => RequestAuthorization::allows($request, 'cash', AccessLevel::READ),
             'accounting_document' => $types,
             'viewer'              => DocumentViewerResolver::fromRequest($request)->toJobParams(),
         ];
@@ -196,7 +203,7 @@ final class JournalDocumentPackageService
      */
     public static function accessStillGranted(array $stored, array $current): bool
     {
-        foreach (['documents', 'purchase_invoices', 'invoices'] as $key) {
+        foreach (['documents', 'purchase_invoices', 'invoices', 'bank', 'cash'] as $key) {
             if (($stored[$key] ?? false) && !($current[$key] ?? false)) {
                 return false;
             }
@@ -705,11 +712,18 @@ final class JournalDocumentPackageService
                 return;
             }
 
+            $payments = $this->payments->build($supplierId, $list['documents'], (array) ($params['access'] ?? []),
+                (string) ($list['entity']['name'] ?? ''));
+            foreach ($payments['columns'] as $n => $column) {
+                $items[$n]['payment_missing'] = $column['evidence'] === JournalDocumentPaymentsService::EVIDENCE_MISSING;
+                $items[$n]['payment_denied'] = $column['evidence'] === JournalDocumentPaymentsService::DENIED;
+            }
             $list['package'] = [
-                'rows'      => array_map(fn (array $item): array => [
+                'rows'      => array_map(fn (array $item, array $column): array => [
                     'folder' => $item['names'] !== [] ? $item['folder'] . '/' : null,
                     'status' => $this->statusText($item),
-                ], $items),
+                ] + $column, $items, $payments['columns']),
+                'payments'  => $payments['rows'],
                 'checklist' => self::checklist($list, $items, (array) ($params['access'] ?? [])),
             ];
             $sheet = $this->xlsx->journalDocumentList($list);
@@ -917,6 +931,8 @@ final class JournalDocumentPackageService
             'file_missing'  => ['Soubor podkladu chybí v úložišti (evidence ho uvádí, na disku není)', []],
             'issued'        => ['Vystavené faktury bez přiloženého originálu (doklad je vystavený v aplikaci)', []],
             'bank'          => ['Bankovní pohyby: výpis z banky se nepřikládá (obsahuje i jiné pohyby), doložte potvrzením o platbě', []],
+            'payment'       => ['Úhrada bez podkladu (doklad neuhrazený nebo úhrada v evidenci chybí či není úplná, viz sloupec „Úhrada“ soupisky)', []],
+            'payment_denied' => ['Úhrada nehodnocena (chybí oprávnění k přijatým fakturám)', []],
             'no_ad'         => ['Druh dokladu bez účetního dokladu PDF (účetní doklad má jen přijatá faktura, pokladní a interní doklad a ostatní položka)', []],
             'ad_denied'     => ['Účetní doklad PDF nepřiložen (chybí oprávnění k agendě dokladu)', []],
             'ad_failed'     => ['Účetní doklad PDF se nepodařilo vytvořit', []],
@@ -938,6 +954,8 @@ final class JournalDocumentPackageService
             if ($item['partly_denied']) $add('partly_denied');
             if ($item['file_missing'] && $item['status'] !== self::STATUS_FILE_MISSING) $add('file_missing');
             if ($item['doc_kind'] === 'bank') $add('bank');
+            if ($item['payment_missing'] ?? false) $add('payment');
+            if ($item['payment_denied'] ?? false) $add('payment_denied');
             if ($withAccountingDocument) {
                 if ($item['accounting_document_unavailable']) {
                     $add('no_ad');

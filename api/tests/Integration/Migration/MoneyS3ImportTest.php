@@ -15,6 +15,7 @@ use MyInvoice\Repository\ImportJobRepository;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Repository\MoneyS3ImportRepository;
+use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Accounting\AutoPostingPolicyService;
 use MyInvoice\Service\Accounting\Cash\CashRegisterService;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
@@ -29,6 +30,7 @@ use MyInvoice\Service\Migration\MoneyS3\MoneyS3Importer;
 use MyInvoice\Service\Migration\MoneyS3\MoneyS3ImportJobService;
 use MyInvoice\Service\Migration\MoneyS3\Ms3Backup;
 use MyInvoice\Service\Migration\Shared\MigrationExchangeRates;
+use MyInvoice\Service\PurchaseInvoice\TakenOverAdvanceRepair;
 use MyInvoice\Service\Report\DphPriznaniBuilder;
 use MyInvoice\Service\Report\VatLedgerService;
 use MyInvoice\Service\PurchaseInvoice\LinkedAdvanceAmount;
@@ -789,19 +791,67 @@ final class MoneyS3ImportTest extends MoneyS3ImportTestCase
         $state = fn (): array => $this->takenOverAdvanceState($this->container, $supplierId, $advance, $final);
         self::assertSame($advance, $state()['link'], $this->explain($first));
 
+        $package = fn (): array => $this->takenOverPackage($this->container, $supplierId, $final, 2025);
+        self::assertSame(['Záloha neuhrazena; na faktuře uhrazeno 0,00 z ' . ($fullPrice ? '1 710,00' : '500,00') . ' CZK', 'Chybí podklad', []],
+            array_values(array_slice($package(), 0, 3)));
+
         $this->payTakenOverAdvance($this->container, $supplierId, $this->userId, $advance, 1210.0, '2025-11-05');
         $paid = $state();
         self::assertSame([500.0, 1210.0, 0.0], [$paid['to_pay'], $paid['drawn'], $paid['remaining']]);
+        $exported = $package();
+        self::assertSame([$fullPrice ? 'Uhrazeno částečně (1 210,00 z 1 710,00 CZK)' : 'Záloha uhrazena; na faktuře uhrazeno 0,00 z 500,00 CZK', 'Chybí podklad',
+            [[null, 1210.0, 'CZK']], $paid['to_pay']], array_values(array_slice($exported, 0, 4)));
 
         $again = $this->import($supplierId);
         self::assertFalse($again->hasErrors(), $this->explain($again));
         self::assertSame($paid, $state());
+        self::assertSame($exported, $package(), 'Další převod balíček nezmění a úhradu nezdvojí.');
 
         // Doplatek uhrazený v MyÚčtu: ani ten další převod nezmění.
         $this->payTakenOverAdvance($this->container, $supplierId, $this->userId, $final, 500.0, '2025-11-28');
-        $settled = $state();
+        [$settled, $exported] = [$state(), $package()];
+        self::assertSame('Uhrazeno', $exported['payment']);
         self::assertFalse($this->import($supplierId)->hasErrors());
-        self::assertSame($settled, $state());
+        self::assertSame([$settled, $exported], [$state(), $package()]);
+    }
+
+    /**
+     * Ze zálohy 1 210 EUR odečetla faktura 1 195. Částky v eurech převod u závazku a zálohy nemá, zbytek proto
+     * zůstane ke kontrole. Po ověření zbývá 15 EUR a ani další převod to nezmění.
+     */
+    #[DataProvider('deductedAdvanceSources')]
+    public function testRerunKeepsRestOfForeignAdvance(bool $fullPrice): void
+    {
+        SyntheticAgenda::writeLzFiles($this->tmp . '/agenda.lz', SyntheticAgenda::filesWithUnpaidDeductedAdvance($fullPrice, eur: true));
+        $supplierId = $this->supplier();
+        $this->db->pdo()->prepare("INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, decimals, is_active, is_default) VALUES (?, 'EUR', 'EUR', '€', 'Euro', 'Euro', 2, 1, 0)")->execute([$supplierId]);
+        $first = $this->import($supplierId);
+        self::assertFalse($first->hasErrors(), $this->explain($first));
+        $ids = $this->db->pdo()->query("SELECT varsymbol, id FROM purchase_invoices WHERE supplier_id = {$supplierId} AND varsymbol IN ('ZF25090', 'FP25090')")->fetchAll(PDO::FETCH_KEY_PAIR);
+        [$advance, $final] = [(int) $ids['ZF25090'], (int) $ids['FP25090']];
+        $state = fn (): array => $this->takenOverAdvanceState($this->container, $supplierId, $advance, $final);
+        $package = fn (): array => $this->takenOverPackage($this->container, $supplierId, $final, 2025);
+        $unverified = fn (): bool => $this->container->get(PurchaseInvoiceRepository::class)->find($advance, $supplierId)['advance_balance']['source_draw_unverified'];
+        $this->payTakenOverAdvance($this->container, $supplierId, $this->userId, $advance, 1210.0, '2025-11-05', 'EUR');
+        $paid = $state();
+        $exported = $package();
+        self::assertSame([$advance, $fullPrice ? 1695.0 : 500.0, true], [$paid['link'], $paid['to_pay'], $unverified()]);
+        self::assertSame([$fullPrice ? 'Odpočet zálohy zápis nedokládá; na faktuře uhrazeno 0,00 z 1 695,00 EUR' : 'Záloha uhrazena; na faktuře uhrazeno 0,00 z 500,00 EUR', 'Chybí podklad',
+            [[null, 1210.0, 'EUR']], 12500.0], array_values(array_slice($exported, 0, 4)));
+        self::assertFalse($this->import($supplierId)->hasErrors());
+        self::assertSame([$paid, $exported, true], [$state(), $package(), $unverified()]);
+        self::assertSame([0.0, 1210.0], [$paid['drawn'], $paid['remaining']], 'Neověřený odpočet se nečerpá, zbytek zůstává ke kontrole.');
+        if (!$fullPrice) {
+            return;
+        }
+
+        $this->container->get(TakenOverAdvanceRepair::class)->run($supplierId, true, $final, 1195.0);
+        $verified = $state();
+        $exported = $package();
+        self::assertSame([500.0, 1195.0, 15.0, false], [$verified['to_pay'], $verified['drawn'], $verified['remaining'], $unverified()]);
+        self::assertSame(['Uhrazeno částečně (1 195,00 z 1 695,00 EUR)', 12500.0], [$exported['payment'], $exported['saldo']]);
+        self::assertFalse($this->import($supplierId)->hasErrors());
+        self::assertSame([$verified, $exported], [$state(), $package()]);
     }
 
     /** Zálohu uhrazenou už v Money odečte faktuře převod sám, další úhrada zálohy v MyÚčtu nepřijde (#675). */

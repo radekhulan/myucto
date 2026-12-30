@@ -23042,7 +23042,11 @@ paths:
         parametry filtru v těle), složkou originálů ke každému řádku soupisky a listem
         Kontrolní seznam. Do balíčku jdou jen soubory, ke kterým má uživatel při spuštění
         přístup (přijaté a vydané faktury, Dokumenty v jeho viditelnosti, přílohy zápisů);
-        řádek bez přístupu zůstane se stavem bez souboru. `include_accounting_document`
+        řádek bez přístupu zůstane se stavem bez souboru. U přijatých dokladů soupiska uvádí
+        i sloupce Úhrada a Doložení úhrady a list Úhrady s evidovanými úhradami (doklady o úhradě
+        se nepřikládají). Úhrady vyžadují čtení `purchase_invoices`, údaje pohybu (plátce, příjemce,
+        účet, variabilní symbol, zpráva, částka pohybu) navíc `bank`, protistrana a částka pokladního
+        dokladu navíc `cash`; bez práva je v buňce text „bez oprávnění“. `include_accounting_document`
         přidá Účetní doklad PDF (jen s právem tisku účetního dokladu). Výběr se ověří hned:
         prázdný výběr 422 `empty_selection`, nad 1000 dokladů 422 `too_many_rows`, originály nad
         500 MB 422 `too_large`, pole místo jedné hodnoty v parametru filtru 422 `validation_failed`.
@@ -23132,10 +23136,11 @@ paths:
       summary: Stáhne hotový ZIP balíčku podkladů
       description: |
         Stahuje jen ten, kdo balíček spustil. Před stažením se znovu ověří, že má uživatel
-        pořád přístupy, se kterými se balíček skládal; jinak 403 `access_changed`.
+        pořád přístupy, se kterými se balíček skládal (včetně čtení banky a pokladny kvůli údajům
+        úhrad); jinak 403 `access_changed`.
       responses:
         '200':
-          description: ZIP se soupiskou, originály a kontrolním seznamem
+          description: ZIP se soupiskou (s listy Kontrolní seznam a Úhrady) a originály
           content:
             application/zip:
               schema: { type: string, format: binary }
