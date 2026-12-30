@@ -141,7 +141,7 @@ async function apply() {
       ...(confirmForeign.value ? { confirm_foreign_citizens: true } : {}),
     })
     result.value = response
-    toast.success(t('payroll.statutory_bulk.applied_toast', { count: response.counts.applied }))
+    toast.success(t('payroll.statutory_bulk.applied_toast', { count: response.counts.applied }, response.counts.applied))
     emit('applied', response)
   } catch (error) {
     applyError.value = apiErrorMessage(error, t('payroll.statutory_bulk.apply_failed'))
@@ -236,7 +236,7 @@ onMounted(loadPreview)
             >
               <span class="text-neutral-700">{{ t(`payroll.statutory_bulk.section.${section}`) }}</span>
               <span class="font-medium tabular-nums text-neutral-900">
-                {{ t('payroll.statutory_bulk.section_count', { count: preview.summary.sections[section] }) }}
+                {{ t('payroll.statutory_bulk.section_count', { count: preview.summary.sections[section] }, preview.summary.sections[section]) }}
               </span>
             </li>
           </ul>
@@ -333,7 +333,7 @@ onMounted(loadPreview)
               :disabled="applying"
             >
             <span>
-              <span class="font-medium">{{ t('payroll.statutory_bulk.declaration_label', { count: preview.summary.declaration_missing }) }}</span>
+              <span class="font-medium">{{ t('payroll.statutory_bulk.declaration_label', { count: preview.summary.declaration_missing }, preview.summary.declaration_missing) }}</span>
               <span class="mt-0.5 block text-xs">{{ t('payroll.statutory_bulk.declaration_hint') }}</span>
               <span v-if="recordUnsigned" class="mt-1 block text-xs font-semibold">{{ t('payroll.statutory_bulk.declaration_on') }}</span>
             </span>
@@ -380,7 +380,7 @@ onMounted(loadPreview)
               @click="apply"
             >
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>
-              {{ applying ? t('common.saving') : t('payroll.statutory_bulk.apply', { count: applyIds.length }) }}
+              {{ applying ? t('common.saving') : t('payroll.statutory_bulk.apply', { count: applyIds.length }, applyIds.length) }}
             </button>
             <p v-if="applyBlockedReason" :class="BTN_DISABLED_NOTE">{{ applyBlockedReason }}</p>
           </div>

@@ -134,7 +134,7 @@ async function apply() {
       employee_ids: applyIds.value,
     })
     result.value = response
-    toast.success(t('payroll.declaration_sign_bulk.applied_toast', { count: response.counts.applied }))
+    toast.success(t('payroll.declaration_sign_bulk.applied_toast', { count: response.counts.applied }, response.counts.applied))
     emit('applied', response)
   } catch (error) {
     applyError.value = apiErrorMessage(error, t('payroll.declaration_sign_bulk.apply_failed'))

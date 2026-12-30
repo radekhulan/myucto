@@ -14,7 +14,8 @@ import { useToast } from '@/composables/useToast'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { formatPeriod } from '@/composables/useFormat'
-import { localPayrollPeriod, payrollQueryPeriod, payrollWorkingPeriod } from '@/pages/payroll/payrollComponentsUi'
+import { localPayrollPeriod, payrollQueryPeriod } from '@/pages/payroll/payrollComponentsUi'
+import { resetPayrollStartPeriodCache, startAwarePayrollPeriod } from '@/router/payrollStartPeriodGuard'
 import { addMonthsIso } from '@/utils/date'
 import PayrollEmployeeCards from '@/pages/payroll/PayrollEmployeeCards.vue'
 import PayrollGuide from '@/pages/payroll/PayrollGuide.vue'
@@ -42,7 +43,6 @@ const loadFailed = ref(false)
 const licenseRequired = ref<{ message: string; buyUrl: string } | null>(null)
 const saving = ref(false)
 const capabilities = ref<PayrollCapabilitiesResponse | null>(null)
-const currentPeriod = payrollWorkingPeriod()
 const calendarPeriod = localPayrollPeriod()
 const annualSettlementYear = Number(calendarPeriod.slice(0, 4)) - 1
 const annualSettlementSeason = Number(calendarPeriod.slice(5, 7)) <= 3
@@ -56,6 +56,8 @@ const guide = ref<InstanceType<typeof PayrollGuide> | null>(null)
 
 const MIN_START_PERIOD = '2024-01'
 const state = computed(() => capabilities.value?.state ?? null)
+const currentPeriod = computed(() => capabilities.value?.periods?.first_open
+  ?? startAwarePayrollPeriod(state.value?.start_period ?? null))
 const canConfigure = computed(() => auth.canWrite('payroll.settings'))
 const isEnabled = computed(() => state.value?.status !== 'disabled')
 const latestEarlierStart = computed(() => {
@@ -212,10 +214,11 @@ async function load() {
 }
 
 async function loadMonthStatus() {
+  resetPayrollStartPeriodCache()
   monthStatusLoading.value = true
   const [runs, setup] = await Promise.all([
-    payrollApi.runs(currentPeriod).catch(() => null),
-    payrollApi.payrollSetupCheck(`${currentPeriod}-01`).catch(() => null),
+    payrollApi.runs(currentPeriod.value).catch(() => null),
+    payrollApi.payrollSetupCheck(`${currentPeriod.value}-01`).catch(() => null),
   ])
   monthRuns.value = runs
   monthStatusLoading.value = false

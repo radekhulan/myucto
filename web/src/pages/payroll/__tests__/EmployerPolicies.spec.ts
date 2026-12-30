@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   payrollSetupCheck: vi.fn(),
   createEmployerPolicy: vi.fn(),
   updateEmployerPolicy: vi.fn(),
+  activation: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }))
@@ -18,6 +19,7 @@ vi.mock('@/api/payroll', () => ({
     payrollSetupCheck: m.payrollSetupCheck,
     createEmployerPolicy: m.createEmployerPolicy,
     updateEmployerPolicy: m.updateEmployerPolicy,
+    activation: m.activation,
   },
 }))
 
@@ -151,6 +153,21 @@ async function mountComponent(canWrite = true, policies = [policy()], total = po
 describe('EmployerPolicies — výchozí sazby příplatků', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it.each(['dřív', 'později'])('první politika začíná se začátkem mezd, i když se dozví %s než prázdný seznam', async order => {
+    let resolveStart!: (value: unknown) => void
+    m.employerPolicies.mockResolvedValue({ items: [], total: 0, limit: 25, offset: 0 })
+    m.activation.mockReturnValue(order === 'dřív'
+      ? Promise.resolve({ state: { start_period: '2026-12' } })
+      : new Promise(resolve => { resolveStart = resolve }))
+    const wrapper = mount(EmployerPolicies, { props: { canWrite: true } })
+    await flushPromises()
+    if (order === 'později') resolveStart({ state: { start_period: '2026-12' } })
+    await flushPromises()
+
+    const state = (wrapper.vm as unknown as { $: { setupState: { form: { valid_from: string } } } }).$.setupState
+    expect(state.form.valid_from).toBe('2026-12-01')
   })
 
   it('uloží volbu náhrady za svátek ve verzi politiky', async () => {

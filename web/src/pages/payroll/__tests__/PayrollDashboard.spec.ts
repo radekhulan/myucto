@@ -216,6 +216,28 @@ describe('PayrollDashboard monthly workspace', () => {
     }
   })
 
+  it('neptá se na nastavení měsíce před začátkem mezd', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 30, 9, 0))
+    const base = await m.capabilities()
+    m.capabilities.mockResolvedValue({ ...base, state: { ...base.state, start_period: '2026-12' } })
+    mountDashboard()
+    await flushPromises()
+    vi.useRealTimers()
+
+    expect(m.payrollSetupCheck).toHaveBeenCalledWith('2026-12-01')
+    expect(m.runs).toHaveBeenCalledWith('2026-12')
+  })
+
+  it('zůstává na rozpracovaném měsíci, který zná server', async () => {
+    const base = await m.capabilities()
+    m.capabilities.mockResolvedValue({ ...base, periods: { first_open: '2026-02', last_processed: '2026-01' } })
+    mountDashboard()
+    await flushPromises()
+
+    expect(m.payrollSetupCheck).toHaveBeenCalledWith('2026-02-01')
+  })
+
   it('v lednu nabídne roční panely za uplynulý rok', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2027, 0, 10, 9, 0))

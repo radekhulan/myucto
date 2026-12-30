@@ -123,10 +123,43 @@ describe('PayrollHealthInsurerNoticePanel', () => {
 
     const wrapper = mount(PayrollHealthInsurerNoticePanel, { props: { personId: 42, canWrite: true } })
     await flushPromises()
+    await wrapper.get('[data-test="health-insurer-confirmed-on-7"]').setValue('2026-03-01')
     await button(wrapper, 'payroll.healthInsurerNotice.actions.save')?.trigger('click')
     await flushPromises()
 
     expect(wrapper.get('[data-test="health-insurer-notice-error"]').text())
       .toContain('dřív, než ho přijal')
+  })
+
+  it('bez vyplněného dne nejde uložit a řekne proč', async () => {
+    m.list.mockResolvedValue([notice()])
+
+    const wrapper = mount(PayrollHealthInsurerNoticePanel, { props: { personId: 42, canWrite: true } })
+    await flushPromises()
+
+    expect(button(wrapper, 'payroll.healthInsurerNotice.actions.save')?.attributes('disabled'))
+      .toBeDefined()
+    expect(wrapper.text()).toContain('payroll.healthInsurerNotice.hints.dateRequired')
+    expect(wrapper.text()).not.toContain('payroll.healthInsurerNotice.hints.noticeRequired')
+  })
+
+  it('vymazání zapsaných dnů hlásí jako odebrání, ne jako zápis', async () => {
+    m.list
+      .mockResolvedValueOnce([notice({ employee_notified_on: '2026-03-02' })])
+      .mockResolvedValueOnce([notice()])
+    m.record.mockResolvedValue(notice())
+
+    const wrapper = mount(PayrollHealthInsurerNoticePanel, { props: { personId: 42, canWrite: true } })
+    await flushPromises()
+    await wrapper.get('[data-test="health-insurer-notified-on-7"]').setValue('')
+    await button(wrapper, 'payroll.healthInsurerNotice.actions.save')?.trigger('click')
+    await flushPromises()
+
+    expect(m.record).toHaveBeenCalledWith(42, 7, {
+      employee_notified_on: null,
+      employer_confirmed_on: null,
+    })
+    expect(wrapper.get('[data-test="health-insurer-notice-success"]').text())
+      .toBe('payroll.healthInsurerNotice.cleared')
   })
 })

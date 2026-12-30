@@ -80,10 +80,25 @@ export function localPayrollPeriod(date = new Date()): string {
  * Neplatí to všude: kde jde o dnešek (co je právě teď rozpracované, kdy se co
  * naposledy stalo), zůstává {@link localPayrollPeriod}.
  */
-export function payrollWorkingPeriod(date = new Date()): string {
-  const previous = new Date(date.getFullYear(), date.getMonth() - 1, 1)
+export function previousPayrollPeriod(date = new Date()): string {
+  return localPayrollPeriod(new Date(date.getFullYear(), date.getMonth() - 1, 1))
+}
 
-  return localPayrollPeriod(previous)
+let knownStartPeriod: string | null = null
+
+/** Začátek vedení mezd aktuální firmy; plní ho strážce mzdových stránek. */
+export function setPayrollStartPeriod(period: string | null): void {
+  knownStartPeriod = period
+}
+
+/**
+ * Měsíc před začátkem vedení mezd se nenabízí: dialogy a panely na něm hlásily,
+ * že není co zpracovat, přestože firma už má zaměstnance.
+ */
+export function payrollWorkingPeriod(date = new Date()): string {
+  const previous = previousPayrollPeriod(date)
+
+  return knownStartPeriod !== null && knownStartPeriod > previous ? knownStartPeriod : previous
 }
 
 /**

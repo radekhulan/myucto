@@ -1568,6 +1568,7 @@
     ],
     "admin-databox": [
       "databox",
+      "isdsAccess",
       "period_filter"
     ],
     "admin-isds-gateway": [

@@ -407,7 +407,7 @@ onMounted(() => { void load() })
                           <span class="whitespace-nowrap">
                             {{ isFullBreakdown(month.period)
                               ? t('payroll.migration_reconciliation.hide_full_breakdown')
-                              : t('payroll.migration_reconciliation.show_full_breakdown', { count: month.row_count }) }}
+                              : t('payroll.migration_reconciliation.show_full_breakdown', { count: month.row_count }, month.row_count) }}
                           </span>
                         </button>
                       </div>

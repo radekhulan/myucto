@@ -246,7 +246,7 @@ onMounted(() => {
               </span>
             </p>
             <p v-if="item.takeover_employee_count > 0" class="mt-1 text-xs text-neutral-500">
-              {{ t('payroll.migration_reconciliation.takeover.people_count', { count: item.takeover_employee_count }) }}
+              {{ t('payroll.migration_reconciliation.takeover.people_count', { count: item.takeover_employee_count }, item.takeover_employee_count) }}
               ·
               {{ item.sources.map(code => t(`payroll.migration_reconciliation.source_name.${code}`)).join(', ') }}
             </p>

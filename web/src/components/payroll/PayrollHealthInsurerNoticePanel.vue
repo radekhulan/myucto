@@ -69,6 +69,14 @@ async function load(): Promise<void> {
   }
 }
 
+function isBlank(item: PayrollHealthInsurerNotice): boolean {
+  return !notifiedOn.value[item.id] && !confirmedOn.value[item.id]
+}
+
+function nothingToSave(item: PayrollHealthInsurerNotice): boolean {
+  return isBlank(item) && !item.employee_notified_on && !item.employer_confirmed_on
+}
+
 async function save(item: PayrollHealthInsurerNotice): Promise<void> {
   busyId.value = item.id
   error.value = ''
@@ -78,7 +86,7 @@ async function save(item: PayrollHealthInsurerNotice): Promise<void> {
       employee_notified_on: notifiedOn.value[item.id] || null,
       employer_confirmed_on: confirmedOn.value[item.id] || null,
     })
-    success.value = t('payroll.healthInsurerNotice.saved')
+    success.value = t(isBlank(item) ? 'payroll.healthInsurerNotice.cleared' : 'payroll.healthInsurerNotice.saved')
     fill(await payrollHealthInsurerNoticesApi.list(props.personId))
   } catch (cause) {
     error.value = message(cause, t('payroll.healthInsurerNotice.errors.saveFailed'))
@@ -112,8 +120,10 @@ function actionsFor(item: PayrollHealthInsurerNotice): ActionItem[] {
       tier: 'primary',
       variant: 'primary',
       loading: busy,
-      disabled: !props.canWrite,
-      disabledReason: props.canWrite ? undefined : t('payroll.healthInsurerNotice.hints.readOnly'),
+      disabled: !props.canWrite || nothingToSave(item),
+      disabledReason: !props.canWrite
+        ? t('payroll.healthInsurerNotice.hints.readOnly')
+        : nothingToSave(item) ? t('payroll.healthInsurerNotice.hints.dateRequired') : undefined,
       run: () => void save(item),
     },
     {
@@ -126,7 +136,7 @@ function actionsFor(item: PayrollHealthInsurerNotice): ActionItem[] {
       disabled: !item.confirmation_available,
       disabledReason: item.confirmation_available
         ? undefined
-        : t('payroll.healthInsurerNotice.hints.noticeRequired'),
+        : nothingToSave(item) ? undefined : t('payroll.healthInsurerNotice.hints.noticeRequired'),
       run: () => void confirmation(item),
     },
   ]

@@ -4,7 +4,10 @@ import { flushPromises, mount } from '@vue/test-utils'
 const m = vi.hoisted(() => ({
   profile: vi.fn(),
   saveProfile: vi.fn(),
+  taxOffices: vi.fn(),
 }))
+
+vi.mock('@/api/settings', () => ({ settingsApi: { taxOffices: m.taxOffices } }))
 
 vi.mock('@/api/payroll', () => ({
   payrollApi: {
@@ -23,6 +26,7 @@ import RegzelProfileSettings from '@/pages/payroll/RegzelProfileSettings.vue'
 describe('RegzelProfileSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    m.taxOffices.mockRejectedValue(new Error('403'))
     m.profile.mockResolvedValue({
       profile: null,
       suggested_tax_office_workplace_code: '3001',
@@ -151,5 +155,30 @@ describe('RegzelProfileSettings', () => {
       tax_office_code: '4000',
       tax_office_workplace_code: null,
     }))
+  })
+
+  it('úřad a pracoviště se vybírají ze seznamu podle názvu', async () => {
+    m.taxOffices.mockResolvedValue({
+      offices: [
+        { code: '451', name: 'FÚ Praha', regzel_code: '2000', data_box: null, accounts: {} },
+        { code: '461', name: 'FÚ Jihomoravský', regzel_code: '3000', data_box: null, accounts: {} },
+      ],
+      workplaces: [
+        { code: '2009', name: 'Praha 9', office_code: '451' },
+        { code: '3001', name: 'Brno I', office_code: '461' },
+      ],
+    })
+    const wrapper = mount(RegzelProfileSettings, { props: { canWrite: true } })
+    await flushPromises()
+    const place = () => wrapper.get('[data-test="regzel-tax-office-workplace-select"]')
+
+    expect(place().attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-test="regzel-tax-office-select"]').setValue('2000')
+    expect(place().findAll('option').map(option => option.text())).toContain('2009 - Praha 9')
+    expect(place().text()).not.toContain('Brno I')
+    await place().setValue('2009')
+
+    await wrapper.get('[data-test="regzel-tax-office-select"]').setValue('3000')
+    expect((place().element as HTMLSelectElement).value).toBe('')
   })
 })

@@ -5014,7 +5014,7 @@
           "none": "chybí",
           "not_yet": "ještě neskončil"
         },
-        "people_count": "{count} osob",
+        "people_count": "{count} osob | {count} osoba | {count} osoby | {count} osob",
         "months": "Měsíců",
         "net_payable": "K výplatě",
         "missing": "Bez podkladu z kterékoli strany: {periods}",
@@ -5101,7 +5101,7 @@
       "only_deviating": "Jen měsíce s odchylkou",
       "state_ok": "Sedí",
       "month_no_deviations": "V tomto měsíci se přepočet s převzatými mzdami shoduje.",
-      "show_full_breakdown": "Zobrazit celý rozpad ({count} osob)",
+      "show_full_breakdown": "Zobrazit celý rozpad ({count} osob) | Zobrazit celý rozpad ({count} osoba) | Zobrazit celý rozpad ({count} osoby) | Zobrazit celý rozpad ({count} osob)",
       "hide_full_breakdown": "Skrýt celý rozpad",
       "column": {
         "people": "Osob",
@@ -5605,8 +5605,8 @@
       "nothing_selected": "Vyberte pojišťovnu aspoň u jedné osoby.",
       "month_required": "U vybraných osob doplňte měsíc, od kterého pojišťovna platí.",
       "none_missing": "Všechny osoby s trvajícím vztahem mají zdravotní pojišťovnu.",
-      "applied_toast": "Pojišťovna uložena u {count} osob.",
-      "failed_title": "Neuložilo se u {count} osob",
+      "applied_toast": "Pojišťovna uložena u {count} osob. | Pojišťovna uložena u {count} osoby. | Pojišťovna uložena u {count} osob. | Pojišťovna uložena u {count} osob.",
+      "failed_title": "Neuložilo se u {count} osob | Neuložilo se u {count} osoby | Neuložilo se u {count} osob | Neuložilo se u {count} osob",
       "load_failed": "Seznam osob bez pojišťovny se nepodařilo načíst.",
       "apply_failed": "Pojišťovny se nepodařilo uložit.",
       "retry": "Zkusit znovu"
@@ -5776,7 +5776,7 @@
       "apply": "Zapsat podpis ({count})",
       "nothing_selected": "Vyberte aspoň jednu osobu, u které se podpis zapíše.",
       "confirm_required": "Potvrďte, že máte prohlášení podepsaná.",
-      "applied_toast": "Podepsané prohlášení zapsáno u {count} osob.",
+      "applied_toast": "Podepsané prohlášení zapsáno u {count} osob. | Podepsané prohlášení zapsáno u {count} osoby. | Podepsané prohlášení zapsáno u {count} osob. | Podepsané prohlášení zapsáno u {count} osob.",
       "result_title": "Výsledek zápisu",
       "result": {
         "applied": "Zapsáno",
@@ -5813,7 +5813,7 @@
         "social_jurisdictions": "Příslušnost k pojištění: česká, bez A1",
         "social_discount_claims": "Sleva pracujícího důchodce: neuplatňuje se"
       },
-      "section_count": "{count} osob",
+      "section_count": "{count} osob | {count} osoba | {count} osoby | {count} osob",
       "discount_title": "Sleva důchodce se nedoplní:",
       "basis_title": "Údaje začnou platit později než prvním dnem měsíce:",
       "excluded_title": "Vyřazené osoby ({count})",
@@ -5822,7 +5822,7 @@
       "health_hint": "Výchozí stav pojišťovnu nezná. Zadejte ji hromadně v tabulce (osoba → pojišťovna od měsíce), převezměte z registrací REGZEC, nebo ji doplňte na kartě osoby.",
       "health_link": "Zdravotní pojišťovny hromadně",
       "declaration_title": "Prohlášení poplatníka chybí ({count})",
-      "declaration_label": "Zapsat chybějící prohlášení jako nepodepsané ({count} osob)",
+      "declaration_label": "Zapsat chybějící prohlášení jako nepodepsané ({count} osob) | Zapsat chybějící prohlášení jako nepodepsané ({count} osoba) | Zapsat chybějící prohlášení jako nepodepsané ({count} osoby) | Zapsat chybějící prohlášení jako nepodepsané ({count} osob)",
       "declaration_hint": "Zapíše stav „nepodepsal“. Bez podepsaného prohlášení se neuplatní sleva na poplatníka ani další slevy. Zapněte jen tehdy, když víte, že prohlášení opravdu nepodepsali.",
       "declaration_on": "Podpis se tím nevytváří. Až zaměstnanec prohlášení podepíše, zapište to na jeho kartě.",
       "declaration_signed_link": "Podepsaná prohlášení hromadně",
@@ -5832,10 +5832,10 @@
       "withholding_hint_from2027": "Bez podepsaného prohlášení se v měsíci, kdy úhrn příjmů od vás nedosáhne rozhodné částky, počítá záloha ze samostatného základu podle § 6 odst. 4 bez slev. Týká se každého druhu vztahu, i pracovního poměru, nejen dohod. Zkontrolujte je před zápisem.",
       "and_more": "a dalších {count}",
       "person_fallback": "Osoba č. {id}",
-      "apply": "Doplnit údaje ({count} osob)",
+      "apply": "Doplnit údaje ({count} osob) | Doplnit údaje ({count} osoba) | Doplnit údaje ({count} osoby) | Doplnit údaje ({count} osob)",
       "nothing_to_apply": "Žádná osoba nemá co doplnit.",
       "apply_failed": "Údaje se nepodařilo doplnit.",
-      "applied_toast": "Údaje doplněny u {count} osob.",
+      "applied_toast": "Údaje doplněny u {count} osob. | Údaje doplněny u {count} osoby. | Údaje doplněny u {count} osob. | Údaje doplněny u {count} osob.",
       "result_title": "Výsledek doplnění",
       "result": {
         "applied": "Doplněno",
@@ -6393,7 +6393,7 @@
         "draft_inputs_failed_title": "Tyhle vstupy dávka neschválila:",
         "draft_inputs_failed_row": "{count}× {reason}",
         "draft_inputs_approve_failed": "Mzdové vstupy se nepodařilo hromadně schválit.",
-        "statutory_bulk_action": "Doplnit výchozí údaje ({count} osob)",
+        "statutory_bulk_action": "Doplnit výchozí údaje ({count} osob) | Doplnit výchozí údaje ({count} osoba) | Doplnit výchozí údaje ({count} osoby) | Doplnit výchozí údaje ({count} osob)",
         "statutory_bulk_action_plain": "Doplnit výchozí údaje",
         "statutory_bulk_refresh": {
           "lock_and_calculate": "Doplněné údaje se do běhu dostanou uzamčením vstupů. Spočítejte mzdy.",
@@ -8929,7 +8929,7 @@
         "edit_on_card": "Hodinové odměňování nastavíte a změníte na kartě pracovního vztahu."
       },
       "title": "Zaměstnanci",
-      "subtitle": "Přehled osob a jejich pracovních vztahů pro nový mzdový modul.",
+      "subtitle": "Přehled zaměstnanců a jejich pracovních vztahů.",
       "person_code": "Osobní číslo",
       "load_failed": "Seznam zaměstnanců se nepodařilo načíst.",
       "detail_load_failed": "Detail pracovních vztahů se nepodařilo načíst.",
@@ -13113,12 +13113,14 @@
         "confirmed": "Evidence potvrzena",
         "not_confirmed": "Evidence nepotvrzena",
         "flags_legend": "Evidované postavení zaměstnavatele",
-        "tax_office_code": "Kód finančního úřadu pro REGZEL",
-        "tax_office_code_hint": "Povinný čtyřmístný kodFU z číselníku finančních úřadů. Nejde o tříčíselný kód EPO ani kód územního pracoviště.",
-        "tax_office_workplace_code": "Kód pracoviště finančního úřadu pro REGZEL",
-        "tax_office_workplace_code_hint": "Povinný čtyřmístný kodPracovisteFU. Prázdný smí zůstat jen u Specializovaného finančního úřadu (kodFU 4000).",
-        "tax_office_code_invalid": "Vyberte platný čtyřmístný kód finančního úřadu pro REGZEL. Nezadávejte kód EPO ani kód jeho územního pracoviště.",
-        "tax_office_workplace_code_required": "Doplňte kód územního pracoviště finančního úřadu. Prázdný smí zůstat jen u Specializovaného finančního úřadu (4000).",
+        "select_office": "Vyberte finanční úřad",
+        "select_workplace": "Vyberte pracoviště",
+        "tax_office_code": "Finanční úřad",
+        "tax_office_code_hint": "Úřad, kterému firma podává vyúčtování a hlášení daně ze závislé činnosti.",
+        "tax_office_workplace_code": "Územní pracoviště",
+        "tax_office_workplace_code_hint": "Povinné, kromě Specializovaného finančního úřadu.",
+        "tax_office_code_invalid": "Vyberte finanční úřad.",
+        "tax_office_workplace_code_required": "Vyberte územní pracoviště finančního úřadu. Prázdné smí zůstat jen u Specializovaného finančního úřadu.",
         "tax_office_workplace_code_invalid": "Zadejte platný čtyřmístný kód územního pracoviště z číselníku finanční správy.",
         "tax_office_workplace_code_forbidden": "Specializovaný finanční úřad (4000) nemá územní pracoviště. Kód pracoviště ponechte prázdný.",
         "tax_office_workplace_code_mismatch": "Kód územního pracoviště nepatří pod zadaný finanční úřad.",
@@ -13423,7 +13425,7 @@
         "empty": "Zatím není evidován žádný platební účet instituce.",
         "add": "Přidat účet instituce",
         "create": "Založit účet",
-        "create_title": "Nový historický účet",
+        "create_title": "Nový účet instituce",
         "create_hint": "Při změně bankovního účtu založte nový řádek s novou účinností. Původní účet zůstane v historii.",
         "edit_title": "Upravit údaje účtu",
         "edit_hint": "Bankovní účet, typ instituce, měna a počátek účinnosti jsou neměnné - jejich změnu založte jako nový historický řádek. Kód instituce opravit lze, dokud na účet neodkazuje závazek čekající na platbu.",
@@ -13808,7 +13810,7 @@
           "business_trip_documents": "Doklady k vyúčtování pracovní cesty (§ 183 ZP)",
           "business_trip_settlement": "Vyúčtovat pracovní cestu (§ 183 ZP)"
         },
-        "annual_settlement_undecided": "{count} lidí s příjmem za rok {year} ještě nemá rozhodnuto, zda o zúčtování žádají"
+        "annual_settlement_undecided": "{count} osob s příjmem za rok {year} ještě nemá rozhodnuto, zda o zúčtování žádá | {count} osoba s příjmem za rok {year} ještě nemá rozhodnuto, zda o zúčtování žádá | {count} osoby s příjmem za rok {year} ještě nemají rozhodnuto, zda o zúčtování žádají | {count} osob s příjmem za rok {year} ještě nemá rozhodnuto, zda o zúčtování žádá"
       },
       "awaiting_receipts": {
         "title": "Čeká na doručenku: {count} odeslaných zpráv",
@@ -14992,7 +14994,7 @@
       "person_erased": "osoba už vymazána",
       "summary": "Provedeno {done}, přeskočeno kvůli zadržení {hold}, přeskočeno kvůli změně podmínek {changed}.",
       "confirm_title": "Potvrzení nevratného výmazu",
-      "confirm_warning": "Chystáte se nevratně smazat osobní údaje {count} osob. Zpátky je nikdo nezadá.",
+      "confirm_warning": "Chystáte se nevratně smazat osobní údaje {count} osob. Zpátky je nikdo nezadá. | Chystáte se nevratně smazat osobní údaje {count} osoby. Zpátky je nikdo nezadá. | Chystáte se nevratně smazat osobní údaje {count} osob. Zpátky je nikdo nezadá. | Chystáte se nevratně smazat osobní údaje {count} osob. Zpátky je nikdo nezadá.",
       "confirm_audit": "Po výmazu zůstane auditní stopa - kdo, kdy a podle které lhůty rozhodl, včetně jména osoby. Samotná osobní data zmizí.",
       "confirm_ack": "Rozumím, že výmaz je nevratný a data nejdou obnovit.",
       "confirm_type_id": "Pro potvrzení opište číslo návrhu ({id})",
@@ -15500,11 +15502,13 @@
       "notifiedOn": "Zaměstnanec sdělil pojišťovnu dne",
       "confirmedOn": "Zaměstnavatel potvrdil přijetí dne",
       "saved": "Sdělení je zapsané.",
+      "cleared": "Zapsané dny sdělení jsou odebrané.",
       "actions": {
         "save": "Uložit sdělení",
         "confirmation": "Potvrzení (PDF)"
       },
       "hints": {
+        "dateRequired": "Zapište den, kdy zaměstnanec pojišťovnu sdělil.",
         "readOnly": "Nemáte oprávnění upravovat zákonnou evidenci osoby.",
         "noticeRequired": "Nejdřív zapište a uložte den, kdy zaměstnanec pojišťovnu sdělil."
       },

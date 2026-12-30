@@ -92,8 +92,8 @@ async function save() {
   try {
     const response = await payrollApi.healthInsurerBulkApply(assignments.value)
     result.value = response
-    if (response.counts.applied === 0 && response.counts.failed > 0) toast.warning(t('payroll.health_insurer_bulk.failed_title', { count: response.counts.failed }))
-    else toast.success(t('payroll.health_insurer_bulk.applied_toast', { count: response.counts.applied }))
+    if (response.counts.applied === 0 && response.counts.failed > 0) toast.warning(t('payroll.health_insurer_bulk.failed_title', { count: response.counts.failed }, response.counts.failed))
+    else toast.success(t('payroll.health_insurer_bulk.applied_toast', { count: response.counts.applied }, response.counts.applied))
     emit('applied', response)
   } catch (error) {
     saveError.value = apiErrorMessage(error, t('payroll.health_insurer_bulk.apply_failed'))
@@ -204,9 +204,9 @@ onMounted(load)
       </template>
 
       <section v-if="result" class="space-y-3" data-test="health-insurer-bulk-result">
-        <p v-if="result.counts.applied > 0" class="text-sm text-success-700">{{ t('payroll.health_insurer_bulk.applied_toast', { count: result.counts.applied }) }}</p>
+        <p v-if="result.counts.applied > 0" class="text-sm text-success-700">{{ t('payroll.health_insurer_bulk.applied_toast', { count: result.counts.applied }, result.counts.applied) }}</p>
         <div v-if="result.failed.length" class="rounded-lg border border-danger-500/30 bg-danger-50 p-3 text-xs text-danger-700">
-          <p class="font-medium">{{ t('payroll.health_insurer_bulk.failed_title', { count: result.failed.length }) }}</p>
+          <p class="font-medium">{{ t('payroll.health_insurer_bulk.failed_title', { count: result.failed.length }, result.failed.length) }}</p>
           <ul class="mt-1 space-y-0.5">
             <li v-for="item in result.failed" :key="item.employee_id">
               <span class="font-medium">{{ names.get(item.employee_id) ?? item.employee_id }}:</span> {{ item.message }}

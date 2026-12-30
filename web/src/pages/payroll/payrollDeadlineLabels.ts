@@ -104,7 +104,7 @@ export function usePayrollDeadlineLabels() {
       return t('payroll.dashboard.deadlines.annual_settlement_undecided', {
         count: item.undecided_count,
         year: item.statement_year ?? '',
-      })
+      }, item.undecided_count)
     }
     if (item.source === 'foreign_permit' && item.permit_label) {
       return `${item.subject} · ${item.permit_label}`

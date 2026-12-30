@@ -5014,7 +5014,7 @@
           "none": "missing",
           "not_yet": "not over yet"
         },
-        "people_count": "{count} people",
+        "people_count": "{count} person | {count} people",
         "months": "Months",
         "net_payable": "Payable",
         "missing": "No source on either side: {periods}",
@@ -5101,7 +5101,7 @@
       "only_deviating": "Only months with a deviation",
       "state_ok": "Matches",
       "month_no_deviations": "In this month our recalculation matches the migrated payroll.",
-      "show_full_breakdown": "Show full breakdown ({count} people)",
+      "show_full_breakdown": "Show full breakdown ({count} person) | Show full breakdown ({count} people)",
       "hide_full_breakdown": "Hide full breakdown",
       "column": {
         "people": "People",
@@ -5605,8 +5605,8 @@
       "nothing_selected": "Choose an insurer for at least one person.",
       "month_required": "Fill in the month from which the insurer applies for the selected people.",
       "none_missing": "Everyone with an ongoing employment has a health insurer.",
-      "applied_toast": "Insurer saved for {count} people.",
-      "failed_title": "Not saved for {count} people",
+      "applied_toast": "Insurer saved for {count} person. | Insurer saved for {count} people.",
+      "failed_title": "Not saved for {count} person | Not saved for {count} people",
       "load_failed": "Could not load people without a health insurer.",
       "apply_failed": "Could not save the insurers.",
       "retry": "Try again"
@@ -5776,7 +5776,7 @@
       "apply": "Record signature ({count})",
       "nothing_selected": "Select at least one person to record the signature for.",
       "confirm_required": "Confirm that you hold the signed declarations.",
-      "applied_toast": "Signed declaration recorded for {count} people.",
+      "applied_toast": "Signed declaration recorded for {count} person. | Signed declaration recorded for {count} people.",
       "result_title": "Result",
       "result": {
         "applied": "Recorded",
@@ -5813,7 +5813,7 @@
         "social_jurisdictions": "Insurance jurisdiction: Czech, no A1",
         "social_discount_claims": "Working pensioner discount: not claimed"
       },
-      "section_count": "{count} people",
+      "section_count": "{count} person | {count} people",
       "discount_title": "The pensioner discount will not be filled in:",
       "basis_title": "Data takes effect later than the first day of the month:",
       "excluded_title": "Excluded people ({count})",
@@ -5822,7 +5822,7 @@
       "health_hint": "The default state does not know the insurer. Assign it in bulk in a table (person → insurer from month), take it over from REGZEC registrations, or fill it in on the person card.",
       "health_link": "Health insurers in bulk",
       "declaration_title": "Taxpayer declaration missing ({count})",
-      "declaration_label": "Record the missing declarations as not signed ({count} people)",
+      "declaration_label": "Record the missing declarations as not signed ({count} person) | Record the missing declarations as not signed ({count} people)",
       "declaration_hint": "Records the state “not signed”. Without a signed declaration neither the taxpayer credit nor other credits apply. Turn this on only when you know the declarations really were not signed.",
       "declaration_on": "This does not create a signature. When the employee signs the declaration, record it on their card.",
       "declaration_signed_link": "Signed declarations in bulk",
@@ -5832,10 +5832,10 @@
       "withholding_hint_from2027": "Without a signed declaration, the advance is calculated from the separate tax base under § 6(4), without credits, in any month where the total income from you stays below the decisive amount. This applies to every relationship type, including regular employment, not just agreements. Review them before writing.",
       "and_more": "and {count} more",
       "person_fallback": "Person no. {id}",
-      "apply": "Fill in data ({count} people)",
+      "apply": "Fill in data ({count} person) | Fill in data ({count} people)",
       "nothing_to_apply": "Nobody has anything to fill in.",
       "apply_failed": "The data could not be filled in.",
-      "applied_toast": "Data filled in for {count} people.",
+      "applied_toast": "Data filled in for {count} person. | Data filled in for {count} people.",
       "result_title": "Fill-in result",
       "result": {
         "applied": "Filled in",
@@ -6393,7 +6393,7 @@
         "draft_inputs_failed_title": "The batch did not approve these inputs:",
         "draft_inputs_failed_row": "{count}× {reason}",
         "draft_inputs_approve_failed": "Payroll inputs could not be approved in bulk.",
-        "statutory_bulk_action": "Fill in default data ({count} people)",
+        "statutory_bulk_action": "Fill in default data ({count} person) | Fill in default data ({count} people)",
         "statutory_bulk_action_plain": "Fill in default data",
         "statutory_bulk_refresh": {
           "lock_and_calculate": "The filled-in data reaches the run when the inputs are locked. Calculate the payroll.",
@@ -7943,7 +7943,7 @@
         "scope_all_hint": "The document is issued for every employee with an approved result for {year}. Generation runs on the server, you can close this tab.",
         "blocked_no_person": "Pick a person first, or switch the scope to every employee.",
         "progress": "Done {done} of {total}.",
-        "queued": "The batch is queued ({count} people). You can close the page, generation continues on the server.",
+        "queued": "The batch is queued, number of people: {count}. You can close the page, generation continues on the server.",
         "enqueue_failed": "The annual document batch could not be queued.",
         "poll_failed": "The annual batch status could not be loaded.",
         "server_hint": "running on the server",
@@ -8929,7 +8929,7 @@
         "edit_on_card": "Set up or change hourly remuneration on the employment relationship card."
       },
       "title": "Employees",
-      "subtitle": "An overview of people and their employment relationships in the new payroll module.",
+      "subtitle": "An overview of employees and their employment relationships.",
       "person_code": "Personal number",
       "load_failed": "The employee list could not be loaded.",
       "detail_load_failed": "The employment-relationship detail could not be loaded.",
@@ -13113,12 +13113,14 @@
         "confirmed": "Evidence confirmed",
         "not_confirmed": "Evidence not confirmed",
         "flags_legend": "Recorded employer status",
-        "tax_office_code": "Tax office code for REGZEL",
-        "tax_office_code_hint": "Required four-digit kodFU from the tax office code list. This is neither the three-digit EPO code nor a workplace code.",
-        "tax_office_workplace_code": "Tax office workplace code for REGZEL",
-        "tax_office_workplace_code_hint": "Required four-digit kodPracovisteFU. It may be empty only for the Specialized Tax Office (kodFU 4000).",
-        "tax_office_code_invalid": "Select a valid four-digit REGZEL tax office code. Do not enter an EPO code or a tax office workplace code.",
-        "tax_office_workplace_code_required": "Enter the tax office workplace code. It may be empty only for the Specialized Tax Office (4000).",
+        "select_office": "Select a tax office",
+        "select_workplace": "Select a workplace",
+        "tax_office_code": "Tax office",
+        "tax_office_code_hint": "The office the company files payroll tax statements and reports with.",
+        "tax_office_workplace_code": "Local workplace",
+        "tax_office_workplace_code_hint": "Required, except for the Specialized Tax Office.",
+        "tax_office_code_invalid": "Select the tax office.",
+        "tax_office_workplace_code_required": "Select the tax office's local workplace. Only the Specialized Tax Office may leave it empty.",
         "tax_office_workplace_code_invalid": "Enter a valid four-digit local workplace code from the tax administration code list.",
         "tax_office_workplace_code_forbidden": "The Specialized Tax Office (4000) has no local workplace. Leave the workplace code empty.",
         "tax_office_workplace_code_mismatch": "The local workplace code does not belong to the selected tax office.",
@@ -13423,7 +13425,7 @@
         "empty": "No institution payment account has been recorded yet.",
         "add": "Add institution account",
         "create": "Create account",
-        "create_title": "New historical account",
+        "create_title": "New institution account",
         "create_hint": "When the bank account changes, create a new row with a new effective date. The original account remains in history.",
         "edit_title": "Edit account details",
         "edit_hint": "The bank account, institution type, currency and effective start are immutable — create a new historical row to change them. The institution code can still be corrected while no liability awaiting payment points at the account.",
@@ -13808,7 +13810,7 @@
           "business_trip_documents": "Business trip settlement documents (§ 183 Labour Code)",
           "business_trip_settlement": "Settle the business trip (§ 183 Labour Code)"
         },
-        "annual_settlement_undecided": "{count} people with income for {year} have not yet decided whether they request the settlement"
+        "annual_settlement_undecided": "{count} person with income for {year} has not yet decided whether they request the settlement | {count} people with income for {year} have not yet decided whether they request the settlement"
       },
       "awaiting_receipts": {
         "title": "Waiting for delivery receipts: {count} sent messages",
@@ -14992,7 +14994,7 @@
       "person_erased": "person already erased",
       "summary": "Carried out {done}, skipped due to a hold {hold}, skipped due to changed conditions {changed}.",
       "confirm_title": "Confirm irreversible erasure",
-      "confirm_warning": "You are about to irreversibly delete the personal data of {count} people. Nobody can re-enter it.",
+      "confirm_warning": "You are about to irreversibly delete the personal data of {count} person. Nobody can re-enter it. | You are about to irreversibly delete the personal data of {count} people. Nobody can re-enter it.",
       "confirm_audit": "After the erasure an audit trail remains — who decided, when and under which period, including the person's name. The personal data itself is gone.",
       "confirm_ack": "I understand the erasure is irreversible and the data cannot be restored.",
       "confirm_type_id": "To confirm, type the proposal number ({id})",
@@ -15500,11 +15502,13 @@
       "notifiedOn": "Employee notified the insurer on",
       "confirmedOn": "Employer confirmed receipt on",
       "saved": "The notice has been recorded.",
+      "cleared": "The recorded notice dates have been removed.",
       "actions": {
         "save": "Save notice",
         "confirmation": "Confirmation (PDF)"
       },
       "hints": {
+        "dateRequired": "Enter the date the employee notified you of the insurer.",
         "readOnly": "You do not have permission to edit the person's statutory evidence.",
         "noticeRequired": "First record and save the date the employee notified the insurer."
       },

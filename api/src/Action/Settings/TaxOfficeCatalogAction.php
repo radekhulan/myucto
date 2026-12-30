@@ -35,7 +35,8 @@ final class TaxOfficeCatalogAction
 
     public function list(Request $request, Response $response): Response
     {
-        if (!RequestAuthorization::allows($request, 'settings.company', AccessLevel::READ)) {
+        if (!RequestAuthorization::allows($request, 'settings.company', AccessLevel::READ)
+            && !RequestAuthorization::allows($request, 'payroll.settings', AccessLevel::READ)) {
             return Json::error($response, 'forbidden', 'Nemáte oprávnění.', 403);
         }
         $boxes = $this->dataBoxes(SupplierGuard::currentId($request));
@@ -49,6 +50,7 @@ final class TaxOfficeCatalogAction
             $offices[] = [
                 'code' => $office['code'],
                 'name' => $office['name'],
+                'regzel_code' => $office['regzel_code'],
                 'data_box' => $boxes[$office['code']] ?? null,
                 'accounts' => $accounts,
             ];

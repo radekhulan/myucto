@@ -253,8 +253,7 @@ Změníte-li je, použijte **Obnovit podklady**. [Výklad MPSV k § 115 ZP](http
 **REGZEL profil zaměstnavatele** (jednou):
 
 1. Otevřete záložku **Podání**.
-2. Vyplňte **Kód finančního úřadu pro REGZEL** (čtyřmístný) a **Kód pracoviště
-   finančního úřadu pro REGZEL**. Návrh z daňového nastavení firmy převezmete
+2. Vyberte **Finanční úřad** a jeho **Územní pracoviště**. Návrh pracoviště z daňového nastavení firmy převezmete
    tlačítkem **Použít návrh … z daňového nastavení firmy**.
 3. Jen má-li firma od správce daně přidělené, vyplňte **Vlastní číslo plátce
    (VČP)**.
@@ -482,9 +481,8 @@ k ručnímu posouzení.
 ### 90.14.2 REGZEL profil zaměstnavatele
 
 Profil je samostatný evidenční podklad pro REGZELDOPL25 a každé uložení
-vyžaduje nové výslovné potvrzení. Obsahuje čtyřmístný kód finančního úřadu
-(`kodFU`, z číselníku; nejde o tříčíselný kód EPO ani kód pracoviště), povinný
-kód územního pracoviště (`kodPracovisteFU`; prázdný jen u Specializovaného
+vyžaduje nové výslovné potvrzení. Obsahuje finanční úřad vybraný ze seznamu
+(čtyřmístný `kodFU`; nejde o tříčíselný kód EPO), povinné územní pracoviště (`kodPracovisteFU`; prázdný jen u Specializovaného
 finančního úřadu 4000 a musí patřit pod zadaný úřad), případné devítimístné VČP
 začínající `6` a tři příznaky zaměstnavatele. Kód pracoviště může aplikace
 nabídnout z daňového nastavení firmy, ale použije ho až po potvrzení; `kodFU`
