@@ -1076,6 +1076,7 @@ function createTarget(item: NavItem): string {
 // §10: přeuspořádání menu (drag & drop). Logika v useNavOrder; zde jen aplikace pořadí.
 const nav = useNavOrder()
 const orderedNav = computed(() => nav.orderedSections(navSections.value))
+const aiAssistantItem = computed(() => orderedNav.value.flatMap(section => section.items).find(item => item.to === '/accounting/ai-assistant'))
 
 // Od tabletové šířky je navigace buď nahoře, nebo jako trvalý levý panel.
 const isDesktop = ref(false)
@@ -1977,6 +1978,15 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="ml-auto flex h-full shrink-0 items-center gap-1 text-sm">
+          <WorkspaceNavLink
+            v-if="aiAssistantItem"
+            :to="aiAssistantItem.to"
+            class="hidden 2xl:inline-flex h-8 items-center justify-center rounded-md px-2 text-sm font-bold text-[#FACC15] transition-colors hover:bg-neutral-100"
+            :class="isActive(aiAssistantItem) ? 'bg-neutral-100' : ''"
+            :title="aiAssistantItem.label"
+            :aria-label="aiAssistantItem.label"
+            data-testid="topbar-ai"
+          >AI</WorkspaceNavLink>
           <DesktopUtilityActions
             class="hidden 2xl:flex"
             :quick-actions="quickActions"

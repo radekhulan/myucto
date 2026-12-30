@@ -75,6 +75,11 @@ describe('navigace podle RBAC oprávnění', () => {
     expect(appLayout).toContain("@click.stop=\"setDesktopNavigationMode('rail')\"")
   })
 
+  it('na širokém displeji má v horní liště odkaz AI podle dostupnosti položky v menu', () => {
+    expect(appLayout).toContain("find(item => item.to === '/accounting/ai-assistant')")
+    expect(appLayout).toMatch(/v-if="aiAssistantItem"\s+:to="aiAssistantItem\.to"\s+class="hidden 2xl:inline-flex /)
+  })
+
   it('na užším desktopu přesouvá utility do patičky a skrývá metadata', () => {
     expect(appLayout.match(/<DesktopUtilityActions/g)).toHaveLength(2)
     expect(appLayout).toContain('class="hidden 2xl:flex"')
