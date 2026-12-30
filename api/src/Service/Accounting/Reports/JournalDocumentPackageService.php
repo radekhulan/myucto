@@ -924,7 +924,7 @@ final class JournalDocumentPackageService
                         $added++;
                         $bytes += (int) (@filesize($source) ?: 0);
                         $names[] = basename($entry);
-                        $packedFiles[$n][] = ['path' => $source, 'entry' => $entry, 'content' => (string) $file['sha256'] ?: $source];
+                        $packedFiles[$n][] = ['path' => $source, 'entry' => $entry];
                         $packedShas[$n][(string) $file['sha256']] = true;
                         if ($file['part'] ?? false) {
                             $partAdded = true;
@@ -946,7 +946,7 @@ final class JournalDocumentPackageService
                         $tmp = self::tempFile($absDir, $pdf, $tempFiles);
                         $zip->addFile($tmp, $entry);
                         // Ve sloučeném PDF je účetní doklad před originály.
-                        $packedFiles[$n] = [['path' => $tmp, 'entry' => $entry, 'content' => $tmp], ...($packedFiles[$n] ?? [])];
+                        $packedFiles[$n] = [['path' => $tmp, 'entry' => $entry], ...($packedFiles[$n] ?? [])];
                         $added++;
                         $bytes += strlen($pdf);
                         $names[] = basename($entry);
@@ -1054,11 +1054,8 @@ final class JournalDocumentPackageService
                 }
                 $merged = null;
                 try {
-                    $merged = $this->mergedPdf->build($list, $items, $packedFiles, $absDir, max(0, $maxBytes - $bytes), $alive);
+                    $merged = $this->mergedPdf->build($list, $items, $packedFiles, $absDir, $bytes, $maxBytes, $alive);
                     array_push($tempFiles, ...array_column($merged['parts'], 'path'));
-                    if (!JournalDocumentPackagePdf::fitsDisk($bytes + array_sum(array_column($merged['parts'], 'bytes')), @disk_free_space($absDir))) {
-                        throw DocumentMergeException::noDiskSpace();
-                    }
                     foreach ($merged['parts'] as $part) {
                         if (!$zip->addFile($part['path'], $part['name'])) {
                             throw new \RuntimeException('Sloučené PDF nejde přidat do ZIPu.');
@@ -1075,6 +1072,8 @@ final class JournalDocumentPackageService
                     }
                     foreach ($merged['parts'] ?? [] as $part) {
                         $zip->deleteName($part['name']);
+                        // Místo na disku potřebuje ZIP, který se teprve uloží.
+                        @unlink($part['path']);
                     }
                     if ($e->reason === DocumentMergeException::CANCELLED) {
                         $this->abandon($zip, $absPath, $jobId, $userId, $supplierId);
@@ -1083,7 +1082,7 @@ final class JournalDocumentPackageService
                     $mergedPdfError = $e->getMessage();
                     $list['package']['checklist'][] = [$mergedPdfError . ' Soubory dokladů v balíčku jsou.', 1, ''];
                     if ($e->getPrevious() !== null) {
-                        $this->jobs->appendLog($jobId, 'Sloučené PDF: ' . get_class($e->getPrevious()) . ': ' . $e->getPrevious()->getMessage());
+                        $this->jobs->appendLog($jobId, 'Sloučené PDF: ' . $e->getPrevious()->getMessage());
                     }
                 }
                 if ($onStep !== null) {
@@ -1173,8 +1172,8 @@ final class JournalDocumentPackageService
      * @param array<string,array<string,mixed>> $sources zdroje úhrad ({@see JournalDocumentPaymentFiles::forRows()})
      * @param array<int,string> $cashPrints
      * @param list<string> $tempFiles
-     * @return array<string, array{added:list<string>, files:list<array{path:string, entry:string, content:string}>, names:list<string>, proof:bool, missing:bool, print_failed:bool}>
-     *         `files` = soubory přidané do ZIPu, `content` = stejná hodnota u stejného obsahu
+     * @return array<string, array{added:list<string>, files:list<array{path:string, entry:string}>, names:list<string>, proof:bool, missing:bool, print_failed:bool}>
+     *         `files` = soubory přidané do ZIPu
      */
     private function packPaymentFiles(ZipArchive $zip, int $supplierId, string $folder, array $sources, string $absDir, array &$cashPrints, array &$tempFiles): array
     {
@@ -1193,7 +1192,7 @@ final class JournalDocumentPackageService
                 if (!isset($bySha[$sha]) && ($path = $this->sourcePath($supplierId, $file)) !== null && ($name = $add($path, (string) $file['name'])) !== null) {
                     $bySha[$sha] = $name;
                     $out[$key]['added'][] = $path;
-                    $out[$key]['files'][] = ['path' => $path, 'entry' => $folder . '/' . self::PAYMENTS_FOLDER . $name, 'content' => $sha ?: $path];
+                    $out[$key]['files'][] = ['path' => $path, 'entry' => $folder . '/' . self::PAYMENTS_FOLDER . $name];
                 }
             }
             if ($source['print']) {
@@ -1211,7 +1210,7 @@ final class JournalDocumentPackageService
                     if (($name = $prints[$id] ?? null) === null && ($name = $add($cashPrints[$id], 'pokladni-doklad.pdf')) !== null) {
                         $prints[$id] = $name;
                         $out[$key]['added'][] = $cashPrints[$id];
-                        $out[$key]['files'][] = ['path' => $cashPrints[$id], 'entry' => $folder . '/' . self::PAYMENTS_FOLDER . $name, 'content' => $cashPrints[$id]];
+                        $out[$key]['files'][] = ['path' => $cashPrints[$id], 'entry' => $folder . '/' . self::PAYMENTS_FOLDER . $name];
                     }
                     if ($name !== null) {
                         $out[$key]['names'][] = $name;

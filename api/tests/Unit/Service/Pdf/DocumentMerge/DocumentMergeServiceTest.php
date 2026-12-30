@@ -792,12 +792,38 @@ final class DocumentMergeServiceTest extends TestCase
         $guarded = new \ReflectionMethod(ImagickPdfWriter::class, 'guarded');
         $during = null;
         try {
-            $guarded->invoke(null, 5.0, static function () use ($type, &$during): never { $during = \Imagick::getResourceLimit($type); throw new \RuntimeException('chyba'); });
+            $guarded->invoke(null, static function () use ($type, &$during): never { $during = \Imagick::getResourceLimit($type); throw new \RuntimeException('chyba'); });
         } catch (\RuntimeException $e) {
             self::assertSame('chyba', $e->getMessage());
         }
         self::assertGreaterThan(1000, $during);
         self::assertSame($before, \Imagick::getResourceLimit($type));
+    }
+
+    /** Chyba dotazu na úlohu (výpadek databáze) není vada dokladu. */
+    public function testFailedJobQueryIsNotADamagedFile(): void
+    {
+        // Razítko s mnoha objekty: jeho čtení má vlastní zachycení chyb a dotaz se volá i uvnitř.
+        $links = '/Resources<</XObject<<' . implode('', array_map(static fn (int $i): string => "/X{$i} {$i} 0 R", range(1000, 1300))) . '>>>>';
+        $objects = [502 => '<</Type/Annot/Subtype/Stamp/F 4/Rect[100 300 260 360]/AP<</N 600 0 R>>>>', 600 => str_replace('/Resources<<>>', $links, self::appearance())]
+            + array_fill_keys(range(1000, 1300), self::appearance());
+        $stamped = SyntheticPdf::build(['A'], '/Annots[502 0 R]', $objects);
+        foreach (range(2, 14) as $failAt) {
+            $calls = 0;
+            $alive = static function () use (&$calls, $failAt): bool {
+                return ++$calls === $failAt ? throw new \RuntimeException('výpadek databáze') : true;
+            };
+            $documents = [$this->document('0001-X', ['a.pdf' => $stamped, 'b.pdf' => SyntheticPdf::build(['C'], compressed: true)])];
+            $this->assertFails(DocumentMergeException::FAILED, fn () => $this->merge($documents, alive: $alive));
+        }
+    }
+
+    /** Řada 6 měří čas od začátku procesu nebo po překročení ukončí PHP; jednu stranu smí omezit jen řada 7. */
+    public function testImagickTimeLimitDependsOnVersion(): void
+    {
+        $timeout = new \ReflectionMethod(ImagickPdfWriter::class, 'timeout');
+        self::assertSame(30, $timeout->invoke(null, 0x712));
+        self::assertGreaterThan(86_400 * 365, $timeout->invoke(null, 0x69C));
     }
 
     /** Vstup z Imagicku; bez něj prázdný a test se přeskočí. */
@@ -883,6 +909,10 @@ final class DocumentMergeServiceTest extends TestCase
             $p->setImageResolution(40, 40);
         }, [100, 150]];
         yield 'bez rozlišení' => [static fn (\Imagick $p) => $p->setImageResolution(0, 0), [198, 297]];
+        yield 'velký obraz s výchozími 72 body' => [static function (\Imagick $p): void {
+            $p->resizeImage(1600, 2400, \Imagick::FILTER_POINT, 1);
+            self::fax($p, 72);
+        }, [198, 297]];
         yield 'barevný LZW' => [static fn (\Imagick $p) => $p->setImageCompression(\Imagick::COMPRESSION_LZW), [198, 297]];
         yield 'barevný JPEG' => [static fn (\Imagick $p) => $p->setImageCompression(\Imagick::COMPRESSION_JPEG), [198, 297]];
         yield 'CMYK' => [static fn (\Imagick $p) => $p->transformImageColorspace(\Imagick::COLORSPACE_CMYK), [198, 297]];

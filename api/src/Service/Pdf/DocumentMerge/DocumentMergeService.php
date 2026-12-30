@@ -38,9 +38,10 @@ final class DocumentMergeService
 
     /**
      * @param array{title:string, lines?:list<array{0:string,1:string}>, checklist?:list<array{0:string,1:int,2:string}>} $cover
-     * @param list<array{folder:string, title:string, lines?:list<array{0:string,1:string}>, empty?:string, files:list<array{path:string, entry:string}>}> $documents
+     * @param list<array{folder:string, title:string, lines?:list<array{0:string,1:string}>, empty?:string, files:list<array{path:string, entry:string}>, repeated?:list<array{entry:string, first:string}>}> $documents
      *        `empty` = věta u dokladu bez souborů,
-     *        `entry` = cesta souboru v ZIPu, v celém vstupu jedinečná
+     *        `entry` = cesta souboru v ZIPu, v celém vstupu jedinečná,
+     *        `repeated` = soubory se stejným obsahem jako `first` jiného dokladu; vloží se jen jednou
      * @param string $directory složka pro díly a dočasné soubory
      * @param int $maxBytes kolik smí mít všechny díly dohromady
      * @param \Closure():bool $alive volá se průběžně a často; false = úloha je zrušená
@@ -53,9 +54,18 @@ final class DocumentMergeService
         $temp = [];
         $outputs = [];
         $done = false;
-        $tick = static function () use ($alive): void {
-            if (!$alive()) {
-                throw DocumentMergeException::cancelled();
+        $stop = null;
+        // Zrušení ani chyba dotazu na úlohu není vada souboru: i kdyby ji čtení PDF zachytilo, další krok ji ohlásí znovu.
+        $tick = static function () use ($alive, &$stop): void {
+            if ($stop === null) {
+                try {
+                    $stop = $alive() ? null : DocumentMergeException::cancelled();
+                } catch (\Throwable $e) {
+                    $stop = DocumentMergeException::failed(self::detail($e));
+                }
+            }
+            if ($stop !== null) {
+                throw $stop;
             }
         };
         try {
@@ -80,21 +90,33 @@ final class DocumentMergeService
                 }
                 $result[] = ['path' => $output, 'name' => self::partName($n, count($parts)), 'pages' => $pages, 'bytes' => $size];
             }
+            foreach ($documents as $document) {
+                foreach ($document['repeated'] ?? [] as $file) {
+                    $files[$file['entry']] = $files[$file['first']];
+                }
+            }
             $tick();
             $done = true;
             return ['parts' => $result, 'files' => $files];
         } catch (DocumentMergeException $e) {
             // Nová výjimka: původní drží přes zásobník volání rozečtené soubory a ty by na Windows nešly smazat.
-            throw $e->reason === DocumentMergeException::CANCELLED ? $e = DocumentMergeException::cancelled() : $e;
+            $previous = $e->getPrevious();
+            throw $e = new DocumentMergeException($e->reason, $e->getMessage(), $previous === null ? null : $previous = new \RuntimeException($previous->getMessage()));
         } catch (\Throwable $e) {
-            throw new DocumentMergeException(DocumentMergeException::FAILED, 'Sloučené PDF se nepodařilo vytvořit.', $e);
+            throw $e = DocumentMergeException::failed(self::detail($e));
         } finally {
+            $stop = null;
             // Uvolní zdroje, které mPDF a FPDI drží otevřené přes cyklické odkazy.
             gc_collect_cycles();
             foreach ($done ? $temp : [...$temp, ...$outputs] as $file) {
                 @unlink($file);
             }
         }
+    }
+
+    private static function detail(\Throwable $e): string
+    {
+        return get_class($e) . ': ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')';
     }
 
     /**
@@ -141,12 +163,13 @@ final class DocumentMergeService
         self::writeHtml($pdf, $n === 0 ? self::coverHtml($cover, $parts, $documents, $sources)
             : ['<h1>' . self::h($cover['title']) . '</h1><p>Díl ' . ($n + 1) . ' z ' . count($parts) . '. Kontrolní seznam je v prvním dílu '
                 . self::h(self::partName(0, count($parts))) . '.</p>']);
+        $placed = self::placed($parts, $documents, $sources);
         foreach ($parts[$n] as $segment) {
             $tick();
             $document = $documents[$segment['document']];
             self::textPage($pdf);
             $pdf->Bookmark($document['folder'] . ($segment['continued'] ? ' (pokračování)' : ''), 0);
-            self::writeHtml($pdf, self::documentHtml($document, $segment, $sources[$segment['document']], self::partName($n + 1, count($parts))));
+            self::writeHtml($pdf, self::documentHtml($document, $segment, $sources[$segment['document']], self::partName($n + 1, count($parts)), $placed));
             foreach ($segment['files'] as $index) {
                 $tick();
                 $entry = $document['files'][$index]['entry'];
@@ -171,6 +194,25 @@ final class DocumentMergeService
             throw DocumentMergeException::failed('Díl sloučeného PDF se neuložil celý.');
         }
         return $pages;
+    }
+
+    /**
+     * @param list<list<array{document:int, files:list<int>, continued:bool, last:bool}>> $parts
+     * @param list<array<string,mixed>> $documents
+     * @param list<list<MergeSource>> $sources
+     * @return array<string, array{source:MergeSource, part:string}> soubor → výsledek a díl, ve kterém je
+     */
+    private static function placed(array $parts, array $documents, array $sources): array
+    {
+        $placed = [];
+        foreach ($parts as $n => $segments) {
+            foreach ($segments as $segment) {
+                foreach ($segment['files'] as $index) {
+                    $placed[$documents[$segment['document']]['files'][$index]['entry']] = ['source' => $sources[$segment['document']][$index], 'part' => self::partName($n, count($parts))];
+                }
+            }
+        }
+        return $placed;
     }
 
     /** mPDF neúplný zápis (plný disk) nehlásí: konec souboru musí ukazovat na tabulku odkazů. */
@@ -255,12 +297,14 @@ final class DocumentMergeService
             . '<p>Kopie souborů balíčku pro prohlížení a tisk. Rozhodující jsou původní soubory v balíčku; elektronický podpis platí jen v nich.</p>';
         $skipped = [];
         $incomplete = [];
-        foreach ($documents as $d => $document) {
-            foreach ($document['files'] as $f => $file) {
-                if ($sources[$d][$f]->reason !== null) {
-                    $skipped[] = $file['entry'] . ' – ' . MergeSource::REASONS[$sources[$d][$f]->reason];
-                } elseif ($sources[$d][$f]->missing !== []) {
-                    $incomplete[] = $file['entry'] . ' – ' . self::shorten(implode('; ', $sources[$d][$f]->missing), 300);
+        $placed = self::placed($parts, $documents, $sources);
+        foreach ($documents as $document) {
+            foreach ([...$document['files'], ...$document['repeated'] ?? []] as $file) {
+                $source = $placed[$file['first'] ?? $file['entry']]['source'];
+                if ($source->reason !== null) {
+                    $skipped[] = $file['entry'] . ' – ' . MergeSource::REASONS[$source->reason];
+                } elseif ($source->missing !== []) {
+                    $incomplete[] = $file['entry'] . ' – ' . self::shorten(implode('; ', $source->missing), 300);
                 }
             }
         }
@@ -292,13 +336,15 @@ final class DocumentMergeService
      * @param array<string,mixed> $document
      * @param array{document:int, files:list<int>, continued:bool, last:bool} $segment
      * @param list<MergeSource> $sources
+     * @param array<string, array{source:MergeSource, part:string}> $placed
      * @return list<string> samostatné bloky HTML
      */
-    private static function documentHtml(array $document, array $segment, array $sources, string $nextPart): array
+    private static function documentHtml(array $document, array $segment, array $sources, string $nextPart, array $placed): array
     {
         $html[] = '<h1>' . self::h($document['title']) . ($segment['continued'] ? ' (pokračování z předchozího dílu)' : '') . '</h1>'
             . '<p class="path">' . self::h($document['folder']) . '</p>' . self::linesHtml($document['lines'] ?? []);
-        if ($document['files'] === []) {
+        $repeated = $document['repeated'] ?? [];
+        if ($document['files'] === [] && $repeated === []) {
             return [...$html, '<p>' . self::h($document['empty'] ?? 'K dokladu není v balíčku žádný soubor.') . '</p>'];
         }
         $html[] = '<h2>Soubory</h2>';
@@ -318,6 +364,11 @@ final class DocumentMergeService
                     $html[] = '<div>– ' . self::h(self::shorten($value, 1000)) . '</div>';
                 }
             }
+        }
+        foreach ($segment['last'] ? $repeated : [] as $file) {
+            ['source' => $source, 'part' => $part] = $placed[$file['first']];
+            $html[] = '<div class="item"><span class="path">' . self::h($file['entry']) . '</span> – '
+                . self::h($source->reason !== null ? 'nevloženo: ' . MergeSource::REASONS[$source->reason] : 'stejný soubor jako ' . $file['first'] . ', je jen tam (' . $part . ')') . '</div>';
         }
         return $segment['last'] ? $html : [...$html, '<p><b>Další soubory dokladu jsou v dílu ' . self::h($nextPart) . '.</b></p>'];
     }

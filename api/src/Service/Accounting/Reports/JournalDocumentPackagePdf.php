@@ -19,42 +19,64 @@ final class JournalDocumentPackagePdf
     /** Soupiska a hlavičky ZIPu. */
     private const DISK_RESERVE = 16 * 1024 * 1024;
 
-    public function __construct(private readonly DocumentMergeService $merger) {}
+    /** @var \Closure(string):(float|false) */
+    private readonly \Closure $freeSpace;
+
+    /** @param ?\Closure(string):(float|false) $freeSpace volné místo ve složce; test ho nahrazuje */
+    public function __construct(private readonly DocumentMergeService $merger, ?\Closure $freeSpace = null)
+    {
+        $this->freeSpace = $freeSpace ?? static fn (string $directory): float|false => @disk_free_space($directory);
+    }
 
     /**
      * @param array<string,mixed> $list soupiska včetně `package` (stavy řádků, úhrady a kontrolní seznam)
      * @param list<array<string,mixed>> $items
-     * @param array<int, list<array{path:string, entry:string, content:string}>> $files index řádku → soubory v ZIPu; `content` je u stejného obsahu stejné
+     * @param array<int, list<array{path:string, entry:string}>> $files index řádku → soubory v ZIPu
+     * @param int $packageBytes velikost souborů v ZIPu bez PDF
+     * @param int $maxBytes nejvyšší velikost balíčku i s PDF
      * @param \Closure():bool $alive
      * @return array{parts:list<array{path:string, name:string, pages:int, bytes:int}>, checklist:list<array{0:string,1:int,2:string}>}
      *         díly uklidí volající; `checklist` = řádky kontrolního seznamu soupisky o sloučeném PDF
      * @throws DocumentMergeException
      */
-    public function build(array $list, array $items, array $files, string $directory, int $maxBytes, \Closure $alive): array
+    public function build(array $list, array $items, array $files, string $directory, int $packageBytes, int $maxBytes, \Closure $alive): array
     {
         $documents = [];
         $first = [];
         foreach ($items as $n => $item) {
             $lines = self::lines($list['documents'][$n], $list['package']['rows'][$n]);
             $own = [];
-            $elsewhere = 0;
+            $repeated = [];
             foreach ($files[$n] ?? [] as $file) {
-                if (isset($first[$file['content']])) {
-                    $lines[] = ['Soubor ' . self::inFolder($file['entry'], $item['folder']), 'je v tomto PDF už jednou, viz ' . $first[$file['content']]];
-                    $elsewhere++;
+                if (!$alive()) {
+                    throw DocumentMergeException::cancelled();
+                }
+                // Otisk skutečného souboru: evidence u převedených příloh vede otisk jejich předlohy.
+                $content = @hash_file('sha256', $file['path']) ?: $file['path'];
+                if (isset($first[$content])) {
+                    $repeated[] = ['entry' => $file['entry'], 'first' => $first[$content]];
                     continue;
                 }
-                $first[$file['content']] = $file['entry'];
-                $own[] = ['path' => $file['path'], 'entry' => $file['entry']];
+                $first[$content] = $file['entry'];
+                $own[] = $file;
             }
             $documents[] = [
                 'folder' => $item['folder'],
                 'title'  => trim($item['index'] . '. ' . $list['documents'][$n]['kind_label'] . ' ' . $item['our_no']),
                 'lines'  => $lines,
                 'files'  => $own,
-            ] + ($elsewhere > 0 || $item['status'] === JournalDocumentPackageService::STATUS_SHARED || array_intersect_key($item['shared_in'] ?? [], $first) !== [] ? ['empty' => 'Soubory k dokladu jsou v PDF u jiného dokladu, viz výše.'] : []);
+                'repeated' => $repeated,
+            ] + ($item['status'] === JournalDocumentPackageService::STATUS_SHARED || ($item['shared_in'] ?? []) !== [] ? ['empty' => 'Soubory k dokladu jsou v balíčku u jiného dokladu, viz Stav podkladu.'] : []);
         }
-        $result = $this->merger->merge(self::cover($list), $documents, $directory, $maxBytes, $alive);
+        $result = $this->merger->merge(self::cover($list), $documents, $directory, max(0, $maxBytes - $packageBytes), $alive);
+        // ZIP se teprve uloží: při nedostatku místa ustoupí PDF, ne celý balíček.
+        $free = ($this->freeSpace)($directory);
+        if ($free !== false && $packageBytes + array_sum(array_column($result['parts'], 'bytes')) + self::DISK_RESERVE >= $free) {
+            foreach ($result['parts'] as $part) {
+                @unlink($part['path']);
+            }
+            throw DocumentMergeException::noDiskSpace();
+        }
         $skipped = $changed = [];
         foreach ($result['files'] as $entry => $file) {
             if ($file['reason'] !== null) {
@@ -67,17 +89,6 @@ final class JournalDocumentPackagePdf
             ['Soubory, které nejsou ve sloučeném PDF (jsou jen ve složkách balíčku, důvod uvádí PDF)', count($skipped), JournalDocumentPackageService::cellList($skipped)],
             ['Soubory, jejichž kopie ve sloučeném PDF se od originálu liší (rozdíl uvádí PDF)', count($changed), JournalDocumentPackageService::cellList($changed)],
         ]];
-    }
-
-    /** Stačí místo na disku na ZIP s PDF? Při nedostatku se vynechá PDF, ne celý balíček. */
-    public static function fitsDisk(int $packageBytes, float|false $free): bool
-    {
-        return $free === false || $packageBytes + self::DISK_RESERVE < $free;
-    }
-
-    private static function inFolder(string $entry, string $folder): string
-    {
-        return substr($entry, strlen($folder) + 1);
     }
 
     /**

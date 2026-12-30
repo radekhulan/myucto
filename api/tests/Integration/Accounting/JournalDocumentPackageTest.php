@@ -21,6 +21,8 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Security\RoutePermissionMap;
 use MyInvoice\Service\License\CommercialFeatureAccess;
+use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeException;
+use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeService;
 use MyInvoice\Service\Accounting\Cash\CashReceiptConversionService;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
@@ -3378,7 +3380,7 @@ final class JournalDocumentPackageTest extends TestCase
         self::assertLessThan($at('ORIGINAL DVA'), $at('SPOLECNE POTVRZENI'));
         self::assertSame([1, 3], [$at('Protistrana'), $at('ORIGINAL JEDNA')], 'Mezi oddělovací stranou a originálem je účetní doklad.');
         self::assertSame(1, substr_count($text, 'SPOLECNE POTVRZENI'));
-        self::assertStringContainsString('viz 0001-PF-M1/uhrady/spolecne.pdf', str_replace('/ ', '/', $text));
+        self::assertStringContainsString('stejný soubor jako 0001-PF-M1/uhrady/spolecne.pdf, je jen tam', str_replace('/ ', '/', $text));
         self::assertStringContainsString('tabulka.xlsx', $text);
         $checks = $this->checklist($contents['soupiska.xlsx']);
         self::assertSame([1, '0001-PF-M1/tabulka.xlsx'], $checks['Soubory, které nejsou ve sloučeném PDF (jsou jen ve složkách balíčku, důvod uvádí PDF)']);
@@ -3428,7 +3430,35 @@ final class JournalDocumentPackageTest extends TestCase
             'Sloučené PDF se nevytvořilo: server nemá pro úlohu dost volné paměti.'] as $message) {
             $this->assertTranslated($message);
         }
-        self::assertSame([true, true, false], [JournalDocumentPackagePdf::fitsDisk(1, false), JournalDocumentPackagePdf::fitsDisk(1, 1e9), JournalDocumentPackagePdf::fitsDisk(1_000_000_000, 1e9)]);
+
+        // Málo místa: hotové PDF ustoupí ještě před uložením ZIPu, který to místo potřebuje.
+        $container = Bootstrap::buildContainer();
+        $container->set(Connection::class, $this->db);
+        $container->set(JournalDocumentPackagePdf::class, new JournalDocumentPackagePdf($container->get(DocumentMergeService::class), static fn (): float => 600_000.0));
+        $jobId = $this->mergedJob(self::BANK);
+        $left = null;
+        $container->get(JournalDocumentPackageService::class)->run($jobId, onStep: function (string $at) use (&$left): void {
+            $left = $at === 'merged' ? $this->temporaryFiles() : $left;
+        });
+        $job = $this->jobs->find($jobId, $this->supplierId);
+        $this->files[] = (string) $this->service->resultFile((string) $job['result_path']);
+        self::assertSame(['completed_with_warnings', ['merged_pdf_error' => 'Sloučené PDF se nevytvořilo: na serveru není dost místa na disku.'], []], [$job['status'], $job['report'], $left]);
+    }
+
+    /** Společný soubor, který vložit nejde: žádný doklad netvrdí, že v PDF je. Otisk v evidenci o obsahu nerozhoduje. */
+    public function testRepeatedFileInMergedPdfTellsTheTruth(): void
+    {
+        [$first, $second] = $this->twoPaidPurchases();
+        $this->dmsDocument('spolecna.xlsx', 'synteticka tabulka', 'bank_transaction', $this->bankPayment([$first => 1.00, $second => 1.00]));
+        // Originál převedený z přílohy má v evidenci otisk přílohy, tady shodný s prvním dokladem.
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET pdf_hash = (SELECT h FROM (SELECT pdf_hash h FROM purchase_invoices WHERE id = ?) x) WHERE id = ?')->execute([$first, $second]);
+        [, $contents] = $this->mergedPackage(self::BANK);
+        $text = str_replace('/ ', '/', implode(' ', $this->pages($contents['podklady.pdf'])));
+        self::assertStringContainsString('ORIGINAL DVA', $text);
+        self::assertStringNotContainsString('stejný soubor jako 0001-PF-M1/uhrady/spolecna.xlsx', $text);
+        self::assertStringContainsString('0002-PF-M2/uhrady/spolecna.xlsx – nevloženo', $text);
+        self::assertSame([2, '0001-PF-M1/uhrady/spolecna.xlsx, 0002-PF-M2/uhrady/spolecna.xlsx'],
+            $this->checklist($contents['soupiska.xlsx'])['Soubory, které nejsou ve sloučeném PDF (jsou jen ve složkách balíčku, důvod uvádí PDF)']);
     }
 
     /** Zrušení zabere i uprostřed skládání, úloha se do té doby hlásí a po zrušení nezůstane žádný soubor. */
@@ -3461,9 +3491,9 @@ final class JournalDocumentPackageTest extends TestCase
         $directory = $this->service->storageBaseDir() . '/sup-' . $this->supplierId;
         try {
             Bootstrap::buildContainer()->get(JournalDocumentPackagePdf::class)->build($list, $items,
-                [[['path' => $source, 'entry' => '0001-X/a.pdf', 'content' => 'a']]], $directory, 1 << 30, static function () use (&$calls): bool { return ++$calls < 4; });
+                [[['path' => $source, 'entry' => '0001-X/a.pdf']]], $directory, 0, 1 << 30, static function () use (&$calls): bool { return ++$calls < 4; });
             self::fail('Skládání se mělo zrušit.');
-        } catch (\MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeException $e) {
+        } catch (DocumentMergeException $e) {
             self::assertSame('cancelled', $e->reason);
         }
         self::assertSame([], $this->temporaryFiles());

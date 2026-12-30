@@ -22,6 +22,11 @@ final class ImagickPdfWriter
     /** Rozlišení, podle kterého se ještě určí velikost strany; mimo rozsah bývá údaj nesmyslný. */
     private const DPI = [50, 2400];
     private const MAX_POINTS = 14_400;
+    /** Nízké rozlišení uvádějí programy i tam, kde ho neznají; věří se mu jen u strany do A3 (body). */
+    private const LOW_DPI = 100;
+    private const LOW_DPI_POINTS = 1200;
+    /** Časový limit Imagicku pro řadu 6 v sekundách, viz {@see guarded()}. */
+    private const LEGACY_TIMEOUT = 315_360_000;
 
     private readonly bool $available;
 
@@ -47,7 +52,7 @@ final class ImagickPdfWriter
             return MergeSource::skipped(MergeSource::UNSUPPORTED_TYPE);
         }
         try {
-            $sizes = $coder === 'tiff' ? self::guarded($seconds, static fn (): array => self::sizes($coder . ':' . $source)) : [null];
+            $sizes = $coder === 'tiff' ? self::guarded(static fn (): array => self::sizes($coder . ':' . $source)) : [null];
         } catch (\ImagickException) {
             return MergeSource::skipped(MergeSource::DAMAGED);
         }
@@ -60,13 +65,12 @@ final class ImagickPdfWriter
         $bytes = 0;
         foreach ($sizes as $n => $size) {
             $tick();
-            $left = $deadline - microtime(true);
-            if ($left <= 0) {
+            if (microtime(true) >= $deadline) {
                 return MergeSource::skipped(MergeSource::TOO_LARGE);
             }
             $file = $tempFile();
             try {
-                $page = self::guarded($left, static fn (): ?array => self::page($coder . ':' . $source . '[' . $n . ']', $size, $file));
+                $page = self::guarded(static fn (): ?array => self::page($coder . ':' . $source . '[' . $n . ']', $size, $file));
             } catch (\ImagickException) {
                 $missing[] = 'strana ' . ($n + 1) . ', kterou nejde přečíst';
                 continue;
@@ -91,11 +95,15 @@ final class ImagickPdfWriter
     }
 
     /**
+     * Lhůtu souboru hlídá {@see write()} mezi stranami. Limit Imagicku je pojistka jedné strany a nesmí se zkracovat
+     * podle zbývajícího času. V řadě 6 ho použít nejde: měří se od začátku procesu (6.9.12) nebo jeho překročení
+     * ukončí celé PHP bez výjimky (6.9.11). Velikost strany tam omezuje jen strop pixelů.
+     *
      * @template T
      * @param \Closure():T $work
      * @return T
      */
-    private static function guarded(float $seconds, \Closure $work): mixed
+    private static function guarded(\Closure $work): mixed
     {
         return ImagickGuard::withLimits(static function () use ($work): mixed {
             // TIFF se čte po jedné straně, do délky seznamu se ale počítá i její pořadí. Původní hodnotu vrátí withLimits().
@@ -103,7 +111,12 @@ final class ImagickPdfWriter
                 \Imagick::setResourceLimit((int) constant('Imagick::RESOURCETYPE_LISTLENGTH'), self::MAX_PAGES + 2);
             }
             return $work();
-        }, max(1, min(ImagickGuard::TIMEOUT, (int) ceil($seconds))));
+        }, self::timeout((int) \Imagick::getVersion()['versionNumber']));
+    }
+
+    private static function timeout(int $version): int
+    {
+        return $version >= 0x700 ? ImagickGuard::TIMEOUT : self::LEGACY_TIMEOUT;
     }
 
     /** @return list<array{0:int,1:int}> rozměry všech stran bez dekódování */
@@ -201,6 +214,7 @@ final class ImagickPdfWriter
             return null;
         }
         $points = [$image->getImageWidth() / ($x * $unit) * 72, $image->getImageHeight() / ($y * $unit) * 72];
-        return max($points) > self::MAX_POINTS || min($points) < 1 ? null : $points;
+        $limit = min($x, $y) * $unit < self::LOW_DPI ? self::LOW_DPI_POINTS : self::MAX_POINTS;
+        return max($points) > $limit || min($points) < 1 ? null : $points;
     }
 }
