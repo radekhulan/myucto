@@ -76,6 +76,8 @@ final class JournalDocumentPackageService
     public const STATUS_MISSING = 'missing';
     public const STATUS_DENIED = 'denied';
     public const STATUS_ISSUED_IN_APP = 'issued_in_app';
+    /** Soubor společného bankovního pohybu je jen u prvního jeho řádku v balíčku. */
+    public const STATUS_SHARED = 'shared';
     public const STATUS_FILE_MISSING = 'file_missing';
 
     public const STATUS_LABELS = [
@@ -84,6 +86,7 @@ final class JournalDocumentPackageService
         self::STATUS_DENIED        => 'Originál nepřístupný (chybí oprávnění)',
         self::STATUS_ISSUED_IN_APP => 'Vystavená v aplikaci, originál nepřiložen',
         self::STATUS_FILE_MISSING  => 'Soubor originálu chybí v úložišti',
+        self::STATUS_SHARED        => 'Doloženo společným souborem',
     ];
 
     /** Druh dokladu soupisky → `document_links.entity_type` jeho originálů v sekci Dokumenty. */
@@ -400,12 +403,17 @@ final class JournalDocumentPackageService
             $goPay[$i] = $source === 'gopay';
             $right = JournalDocumentPaymentFiles::rightForSource($source);
             if ($right !== null) {
-                $linked = [...self::linkedDocuments($doc, $dms), ...($dms['movement'][$movements[$doc['doc_kind']][(int) $doc['doc_id']] ?? 0] ?? [])];
-                $payments[$i] = JournalDocumentPaymentFiles::candidates($linked, $documentFiles,
-                    array_merge(...array_map(static fn (int $entryId): array => $attachments[$entryId] ?? [], $doc['entry_ids'])), $right, $access);
+                $isBank = $doc['doc_kind'] === 'bank';
+                $tx = $isBank ? (int) $doc['doc_id'] : $movements[$doc['doc_kind']][(int) $doc['doc_id']] ?? 0;
+                $ofMovement = array_map(static fn (array $f): array => $f + ['movement' => $tx], JournalDocumentPaymentFiles::candidates(
+                    $dms[$isBank ? 'bank' : 'movement'][$tx] ?? [], $documentFiles, [], $right, $access));
+                $ofRow = JournalDocumentPaymentFiles::candidates(self::linkedDocuments($isBank ? ['doc_kind' => ''] + $doc : $doc, $dms), $documentFiles, [], $right, $access);
+                $payments[$i] = [...($isBank ? [...$ofMovement, ...$ofRow] : [...$ofRow, ...$ofMovement]), ...JournalDocumentPaymentFiles::candidates([], [],
+                    array_merge(...array_map(static fn (int $entryId): array => $attachments[$entryId] ?? [], $doc['entry_ids'])), $right, $access)];
             }
         }
         $payments = $payments !== [] ? $this->paymentFiles->select($supplierId, $payments, null, $readFiles) : [];
+        $shared = $this->shareMovementFiles($supplierId, $payments);
 
         $items = [];
         foreach ($documents as $i => $doc) {
@@ -519,6 +527,7 @@ final class JournalDocumentPackageService
                 array_filter($present, static fn (array $f): bool => $f['kind'] !== 'invoice_attachment') !== []
                                                                  => self::STATUS_ATTACHED,
                 $fileMissing                                     => self::STATUS_FILE_MISSING,
+                ($shared[$i]['holder'] ?? $i) !== $i             => self::STATUS_SHARED,
                 // Originálem faktury vystavené v aplikaci je aplikace; nepřístupné přílohy uvede poznámka.
                 // Smazaná faktura (zápisy zůstaly její skupině) v evidenci není, nevystavuje ji aplikace.
                 $kind === 'invoice' && ($issued[$id] ?? null) === false => self::STATUS_ISSUED_IN_APP,
@@ -537,6 +546,7 @@ final class JournalDocumentPackageService
                 'file_missing'  => $fileMissing,
                 'statement'     => !$goPay[$i] && ($kind === 'bank' || ($payment['statement'] ?? false)),
                 'gopay'         => $goPay[$i],
+                'shared'        => $shared[$i] ?? null,
                 'accounting_document' => $accountingType !== null && in_array($accountingType, (array) ($access['accounting_document'] ?? []), true)
                     ? $accountingType : null,
                 'accounting_document_unavailable' => $accountingType === null,
@@ -559,6 +569,40 @@ final class JournalDocumentPackageService
             array_push($linked, ...($dms['entry'][$entryId] ?? []));
         }
         return $linked;
+    }
+
+    /**
+     * Soubory společného bankovního pohybu jen jednou: jeden pohyb může mít v soupisce víc vlastních řádků
+     * (hromadná výplata mezd má řádek za každý závazek) a potvrzení by se do ZIPu uložilo tolikrát, kolik jich je.
+     * Soubor dostane první řádek pohybu v balíčku, ostatní na něj odkážou. Rozhoduje se až po právech, proto
+     * se o společném souboru nedozví nikdo, kdo ho sám nesmí dostat.
+     *
+     * @param array<int,array<string,mixed>> $payments řádek → výsledek {@see JournalDocumentPaymentFiles::select()}, soubory ostatních řádků se odeberou
+     * @return array<int, array{holder:int, shas:list<string>, payouts:int, payroll:bool}> řádek → řádek se souborem a počet plateb pohybu
+     */
+    private function shareMovementFiles(int $supplierId, array &$payments): array
+    {
+        $byMovement = [];
+        foreach ($payments as $i => $payment) {
+            foreach ($payment['files'] as $file) {
+                if (isset($file['movement'])) {
+                    $byMovement[$file['movement']][$i][] = (string) $file['sha256'];
+                }
+            }
+        }
+        $payouts = $this->paymentFiles->payrollPayouts($supplierId, array_keys($byMovement));
+        $out = [];
+        foreach ($byMovement as $tx => $rows) {
+            $count = max($payouts[$tx] ?? 0, count($rows));
+            $holder = array_key_first($rows);
+            foreach ($count > 1 ? $rows : [] as $i => $shas) {
+                $out[$i] = ['holder' => $holder, 'shas' => $shas, 'payouts' => $count, 'payroll' => ($payouts[$tx] ?? 0) > 0];
+                if ($i !== $holder) {
+                    $payments[$i]['files'] = array_values(array_filter($payments[$i]['files'], static fn (array $f): bool => !isset($f['movement'])));
+                }
+            }
+        }
+        return $out;
     }
 
     /**
@@ -746,6 +790,7 @@ final class JournalDocumentPackageService
                         $added++;
                         $bytes += (int) (@filesize($source) ?: 0);
                         $names[] = basename($entry);
+                        $packedShas[$n][(string) $file['sha256']] = true;
                         if ($file['kind'] !== 'invoice_attachment') {
                             $items[$n]['original_added'] = true;
                         }
@@ -773,6 +818,14 @@ final class JournalDocumentPackageService
                     $items[$n]['status'] = self::STATUS_FILE_MISSING;
                 }
                 $items[$n]['names'] = $names;
+                // Řádek hromadné platby dokládá soubor u jiného řádku, jen když se tam opravdu uložil.
+                if (($item['shared']['holder'] ?? $n) !== $n) {
+                    $lost = array_diff($item['shared']['shas'], array_keys($packedShas[$item['shared']['holder']] ?? []));
+                    $items[$n]['file_missing'] = $item['file_missing'] || $lost !== [];
+                    if ($item['status'] === self::STATUS_SHARED && count($lost) === count($item['shared']['shas'])) {
+                        $items[$n]['status'] = self::STATUS_FILE_MISSING;
+                    }
+                }
                 foreach ($this->packPaymentFiles($zip, $supplierId, $item['folder'], $payments['sources'][$n] ?? [], $absDir, $cashPrints, $tempFiles) as $key => $packed) {
                     $payments['sources'][$n][$key] += $packed;
                     foreach ($packed['added'] as $source) {
@@ -811,8 +864,12 @@ final class JournalDocumentPackageService
             }
             $list['package'] = [
                 'rows'      => array_map(fn (array $item, array $column): array => [
-                    'folder' => $item['names'] !== [] || ($item['payment_files']['packed'] ?? false) ? $item['folder'] . '/' : null,
-                    'status' => $this->statusText($item),
+                    'folder' => match (true) {
+                        $item['names'] !== [] || ($item['payment_files']['packed'] ?? false) => $item['folder'] . '/',
+                        $item['status'] === self::STATUS_SHARED => $items[$item['shared']['holder']]['folder'] . '/',
+                        default => null,
+                    },
+                    'status' => $this->statusText($item, $items),
                 ] + $column, $items, $payments['columns']),
                 'payments'  => $payments['rows'],
                 'payment_files' => $withPayments,
@@ -1117,13 +1174,21 @@ final class JournalDocumentPackageService
         return str_starts_with($r, $b . '/') ? $real : null;
     }
 
-    /** @param array<string,mixed> $item */
-    private function statusText(array $item): string
+    /**
+     * @param array<string,mixed> $item
+     * @param list<array<string,mixed>> $items
+     */
+    private function statusText(array $item, array $items): string
     {
         $text = self::STATUS_LABELS[$item['status']];
         $extra = [];
         if (($item['names'] ?? []) !== []) {
             $extra[] = self::cellList($item['names']);
+        }
+        if ($item['shared'] !== null && $item['status'] !== self::STATUS_FILE_MISSING) {
+            $holder = $items[$item['shared']['holder']];
+            $extra[] = 'potvrzení společné pro ' . $item['shared']['payouts'] . ($item['shared']['payroll'] ? ' výplat' : ' plateb')
+                . ($holder['index'] !== $item['index'] ? ' je ve složce ' . $holder['folder'] : '');
         }
         if ($item['partly_denied']) {
             $extra[] = 'část podkladů nepřístupná (chybí oprávnění)';
@@ -1157,6 +1222,7 @@ final class JournalDocumentPackageService
             'issued'        => ['Vystavené faktury bez přiloženého originálu (doklad je vystavený v aplikaci)', []],
             'bank'          => ['Bankovní pohyby: výpis z banky se nepřikládá (obsahuje i jiné pohyby), doložte potvrzením o platbě', []],
             'gopay'         => ['Pohyby GoPay: vyúčtování se nepřikládá (obsahuje i jiné pohyby), doložte jiným dokladem k platbě nebo poplatku', []],
+            'shared'        => ['Potvrzení společné pro víc plateb (před předáním balíčku ho zkontrolujte, může obsahovat údaje jiných osob)', []],
             'payment'       => ['Úhrada bez podkladu (doklad neuhrazený nebo úhrada v evidenci chybí či není úplná, viz sloupec „Úhrada“ soupisky)', []],
             'payment_denied' => ['Úhrada nehodnocena (chybí oprávnění k přijatým fakturám nebo ostatním pohledávkám a závazkům)', []],
             ...($withPayments ? [
@@ -1186,6 +1252,7 @@ final class JournalDocumentPackageService
             if ($item['file_missing'] && $item['status'] !== self::STATUS_FILE_MISSING) $add('file_missing');
             if ($item['statement']) $add('bank');
             if ($item['gopay'] ?? false) $add('gopay');
+            if (($item['shared'] ?? null) !== null) $add('shared');
             if ($item['payment_missing'] ?? false) $add('payment');
             if ($item['payment_denied'] ?? false) $add('payment_denied');
             if ($withPayments) {

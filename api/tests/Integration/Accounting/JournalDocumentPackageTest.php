@@ -2318,6 +2318,84 @@ final class JournalDocumentPackageTest extends TestCase
         self::assertSame(5, $checklist['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, ostatním položkám, bance nebo pokladně)'][0]);
     }
 
+    /**
+     * Hromadná výplata mezd: potvrzení společného pohybu je v ZIPu jednou, u prvního řádku balíčku, ostatní na něj
+     * odkážou. Velikost při spuštění i při sestavení ho počítá jednou.
+     */
+    public function testBulkPayrollConfirmationIsPackedOnce(): void
+    {
+        $tx = $this->bankTransaction(300.00);
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE bank_statements SET supplier_id = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')->execute([$this->supplierId, $tx]);
+        $matches = [];
+        $pdo->exec('SET foreign_key_checks = 0');
+        for ($i = 0; $i < 3; $i++) {
+            $matches[] = $this->insertPayrollPaymentMatch($pdo, $this->supplierId, $tx, 920000000 + $i, self::DATE);
+        }
+        $pdo->exec('SET foreign_key_checks = 1');
+        $entries = array_map(fn (int $match): int => $this->posting->postDocument($this->supplierId, 'payroll_payment', $match,
+            self::lines([['568', 'debit', 10.00], ['379', 'credit', 10.00]]), ['entry_date' => self::DATE, 'posted_by' => $this->userId]), $matches);
+        $this->dmsDocument('hromadne.pdf', str_repeat('x', 3000), 'bank_transaction', $tx);
+
+        $limit = 5000;
+        $access = $this->access(self::BANK);
+        self::assertSame(3000, $this->service->prepare($this->supplierId, $this->userId, self::QUERY, $access, null, maxBytes: $limit)['bytes']);
+        $jobId = $this->jobs->create($this->supplierId, JournalDocumentPackageService::SOURCE, ['query' => self::QUERY, 'access' => $access, 'prepared_by' => 'Syntetická účetní'], $this->userId);
+        $this->service->run($jobId, $limit);
+        $job = $this->jobs->find($jobId, $this->supplierId);
+        self::assertSame('completed', $job['status'], (string) ($job['last_error'] ?? ''));
+        $this->files[] = (string) $this->service->resultFile((string) $job['result_path']);
+
+        $shared = 'Potvrzení společné pro víc plateb (před předáním balíčku ho zkontrolujte, může obsahovat údaje jiných osob)';
+        [$packed, $sheet, , $checklist] = $this->packed(self::QUERY, self::BANK, false);
+        $folder = rtrim((string) $sheet->getCell('P9')->getValue(), '/');
+        self::assertSame([$folder . '/hromadne.pdf', 'soupiska.xlsx'], $packed);
+        $statuses = array_map(static fn (int $r): string => (string) $sheet->getCell('Q' . $r)->getValue(), [9, 10, 11]);
+        self::assertSame('Originál přiložen — hromadne.pdf; potvrzení společné pro 3 výplat', $statuses[0]);
+        foreach ([1, 2] as $n) {
+            self::assertSame('Doloženo společným souborem — potvrzení společné pro 3 výplat je ve složce ' . $folder, $statuses[$n]);
+            self::assertSame($folder . '/', $sheet->getCell('P' . (9 + $n))->getValue());
+        }
+        self::assertSame([0, 3], [$checklist['Doklady bez originálu v evidenci'][0], $checklist[$shared][0]]);
+
+        // Balíček jen s druhou výplatou: soubor má ona, počet výplat pohybu zůstává.
+        $pdo->prepare('UPDATE journal_entries SET entry_date = ? WHERE id IN (?, ?)')->execute(['2099-07-01', $entries[0], $entries[2]]);
+        [$packed, $sheet] = $this->packed(['to' => '2099-06-30'] + self::QUERY, self::BANK, false);
+        self::assertCount(2, $packed);
+        self::assertStringEndsWith('potvrzení společné pro 3 výplat', (string) $sheet->getCell('Q9')->getValue());
+        $pdo->prepare('UPDATE journal_entries SET entry_date = ? WHERE id IN (?, ?)')->execute([self::DATE, $entries[0], $entries[2]]);
+
+        // S menším právem nejde získat soubor, jeho název ani to, že je společný.
+        foreach (['bank', 'documents'] as $right) {
+            [$packed, $sheet, , $checklist, $text] = $this->packed(self::QUERY, [$right => 0] + self::BANK);
+            self::assertSame(['soupiska.xlsx'], $packed, $right);
+            self::assertSame('Originál nepřístupný (chybí oprávnění)', $sheet->getCell('Q10')->getValue(), $right);
+            self::assertDoesNotMatchRegularExpression('/hromadne|společné pro \d/', $text, $right);
+            self::assertSame(0, $checklist[$shared][0], $right);
+        }
+    }
+
+    /** Soubor společného pohybu chybí v úložišti: ostatní řádky ho za doložený nevydávají. */
+    public function testMissingSharedConfirmationIsNotReportedAsProof(): void
+    {
+        $tx = $this->bankTransaction(200.00);
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE bank_statements SET supplier_id = ? WHERE id = (SELECT statement_id FROM bank_transactions WHERE id = ?)')->execute([$this->supplierId, $tx]);
+        $pdo->exec('SET foreign_key_checks = 0');
+        foreach ([930000000, 930000001] as $run) {
+            $this->posting->postDocument($this->supplierId, 'payroll_payment', $this->insertPayrollPaymentMatch($pdo, $this->supplierId, $tx, $run, self::DATE),
+                self::lines([['568', 'debit', 10.00], ['379', 'credit', 10.00]]), ['entry_date' => self::DATE, 'posted_by' => $this->userId]);
+        }
+        $pdo->exec('SET foreign_key_checks = 1');
+        $document = $this->dmsDocument('ztracene.pdf', '%PDF-1.4 ztracene', 'bank_transaction', $tx);
+        $pdo->prepare("UPDATE documents SET filename = 'neexistuje.pdf', sha256 = ? WHERE id = ?")->execute([hash('sha256', 'neexistuje'), $document]);
+        [$packed, $sheet] = $this->packed(self::QUERY, self::BANK, false);
+        self::assertSame(['soupiska.xlsx'], $packed);
+        foreach (['Q9', 'Q10'] as $cell) {
+            self::assertStringStartsWith('Soubor originálu chybí v úložišti', (string) $sheet->getCell($cell)->getValue());
+        }
+    }
+
     /** Vyúčtování GoPay nese víc pohybů jako výpis: nepřiloží se ze zápisu, Dokumentů, od pohybu ani k úhradě položky. */
     public function testGoPayClearingPdfIsNotAddedToPayments(): void
     {

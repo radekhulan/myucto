@@ -775,7 +775,10 @@ je ve složce jen jednou. Soubory bankovního pohybu, vypořádání nebo uzavř
 z banky, pohybu GoPay a pokladního dokladu, které jsou samy řádkem soupisky, vyžadují i oprávnění k bance nebo k pokladně. Totéž platí pro bankovní
 nebo pokladní zápis bez vazby na pohyb či doklad, například po převodu z jiného programu.
 K vypořádání a uzavření platby kartou, výplatě mezd a výplatě z GoPay se přiloží i soubory připojené
-k jejich bankovnímu pohybu. K platbě, vratce a poplatku GoPay ne: pohyb výplaty je souhrn celého
+k jejich bankovnímu pohybu. Zaplatil-li jeden pohyb víc výplat, je soubor v balíčku jednou, u prvního jejich
+řádku. Ostatní mají stav **Doloženo společným souborem** s odkazem na jeho složku. Takové potvrzení může
+obsahovat výplaty jiných lidí, proto ho před předáním balíčku zkontrolujte; řádky uvádí **Kontrolní seznam**.
+K platbě, vratce a poplatku GoPay ne: pohyb výplaty je souhrn celého
 vyúčtování. PDF výpisu z banky ani vyúčtování GoPay se k nim
 nepřikládá ani tehdy, když je k pohybu připojené, a s ním ani jeho podpis a další soubory téhož dokumentu;
 pohyb doložte potvrzením o platbě nahraným jako samostatný dokument.

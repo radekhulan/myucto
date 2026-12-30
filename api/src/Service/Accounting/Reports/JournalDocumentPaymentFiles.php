@@ -299,6 +299,27 @@ final class JournalDocumentPaymentFiles
     }
 
     /**
+     * Kolik mzdových závazků pohyb zaplatil, i mimo výběr balíčku: potvrzení hromadné výplaty nese údaje všech.
+     *
+     * @param list<int> $movementIds
+     * @return array<int,int> pohyb → počet závazků
+     */
+    public function payrollPayouts(int $supplierId, array $movementIds): array
+    {
+        $out = [];
+        foreach (array_chunk($movementIds, self::CHUNK) as $chunk) {
+            foreach ($this->rows("SELECT bt.id AS tx, COUNT(DISTINCT m.liability_id) AS payouts
+                                    FROM bank_transactions bt
+                                    JOIN payroll_payment_matches m ON m.supplier_id = ? AND m.bank_statement_id = bt.statement_id
+                                         AND m.bank_transaction_id = bt.id AND m.event_kind = 'matched'
+                                   WHERE bt.id IN (" . self::marks($chunk) . ") GROUP BY bt.id", [$supplierId, ...$chunk]) as $row) {
+                $out[(int) $row['tx']] = (int) $row['payouts'];
+            }
+        }
+        return $out;
+    }
+
+    /**
      * @param list<int> $ids
      * @return list<array<string,mixed>> id, sha256, size_bytes
      */
