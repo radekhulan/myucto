@@ -14,6 +14,8 @@ use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\DocumentRepository;
 use MyInvoice\Repository\ImportJobRepository;
+use MyInvoice\Repository\JournalDocumentShares;
+use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Security\RoutePermissionMap;
@@ -429,6 +431,21 @@ final class FundingDocumentPackageTest extends TestCase
         [, $sheet, $checks] = $this->finish((int) $this->json($this->start($source))['job_id']);
         self::assertSame(['PF-15', null], [$sheet->getCell('C11')->getValue(), $sheet->getCell('C12')->getValue()]);
         self::assertSame([1, 1, 0], [$checks[self::REVIEW], $checks[self::TO_CHECK], $checks[self::NO_ENTRY]]);
+    }
+
+    /** E4: smazaný zápis hlásí i díl v pořádku (potvrzený zdroj), když má doklad vedle něj platný zápis. */
+    public function testDeletedEntryOfAShareInOrderIsReportedNextToAValidOne(): void
+    {
+        [$invoice, $deleted] = $this->cost('PF-16', 100);
+        [$kept] = $this->post(['purchase_invoice', null], [['518', 'debit', 40], ['321', 'credit', 40]]);
+        $this->c->get(DocumentPostingGroup::class)->attach($this->supplier, 'purchase_invoice', $invoice, [$deleted, $kept]);
+        $share = fn (int $entry, int $cents): array => ['entry_id' => $entry, 'account_id' => $this->accounts['518'], 'source_type' => 'purchase_invoice', 'source_id' => $invoice,
+            'date' => '2026-06-01', 'amount_cents' => $cents, 'review' => false, 'reason' => null];
+        $read = fn (): array => array_map(static fn (array $r): array => [$r['our_no'], $r['amount'], $r['entry_ids'], $r['entry_missing'], $r['entry_gone']],
+            $this->c->get(JournalEntryRepository::class)->documentSelectionFromShares($this->supplier, JournalDocumentShares::of([$share($deleted, 10000), $share($kept, 4000)]), 10));
+        self::assertSame([['PF-16', 140.0, [$deleted, $kept], false, false]], $read());
+        $this->pdo->prepare('DELETE FROM journal_entries WHERE id = ?')->execute([$deleted]);
+        self::assertSame([['PF-16', 140.0, [$kept], true, true]], $read());
     }
 
     /** E4: u potvrzeného zdroje nemá vazba důvod ke kontrole, chybějící zápis hlásí jen příznak dokladu. */
