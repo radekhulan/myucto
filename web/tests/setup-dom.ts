@@ -5,6 +5,10 @@ import { BroadcastChannel as NodeBroadcastChannel } from 'node:worker_threads'
 
 enableAutoUnmount(afterEach)
 
+// Prototypy prvků sdílejí všechny soubory jednoho vlákna. Náhrada, kterou předchozí soubor
+// nechal na HTMLElement, by zastínila tu, kterou si další test nastaví na Element.
+delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+
 // jsdom BroadcastChannel nemá; ověření účtem organizace přes něj předává výsledek
 // z okna ověření (prohlížeče ho mají všechny). Node implementace se chová stejně.
 if (typeof globalThis.BroadcastChannel === 'undefined') {
