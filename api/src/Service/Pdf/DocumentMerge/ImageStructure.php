@@ -127,8 +127,8 @@ final class ImageStructure
         $carry = '';
         while (!feof($file)) {
             $bytes = $carry . fread($file, self::CHUNK);
-            // FF 00 je bajt dat a FF D0–D7 dělí data na úseky.
-            if (preg_match('/\xFF[^\x00\xFF\xD0-\xD7]/s', $bytes, $m, PREG_OFFSET_CAPTURE) === 1) {
+            // FF 00 je bajt dat, FF D0–D7 dělí data na úseky a neplatné značky (FF 01–BF) dekodéry v datech zahodí.
+            if (preg_match('/\xFF[\xC0-\xCF\xD8-\xFE]/', $bytes, $m, PREG_OFFSET_CAPTURE) === 1) {
                 fseek($file, $start + $m[0][1]);
                 return true;
             }

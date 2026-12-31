@@ -959,6 +959,13 @@ final class DocumentMergeServiceTest extends TestCase
             self::assertGreaterThan($color['green'] + 60, $color['blue'], $name);
             $this->clean($result);
         }
+        // Bez značky Adobe platí hodnoty tak, jak jsou: obrácená modrá je skoro černá.
+        $start = (int) strpos($jpeg, "\xFF\xEE");
+        $result = $this->merge([$this->document('0001-X', ['bez-znacky.jpg' => substr_replace($jpeg, '', $start, 16)])]);
+        $picture = $this->picture($result['parts'][0]['path'], 3);
+        $color = imagecolorsforindex($picture, (int) imagecolorat($picture, intdiv(imagesx($picture), 2), intdiv(imagesy($picture), 2)));
+        self::assertLessThan(60, max($color['red'], $color['green'], $color['blue']), (string) json_encode($color));
+        $this->clean($result);
     }
 
     /** Podvržený obrázek nesmí úlohu zaseknout, protože v ní mezitím nejde nic hlásit ani zrušit. */
@@ -967,6 +974,7 @@ final class DocumentMergeServiceTest extends TestCase
         $exif = "Exif\0\0II*\0" . pack('V', 8) . "\xFF\xFF";
         foreach ([
             'části obrázku' => [str_repeat("\xFF\xDA\x00\x02", 2_500_000), true],
+            'skryté části'  => ["\xFF\xDA\x00\x02a\xFF\x02\xFF\xFF" . str_repeat("\xFF\xDA\x00\x02", 200), true],
             'EXIF'          => [str_repeat("\xFF\xE1" . pack('n', strlen($exif) + 2) . $exif, 40_000), false],
             'APP14'         => [str_repeat("\xFF\xEE\x00\x02", 500_000), false],
         ] as $name => [$body, $endless]) {
@@ -1000,6 +1008,7 @@ final class DocumentMergeServiceTest extends TestCase
             'useknutý náhled' => [$thumbnail . $frame . 'data', false],
             'výplň'          => ["\xFF\xFF\xFF\xE0\x00\x02" . $frame . "data\xFF\xFF\xD9", true],
             'restart značky' => [$frame . "da\xFF\xD0ta\xFF\xD7a\xFF\x00b\xFF\xD9", true],
+            'neplatná značka v datech' => [$frame . "da\xFF\x02\xFF\xFFta\xFF\xD9", true],
             'bez konce'      => [$frame . "da\xFF\x00ta\xFF", false],
             'délka 0'        => ["\xFF\xE0\x00\x00" . $frame . "\xFF\xD9", false],
             'délka za konec' => ["\xFF\xE0\xFF\xFF" . $frame . "\xFF\xD9", false],
