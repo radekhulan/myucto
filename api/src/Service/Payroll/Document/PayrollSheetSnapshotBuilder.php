@@ -123,7 +123,7 @@ final class PayrollSheetSnapshotBuilder
         ?int $actorUserId,
     ): array {
         if (!$this->db->pdo()->inTransaction()) {
-            throw new \LogicException('Roční mzdový snapshot vyžaduje aktivní transakci.');
+            throw new \LogicException('Roční mzdový podklad vyžaduje aktivní transakci.');
         }
         if ($supplierId <= 0 || $employeeId <= 0 || $taxYear < 2000 || $taxYear > 2199) {
             throw new \InvalidArgumentException('Identita ročního mzdového listu není platná.');
@@ -529,13 +529,13 @@ final class PayrollSheetSnapshotBuilder
             $employee = $this->object($candidate['employee'] ?? null, 'input.people[].employee');
             if ($this->positiveInt($employee, 'id') === $employeeId) {
                 if ($person !== null) {
-                    throw new \DomainException('Zmrazený vstup obsahuje zaměstnance vícekrát.');
+                    throw new \DomainException('Uložený vstup obsahuje zaměstnance vícekrát.');
                 }
                 $person = $candidate;
             }
         }
         if ($person === null) {
-            throw new \DomainException('Zmrazený vstup revize zaměstnance neobsahuje.');
+            throw new \DomainException('Uložený vstup revize zaměstnance neobsahuje.');
         }
         $result = [];
         foreach ($this->list($person['employments'] ?? null, 'input.employments') as $row) {
@@ -556,7 +556,7 @@ final class PayrollSheetSnapshotBuilder
                     ? $input['id']
                     : $this->positiveInt($input, 'id');
                 if (isset($inputs[$inputId])) {
-                    throw new \DomainException('Zmrazené mzdové vstupy nejsou jednoznačné.');
+                    throw new \DomainException('Uložené mzdové vstupy nejsou jednoznačné.');
                 }
                 $inputs[$inputId] = $input;
             }
@@ -614,7 +614,7 @@ final class PayrollSheetSnapshotBuilder
                 $sourceAmount = $this->integer($totals, 'source_amount_minor');
                 if ($sourceAmount !== $this->integer($input, 'amount_minor')) {
                     throw new \DomainException(
-                        "Zmrazená částka vstupu {$inputId} nesouhlasí s výsledkem běhu.",
+                        "Uložená částka vstupu {$inputId} nesouhlasí s výsledkem běhu.",
                     );
                 }
                 $total = $this->add($total, PayrollExemptIncomeSplit::fromFrozenInput(
@@ -891,9 +891,9 @@ final class PayrollSheetSnapshotBuilder
         $hash = $this->hash($revision, 'snapshot_hash');
         $expected = $this->snapshotFingerprint($json, (int) $revision['supplier_id']);
         if (!hash_equals($hash, $expected)) {
-            throw new \DomainException('Otisk ročního mzdového snapshotu nesouhlasí.');
+            throw new \DomainException('Otisk ročního mzdového podkladu nesouhlasí.');
         }
-        return $this->decodeObject($json, 'Roční mzdový snapshot');
+        return $this->decodeObject($json, 'Roční mzdový podklad');
     }
 
     /** @param array<string,mixed> $snapshot */
@@ -903,7 +903,7 @@ final class PayrollSheetSnapshotBuilder
         if (!is_string($schemaVersion)
             || !in_array($schemaVersion, self::SUPPORTED_SCHEMA_VERSIONS, true)
         ) {
-            throw new \DomainException('Roční mzdový snapshot má nepodporované schéma.');
+            throw new \DomainException('Roční mzdový podklad má nepodporované schéma.');
         }
         $taxDetail = $schemaVersion === self::SCHEMA_VERSION_V1
             ? PayrollSheetMonth::TAX_DETAIL_NOT_RECORDED
@@ -986,7 +986,7 @@ final class PayrollSheetSnapshotBuilder
         $previousNames = $this->list($employee['previous_names'] ?? null, 'previous_names');
         foreach ($previousNames as $name) {
             if (!is_string($name)) {
-                throw new \DomainException('Dřívější jméno v ročním snapshotu není text.');
+                throw new \DomainException('Dřívější jméno v ročním podkladu není text.');
             }
         }
         $employments = [];

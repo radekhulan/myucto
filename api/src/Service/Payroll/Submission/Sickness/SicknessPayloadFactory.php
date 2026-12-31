@@ -333,7 +333,7 @@ final readonly class SicknessPayloadFactory
             throw new SicknessException(
                 'nempri_activity_code_missing',
                 'Pracovní vztah nemá ke dni vzniku sociální události vyplněný druh činnosti. '
-                . 'NEMPRI ho vyžaduje (zamestnani/druhCinnosti) — doplňte ho v podmínkách vztahu.',
+                . 'NEMPRI ho vyžaduje (zamestnani/druhCinnosti); doplňte ho v podmínkách vztahu.',
             );
         }
 

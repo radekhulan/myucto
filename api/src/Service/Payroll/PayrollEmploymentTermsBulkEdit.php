@@ -493,7 +493,7 @@ final class PayrollEmploymentTermsBulkEdit
             }
             $rationale = $this->optionalText($changes, 'probable_earning_rationale', 1000)
                 ?? throw new \InvalidArgumentException(
-                    'K pravděpodobnému výdělku doplňte odůvodnění — z čeho jste ho stanovili'
+                    'K pravděpodobnému výdělku doplňte odůvodnění, z čeho jste ho stanovili'
                     . ' (§ 355 odst. 2 zákoníku práce).',
                 );
             $requested['probable_earning'] = ['minor' => $minor, 'rationale' => $rationale];

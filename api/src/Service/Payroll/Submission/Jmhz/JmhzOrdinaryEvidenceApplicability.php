@@ -78,7 +78,7 @@ final class JmhzOrdinaryEvidenceApplicability
         ) {
             $this->invalid(
                 'jmhz_ordinary_evidence_selector_mismatch',
-                'Neměnné potvrzení už neodpovídá klasifikaci JMHZ. Vytvořte a schvalte novou opravnou revizi; původní evidence zůstane zachovaná.',
+                'Uložené potvrzení už neodpovídá klasifikaci JMHZ. Vytvořte a schvalte novou opravnou revizi; původní evidence zůstane zachovaná.',
             );
         }
 

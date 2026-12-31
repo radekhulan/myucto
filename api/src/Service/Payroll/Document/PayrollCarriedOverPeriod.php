@@ -215,7 +215,7 @@ final readonly class PayrollCarriedOverPeriod
             || ($value['schema_version'] ?? null) !== self::SCHEMA_VERSION
         ) {
             throw new \DomainException(
-                'Převzatá část roku ve snapshotu nemá podporované schéma.',
+                'Převzatá část roku v podkladu nemá podporované schéma.',
             );
         }
         $months = $value['months'] ?? null;

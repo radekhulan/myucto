@@ -35,7 +35,7 @@ final readonly class PayrollRegistrationXmlValidator
             $this->invalid(
                 'registration_xml_snapshot_mismatch',
                 'Připravený soubor pro ČSSZ neodpovídá uloženým údajům '
-                    . 'registrace — údaje se mezitím změnily. Připravte podání '
+                    . 'registrace; údaje se mezitím změnily. Připravte podání '
                     . 'znovu, ať se soubor vytvoří z aktuálních dat.',
             );
         }
@@ -178,7 +178,7 @@ final readonly class PayrollRegistrationXmlValidator
             ) {
                 $this->invalid(
                     'registration_prezec_foreign_requires_full_registration',
-                    'PREZEC (částečné přihlášení před nástupem) se tady podává jen zaměstnanci s českým státním občanstvím. U zaměstnance s jiným občanstvím — i když má přidělené české rodné číslo — podejte místo něj plnou registraci REGZEC, a to před zahájením práce.',
+                    'PREZEC (částečné přihlášení před nástupem) se tady podává jen zaměstnanci s českým státním občanstvím. U zaměstnance s jiným občanstvím, i když má přidělené české rodné číslo; podejte místo něj plnou registraci REGZEC, a to před zahájením práce.',
                 );
             }
             if ($payload->interaction->actionCode === 9) {
@@ -255,7 +255,7 @@ final readonly class PayrollRegistrationXmlValidator
             $this->invalid(
                 'registration_regzec_full_payload_incomplete',
                 mb_ucfirst(implode(' a ', $missing))
-                    . ' chybí — podání REGZEC bez toho ČSSZ nepřijme. '
+                    . ' chybí; podání REGZEC bez toho ČSSZ nepřijme. '
                     . PayrollRegistrationFieldVocabulary::describe(
                         'employer_name',
                     ),
@@ -320,7 +320,7 @@ final readonly class PayrollRegistrationXmlValidator
                 PayrollRegistrationFieldVocabulary::action(
                     $payload->interaction->documentType,
                     $payload->interaction->actionCode,
-                ) . ' neodpovídá uloženému záznamu události — od chvíle, kdy se '
+                ) . ' neodpovídá uloženému záznamu události; od chvíle, kdy se '
                     . 'podání připravilo, se záznam změnil nebo se zaměnil za '
                     . 'jiný. Otevřete oznámení znovu a připravte podání ještě '
                     . 'jednou.',
@@ -344,7 +344,7 @@ final readonly class PayrollRegistrationXmlValidator
                     PayrollRegistrationFieldVocabulary::label(
                         'employment_external_identifier',
                     ),
-                ) . ' chybí nebo nemají platný tvar — OIČ má přesně 10 číslic, '
+                ) . ' chybí nebo nemají platný tvar; OIČ má přesně 10 číslic, '
                     . 'ID PPV 1 až 22 číslic. Obě čísla přiděluje ČSSZ '
                     . 'v odpovědi na první přihlášení zaměstnance; než odpověď '
                     . 'přijde a načte se, navazující oznámení podat nelze.',

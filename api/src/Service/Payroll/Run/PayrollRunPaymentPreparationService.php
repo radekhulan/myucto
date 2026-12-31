@@ -199,7 +199,7 @@ final class PayrollRunPaymentPreparationService
                 : 'Platby nelze připravit: výplatní pravidlo chybí těmto lidem: %s. '
                     . 'Není kam poslat jejich čistou mzdu. Doplňte jim výplatní '
                     . 'pravidlo v kartě zaměstnance, pak u mzdového běhu '
-                    . 'vyžádejte opravu a znovu ho spočítejte - do zmrazených '
+                    . 'vyžádejte opravu a znovu ho spočítejte - do uložených '
                     . 'podkladů se nová pravidla dostanou až novou revizí.',
             implode(', ', $missing),
         );

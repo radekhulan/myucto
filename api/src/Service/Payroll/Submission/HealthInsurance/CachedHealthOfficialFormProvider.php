@@ -153,7 +153,7 @@ final class CachedHealthOfficialFormProvider implements HealthOfficialFormProvid
             throw new HealthNotificationException(
                 'zp_official_form_changed',
                 sprintf(
-                    'Úřední tiskopis %s neodpovídá připnutému otisku; '
+                    'Úřední tiskopis %s neodpovídá předepsanému otisku; '
                     . 'použijte ověřenou verzi souboru, nebo otisk aktualizujte '
                     . 'spolu s ním.',
                     $definition['form_number'],

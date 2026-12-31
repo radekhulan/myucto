@@ -217,7 +217,7 @@ final class PayrollRetentionAction
             return Json::error(
                 $response,
                 'validation_failed',
-                'Vyplňte č. j. nebo popis řízení — bez něj nelze doložit, proč se výmaz zadržel.',
+                'Vyplňte č. j. nebo popis řízení; bez něj nelze doložit, proč se výmaz zadržel.',
                 422,
             );
         }
@@ -311,7 +311,7 @@ final class PayrollRetentionAction
             return Json::error(
                 $response,
                 'payroll_erasure_nothing_to_propose',
-                'K datu ' . $asOf . ' není co navrhnout — všem osobám buď běží retenční '
+                'K datu ' . $asOf . ' není co navrhnout; všem osobám buď běží retenční '
                 . 'lhůta, drží je zadržení, nebo jejich lhůta není určená.',
                 409,
             );

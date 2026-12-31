@@ -232,7 +232,7 @@ final readonly class SicknessSubmissionService
             )) {
                 throw new SicknessException(
                     'sickness_artifact_mismatch',
-                    'Otisk uloženého artefaktu neodpovídá zmrazenému XML podání.',
+                    'Otisk uloženého souboru neodpovídá uloženému XML podání.',
                 );
             }
             $validated = $this->submissions->transition(

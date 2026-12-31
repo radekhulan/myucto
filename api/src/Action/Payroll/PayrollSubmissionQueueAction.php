@@ -264,7 +264,7 @@ final class PayrollSubmissionQueueAction
             if (!is_string($key) || preg_match('/^[A-Za-z0-9._:-]{8,128}$/D', $key) !== 1) {
                 return $this->invalid(
                     $response,
-                    'Každá položka dávky musí nést vlastní idempotenční klíč.',
+                    'Každá položka dávky musí nést vlastní klíč požadavku.',
                 );
             }
             $mode = $item['mode'] ?? null;
@@ -457,7 +457,7 @@ final class PayrollSubmissionQueueAction
         if (!is_int($rowVersion) && (!is_string($rowVersion) || preg_match('/^[1-9][0-9]*$/D', $rowVersion) !== 1)) {
             return $this->invalid(
                 $response,
-                'Verze podání musí být kladné celé číslo — bez ní by se dalo zahodit'
+                'Verze podání musí být kladné celé číslo; bez ní by se dalo zahodit'
                     . ' podání, které se mezitím pohnulo.',
             );
         }
@@ -466,7 +466,7 @@ final class PayrollSubmissionQueueAction
         if ($reason === '') {
             return $this->invalid(
                 $response,
-                'Uveďte důvod zahození — typicky to, co úřad odpověděl. Bez něj by'
+                'Uveďte důvod zahození, typicky to, co úřad odpověděl. Bez něj by'
                     . ' v historii zůstal pokus, u kterého nikdo nezjistí proč.',
             );
         }

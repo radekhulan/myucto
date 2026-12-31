@@ -74,7 +74,7 @@ final readonly class JmhzSubmissionPrerequisites
             'isds' => [[
                 'code' => 'cssz_data_box_registration',
                 'title' => 'Datová schránka podávajícího registrovaná u ČSSZ',
-                'detail' => 'Přes datovou schránku se kvalifikovaný certifikát nevyžaduje —'
+                'detail' => 'Přes datovou schránku se kvalifikovaný certifikát nevyžaduje;'
                     . ' ČSSZ ověřuje podání podle identity odesílající schránky. Právě proto'
                     . ' je ale vhodné schránku zmocněnce zaregistrovat dopředu: bez toho se'
                     . ' podání došetřuje ručně a odpověď přijde se zpožděním.',

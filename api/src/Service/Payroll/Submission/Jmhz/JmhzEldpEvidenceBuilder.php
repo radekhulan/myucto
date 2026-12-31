@@ -243,7 +243,7 @@ final class JmhzEldpEvidenceBuilder
         }
         $employmentFrom = $employment['actual_start_date'] ?? $employment['start_date'] ?? null;
         if (!is_string($employmentFrom)) {
-            $this->invalid('jmhz_eldp_interval_outside_employment', 'Pracovní vztah nemá zmrazené datum nástupu.');
+            $this->invalid('jmhz_eldp_interval_outside_employment', 'Pracovní vztah nemá uložené datum nástupu.');
         }
         $employmentTo = $employment['end_date'] ?? null;
         $insuranceFrom = max($periodStart, $employmentFrom);
@@ -253,7 +253,7 @@ final class JmhzEldpEvidenceBuilder
         }
         $activityCode = $term['activity_code'] ?? null;
         if (!is_string($activityCode)) {
-            $this->invalid('jmhz_eldp_ordinary_activity_unsupported', 'Pracovní vztah nemá zmrazený druh činnosti pro ELDP.');
+            $this->invalid('jmhz_eldp_ordinary_activity_unsupported', 'Pracovní vztah nemá uložený druh činnosti pro ELDP.');
         }
         $relationType = $employment['relation_type'] ?? null;
         if (!is_string($relationType)) {
@@ -438,7 +438,7 @@ final class JmhzEldpEvidenceBuilder
             || !is_string($workSummary['summary_sha256'] ?? null)
             || preg_match('/^[a-f0-9]{64}$/D', $workSummary['summary_sha256']) !== 1
         ) {
-            $this->invalid('jmhz_eldp_work_summary_missing', 'ELDP vyžaduje zmrazený pracovní souhrn JMHZ v2 nebo v3.');
+            $this->invalid('jmhz_eldp_work_summary_missing', 'ELDP vyžaduje uložený pracovní souhrn JMHZ v2 nebo v3.');
         }
         $summaryVersion = (string) $workSummary['derivation_version'];
         $this->assertOrdinaryAbsenceTypes($absences, $summaryVersion);
@@ -488,7 +488,7 @@ final class JmhzEldpEvidenceBuilder
         $employmentFrom = $employment['actual_start_date'] ?? $employment['start_date'] ?? null;
         $employmentTo = $employment['end_date'] ?? null;
         if (!is_string($employmentFrom)) {
-            $this->invalid('jmhz_eldp_interval_outside_employment', 'Pracovní vztah nemá zmrazené datum nástupu.');
+            $this->invalid('jmhz_eldp_interval_outside_employment', 'Pracovní vztah nemá uložené datum nástupu.');
         }
         $expectedFrom = max($periodStart, $employmentFrom);
         $expectedTo = is_string($employmentTo) ? min($periodEnd, $employmentTo) : $periodEnd;
@@ -1193,7 +1193,7 @@ final class JmhzEldpEvidenceBuilder
     ): array {
         $activityCode = $term['activity_code'] ?? null;
         if (!is_string($activityCode)) {
-            $this->invalid('jmhz_eldp_ordinary_activity_unsupported', 'Pracovní vztah nemá zmrazený druh činnosti pro ELDP.');
+            $this->invalid('jmhz_eldp_ordinary_activity_unsupported', 'Pracovní vztah nemá uložený druh činnosti pro ELDP.');
         }
         $relationship = $this->socialRelationship($result, $employeeId, $employmentId);
         $base = $this->nonNegativeInt(
@@ -1327,7 +1327,7 @@ final class JmhzEldpEvidenceBuilder
             || ($confirmation['assessment_base_czk'] ?? null) !== intdiv($base, 100)
             || $base % 100 !== 0
         ) {
-            $this->invalid('jmhz_eldp_deferred_section_invalid', 'ELDP odloženého příjmu neodpovídá zmrazenému výsledku.');
+            $this->invalid('jmhz_eldp_deferred_section_invalid', 'ELDP odloženého příjmu neodpovídá uloženému výsledku.');
         }
         $entryMetadata = $this->codebook()->requireValue('kod_eldp', $code);
         $spec = $this->specManifest();
@@ -1441,7 +1441,7 @@ final class JmhzEldpEvidenceBuilder
             }
         }
         if ($confirmation !== self::deferredAnnualConfirmation()) {
-            $this->invalid('jmhz_eldp_deferred_section_invalid', 'ELDP odloženého příjmu neodpovídá zmrazenému výsledku.');
+            $this->invalid('jmhz_eldp_deferred_section_invalid', 'ELDP odloženého příjmu neodpovídá uloženému výsledku.');
         }
         $spec = $this->specManifest();
         $codebook = $this->findCodebook($spec['payload'], 'kod_eldp');
@@ -1548,7 +1548,7 @@ final class JmhzEldpEvidenceBuilder
                 $employment = $this->object($entry['employment'] ?? null, 'employment');
                 if (($employment['id'] ?? null) === $employmentId) {
                     if ($match !== null || ($employment['employee_id'] ?? null) !== $employeeId) {
-                        $this->invalid('jmhz_eldp_employment_scope_mismatch', 'Pracovní vztah není ve snapshotu jednoznačný.');
+                        $this->invalid('jmhz_eldp_employment_scope_mismatch', 'Pracovní vztah není v podkladu jednoznačný.');
                     }
                     $match = [$employeeId, $entry];
                 }
@@ -2214,7 +2214,7 @@ final class JmhzEldpEvidenceBuilder
                 'Vyloučené dny podle § 18 odst. 7 zákona č. 187/2006 Sb. nejde z nepřítomností'
                     . ' měsíce odvodit (' . implode(', ', $derived['undecidable_types']) . ') a bez'
                     . ' vyloučených dob je hlášení musí nést. U nemoci znovu schvalte mzdový'
-                    . ' běh, aby se zmrazilo okno náhrady mzdy.',
+                    . ' běh, aby se uzamklo okno náhrady mzdy.',
             );
         }
         if (array_sum($derived['components']) !== $derived['total']) {
@@ -2423,7 +2423,7 @@ final class JmhzEldpEvidenceBuilder
         if (!is_string($json) || !is_string($hash)
             || !hash_equals($hash, hash('sha256', $json))
         ) {
-            $this->invalid('jmhz_eldp_source_hash_mismatch', "Otisk {$field} snapshotu nesouhlasí.");
+            $this->invalid('jmhz_eldp_source_hash_mismatch', "Otisk {$field} podkladu nesouhlasí.");
         }
         $decoded = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
         if (!is_array($decoded) || array_is_list($decoded) || CanonicalJson::encode($decoded) !== $json) {

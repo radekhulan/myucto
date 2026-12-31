@@ -732,7 +732,7 @@ final class PayrollEmploymentValidator
         }
         if ($rationale === null) {
             throw new \InvalidArgumentException(
-                'K pravděpodobnému výdělku doplňte odůvodnění — z čeho jste ho stanovili'
+                'K pravděpodobnému výdělku doplňte odůvodnění, z čeho jste ho stanovili'
                 . ' (§ 355 odst. 2 zákoníku práce).',
             );
         }
@@ -1286,7 +1286,7 @@ final class PayrollEmploymentValidator
         }
         $message = sprintf(
             'Kód CZ-ISCO %s v klasifikaci zaměstnání ČSÚ (verze %s) neexistuje. '
-                . 'Vyberte kód z našeptávače — stačí napsat část názvu profese, '
+                . 'Vyberte kód z našeptávače; stačí napsat část názvu profese, '
                 . 'třeba „účetní" najde 43111 Účetní všeobecní.',
             $value,
             CzIscoCodebook::versionForDate($effectiveFrom),

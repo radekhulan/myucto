@@ -19,7 +19,7 @@ final class PayrollDocumentEmployerSnapshotProvider
         $pdo = $this->db->pdo();
         if (!$pdo->inTransaction()) {
             throw new \LogicException(
-                'Snapshot zaměstnavatele vyžaduje aktivní transakci.',
+                'Podklad zaměstnavatele vyžaduje aktivní transakci.',
             );
         }
 

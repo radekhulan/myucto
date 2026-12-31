@@ -81,7 +81,7 @@ final readonly class PayrollSubmissionSettlementService
         $note = trim($note);
         if ($note === '') {
             throw new \InvalidArgumentException(
-                'Uveďte, čím je vyřízení doložené — bez poznámky by v historii'
+                'Uveďte, čím je vyřízení doložené; bez poznámky by v historii'
                     . ' zůstalo uzavření, u kterého nikdo nezjistí, o co se'
                     . ' opíralo.',
             );
@@ -138,13 +138,13 @@ final readonly class PayrollSubmissionSettlementService
         }
         if ($filedOn > PayrollSubmissionCalendar::today()) {
             throw new \InvalidArgumentException(
-                'Den podání nemůže být v budoucnu — potvrzuje se něco, co už se stalo.',
+                'Den podání nemůže být v budoucnu; potvrzuje se něco, co už se stalo.',
             );
         }
         $note = trim($note);
         if ($note === '') {
             throw new \InvalidArgumentException(
-                'Uveďte, čím je podání doložené — bez poznámky by v historii'
+                'Uveďte, čím je podání doložené; bez poznámky by v historii'
                     . ' zůstalo tvrzení, které nejde ověřit.',
             );
         }

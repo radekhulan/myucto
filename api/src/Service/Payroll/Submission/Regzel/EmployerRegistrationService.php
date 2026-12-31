@@ -141,7 +141,7 @@ final readonly class EmployerRegistrationService
         $idempotencyKey = trim($idempotencyKey);
         if ($idempotencyKey === '' || strlen($idempotencyKey) > 190) {
             throw new \InvalidArgumentException(
-                'Idempotency klíč REGZEL musí mít 1 až 190 bajtů.',
+                'Klíč požadavku REGZEL musí mít 1 až 190 bajtů.',
             );
         }
 
@@ -195,7 +195,7 @@ final readonly class EmployerRegistrationService
                     $requestFingerprint,
                 )) {
                     throw new \DomainException(
-                        'Idempotency klíč REGZEL už patří jinému přesnému obsahu.',
+                        'Klíč požadavku REGZEL už patří jinému přesnému obsahu.',
                     );
                 }
 
@@ -328,7 +328,7 @@ final readonly class EmployerRegistrationService
             ),
         );
         if (!hash_equals($row['source_snapshot_hash'], hash('sha256', $json))) {
-            throw new \RuntimeException('REGZEL snapshot má neplatný zdrojový otisk.');
+            throw new \RuntimeException('REGZEL podklad má neplatný zdrojový otisk.');
         }
         $decoded = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
         $snapshot = $this->snapshotFromArray(
@@ -342,7 +342,7 @@ final readonly class EmployerRegistrationService
             || $row['xsd_version'] !== RegzelPayloadSnapshot::XSD_VERSION
             || $row['document_type'] !== 'REGZELDOPL25'
         ) {
-            throw new \RuntimeException('REGZEL snapshot neodpovídá archivním metadatům.');
+            throw new \RuntimeException('REGZEL podklad neodpovídá archivním metadatům.');
         }
         $xml = $this->generator->generate($snapshot);
         $this->validator->validate($snapshot, $xml);
@@ -501,7 +501,7 @@ final readonly class EmployerRegistrationService
             !== RegzelPayloadSnapshot::XSD_VERSION
         ) {
             throw new \RuntimeException(
-                'REGZEL snapshot obsahuje nepodporovanou verzi XSD.',
+                'REGZEL podklad obsahuje nepodporovanou verzi XSD.',
             );
         }
         $header = $this->stringKeyedArray(
@@ -558,14 +558,14 @@ final readonly class EmployerRegistrationService
     {
         if (!is_array($value)) {
             throw new \RuntimeException(
-                'REGZEL snapshot neobsahuje objekt ' . $label . '.',
+                'REGZEL podklad neobsahuje objekt ' . $label . '.',
             );
         }
         $normalized = [];
         foreach ($value as $key => $item) {
             if (!is_string($key)) {
                 throw new \RuntimeException(
-                    'REGZEL snapshot obsahuje neplatný objekt ' . $label . '.',
+                    'REGZEL podklad obsahuje neplatný objekt ' . $label . '.',
                 );
             }
             $normalized[$key] = $item;
@@ -578,7 +578,7 @@ final readonly class EmployerRegistrationService
     private function stringValue(array $source, string $key): string
     {
         if (!array_key_exists($key, $source) || !is_string($source[$key])) {
-            throw new \RuntimeException('REGZEL snapshot obsahuje neplatné pole ' . $key . '.');
+            throw new \RuntimeException('REGZEL podklad obsahuje neplatné pole ' . $key . '.');
         }
         return $source[$key];
     }
@@ -587,13 +587,13 @@ final readonly class EmployerRegistrationService
     private function nullableStringValue(array $source, string $key): ?string
     {
         if (!array_key_exists($key, $source)) {
-            throw new \RuntimeException('REGZEL snapshot neobsahuje pole ' . $key . '.');
+            throw new \RuntimeException('REGZEL podklad neobsahuje pole ' . $key . '.');
         }
         if ($source[$key] === null) {
             return null;
         }
         if (!is_string($source[$key])) {
-            throw new \RuntimeException('REGZEL snapshot obsahuje neplatné pole ' . $key . '.');
+            throw new \RuntimeException('REGZEL podklad obsahuje neplatné pole ' . $key . '.');
         }
         return $source[$key];
     }
@@ -602,7 +602,7 @@ final readonly class EmployerRegistrationService
     private function intValue(array $source, string $key): int
     {
         if (!array_key_exists($key, $source) || !is_int($source[$key])) {
-            throw new \RuntimeException('REGZEL snapshot obsahuje neplatné pole ' . $key . '.');
+            throw new \RuntimeException('REGZEL podklad obsahuje neplatné pole ' . $key . '.');
         }
         return $source[$key];
     }
@@ -611,7 +611,7 @@ final readonly class EmployerRegistrationService
     private function boolValue(array $source, string $key): bool
     {
         if (!array_key_exists($key, $source) || !is_bool($source[$key])) {
-            throw new \RuntimeException('REGZEL snapshot obsahuje neplatné pole ' . $key . '.');
+            throw new \RuntimeException('REGZEL podklad obsahuje neplatné pole ' . $key . '.');
         }
         return $source[$key];
     }

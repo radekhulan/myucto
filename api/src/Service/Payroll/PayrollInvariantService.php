@@ -385,7 +385,7 @@ final class PayrollInvariantService
      */
     private function m8FrozenSnapshotMatchesItsHash(): array
     {
-        $rule = 'snapshot revize odpovídá svému otisku SHA-256';
+        $rule = 'podklad revize odpovídá svému otisku SHA-256';
         $source = '§ 33a odst. 1 ZoÚ';
         if (!$this->hasTable('payroll_run_revisions')) {
             return $this->skipped('M8', $rule, $source, 'payroll_run_revisions v DB není');

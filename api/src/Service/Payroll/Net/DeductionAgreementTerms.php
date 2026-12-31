@@ -225,7 +225,7 @@ final readonly class DeductionAgreementTerms
             throw new \InvalidArgumentException(
                 'Pořadí dobrovolné srážky musí být mezi '
                 . self::PRIORITY_FLOOR . ' a ' . self::PRIORITY_CEILING
-                . ' — nižší pásmo patří zákonným a exekučním srážkám.',
+                . '; nižší pásmo patří zákonným a exekučním srážkám.',
             );
         }
 
@@ -286,7 +286,7 @@ final readonly class DeductionAgreementTerms
         if (self::isStatutory($legalBasis)) {
             if ($deliveredOn === null) {
                 throw new \InvalidArgumentException(
-                    'U srážky podle § 147 odst. 1 zákoníku práce vyplňte den zahájení srážek —'
+                    'U srážky podle § 147 odst. 1 zákoníku práce vyplňte den zahájení srážek;'
                     . ' určuje pořadí srážky vůči exekucím a dohodám.',
                 );
             }

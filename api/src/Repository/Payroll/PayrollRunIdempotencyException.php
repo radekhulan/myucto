@@ -9,7 +9,7 @@ final class PayrollRunIdempotencyException extends \RuntimeException
     public function __construct()
     {
         parent::__construct(
-            'Idempotency key už byl použit pro jiný příkaz nebo jiný obsah požadavku.',
+            'Klíč požadavku už byl použit pro jiný příkaz nebo jiný obsah požadavku.',
         );
     }
 }

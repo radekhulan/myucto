@@ -185,7 +185,7 @@ final class PayrollFoodServiceTipService
         try {
             if ($this->tips->approvedRecipients($supplierId, $periodStart) !== []) {
                 throw new \DomainException(
-                    'V měsíci je schválené spropitné se zmrazeným stropem. Evidenci lze změnit '
+                    'V měsíci je schválené spropitné s uloženým stropem. Evidenci lze změnit '
                     . 'až po stornu schválených vstupů spropitného.',
                 );
             }

@@ -118,7 +118,7 @@ final class PayrollSubmissionSettlementAction
         ) {
             return $this->invalid(
                 $response,
-                'Verze povinnosti musí být kladné celé číslo — bez ní by šlo'
+                'Verze povinnosti musí být kladné celé číslo; bez ní by šlo'
                     . ' uzavřít povinnost, která se mezitím pohnula.',
             );
         }

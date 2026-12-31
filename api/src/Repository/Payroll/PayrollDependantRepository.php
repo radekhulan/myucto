@@ -356,7 +356,7 @@ final class PayrollDependantRepository
                 if ($frozenThrough !== null && $from <= $frozenThrough) {
                     throw new \InvalidArgumentException(sprintf(
                         'Nárok od %s už kryje schválená mzda (do %s), takže ho'
-                        . ' nelze smazat — ukončete ho datem, nebo nejdřív'
+                        . ' nelze smazat; ukončete ho datem, nebo nejdřív'
                         . ' otevřete mzdový běh k opravě.',
                         $from,
                         $frozenThrough,
@@ -443,7 +443,7 @@ final class PayrollDependantRepository
                 ) {
                     throw new \InvalidArgumentException(
                         'Osoba s evidovaným nárokem na zvýhodnění nemůže mít vztah'
-                        . ' manžel/partner — zvýhodnění náleží jen dítěti.',
+                        . ' manžel/partner; zvýhodnění náleží jen dítěti.',
                     );
                 }
                 foreach ($claims as $claim) {
@@ -650,7 +650,7 @@ final class PayrollDependantRepository
                 }
                 if ($claim['superseded_by_id'] !== null) {
                     throw new \InvalidArgumentException(
-                        'Nahrazený nárok už nelze měnit — uprav jeho novější verzi.',
+                        'Nahrazený nárok už nelze měnit; upravte jeho novější verzi.',
                     );
                 }
 
@@ -661,7 +661,7 @@ final class PayrollDependantRepository
 
                 if ($frozen && (string) $claim['effective_from'] !== $data['effective_from']) {
                     throw new \InvalidArgumentException(
-                        'Začátek nároku už je zmrazený schválenou mzdovou revizí'
+                        'Začátek nároku už je uzamčený schválenou mzdovou revizí'
                         . ' a nelze jej posunout.',
                     );
                 }
@@ -670,7 +670,7 @@ final class PayrollDependantRepository
                     && $data['effective_to'] < $frozenThrough
                 ) {
                     throw new \InvalidArgumentException(
-                        'Nárok nelze ukončit uvnitř období zmrazeného schválenou'
+                        'Nárok nelze ukončit uvnitř období uzavřeného schválenou'
                         . ' mzdovou revizí.',
                     );
                 }
@@ -808,7 +808,7 @@ final class PayrollDependantRepository
             : (string) $claim['effective_to'];
         if ($previousTo !== null && $previousTo < $frozenThrough) {
             throw new \InvalidArgumentException(
-                'Ukončený nárok mimo zmrazené období už nelze nahradit.',
+                'Ukončený nárok mimo uzavřené období už nelze nahradit.',
             );
         }
 
@@ -1166,7 +1166,7 @@ final class PayrollDependantRepository
         $doubleFrom = ChildCreditClaimWindow::ztpPEarliestFrom($grantedOn);
         if ($claimFrom < $doubleFrom) {
             throw new \InvalidArgumentException(sprintf(
-                'Dvojnásobné zvýhodnění (ZTP/P) náleží až od %s — průkaz byl přiznán %s'
+                'Dvojnásobné zvýhodnění (ZTP/P) náleží až od %s; průkaz byl přiznán %s'
                 . ' a zvýhodnění se uplatní za měsíc, na jehož počátku průkaz platil.'
                 . ' Nárok ve dvojnásobné výši zadejte od %s, do té doby v základní výši.',
                 (new DateTimeImmutable($doubleFrom))->format('j. n. Y'),

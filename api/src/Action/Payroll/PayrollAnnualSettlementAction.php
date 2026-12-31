@@ -797,7 +797,7 @@ final class PayrollAnnualSettlementAction
             $position = $index + 1;
             if (!is_array($row)) {
                 $warnings[] = sprintf(
-                    '%d. jiný pečující se neuložil — údaj nemá očekávaný tvar.',
+                    '%d. jiný pečující se neuložil; údaj nemá očekávaný tvar.',
                     $position,
                 );
                 continue;

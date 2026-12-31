@@ -540,7 +540,7 @@ final readonly class JmhzZeroAmendmentSubmissionService
         if ($artifact === null || $artifact['submission_id'] !== $submission['id'] || $artifact['part_id'] === null) {
             throw new JmhzXmlException(
                 'jmhz_submission_replay_mismatch',
-                'Zmrazený artefakt nulového opravného hlášení chybí nebo neodpovídá podání.',
+                'Uložený soubor nulového opravného hlášení chybí nebo neodpovídá podání.',
             );
         }
 

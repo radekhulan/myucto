@@ -69,7 +69,7 @@ final readonly class TaxStatementMonth
         // kontrolou, takže se to musí zastavit tady, ne až u podatelny.
         if ($remittedAdvanceMinor < 0 || $remittedWithholdingMinor < 0) {
             throw new \DomainException(
-                'Úhrn skutečně odvedené daně vyšel záporně — zkontrolujte '
+                'Úhrn skutečně odvedené daně vyšel záporně; zkontrolujte '
                 . 'spárování plateb finančnímu úřadu.',
             );
         }

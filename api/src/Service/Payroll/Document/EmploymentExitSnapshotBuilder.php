@@ -40,7 +40,7 @@ final class EmploymentExitSnapshotBuilder
     ): array {
         if (!$this->db->pdo()->inTransaction()) {
             throw new \LogicException(
-                'Výstupní snapshot pracovního vztahu vyžaduje aktivní transakci.',
+                'Výstupní podklad pracovního vztahu vyžaduje aktivní transakci.',
             );
         }
         if ($supplierId <= 0 || $employmentId <= 0 || $actorUserId <= 0) {
@@ -326,7 +326,7 @@ final class EmploymentExitSnapshotBuilder
     {
         if (!$this->db->pdo()->inTransaction()) {
             throw new \LogicException(
-                'Suchý běh výstupního snapshotu vyžaduje aktivní transakci.',
+                'Suchý běh výstupního podkladu vyžaduje aktivní transakci.',
             );
         }
         if ($supplierId <= 0 || $employmentId <= 0) {
@@ -517,17 +517,17 @@ final class EmploymentExitSnapshotBuilder
         );
         if (!hash_equals(self::hash($revision, 'snapshot_hash'), $expected)) {
             throw new \DomainException(
-                'Otisk výstupního snapshotu pracovního vztahu nesouhlasí.',
+                'Otisk výstupního podkladu pracovního vztahu nesouhlasí.',
             );
         }
         $decoded = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
         if (!is_array($decoded) || array_is_list($decoded)) {
             throw new \DomainException(
-                'Výstupní snapshot pracovního vztahu není objekt.',
+                'Výstupní podklad pracovního vztahu není objekt.',
             );
         }
 
-        return self::normalizeObject($decoded, 'Výstupní snapshot');
+        return self::normalizeObject($decoded, 'Výstupní podklad');
     }
 
     /** @param array<string,mixed> $snapshot */
@@ -540,7 +540,7 @@ final class EmploymentExitSnapshotBuilder
             || ($snapshot['purpose'] ?? null) !== self::PURPOSE
         ) {
             throw new \DomainException(
-                'Výstupní snapshot má nepodporované schéma nebo účel.',
+                'Výstupní podklad má nepodporované schéma nebo účel.',
             );
         }
         $employer = self::object($snapshot, 'employer');
@@ -550,9 +550,9 @@ final class EmploymentExitSnapshotBuilder
         $deductions = [];
         foreach (self::list($snapshot, 'deductions') as $row) {
             if (!is_array($row) || array_is_list($row)) {
-                throw new \DomainException('Srážka ve snapshotu není objekt.');
+                throw new \DomainException('Srážka v podkladu není objekt.');
             }
-            $row = self::normalizeObject($row, 'Srážka ve snapshotu');
+            $row = self::normalizeObject($row, 'Srážka v podkladu');
             $deductions[] = new EmploymentCertificateDeduction(
                 beneficiary: self::text($row, 'beneficiary'),
                 claimAmountMinorUnits: ($row['claim_amount_minor_units'] ?? null) === null
@@ -703,7 +703,7 @@ final class EmploymentExitSnapshotBuilder
     {
         $value = $row[$field] ?? null;
         if (!is_string($value) || $value === '') {
-            throw new \DomainException("Pole {$field} ve snapshotu chybí.");
+            throw new \DomainException("Pole {$field} v podkladu chybí.");
         }
 
         return $value;
@@ -714,7 +714,7 @@ final class EmploymentExitSnapshotBuilder
     {
         $value = $row[$field] ?? null;
         if ($value !== null && !is_string($value)) {
-            throw new \DomainException("Pole {$field} ve snapshotu není text.");
+            throw new \DomainException("Pole {$field} v podkladu není text.");
         }
 
         return $value;

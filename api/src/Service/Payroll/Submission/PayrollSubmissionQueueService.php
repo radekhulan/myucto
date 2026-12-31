@@ -606,7 +606,7 @@ final class PayrollSubmissionQueueService
         // podání, které ve frontě není, znamená odeslat něco jiného, než co
         // uživatel viděl.
         throw new \DomainException(
-            'Tohle podání už ve frontě k odeslání není. Načtěte frontu znovu —'
+            'Tohle podání už ve frontě k odeslání není. Načtěte frontu znovu;'
             . ' mezitím se mohlo odeslat odjinud nebo změnit stav.',
         );
     }

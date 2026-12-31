@@ -292,14 +292,14 @@ final class PayrollEmploymentDimensionRepository
         }
         if ((string) $dimension['valid_from'] > $validFrom) {
             throw new \InvalidArgumentException(
-                'Dimenze není účinná po celou dobu přiřazení — začíná až po jeho začátku.',
+                'Dimenze není účinná po celou dobu přiřazení: začíná až po jeho začátku.',
             );
         }
         $dimensionValidTo = $dimension['valid_to'];
         if ($dimensionValidTo !== null) {
             if ($validTo === null || $validTo > (string) $dimensionValidTo) {
                 throw new \InvalidArgumentException(
-                    'Dimenze není účinná po celou dobu přiřazení — končí dřív, než přiřazení.',
+                    'Dimenze není účinná po celou dobu přiřazení: končí dřív, než přiřazení.',
                 );
             }
         }

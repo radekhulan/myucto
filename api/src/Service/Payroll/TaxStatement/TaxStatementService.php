@@ -487,7 +487,7 @@ final class TaxStatementService
         }
         if (!is_numeric($value)) {
             throw new \DomainException(
-                'Zmrazený mzdový výsledek nenese ' . $label . ' jako číslo.',
+                'Uložený mzdový výsledek nenese ' . $label . ' jako číslo.',
             );
         }
         $amount = (int) $value;

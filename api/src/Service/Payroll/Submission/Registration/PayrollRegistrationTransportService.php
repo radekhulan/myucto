@@ -146,7 +146,7 @@ final readonly class PayrollRegistrationTransportService
             throw new JmhzTransportException(
                 'registration_dispatch_poll_unavailable',
                 'Odpověď ČSSZ se dá zjistit jen u odeslání, které na ni '
-                . 'teprve čeká. Tohle odeslání už je uzavřené — jak dopadlo, '
+                . 'teprve čeká. Tohle odeslání už je uzavřené; jak dopadlo, '
                 . 'najdete v historii odeslání.',
             );
         }
@@ -264,7 +264,7 @@ final readonly class PayrollRegistrationTransportService
             throw new \DomainException(
                 'Touhle cestou lze odeslat jen přihlášky a odhlášky '
                 . 'zaměstnanců u ČSSZ (formuláře PREZEC a REGZEC). Tohle '
-                . 'podání patří do jiné agendy — odešlete je z obrazovky '
+                . 'podání patří do jiné agendy; odešlete je z obrazovky '
                 . 'Mzdy → Podání a hlášení.',
             );
         }
@@ -296,7 +296,7 @@ final readonly class PayrollRegistrationTransportService
             // dvojímu odeslání. Kdyby prošel na cizí data, ČSSZ by dostala
             // jiný dokument, než na který se účetní dívá.
             throw new \DomainException(
-                'Odeslání registračního podání se nedá zopakovat — pod '
+                'Odeslání registračního podání se nedá zopakovat; pod '
                 . 'stejným požadavkem je už evidované jiné podání nebo jiná '
                 . 'data. Načtěte kartu zaměstnance znovu a odeslání spusťte '
                 . 'od začátku.',
@@ -371,7 +371,7 @@ final readonly class PayrollRegistrationTransportService
             throw new \DomainException(
                 'Připravené podání neodpovídá formuláři, pod kterým je '
                 . 'vedené (očekává se formulář ' . $document['root'] . '). '
-                . 'Připravte registraci znovu z karty zaměstnance — v tomhle '
+                . 'Připravte registraci znovu z karty zaměstnance; v tomhle '
                 . 'stavu by ji ČSSZ odmítla.',
             );
         }

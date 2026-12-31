@@ -648,7 +648,7 @@ final class PayrollComponentRepository
             if ((string) ($current[$field] ?? '') !== (string) ($value ?? '')) {
                 throw new \DomainException(
                     'Složka je použitá ve schváleném mzdovém vstupu, takže '
-                    . 'v ní nejde měnit „' . $field . '" — podle téhle hodnoty '
+                    . 'v ní nejde měnit „' . $field . '"; podle téhle hodnoty '
                     . 'se už počítalo. Změnu do budoucna zaveďte novou účinnou '
                     . 'verzí složky. Název, konec platnosti a aktivaci upravit '
                     . 'můžete.',

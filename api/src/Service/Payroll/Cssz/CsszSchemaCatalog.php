@@ -80,7 +80,7 @@ final class CsszSchemaCatalog
     {
         $entry = self::MANIFEST[$documentType] ?? null;
         if ($entry === null) {
-            throw new RuntimeException('Požadovaná agenda ČSSZ nemá připnuté XSD.');
+            throw new RuntimeException('Požadovaná agenda ČSSZ nemá předepsané XSD.');
         }
 
         $directory = $this->directory($documentType);
@@ -107,7 +107,7 @@ final class CsszSchemaCatalog
         if (!$manifest['available']) {
             throw new RuntimeException(
                 sprintf(
-                    'Připnutý XSD balíček ČSSZ %s chybí nebo nemá ověřený otisk.',
+                    'Předepsaný XSD balíček ČSSZ %s chybí nebo nemá ověřený otisk.',
                     $documentType,
                 ),
             );
@@ -128,7 +128,7 @@ final class CsszSchemaCatalog
         return dirname(__DIR__, 4) . '/xsd/cssz/' . match ($documentType) {
             self::NEMPRI25 => 'nempri25-1.0',
             self::HZUPN20 => 'hzupn20-1.2',
-            default => throw new RuntimeException('Požadovaná agenda ČSSZ nemá připnuté XSD.'),
+            default => throw new RuntimeException('Požadovaná agenda ČSSZ nemá předepsané XSD.'),
         };
     }
 

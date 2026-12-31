@@ -150,7 +150,7 @@ final class HealthInsuranceSchemaCatalog
             throw new HealthNotificationException(
                 'zp_schema_bundle_missing',
                 sprintf(
-                    'Připnuté XSD %s v repozitáři není nebo má jiný otisk. '
+                    'Předepsané XSD %s v repozitáři není nebo má jiný otisk. '
                     . 'Stáhněte %s (SHA-256 %s) do api/xsd/zp/%s/ a spusťte '
                     . 'podání znovu; schéma se za běhu záměrně nestahuje.',
                     $documentType,

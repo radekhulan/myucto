@@ -62,7 +62,7 @@ final class JmhzBatch
             $batch->packages[$packageKey]['ordinals'][$item->file->packageOrdinal ?? 1] = true;
             if ($item->form->formType === 'S') {
                 $batch->states[$item->key] = self::CANCELLATION;
-                $batch->notes[$item->key] = 'Storno součásti — z formuláře se nic nepřebírá.';
+                $batch->notes[$item->key] = 'Storno součásti: z formuláře se nic nepřebírá.';
                 $key = $item->period() . '|' . $item->form->formGuid;
                 if (!isset($formCancellations[$key])
                     || $item->file->filledAtInstant >= $formCancellations[$key]->file->filledAtInstant

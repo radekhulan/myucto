@@ -700,7 +700,7 @@ final class PayrollRunRepository
                 'frozen_revision_count',
                 'payroll_run_has_revision',
                 'Mzdový běh má schválenou revizi, podle které se už mohlo '
-                    . 'účtovat a podávat — smazat ho nelze. Opravu proveďte '
+                    . 'účtovat a podávat; smazat ho nelze. Opravu proveďte '
                     . 'přes „Vyžádat opravu“ a „Otevřít opravu“.',
             ],
         ] as [$field, $code, $message]) {
@@ -2167,7 +2167,7 @@ final class PayrollRunRepository
         );
         foreach ($snapshot->data['people'] as $person) {
             if (!is_array($person) || !is_array($person['employee'] ?? null)) {
-                throw new \UnexpectedValueException('Snapshot osoby není platný.');
+                throw new \UnexpectedValueException('Podklad osoby není platný.');
             }
             $employeeId = (int) $person['employee']['id'];
             $personInsert->execute([$supplierId, $revisionId, $periodStart, $employeeId]);
@@ -2175,7 +2175,7 @@ final class PayrollRunRepository
                 if (!is_array($employment)
                     || !is_array($employment['employment'] ?? null)
                 ) {
-                    throw new \UnexpectedValueException('Snapshot vztahu není platný.');
+                    throw new \UnexpectedValueException('Podklad vztahu není platný.');
                 }
                 $json = CanonicalJson::encode($employment);
                 $employmentInsert->execute([

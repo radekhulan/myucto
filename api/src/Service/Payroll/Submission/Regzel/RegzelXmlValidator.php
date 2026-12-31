@@ -20,7 +20,7 @@ final readonly class RegzelXmlValidator
         if (!hash_equals(hash('sha256', $expectedXml), hash('sha256', $xml))) {
             throw new RegzelValidationException(
                 'regzel_xml_snapshot_mismatch',
-                'REGZEL XML neodpovídá přesnému zdrojovému snapshotu.',
+                'REGZEL XML neodpovídá přesnému zdrojovému podkladu.',
             );
         }
 
@@ -41,7 +41,7 @@ final readonly class RegzelXmlValidator
             );
             throw new RegzelValidationException(
                 'regzel_xsd_validation_failed',
-                'REGZEL XML neprošlo připnutým XSD: '
+                'REGZEL XML neprošlo předepsaným schématem: '
                     . implode('; ', array_unique($messages)),
             );
         }
@@ -60,7 +60,7 @@ final readonly class RegzelXmlValidator
         ) {
             $this->invalid(
                 'regzel_mapping_unsupported',
-                'REGZEL snapshot používá nepodporovanou verzi mapování.',
+                'REGZEL podklad používá nepodporovanou verzi mapování.',
             );
         }
         if ($snapshot->supplierId <= 0 || $snapshot->officeId <= 0) {
@@ -138,7 +138,7 @@ final readonly class RegzelXmlValidator
         ) {
             $this->invalid(
                 'regzel_source_version_invalid',
-                'REGZEL snapshot nemá úplnou verzi všech zdrojů.',
+                'REGZEL podklad nemá úplnou verzi všech zdrojů.',
             );
         }
     }

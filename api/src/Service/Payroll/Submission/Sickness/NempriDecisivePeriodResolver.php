@@ -183,7 +183,7 @@ final class NempriDecisivePeriodResolver
                 'nempri_probable_income_missing',
                 "Rozhodné období nemá vyměřovací základ nebo aspoň 30 nevyloučených dnů, takže ÚSSZ "
                 . "vychází z pravděpodobné výše příjmu ({$paragraph} zákona č. 187/2006 Sb.). Zadejte ji "
-                . 'u případu — návrh je měsíční hrubá mzda ze smlouvy, u dohody a malého rozsahu '
+                . 'u případu; návrh je měsíční hrubá mzda ze smlouvy, u dohody a malého rozsahu '
                 . 'příjem v měsíci události.',
             );
         }

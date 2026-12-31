@@ -124,7 +124,7 @@ final class JmhzOzpWageXml2027Writer
     {
         self::invalid(
             'jmhz_xml_attribute_unresolved',
-            "Atribut {$attributeId} není ve zmrazeném dokumentu doložený, "
+            "Atribut {$attributeId} není v uloženém dokumentu doložený, "
                 . 'a nesmí se proto doplnit nulou ani nepravdou.',
         );
     }

@@ -104,7 +104,7 @@ final readonly class PayrollSubmissionManualAcceptanceService
         }
         $idempotencyKey = trim($idempotencyKey);
         if (strlen($idempotencyKey) < 8 || strlen($idempotencyKey) > 180) {
-            throw new \InvalidArgumentException('Idempotency klíč musí mít 8 až 180 bajtů.');
+            throw new \InvalidArgumentException('Klíč požadavku musí mít 8 až 180 bajtů.');
         }
         $idempotencyHash = hash('sha256', $idempotencyKey, true);
         $fingerprint = hash('sha256', CanonicalJson::encode([
@@ -143,7 +143,7 @@ final readonly class PayrollSubmissionManualAcceptanceService
                 if ($replay['submission_id'] !== $submissionId
                     || !hash_equals((string) $replay['request_fingerprint'], $fingerprint)
                 ) {
-                    throw new \DomainException('Idempotency klíč už patří jinému ručnímu potvrzení.');
+                    throw new \DomainException('Klíč požadavku už patří jinému ručnímu potvrzení.');
                 }
 
                 return $this->result($replay, $submission, false);

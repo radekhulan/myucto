@@ -193,7 +193,7 @@ final class PayrollSubmissionDetailRepository
 
         $result = [];
         while (($row = $statement->fetch(PDO::FETCH_ASSOC)) !== false) {
-            $row = self::associativeRow($row, 'artefakt podání');
+            $row = self::associativeRow($row, 'soubor podání');
             $result[] = [
                 'id' => self::integer($row, 'id'),
                 'part_id' => self::nullableInteger($row, 'part_id'),

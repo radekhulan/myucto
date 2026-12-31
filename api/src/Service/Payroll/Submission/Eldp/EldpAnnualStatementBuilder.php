@@ -1180,7 +1180,7 @@ final class EldpAnnualStatementBuilder
                 $label = self::monthLabel((string) $periodStart);
                 $events[] = ['period' => (string) $periodStart, 'blocker' => [
                     'code' => 'eldp_employment_dates_missing',
-                    'message' => "Pracovní vztah nemá v revizi za {$label} zmrazené datum nástupu nebo skončení.",
+                    'message' => "Pracovní vztah nemá v revizi za {$label} uložené datum nástupu nebo skončení.",
                     'detail' => ['period_start' => $periodStart],
                 ]];
                 continue;
@@ -1226,7 +1226,7 @@ final class EldpAnnualStatementBuilder
             }
             $blockers[] = [
                 'code' => 'eldp_employment_not_in_revision',
-                'message' => 'Pracovní vztah není ve zmrazené revizi za '
+                'message' => 'Pracovní vztah není v uložené revizi za '
                     . self::monthLabel($periodStart) . '.',
                 'detail' => ['period_start' => $periodStart],
             ];
@@ -1236,7 +1236,7 @@ final class EldpAnnualStatementBuilder
                 $blockers === []
                     ? [[
                         'code' => 'eldp_employment_not_in_revision',
-                        'message' => 'Pracovní vztah není v žádné zmrazené revizi vykazovaného roku.',
+                        'message' => 'Pracovní vztah není v žádné uložené revizi vykazovaného roku.',
                         'detail' => [],
                     ]]
                     : $blockers,
@@ -1499,7 +1499,7 @@ final class EldpAnnualStatementBuilder
         if ($entry === null) {
             $blockers[] = [
                 'code' => 'eldp_employment_not_in_revision',
-                'message' => "Pracovní vztah není ve zmrazené revizi za {$label}.",
+                'message' => "Pracovní vztah není v uložené revizi za {$label}.",
                 'detail' => ['period_start' => $periodStart],
             ];
 
@@ -1538,7 +1538,7 @@ final class EldpAnnualStatementBuilder
         if (!is_array($absences) || !array_is_list($absences)) {
             $blockers[] = [
                 'code' => 'eldp_absences_invalid',
-                'message' => "Absence za {$label} nejsou ve zmrazené revizi seznam.",
+                'message' => "Absence za {$label} nejsou v uložené revizi seznam.",
                 'detail' => ['period_start' => $periodStart],
             ];
 
@@ -2904,7 +2904,7 @@ final class EldpAnnualStatementBuilder
                 . 'bez ní nelze doložit dobu pojištění ani vyměřovací základ.';
         }
         if ($withoutAnySource) {
-            return "Za {$label} není ani schválená mzdová revize, ani převzatý mzdový měsíc — "
+            return "Za {$label} není ani schválená mzdová revize, ani převzatý mzdový měsíc; "
                 . 'bez jednoho z nich nelze doložit dobu pojištění ani vyměřovací základ. '
                 . 'Měsíc doplňte v Mzdy → Kontrola převodu mezd, nebo mzdu spočítejte a schvalte.';
         }
@@ -2993,7 +2993,7 @@ final class EldpAnnualStatementBuilder
             ) {
                 throw new EldpValidationException(
                     'eldp_correction_reference_invalid',
-                    'Opravný evidenční list musí odkazovat na zmrazený opravovaný list.',
+                    'Opravný evidenční list musí odkazovat na uložený opravovaný list.',
                 );
             }
             $type = '5' . substr($correctedType, 1);
@@ -3347,7 +3347,7 @@ final class EldpAnnualStatementBuilder
                 ) {
                     throw new EldpValidationException(
                         'eldp_employment_scope_mismatch',
-                        'Pracovní vztah není ve zmrazené revizi jednoznačný.',
+                        'Pracovní vztah není v uložené revizi jednoznačný.',
                     );
                 }
                 $match = [$employeeId, $entry];
@@ -3478,7 +3478,7 @@ final class EldpAnnualStatementBuilder
         ) {
             throw new EldpValidationException(
                 'eldp_source_hash_mismatch',
-                "Otisk {$label} snapshotu evidenčního listu nesouhlasí.",
+                "Otisk {$label} podkladu evidenčního listu nesouhlasí.",
             );
         }
         $decoded = json_decode($json, true, flags: JSON_THROW_ON_ERROR);

@@ -75,8 +75,8 @@ final readonly class JmhzRejectedSubmissionRefreezeService
             if ($artifact === null) {
                 throw new JmhzXmlException(
                     'jmhz_submission_frozen_payload_missing',
-                    'Podání nemá uloženou zmrazenou datovou větu, takže ho nelze'
-                        . ' znovu zmrazit s novým GUID.',
+                    'Podání nemá uloženou datovou větu, takže ho nelze'
+                        . ' znovu uzamknout s novým GUID.',
                 );
             }
             $documents[] = [
@@ -133,7 +133,7 @@ final readonly class JmhzRejectedSubmissionRefreezeService
             ) {
                 throw new JmhzXmlException(
                     'jmhz_submission_refreeze_identity_mismatch',
-                    'Znovu zmrazené podání nenese očekávaný GUID, variabilní symbol nebo období.',
+                    'Znovu uložené podání nenese očekávaný GUID, variabilní symbol nebo období.',
                 );
             }
 
@@ -194,7 +194,7 @@ final readonly class JmhzRejectedSubmissionRefreezeService
             if (!is_string($result) || $count !== 1) {
                 throw new JmhzXmlException(
                     'jmhz_submission_refreeze_guid_not_unique',
-                    "GUID {$old} není ve zmrazeném podání právě jednou.",
+                    "GUID {$old} není v uloženém podání právě jednou.",
                 );
             }
 
@@ -218,7 +218,7 @@ final readonly class JmhzRejectedSubmissionRefreezeService
         if ($count !== 1) {
             throw new JmhzXmlException(
                 'jmhz_submission_refreeze_filled_at_missing',
-                'Zmrazené podání nenese čas vyplnění.',
+                'Uložené podání nenese čas vyplnění.',
             );
         }
 

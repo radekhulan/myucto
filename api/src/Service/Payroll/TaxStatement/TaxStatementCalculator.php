@@ -85,7 +85,7 @@ final class TaxStatementCalculator
             $warnings[] = sprintf(
                 'V roce byl(o) evidován(o) %d daňový(ch) nerezident(ů). '
                 . 'Příloha č. 2 vyžaduje číslo a typ dokladu totožnosti a typ '
-                . 'zahraničního daňového identifikátoru, které aplikace nevede — '
+                . 'zahraničního daňového identifikátoru, které aplikace nevede; '
                 . 'doplňte ji ručně v EPO.',
                 $basis->nonResidentCount,
             );
@@ -94,7 +94,7 @@ final class TaxStatementCalculator
             if (!$place->isComplete() && $place->headcount > 0) {
                 $warnings[] = sprintf(
                     '%d zaměstnanc(ů) nemá u vztahu vyplněnou obec místa výkonu '
-                    . 'práce — do přílohy č. 1 se nedostali.',
+                    . 'práce; do přílohy č. 1 se nedostali.',
                     $place->headcount,
                 );
             }
@@ -173,7 +173,7 @@ final class TaxStatementCalculator
         // z aplikace ven. Chybějící podklad se proto pojmenuje, ale neblokuje.
         if (!$basis->hasApprovedRun() && $withholding === []) {
             $warnings[] = sprintf(
-                'Za rok %d není žádný schválený mzdový běh — vyúčtování je '
+                'Za rok %d není žádný schválený mzdový běh; vyúčtování je '
                 . 'sestavené jako nulové. Pokud v roce mzdy byly, schvalte '
                 . 'nejdřív mzdové běhy a sestavu vygenerujte znovu.',
                 $basis->year,
@@ -207,7 +207,7 @@ final class TaxStatementCalculator
                 . 'z počátečních stavů převzatých z předchozího programu (tytéž, ze kterých '
                 . 'počítá roční zúčtování i potvrzení o zdanitelných příjmech). Skutečně '
                 . 'odvedenou daň za ně aplikace odvodila jako sražené zálohy snížené '
-                . 'o vyplacené bonusy — ověřte ji proti osobnímu daňovému účtu. Přeplatky '
+                . 'o vyplacené bonusy; ověřte ji proti osobnímu daňovému účtu. Přeplatky '
                 . 'z ročního zúčtování za předchozí rok, které v těchto měsících vyplatil '
                 . 'předchozí program, v převzatých datech nejsou; pokud nějaké byly, doplňte je '
                 . 'po stažení XML ručně v EPO podle výplatních listin předchozího programu.',
@@ -228,7 +228,7 @@ final class TaxStatementCalculator
     {
         if ($minor % 100 !== 0) {
             $warnings[] = sprintf(
-                '%s není v celých korunách (%d h) — do vyúčtování se zaokrouhlil.',
+                '%s není v celých korunách (%d h); do vyúčtování se zaokrouhlil.',
                 ucfirst($label),
                 $minor,
             );

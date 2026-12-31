@@ -283,7 +283,7 @@ final class PayrollStandbyInputMaterializer
             throw PayrollSurchargeException::of(
                 'inputs_locked',
                 'Mzdové vstupy období jsou uzamčené mzdovým během. Odměnu za pohotovost do nich '
-                . 'promítnout nelze — otevřete běh znovu a schválení docházky zopakujte.',
+                . 'promítnout nelze; otevřete běh znovu a schválení docházky zopakujte.',
             );
         }
     }

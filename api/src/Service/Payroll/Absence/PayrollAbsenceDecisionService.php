@@ -533,7 +533,7 @@ final class PayrollAbsenceDecisionService
         return new PayrollAbsenceDecisionException(
             'absence_average_missing',
             'Schválení téhle nepřítomnosti počítá náhradu z průměrného '
-            . 'výdělku — doplňte schválený průměr za čtvrtletí, do kterého '
+            . 'výdělku; doplňte schválený průměr za čtvrtletí, do kterého '
             . 'spadá ' . $absence['date_from'] . ' (záložka Průměry). '
             . 'Absence zůstává uložená, nic se neztratí.',
         );

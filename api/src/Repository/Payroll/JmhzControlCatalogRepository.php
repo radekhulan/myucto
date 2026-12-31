@@ -397,7 +397,7 @@ final class JmhzControlCatalogRepository
                 'parameters' => $this->rows($payload, 'parameters'),
             ])
         ) {
-            throw new \UnexpectedValueException('Uložený katalog kontrol JMHZ neodpovídá manifestu.');
+            throw new \UnexpectedValueException('Uložený katalog kontrol JMHZ neodpovídá soupisu.');
         }
     }
 
@@ -427,13 +427,13 @@ final class JmhzControlCatalogRepository
     private function decodedManifest(mixed $value): array
     {
         if (!is_string($value)) {
-            throw new \UnexpectedValueException('Manifest JMHZ není text.');
+            throw new \UnexpectedValueException('Soupis JMHZ není text.');
         }
         $decoded = json_decode($value, true, 512, JSON_THROW_ON_ERROR);
         if (!is_array($decoded) || !is_string($decoded['manifest_sha256'] ?? null)
             || !is_array($decoded['payload'] ?? null)
         ) {
-            throw new \UnexpectedValueException('Manifest JMHZ má neplatnou strukturu.');
+            throw new \UnexpectedValueException('Soupis JMHZ má neplatnou strukturu.');
         }
 
         return ['manifest_sha256' => $decoded['manifest_sha256'], 'payload' => $decoded['payload']];

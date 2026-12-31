@@ -46,7 +46,7 @@ final class PayrollControlTotalsCalculator
                 !== 'payroll-run-result.v2'
         ) {
             throw new \DomainException(
-                'Kontrolní součty vyžadují úplný mzdový snapshot v2.',
+                'Kontrolní součty vyžadují úplný mzdový podklad v2.',
             );
         }
         $inputHash = hash(
@@ -143,7 +143,7 @@ final class PayrollControlTotalsCalculator
                     || isset($seenEmployments[$employmentId])
                 ) {
                     throw new \DomainException(
-                        "Výsledek vztahu {$employmentId} neodpovídá zmrazenému vstupu.",
+                        "Výsledek vztahu {$employmentId} neodpovídá uloženému vstupu.",
                     );
                 }
                 $seenEmployments[$employmentId] = true;
@@ -222,7 +222,7 @@ final class PayrollControlTotalsCalculator
         sort($actualEmploymentIds, SORT_NUMERIC);
         if ($expectedEmploymentIds !== $actualEmploymentIds) {
             throw new \DomainException(
-                'Výsledek nepokrývá přesně všechny zmrazené pracovní vztahy.',
+                'Výsledek nepokrývá přesně všechny uložené pracovní vztahy.',
             );
         }
         if ($this->metrics(
@@ -363,7 +363,7 @@ final class PayrollControlTotalsCalculator
             );
             if (isset($seenEmployees[$employeeId])) {
                 throw new \DomainException(
-                    "Zmrazený vstup obsahuje osobu {$employeeId} vícekrát.",
+                    "Uložený vstup obsahuje osobu {$employeeId} vícekrát.",
                 );
             }
             $seenEmployees[$employeeId] = true;
@@ -385,7 +385,7 @@ final class PayrollControlTotalsCalculator
                 );
                 if (isset($result[$employmentId])) {
                     throw new \DomainException(
-                        "Zmrazený vstup obsahuje vztah {$employmentId} vícekrát.",
+                        "Uložený vstup obsahuje vztah {$employmentId} vícekrát.",
                     );
                 }
                 $result[$employmentId] = [

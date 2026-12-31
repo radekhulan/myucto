@@ -145,15 +145,15 @@ final class PayrollRegistrationA1MasterDataFields
     private const BLOCKED = [
         'employment.actual_start_on' =>
             'Skutečné datum nástupu je den, ke kterému se celá registrace '
-            . 'zmrazuje. Kdyby ho zápis z tohohle formuláře posunul, profil by '
+            . 'uzamyká. Kdyby ho zápis z tohohle formuláře posunul, profil by '
             . 'zůstal uložený k jinému dni, než ke kterému patří. Opravte '
             . 'datum na kartě pracovního vztahu a formulář otevřete znovu.',
         'employment.small_scale' =>
             'Zaměstnání malého rozsahu se v evidenci nevede jako samostatný '
-            . 'příznak — plyne z druhu pracovního vztahu. Změňte druh vztahu '
+            . 'příznak; plyne z druhu pracovního vztahu. Změňte druh vztahu '
             . 'na kartě pracovního vztahu.',
         'foreign_legislation.applies' =>
-            'Příznak zahraniční legislativy se v evidenci nevede samostatně — '
+            'Příznak zahraniční legislativy se v evidenci nevede samostatně; '
             . 'plyne z toho, jestli je vyplněný stát. Zapište do kmenových dat '
             . 'stát zahraniční legislativy.',
         'foreign_worker.permit_from' =>

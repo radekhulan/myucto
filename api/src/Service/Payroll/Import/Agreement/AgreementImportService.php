@@ -197,7 +197,7 @@ final class AgreementImportService
                 }
                 $results[] = [
                     'outcome' => 'failed',
-                    'message' => 'Dohodu se nepodařilo založit kvůli kolizi údajů — například rodné číslo už má jiná osoba.',
+                    'message' => 'Dohodu se nepodařilo založit kvůli kolizi údajů, například rodné číslo už má jiná osoba.',
                 ] + $base;
             }
         }

@@ -51,7 +51,7 @@ final readonly class JmhzAnnualEvidenceService
     ): array {
         if (!$this->db->pdo()->inTransaction()) {
             throw new \LogicException(
-                'Zmrazení negativních ročních skutečností JMHZ vyžaduje aktivní transakci.',
+                'Uzamčení negativních ročních skutečností JMHZ vyžaduje aktivní transakci.',
             );
         }
         $taxYear = $reportYear - 1;
@@ -85,7 +85,7 @@ final readonly class JmhzAnnualEvidenceService
                 && isset($latestDocuments[$employeeId][AnnualSettlementSnapshotBuilder::PURPOSE])
             ) {
                 throw new \DomainException(
-                    'Neměnná revize ročního zúčtování nemá odpovídající rejstříkový výsledek.',
+                    'Uložená revize ročního zúčtování nemá odpovídající rejstříkový výsledek.',
                 );
             }
             $settlement = $this->settlementSnapshot(
@@ -391,7 +391,7 @@ final readonly class JmhzAnnualEvidenceService
             || ($revision['tax_year'] ?? null) !== $taxYear
             || ($revision['purpose'] ?? null) !== AnnualSettlementSnapshotBuilder::PURPOSE
         ) {
-            throw new \DomainException('Výsledek ročního zúčtování neodkazuje na platnou neměnnou revizi.');
+            throw new \DomainException('Výsledek ročního zúčtování neodkazuje na platnou uloženou revizi.');
         }
         $snapshot = $this->decrypt(
             $revision,
@@ -400,7 +400,7 @@ final readonly class JmhzAnnualEvidenceService
         if (($snapshot['schema_version'] ?? null) !== AnnualSettlementSnapshotBuilder::SCHEMA_VERSION
             || ($snapshot['tax_year'] ?? null) !== $taxYear
         ) {
-            throw new \DomainException('Neměnná revize ročního zúčtování má nepodporovaný obsah.');
+            throw new \DomainException('Uložená revize ročního zúčtování má nepodporovaný obsah.');
         }
         $result = $this->object($snapshot['result'] ?? null, 'result');
         if (($result['performed'] ?? null) !== true) {
@@ -414,7 +414,7 @@ final readonly class JmhzAnnualEvidenceService
             if (!is_int($outcome[$outcomeKey] ?? null)
                 || ($result[$resultKey] ?? null) !== $outcome[$outcomeKey]
             ) {
-                throw new \DomainException('Rejstřík a neměnná revize ročního zúčtování si odporují.');
+                throw new \DomainException('Rejstřík a uložená revize ročního zúčtování si odporují.');
             }
         }
         $settledOn = $this->text($snapshot, 'settled_on');
@@ -456,7 +456,7 @@ final readonly class JmhzAnnualEvidenceService
             || ($snapshot['purpose'] ?? null) !== $purpose
             || ($snapshot['tax_year'] ?? null) !== $taxYear
         ) {
-            throw new \DomainException('Neměnná revize potvrzení o srážkové dani má nepodporovaný obsah.');
+            throw new \DomainException('Uložená revize potvrzení o srážkové dani má nepodporovaný obsah.');
         }
 
         return [
@@ -494,11 +494,11 @@ final readonly class JmhzAnnualEvidenceService
             $this->hash($revision, 'snapshot_hash'),
             $this->sensitiveData->keyedFingerprint($json, $fingerprintDomain, $supplierId),
         )) {
-            throw new \DomainException('Otisk neměnného ročního zdroje JMHZ nesouhlasí.');
+            throw new \DomainException('Otisk uloženého ročního zdroje JMHZ nesouhlasí.');
         }
         $snapshot = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
         if (!is_array($snapshot) || array_is_list($snapshot)) {
-            throw new \DomainException('Neměnný roční zdroj JMHZ není objekt.');
+            throw new \DomainException('Uložený roční zdroj JMHZ není objekt.');
         }
 
         return $snapshot;

@@ -308,7 +308,7 @@ final class PayrollAccidentInsuranceLiabilityMaterializer
                                 . 'vyměřovacího základu (roční maximum podle § 15a). '
                                 . 'Zákonné pojištění odpovědnosti se počítá ze základu '
                                 . 'bez ročního maxima, takže je předepsaná částka nižší, '
-                                . 'než má být. Rozdíl doplňte opravnou revizí — přepsat '
+                                . 'než má být. Rozdíl doplňte opravnou revizí; přepsat '
                                 . 'už předepsaný závazek na místě by smazalo stopu, '
                                 . 'podle které se dohledá, co se pojišťovně poslalo.',
                         default =>
@@ -962,7 +962,7 @@ final class PayrollAccidentInsuranceLiabilityMaterializer
                 || $state['target_snapshot'] !== $target
             ) {
                 throw new \DomainException(
-                    'Řetězec zákonného pojištění odpovědnosti změnil zmrazený cíl.',
+                    'Řetězec zákonného pojištění odpovědnosti změnil uložený cíl.',
                 );
             }
             $signed = $row['direction'] === 'outgoing'

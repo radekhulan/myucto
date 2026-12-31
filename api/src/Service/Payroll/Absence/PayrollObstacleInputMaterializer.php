@@ -297,7 +297,7 @@ final class PayrollObstacleInputMaterializer
         ?int $userId,
     ): int {
         if ($originalInput['component_snapshot_json'] === null || $originalInput['component_snapshot_hash'] === null) {
-            throw new \DomainException('Původní vstup náhrady mzdy za překážku nemá zmrazenou klasifikaci.');
+            throw new \DomainException('Původní vstup náhrady mzdy za překážku nemá uloženou klasifikaci.');
         }
         $snapshot = CanonicalJson::encode([
             'kind' => 'obstacle_compensation_reversal.v1',

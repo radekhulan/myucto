@@ -156,7 +156,7 @@ final class PayrollAbsenceValidator
             $boundary = self::nextQuarterStart($from);
             $lastOfQuarter = $boundary->modify('-1 day')->format('Y-m-d');
             throw new \InvalidArgumentException(sprintf(
-                'Nepřítomnost s náhradou mzdy nesmí přejít přes konec čtvrtletí — '
+                'Nepřítomnost s náhradou mzdy nesmí přejít přes konec čtvrtletí; '
                 . 'průměrný výdělek se zjišťuje k prvnímu dni čtvrtletí '
                 . '(§ 354 odst. 1 ZP). Zapište ji dvakrát: %s – %s a %s – %s.',
                 $from,
@@ -267,7 +267,7 @@ final class PayrollAbsenceValidator
         $kind = is_string($rawKind) ? PayrollObstacleKind::tryFrom(trim($rawKind)) : null;
         if ($kind === null) {
             throw new \InvalidArgumentException(
-                'Vyberte druh překážky — podle něj se určí, jaká náhrada mzdy přísluší.',
+                'Vyberte druh překážky; podle něj se určí, jaká náhrada mzdy přísluší.',
             );
         }
         if ($kind->absenceType() !== $type) {
@@ -299,7 +299,7 @@ final class PayrollAbsenceValidator
                 : ($kind === PayrollObstacleKind::OtherPaidEmployee
                     ? 'U jiné placené překážky uveďte, co ji zakládá (vnitřní předpis, kolektivní smlouva, '
                         . 'zvláštní zákon).'
-                    : 'Sazba se liší od tabulkové — uveďte důvod (například vnitřní předpis nebo dohodu).'));
+                    : 'Sazba se liší od tabulkové; uveďte důvod (například vnitřní předpis nebo dohodu).'));
         }
 
         return [$kind, $rate, $reason];

@@ -361,7 +361,7 @@ final class PayrollPostingBatchRepository
             "Mzdový předpis za období do {$payrollPeriodEnd} by se zaúčtoval "
             . "k {$entryDate}, tedy do jiného účetního roku ({$entryFiscalYear} "
             . "místo {$payrollFiscalYear}). Časová souvislost nákladu podle § 3 "
-            . 'odst. 1 zákona o účetnictví to nedovoluje — otevřete účetní '
+            . 'odst. 1 zákona o účetnictví to nedovoluje; otevřete účetní '
             . 'období mzdy, nebo mzdu zaúčtujte ručně jako dohadnou položku.',
         );
     }

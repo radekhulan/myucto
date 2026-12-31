@@ -81,7 +81,7 @@ final class JmhzCsszEncryption
         ) {
             throw new JmhzTransportException(
                 'jmhz_encryption_certificate_untrusted',
-                'Šifrovací certifikát ČSSZ nemá připnutý otisk.',
+                'Šifrovací certifikát ČSSZ nemá předepsaný otisk.',
             );
         }
 

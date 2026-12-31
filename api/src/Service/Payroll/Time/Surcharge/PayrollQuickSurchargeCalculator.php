@@ -184,7 +184,7 @@ final class PayrollQuickSurchargeCalculator
                 'holiday_arrangement_missing' => sprintf(
                     'Za práci ve svátek se podle § 115 odst. 1 poskytuje náhradní volno; '
                     . 'příplatek náleží jen tehdy, byl-li sjednán. U tohoto pracovního '
-                    . 'vztahu sjednán není, takže hodiny o svátku (%s) tu zadat nelze — '
+                    . 'vztahu sjednán není, takže hodiny o svátku (%s) tu zadat nelze; '
                     . 'nejdřív doplňte zásadu příplatků na kartě vztahu.',
                     $periodStart,
                 ),

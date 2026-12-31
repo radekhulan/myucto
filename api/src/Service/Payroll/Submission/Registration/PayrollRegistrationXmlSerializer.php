@@ -102,7 +102,7 @@ final class PayrollRegistrationXmlSerializer
                 PayrollRegistrationFieldVocabulary::action(
                     $payload->interaction->documentType,
                     $payload->interaction->actionCode,
-                ) . ' se v této kombinaci nepodává — appka umí jen podání '
+                ) . ' se v této kombinaci nepodává; aplikace umí jen podání '
                     . 'z nabídky u pracovního vztahu. Vyberte druh podání znovu '
                     . 'z nabídky.',
             );
@@ -212,7 +212,7 @@ final class PayrollRegistrationXmlSerializer
             throw new PayrollRegistrationXmlException(
                 'registration_regzec_a1_foreign_insurance_missing',
                 'Přihlášení zaměstnance s druhem činnosti „N" (smluvní '
-                    . 'zaměstnanec) musí nést cizozemského nositele pojištění — '
+                    . 'zaměstnanec) musí nést cizozemského nositele pojištění; '
                     . 'bez něj ho ČSSZ nepřijme. V profilu registrace vyplňte '
                     . 'oddíl Cizozemský nositel pojištění (specifikace a stát) '
                     . 'a uložte ho.'
@@ -738,7 +738,7 @@ final class PayrollRegistrationXmlSerializer
                     default => throw new PayrollRegistrationXmlException(
                         'registration_identity_invalid',
                         PayrollRegistrationFieldVocabulary::label('sex')
-                            . ' musí být muž, nebo žena — ČSSZ jinou hodnotu '
+                            . ' musí být muž, nebo žena; ČSSZ jinou hodnotu '
                             . 'nepřijímá. '
                             . PayrollRegistrationFieldVocabulary::describe('sex'),
                     ),
@@ -1259,7 +1259,7 @@ final class PayrollRegistrationXmlSerializer
                 default => throw new PayrollRegistrationXmlException(
                     'registration_identity_invalid',
                     PayrollRegistrationFieldVocabulary::label('sex')
-                        . ' musí být muž, nebo žena — ČSSZ jinou hodnotu '
+                        . ' musí být muž, nebo žena; ČSSZ jinou hodnotu '
                         . 'nepřijímá. '
                         . PayrollRegistrationFieldVocabulary::describe('sex'),
                 ),
@@ -1366,7 +1366,7 @@ final class PayrollRegistrationXmlSerializer
                 'registration_identity_invalid',
                 PayrollRegistrationFieldVocabulary::label($key)
                     . ' je v evidenci osoby uložený prázdný. Buď ho doplňte, '
-                    . 'nebo ho nechte úplně nevyplněný — prázdná hodnota '
+                    . 'nebo ho nechte úplně nevyplněný; prázdná hodnota '
                     . 'ČSSZ neprojde. '
                     . PayrollRegistrationFieldVocabulary::describe($key)
                     . PayrollRegistrationFieldVocabulary::reference($key),
@@ -1392,7 +1392,7 @@ final class PayrollRegistrationXmlSerializer
                 'registration_prezec_identifier_required',
                 'Rodné číslo ani evidenční číslo pojištěnce (EČP) nejsou '
                     . 'vyplněné. Částečné přihlášení před nástupem (PREZEC) '
-                    . 'se bez jednoho z nich podat nedá — rodné číslo má 9 '
+                    . 'se bez jednoho z nich podat nedá; rodné číslo má 9 '
                     . 'nebo 10 číslic bez lomítka. Údaj doplňte na '
                     . PayrollRegistrationFieldVocabulary::WHERE_IDENTIFIERS
                     . '; pokud zaměstnanec ani jedno nemá, podejte místo toho '

@@ -656,7 +656,7 @@ final class PayrollInstitutionAccountRepository
         $pending = (int) $statement->fetchColumn();
         if ($pending > 0) {
             throw new \InvalidArgumentException(sprintf(
-                'Kód instituce u tohoto účtu nelze změnit — odkazují se na něj'
+                'Kód instituce u tohoto účtu nelze změnit; odkazují se na něj'
                 . ' platební závazky (%d), které ještě nejsou v platební'
                 . ' dávce, a přejmenování by je shodilo až u přípravy plateb.'
                 . ' Připravte a odešlete dávku, nebo závazky stornujte'

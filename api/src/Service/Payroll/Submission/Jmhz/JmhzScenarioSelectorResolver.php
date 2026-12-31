@@ -238,6 +238,6 @@ final class JmhzScenarioSelectorResolver
                 return $row;
             }
         }
-        throw new \UnexpectedValueException('Zdrojový katalog scénářů JMHZ nemá připnutý řádek.');
+        throw new \UnexpectedValueException('Zdrojový katalog scénářů JMHZ nemá předepsaný řádek.');
     }
 }

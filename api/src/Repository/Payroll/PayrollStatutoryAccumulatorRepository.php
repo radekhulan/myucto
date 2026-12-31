@@ -90,7 +90,7 @@ final class PayrollStatutoryAccumulatorRepository
         }
         if ($idempotencyKey === '') {
             throw new \InvalidArgumentException(
-                'Opening balance vyžaduje idempotency klíč.',
+                'Opening balance vyžaduje klíč požadavku.',
             );
         }
         if ($replacesOpeningId !== null && $replacesOpeningId <= 0) {
@@ -132,7 +132,7 @@ final class PayrollStatutoryAccumulatorRepository
                 return $this->replayedId(
                     $existing,
                     $recordHash,
-                    'Idempotency klíč už používá jiný opening balance.',
+                    'Klíč požadavku už používá jiný opening balance.',
                 );
             }
 
@@ -188,7 +188,7 @@ final class PayrollStatutoryAccumulatorRepository
                     return $this->replayedId(
                         $replayed,
                         $recordHash,
-                        'Idempotency klíč už používá jiný opening balance.',
+                        'Klíč požadavku už používá jiný opening balance.',
                         $e,
                     );
                 }
@@ -255,7 +255,7 @@ final class PayrollStatutoryAccumulatorRepository
             }
             if ($personResult['result_snapshot_hash'] !== $sourceResultHash) {
                 throw new \DomainException(
-                    'Hash příspěvku neodpovídá neměnnému zákonnému výsledku osoby.',
+                    'Hash příspěvku neodpovídá uloženému zákonnému výsledku osoby.',
                 );
             }
             $periodStart = (string) $revision['period_start'];
@@ -1062,7 +1062,7 @@ final class PayrollStatutoryAccumulatorRepository
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!is_array($row)) {
             throw new PayrollStatutoryAccumulatorUnavailableException(
-                'Revize nemá neměnný zákonný výsledek osoby pro zadaný druh výpočtu.',
+                'Revize nemá uložený zákonný výsledek osoby pro zadaný druh výpočtu.',
             );
         }
 

@@ -89,7 +89,7 @@ final class AnnualTaxCertificateService implements AnnualTaxCertificateGenerator
                     !== $prepared['document']->issuedAt
                 ) {
                     throw new \RuntimeException(
-                        'Archivní datum vydání neodpovídá zmrazenému snapshotu.',
+                        'Archivní datum vydání neodpovídá uloženému podkladu.',
                     );
                 }
                 if ($beforeCommit !== null) {
@@ -189,7 +189,7 @@ final class AnnualTaxCertificateService implements AnnualTaxCertificateGenerator
             || (int) $value <= 0
         ) {
             throw new \UnexpectedValueException(
-                'Roční daňový snapshot nemá platné ID.',
+                'Roční daňový podklad nemá platné ID.',
             );
         }
 

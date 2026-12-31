@@ -266,7 +266,7 @@ final class PayrollRunDeductionLedgerApprover
                     )
                 ) {
                     throw new \DomainException(
-                        'Dohoda o srážce změnila v neměnném snapshotu vlastníka.',
+                        'Dohoda o srážce změnila v uloženém podkladu vlastníka.',
                     );
                 }
                 $target = $currentTargets[$key] ?? 0;
@@ -436,7 +436,7 @@ final class PayrollRunDeductionLedgerApprover
                 $key = self::key($employeeId, $agreementId);
                 if (isset($result[$key])) {
                     throw new \DomainException(
-                        'Snapshot obsahuje dohodu o srážce vícekrát.',
+                        'Podklad obsahuje dohodu o srážce vícekrát.',
                     );
                 }
                 self::nonNegativeInt(
@@ -531,7 +531,7 @@ final class PayrollRunDeductionLedgerApprover
                     || $unapplied !== $requested - $applied
                 ) {
                     throw new \DomainException(
-                        'Výsledek srážky neodpovídá neměnnému vstupnímu snapshotu.',
+                        'Výsledek srážky neodpovídá uloženému vstupnímu podkladu.',
                     );
                 }
                 $targets[$key] = $applied;

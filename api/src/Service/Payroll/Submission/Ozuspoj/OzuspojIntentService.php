@@ -129,7 +129,7 @@ final readonly class OzuspojIntentService
         if ($overlapping !== []) {
             throw new OzuspojException(
                 'ozuspoj_intent_overlaps',
-                'Za tuhle osobu už je na překrývající se období evidovaný záměr. Slevu lze podle § 7a odst. 2 uplatnit jen z jednoho zaměstnání u téhož zaměstnavatele — ukončete nejdřív ten stávající.',
+                'Za tuhle osobu už je na překrývající se období evidovaný záměr. Slevu lze podle § 7a odst. 2 uplatnit jen z jednoho zaměstnání u téhož zaměstnavatele; ukončete nejdřív ten stávající.',
             );
         }
         $osszCode = $this->osszCode($context);
@@ -594,7 +594,7 @@ final readonly class OzuspojIntentService
         if ($acceptedOn === null) {
             throw new OzuspojException(
                 'ozuspoj_accepted_on_required',
-                'Zapsat přijetí lze jen se dnem doručení oznámení ČSSZ — na něm podle § 7a odst. 5 stojí nárok.',
+                'Zapsat přijetí lze jen se dnem doručení oznámení ČSSZ; na něm podle § 7a odst. 5 stojí nárok.',
             );
         }
         $this->assertDate($acceptedOn);
@@ -652,7 +652,7 @@ final readonly class OzuspojIntentService
         if ($text === '') {
             throw new OzuspojException(
                 'ozuspoj_rejection_reason_required',
-                'U odmítnutého záměru musí zůstat důvod z protokolu ČSSZ — bez něj nikdo nepozná, jestli byl první jiný zaměstnavatel.',
+                'U odmítnutého záměru musí zůstat důvod z protokolu ČSSZ; bez něj nikdo nepozná, jestli byl první jiný zaměstnavatel.',
             );
         }
 

@@ -522,7 +522,7 @@ final class EldpExcludedPeriodDeriver
                 $blockers[] = [
                     'code' => 'eldp_absence_kind_unsupported',
                     'message' => "Absence #{$absenceId} ({$type}) v období {$periodLabel} nemá doložený "
-                        . 'způsob zápisu do evidenčního listu — '
+                        . 'způsob zápisu do evidenčního listu; '
                         . self::UNSUPPORTED_TYPES[$type] . '.',
                     'detail' => [
                         'absence_id' => $absenceId,

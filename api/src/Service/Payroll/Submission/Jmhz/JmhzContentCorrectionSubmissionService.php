@@ -923,7 +923,7 @@ final readonly class JmhzContentCorrectionSubmissionService
             $environment,
         );
         if ($artifact === null || $artifact['submission_id'] !== $submission['id'] || $artifact['part_id'] === null) {
-            throw new JmhzXmlException('jmhz_submission_replay_mismatch', 'Zmrazený artefakt obsahové opravy chybí nebo neodpovídá podání.');
+            throw new JmhzXmlException('jmhz_submission_replay_mismatch', 'Uložený soubor obsahové opravy chybí nebo neodpovídá podání.');
         }
         $rootId = $submission['corrects_submission_id'] ?? null;
         if (!is_int($rootId) || $rootId <= 0) {

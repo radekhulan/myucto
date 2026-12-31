@@ -60,7 +60,7 @@ final class AverageEarningsSnapshotBuilder
     ): array {
         if (!$this->db->pdo()->inTransaction()) {
             throw new \LogicException(
-                'Snapshot průměrného výdělku vyžaduje aktivní transakci.',
+                'Podklad průměrného výdělku vyžaduje aktivní transakci.',
             );
         }
         if ($supplierId <= 0 || $employmentId <= 0 || $actorUserId <= 0) {
@@ -115,7 +115,7 @@ final class AverageEarningsSnapshotBuilder
             throw new EmploymentExitReadinessException(
                 'average_earnings_snapshot_missing',
                 sprintf(
-                    'Pro rozhodné období %d/Q%d chybí schválený snapshot '
+                    'Pro rozhodné období %d/Q%d chybí schválený podklad '
                         . 'průměrného výdělku. Nejprve ho založte a schvalte '
                         . 'v Mzdy → Absence a dovolená, záložka Průměrný výdělek.',
                     $decisiveYear,
@@ -321,7 +321,7 @@ final class AverageEarningsSnapshotBuilder
         if ($average === null) {
             throw new EmploymentExitReadinessException(
                 'average_earnings_snapshot_missing',
-                'Pro rozhodné období chybí schválený snapshot průměrného '
+                'Pro rozhodné období chybí schválený podklad průměrného '
                     . 'výdělku.',
             );
         }
@@ -447,7 +447,7 @@ final class AverageEarningsSnapshotBuilder
             || ($snapshot['mapping_version'] ?? null) !== self::MAPPING_VERSION
         ) {
             throw new \DomainException(
-                'Snapshot průměrného výdělku má nepodporované schéma.',
+                'Podklad průměrného výdělku má nepodporované schéma.',
             );
         }
         $purpose = self::text($snapshot, 'purpose');
@@ -560,17 +560,17 @@ final class AverageEarningsSnapshotBuilder
         );
         if (!hash_equals(self::hash($revision, 'snapshot_hash'), $expected)) {
             throw new \DomainException(
-                'Otisk snapshotu průměrného výdělku nesouhlasí.',
+                'Otisk podkladu průměrného výdělku nesouhlasí.',
             );
         }
         $decoded = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
         if (!is_array($decoded) || array_is_list($decoded)) {
             throw new \DomainException(
-                'Snapshot průměrného výdělku není objekt.',
+                'Podklad průměrného výdělku není objekt.',
             );
         }
 
-        return self::normalizeObject($decoded, 'Snapshot průměrného výdělku');
+        return self::normalizeObject($decoded, 'Podklad průměrného výdělku');
     }
 
     public static function encryptionContext(
@@ -661,7 +661,7 @@ final class AverageEarningsSnapshotBuilder
     {
         $value = $row[$field] ?? null;
         if (!is_string($value) || $value === '') {
-            throw new \DomainException("Pole {$field} ve snapshotu chybí.");
+            throw new \DomainException("Pole {$field} v podkladu chybí.");
         }
 
         return $value;
@@ -672,7 +672,7 @@ final class AverageEarningsSnapshotBuilder
     {
         $value = $row[$field] ?? null;
         if ($value !== null && !is_string($value)) {
-            throw new \DomainException("Pole {$field} ve snapshotu není text.");
+            throw new \DomainException("Pole {$field} v podkladu není text.");
         }
 
         return $value;

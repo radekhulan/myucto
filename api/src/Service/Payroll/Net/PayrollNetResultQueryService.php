@@ -354,7 +354,7 @@ final class PayrollNetResultQueryService
                     $priority,
                 ),
                 default => throw new \DomainException(
-                    'Zmrazené výplatní pravidlo má nepodporovaný typ alokace.',
+                    'Uložené výplatní pravidlo má nepodporovaný typ alokace.',
                 ),
             };
         }

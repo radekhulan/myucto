@@ -59,7 +59,7 @@ final class EldpManualCompletionService
         }
         $idempotencyKey = trim($idempotencyKey);
         if (strlen($idempotencyKey) < 8 || strlen($idempotencyKey) > 190) {
-            throw new \InvalidArgumentException('Idempotency klíč musí mít 8 až 190 bajtů.');
+            throw new \InvalidArgumentException('Klíč požadavku musí mít 8 až 190 bajtů.');
         }
         $idempotencyHash = hash('sha256', $idempotencyKey, true);
 
@@ -104,7 +104,7 @@ final class EldpManualCompletionService
                 ) {
                     throw new EldpManualCompletionException(
                         'eldp_manual_completion_frozen',
-                        'Idempotency klíč ELDP už je neměnně spojený s jiným výsledkem.',
+                        'Klíč požadavku ELDP už je spojený s jiným výsledkem.',
                         409,
                     );
                 }
@@ -161,7 +161,7 @@ final class EldpManualCompletionService
                 if (!hash_equals($existing['request_fingerprint'], $requestFingerprint)) {
                     throw new EldpManualCompletionException(
                         'eldp_manual_completion_frozen',
-                        'Tento doložený stav ELDP už je neměnně uložen s jinými údaji.',
+                        'Tento doložený stav ELDP už je uložen s jinými údaji.',
                         409,
                     );
                 }

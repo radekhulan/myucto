@@ -327,7 +327,7 @@ final class PayrollRegistrationIdentityRequirements
         return [
             'field' => 'identifier.value',
             'label' => 'Rodné číslo nebo EČP',
-            'message' => 'Rodné číslo nebo EČP chybí — '
+            'message' => 'Rodné číslo nebo EČP chybí; '
                 . ($agenda === self::AGENDA_REGZEC
                     ? 'u zaměstnance s českým státním občanstvím ho přihláška REGZEC A1 vyžaduje'
                     : 'částečné přihlášení PREZEC bez něj nejde podat')

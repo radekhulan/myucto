@@ -299,7 +299,7 @@ final class RegistrationImportPlanner
                 . '“ import neumí přiřadit k druhu pracovního vztahu. Založte osobu ručně.');
         }
         if ($record->documentType === 'PREZEC26') {
-            $plan['warnings'][] = 'Částečné přihlášení druh vztahu neuvádí — osoba se založí s pracovním '
+            $plan['warnings'][] = 'Částečné přihlášení druh vztahu neuvádí; osoba se založí s pracovním '
                 . 'poměrem. Jde-li o dohodu, opravte druh na kartě vztahu akcí Opravit druh vztahu.';
         }
         $this->derivedStartWarnings($plan, $record);
@@ -331,7 +331,7 @@ final class RegistrationImportPlanner
             $plan['_steps']['ecp'] = $ecp;
             $this->change($plan, 'ecp', 'Evidenční číslo pojištěnce (EČP)', null, $this->maskedBirthNumber($ecp));
         } elseif ($birthNumber === null && $this->validVcp($record) === null) {
-            $plan['warnings'][] = 'Rodné číslo se z věty nepřevezme — doplňte ho na kartě osoby.';
+            $plan['warnings'][] = 'Rodné číslo se z věty nepřevezme; doplňte ho na kartě osoby.';
         }
         $vcp = $this->validVcp($record);
         if ($vcp !== null) {
@@ -413,7 +413,7 @@ final class RegistrationImportPlanner
                 if ($start === null || $relationType === null) {
                     $plan['operation'] = 'create_employment';
 
-                    return $this->finish($plan, 'Osoba v evidenci je, ale nový vztah z věty založit nejde — '
+                    return $this->finish($plan, 'Osoba v evidenci je, ale nový vztah z věty založit nejde; '
                         . 'chybí datum nástupu nebo druh vztahu. Založte vztah ručně na kartě osoby.');
                 }
                 $plan['_steps']['create_employment'] = [
@@ -424,7 +424,7 @@ final class RegistrationImportPlanner
                 $this->change($plan, 'relation_type', 'Nový pracovní vztah', null, $relationType);
                 $this->change($plan, 'start_on', 'Nástup', null, $start);
                 if ($record->documentType === 'PREZEC26') {
-                    $plan['warnings'][] = 'Částečné přihlášení druh vztahu neuvádí — vztah se založí jako '
+                    $plan['warnings'][] = 'Částečné přihlášení druh vztahu neuvádí; vztah se založí jako '
                         . 'pracovní poměr. Jde-li o dohodu, změňte ho na kartě.';
                 }
                 $this->derivedStartWarnings($plan, $record);
@@ -864,7 +864,7 @@ final class RegistrationImportPlanner
             $current = self::text($identity[$field] ?? null);
             if (!$placeholder && $value !== null && $current !== null && $current !== $value) {
                 $plan['warnings'][] = ($field === 'first_name' ? 'Jméno' : 'Příjmení')
-                    . " ve větě ({$value}) se liší od evidence ({$current}). Import ho nemění — "
+                    . " ve větě ({$value}) se liší od evidence ({$current}). Import ho nemění; "
                     . 'jde-li o skutečnou změnu, zapište ji na kartě osoby.';
             }
         }
@@ -1395,7 +1395,7 @@ final class RegistrationImportPlanner
         }
         if ($sourceKind() === 'trusted_receipt') {
             $plan['blocker'] = "{$label} ve větě se liší od čísla, které v evidenci stojí podle protokolu ČSSZ. "
-                . 'Věta nejspíš patří jiné osobě nebo vztahu — zkontrolujte ji a zpracujte ručně.';
+                . 'Věta nejspíš patří jiné osobě nebo vztahu; zkontrolujte ji a zpracujte ručně.';
         } else {
             $plan['warnings'][] = "{$label} ve větě se liší od ručně zapsaného čísla v evidenci. Import ho "
                 . 'nepřepisuje; opravte ho na kartě vztahu, pokud je v evidenci překlep.';
@@ -1492,7 +1492,7 @@ final class RegistrationImportPlanner
                 'matched_by' => null,
                 'id_ppv_employment_id' => null,
                 'blocker' => 'Údaje ve větě (rodné číslo, VČP, OIČ, ID PPV) ukazují na různé osoby v evidenci. '
-                    . 'Nejspíš jde o duplicitní kartu nebo překlep — vyjasněte to ručně a import zopakujte.',
+                    . 'Nejspíš jde o duplicitní kartu nebo překlep; vyjasněte to ručně a import zopakujte.',
                 'candidates' => $candidates,
             ];
         }
@@ -1580,7 +1580,7 @@ final class RegistrationImportPlanner
         $warnings = [];
         if ($start !== null && $open[0]['start_date'] !== $start && !$record->isCsszExport()) {
             $warnings[] = "Nástup ve vztahu {$open[0]['code']} ({$open[0]['start_date']}) se liší od věty ({$start}). "
-                . 'Datum nástupu import nemění — zkontrolujte ho na kartě vztahu.';
+                . 'Datum nástupu import nemění; zkontrolujte ho na kartě vztahu.';
         }
 
         return ['row' => $open[0], 'blocker' => null, 'candidates' => [], 'warnings' => $warnings];
@@ -1649,7 +1649,7 @@ final class RegistrationImportPlanner
             $plan['warnings'][] = "Druh vztahu {$row['code']} v evidenci ({$row['relation_type']}) neodpovídá "
                 . "exportu ČSSZ ({$relationType}"
                 . ($record->smallScale ? ', zaměstnání malého rozsahu' : '')
-                . '). Import ho nemění — zkontrolujte vztah a případně podejte opravu u ČSSZ.';
+                . '). Import ho nemění; zkontrolujte vztah a případně podejte opravu u ČSSZ.';
         }
         if ($record->activityCode === null) {
             return;
@@ -1657,7 +1657,7 @@ final class RegistrationImportPlanner
         $current = self::text($this->employments->currentTerms($supplierId, (int) $row['id'])['activity_code'] ?? null);
         if ($current !== null && $current !== $record->activityCode) {
             $plan['warnings'][] = "Druh činnosti ve vztahu {$row['code']} ({$current}) se liší od exportu ČSSZ "
-                . "({$record->activityCode}). Import ho nemění — zkontrolujte, který je správný.";
+                . "({$record->activityCode}). Import ho nemění; zkontrolujte, který je správný.";
         }
     }
 

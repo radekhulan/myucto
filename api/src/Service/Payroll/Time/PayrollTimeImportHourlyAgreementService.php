@@ -134,7 +134,7 @@ final class PayrollTimeImportHourlyAgreementService
         bool $confirmOrdinaryMonths,
     ): ?array {
         if (($month['status'] ?? null) === 'approved') {
-            return ['hourly_month_approved', 'Pracovní měsíc je již schválený. Změnu zdroje lze provést až po jeho auditovaném otevření.'];
+            return ['hourly_month_approved', 'Pracovní měsíc je již schválený. Změnu zdroje lze provést až po jeho znovuotevření.'];
         }
         $summary = $month['import_summary'] ?? null;
         if (($month['work_source'] ?? null) === 'manual_summary' || !is_array($summary) || $summary['attendance_import_id'] !== $importId) {

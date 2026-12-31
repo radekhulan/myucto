@@ -279,7 +279,7 @@ final class PayrollRunStatutoryAccumulatorApprover
         );
         if ($result === null) {
             throw new PayrollStatutoryAccumulatorUnavailableException(
-                "Revize nemá neměnný výsledek {$calculationKind}.",
+                "Revize nemá uložený výsledek {$calculationKind}.",
             );
         }
         if (($result['result_status'] ?? null) !== 'calculated') {
@@ -316,7 +316,7 @@ final class PayrollRunStatutoryAccumulatorApprover
     ): void {
         if ($reference !== "employee:{$employeeId}") {
             throw new \DomainException(
-                "{$field} neodpovídá zaměstnanci neměnného výsledku.",
+                "{$field} neodpovídá zaměstnanci uloženého výsledku.",
             );
         }
     }

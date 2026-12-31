@@ -148,7 +148,7 @@ final readonly class NempriPayrollMonthReader
         if (!is_string($json) || !is_string($hash) || !hash_equals($hash, hash('sha256', $json))) {
             throw new SicknessException(
                 'nempri_decisive_payroll_source_invalid',
-                'Otisk zmrazené mzdové revize nesouhlasí, takže z ní nejde sestavit rozhodné období.',
+                'Otisk uložené mzdové revize nesouhlasí, takže z ní nejde sestavit rozhodné období.',
             );
         }
         $decoded = json_decode($json, true, flags: JSON_THROW_ON_ERROR);

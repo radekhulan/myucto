@@ -317,7 +317,7 @@ final class PayrollSubmissionInboxAction
             || !in_array($value, ['production', 'test'], true)
         ) {
             throw new \InvalidArgumentException(
-                'Prostředí inboxu musí být production nebo test.',
+                'Prostředí přehledu povinností musí být production nebo test.',
             );
         }
 
@@ -333,7 +333,7 @@ final class PayrollSubmissionInboxAction
             || !in_array($value, PayrollSubmissionInboxRepository::STATUS_FILTERS, true)
         ) {
             throw new \InvalidArgumentException(
-                'Výběr stavu inboxu musí být jeden z: '
+                'Výběr stavu přehledu povinností musí být jeden z: '
                     . implode(', ', PayrollSubmissionInboxRepository::STATUS_FILTERS) . '.',
             );
         }

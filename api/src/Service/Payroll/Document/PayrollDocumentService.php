@@ -217,7 +217,7 @@ class PayrollDocumentService
                 $artifact->sourceSnapshotHash,
             )
         ) {
-            throw new \RuntimeException('Roční dokument neodpovídá zdrojovému snapshotu.');
+            throw new \RuntimeException('Roční dokument neodpovídá zdrojovému podkladu.');
         }
         $latest = $this->documents->latestForAnnualKind(
             $supplierId,
@@ -335,7 +335,7 @@ class PayrollDocumentService
             $supplierId,
             $employmentExitRevisionId,
         ) ?? throw new \RuntimeException(
-            'Výstupní dokument vyžaduje schválený snapshot ukončení vztahu.',
+            'Výstupní dokument vyžaduje schválený podklad ukončení vztahu.',
         );
         if ((int) $exitRevision['employee_id'] !== $employeeId
             || $exitRevision['purpose'] !== $artifact->kind->value
@@ -345,7 +345,7 @@ class PayrollDocumentService
             )
         ) {
             throw new \RuntimeException(
-                'Výstupní dokument neodpovídá snapshotu ukončení vztahu.',
+                'Výstupní dokument neodpovídá podkladu ukončení vztahu.',
             );
         }
         $latest = $this->documents->latestForEmploymentExitKind(

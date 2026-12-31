@@ -116,7 +116,7 @@ final class PayrollPayoutRuleValidator
                 if ($rule['allocation_kind'] === 'remainder') {
                     throw new \DomainException(
                         'Zaměstnanec už má aktivní pravidlo pro zbytek výplaty. '
-                        . 'Zbytek může jít jen na jeden cíl — nejdřív upravte '
+                        . 'Zbytek může jít jen na jeden cíl; nejdřív upravte '
                         . 'nebo deaktivujte to stávající.',
                     );
                 }

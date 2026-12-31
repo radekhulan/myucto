@@ -2952,7 +2952,7 @@ final class PayrollEmploymentRepository
         if ($reported !== null) {
             $period = JmhzReportedEmploymentPeriods::label($reported);
             throw new \DomainException(sprintf(
-                'Ukončený vztah %s už je v hlášení JMHZ za %s, které je zmrazené nebo podané, takže jeho údaje '
+                'Ukončený vztah %s už je v hlášení JMHZ za %s, které je uzamčené nebo podané, takže jeho údaje '
                 . 'nejde opravit tady. Vraťte ukončení vztahu na kartě, údaje opravte, vztah znovu ukončete '
                 . 'a za %s podejte opravné hlášení JMHZ.',
                 $code,
@@ -3530,7 +3530,7 @@ final class PayrollEmploymentRepository
         $officeId ??= $currentOfficeId ?? $this->defaultOffice($supplierId);
         if ($officeId === null) {
             throw new \InvalidArgumentException(
-                'Pracovní vztah nelze vést bez mzdové účtárny —'
+                'Pracovní vztah nelze vést bez mzdové účtárny;'
                 . ' nejdřív ji nastavte u zaměstnavatele.',
             );
         }

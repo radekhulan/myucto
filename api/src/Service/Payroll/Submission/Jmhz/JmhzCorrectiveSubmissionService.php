@@ -436,7 +436,7 @@ final readonly class JmhzCorrectiveSubmissionService
         ) {
             throw new JmhzXmlException(
                 'jmhz_submission_replay_mismatch',
-                'Zmrazený artefakt opravného podání JMHZ chybí nebo neodpovídá podání.',
+                'Uložený soubor opravného podání JMHZ chybí nebo neodpovídá podání.',
             );
         }
 

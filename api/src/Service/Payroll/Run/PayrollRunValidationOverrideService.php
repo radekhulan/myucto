@@ -388,7 +388,7 @@ final class PayrollRunValidationOverrideService
             } else {
                 if ($validation['overridden_at'] === null) {
                     throw new \DomainException(
-                        'U této kontroly není co odvolávat — výjimka schválená není.',
+                        'U této kontroly není co odvolávat; výjimka schválená není.',
                     );
                 }
                 if (!$this->runs->clearValidationOverride($supplierId, $validationId)) {
@@ -514,7 +514,7 @@ final class PayrollRunValidationOverrideService
         $status = (string) $run['status'];
         if (!in_array($status, self::MUTABLE_STATUSES, true)) {
             throw new \DomainException($granting
-                ? 'Ve stavu ' . $status . ' už výjimku schválit nelze — '
+                ? 'Ve stavu ' . $status . ' už výjimku schválit nelze; '
                     . 'rozhodnutí patří k běhu před jeho schválením.'
                 : 'Schválenou výjimku lze vzít zpět jen dokud běh není '
                     . 'schválený; potom by to přepisovalo historii.');

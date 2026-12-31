@@ -171,7 +171,7 @@ final class AverageEarningsMonthlyConverter
                 'Hrubý měsíční průměr nedosahuje minimálního vyměřovacího '
                     . 'základu zdravotního pojištění. Doplatek do minima '
                     . 'závisí na důvodech, které aplikace pro tento přepočet '
-                    . 'neumí doložit — potvrzení vystavte mimo aplikaci.',
+                    . 'neumí doložit; potvrzení vystavte mimo aplikaci.',
             );
         }
         $healthResult = $this->health->calculate(
@@ -375,7 +375,7 @@ final class AverageEarningsMonthlyConverter
                 'average_earnings_child_credit_not_supported',
                 'Zaměstnanec uplatňuje daňové zvýhodnění na dítě. Jeho '
                     . 'promítnutí do průměrného čistého výdělku aplikace '
-                    . 'nemá ověřené — potvrzení vystavte mimo aplikaci.',
+                    . 'nemá ověřené; potvrzení vystavte mimo aplikaci.',
             );
         }
         $credits = $incomeTax['credit_claims'] ?? [];

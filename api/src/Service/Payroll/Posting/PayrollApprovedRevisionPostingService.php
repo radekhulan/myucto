@@ -139,7 +139,7 @@ final class PayrollApprovedRevisionPostingService
             : null;
         if (!is_array($accounts) || array_is_list($accounts)) {
             throw new \DomainException(
-                'Schválený mzdový snapshot nemá zmrazenou sadu předkontací.',
+                'Schválený mzdový podklad nemá uloženou sadu předkontací.',
             );
         }
         $normalizedAccounts = [];
@@ -149,7 +149,7 @@ final class PayrollApprovedRevisionPostingService
                 || preg_match('/^[0-9]{3}[.A-Z0-9]{0,13}$/D', $account) !== 1
             ) {
                 throw new \DomainException(
-                    'Schválený mzdový snapshot nemá platnou sadu předkontací.',
+                    'Schválený mzdový podklad nemá platnou sadu předkontací.',
                 );
             }
             $normalizedAccounts[$key] = $account;
@@ -185,21 +185,21 @@ final class PayrollApprovedRevisionPostingService
         $policy = $snapshot['employer_policy'] ?? null;
         if (!is_array($policy) || array_is_list($policy)) {
             throw new \DomainException(
-                'Mzdový snapshot nemá zmrazenou účinnou zaměstnavatelskou politiku.',
+                'Mzdový podklad nemá uloženou účinnou zaměstnavatelskou politiku.',
             );
         }
         foreach (['id', 'row_version'] as $field) {
             $value = $policy[$field] ?? null;
             if (!is_int($value) || $value <= 0) {
                 throw new \DomainException(
-                    'Mzdový snapshot nemá platnou účinnou zaměstnavatelskou politiku.',
+                    'Mzdový podklad nemá platnou účinnou zaměstnavatelskou politiku.',
                 );
             }
         }
         $enabled = $policy['automatic_posting_enabled'] ?? null;
         if (!is_bool($enabled)) {
             throw new \DomainException(
-                'Mzdový snapshot nemá platnou politiku automatického zaúčtování.',
+                'Mzdový podklad nemá platnou politiku automatického zaúčtování.',
             );
         }
 
@@ -214,7 +214,7 @@ final class PayrollApprovedRevisionPostingService
             || preg_match('/^([0-9]{4})-[0-9]{2}-[0-9]{2}$/D', $periodStart, $match) !== 1
         ) {
             throw new \DomainException(
-                'Mzdový snapshot nemá platný počátek období.',
+                'Mzdový podklad nemá platný počátek období.',
             );
         }
 

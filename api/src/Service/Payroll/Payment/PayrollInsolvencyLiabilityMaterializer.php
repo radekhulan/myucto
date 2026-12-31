@@ -89,7 +89,7 @@ final class PayrollInsolvencyLiabilityMaterializer
                             !== $previous['target_snapshot'])
                 ) {
                     throw new \DomainException(
-                        'Neměnný cíl oddlužení se v opravném řetězci změnil.',
+                        'Uložený cíl oddlužení se v opravném řetězci změnil.',
                     );
                 }
                 $targetAmount = $target['amount_minor'] ?? 0;
@@ -108,7 +108,7 @@ final class PayrollInsolvencyLiabilityMaterializer
                 $snapshot = $target['target_snapshot']
                     ?? $previous['target_snapshot']
                     ?? throw new \LogicException(
-                        'Chybí zmrazený platební pokyn oddlužení.',
+                        'Chybí uložený platební pokyn oddlužení.',
                     );
                 $source = [
                     'schema_reference' => self::SOURCE_SCHEMA,
@@ -241,7 +241,7 @@ final class PayrollInsolvencyLiabilityMaterializer
                 || $input->insolvency->employmentId !== $employmentId
             ) {
                 throw new \DomainException(
-                    'Platební závazek smí vzniknout jen z neměnného pokynu '
+                    'Platební závazek smí vzniknout jen z uloženého pokynu '
                     . 'schváleného standardního oddlužení.',
                 );
             }
@@ -296,7 +296,7 @@ final class PayrollInsolvencyLiabilityMaterializer
             ) {
                 throw new PayrollPaymentPreparationException(
                     'insolvency_instruction_invalid',
-                    'Neměnný platební pokyn oddlužení už neodpovídá '
+                    'Uložený platební pokyn oddlužení už neodpovídá '
                     . 'ověřenému účtu nebo rozhodnutí.',
                 );
             }
@@ -435,7 +435,7 @@ final class PayrollInsolvencyLiabilityMaterializer
                 || $state[$reference]['target_snapshot'] !== $snapshot
             ) {
                 throw new \DomainException(
-                    'Řetězec závazku oddlužení změnil zmrazený cíl.',
+                    'Řetězec závazku oddlužení změnil uložený cíl.',
                 );
             }
             $state[$reference]['signed_minor'] = $this->add(
@@ -474,7 +474,7 @@ final class PayrollInsolvencyLiabilityMaterializer
             )
         ) {
             throw new \DomainException(
-                'Idempotentní opakování závazku oddlužení nesouhlasí.',
+                'Opakovaný požadavek závazku oddlužení nesouhlasí.',
             );
         }
     }

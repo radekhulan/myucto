@@ -545,7 +545,7 @@ final readonly class PayrollRegistrationEventService
                 $this->actionName(2)
                     . ' nemá u sebe uložený doklad o tom, že jsou opravná'
                     . ' jednotná měsíční hlášení zaměstnavatele (JMHZ)'
-                    . ' uzavřená. Schvalte událost znovu — doklad si uloží'
+                    . ' uzavřená. Schvalte událost znovu; doklad si uloží'
                     . ' teprve nově schválená událost.',
             );
         }
@@ -1707,7 +1707,7 @@ final readonly class PayrollRegistrationEventService
                 throw new PayrollRegistrationXmlException(
                     'registration_a2_unemployment_forbidden',
                     'Podklady pro podporu v nezaměstnanosti se u tohoto'
-                        . ' skončení neposílají — jde o přímou variantu 10,'
+                        . ' skončení neposílají; jde o přímou variantu 10,'
                         . ' nebo o skončení úmrtím. Ve formuláři zvolte'
                         . ' možnost bez podkladů.'
                         . PayrollRegistrationFieldVocabulary::reference('unemployment'),
@@ -1957,7 +1957,7 @@ final readonly class PayrollRegistrationEventService
                     . (string) ($taxResidency['changed_on'] ?? '')
                     . ') se musí shodovat s dnem, ke kterému se změna hlásí ('
                     . $effectiveOn . '). Jedno podání nese vždy jen jedno'
-                    . ' datum účinnosti — srovnejte obě data, nebo změnu'
+                    . ' datum účinnosti; srovnejte obě data, nebo změnu'
                     . ' rezidence ohlaste samostatně.'
                     . PayrollRegistrationFieldVocabulary::reference(
                         'tax_residency.changed_on',
@@ -2497,7 +2497,7 @@ final readonly class PayrollRegistrationEventService
                 $this->actionName(8)
                     . ' potřebuje vědět, proč se podává: buď zaměstnanec vůbec'
                     . ' nenastoupil (zaškrtněte to ve formuláři), nebo jde'
-                    . ' o jiný důvod — pak přiložte soubor s písemným'
+                    . ' o jiný důvod; pak přiložte soubor s písemným'
                     . ' zdůvodněním, bez něj ČSSZ storno nezpracuje.'
                     . PayrollRegistrationFieldVocabulary::reference('not_started'),
             );
@@ -3848,7 +3848,7 @@ final readonly class PayrollRegistrationEventService
 
     private function requiredAmount(mixed $value, string $path): string
     {
-        $shape = 'musí být částka v celých korunách — jen číslice, bez haléřů,'
+        $shape = 'musí být částka v celých korunách, jen číslice, bez haléřů,'
             . ' mezer a znaku Kč, nejvýš deset číslic.';
         if (!is_int($value) && !is_string($value)) {
             throw new \InvalidArgumentException($this->say(

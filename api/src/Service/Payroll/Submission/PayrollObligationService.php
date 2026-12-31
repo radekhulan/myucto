@@ -167,7 +167,7 @@ final class PayrollObligationService
                     $requestFingerprint,
                 )) {
                     throw new \DomainException(
-                        'Idempotency klíč povinnosti už patří jiným vstupům.',
+                        'Klíč požadavku povinnosti už patří jiným vstupům.',
                     );
                 }
                 return [
@@ -566,7 +566,7 @@ final class PayrollObligationService
             || mb_strlen($key, '8bit') > 200
         ) {
             throw new \InvalidArgumentException(
-                'Idempotency klíč povinnosti není platný.',
+                'Klíč požadavku povinnosti není platný.',
             );
         }
 

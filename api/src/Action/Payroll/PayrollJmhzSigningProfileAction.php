@@ -132,7 +132,7 @@ final class PayrollJmhzSigningProfileAction
         if (!$storageAvailable) {
             $warnings[] = [
                 'code' => 'signing_profile_storage_unavailable',
-                'message' => 'Úložiště volby certifikátu zatím není k dispozici — '
+                'message' => 'Úložiště volby certifikátu zatím není k dispozici; '
                     . 'neproběhla migrace 1373.',
             ];
         }
@@ -241,7 +241,7 @@ final class PayrollJmhzSigningProfileAction
                     $response,
                     'cssz_serial_unreadable',
                     'Sériové číslo z oznámení ČSSZ se nepodařilo přečíst. Zadejte ho '
-                        . 'tak, jak je na formuláři — číslice, případně hexadecimálně '
+                        . 'tak, jak je na formuláři: číslice, případně hexadecimálně '
                         . '(oddělovače dvojtečkou nebo mezerou nevadí).',
                     422,
                 );
@@ -263,7 +263,7 @@ final class PayrollJmhzSigningProfileAction
                     'cssz_serial_mismatch',
                     'Sériové číslo registrované u ČSSZ neodpovídá vybranému '
                         . 'certifikátu. Podání podepsané tímhle certifikátem by ČSSZ '
-                        . 'odmítla — zkontrolujte oznámení o pověření, nebo vyberte '
+                        . 'odmítla; zkontrolujte oznámení o pověření, nebo vyberte '
                         . 'jiný certifikát.',
                     422,
                     [
@@ -434,7 +434,7 @@ final class PayrollJmhzSigningProfileAction
         return Json::error(
             $response,
             'signing_profile_storage_unavailable',
-            'Úložiště volby certifikátu není k dispozici — neproběhla migrace 1373.',
+            'Úložiště volby certifikátu není k dispozici; neproběhla migrace 1373.',
             503,
         );
     }
@@ -559,7 +559,7 @@ final class PayrollJmhzSigningProfileAction
         if ($certificate === null) {
             $warnings[] = [
                 'code' => 'certificate_not_accessible',
-                'message' => 'Zvolený certifikát není ve vašem trezoru — uložil ho jiný '
+                'message' => 'Zvolený certifikát není ve vašem trezoru; uložil ho jiný '
                     . 'uživatel. Podepsat podání s ním můžete jen vy, pokud ho vlastníte.',
             ];
 
@@ -570,7 +570,7 @@ final class PayrollJmhzSigningProfileAction
                 'code' => 'certificate_expired',
                 'message' => 'Zvolený certifikát už vypršel ('
                     . (string) $certificate['valid_to']
-                    . '). Mzdová podání se s ním podepsat nedají — obnovte ho dřív, '
+                    . '). Mzdová podání se s ním podepsat nedají; obnovte ho dřív, '
                     . 'než přijde termín.',
             ];
         }

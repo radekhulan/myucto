@@ -139,7 +139,7 @@ final class JmhzExternalCodebookCatalog
         $this->assertCovered($package['manifest'], 'obce', $validOn);
         $entry = $this->codebookEntries($package, 'obce')[$code] ?? null;
         if ($entry === null || !$this->entryCovers($entry, $validOn)) {
-            throw new JmhzCodebookValueException("Kód obce {$code} není v připnutém číselníku CISOB platný.");
+            throw new JmhzCodebookValueException("Kód obce {$code} není v předepsaném číselníku CISOB platný.");
         }
 
         return $entry;
@@ -151,7 +151,7 @@ final class JmhzExternalCodebookCatalog
         $entry = $this->requireMunicipalityCode($code, $validOn);
         if (!self::municipalityNameMatches($code, $entry['label'], $name)) {
             throw new JmhzCodebookValueException(
-                "Název obce neodpovídá připnutému číselníku CISOB pro kód {$code}.",
+                "Název obce neodpovídá předepsanému číselníku CISOB pro kód {$code}.",
             );
         }
 
@@ -171,7 +171,7 @@ final class JmhzExternalCodebookCatalog
         $this->assertCovered($package['manifest'], 'stat', $validOn);
         $entry = $this->codebookEntries($package, 'stat')[$code] ?? null;
         if ($entry === null || !$this->entryCovers($entry, $validOn)) {
-            throw new JmhzCodebookValueException("Kód státu {$code} není v připnutém číselníku CZEMALFA platný.");
+            throw new JmhzCodebookValueException("Kód státu {$code} není v předepsaném číselníku CZEMALFA platný.");
         }
 
         return $entry;
@@ -414,7 +414,7 @@ final class JmhzExternalCodebookCatalog
         $payload = $manifest['payload'] ?? null;
         $declaredHash = $manifest['manifest_sha256'] ?? null;
         if (!is_array($payload) || !is_string($declaredHash)) {
-            throw new \UnexpectedValueException('Manifest externích číselníků JMHZ nemá očekávanou strukturu.');
+            throw new \UnexpectedValueException('Soupis externích číselníků JMHZ nemá očekávanou strukturu.');
         }
         $overlayKey = $payload['overlay_key'] ?? null;
         $descriptor = is_string($overlayKey) ? (self::PACKAGES[$overlayKey] ?? null) : null;
@@ -423,7 +423,7 @@ final class JmhzExternalCodebookCatalog
             || ($requirePinnedHash && ($descriptor === null
                 || !hash_equals($descriptor['manifest_sha256'], $actualHash)))
         ) {
-            throw new \UnexpectedValueException('Manifest externích číselníků JMHZ nemá připnutý SHA-256.');
+            throw new \UnexpectedValueException('Soupis externích číselníků JMHZ nemá předepsaný SHA-256.');
         }
         if ($descriptor === null
             || ($payload['schema_version'] ?? null) !== 'jmhz-external-codebook-overlay.v1'
@@ -431,7 +431,7 @@ final class JmhzExternalCodebookCatalog
             || ($payload['parser_version'] ?? null) !== 1
             || ($payload['usage_policy'] ?? null) !== 'authoritative_validation_only'
         ) {
-            throw new \UnexpectedValueException('Manifest externích číselníků JMHZ má neznámou identitu.');
+            throw new \UnexpectedValueException('Soupis externích číselníků JMHZ má neznámou identitu.');
         }
         $base = $payload['base_spec'] ?? null;
         $version = JmhzSpecVersion::forPeriodStart($descriptor['effective_from']);
@@ -440,7 +440,7 @@ final class JmhzExternalCodebookCatalog
             || ($base['package_key'] ?? null) !== $spec['package_key']
             || ($base['manifest_sha256'] ?? null) !== $spec['manifest_sha256']
         ) {
-            throw new \UnexpectedValueException('Manifest externích číselníků JMHZ má neplatný základ.');
+            throw new \UnexpectedValueException('Soupis externích číselníků JMHZ má neplatný základ.');
         }
         $codebooks = self::list($payload['codebooks'] ?? null, 'codebooks');
         $actualCounts = ['codebooks' => count($codebooks), 'municipalities' => 0, 'countries' => 0, 'entries' => 0];
@@ -515,17 +515,17 @@ final class JmhzExternalCodebookCatalog
         $manifestPath = $directory . DIRECTORY_SEPARATOR . 'manifest.json';
         $json = is_file($manifestPath) ? file_get_contents($manifestPath) : false;
         if ($json === false) {
-            throw new JmhzCodebookUnavailableException('Manifest externích číselníků JMHZ nelze načíst.');
+            throw new JmhzCodebookUnavailableException('Soupis externích číselníků JMHZ nelze načíst.');
         }
         $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
         if (!is_array($decoded) || !is_string($decoded['manifest_sha256'] ?? null)
             || !is_array($decoded['payload'] ?? null)
         ) {
-            throw new \UnexpectedValueException('Manifest externích číselníků JMHZ nemá očekávanou strukturu.');
+            throw new \UnexpectedValueException('Soupis externích číselníků JMHZ nemá očekávanou strukturu.');
         }
         self::validateManifest($decoded, true);
         if (!hash_equals($descriptor['manifest_sha256'], $decoded['manifest_sha256'])) {
-            throw new \UnexpectedValueException('Manifest externích číselníků JMHZ neodpovídá registru.');
+            throw new \UnexpectedValueException('Soupis externích číselníků JMHZ neodpovídá registru.');
         }
         $base = $decoded['payload']['base_spec'];
         $spec = $this->specPackages->load($base['package_key'], $base['manifest_sha256']);
@@ -659,7 +659,7 @@ final class JmhzExternalCodebookCatalog
             if (!is_string($hash) || !hash_equals(self::string($source, 'sha256'), $hash)
                 || ($source['byte_length'] ?? null) !== filesize($path)
             ) {
-                throw new \UnexpectedValueException("Zdroj externího číselníku {$filename} neodpovídá manifestu.");
+                throw new \UnexpectedValueException("Zdroj externího číselníku {$filename} neodpovídá soupisu.");
             }
         }
     }

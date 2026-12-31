@@ -63,7 +63,7 @@ final class PayrollHealthInsuranceLiabilityMaterializer
             );
             if ($statutory === null) {
                 throw new \DomainException(
-                    'Revize nemá neměnný výsledek zdravotního pojištění.',
+                    'Revize nemá uložený výsledek zdravotního pojištění.',
                 );
             }
             $root = $this->object(
@@ -169,7 +169,7 @@ final class PayrollHealthInsuranceLiabilityMaterializer
                     ?? throw new \LogicException('Chybí příjemce závazku.');
                 $targetSnapshot = $target['target_snapshot']
                     ?? $previous['target_snapshot']
-                    ?? throw new \LogicException('Chybí snapshot příjemce.');
+                    ?? throw new \LogicException('Chybí podklad příjemce.');
                 $source = [
                     'schema_reference' =>
                         'payroll-payment-health-insurance-source.v1',
@@ -517,7 +517,7 @@ final class PayrollHealthInsuranceLiabilityMaterializer
                 || $state[$reference]['target_snapshot'] !== $snapshot
             ) {
                 throw new \DomainException(
-                    'Řetězec zdravotního závazku změnil zmrazený cíl.',
+                    'Řetězec zdravotního závazku změnil uložený cíl.',
                 );
             }
             $state[$reference]['signed_minor'] = $this->add(

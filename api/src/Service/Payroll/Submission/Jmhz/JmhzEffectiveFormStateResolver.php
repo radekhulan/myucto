@@ -85,7 +85,7 @@ final readonly class JmhzEffectiveFormStateResolver
                     }
                 }
                 if ($guid === '' || $employment === '' || !in_array($formType, ['R', 'O', 'S'], true)) {
-                    $this->invalid('form_invalid', 'Zmrazený formulář nemá úplnou identitu nebo typ.');
+                    $this->invalid('form_invalid', 'Uložený formulář nemá úplnou identitu nebo typ.');
                 }
                 if (isset($seen[$guid])) {
                     $this->invalid('protocol_conflict', 'Podepsaný protokol uvádí pro tentýž GUID rozporný výsledek.');

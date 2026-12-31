@@ -95,7 +95,7 @@ final class EldpStatementCopyService
         }
         $statement = $this->statements->statement($supplierId, $environment, $employmentId, $year);
         if ($statement === null) {
-            throw new \OutOfBoundsException('Za tento rok a vztah zatím žádný evidenční list zmrazený není.');
+            throw new \OutOfBoundsException('Za tento rok a vztah zatím žádný evidenční list uzamčený není.');
         }
         $payload = $statement['payload'];
         $scope = is_array($payload['scope'] ?? null) ? $payload['scope'] : [];

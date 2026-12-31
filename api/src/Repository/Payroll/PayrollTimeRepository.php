@@ -2117,7 +2117,7 @@ final class PayrollTimeRepository
             if ($month !== null && PayrollTimeValue::string($month['status'] ?? null, 'status') !== 'open') {
                 throw new PayrollTimeLockedException(
                     'Pracovní měsíc je schválený, souhrn z importu docházky se do něj nezapíše. '
-                    . 'Nejdřív měsíc auditovaně znovu otevřete.'
+                    . 'Nejdřív měsíc znovu otevřete.'
                 );
             }
             $month ??= $this->lockOpenMonth($supplierId, $employmentId, $periodStart, 0, $userId);

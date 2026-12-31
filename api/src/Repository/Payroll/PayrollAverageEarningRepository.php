@@ -179,7 +179,7 @@ final class PayrollAverageEarningRepository
         }
 
         return $this->find($supplierId, $id)
-            ?? throw new \RuntimeException('Uložený snapshot průměru nebyl nalezen.');
+            ?? throw new \RuntimeException('Uložený podklad průměru nebyl nalezen.');
     }
 
     /** @return array<string,mixed> */
@@ -204,13 +204,13 @@ final class PayrollAverageEarningRepository
             $lock->execute([$supplierId, $id]);
             $row = $lock->fetch(PDO::FETCH_ASSOC);
             if (!is_array($row)) {
-                throw new \InvalidArgumentException('Snapshot průměru nebyl nalezen.');
+                throw new \InvalidArgumentException('Podklad průměru nebyl nalezen.');
             }
             if ((int) $row['row_version'] !== $expectedVersion) {
                 throw new PayrollAbsenceConflictException((int) $row['row_version']);
             }
             if ((string) $row['status'] !== 'manual_review') {
-                throw new \InvalidArgumentException('Schválit lze pouze snapshot čekající na ruční kontrolu.');
+                throw new \InvalidArgumentException('Schválit lze pouze podklad čekající na ruční kontrolu.');
             }
 
             $pdo->prepare(
@@ -249,7 +249,7 @@ final class PayrollAverageEarningRepository
         }
 
         return $this->find($supplierId, $id)
-            ?? throw new \RuntimeException('Schválený snapshot průměru nebyl nalezen.');
+            ?? throw new \RuntimeException('Schválený podklad průměru nebyl nalezen.');
     }
 
     /** @return array<string,mixed>|null */

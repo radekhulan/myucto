@@ -463,7 +463,7 @@ final class PayrollErasureProposalRepository
             }
             throw new PayrollErasureException(
                 'payroll_erasure_cooling_off',
-                'Návrh výmazu je v odkladné lhůtě — provést ho půjde od '
+                'Návrh výmazu je v odkladné lhůtě; provést ho půjde od '
                     . $executableFrom . '. Do té doby jde schválení vzít zpět.',
             );
         }
@@ -594,7 +594,7 @@ final class PayrollErasureProposalRepository
         if ($fresh->action !== $action) {
             return [
                 'outcome' => 'skipped_changed',
-                'skip_reason' => 'Rozsah se od schválení změnil — schváleno „' . $action
+                'skip_reason' => 'Rozsah se od schválení změnil: schváleno „' . $action
                     . '", nyní by šlo o „' . $fresh->action . '".',
                 'counts' => [],
             ];

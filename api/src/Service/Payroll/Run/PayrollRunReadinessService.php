@@ -265,7 +265,7 @@ final class PayrollRunReadinessService
                     'Předběžnou kontrolu se nepodařilo dokončit. Obnovte stránku. '
                     . 'Pokud se hláška opakuje, požádejte správce aplikace o kontrolu. '
                     . 'Výsledek připravenosti zatím není úplný; po zahájení běhu se '
-                    . 'kontroly spustí znovu nad zmrazenými vstupy.',
+                    . 'kontroly spustí znovu nad uloženými vstupy.',
                     null,
                     1,
                     [],

@@ -133,7 +133,7 @@ final readonly class RegzelSubmissionBridgeService
                 $artifact['artifact_sha256'],
             )) {
                 throw new \UnexpectedValueException(
-                    'Otisk MZ-19 artefaktu neodpovídá přesnému REGZEL XML.',
+                    'Otisk MZ-19 souboru neodpovídá přesnému REGZEL XML.',
                 );
             }
             $validated = $this->submissions->transition(
@@ -167,7 +167,7 @@ final readonly class RegzelSubmissionBridgeService
     {
         if ($snapshotId <= 0) {
             throw new \InvalidArgumentException(
-                'REGZEL snapshot musí být kladné číslo.',
+                'REGZEL podklad musí být kladné číslo.',
             );
         }
 
@@ -228,7 +228,7 @@ final readonly class RegzelSubmissionBridgeService
         ) {
             throw new RegzelValidationException(
                 'regzel_obligation_scope_mismatch',
-                'Ověřená povinnost REGZEL neodpovídá snapshotu, účtárně, prostředí nebo bezpečnému kanálu.',
+                'Ověřená povinnost REGZEL neodpovídá podkladu, účtárně, prostředí nebo bezpečnému kanálu.',
             );
         }
     }
@@ -255,7 +255,7 @@ final readonly class RegzelSubmissionBridgeService
         if ($submission['status'] !== 'ready') {
             throw new RegzelValidationException(
                 'regzel_submission_replay_state_invalid',
-                'Existující REGZEL podání už není v idempotentním stavu ready.',
+                'Existující REGZEL podání už není ve stavu ready.',
             );
         }
         $artifact = $this->submissionRepository
@@ -288,7 +288,7 @@ final readonly class RegzelSubmissionBridgeService
         ) {
             throw new RegzelValidationException(
                 'regzel_submission_replay_mismatch',
-                'Existující MZ-19 artefakt neodpovídá přesnému REGZEL XML.',
+                'Existující MZ-19 soubor neodpovídá přesnému REGZEL XML.',
             );
         }
 

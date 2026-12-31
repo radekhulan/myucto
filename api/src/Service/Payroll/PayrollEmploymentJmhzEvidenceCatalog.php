@@ -182,7 +182,7 @@ final class PayrollEmploymentJmhzEvidenceCatalog
         try {
             $this->codebooks->requireValue('nastroj_opatreni', $code);
         } catch (JmhzCodebookValueException $e) {
-            throw new \InvalidArgumentException('Kód nástroje APZ není v připnutém číselníku JMHZ.', 0, $e);
+            throw new \InvalidArgumentException('Kód nástroje APZ není v předepsaném číselníku JMHZ.', 0, $e);
         }
     }
 
@@ -191,7 +191,7 @@ final class PayrollEmploymentJmhzEvidenceCatalog
         try {
             $this->codebooks->requireValue('druh_cinnosti', $code);
         } catch (JmhzCodebookValueException $e) {
-            throw new \InvalidArgumentException('Druh činnosti není v připnutém číselníku JMHZ.', 0, $e);
+            throw new \InvalidArgumentException('Druh činnosti není v předepsaném číselníku JMHZ.', 0, $e);
         }
     }
 
@@ -200,7 +200,7 @@ final class PayrollEmploymentJmhzEvidenceCatalog
         try {
             $this->codebooks->requireValue('blizsi_urceni_pracovnepravn', $code);
         } catch (JmhzCodebookValueException $e) {
-            throw new \InvalidArgumentException('Bližší určení pracovněprávního vztahu není v připnutém číselníku JMHZ.', 0, $e);
+            throw new \InvalidArgumentException('Bližší určení pracovněprávního vztahu není v předepsaném číselníku JMHZ.', 0, $e);
         }
     }
 
@@ -251,7 +251,7 @@ final class PayrollEmploymentJmhzEvidenceCatalog
             $entry = $this->codebooks->requireValue('nastroj_opatreni', $code);
             $label = $entry['label'] ?? null;
             if (!is_string($label)) {
-                throw new \UnexpectedValueException('Připnutý číselník JMHZ má neplatnou položku.');
+                throw new \UnexpectedValueException('Předepsaný číselník JMHZ má neplatnou položku.');
             }
             $apzOptions[] = ['code' => $code, 'label' => $label];
         }
@@ -319,7 +319,7 @@ final class PayrollEmploymentJmhzEvidenceCatalog
                 $code = $entry['item_code'] ?? null;
                 $label = $entry['label'] ?? null;
                 if (!is_string($code) || !is_string($label)) {
-                    throw new \UnexpectedValueException('Připnutý číselník JMHZ má neplatnou položku.');
+                    throw new \UnexpectedValueException('Předepsaný číselník JMHZ má neplatnou položku.');
                 }
                 if ($only === null || in_array($code, $only, true)) {
                     $options[] = ['code' => $code, 'label' => trim($label)];
@@ -385,7 +385,7 @@ final class PayrollEmploymentJmhzEvidenceCatalog
             $code = $entry['item_code'] ?? null;
             $label = $entry['label'] ?? null;
             if (!is_string($code) || !is_string($label)) {
-                throw new \UnexpectedValueException('Připnutý číselník JMHZ má neplatnou položku.');
+                throw new \UnexpectedValueException('Předepsaný číselník JMHZ má neplatnou položku.');
             }
             $options[] = ['code' => $code, 'label' => $label];
         }
@@ -401,7 +401,7 @@ final class PayrollEmploymentJmhzEvidenceCatalog
             $this->codebooks->requireValue($codebookKey, $code);
         } catch (JmhzCodebookValueException|JmhzCodebookUnavailableException $e) {
             throw new \InvalidArgumentException(
-                "{$label} {$code} není v připnutém číselníku JMHZ.",
+                "{$label} {$code} není v předepsaném číselníku JMHZ.",
                 0,
                 $e,
             );

@@ -249,7 +249,7 @@ abstract class PayrollRowDeletionRepository
         if ($guard->rowCount() !== 1) {
             throw new PayrollDeletionException(
                 'payroll_row_delete_conflict',
-                'Záznam se mezitím změnil — někdo k němu mezitím přidal navázaný zápis. '
+                'Záznam se mezitím změnil; někdo k němu mezitím přidal navázaný zápis. '
                 . 'Načtěte stránku znovu a zkuste to prosím ještě jednou.',
             );
         }

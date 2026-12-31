@@ -30,7 +30,7 @@ final class PayrollEmployerPolicyDeletionRepository extends PayrollRowDeletionRe
         return [
             'run' => [
                 'code' => 'payroll_employer_policy_in_use',
-                'message' => 'Podle tohoto pravidla se už počítala mzda — v jeho platnosti '
+                'message' => 'Podle tohoto pravidla se už počítala mzda; v jeho platnosti '
                     . 'existuje mzdový běh. Smazat ho nelze; ukončete mu platnost '
                     . 'a založte novou verzi od dalšího období.',
                 'sql' => "EXISTS (

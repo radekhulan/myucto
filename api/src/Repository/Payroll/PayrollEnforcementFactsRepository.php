@@ -302,7 +302,7 @@ final class PayrollEnforcementFactsRepository
             return 'Doplňte ' . $subject . ' s účinností nejpozději od ' . $effectiveOn . '.';
         }
 
-        return $found . ' (' . $earliest . '). Záznamy jsou nepřepisovatelné — '
+        return $found . ' (' . $earliest . '). Záznamy jsou nepřepisovatelné; '
             . 'přidejte novou revizi s účinností od ' . $effectiveOn
             . ', nebo opravte datum účinnosti případu.';
     }

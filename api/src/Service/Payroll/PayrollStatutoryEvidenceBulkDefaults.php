@@ -407,7 +407,7 @@ final class PayrollStatutoryEvidenceBulkDefaults
                 $to = $row['effective_to'] ?? null;
                 if (!is_string($to) || $to === '' || $to >= $effectiveFrom) {
                     throw new \LogicException(
-                        "Sekce {$key} už od {$effectiveFrom} řádek má — hromadné doplnění do ní psát nesmí.",
+                        "Sekce {$key} už od {$effectiveFrom} řádek má; hromadné doplnění do ní psát nesmí.",
                     );
                 }
                 $lastEnd = $lastEnd === null || $to > $lastEnd ? $to : $lastEnd;

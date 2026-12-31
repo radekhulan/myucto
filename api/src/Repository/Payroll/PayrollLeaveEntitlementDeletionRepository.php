@@ -44,7 +44,7 @@ final class PayrollLeaveEntitlementDeletionRepository extends PayrollRowDeletion
             'superseded' => [
                 'code' => 'payroll_leave_entitlement_superseded',
                 'message' => 'Za tento rok existuje novější revize nároku na dovolenou. '
-                    . 'Smazat jde vždy jen poslední revize — nejdřív smažte tu novější.',
+                    . 'Smazat jde vždy jen poslední revize; nejdřív smažte tu novější.',
                 'sql' => 'EXISTS (
                     SELECT 1
                       FROM payroll_leave_entitlement_snapshots newer
@@ -57,7 +57,7 @@ final class PayrollLeaveEntitlementDeletionRepository extends PayrollRowDeletion
             'approved_run' => [
                 'code' => 'payroll_leave_entitlement_in_approved_run',
                 'message' => 'Za tento rok už je schválená revize mzdového běhu, která '
-                    . 'z nároku na dovolenou vycházela. Nárok smazat nelze — přepočítejte '
+                    . 'z nároku na dovolenou vycházela. Nárok smazat nelze; přepočítejte '
                     . 'ho novou revizí.',
                 'sql' => self::approvedRunForLeaveYearSql('snapshot'),
             ],

@@ -58,7 +58,7 @@ final class PayrollRegistrationBusinessMatrix
         if ($a1 === null) {
             throw new PayrollRegistrationXmlException(
                 'registration_regzec_a1_profile_missing',
-                'Profil REGZEC A1 pro tento vztah není uložený — z něj se '
+                'Profil REGZEC A1 pro tento vztah není uložený; z něj se '
                     . 'plná přihláška staví. Na kartě vztahu v části '
                     . 'Registrace vztahu na ČSSZ klikněte na „Doplnit '
                     . 'profil“, zkontrolujte předvyplněné údaje a profil '
@@ -91,7 +91,7 @@ final class PayrollRegistrationBusinessMatrix
                 $actionCode === 1
                     ? 'registration_regzec_a1_activity_missing'
                     : 'registration_regzec_event_activity_missing',
-                $activityName . ' chybí — podle něj se teprve pozná, které '
+                $activityName . ' chybí; podle něj se teprve pozná, které '
                     . 'další údaje ČSSZ u tohohle zaměstnance chce. '
                     . PayrollRegistrationFieldVocabulary::describe(
                         'employment.activity_code',
@@ -148,7 +148,7 @@ final class PayrollRegistrationBusinessMatrix
                     'REGZEC25',
                     $actionCode,
                 ) . ' se u tohoto druhu činnosti (' . $activityCode
-                    . ') nepodává — ČSSZ ho pro něj nepřipouští. Zkontrolujte '
+                    . ') nepodává; ČSSZ ho pro něj nepřipouští. Zkontrolujte '
                     . mb_lcfirst($activityName) . ' na kartě pracovního vztahu, '
                     . 'nebo zvolte jiný druh oznámení.',
             );
@@ -159,7 +159,7 @@ final class PayrollRegistrationBusinessMatrix
                 'Přihlášení zaměstnance (REGZEC A1) zatím nemá vyplněné všechny '
                     . 'údaje, které ČSSZ u tohoto druhu činnosti ('
                     . $activityCode . ') vyžaduje. Uložit rozpracovaný profil '
-                    . 'jde, podat ho ale až po doplnění — co chybí, ukáže '
+                    . 'jde, podat ho ale až po doplnění; co chybí, ukáže '
                     . 'tlačítko Kontrola.',
             );
         }
@@ -208,7 +208,7 @@ final class PayrollRegistrationBusinessMatrix
                 'registration_a4_activity_correction_unsupported',
                 'Změnu druhu činnosti z „' . $sourceActivityCode . '" na „'
                     . $correctedActivityCode . '" nejde poslat jako opravu '
-                    . '(REGZEC A4) — ČSSZ takový přechod elektronickou opravou '
+                    . '(REGZEC A4); ČSSZ takový přechod elektronickou opravou '
                     . 'nepřipouští. Původní přihlášení stornujte (REGZEC A8) '
                     . 'a podejte nové přihlášení (REGZEC A1) se správným '
                     . 'druhem činnosti.',

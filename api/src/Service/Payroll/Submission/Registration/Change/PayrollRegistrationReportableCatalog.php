@@ -227,7 +227,7 @@ final class PayrollRegistrationReportableCatalog
             'Změna variabilního symbolu se v aplikaci podává samostatnou '
             . 'interakcí A5 (převod zaměstnavatele), ne akcí A3.',
         'employer.name' =>
-            'Název zaměstnavatele nemá zmrazený registrační stav; mění se '
+            'Název zaměstnavatele nemá uložený registrační stav; mění se '
             . 'v profilu firmy a do registru jde přes evidenci zaměstnavatele.',
         'employment.id_ppv' =>
             'ID PPV přiděluje ČSSZ; jeho změnu nese samostatný tok přiřazení '

@@ -73,7 +73,7 @@ final class JmhzDerivedRegistrations
                 $placeholder++;
                 $firstName = self::PLACEHOLDER_FIRST_NAME;
                 $lastName = self::PLACEHOLDER_LAST_NAME . ' ' . $placeholder;
-                $notes[] = 'Hlášení nese jen OIČ a ID PPV, ne jméno. Osoba se založí se zástupným jménem — '
+                $notes[] = 'Hlášení nese jen OIČ a ID PPV, ne jméno. Osoba se založí se zástupným jménem; '
                     . 'jméno, rodné číslo, adresu a zdravotní pojišťovnu doplňte na kartě osoby '
                     . '(nebo nahrajte export zaměstnanců z ePortálu ČSSZ).';
             }
@@ -94,7 +94,7 @@ final class JmhzDerivedRegistrations
                     . 'druh činnosti nenese, takže z něj nejde poznat, který z nich to je. Založte pracovní '
                     . 'poměr ručně s druhem činnosti podle registrace u ČSSZ a formuláře hlášení k němu přiřaďte.';
             } elseif ($activity === null) {
-                $notes[] = 'Vztah v hlášení nemá ELDP ani druh činnosti — není účasten na pojištění, takže '
+                $notes[] = 'Vztah v hlášení nemá ELDP ani druh činnosti; není účasten na pojištění, takže '
                     . 'z hlášení nejde poznat, jestli jde o dohodu, nebo zaměstnání malého rozsahu.';
             }
             $workplace = $latest->form->workplace;

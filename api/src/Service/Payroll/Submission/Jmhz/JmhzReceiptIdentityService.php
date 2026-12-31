@@ -231,7 +231,7 @@ final readonly class JmhzReceiptIdentityService
         $reader = ($this->frozenPayloadReader)();
         if (!$reader instanceof JmhzFrozenPayloadReader) {
             throw new \LogicException(
-                'Čtečka zmrazené datové věty JMHZ není k dispozici.',
+                'Čtečka uložené datové věty JMHZ není k dispozici.',
             );
         }
         try {

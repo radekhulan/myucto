@@ -195,7 +195,7 @@ final readonly class PayrollMonthlyAgendaPreparationService
                 $blocked,
             ))
             . ' nemá desetimístný variabilní symbol u ČSSZ, takže za ni '
-            . 'hlášení zmrazit nejde. Doplňte ho v Mzdy → Nastavení '
+            . 'hlášení uzamknout nejde. Doplňte ho v Mzdy → Nastavení '
             . 'zaměstnavatele → Mzdové účtárny.'
             . ($partial
                 ? ' Hlášení za ostatní účtárny se připravilo; za tuto ho po doplnění '
@@ -271,7 +271,7 @@ final readonly class PayrollMonthlyAgendaPreparationService
 
         throw new \DomainException(
             'Za období ' . $period . ' žádná taková nepřipravená povinnost '
-            . 'není — mzdový běh nemusí být schválený, nebo je podání už '
+            . 'není; mzdový běh nemusí být schválený, nebo je podání už '
             . 'založené. Načtěte přehled znovu.',
         );
     }

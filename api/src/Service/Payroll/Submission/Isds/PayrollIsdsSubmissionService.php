@@ -152,7 +152,7 @@ final readonly class PayrollIsdsSubmissionService
         if ($artifactId === null) {
             throw new SubmissionChannelException(
                 'payroll_isds_frozen_payload_missing',
-                'Podání nemá uloženou zmrazenou datovou větu, takže ho nelze'
+                'Podání nemá uloženou datovou větu, takže ho nelze'
                     . ' zařadit k odeslání datovou schránkou.',
                 422,
             );

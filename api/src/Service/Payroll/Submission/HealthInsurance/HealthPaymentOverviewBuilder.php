@@ -118,7 +118,7 @@ final class HealthPaymentOverviewBuilder
         ) {
             throw new HealthInsuranceOverviewException(
                 'health_insurance_result_not_calculated',
-                'Přehled vyžaduje úplný neměnný výsledek zdravotního pojištění.',
+                'Přehled vyžaduje úplný uložený výsledek zdravotního pojištění.',
             );
         }
         if (($statutory['supplier_id'] ?? null) !== $supplierId
