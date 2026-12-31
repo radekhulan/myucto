@@ -22,6 +22,7 @@ final class JournalDocumentListService
     public const MAX_DOCUMENTS = 5000;
 
     private const NO_DOCUMENT = 'Zápis bez dokladu v evidenci';
+    private const ALLOCATION_UNRESOLVED = 'Společná alokace: původní doklad nejde z uloženého plánu určit, dohledejte ho ručně';
 
     /** Druhy skupin, které nejsou typem zdroje deníku. */
     private const KIND_LABELS = [
@@ -193,7 +194,7 @@ final class JournalDocumentListService
         $entryIds = [];
         foreach ($rows as $row) {
             if ($row['reverse_charge'] ?? false) {
-                array_push($entryIds, ...$row['entry_ids']);
+                array_push($entryIds, ...$row['entry_ids'], ...$row['origin_entry_ids']);
             }
         }
         $postings = $postingsOf(array_values(array_unique($entryIds)));
@@ -204,7 +205,13 @@ final class JournalDocumentListService
             if ($row['reverse_charge']) {
                 // Zaúčtovanou daň smazaného zápisu už zjistit nejde (jen soupiska z dílů).
                 $toCheck = $row['entry_missing'] ?? false;
-                foreach ($row['entry_ids'] as $id) {
+                // Zápis společné alokace daň nenese: vyruší-li se jeho řádky, DPH dokladu nemění. Díl alokace
+                // je bez výhrady, jen když původní zápis dokládá, že daň v nákladu není (plný odpočet).
+                if ((float) $row['allocation_amount'] !== 0.0) {
+                    $toCheck = $toCheck || $row['allocation_source_missing'] || $row['origin_entry_ids'] === [] || (float) $row['supplier_vat'] !== 0.0
+                        || array_any($row['origin_entry_ids'], static fn (int $id): bool => !($postings[$id]['has_vat'] ?? false) || (float) $postings[$id]['vat'] !== 0.0);
+                }
+                foreach (array_diff($row['entry_ids'], $row['allocation_entry_ids']) as $id) {
                     $entry = $postings[$id] ?? null;
                     if ($entry === null) {
                         $toCheck = true;
@@ -224,7 +231,7 @@ final class JournalDocumentListService
             $vat = round($vat, 2);
             $row['vat_to_check'] = $toCheck;
             $row['self_assessed_vat'] = !$toCheck && $vat !== 0.0 ? $vat : null;
-            unset($row['supplier_vat']);
+            unset($row['supplier_vat'], $row['allocation_amount']);
             $out[] = $row;
         }
         return $out;
@@ -295,6 +302,13 @@ final class JournalDocumentListService
             $checks[] = 'Reverse charge: podíl DPH v částce k doložení nelze určit ze zaúčtování. Ověřte jej podle položek faktury a rozpisu daně.';
         } elseif ($selfAssessedVat !== 0.0) {
             $checks[] = 'Reverse charge: k doložení zahrnuje DPH přiznanou odběratelem, která na faktuře není; doložte ji výpočtem k faktuře a rekapitulací přiznání a úhrady za období';
+        }
+        if ($row['allocation_unresolved'] ?? false) {
+            $checks[] = self::ALLOCATION_UNRESOLVED;
+        }
+        // Druhý údaj mají jen díly zdroje: zmizel zápis bez odkazu na doklad, proto je u nich i důvod výše.
+        if (($row['allocation_source_missing'] ?? false) || ($row['allocation_origin_gone'] ?? false)) {
+            $checks[] = 'Společná alokace: původní zápis dokladu už v Deníku není';
         }
         if ($row['doc_kind'] === 'entry') {
             $checks[] = self::NO_DOCUMENT;

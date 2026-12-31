@@ -169,6 +169,33 @@ final class FundingNativeTest extends TestCase
             self::assertSame([['purchase_invoice',$invoice,'PF-J62',1300.0,700.0,$ids,$expected]],array_map(static fn($d)=>[$d['doc_kind'],$d['doc_id'],$d['our_no'],$d['document_total'],$d['amount'],$d['entry_ids'],$d['entry_labels']],$data['documents']));
         }
     }
+    /** #356 G1 u potvrzeného zdroje: čerpaný cíl společné alokace je v soupisce u původní faktury. */
+    public function testConfirmedUseOfAnAllocatedCostShowsTheOriginalInvoice():void
+    {
+        $entry=(int)$this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id='.$this->expense)->fetchColumn();
+        $this->pdo->prepare("INSERT INTO purchase_invoices(supplier_id,vendor_id,varsymbol,vendor_invoice_number,document_kind,issue_date,tax_date,due_date,received_at,currency_id,vendor_snapshot,status,created_by,total_without_vat,total_vat,total_with_vat)
+            SELECT ?,?,'PF-JA','DOD-JA','invoice','2026-06-01','2026-06-01','2026-06-15','2026-06-01',MIN(id),'{}','received',?,800,0,800 FROM currencies WHERE code='CZK'")->execute([$this->supplier,$this->provider,$this->actor]);
+        $invoice=(int)$this->pdo->lastInsertId();
+        $this->pdo->prepare("UPDATE journal_entries SET source_type='purchase_invoice',source_id=? WHERE id=?")->execute([$invoice,$entry]);
+        $c=Bootstrap::buildContainer();$db=$c->get(Connection::class);
+        $cell=['activity'=>$this->catalog['activity']['values']['main'],'activity_kind'=>$this->kind,'tax_regime'=>$this->catalog['tax_regime']['values']['exempt'],'weight'=>'1'];
+        $key=(int)(new \MyInvoice\Repository\JointAllocationKeyRepository($db))->create($this->supplier,'SYN','Synthetic key',['valid_from'=>'2026-01-01','valid_to'=>'2028-01-01','basis'=>'fixed','explanation'=>'Synthetic key',
+            'cells'=>[$cell]])['id'];
+        $hash=(new \MyInvoice\Service\Accounting\Allocation\JointAllocationPreviewService($db))->preview($this->supplier,$key,'2026-06-30',[$this->expense])['preview_hash'];
+        $batch=(new \MyInvoice\Service\Accounting\Allocation\JointAllocationService($db,new \MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter($c->get(\MyInvoice\Repository\JournalEntryRepository::class))))
+            ->apply($this->supplier,['key_version_id'=>$key,'target_date'=>'2026-06-30','source_line_ids'=>[$this->expense],'preview_hash'=>$hash,'idempotency_key'=>'joint','reason'=>'Synthetic allocation']);
+        $allocation=(int)$batch['journal_entry_id'];
+        $target=(int)$this->pdo->query("SELECT id FROM journal_entry_lines WHERE entry_id=$allocation AND side='debit'")->fetchColumn();
+        $this->assessment['decisions']['line:'.$target]=$this->assessment['decisions']['line:'.$this->expense];unset($this->assessment['decisions']['line:'.$this->expense]);
+        $s=$this->tax->read($this->supplier,$this->period)['snapshot'];
+        $this->receipt=$this->tax->confirm($this->supplier,$this->period,$this->assessment,$s['input_hash'],'Synthetic allocated cost','allocated-cost',$this->actor,$this->receipt['id']);
+        $this->enroll();$s=$this->tax->read($this->supplier,$this->period)['snapshot'];
+        $a=$this->linked(30000);$a['funding'][0]['cost_id']='line:'.$target;
+        $this->tax->confirm($this->supplier,$this->period,$a,$s['input_hash'],'Synthetic actual use','actual-use',$this->actor,$this->receipt['id']);
+        $data=$c->get(\MyInvoice\Service\Nonprofit\Funding\FundingDocumentListService::class)->confirmed($this->supplier,'gift-sport');
+        self::assertSame([['purchase_invoice',$invoice,'PF-JA',800.0,300.0,[$allocation],[$entry]]],
+            array_map(static fn($d)=>[$d['doc_kind'],$d['doc_id'],$d['our_no'],$d['document_total'],$d['amount'],$d['entry_ids'],$d['origin_entry_ids']],$data['documents']));
+    }
     /** #356 B4 a B13 u potvrzeného zdroje: odúčtovaná faktura zůstane fakturou; akce hlídá klíč, firmu i právo. */
     public function testConfirmedDocumentListKeepsTheInvoiceOfADeletedEntry():void
     {

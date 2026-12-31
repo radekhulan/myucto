@@ -746,6 +746,15 @@ z uzávěrky (způsob B) náklady mění, proto v soupisce jsou jako **Uzávěrk
 interního dokladu je samostatný řádek; mzdy, odpisy a časové rozlišení tvoří řádek bez celkové
 částky dokladu.
 
+Náklad rozdělený [společnou alokací](114_Dimenze.md) patří dokladu, ze kterého alokace vychází, s částkou podle uloženého
+plánu; faktura a její alokace ve stejném výběru jsou jeden řádek a částka se počítá jednou. Zápis alokace více faktur je
+uvedený u každé z nich. Když původní doklad z plánu určit nejde, zůstane alokace účetním zápisem s důvodem ve sloupci
+**K ověření**. Důvod dostane i doklad, jehož alokace byla zrušena zápisem mimo filtr nebo jehož původní zápis už v Deníku není.
+Balíček podkladů přidá i přílohy původního zápisu, který je mimo filtr. Soubor připojený k samotnému zápisu alokace
+(například výpočet klíče) je v něm jednou u prvního dokladu, ostatní na něj ve sloupci stavu odkazují; originál faktury nenahrazuje. Chybí-li soubor v úložišti,
+uvede to každý z těchto dokladů a odkaz se vynechá. Je-li tentýž soubor zároveň vlastním podkladem dokladu
+(například potvrzení o platbě připojené i k bankovnímu pohybu), zůstává i u něj.
+
 Každý řádek nese pořadí, druh dokladu, **naše číslo**, **číslo dokladu protistrany**, datum (DUZP,
 u zápisu bez dokladu datum zápisu), protistranu a IČO, popis, účty, čísla zápisů, měnu,
 **celkovou částku dokladu** a **částku k doložení**. U bankovního pohybu je datem datum zápisu,

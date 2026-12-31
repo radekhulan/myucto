@@ -251,7 +251,9 @@ final class JournalDocumentPaymentsService
     /**
      * Doplní řádkům soupisky, které nejsou dokladem s vlastní úhradou, ostatní položky založené ze zůstatku
      * jejich zápisů (`origin_items`: položka → odpovídá její předpis celému zápisu?). Jeden zápis může být
-     * ve více řádcích a jeden řádek mít víc zápisů i položek.
+     * ve více řádcích a jeden řádek mít víc zápisů i položek. U nákladu ze společné alokace má položku původní
+     * zápis, i když ve výběru není; zápis alokace, jejího zrušení ani začátek řetězu oprav mimo výběr
+     * celek nerozděluje, stejně jako před alokací.
      *
      * @param list<array<string,mixed>> $documents řádky soupisky
      * @return list<array<string,mixed>>
@@ -259,7 +261,9 @@ final class JournalDocumentPaymentsService
     public function withOriginItems(int $supplierId, array $documents): array
     {
         $candidates = array_filter($documents, static fn (array $d): bool => !in_array($d['doc_kind'], ['purchase_invoice', 'other_item'], true));
-        $origins = $this->otherItems->originItemsOf(array_merge([], ...array_values(array_column($candidates, 'entry_ids'))), $supplierId);
+        $entryIds = array_map(static fn (array $d): array => array_values(array_unique(
+            [...array_diff($d['entry_ids'], $d['allocation_entry_ids'] ?? []), ...($d['source_entry_ids'] ?? [])])), $candidates);
+        $origins = $this->otherItems->originItemsOf(array_merge([], ...array_values($entryIds)), $supplierId);
         // Řádek, který je sám platbou (třeba přijatá půjčka zapsaná z výpisu), úhradu nemá.
         $entrySources = $origins !== [] ? $this->files->entrySources($supplierId, array_map(static fn (array $d): int => (int) $d['doc_id'],
             array_values(array_filter($candidates, static fn (array $d): bool => $d['doc_kind'] === 'entry')))) : [];
@@ -267,9 +271,9 @@ final class JournalDocumentPaymentsService
             if (JournalDocumentPaymentFiles::rightForSource($doc['doc_kind'] === 'entry' ? $entrySources[(int) $doc['doc_id']] ?? '' : (string) $doc['doc_kind']) !== null) {
                 continue;
             }
-            foreach ($documents[$i]['entry_ids'] as $entryId) {
+            foreach ($entryIds[$i] as $entryId) {
                 foreach ($origins[$entryId] ?? [] as $item => $whole) {
-                    $documents[$i]['origin_items'][$item] = $whole && count($documents[$i]['entry_ids']) === 1;
+                    $documents[$i]['origin_items'][$item] = $whole && count($entryIds[$i]) === 1;
                 }
             }
         }

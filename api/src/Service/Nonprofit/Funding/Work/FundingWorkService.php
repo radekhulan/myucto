@@ -114,7 +114,7 @@ final class FundingWorkService
      * aktuální zápis a účet řádku, u smazaného řádku snímek z přiřazení. Souhrn i vazby čte z jednoho snímku
      * databáze, takže součty sedí i při souběžné úpravě. Vrátí nejvýš `$limit + 1` vazeb.
      *
-     * @return array{period:array<string,mixed>, source:array<string,mixed>, totals:array<string,int>, links:list<array{entry_id:int, account_id:int, source_type:?string, source_id:?int, date:string, amount_cents:int, review:bool, reason:?string, entry_label:?string, document_no:?string}>}
+     * @return array{period:array<string,mixed>, source:array<string,mixed>, totals:array<string,int>, links:list<array{entry_id:int, line_id:?int, account_id:int, source_type:?string, source_id:?int, date:string, amount_cents:int, review:bool, reason:?string, entry_label:?string, document_no:?string}>}
      */
     public function costLinks(int $supplier, int $period, int $sourceId, int $limit): array
     {
@@ -122,7 +122,7 @@ final class FundingWorkService
             $periodRow = $this->period($supplier, $period, false);
             $source = $this->source($supplier, $period, $sourceId, false);
             $q = $this->db->pdo()->prepare('SELECT COALESCE(z.line_entry_id, z.entry_id) AS entry_id, COALESCE(z.line_account_id, z.account_id) AS account_id,
-                    COALESCE(z.line_date, z.entry_date) AS entry_date, z.id, z.line_entry_id, z.entry_source_type, z.entry_source_id, z.amount_cents, z.review_reason
+                    COALESCE(z.line_date, z.entry_date) AS entry_date, z.id, z.line_id_now, z.line_entry_id, z.entry_source_type, z.entry_source_id, z.amount_cents, z.review_reason
                 FROM (' . self::linksSql('cost', 1) . ') z ORDER BY z.id LIMIT ' . ($limit + 1));
             $q->execute(self::linksParams('cost', $supplier, [$sourceId]));
             $rows = $q->fetchAll(PDO::FETCH_ASSOC);
@@ -133,7 +133,8 @@ final class FundingWorkService
             $links = array_map(static function (array $r) use ($snapshots, $documents): array {
                 $snapshot = $r['line_entry_id'] === null ? $snapshots[(int) $r['id']] ?? [] : [];
                 $document = ($r['line_entry_id'] === null ? $documents[(int) $r['entry_id']] ?? null : null) ?? ['type' => $r['entry_source_type'], 'id' => $r['entry_source_id']];
-                return ['entry_id' => (int) $r['entry_id'], 'account_id' => (int) $r['account_id'], 'source_type' => $document['type'],
+                return ['entry_id' => (int) $r['entry_id'], 'line_id' => $r['line_id_now'] === null ? null : (int) $r['line_id_now'],
+                    'account_id' => (int) $r['account_id'], 'source_type' => $document['type'],
                     'source_id' => $document['id'] === null ? null : (int) $document['id'], 'date' => $r['entry_date'],
                     'amount_cents' => (int) $r['amount_cents'], 'review' => $r['review_reason'] !== null, 'reason' => $r['review_reason'],
                     'entry_label' => $snapshot['document_no'] ?? null, 'document_no' => $document['document_symbol'] ?? $snapshot['document_no'] ?? null];

@@ -22985,7 +22985,10 @@ paths:
         účtů Σ D − Σ MD, jako výsledovka po dimenzi) se znaménkem,
         sečtená po prvotním dokladu (faktura, pokladní doklad, interní doklad, ostatní
         položka, bankovní pohyb; zápočet patří vyrovnané faktuře, zápis bez dokladu tvoří
-        vlastní řádek). Protizápis a opravný zápis dvojice patří opravovanému dokladu,
+        vlastní řádek). Díl společné alokace a jejího zrušení patří dokladu, ze kterého alokace podle
+        uloženého plánu vznikla, i když je jeho zápis mimo filtr; alokace více dokladů je u každého
+        z nich, a když původ určit nejde, zůstane účetním zápisem s důvodem ke kontrole.
+        Protizápis a opravný zápis dvojice patří opravovanému dokladu,
         doklad s nulovou částkou se vynechá, stejně jako uzavření a otevření knih (skladové
         sloty uzávěrky zůstávají). Doklad, jehož storno nebo oprava leží mimo filtr, je
         označený k ověření, stejně jako doklad s účty různých druhů v rozsahu (náklady, výnosy,
@@ -23049,7 +23052,10 @@ paths:
         soubor bankovního pohybu společného pro víc řádků (hromadná výplata mezd, platba kartou a její vypořádání) je jen u prvního z nich v daném balíčku,
         ostatní mají stav „Doloženo společným souborem“ a na jeho složku odkazují; řádek bez přístupu zůstane se stavem bez souboru.
         Dokument položky založené ze zůstatku zápisu se přiloží k řádku zápisu; kryje-li položka jen část zápisu,
-        zůstane řádek ve stavu „Bez originálu v evidenci“. U přijatých dokladů a ostatních pohledávek a závazků (i založených ze zůstatku zápisu, tam u řádku zápisu) soupiska uvádí
+        zůstane řádek ve stavu „Bez originálu v evidenci“. U společné alokace jsou přiložené i soubory
+        původního zápisu mimo filtr; soubor samotného zápisu alokace je v balíčku jednou, další řádky
+        na něj odkazují a originál dokladu nenahrazuje.
+        U přijatých dokladů a ostatních pohledávek a závazků (i založených ze zůstatku zápisu, tam u řádku zápisu) soupiska uvádí
         i sloupce Úhrada a Doložení úhrady a list Úhrady s evidovanými úhradami. `include_payments`
         přidá do podsložky `uhrady/` soubory připojené k bankovnímu pohybu, pokladnímu dokladu a zápisu
         platby (i k úhradám zálohové faktury), u pokladního dokladu vystaveného v aplikaci bez souboru

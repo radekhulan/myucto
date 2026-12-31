@@ -331,11 +331,8 @@ final class FundingDocumentListTest extends TestCase
         $check($after['document_no'], 'Starší záznam historie.');
     }
 
-    /**
-     * Zápis společné alokace spojuje náklady více faktur a v evidenci nemá vlastní doklad, stejně jako
-     * v soupisce z Deníku. Test drží dnešní chování, dokud původní faktury nedohledá společné seskupení.
-     */
-    public function testJointAllocationIsAnEntryWithoutDocument(): void
+    /** Náklad rozdělený společnou alokací patří původním fakturám, každé svou částkou z plánu alokace. */
+    public function testJointAllocationShowsTheOriginalInvoices(): void
     {
         $db = $this->c->get(Connection::class);
         $catalog = $this->c->get(SystemDimensionCatalog::class)->ensureForFramework($this->supplier, '2026-01-01');
@@ -356,8 +353,19 @@ final class FundingDocumentListTest extends TestCase
         self::assertSame(100000, array_sum($targets));
         $source = $this->source();
         $this->allocate($source, $targets);
-        self::assertSame([['entry', 1000.0, null, ['Zápis bez dokladu v evidenci']]],
-            array_map(static fn(array $d): array => [$d['doc_kind'], $d['amount'], $d['document_total'], $d['checks']], $this->build($source)['documents']));
+        $data = $this->build($source);
+        self::assertSame([['PF-23', 'DOD-PF-23', 'Synthetic vendor', 600.0, 600.0, []], ['PF-24', 'DOD-PF-24', 'Synthetic vendor', 400.0, 400.0, []]],
+            array_map(static fn(array $d): array => [$d['our_no'], $d['counterparty_no'], $d['partner_name'], $d['amount'], $d['document_total'], $d['checks']], $data['documents']));
+        self::assertSame(1000.0, $data['totals']['amount']);
+        self::assertSame($data['documents'][0]['entry_ids'], $data['documents'][1]['entry_ids'], 'Zápis alokace patří oběma dokladům.');
+
+        // Zrušená alokace: čerpání zůstává u faktury a řekne, že zrušení mezi vazbami není.
+        (new JointAllocationService($db, new JointAllocationJournalAdapter($this->c->get(JournalEntryRepository::class))))->cancel($this->supplier,
+            ['batch_id' => $batch['id'], 'target_date' => '2026-07-31', 'idempotency_key' => 'synthetic-cancel', 'reason' => 'Synthetic cancellation']);
+        $data = $this->build($source);
+        self::assertSame(['PF-23', 'PF-24'], array_column($data['documents'], 'our_no'));
+        self::assertSame(1000.0, array_sum(array_map(static fn(array $d): float => $d['amount'] + $d['review_amount'], $data['documents'])));
+        foreach ($data['documents'] as $document) self::assertContains('Doklad má storno nebo opravu, která není mezi vazbami zdroje', $document['checks']);
     }
 
     /** Vazba v pořádku a vazba ke kontrole téhož dokladu: jeden řádek, dvě částky. */

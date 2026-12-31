@@ -28,7 +28,8 @@ final class JournalEntryDocuments
      * Platí nejbližší doklad v řetězu oprav. Liší se to od soupisky ({@see JournalEntryRepository::documentSelection()}),
      * která bere začátek řetězu, jen když má vlastní doklad i opravný zápis. Doklad jednoho zápisu určuje postupně:
      * skupina zaúčtování (převzaté doklady s více zápisy), odkaz zápisu, interní doklad a ostatní položka převzatá
-     * z jeho řádku. Zápisy bez dokladu ve výsledku nejsou.
+     * z jeho řádku. Zápisy bez dokladu ve výsledku nejsou. Patří sem i zápis společné alokace: může nést náklady více
+     * dokladů a jeden vlastník by byl nepravdivý, soupiska ho proto dělí po řádcích ({@see JointAllocationLineOrigins}).
      *
      * S `$withPartner` se přeskočí interní doklad bez partnera, aby nezakryl doklad, který partnera má.
      *
