@@ -486,7 +486,7 @@ const allocationOptionSource = computed(() => allocationsTruncated.value
 const allocationSelectOptions = computed(() => allocationOptionSource.value
   .map(item => ({
     value: item.id,
-    label: item.employee_name || t('payroll.payments.company'),
+    label: recipientName(item),
     secondary: `${kindLabel(item.liability_kind)} · ${formatMoney(
       item.remaining_minor,
       item.currency_code,
@@ -498,7 +498,7 @@ const matchEvidenceSelectOptions = computed(() =>
 const sourceMatchSelectOptions = computed(() => reversibleMatches.value.map(
   item => ({
     value: item.id,
-    label: item.employee_name || t('payroll.payments.company'),
+    label: recipientName(item),
     secondary: `${formatDate(item.actual_payment_date)} · ${formatMoney(
       item.reversible_minor,
       item.evidence_currency_code,
@@ -511,7 +511,7 @@ const reversalEvidenceSelectOptions = computed(() =>
 function incomingLiabilityOption(item: PayrollIncomingRefundLiability) {
   return {
     value: item.id,
-    label: item.employee_name || t('payroll.payments.company'),
+    label: recipientName(item),
     secondary: `${kindLabel(item.liability_kind)} · ${formatMoney(
       item.remaining_minor,
       item.currency_code,
@@ -960,7 +960,7 @@ function postingReasonUnknown(reason: string): boolean {
   return t(key) === key
 }
 
-function recipientName(item: PayrollPaymentLiability): string {
+function recipientName(item: { recipient_name?: string | null, employee_name: string | null }): string {
   return item.recipient_name
     || item.employee_name
     || t('payroll.payments.company')
@@ -2825,6 +2825,7 @@ onMounted(load)
           class="grid grid-cols-1 gap-4 xl:grid-cols-2"
         >
           <form
+            v-if="incomingLiabilities.length > 0"
             data-test="incoming-refund-form"
             class="rounded-xl border border-payroll-300 bg-surface p-5 shadow-sm xl:col-span-2"
             @submit.prevent="matchIncomingRefund"
@@ -2944,7 +2945,16 @@ onMounted(load)
             </div>
           </form>
 
+          <p
+            v-if="allocations.length === 0"
+            data-test="settlements-all-matched"
+            class="rounded-xl border border-neutral-200 bg-surface p-5 text-sm text-neutral-600 shadow-sm"
+          >
+            {{ t('payroll.payments.settlements.all_matched') }}
+          </p>
           <form
+            v-else
+            data-test="payment-match-form"
             class="rounded-xl border border-neutral-200 bg-surface p-5 shadow-sm"
             @submit.prevent="matchPayment"
           >
@@ -3025,6 +3035,7 @@ onMounted(load)
           </form>
 
           <form
+            v-if="reversibleMatches.length > 0"
             data-test="payment-reversal-form"
             class="rounded-xl border border-neutral-200 bg-surface p-5 shadow-sm"
             @submit.prevent="reversePayment"
@@ -3118,7 +3129,7 @@ onMounted(load)
               <div class="flex flex-wrap items-start justify-between gap-2">
                 <div class="min-w-0">
                   <h3 class="truncate font-medium text-neutral-900">
-                    {{ event.employee_name || t('payroll.payments.company') }}
+                    {{ recipientName(event) }}
                   </h3>
                   <p class="mt-1 text-sm text-neutral-500">
                     {{ kindLabel(event.liability_kind) }} ·
@@ -3148,7 +3159,7 @@ onMounted(load)
                     {{ t('payroll.payments.settlements.evidence') }}
                   </dt>
                   <dd class="mt-0.5 text-neutral-800">
-                    {{ t(`payroll.payments.recipient.${event.evidence_kind}`) }}
+                    {{ t(`payroll.payments.settlements.evidence_kind.${event.evidence_kind}`) }}
                   </dd>
                 </div>
                 <div class="col-span-2">

@@ -129,6 +129,31 @@ function liabilityList(items: Array<Record<string, unknown>>) {
   }
 }
 
+const directIncomingMatch = {
+  id: 103,
+  allocation_id: null,
+  liability_id: 44,
+  event_kind: 'matched' as const,
+  source_match_id: null,
+  amount_minor: 50_000,
+  evidence_kind: 'bank' as const,
+  bank_statement_id: 95,
+  bank_transaction_id: 96,
+  cash_document_id: null,
+  actual_payment_date: '2026-08-20',
+  evidence_amount_minor: 50_000,
+  evidence_currency_code: 'CZK',
+  evidence_fact_hash: 'c'.repeat(64),
+  batch_reference: null,
+  liability_kind: 'net_wage',
+  allocation_direction: 'incoming' as const,
+  allocation_currency_code: 'CZK',
+  employee_name: 'Syntetická osoba, opravná vratka',
+  recipient_name: 'Syntetická osoba, opravná vratka',
+  reversible_minor: 50_000,
+  created_at: '2026-08-20 10:00:00',
+}
+
 describe('PayrollPayments', () => {
   // Výchozí období je minulý měsíc; fixtury počítají se srpnem 2026.
   beforeEach(() => {
@@ -1251,6 +1276,10 @@ describe('PayrollPayments', () => {
   })
 
   it('renders settlement matching with standard searchable inputs and hides writes from read-only users', async () => {
+    m.reconciliation.mockResolvedValue({
+      ...await m.reconciliation(),
+      reversible_matches: [directIncomingMatch],
+    })
     const wrapper = mount(PayrollPayments)
     await flushPromises()
     await wrapper.findAll('nav button')[2].trigger('click')
@@ -1268,6 +1297,31 @@ describe('PayrollPayments', () => {
     expect(readonlyWrapper.text()).not.toContain('payroll.payments.settlements.new_match')
     expect(readonlyWrapper.text()).not.toContain('payroll.payments.settlements.new_reversal')
     expect(readonlyWrapper.text()).toContain('payroll.payments.settlements.history')
+  })
+
+  it('offers only the matching steps that have something to work with and names the institution', async () => {
+    const template = await m.reconciliation()
+    m.reconciliation.mockResolvedValue({
+      ...template,
+      allocations: [],
+      incoming_liabilities: [],
+      reversible_matches: [],
+      matches: [{
+        ...directIncomingMatch,
+        employee_name: null,
+        recipient_name: 'Syntetická správa sociálního zabezpečení',
+      }],
+      matches_total: 1,
+    })
+    const wrapper = mount(PayrollPayments)
+    await flushPromises()
+    await wrapper.findAll('nav button')[2].trigger('click')
+
+    expect(wrapper.find('[data-test="incoming-refund-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="payment-match-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="payment-reversal-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="settlements-all-matched"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Syntetická správa sociálního zabezpečení')
   })
 
   it('matches a partial incoming refund only after an explicit receipt confirmation', async () => {
@@ -1385,29 +1439,6 @@ describe('PayrollPayments', () => {
 
   it('routes reversal of a direct incoming match to the incoming-refund endpoint', async () => {
     const base = await m.reconciliation()
-    const directIncomingMatch = {
-      id: 103,
-      allocation_id: null,
-      liability_id: 44,
-      event_kind: 'matched' as const,
-      source_match_id: null,
-      amount_minor: 50_000,
-      evidence_kind: 'bank' as const,
-      bank_statement_id: 95,
-      bank_transaction_id: 96,
-      cash_document_id: null,
-      actual_payment_date: '2026-08-20',
-      evidence_amount_minor: 50_000,
-      evidence_currency_code: 'CZK',
-      evidence_fact_hash: 'c'.repeat(64),
-      batch_reference: null,
-      liability_kind: 'net_wage',
-      allocation_direction: 'incoming' as const,
-      allocation_currency_code: 'CZK',
-      employee_name: 'Syntetická osoba – opravná vratka',
-      reversible_minor: 50_000,
-      created_at: '2026-08-20 10:00:00',
-    }
     m.reconciliation.mockResolvedValue({
       ...base,
       reversible_matches: [directIncomingMatch],

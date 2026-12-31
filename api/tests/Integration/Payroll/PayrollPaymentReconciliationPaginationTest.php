@@ -159,6 +159,55 @@ final class PayrollPaymentReconciliationPaginationTest extends TestCase
         }
     }
 
+    public function testLevyIsNamedAfterItsInstitutionEverywhere(): void
+    {
+        $revision = $this->pdo->prepare('SELECT MAX(id) FROM payroll_run_revisions WHERE supplier_id = ?');
+        $revision->execute([$this->supplierId]);
+        $revisionId = (int) $revision->fetchColumn();
+        $this->pdo->prepare(
+            'INSERT INTO payroll_institutions (supplier_id, institution_type, institution_code)
+             VALUES (?, "social_security", "110")',
+        )->execute([$this->supplierId]);
+        $this->pdo->prepare(
+            'INSERT INTO payroll_institution_accounts
+                (supplier_id, institution_id, institution_name, bank_account_ciphertext,
+                 bank_account_hash, bank_account_masked, currency_code, valid_from,
+                 source_kind, source_reference, verified_on, verified_by, row_version)
+             VALUES (?, ?, "Syntetická správa", "pending:v1", ?, "••••0005", "CZK",
+                     "2099-01-01", "official_document", "synthetic:name", "2099-01-01", (SELECT MIN(id) FROM users), 1)',
+        )->execute([$this->supplierId, (int) $this->pdo->lastInsertId(), random_bytes(32)]);
+        $accountId = (int) $this->pdo->lastInsertId();
+        $snapshot = '{"schema":"synthetic-liability.v1"}';
+        foreach (['outgoing', 'incoming'] as $direction) {
+            $this->pdo->prepare(
+                'INSERT INTO payroll_payment_liabilities
+                    (supplier_id, revision_id, liability_reference, liability_kind,
+                     direction, recipient_reference, due_on, currency_code, amount_minor,
+                     source_snapshot_json, source_snapshot_hash, idempotency_key_hash)
+                 VALUES (?, ?, ?, "social_insurance", ?, ?, "2099-01-20", "CZK", ?, ?, ?, ?)',
+            )->execute([
+                $this->supplierId,
+                $revisionId,
+                "social-insurance.{$direction}",
+                $direction,
+                "institution:social_security:110:account:{$accountId}",
+                $direction === 'outgoing' ? 50_000 : 70_000,
+                $snapshot,
+                hash('sha256', $snapshot),
+                hash('sha256', "named-{$direction}", true),
+            ]);
+            if ($direction === 'outgoing') {
+                $this->insertAllocation((int) $this->pdo->lastInsertId(), 50_000);
+            }
+        }
+
+        $page = $this->queries->forPeriod($this->supplierId, self::PERIOD, 20, 0);
+
+        self::assertContains('Syntetická správa', array_column($page['allocations'], 'recipient_name'));
+        self::assertNotSame([], $page['incoming_liabilities']);
+        self::assertSame('Syntetická správa', $page['incoming_liabilities'][0]['recipient_name']);
+    }
+
     /**
      * @param list<array<string,mixed>> $rows
      * @return list<int>

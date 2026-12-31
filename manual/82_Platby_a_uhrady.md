@@ -292,14 +292,14 @@ a označení jde kdykoli zrušit. Účetně úhradu doloží až bankovní výpi
 
 ### 82.8.7 Spárování a vratky
 
-Skutečnou vratku zapište přes **Zapsat reverzi**. Vyberte původní úhradu
-a samostatný pohyb opačného směru s datem vratky. Vrácenou hotovost doložte
+Platbu, která se vrátila, zapište v části **Zapsat vrácenou platbu**. Vyberte
+původní úhradu a pohyb opačného směru s datem vrácení. Vrácenou hotovost doložte
 příjmovým pokladním dokladem. V daňové evidenci použijte účel **Výplata mzdy
 a vratka**. V podvojném účetnictví použijte účel **Ostatní** a jako protiúčet
 zvolte účet původního mzdového závazku. Vrátit lze celou úhradu i její část.
 Původní doklad zůstává v období výplaty.
 
-Při chybném přiřazení zvolte v **Historii úhrad a reverzí** na příslušné
+Při chybném přiřazení zvolte v **Historii úhrad** na příslušné
 úhradě **Zrušit spárování** a uveďte důvod. Závazek se znovu otevře a pohyb lze
 přiřadit správně. Účetní zápis vytvořený mzdami se stornuje v původním
 otevřeném období. Oprava vyžaduje otevřený účetní a mzdový rok a je dostupná

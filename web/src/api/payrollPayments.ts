@@ -205,6 +205,7 @@ export interface PayrollPaymentAllocation {
   direction: 'outgoing' | 'incoming'
   currency_code: string
   employee_name: string | null
+  recipient_name: string | null
   amount_minor: number
   settled_minor: number
   remaining_minor: number
@@ -218,6 +219,7 @@ export interface PayrollIncomingRefundLiability {
   due_on: string
   currency_code: string
   employee_name: string | null
+  recipient_name: string | null
   amount_minor: number
   settled_minor: number
   remaining_minor: number
@@ -273,6 +275,7 @@ export interface PayrollPaymentMatch {
   allocation_direction: 'outgoing' | 'incoming'
   allocation_currency_code: string
   employee_name: string | null
+  recipient_name: string | null
   reversible_minor: number
   created_at: string
 }
