@@ -12,6 +12,7 @@ import {
   type PayrollDocumentBatch,
   type PayrollDocumentBatchItem,
   type PayrollDocumentList,
+  type PayrollDocumentDeliverySummary,
   type PayrollDocumentSecureLink,
   type PayrollPeriodExportJob,
   type PayrollPeriodExportScope,
@@ -1149,7 +1150,7 @@ function liveSecureLink(documentId: number): PayrollDocumentSecureLink | null {
 }
 
 async function loadSecureLinksFor(items: PayrollDocument[]): Promise<void> {
-  const candidates = items.filter(item => item.employee_id !== null && item.delivery?.secure_link_sent_at)
+  const candidates = items.filter(item => item.employee_id !== null && (item.delivery?.secure_link_sent_at || item.delivery?.secure_link_state))
   await Promise.all(candidates.map(async (item) => {
     try {
       const links = await payrollApi.documentSecureLinks(item.id)
@@ -1202,11 +1203,27 @@ function showSecureDeliveryError(error: unknown, fallback: string, documentPerio
   }
 }
 
+function secureLinkState(link: PayrollDocumentSecureLink): NonNullable<PayrollDocumentDeliverySummary['secure_link_state']> {
+  if (link.revoked_at !== null || link.dispatch_state === 'cancelled') return 'revoked'
+  if (link.dispatch_state === 'failed') return 'failed'
+  if (!link.is_live) return 'expired'
+  return link.dispatch_state === 'sent' ? 'sent' : 'queued'
+}
+
 /** Kompaktní stav řádku: "Neodesláno" / "Odesláno <datum>" / "Převzato <datum>". */
 function secureDeliveryStatusText(item: PayrollDocument): string {
   const delivery = item.delivery
   if (delivery?.self_downloaded_at) {
     return t('payroll.documents.secure_delivery.status.picked_up', { date: formatCreated(delivery.self_downloaded_at) })
+  }
+  const latest = secureLinksByDocument.value.get(item.id)?.[0]
+  const state = latest ? secureLinkState(latest) : delivery?.secure_link_state
+  if (state && state !== 'sent') {
+    const retrying = latest ? latest.last_error_code !== null : delivery?.secure_link_retrying === true
+    return t(`payroll.documents.secure_delivery.status.${state === 'queued' && retrying ? 'retrying' : state}`)
+  }
+  if (latest?.sent_at) {
+    return t('payroll.documents.secure_delivery.status.sent', { date: formatCreated(latest.sent_at) })
   }
   if (delivery?.secure_link_sent_at) {
     return t('payroll.documents.secure_delivery.status.sent', { date: formatCreated(delivery.secure_link_sent_at) })
@@ -1220,7 +1237,11 @@ async function sendSecureLink(item: PayrollDocument): Promise<void> {
   sendingSecureLinkDocumentId.value = item.id
   try {
     const result = await payrollApi.sendDocumentSecureLink(item.id)
-    toast.success(t('payroll.documents.secure_delivery.link_sent', { recipient: result.recipient_masked }))
+    if (result.created) {
+      toast.success(t('payroll.documents.secure_delivery.link_sent', { recipient: result.recipient_masked }))
+    } else {
+      toast.warning(t('payroll.documents.secure_delivery.link_already_exists', { recipient: result.recipient_masked }))
+    }
     const links = await payrollApi.documentSecureLinks(item.id)
     secureLinksByDocument.value.set(item.id, links)
   } catch (error) {

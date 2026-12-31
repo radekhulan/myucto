@@ -7287,7 +7287,7 @@
       "readonly_hint": "You have read-only access. Amounts and the overtime mode cannot be changed.",
       "save_all": "Save monthly inputs",
       "discard_changes": "The monthly inputs have unsaved changes. Discard them?",
-      "saved": "Monthly inputs were saved safely.",
+      "saved": "Monthly inputs are saved.",
       "continue_to_runs": "Continue to payroll run",
       "conflict_refresh": "Reload current inputs",
       "load_failed": "The quick monthly input could not be loaded.",
@@ -7889,7 +7889,7 @@
       }
     },
     "documents": {
-      "batch_run": "Document batch ({office})",
+      "batch_run": "Create payslips ({office})",
       "batch_running": "Queuing the batch ({office})…",
       "batch_title": "Per-person document generation",
       "batch_progress": "Completed {done} of {total} · failed {failed}",
@@ -7976,7 +7976,7 @@
       "generating_payroll_sheet": "Creating payroll sheet…",
       "payroll_sheet_created": "The annual payroll sheet is ready to download.",
       "payroll_sheet_failed": "The payroll sheet could not be created.",
-      "payroll_sheet_hint": "The sheet uses approved monthly revisions only. Identity and address are stored with it encrypted and do not change afterwards.",
+      "payroll_sheet_hint": "The sheet uses approved payrolls. Name and address are recorded as of the issue date and later changes to personal details do not affect it.",
       "generate_tax_certificate_advance": "Advance-tax certificate",
       "generate_tax_certificate_withholding": "Withholding-tax certificate",
       "generate_tax_certificate_withholding_from2027": "Certificate of income under § 6(4)",
@@ -8068,7 +8068,7 @@
         "wage_statement": "Wage statement"
       },
       "payslip_delivery": {
-        "run": "Send payslips: {office}",
+        "run": "Send payslips ({office})",
         "running": "Queuing payslips…",
         "hint": "Sends a secure link to their payslip to every employee who agreed to electronic delivery. A payslip that already has a link is not sent again.",
         "confirm": "Send payslips ({office}) by secure link to all employees who agreed to electronic delivery?",
@@ -8086,6 +8086,7 @@
         "revoking": "Revoking…",
         "revoke_confirm": "Revoke the secure link for {recipient}? The employee will no longer be able to reach the document through it.",
         "link_sent": "The secure link was queued for sending to {recipient}.",
+        "link_already_exists": "A valid link for {recipient} already exists and is not sent again. If the employee does not have it, revoke the link and send a new one.",
         "link_revoked": "The link has been revoked.",
         "send_failed": "Sending the secure link failed.",
         "open_guide": "Setup guide",
@@ -8095,6 +8096,11 @@
         "link_hidden_hint": "Only the employee, in their own inbox, knows the link.",
         "status": {
           "not_sent": "Not sent",
+          "queued": "Waiting to be sent",
+          "retrying": "The previous attempt failed, sending will be retried",
+          "failed": "Sending failed, send the link again",
+          "revoked": "The link is revoked",
+          "expired": "The link has expired",
           "sent": "Sent {date}",
           "picked_up": "Picked up {date}"
         },
@@ -8950,7 +8956,7 @@
         "minimum_unverified": "The hourly minimum could not be verified for the selected date. Check the rate against the applicable employment terms.",
         "minimum_low": "The rate is below the basic hourly minimum of {minimum} for a statutory 40-hour working week on {date}. This is a warning; no top-up is calculated here.",
         "minimum_context": "This comparison uses only a safe lower bound for a statutory 40-hour working week. A shorter agreed part-time schedule does not reduce the hourly minimum; a shorter statutory working week may increase it. This is not a complete entitlement check.",
-        "legacy": "Existing behavior (not explicitly specified)",
+        "legacy": "Not specified yet (existing setting applies)",
         "basis_kind": "Type of contractual document",
         "basis_kind_empty": "Not specified",
         "basis_kind_required": "Select a contractual document type for hourly remuneration.",
@@ -12141,7 +12147,7 @@
           "attributes": "Affected attributes:",
           "test_form_2027": "The CSSA test environment requires the 2027 form for employment starting from 5 October 2026. In production it applies only from 1 January 2027, so there is nothing to correct in this registration. Try sending with an employee starting in 2027.",
           "existing_employment": "The employee is already registered with the CSSA and the new registration would overlap that employment. If it is the same employment, do not send the registration again: open the employee card (the name in the heading) and enter ID PPV {id} in the section with identifiers assigned by the CSSA for JMHZ. If it is a different employment that has already ended, file its termination first.",
-          "control_unknown": "Our catalog does not know this control — the message is therefore shown exactly as it arrived from ČSSZ.",
+          "control_unknown": "We have no explanation of our own for this check, the message is shown exactly as it arrived from ČSSZ.",
           "ik_mpsv": "IK MPSV {value}",
           "id_ppv": "ID PPV {value}",
           "form_guid": "Form {value}"
@@ -13447,7 +13453,7 @@
         "auto_posting_short": "posting",
         "delivery_channel": "Secure delivery channel",
         "delivery_verified_on": "Channel verified on",
-        "source_reference": "Approved source reference (optional)",
+        "source_reference": "Document this setting is based on (optional)",
         "state": "Status",
         "effective": "Effective",
         "outside_period": "Outside period",
@@ -13511,7 +13517,7 @@
           "jmhz_certificate": {
             "ok": "The JMHZ authentication credential is ready.",
             "blocked": "JMHZ requires a valid authentication credential.",
-            "pending": "Choose a signing certificate for production submissions (Payroll → Submissions → Certificate). It does not block the setup — live submission is not available yet anyway."
+            "pending": "Choose a signing certificate for live submissions (Payroll → Submissions → More → Certificate). You can calculate payroll without it, but reports cannot be sent from the application."
           },
           "jmhz_feature_source": {
             "ok": "The tenant JMHZ activation source is verified.",
@@ -18673,7 +18679,7 @@
       "rule_key": "What is it",
       "rule_key_custom": "Other — I'll pick the counter account myself",
       "rule_key_hint": "A preset fills in the counter account from the posting rule. If none fits, pick “Other” and choose an account from the chart.",
-      "number_hint": "The number is assigned on save (series PPD-2026-…).",
+      "number_hint": "The number is assigned on save from the cash register series.",
       "number_hint_series": "The number is assigned on save (series {series}).",
       "simplified_limit_hint": "Simplified tax document up to CZK 10,000 incl. VAT (§30 VAT Act).",
       "purchase_over_10k_hint": "From {amount} record the document as a received invoice and pay it via Invoice payment (§30 VAT Act).",

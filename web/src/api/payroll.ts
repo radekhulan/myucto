@@ -6700,6 +6700,10 @@ export interface PayrollDocumentDeliverySummary {
   external_notification_at: string | null
   secure_link_sent_at: string | null
   self_downloaded_at: string | null
+  /** Stav posledního odkazu; `null`, když dokument žádný nedostal. */
+  secure_link_state?: 'queued' | 'failed' | 'sent' | 'revoked' | 'expired' | null
+  /** Odkaz čeká na další pokus, protože předchozí selhal. */
+  secure_link_retrying?: boolean
 }
 
 export interface PayrollDocument {

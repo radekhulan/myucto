@@ -7155,7 +7155,7 @@
       },
       "income_labels": {
         "employment": "Základní měsíční mzda (Kč)",
-        "agreement": "Základní odměna z dohody (Kč)",
+        "agreement": "Odměna z dohody (Kč)",
         "partner_dependent": "Závislý příjem společníka (Kč)",
         "statutory_body": "Odměna za výkon funkce (Kč)"
       },
@@ -7287,7 +7287,7 @@
       "readonly_hint": "Máte přístup pouze pro čtení. Částky a režim přesčasu nelze měnit.",
       "save_all": "Uložit měsíční podklady",
       "discard_changes": "Měsíční podklady mají neuložené změny. Chcete je zahodit?",
-      "saved": "Měsíční podklady byly bezpečně uloženy.",
+      "saved": "Měsíční podklady jsou uložené.",
       "continue_to_runs": "Přejít na mzdový běh",
       "conflict_refresh": "Obnovit aktuální podklady",
       "load_failed": "Rychlý měsíční vstup se nepodařilo načíst.",
@@ -7889,13 +7889,13 @@
       }
     },
     "documents": {
-      "batch_run": "Dávka dokumentů ({office})",
-      "batch_running": "Zakládám dávku ({office})…",
+      "batch_run": "Vytvořit výplatní pásky ({office})",
+      "batch_running": "Připravuji výplatní pásky ({office})…",
       "batch_title": "Generování dokumentů po osobách",
       "batch_progress": "Hotovo {done} z {total} · neúspěšné {failed}",
-      "batch_queued": "Dávka je bezpečně uložená a zpracuje se na pozadí.",
+      "batch_queued": "Výplatní pásky se vytvářejí na pozadí.",
       "batch_complete": "Všechny výplatní pásky a měsíční ZIP jsou hotové.",
-      "batch_failed": "Dávku výstupních dokumentů se nepodařilo dokončit.",
+      "batch_failed": "Výplatní pásky se nepodařilo vytvořit.",
       "batch_poll_failed": "Stav dávky se nepodařilo načíst.",
       "batch_stalled_title": "Dávka čeká na zpracování, ale zpracování dokumentů neběží.",
       "batch_stalled_hint": "Dokumenty generuje úloha na pozadí (cron-payroll-document-worker), která se na této instalaci nespouští. Zpracování můžete spustit ručně; trvale ho zajistí úloha nastavená v Systém → Plánované úlohy.",
@@ -7976,7 +7976,7 @@
       "generating_payroll_sheet": "Vytvářím mzdový list…",
       "payroll_sheet_created": "Roční mzdový list je připraven ke stažení.",
       "payroll_sheet_failed": "Mzdový list se nepodařilo vytvořit.",
-      "payroll_sheet_hint": "List vznikne pouze ze schválených měsíčních revizí. Identita a adresa se u něj uloží šifrovaně a dál se nemění.",
+      "payroll_sheet_hint": "List vznikne ze schválených mezd. Jméno a adresa se do něj zapíšou podle stavu při vystavení a pozdější změna osobních údajů ho nezmění.",
       "generate_tax_certificate_advance": "Potvrzení se zálohovou daní",
       "generate_tax_certificate_withholding": "Potvrzení se srážkovou daní",
       "generate_tax_certificate_withholding_from2027": "Potvrzení o příjmech podle § 6 odst. 4",
@@ -8068,7 +8068,7 @@
         "wage_statement": "Mzdový výměr"
       },
       "payslip_delivery": {
-        "run": "Rozeslat pásky: {office}",
+        "run": "Rozeslat výplatní pásky ({office})",
         "running": "Zařazuji pásky…",
         "hint": "Pošle zaměstnancům se souhlasem s elektronickým doručením zabezpečený odkaz na jejich výplatní pásku. Páska, která už odkaz má, se znovu neposílá.",
         "confirm": "Rozeslat výplatní pásky ({office}) zabezpečeným odkazem všem zaměstnancům, kteří s elektronickým doručením souhlasí?",
@@ -8086,6 +8086,7 @@
         "revoking": "Ruším…",
         "revoke_confirm": "Opravdu zneplatnit zabezpečený odkaz pro {recipient}? Zaměstnanec se jím pak už k dokumentu nedostane.",
         "link_sent": "Zabezpečený odkaz byl zařazen k odeslání na {recipient}.",
+        "link_already_exists": "Odkaz na {recipient} už byl vystavený a platí, znovu se neposílá. Pokud ho zaměstnanec nemá, odkaz zneplatněte a pošlete nový.",
         "link_revoked": "Odkaz byl zneplatněn.",
         "send_failed": "Odeslání zabezpečeného odkazu se nepovedlo.",
         "open_guide": "Návod k nastavení",
@@ -8095,6 +8096,11 @@
         "link_hidden_hint": "Odkaz zná jen zaměstnanec ve své schránce.",
         "status": {
           "not_sent": "Neodesláno",
+          "queued": "Čeká na odeslání",
+          "retrying": "Předchozí pokus o odeslání se nepodařil, zkusí se znovu",
+          "failed": "Odeslání se nepodařilo, pošlete odkaz znovu",
+          "revoked": "Odkaz je zneplatněný",
+          "expired": "Platnost odkazu skončila",
           "sent": "Odesláno {date}",
           "picked_up": "Převzato {date}"
         },
@@ -8613,7 +8619,7 @@
         "select_all": "Vybrat všechny otevřené vztahy na zobrazené stránce",
         "select": "Vybrat vztah: {name}",
         "title": "Hromadné schválení docházky",
-        "hint": "Schválí se {count} vztahů se souhrnem JMHZ. Dohodnutý fond, týdenní doba a odpracované hodiny se berou z návrhu pro každý vztah zvlášť, u měsíců s dovolenou, nemocí nebo jinou nepřítomností i hodiny nepřítomností dopočítané z evidence.",
+        "hint": "Počet vztahů ke schválení se souhrnem JMHZ: {count}. Dohodnutý fond, týdenní doba a odpracované hodiny se berou z návrhu pro každý vztah zvlášť, u měsíců s dovolenou, nemocí nebo jinou nepřítomností i hodiny nepřítomností dopočítané z evidence.",
         "confirm": "Schválit ({count})",
         "standard_fund_hint": "Předvyplněno ze stanovené týdenní doby vztahu (37,5 až 40 h) včetně svátků v jinak pracovní dny, tedy 8 hodin za každý pracovní den u 40 h. Necháte-li hodnotu beze změny, dostane každý vztah svůj vlastní návrh; přepsaná hodnota platí pro celou dávku. Svátky přičte aplikace k neodpracovaným hodinám sama. Jednatel, společník a člen orgánu dostanou podle pokynů MPSV fond 0.",
         "standard_fund_per_employment": "Vztahy v dávce mají různou stanovenou týdenní dobu nebo netrvají celý měsíc, návrhy fondu jsou {values} h. Beze změny pole dostane každý vztah svůj.",
@@ -8950,7 +8956,7 @@
         "minimum_unverified": "Hodinové minimum pro zvolený den se nepodařilo ověřit. Správnost sazby zkontrolujte podle platných podmínek.",
         "minimum_low": "Sazba je pod základním hodinovým minimem {minimum} pro stanovenou 40hodinovou pracovní dobu k {date}. Jde o upozornění, doplatek se zde nepočítá.",
         "minimum_context": "Srovnání používá pouze bezpečnou spodní mez pro stanovenou 40hodinovou pracovní dobu. Kratší sjednaný úvazek hodinové minimum nesnižuje; kratší zákonná stanovená doba je může zvýšit. Nejde o úplnou kontrolu nároku.",
-        "legacy": "Dosavadní režim (bez výslovného určení)",
+        "legacy": "Zatím neurčeno (platí dosavadní nastavení)",
         "basis_kind": "Druh podkladu sjednání",
         "basis_kind_empty": "Neuvedeno",
         "basis_kind_required": "U hodinového odměňování vyberte druh podkladu sjednání.",
@@ -12141,7 +12147,7 @@
           "attributes": "Dotčené atributy:",
           "test_form_2027": "Testovací prostředí ČSSZ chce formulář pro rok 2027 už u nástupů od 5. 10. 2026. V ostrém prostředí platí až pro nástupy od 1. 1. 2027, takže na přihlášce není co opravovat. Odeslání si vyzkoušejte na zaměstnanci s nástupem v roce 2027.",
           "existing_employment": "Zaměstnanec už u ČSSZ přihlášený je a nová přihláška by se s tímto vztahem kryla. Jde-li o tentýž pracovní vztah, přihlášku znovu neposílejte: otevřete kartu zaměstnance (jméno v nadpisu) a v části „Identifikátory přidělené ČSSZ pro JMHZ\" zapište ID PPV {id}. Jde-li o jiný vztah, který už skončil, podejte nejdřív jeho odhlášku.",
-          "control_unknown": "Tuhle kontrolu náš katalog nezná - hláška je proto zobrazená tak, jak přišla z ČSSZ.",
+          "control_unknown": "K této kontrole nemáme vlastní vysvětlení, hláška je zobrazená tak, jak přišla z ČSSZ.",
           "ik_mpsv": "IK MPSV {value}",
           "id_ppv": "ID PPV {value}",
           "form_guid": "Formulář {value}"
@@ -12608,7 +12614,7 @@
         "detail_action": "Detail",
         "not_prepared_action": "Kde to připravit",
         "external_action": "Podáno mimo aplikaci",
-        "bulk_external_hint": "Po termínu je {count} povinností bez podání v aplikaci. Co jste podali jinde (například přihlášky na ePortálu ČSSZ), označíte hromadně jako vyřízené mimo aplikaci v panelu Zákonné termíny.",
+        "bulk_external_hint": "Povinnosti po termínu bez podání v aplikaci: {count}. Co jste podali jinde (například přihlášky na ePortálu ČSSZ), označíte hromadně jako vyřízené mimo aplikaci v panelu Zákonné termíny.",
         "bulk_external_action": "Hromadně v Zákonných termínech",
         "external_title": "Podáno mimo aplikaci",
         "external_hint": "Hlášení jste odeslali na portálu úřadu, ne z aplikace. Povinnost se uzavře jako splněná; stav podání zůstane, protože aplikace ho neodeslala.",
@@ -13447,7 +13453,7 @@
         "auto_posting_short": "účtování",
         "delivery_channel": "Bezpečný kanál doručení",
         "delivery_verified_on": "Kanál ověřen dne",
-        "source_reference": "Reference schváleného podkladu (volitelné)",
+        "source_reference": "Podklad, ze kterého nastavení vychází (volitelné)",
         "state": "Stav",
         "effective": "Účinná",
         "outside_period": "Mimo období",
@@ -13511,7 +13517,7 @@
           "jmhz_certificate": {
             "ok": "Přihlašovací prostředek pro JMHZ je připravený.",
             "blocked": "JMHZ vyžaduje platný přihlašovací prostředek.",
-            "pending": "Zvolte podpisový certifikát pro produkční podání (Mzdy → Podání a hlášení → Další → Certifikát). Nastavení to neblokuje - ostré podání zatím stejně není dostupné."
+            "pending": "Zvolte podpisový certifikát pro ostré podání (Mzdy → Podání a hlášení → Další → Certifikát). Mzdy spočítáte i bez něj, hlášení ale bez certifikátu z aplikace neodešlete."
           },
           "jmhz_feature_source": {
             "ok": "Tenantový zdroj aktivace JMHZ je ověřený.",
@@ -14480,7 +14486,7 @@
       "subtitle": "Řízená evidence podkladů, pořadí pohledávek, sražených částek a jejich odeslání.",
       "security_hint": "Rozhodnutí a další listiny nahrajte do Dokumentů a k případu je jen připojte. Sem zadávejte pohledávky, jejich pořadí a co jste v listinách ověřili.",
       "bulk": {
-        "title": "Čeká na ověření: {count} případů, připraveno k zahájení srážek: {ready}",
+        "title": "Případy čekající na ověření: {count}, připravené k zahájení srážek: {ready}",
         "hint": "Případ ve stavu Přijato mzdový běh nesráží. U připravených případů jedním potvrzením ověříte pohledávky a evidenci a zahájíte srážení; rozhodnutím je usnesení, ze kterého je zapsaný soud nebo exekutor. U ostatních je uvedeno, co chybí, a proklik do případu.",
         "expand": "Zobrazit případy",
         "collapse": "Skrýt případy",
@@ -18673,7 +18679,7 @@
       "rule_key": "Co to je",
       "rule_key_custom": "Jiné - vyberu protiúčet ručně",
       "rule_key_hint": "Předvolba doplní protiúčet podle kontace. Nesedí-li nic, zvolte „Jiné“ a vyberte účet z osnovy.",
-      "number_hint": "Číslo se přidělí při uložení (řada PPD-2026-…).",
+      "number_hint": "Číslo se přidělí při uložení podle číselné řady pokladny.",
       "number_hint_series": "Číslo se přidělí při uložení (řada {series}).",
       "simplified_limit_hint": "Zjednodušený daňový doklad do 10 000 Kč vč. DPH (§30 ZDPH).",
       "purchase_over_10k_hint": "Od {amount} doklad zaevidujte jako přijatou fakturu a uhraďte režimem Úhrada faktury (§30 ZDPH).",

@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\Payroll\PayrollDocumentAccessLinkRepository;
 use MyInvoice\Service\Payroll\Document\PayrollDocumentDeliveryLedgerService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
@@ -99,6 +101,53 @@ final class PayrollDocumentDeliveryLedgerTest extends TestCase
         $this->db->pdo()->prepare(
             'UPDATE payroll_document_delivery_events SET event_type = "downloaded" WHERE id = ?',
         )->execute([$handover['id']]);
+    }
+
+    #[DataProvider('linkStates')]
+    public function testSummaryTellsWhatHappenedToTheLatestLink(string $set, string $state, bool $retrying): void
+    {
+        $this->seedLink('vyřízený', 'revoked_at = UTC_TIMESTAMP(), dispatch_state = "cancelled"');
+        $this->seedLink('poslední', $set);
+
+        $summary = $this->ledger->summaries($this->supplierId, [$this->documentId])[$this->documentId];
+
+        self::assertSame($state, $summary['secure_link_state']);
+        self::assertSame($retrying, $summary['secure_link_retrying']);
+        self::assertNull($summary['secure_link_sent_at']);
+        self::assertSame([], $this->ledger->summaries($this->otherSupplierId, [$this->documentId]));
+    }
+
+    /** @return iterable<string,array{string,string,bool}> */
+    public static function linkStates(): iterable
+    {
+        yield 'čeká' => ['dispatch_state = "pending"', 'queued', false];
+        yield 'čeká na další pokus' => ['dispatch_state = "pending", last_error_code = "dispatch_x"', 'queued', true];
+        yield 'selhal' => ['dispatch_state = "failed", last_error_code = "dispatch_x"', 'failed', false];
+        yield 'vypršel' => ['expires_at = UTC_TIMESTAMP() - INTERVAL 1 DAY', 'expired', false];
+    }
+
+    public function testExpiredLinkDoesNotBlockSendingANewOne(): void
+    {
+        $this->seedLink('platný', 'dispatch_state = "pending"');
+        $repository = new PayrollDocumentAccessLinkRepository($this->db);
+        self::assertSame(0, $repository->deadLinkGeneration($this->supplierId, $this->documentId));
+
+        $this->seedLink('vypršelý', 'expires_at = UTC_TIMESTAMP() - INTERVAL 1 DAY');
+        self::assertSame(1, $repository->deadLinkGeneration($this->supplierId, $this->documentId));
+    }
+
+    private function seedLink(string $key, string $set): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            'INSERT INTO payroll_document_access_links
+                (supplier_id, payroll_document_id, employee_id, recipient_email_hash, recipient_masked,
+                 idempotency_key, expires_at)
+             VALUES (?, ?, ?, ?, "t***@example.com", ?, UTC_TIMESTAMP() + INTERVAL 7 DAY)',
+        )->execute([
+            $this->supplierId, $this->documentId, $this->employeeId, hash('sha256', $key, true), $key,
+        ]);
+        $pdo->exec('UPDATE payroll_document_access_links SET ' . $set . ' WHERE id = ' . (int) $pdo->lastInsertId());
     }
 
     public function testTenantPersonAndDocumentMustMatch(): void

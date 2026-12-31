@@ -1182,6 +1182,44 @@ describe('PayrollDocuments', () => {
     )
   })
 
+  it.each([
+    [{ dispatch_state: 'pending' }, 'queued'],
+    [{ dispatch_state: 'pending', last_error_code: 'dispatch_transport_exception', attempt_count: 1 }, 'retrying'],
+    [{ dispatch_state: 'failed', last_error_code: 'dispatch_transport_exception' }, 'failed'],
+    [{ dispatch_state: 'sent', sent_at: '2026-08-01 08:00:00', is_live: false }, 'expired'],
+    [{ dispatch_state: 'cancelled', revoked_at: '2026-08-01 08:00:00', is_live: false }, 'revoked'],
+    [{ dispatch_state: 'sent', sent_at: '2026-08-01 08:00:00' }, 'sent'],
+  ])('po odeslání ukáže skutečný stav odkazu %o', async (overrides, expected) => {
+    m.documentSecureLinks.mockResolvedValueOnce([{
+      id: 5, document_id: 21, employee_id: 31, recipient_masked: 'te***@example.com',
+      dispatch_state: 'pending', attempt_count: 0, last_error_code: null,
+      expires_at: '2026-08-08 00:00:00', sent_at: null, revoked_at: null,
+      first_downloaded_at: null, last_downloaded_at: null, download_count: 0, is_live: true,
+      ...overrides,
+    }])
+    const wrapper = mount(PayrollDocuments)
+    await flushPromises()
+    await wrapper.get('[data-test="send-secure-link"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="secure-delivery-status"]').text())
+      .toContain(`payroll.documents.secure_delivery.status.${expected}`)
+  })
+
+  it('u platného odkazu netvrdí, že se poslal znovu', async () => {
+    m.sendDocumentSecureLink.mockResolvedValueOnce({
+      link_id: 5, created: false, recipient_masked: 'te***@example.com', expires_at: '2026-08-08 00:00:00',
+    })
+    const wrapper = mount(PayrollDocuments)
+    await flushPromises()
+    m.toastSuccess.mockClear()
+    await wrapper.get('[data-test="send-secure-link"]').trigger('click')
+    await flushPromises()
+
+    expect(m.toastSuccess).not.toHaveBeenCalled()
+    expect(m.toastWarning).toHaveBeenCalledWith(expect.stringContaining('link_already_exists'))
+  })
+
   /** 409 `secure_delivery_blocked` se přeloží na srozumitelnou větu podle `reason`. */
   it('zamítnuté odeslání ukáže důvod podle kódu z backendu', async () => {
     m.sendDocumentSecureLink.mockRejectedValueOnce({
