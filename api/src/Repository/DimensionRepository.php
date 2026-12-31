@@ -192,9 +192,10 @@ final class DimensionRepository
             'SELECT EXISTS (SELECT 1 FROM journal_entry_line_dimensions WHERE dimension_type_id = ?)
                  OR EXISTS (SELECT 1 FROM document_dimensions WHERE dimension_type_id = ?)
                  OR EXISTS (SELECT 1 FROM journal_entry_line_dimension_splits WHERE dimension_type_id = ?)
-                 OR EXISTS (SELECT 1 FROM document_dimension_splits WHERE dimension_type_id = ?)'
+                 OR EXISTS (SELECT 1 FROM document_dimension_splits WHERE dimension_type_id = ?)
+                 OR EXISTS (SELECT 1 FROM nonprofit_funding_work_conditions WHERE dimension_type_id = ?)'
         );
-        $stmt->execute([$typeId, $typeId, $typeId, $typeId]);
+        $stmt->execute([$typeId, $typeId, $typeId, $typeId, $typeId]);
         return (bool) $stmt->fetchColumn();
     }
 
@@ -443,9 +444,10 @@ final class DimensionRepository
                  OR EXISTS (SELECT 1 FROM dimension_values WHERE parent_id = ?)
                  OR EXISTS (SELECT 1 FROM journal_entry_line_dimension_splits WHERE dimension_value_id = ?)
                  OR EXISTS (SELECT 1 FROM document_dimension_splits WHERE dimension_value_id = ?)
-                 OR EXISTS (SELECT 1 FROM dimension_account_rules WHERE default_value_id = ?)'
+                 OR EXISTS (SELECT 1 FROM dimension_account_rules WHERE default_value_id = ?)
+                 OR EXISTS (SELECT 1 FROM nonprofit_funding_work_conditions WHERE dimension_type_id = (SELECT type_id FROM dimension_values WHERE id = ?) AND dimension_value_id = ?)'
         );
-        $stmt->execute([$valueId, $valueId, $valueId, $valueId, $valueId, $valueId]);
+        $stmt->execute([$valueId, $valueId, $valueId, $valueId, $valueId, $valueId, $valueId, $valueId]);
         return (bool) $stmt->fetchColumn();
     }
 
