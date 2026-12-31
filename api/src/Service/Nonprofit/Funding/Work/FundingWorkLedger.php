@@ -3,7 +3,6 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Nonprofit\Funding\Work;
 
 use MyInvoice\Infrastructure\Database\Connection;
-use MyInvoice\Service\Accounting\AccountingPeriodStatus;
 use MyInvoice\Service\Accounting\Funding\NativeCostCoverage;
 use MyInvoice\Service\Accounting\JournalLineAmount;
 use PDO;
@@ -39,11 +38,9 @@ final class FundingWorkLedger
     public static function problemSql(string $kind): string
     {
         $excluded = "'" . implode("','", NativeCostCoverage::EXCLUDED_INCOME_SOURCES) . "'";
-        // Vratku i doplatek dotace zaúčtované až po konci období zdroj z dimenzí přijme jako vypořádání z dalšího období.
-        $later = $kind === 'income' ? ' AND NOT (EXISTS(SELECT 1 FROM nonprofit_funding_work_conditions oc WHERE oc.supplier_id = s.supplier_id AND oc.source_id = s.id) AND e.entry_date > (SELECT op.ends_on FROM accounting_periods op WHERE op.id = s.period_id))' : '';
         $common = "WHEN e.posted_at IS NULL THEN 'not_posted'
             WHEN e.reversed_by IS NOT NULL OR EXISTS(SELECT 1 FROM journal_entries r2 WHERE r2.supplier_id = e.supplier_id AND r2.reversed_by = e.id) THEN 'reversed'
-            WHEN e.period_id <> s.period_id$later THEN 'other_period'
+            WHEN e.period_id <> s.period_id THEN 'other_period'
             WHEN l.is_red_storno = 1 OR l.amount <= 0 THEN 'amount'
             WHEN e.source_type IN ($excluded) THEN 'not_" . $kind . "'";
         if ($kind === 'income') {
@@ -112,14 +109,6 @@ final class FundingWorkLedger
         $q->fetchAll();
     }
 
-    /** Data zápisů, do kterých řádky patří. @param list<int> $lineIds @return list<string> */
-    public function datesOf(int $supplier, array $lineIds): array
-    {
-        $q = $this->db->pdo()->prepare('SELECT DISTINCT e.entry_date FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id WHERE l.supplier_id = ? AND l.id IN (' . self::marks($lineIds) . ')');
-        $q->execute([$supplier, ...$lineIds]);
-        return $q->fetchAll(PDO::FETCH_COLUMN);
-    }
-
     /** @param list<int> $lineIds @return list<int> */
     public function entryIdsOf(int $supplier, array $lineIds): array
     {
@@ -135,20 +124,14 @@ final class FundingWorkLedger
      * ještě nemá a u nákladu mají volnou kapacitu.
      * @return array{rows:list<array<string,mixed>>,more:bool}
      */
-    public function candidates(int $supplier, array $source, array $period, string $kind, string $search, int $page, bool $later = false, int $limit = 50): array
+    public function candidates(int $supplier, array $source, array $period, string $kind, string $search, int $page, int $limit = 50): array
     {
         // Období a rozsah dat jako konstanty: jen tak optimalizátor čte idx_je_supplier_entry_date v pořadí
         // (podmínka přes sloupce zdroje vede na idx_je_supplier_period a filesort celého období).
         $from = $kind === 'cost' ? max($period['starts_on'], $source['valid_from']) : $period['starts_on'];
         $to = $kind === 'cost' ? min($period['ends_on'], $source['valid_to']) : $period['ends_on'];
-        $periodSql = 'e.period_id = ?';
-        if ($later) {
-            // Pozdější otevřená období: vypořádání dotace po konci období zdroje.
-            [$from, $to] = [$period['ends_on'], '9999-12-31'];
-            $periodSql = 'e.entry_date > ? AND e.period_id IN (SELECT lp.id FROM accounting_periods lp WHERE lp.supplier_id = s.supplier_id AND lp.status NOT IN (' . AccountingPeriodStatus::closedSqlList() . '))';
-        }
-        $where = 'e.supplier_id = ? AND ' . $periodSql . ' AND e.entry_date >= ? AND e.entry_date <= ? AND (' . self::problemSql($kind) . ') IS NULL';
-        $params = [$source['id'], $supplier, $later ? $period['ends_on'] : $source['period_id'], $from, $to];
+        $where = 'e.supplier_id = ? AND e.period_id = ? AND e.entry_date >= ? AND e.entry_date <= ? AND (' . self::problemSql($kind) . ') IS NULL';
+        $params = [$source['id'], $supplier, $source['period_id'], $from, $to];
         if ($kind === 'income') {
             $where .= ' AND NOT EXISTS (SELECT 1 FROM nonprofit_funding_work_incomes i WHERE i.supplier_id = l.supplier_id AND i.active_line_id = l.id)';
         } else {
@@ -190,8 +173,7 @@ final class FundingWorkLedger
     /**
      * Nabídka „Navázat znovu“: řádky se stejným účtem v témže zápisu, nebo v zápisu téhož dokladu
      * (odúčtování a nové zaúčtování dokladu, storno a nové zaúčtování převzatého dokladu nebo dokladu
-     * v měsíci s podaným DPH). Jen platné zápisy daného období, u výnosu i pozdějších (vypořádání dotace
-     * z dalšího období). Protizápis storna se nenabízí: nese doklad
+     * v měsíci s podaným DPH). Jen platné zápisy daného období. Protizápis storna se nenabízí: nese doklad
      * bez source_id (JournalEntryRepository::insertReversal), takže se s dokladem vazby nespáruje.
      * Nabízí se jen řádek, který podmínky zdroje splňuje ({@see self::problemSql()}, totéž pravidlo jako
      * kontrola při navázání), jinak by „Navázat znovu“ vedlo jen na odmítnutí.
@@ -225,7 +207,7 @@ final class FundingWorkLedger
             LEFT JOIN dimension_types t ON t.supplier_id = l.supplier_id AND t.system_key = \'activity_kind\'
             LEFT JOIN journal_entry_line_dimensions d ON d.line_id = l.id AND d.dimension_type_id = t.id
             JOIN nonprofit_funding_work_sources s ON s.supplier_id = e.supplier_id AND s.id = ?
-            WHERE e.supplier_id = ? AND ' . ($kind === 'income' ? '(e.period_id = ? OR e.entry_date > (SELECT rp.ends_on FROM accounting_periods rp WHERE rp.id = s.period_id))' : 'e.period_id = ?') . ' AND l.account_id IN (' . self::marks($accounts) . ') AND (' . $where . ')
+            WHERE e.supplier_id = ? AND e.period_id = ? AND l.account_id IN (' . self::marks($accounts) . ') AND (' . $where . ')
               AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL AND l.is_red_storno = 0 AND l.amount > 0
               AND (' . self::problemSql($kind) . ') IS NULL
             ORDER BY e.id, l.line_no, l.id LIMIT 5000');

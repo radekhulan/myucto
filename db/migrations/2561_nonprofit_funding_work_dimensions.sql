@@ -7,10 +7,10 @@
 --   conditions                       hodnoty dimenzí pro náklady akce (action) a zúžení na hrazené ze zdroje (funded).
 --                                    Hodnota může patřit skupině firem, viditelnost pro firmu proto hlídá služba;
 --                                    cizí klíč hlídá, že patří danému typu, a nedovolí ji smazat.
---   exceptions                       částka zadaná ručně pro doklad a účet: `manual` = místo dílu z dimenzí,
---                                    `settlement` = vypořádání opravy zaúčtované až po konci období, která ukládá i součet
---                                    oprav, se kterým počítala. Platí nižší z obou. Klíč je doklad, ne řádek deníku,
---                                    takže výjimka přežije přeúčtování; bez dokladu (`entry`) je klíčem původní zápis.
+--   exceptions                       částka zadaná ručně pro doklad a účet místo dílu z dimenzí: amount_cents = hrazeno ze zdroje,
+--                                    action_cents = náklady akce (NULL = vypočtené), unresolved_cents = kolik měl zdroj na celém
+--                                    dokladu k dořešení při uložení; dokud se to nezmění, je to vyřízené. Klíč je doklad, ne
+--                                    řádek deníku, takže částka přežije přeúčtování; bez dokladu (`entry`) je klíčem původní zápis.
 SET NAMES utf8mb4;
 
 ALTER TABLE nonprofit_funding_work_sources
@@ -40,12 +40,12 @@ CREATE TABLE IF NOT EXISTS nonprofit_funding_work_exceptions (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     supplier_id INT UNSIGNED NOT NULL,
     source_id BIGINT UNSIGNED NOT NULL,
-    kind ENUM('manual','settlement') NOT NULL,
     doc_type VARCHAR(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     doc_id BIGINT UNSIGNED NOT NULL,
     account_id BIGINT UNSIGNED NOT NULL,
     amount_cents BIGINT UNSIGNED NOT NULL,
-    later_cents BIGINT NULL,
+    action_cents BIGINT UNSIGNED NULL,
+    unresolved_cents BIGINT UNSIGNED NOT NULL DEFAULT 0,
     reason VARCHAR(500) NULL,
     status ENUM('active','removed') NOT NULL DEFAULT 'active',
     active_flag TINYINT AS (IF(status = 'active', 1, NULL)) STORED,
@@ -55,12 +55,12 @@ CREATE TABLE IF NOT EXISTS nonprofit_funding_work_exceptions (
     updated_by BIGINT UNSIGNED NULL,
     updated_at DATETIME NULL,
     UNIQUE KEY uq_nfwe_tenant (supplier_id, id),
-    UNIQUE KEY uq_nfwe_active (supplier_id, source_id, kind, doc_type, doc_id, account_id, active_flag),
+    UNIQUE KEY uq_nfwe_active (supplier_id, source_id, doc_type, doc_id, account_id, active_flag),
     KEY idx_nfwe_source (supplier_id, source_id, status),
     KEY idx_nfwe_account (supplier_id, account_id),
     KEY idx_nfwe_document (supplier_id, doc_type, doc_id, status),
-    CONSTRAINT chk_nfwe_later CHECK ((kind = 'settlement') = (later_cents IS NOT NULL)),
-    CONSTRAINT chk_nfwe_reason CHECK (reason IS NOT NULL OR (kind = 'manual' AND amount_cents > 0)),
+    CONSTRAINT chk_nfwe_reason CHECK (reason IS NOT NULL OR amount_cents > 0),
+    CONSTRAINT chk_nfwe_action CHECK (action_cents IS NULL OR action_cents >= amount_cents),
     CONSTRAINT fk_nfwe_supplier FOREIGN KEY (supplier_id) REFERENCES supplier(id) ON DELETE CASCADE,
     CONSTRAINT fk_nfwe_source FOREIGN KEY (supplier_id, source_id) REFERENCES nonprofit_funding_work_sources(supplier_id, id) ON DELETE RESTRICT,
     CONSTRAINT fk_nfwe_account FOREIGN KEY (supplier_id, account_id) REFERENCES chart_of_accounts(supplier_id, id) ON DELETE RESTRICT,

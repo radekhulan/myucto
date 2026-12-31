@@ -10462,6 +10462,7 @@
             "collation": "utf8mb4_unicode_ci",
             "columns": {
                 "account_id": "bigint(20) unsigned NOT NULL",
+                "action_cents": "bigint(20) unsigned NULL DEFAULT NULL",
                 "active_flag": "tinyint(4) NULL DEFAULT NULL STORED GENERATED AS (if(`status` = 'active',1,NULL))",
                 "amount_cents": "bigint(20) unsigned NOT NULL",
                 "created_at": "datetime NOT NULL DEFAULT current_timestamp()",
@@ -10469,13 +10470,12 @@
                 "doc_id": "bigint(20) unsigned NOT NULL",
                 "doc_type": "varchar(40) NOT NULL COLLATE ascii_bin",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
-                "kind": "enum('manual','settlement') NOT NULL",
-                "later_cents": "bigint(20) NULL DEFAULT NULL",
                 "reason": "varchar(500) NULL DEFAULT NULL",
                 "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
                 "source_id": "bigint(20) unsigned NOT NULL",
                 "status": "enum('active','removed') NOT NULL DEFAULT 'active'",
                 "supplier_id": "int(10) unsigned NOT NULL",
+                "unresolved_cents": "bigint(20) unsigned NOT NULL DEFAULT 0",
                 "updated_at": "datetime NULL DEFAULT NULL",
                 "updated_by": "bigint(20) unsigned NULL DEFAULT NULL"
             },
@@ -10486,7 +10486,7 @@
                 "idx_nfwe_account": "BTREE (supplier_id, account_id)",
                 "idx_nfwe_document": "BTREE (supplier_id, doc_type, doc_id, status)",
                 "idx_nfwe_source": "BTREE (supplier_id, source_id, status)",
-                "uq_nfwe_active": "UNIQUE BTREE (supplier_id, source_id, kind, doc_type, doc_id, account_id, active_flag)",
+                "uq_nfwe_active": "UNIQUE BTREE (supplier_id, source_id, doc_type, doc_id, account_id, active_flag)",
                 "uq_nfwe_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
@@ -10497,8 +10497,8 @@
                 "fk_nfwe_updated_by": "(updated_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
-                "chk_nfwe_later": "`kind` = 'settlement' = (`later_cents` is not null)",
-                "chk_nfwe_reason": "`reason` is not null or `kind` = 'manual' and `amount_cents` > 0"
+                "chk_nfwe_action": "`action_cents` is null or `action_cents` >= `amount_cents`",
+                "chk_nfwe_reason": "`reason` is not null or `amount_cents` > 0"
             }
         },
         "nonprofit_funding_work_history": {

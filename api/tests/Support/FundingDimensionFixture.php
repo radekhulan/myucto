@@ -385,15 +385,25 @@ trait FundingDimensionFixture
         return array_column($this->outcome($source)['reasons'], 'code');
     }
 
-    private function exception(int $source, int $line, float $amount, string $reason = 'Synthetic reason', ?int $version = null): array
+    private function exception(int $source, int $line, float $amount, string $reason = 'Synthetic reason', ?int $version = null, ?float $action = null): array
     {
-        return $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line, 'amount_cents' => (int) round($amount * 100), 'reason' => $reason, 'expected_version' => $version], $this->actor);
+        return $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line, 'amount_cents' => (int) round($amount * 100), 'action_cents' => $action === null ? null : (int) round($action * 100), 'reason' => $reason, 'expected_version' => $version], $this->actor);
     }
 
-    private function settle(int $source, array $group, float $amount): array
+    /** Důvody zdroje s částkou v Kč. @return array<string,float|int> */
+    private function reasonCents(int $source): array
     {
-        return $this->work->saveSettlement($this->supplier, $this->periods[2026], $source, ['document_key' => $group['document_key'], 'account_id' => $group['account_id'], 'amount_cents' => (int) round($amount * 100),
-            'later_cents' => $group['later_cents'], 'reason' => 'Synthetic settlement', 'expected_version' => $group['settlement']['row_version'] ?? null], $this->actor);
+        return array_map(static fn(int $cents): float|int => $cents / 100, array_column($this->outcome($source)['reasons'], 'cents', 'code'));
+    }
+
+    /** Hrazeno, náklady akce a kolik zdroj na dokladech čeká k dořešení (0 = konečný výsledek). @return array{0:float|int,1:float|int,2:float|int} */
+    private function state(int $source): array
+    {
+        $result = $this->outcome($source);
+        $open = $this->reasonCents($source)['unresolved_correction'] ?? 0;
+        self::assertSame($open === 0, $result['final'], 'K dořešení nedovolí konečný výsledek.');
+        self::assertSame($open !== 0, $result['blocked']);
+        return [...$this->sums($source), $open];
     }
 
     private function remove(array $exception): array

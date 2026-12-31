@@ -67,7 +67,7 @@ final class FundingClaims
 
     /**
      * Totéž pro zdroj z dimenzí: jedna vazba za doklad a účet, součet je „hrazeno ze zdroje“. Částku nese platný zápis dokladu už po
-     * opravách. Ostatní zápisy dokladu (dobropis, storno, po vypořádání i oprava z dalšího období) se přidají s nulou, aby soupiska
+     * opravách. Ostatní zápisy dokladu v období (dobropis, storno) se přidají s nulou, aby soupiska
      * nehlásila chybějící opravu a originály v balíčku nechyběly. Ke kontrole je skupina, která brání převzetí do J6.
      *
      * @return list<array<string,mixed>> tvar {@see self::costLinks()}
@@ -82,18 +82,17 @@ final class FundingClaims
             $own = $claim['document_type'] !== 'entry';
             $entries = $claim['document_entries'];
             $corrected = array_flip(array_filter(array_column($entries, 'corrects')));
-            $standing = array_filter($entries, static fn(array $entry, int $id): bool => $entry['current'] && !$entry['credit_note'] && !$entry['allocation'] && $entry['corrects'] === null && !isset($corrected[$id]), ARRAY_FILTER_USE_BOTH);
+            $standing = array_filter($entries, static fn(array $entry, int $id): bool => $entry['current'] && !$entry['credit_note'] && $entry['corrects'] === null && !isset($corrected[$id]), ARRAY_FILTER_USE_BOTH);
             $lines = array_column($claim['lines'], 'line_id', 'entry_id');
             $main = array_key_first(array_intersect_key($standing, $lines)) ?? $claim['entry_id'];
             $link = ['entry_id' => $main, 'line_id' => $lines[$main] ?? null, 'account_id' => $claim['account_id'], 'source_type' => $own ? $claim['document_type'] : null, 'source_id' => $own ? $claim['document_id'] : null,
                 'date' => $entries[$main]['date'] ?? $claim['date'], 'amount_cents' => $claim['claimed_cents'], 'review' => $blocking !== null, 'reason' => $blocking ?? array_key_first($rules), 'entry_label' => null, 'document_no' => null];
             $out[] = $link;
-            $settled = $claim['settlement'] !== null && !isset($claim['reasons']['later_correction']);
             foreach ($entries as $id => $entry) {
-                if ($id === $main || isset($standing[$id]) || !($entry['current'] || $entry['later'] && $settled)) continue;
+                if ($id === $main || isset($standing[$id]) || !$entry['current']) continue;
                 for ($root = $id, $step = 0; $step < 64 && ($entries[$root]['corrects'] ?? null) !== null; ++$step) $root = $entries[$root]['corrects'];
                 $zeros[$id] = ['root' => $root, 'entry_id' => $id, 'line_id' => $entry['line_id'], 'account_id' => $entry['account_id'], 'source_type' => null, 'source_id' => null, 'date' => $entry['date'], 'amount_cents' => 0, 'review' => false,
-                    'reason' => match (true) { $entry['later'] => 'later_settled', $entry['credit_note'] => 'credit_included', default => null }] + $link;
+                    'reason' => $entry['credit_note'] ? 'credit_included' : null] + $link;
             }
             if (count($out) + count($zeros) > $limit) break;
         }
@@ -151,14 +150,13 @@ final class FundingClaims
                 WHERE y.supplier_id = ? AND y.status = 'active' AND y.linked_line_id IN (SELECT x2.linked_line_id FROM nonprofit_funding_work_allocations x2
                     WHERE x2.supplier_id = ? AND x2.status = 'active' AND x2.source_id IN ($marks))
                 GROUP BY y.linked_line_id) ov ON ov.linked_line_id = x.linked_line_id";
-        return 'SELECT x.*, ' . ($kind === 'income' ? 'x.entry_date > sp.ends_on AS later_income, ' : '') . 'xa.account_code AS snapshot_account_code, ' . FundingWorkLedger::LINE_COLUMNS . ",
+        return 'SELECT x.*, xa.account_code AS snapshot_account_code, ' . FundingWorkLedger::LINE_COLUMNS . ",
             CASE WHEN l.id IS NULL THEN 'removed'
                 WHEN e.reversed_by IS NOT NULL OR EXISTS(SELECT 1 FROM journal_entries r3 WHERE r3.supplier_id = e.supplier_id AND r3.reversed_by = e.id) THEN 'reversed'
                 WHEN l.entry_id <> x.entry_id OR l.account_id <> x.account_id OR e.entry_date <> x.entry_date OR $current <> $snapshot THEN 'line_changed'
                 ELSE COALESCE((" . FundingWorkLedger::problemSql($kind) . "), $extra) END AS review_reason
             FROM $table
             JOIN nonprofit_funding_work_sources s ON s.supplier_id = x.supplier_id AND s.id = x.source_id
-            JOIN accounting_periods sp ON sp.id = s.period_id
             LEFT JOIN chart_of_accounts xa ON xa.supplier_id = x.supplier_id AND xa.id = x.account_id
             LEFT JOIN journal_entry_lines l ON l.id = x.line_id AND l.supplier_id = x.supplier_id
             LEFT JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
@@ -187,7 +185,6 @@ final class FundingClaims
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $row = self::linkRow($r);
             $row['account_code'] = $r['snapshot_account_code'];
-            if ($kind === 'income') $row['later'] = (bool) $r['later_income'];
             $row['line'] = FundingWorkLedger::line($r, $kind);
             $row['review_reason'] = $r['review_reason'];
             $row['state'] = self::state($r['review_reason']);
@@ -224,8 +221,7 @@ final class FundingClaims
 
     /**
      * Seznam nároků 1 až 50 zdrojů období pro převzetí do J6: hlavičky s výnosy a proud nároků po dávkách. Zdroj z dimenzí dává
-     * nárok za doklad a účet, zdroj s vazbami za vazbu. Částky `closing_*` jsou bez vypořádání pozdějších oprav, ty bere J6.
-     * Výnos s `later` je vypořádání dotace z dalšího období: do stavu ke konci období ani do fondu nepatří.
+     * nárok za doklad a účet se skutečnými řádky deníku se znaménkem; částky na ně nerozděluje. Zdroj s vazbami dává nárok za vazbu.
      * Chybějící nebo zrušený zdroj je chyba. Snímek ani transakci neotevírá; aby hlavičky a proud patřily k sobě, vlastní je volající.
      *
      * @param array{id:int,starts_on:string,ends_on:string} $period @param list<int> $ids
@@ -242,7 +238,7 @@ final class FundingClaims
         $totals = $this->totals($supplier, $sources, $dimension);
         $incomes = [];
         foreach ($this->links($supplier, 'income', array_keys($sources), null) as $row) {
-            $incomes[$row['source_id']][] = ['line_id' => $row['line_id'], 'signed_cents' => $row['amount_cents'], 'date' => $row['entry_date'], 'state' => $row['state'], 'reason' => $row['review_reason'], 'later' => $row['later']];
+            $incomes[$row['source_id']][] = ['line_id' => $row['line_id'], 'signed_cents' => $row['amount_cents'], 'date' => $row['entry_date'], 'state' => $row['state'], 'reason' => $row['review_reason']];
         }
         $out = [];
         foreach ($sources as $id => $source) {
@@ -270,8 +266,8 @@ final class FundingClaims
                 $assigned = $link['state'] === self::STATE_OK ? $link['amount_cents'] : 0;
                 yield ['source_id' => $source, 'key' => 'allocation:' . $link['id'], 'document_key' => $keys[$link['entry_id']],
                     'entry_id' => $link['entry_id'], 'date' => $link['entry_date'], 'account_id' => $link['account_id'], 'account_code' => $link['account_code'], 'net_cents' => $link['line_amount_cents'], 'claimed_cents' => $link['amount_cents'],
-                    'closing_claimed_cents' => $link['amount_cents'], 'origin' => 'link', 'allocation' => ['id' => $link['id'], 'row_version' => $link['row_version']], 'state' => $link['state'], 'reasons' => $link['review_reason'] === null ? [] : [$link['review_reason'] => $link['amount_cents']],
-                    'lines' => $line === null ? [] : [['line_id' => $line['id'], 'entry_id' => $line['entry_id'], 'period_id' => $line['period_id'], 'date' => $line['date'], 'account_id' => $line['account_id'], 'signed_cents' => $line['amount_cents'], 'assigned_cents' => $assigned, 'closing_assigned_cents' => $assigned]],
+                    'origin' => 'link', 'allocation' => ['id' => $link['id'], 'row_version' => $link['row_version']], 'state' => $link['state'], 'reasons' => $link['review_reason'] === null ? [] : [$link['review_reason'] => $link['amount_cents']],
+                    'lines' => $line === null ? [] : [['line_id' => $line['id'], 'entry_id' => $line['entry_id'], 'period_id' => $line['period_id'], 'date' => $line['date'], 'account_id' => $line['account_id'], 'signed_cents' => $line['amount_cents'], 'assigned_cents' => $assigned]],
                     'later_cents' => 0, 'later_lines' => []];
             }
             if (count($links) <= self::CLAIMS) return;
@@ -291,7 +287,7 @@ final class FundingClaims
         $parts = [];
         foreach ($claims as $claim) {
             unset($claim['allocation'], $claim['document_entries']);
-            foreach (['exception', 'settlement'] as $manual) if (isset($claim[$manual])) $claim[$manual] = [$claim[$manual]['amount_cents'], $claim[$manual]['later_cents']];
+            if (isset($claim['exception'])) $claim['exception'] = [$claim['exception']['amount_cents'], $claim['exception']['action_cents'], $claim['exception']['unresolved_cents']];
             $parts[$claim['source_id']][] = $claim['key'] . $hash(['classes' => self::rules($claim['reasons'])] + $claim);
         }
         $out = [];
@@ -321,7 +317,7 @@ final class FundingClaims
      * Souhrny z ručních vazeb a výnosů, bez nákladů z dimenzí.
      *
      * @param array<int,array<string,mixed>> $sources
-     * @return array{totals:array<int,array<string,mixed>>,review:array<int,array<string,array{count:int,cents:int}>>,later:array<int,int>} `later` = vypořádání dotace z dalšího období
+     * @return array{totals:array<int,array<string,mixed>>,review:array<int,array<string,array{count:int,cents:int}>>}
      */
     public function linkTotals(int $supplier, array $sources): array
     {
@@ -331,20 +327,19 @@ final class FundingClaims
             $out[$id] = ['budget_cents' => $source['budget_cents'], 'received_cents' => 0, 'allocated_cents' => 0, 'documented_cents' => 0, 'remaining_cents' => $source['budget_cents'],
                 'review_count' => 0, 'review_cents' => 0, 'income_count' => 0, 'allocation_count' => 0];
         }
-        $incomeReview = $laterIncome = [];
-        if ($ids === []) return ['totals' => $out, 'review' => [], 'later' => []];
+        $incomeReview = [];
+        if ($ids === []) return ['totals' => $out, 'review' => []];
         foreach (['income', 'cost'] as $kind) {
-            $q = $this->db->pdo()->prepare('SELECT z.source_id, ' . ($kind === 'income' ? 'z.later_income' : '0') . ' AS later, COUNT(*) AS cnt, SUM(z.amount_cents) AS total, SUM(IF(z.review_reason IS NULL, z.amount_cents, 0)) AS ok_cents,
+            $q = $this->db->pdo()->prepare('SELECT z.source_id, COUNT(*) AS cnt, SUM(z.amount_cents) AS total, SUM(IF(z.review_reason IS NULL, z.amount_cents, 0)) AS ok_cents,
                 SUM(z.review_reason IS NOT NULL) AS review_cnt, SUM(IF(z.review_reason IS NULL, 0, z.amount_cents)) AS review_cents
-                FROM (' . self::linksSql($kind, count($ids)) . ') z GROUP BY z.source_id, later');
+                FROM (' . self::linksSql($kind, count($ids)) . ') z GROUP BY z.source_id');
             $q->execute(self::linksParams($kind, $supplier, $ids));
             foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
                 $t = &$out[(int) $r['source_id']];
                 if ($kind === 'income') {
-                    $t['income_count'] += (int) $r['cnt'];
-                    if ((int) $r['later'] === 1) $laterIncome[(int) $r['source_id']] = (int) $r['ok_cents'];
-                    else $t['received_cents'] = (int) $r['ok_cents'];
-                    if ((int) $r['review_cnt'] > 0) $incomeReview[(int) $r['source_id']][(int) $r['later'] === 1 ? 'later_income_review' : 'income_review'] = ['count' => (int) $r['review_cnt'], 'cents' => (int) $r['review_cents']];
+                    $t['income_count'] = (int) $r['cnt'];
+                    $t['received_cents'] = (int) $r['ok_cents'];
+                    if ((int) $r['review_cnt'] > 0) $incomeReview[(int) $r['source_id']]['income_review'] = ['count' => (int) $r['review_cnt'], 'cents' => (int) $r['review_cents']];
                 } else {
                     $t['allocation_count'] = (int) $r['cnt'];
                     $t['allocated_cents'] = (int) $r['total'];
@@ -356,19 +351,19 @@ final class FundingClaims
                 unset($t);
             }
         }
-        return ['totals' => $out, 'review' => $incomeReview, 'later' => $laterIncome];
+        return ['totals' => $out, 'review' => $incomeReview];
     }
 
     /**
      * Doplní náklady zdrojů z dimenzí k {@see self::linkTotals()}; parametry jako {@see self::totals()}.
      *
-     * @param array<int,array<string,mixed>> $sources @param array{totals:array<int,array<string,mixed>>,review:array<int,array<string,array{count:int,cents:int}>>,later:array<int,int>} $links
+     * @param array<int,array<string,mixed>> $sources @param array{totals:array<int,array<string,mixed>>,review:array<int,array<string,array{count:int,cents:int}>>} $links
      * @return array<int,array<string,mixed>>
      */
     public function withDimensions(array $sources, array $links, ?FundingDimensionClaims $dimension, ?array &$index = null): array
     {
         $index = [];
-        ['totals' => $out, 'review' => $incomeReview, 'later' => $laterIncome] = $links;
+        ['totals' => $out, 'review' => $incomeReview] = $links;
         $wanted = array_filter($sources, static fn(array $source): bool => FundingWorkSources::fromDimensions($source) && $source['status'] === 'active');
         if ($wanted === []) return $out;
         if ($dimension === null) {
@@ -376,34 +371,30 @@ final class FundingClaims
             return $out;
         }
         $computed = $dimension->totals(array_keys($wanted), $index);
-        foreach ($wanted as $id => $source) $out[$id] = self::dimensionTotals($source, $out[$id], $computed[$id], $incomeReview[$id] ?? [], $laterIncome[$id] ?? 0);
+        foreach ($wanted as $id => $source) $out[$id] = self::dimensionTotals($source, $out[$id], $computed[$id], $incomeReview[$id] ?? []);
         return $out;
     }
 
     /**
      * Souhrn zdroje z dimenzí: čerpání je „hrazeno“ a zbývá nejméně nula, překročení se uvádí zvlášť. K vrácení a k doplacení se
-     * počítá ze zaúčtovaného výnosu, jen když je výsledek konečný. `closing` je stav bez vypořádání pozdějších oprav (pro J6).
+     * počítá ze zaúčtovaného výnosu, jen když je výsledek konečný.
      *
      * @param array<string,mixed> $computed {@see FundingDimensionClaims::totals()} @param ?array{count:int,cents:int} $incomeReview
      */
-    private static function dimensionTotals(array $source, array $totals, array $computed, array $incomeReview, int $laterIncome): array
+    private static function dimensionTotals(array $source, array $totals, array $computed, array $incomeReview): array
     {
         $reasons = $computed['reasons'] + $incomeReview;
-        $result = static function (int $claimed, int $action) use ($source): array {
-            $eligible = FundingClaimMath::eligible($source['budget_cents'], $source['max_share_percent'], $source['action_budget_cents'], $action, $claimed);
-            return ['claimed_cents' => $claimed, 'action_cents' => $action, 'eligible_cents' => $eligible['cents'], 'share_cents' => $eligible['share_cents'], 'decided_by' => $eligible['decided_by']];
-        };
-        $current = $result($computed['claimed_cents'], $computed['action_cents']);
+        $eligible = FundingClaimMath::eligible($source['budget_cents'], $source['max_share_percent'], $source['action_budget_cents'], $computed['action_cents'], $computed['claimed_cents']);
+        $current = ['claimed_cents' => $computed['claimed_cents'], 'action_cents' => $computed['action_cents'], 'eligible_cents' => $eligible['cents'], 'share_cents' => $eligible['share_cents'], 'decided_by' => $eligible['decided_by']];
         $rules = self::rules($reasons);
         $final = !in_array(true, array_column($rules, 'open'), true);
-        // Vratka i doplatek z dalšího období mění jen to, co zbývá vypořádat; přijatá dotace období zůstává.
-        $difference = $totals['received_cents'] + $laterIncome - $current['eligible_cents'];
+        $difference = $totals['received_cents'] - $current['eligible_cents'];
         return array_replace($totals, ['allocated_cents' => $current['claimed_cents'], 'documented_cents' => $current['claimed_cents'], 'remaining_cents' => min($source['budget_cents'], max(0, $source['budget_cents'] - $current['claimed_cents'])),
             'allocation_count' => $computed['group_count'], 'dimension' => $current + [
                 'exceeded_cents' => max(0, $current['claimed_cents'] - $source['budget_cents']),
                 'return_cents' => $final ? max(0, $difference) : null, 'pay_cents' => $final ? max(0, -$difference) : null,
-                'later_income_cents' => $laterIncome, 'final' => $final, 'blocked' => in_array(true, array_column($rules, 'blocks'), true),
-                'reasons' => self::reasonRows($reasons), 'closing' => $result($computed['closing_claimed_cents'], $computed['closing_action_cents'])]]);
+                'final' => $final, 'blocked' => in_array(true, array_column($rules, 'blocks'), true),
+                'reasons' => self::reasonRows($reasons)]]);
     }
 
     /** Důvody ve stálém pořadí s třídou. @param array<string,array{count:int,cents:int}> $reasons @return list<array{code:string,class:string,open:bool,count:int,cents:int}> */

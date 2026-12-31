@@ -45,9 +45,8 @@ final class FundingDimensionCloneTest extends TestCase
         $grant = $this->grant(['A'], [], ['title' => 'Grant secret@synthetic.invalid', 'contract_ref' => 'SYN secret@synthetic.invalid', 'max_share_percent' => '50', 'income_line_ids' => [$income]]);
         $this->exception($grant, $manual, 200, 'Reason secret@synthetic.invalid');
         $this->post([['518', -100, ['A']]], '2027-02-01', ['purchase_invoice', $this->invoice($invoice)]);
-        $this->settle($grant, $this->group($grant), 500);
         $expected = [$this->outcome($grant), $this->group($grant)['document_key'], $this->group($grant, '501')['origin']];
-        self::assertSame([700.0, 500.0], [$expected[0]['claimed_cents'] / 100.0, $this->group($grant)['claimed_cents'] / 100.0]);
+        self::assertSame([800.0, 600.0], [$expected[0]['claimed_cents'] / 100.0, $this->group($grant)['claimed_cents'] / 100.0]);
         $this->pdo->commit();
         $period = $this->periods[2026];
         $supplier = $this->supplier;

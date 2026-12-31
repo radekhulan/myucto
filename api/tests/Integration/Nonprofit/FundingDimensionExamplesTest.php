@@ -1,0 +1,399 @@
+<?php
+declare(strict_types=1);
+namespace MyInvoice\Tests\Integration\Nonprofit;
+
+use MyInvoice\Tests\Support\FundingDimensionFixture;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\TestCase;
+
+/** Dohodnuté příklady nákladů zdroje z dimenzí (#403). Stav zdroje = [náklady akce, hrazeno, k dořešení] v Kč. */
+#[Group('integration')]
+final class FundingDimensionExamplesTest extends TestCase
+{
+    use FundingDimensionFixture;
+
+    protected function setUp(): void
+    {
+        $this->openFixture();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->closeFixture();
+    }
+
+    /** Příklad 1 a 7: dobropis s hodnotou sníží náklad, storno ho vynuluje, výsledek je konečný. */
+    public function testCreditNoteAndReversalWithValue(): void
+    {
+        [$invoice, $entry] = $this->bill([['518', 1000, ['A']]]);
+        $source = $this->grant();
+        $this->note($invoice, [['518', -300, ['A']]]);
+        self::assertSame([700, 700, 0], $this->state($source));
+        [, $second] = $this->bill([['518', 50, ['A']]]);
+        $this->reverse($second, '2026-08-01');
+        self::assertSame([700, 700, 0], $this->state($source));
+        self::assertSame([], $this->reasons($source));
+        self::assertGreaterThan(0, $entry);
+    }
+
+    /** Příklad 2 a 3: dobropis bez hodnoty čeká na dořešení; vyřídí ho doplněná hodnota, nebo ruční částka, a to jen dokud se doklad nezmění. */
+    public function testCreditNoteWithoutValueIsSettledByValueOrManualAmount(): void
+    {
+        [$invoice, , [$line]] = $this->bill([['518', 1000, ['A']]]);
+        [, [$note]] = $this->note($invoice, [['518', -300]]);
+        $source = $this->grant();
+        self::assertSame([1000, 1000, 300], $this->state($source));
+        $this->dimensions($note, ['A']);
+        self::assertSame([700, 700, 0], $this->state($source));
+
+        $this->dimensions($note, []);
+        $this->exception($source, $line, 700);
+        self::assertSame([700, 700, 0], $this->state($source));
+        $this->note($invoice, [['518', -100]], '2026-08-01');
+        self::assertSame(400, $this->reasonCents($source)['unresolved_correction']);
+        self::assertTrue($this->outcome($source)['blocked']);
+    }
+
+    /** Příklad 4: dobropis vyšší než náklad hodnoty je k dořešení jen u ní. */
+    public function testCreditNoteAboveTheValue(): void
+    {
+        [$invoice] = $this->bill([['518', 500, ['A']], ['518', 500, ['B']]]);
+        $this->note($invoice, [['518', -700, ['B']]]);
+        self::assertSame([[500, 500, 0], [-200, -200, 200]], [$this->state($this->grant(['A'])), $this->state($this->grant(['B']))]);
+    }
+
+    /** Příklad 5: přesun uvnitř jiné akce v téže faktuře. */
+    public function testMoveInsideAnotherAction(): void
+    {
+        [$invoice] = $this->bill([['518', 1000, ['B']]]);
+        $this->attach($invoice, $this->post([['518', 1000, ['A', 'S']], ['518', -1000, ['A', 'T']]], '2026-06-15')[0]);
+        self::assertSame([[0, 0, 0], [1000, 1000, 0], [0, -1000, 1000]], [$this->state($this->grant(['A'])), $this->state($this->grant(['B'])), $this->state($this->grant(['A'], ['T']))]);
+    }
+
+    /** Příklad 6: storno a nové zaúčtování s hodnotou; stornovaný zápis bez hodnoty se vyruší sám. */
+    public function testRepostingWithValue(): void
+    {
+        [$invoice, $entry] = $this->bill([['518', 1000]]);
+        $this->reverse($entry, '2026-07-01');
+        $this->post([['518', 1000, ['A']]], '2026-07-01', ['purchase_invoice', $invoice]);
+        $source = $this->grant();
+        self::assertSame([[1000, 1000, 0], []], [$this->state($source), $this->reasons($source)]);
+    }
+
+    /** Příklad 8 a 9: dobropis patří do platnosti podle své faktury. */
+    public function testCreditNoteFollowsValidityOfItsInvoice(): void
+    {
+        [$june] = $this->bill([['518', 1000, ['A']]], '2026-06-10');
+        $this->note($june, [['518', -300, ['A']]], '2026-07-10');
+        [$may] = $this->bill([['518', 400, ['A']]], '2026-05-10');
+        $this->note($may, [['518', -100, ['A']]], '2026-06-20');
+        self::assertSame([700, 700, 0], $this->state($this->grant(['A'], [], ['valid_from' => '2026-06-01', 'valid_to' => '2026-06-30'])));
+        self::assertSame([0, 0, 0], $this->state($this->grant(['A'], [], ['valid_from' => '2026-07-01'])));
+    }
+
+    /** Příklad 10 a P9: oprava v dalším roce náklad roku faktury jen ohlásí a sníží náklady roku, do kterého je zaúčtovaná, jako ve Výsledovce. */
+    public function testCorrectionInTheNextYear(): void
+    {
+        [$invoice, $entry] = $this->bill([['518', 1000, ['A']]]);
+        $this->note($invoice, [['518', -300, ['A']]], '2027-02-01');
+        $source = $this->grant();
+        self::assertSame([[1000, 1000, 0], ['later_correction' => -300]], [$this->state($source), $this->reasonCents($source)]);
+        $next = $this->work->create($this->supplier, $this->periods[2027], $this->input(['valid_from' => '2027-01-01', 'valid_to' => '2027-12-31', 'conditions' => $this->conditions(['A'])]), $this->actor)['source']['id'];
+        $check = function (int $cents) use ($next): void {
+            $totals = $this->work->detail($this->supplier, $this->periods[2027], $next)['totals']['dimension'];
+            self::assertSame([$cents, $cents, true, false, [['earlier_correction', $cents]]], [$totals['action_cents'], $totals['claimed_cents'], $totals['final'], $totals['blocked'], array_map(static fn(array $r): array => [$r['code'], $r['cents']], $totals['reasons'])]);
+        };
+        $check(-30000);
+        $this->reverse($entry, '2027-03-01');
+        $check(-130000);
+        self::assertSame([1000, 1000, 0], $this->state($source));
+    }
+
+    /** Příklad 11: dobropis bez vazby na fakturu sníží součet a jen upozorní. */
+    public function testUnlinkedCreditNote(): void
+    {
+        $this->bill([['518', 1000, ['A']]]);
+        $this->bill([['518', -300, ['A']]]);
+        $source = $this->grant();
+        self::assertSame([[700, 700, 0], ['unlinked_correction' => -300]], [$this->state($source), $this->reasonCents($source)]);
+    }
+
+    /** Příklad 14, P8 a U6: sporný dobropis mají oba zdroje; zdroj s podílem musí při ruční částce zadat i náklady akce. */
+    public function testDisputedCreditNoteAndShare(): void
+    {
+        [$invoice, , [$line]] = $this->bill([['518', 500, ['A']], ['518', 500, ['B']]]);
+        $this->note($invoice, [['518', -200]]);
+        [$a, $b] = [$this->grant(['A'], [], ['max_share_percent' => '50']), $this->grant(['B'])];
+        self::assertSame([[500, 500, 200], [500, 500, 200]], [$this->state($a), $this->state($b)]);
+        $this->expectError(fn() => $this->exception($a, $line, 400), 'funding_work_action_required', ['unresolved_cents' => 20000]);
+        $this->expectError(fn() => $this->exception($a, $line, 400, action: 800.01), 'funding_work_capacity_exceeded', ['capacity_cents' => 80000]);
+        $this->exception($a, $line, 400, action: 400);
+        // B má dál celý svůj díl, s ruční částkou A je to o 100 víc, než kolik je po dobropisu nákladu.
+        self::assertSame(['overclaimed' => 100], $this->reasonCents($a));
+        // Bez podílu náklady akce o ničem nerozhodují a zadat se nemusí.
+        $this->exception($b, $line, 400);
+        self::assertSame([[400, 400, 0], [500, 400, 0], 20000], [$this->state($a), $this->state($b), $this->outcome($a)['eligible_cents']]);
+    }
+
+    /** P1: přeúčtování po konci platnosti má datum původního zápisu, u řetězu nejstaršího; zdroj platný až potom ho nezíská. */
+    #[TestWith([1])]
+    #[TestWith([3])]
+    public function testRepostingKeepsTheOriginalDate(int $times): void
+    {
+        [$invoice, $entry] = $this->bill([['518', 1000, ['A']]], '2026-06-10');
+        for ($i = 0; $i < $times; ++$i) {
+            $date = sprintf('2026-%02d-01', 8 + $i);
+            $this->reverse($entry, $date);
+            [$entry] = $this->post([['518', 1000, ['A']]], $date, ['purchase_invoice', $invoice]);
+        }
+        $source = $this->grant(['A'], [], ['valid_to' => '2026-06-30']);
+        $after = $this->grant(['A'], [], ['valid_from' => '2026-07-01']);
+        self::assertSame([[1000, 1000, 0], [0, 0, 0]], [$this->state($source), $this->state($after)]);
+        // Další zápis dokladu bez storna má datum vlastní.
+        [$plain] = $this->bill([['518', 500, ['A']]], '2026-06-10');
+        $this->attach($plain, $this->post([['518', 60, ['A']]], '2026-07-05')[0]);
+        self::assertSame([[1500, 1500, 0], [60, 60, 0]], [$this->state($source), $this->state($after)]);
+    }
+
+    /** P2: storno jedné dvojice po konci platnosti se započte jako storno zápisu a nový náklad v témže zápisu má datum původního. */
+    public function testPairReversalCountsAsReversal(): void
+    {
+        [$entry] = $this->post([['518', 1000, ['A']], ['501', 40, ['A']]], '2026-06-10');
+        [$fix] = $this->post([['518', -1000, ['A']]], '2026-09-01');
+        $this->pdo->prepare('INSERT INTO journal_pair_reversals(supplier_id, entry_id, pair_no, reversal_entry_id, reversal_pair_no) VALUES (?, ?, 1, ?, 1)')->execute([$this->supplier, $entry, $fix]);
+        $source = $this->grant(['A'], [], ['valid_to' => '2026-06-30']);
+        self::assertSame([40, 40, 0], $this->state($source));
+        $this->lines($fix, [['518', 900, ['A']]]);
+        self::assertSame([940, 940, 0], $this->state($source));
+    }
+
+    /** P3: rozdělení režie interním dokladem ani společná alokace nemají co dořešit. */
+    public function testOverheadSplitIsNotUnresolved(): void
+    {
+        $this->bill([['518', 100]]);
+        $this->internal($this->post([['518', 60, ['A']], ['518', 40, ['B']], ['518', -100]])[0]);
+        foreach (['A' => 60, 'B' => 40] as $value => $amount) {
+            $source = $this->grant([$value]);
+            self::assertSame([[$amount, $amount, 0], []], [$this->state($source), $this->reasons($source)]);
+        }
+    }
+
+    /** Alokace, která přesune náklad na jinou akci, a její zrušení až v dalším roce: první rok ho ohlásí, druhý započte. */
+    public function testAllocationBetweenActionsCancelledInTheNextYear(): void
+    {
+        [, , [$line]] = $this->bill([['518', 50, ['A']], ['518', 20, ['A']]], '2026-05-01');
+        $batch = $this->share([$line], '2026-06-30');
+        $this->unshare($batch, '2027-02-10');
+        $this->movePart($batch);
+        foreach (['A' => [40, 30], 'B' => [30, -30]] as $value => [$amount, $later]) {
+            $source = $this->grant([$value]);
+            self::assertSame([[$amount, $amount, 0], ['later_correction' => $later]], [$this->state($source), $this->reasonCents($source)], $value);
+            $next = $this->work->create($this->supplier, $this->periods[2027], $this->input(['valid_from' => '2027-01-01', 'valid_to' => '2027-12-31', 'conditions' => $this->conditions([$value])]), $this->actor)['source']['id'];
+            $totals = $this->work->detail($this->supplier, $this->periods[2027], $next)['totals']['dimension'];
+            self::assertSame([$later * 100, $later * 100, true, false, [['earlier_correction', $later * 100]]], [$totals['action_cents'], $totals['claimed_cents'], $totals['final'], $totals['blocked'],
+                array_map(static fn(array $r): array => [$r['code'], $r['cents']], $totals['reasons'])], $value);
+        }
+    }
+
+    /** Zrušení alokace v témže roce má datum alokace, i když přijde po konci platnosti; nová alokace téhož nákladu má datum vlastní. */
+    public function testAllocationBetweenActionsCancelledAfterValidity(): void
+    {
+        [, , [$line]] = $this->bill([['518', 50, ['A']]], '2026-05-01');
+        $batch = $this->share([$line], '2026-06-30');
+        $this->unshare($batch, '2026-09-10');
+        $this->movePart($batch);
+        $sources = [];
+        foreach (['A', 'B'] as $value) foreach (['2026-06-30', '2026-12-31'] as $to) $sources[] = $this->grant([$value], [], ['valid_to' => $to]);
+        $state = fn(): array => array_map(fn(int $source): array => $this->sums($source), $sources);
+        self::assertSame([[50, 50], [50, 50], [0, 0], [0, 0]], $state());
+        // Nová alokace je samostatný doklad z října: zdroj platný do června ji nevidí.
+        $again = $this->share([$line], '2026-10-31');
+        $this->unshare($again, '2026-11-30');
+        $this->movePart($again);
+        self::assertSame([[50, 50], [50, 50], [0, 0], [0, 0]], $state());
+        $this->pdo->prepare('UPDATE journal_entries e JOIN joint_allocation_cancellations c ON c.reversal_entry_id = e.id SET e.posted_at = NULL WHERE c.batch_id = ?')->execute([$again]);
+        self::assertSame([[50, 50], [20, 20], [0, 0], [30, 30]], $state());
+    }
+
+    /** Přesun nákladu mezi akcemi interním dokladem není dobropis bez vazby. */
+    public function testMoveBetweenActionsIsNotAnUnlinkedCorrection(): void
+    {
+        $this->bill([['518', 1000, ['A']]]);
+        $this->internal($this->post([['518', 400, ['B']], ['518', -400, ['A']]])[0]);
+        foreach (['A' => 600, 'B' => 400] as $value => $amount) {
+            $source = $this->grant([$value]);
+            self::assertSame([[$amount, $amount, 0], []], [$this->state($source), $this->reasons($source)]);
+        }
+    }
+
+    /** P4: dobropis bez střediska, ale s jinou akcí zdroj nezajímá. */
+    public function testCreditNoteOfAnotherActionWithoutCenter(): void
+    {
+        [$invoice] = $this->bill([['518', 100, ['A', 'S']], ['518', 100, ['B', 'S']]]);
+        $this->note($invoice, [['518', -30, ['B']]]);
+        self::assertSame([[100, 100, 0], [100, 100, 30]], [$this->state($this->grant(['A', 'S'])), $this->state($this->grant(['B', 'S']))]);
+    }
+
+    /** P5 a P6: sleva s hodnotou na jiném účtu téhož zdroje je jistá; bez hodnoty ji vyřídí ruční částka na kterémkoli účtu dokladu. */
+    public function testDiscountOnAnotherAccountOfTheSource(): void
+    {
+        [, , [$line, $discount]] = $this->bill([['518', 1000, ['A']], ['549', -100, ['A']]]);
+        $source = $this->grant();
+        self::assertSame([[900, 900, 0], []], [$this->state($source), $this->reasons($source)]);
+        $this->dimensions($discount, []);
+        self::assertSame([1000, 1000, 100], $this->state($source));
+        $this->exception($source, $line, 900);
+        // Nevyplněné náklady akce zůstávají vypočtené.
+        self::assertSame([1000, 900, 0], $this->state($source));
+        $this->remove($this->group($source)['exception']);
+        self::assertSame([1000, 1000, 100], $this->state($source));
+    }
+
+    /** U5: nula u nákladového dokladu vyřadí celý díl i s dobropisem, u přesunu nákladu jen kladné díly (P7). */
+    public function testManualZeroByKindOfDocument(): void
+    {
+        [$invoice, , [$line]] = $this->bill([['518', 1000, ['A']]]);
+        $this->note($invoice, [['518', -300, ['A']]]);
+        $source = $this->grant();
+        $this->exception($source, $line, 0);
+        self::assertSame([700, 0, 0], $this->state($source));
+        $this->exception($source, $line, 0, version: 1, action: 0);
+        self::assertSame([0, 0, 0], $this->state($source));
+
+        $this->bill([['518', 2000, ['B']]]);
+        [$move, [$moved]] = $this->post([['518', 500, ['A']], ['518', -500, ['B']]]);
+        $this->internal($move);
+        $both = $this->grant(['A', 'B']);
+        self::assertSame(2700, $this->sums($both)[1]);
+        $this->exception($both, $moved, 0);
+        self::assertSame(2200, $this->sums($both)[1]);
+    }
+
+    /** Ruční částka se uloží jen proti stavu, který uživatel viděl. */
+    public function testManualAmountRequiresTheSeenState(): void
+    {
+        [$invoice, $entry, [$line]] = $this->bill([['518', 1000, ['A']]]);
+        $source = $this->grant();
+        $this->note($invoice, [['518', -300]]);
+        $save = fn(int $seen): array => $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line, 'amount_cents' => 70000, 'unresolved_cents' => $seen], $this->actor);
+        $this->expectError(fn() => $save(0), 'funding_work_version_conflict', ['unresolved_cents' => 30000]);
+        $save(30000);
+        self::assertSame([700, 700, 0], $this->state($source));
+        self::assertGreaterThan(0, $entry);
+    }
+
+    /** P10: vazba zdroje bez dimenzí je ruční částka, s nárokem z dimenzí se proto sčítá do čisté částky. */
+    public function testLinkCountsAsManualAmount(): void
+    {
+        [$invoice, , [$line]] = $this->bill([['518', 100, ['A' => 0.5, 'B' => 0.5]]]);
+        $source = $this->grant();
+        $this->allocate($this->plain(), $line, 50);
+        self::assertSame([], $this->reasons($source));
+        $this->note($invoice, [['518', -20]]);
+        self::assertSame(['overclaimed' => 20, 'unresolved_correction' => 20], $this->reasonCents($source));
+    }
+
+    /**
+     * Výdejka A 100, úprava téhož dokladu +20 v srpnu a storno protidokladem. Stornovaný doklad dá v témže období nulu, bez storna má úprava
+     * vlastní datum, storno v dalším období je jen upozornění.
+     *
+     * @param array{0:int,1:int,2:int} $state hrazeno, náklady akce, k dořešení @param array<string,int> $reasons
+     */
+    #[DataProvider('stockCases')]
+    public function testReversedStockDocumentGivesZero(bool $adjusted, ?string $reversed, string $to, array $state, array $reasons = []): void
+    {
+        $this->stockIssue($adjusted, $reversed);
+        $source = $this->grant(['A'], [], ['valid_to' => $to]);
+        self::assertSame([$state, $reasons], [$this->state($source), $this->reasonCents($source)]);
+    }
+
+    public static function stockCases(): iterable
+    {
+        foreach (['2026-06-30' => 100, '2026-12-31' => 120] as $to => $with) {
+            yield "storno, $to" => [false, '2026-09-10', $to, [0, 0, 0]];
+            yield "úprava a storno, $to" => [true, '2026-09-10', $to, [0, 0, 0]];
+            yield "úprava bez storna, $to" => [true, null, $to, [$with, $with, 0]];
+            yield "storno v dalším roce, $to" => [false, '2027-02-10', $to, [100, 100, 0], ['later_correction' => -100]];
+            yield "úprava a storno v dalším roce, $to" => [true, '2027-02-10', $to, [$with, $with, 0], ['later_correction' => -120]];
+        }
+    }
+
+    /** Dodatečné ocenění se rozepisuje na víc dokladů: k žádnému se nepřiřadí a storno jednoho z nich čeká na uživatele, který ho uzavře ruční nulou. */
+    #[TestWith(['2026-06-30', 100])]
+    #[TestWith(['2026-12-31', 130])]
+    public function testReversedStockDocumentWithCostSpreadOverMoreDocuments(string $to, int $amount): void
+    {
+        [$first, $line] = $this->stockIssue(false, '2026-09-10');
+        [$second] = $this->stockIssue(false, null);
+        [$entry] = $this->post([['501', 30, ['A']]], '2026-08-15', ['stock_adjustment', null]);
+        $this->pdo->prepare("INSERT INTO stock_dated_cost_adjustments(supplier_id, document_id, entry_date, amount, journal_entry_id) VALUES (?, ?, '2026-08-15', 30, ?)")->execute([$this->supplier, $second, $entry]);
+        $adjustment = (int) $this->pdo->lastInsertId();
+        foreach ([$first => 10, $second => 20] as $document => $share) {
+            $this->pdo->prepare("INSERT INTO stock_dated_cost_breakdown(supplier_id, adjustment_id, source_line_id, target_document_id, warehouse_id, stock_item_id, kind, purpose, quantity, amount, account_code, counter_account_code, entry_date)
+                VALUES (?, ?, 1, ?, 1, 1, 'expense', 'sale_issue', 1, ?, '501', '131', '2026-08-15')")->execute([$this->supplier, $adjustment, $document, $share]);
+        }
+        $source = $this->grant(['A'], [], ['valid_to' => $to]);
+        self::assertSame([$amount, $amount, 10], $this->state($source));
+        $this->exception($source, $line, 0);
+        self::assertSame([[$amount, $amount, 0], []], [$this->state($source), $this->reasons($source)]);
+    }
+
+    /** Nedá-li stornovaný doklad nulu, nic se nedopočítá a rozdíl čeká na uživatele. */
+    public function testReversedStockDocumentThatDoesNotSumToZero(): void
+    {
+        [$document] = $this->stockIssue(true, '2026-09-10');
+        $this->stockAdjustment($document, 2, 5, '2026-10-01');
+        self::assertSame([5, 5, 5], $this->state($this->grant(['A'])));
+    }
+
+    /** Skladová výdejka na A 100. @return array{0:int,1:int} doklad a nákladový řádek */
+    private function stockIssue(bool $adjusted, ?string $reversed): array
+    {
+        $this->pdo->prepare('INSERT IGNORE INTO warehouses(supplier_id, code, name) VALUES (?, ?, ?)')->execute([$this->supplier, 'SYN', 'Synthetic warehouse']);
+        $q = $this->pdo->prepare("SELECT id FROM warehouses WHERE supplier_id = ? AND code = 'SYN'");
+        $q->execute([$this->supplier]);
+        $warehouse = (int) $q->fetchColumn();
+        $document = function (string $type, string $date, float $amount) use ($warehouse): array {
+            $this->pdo->prepare("INSERT INTO stock_documents(supplier_id, doc_type, status, doc_date, description, warehouse_id) VALUES (?, ?, 'posted', ?, 'Synthetic stock', ?)")->execute([$this->supplier, $type, $date, $warehouse]);
+            $id = (int) $this->pdo->lastInsertId();
+            [$entry, [$line]] = $this->post([['501', $amount, ['A']]], $date, ['stock', $id]);
+            $this->pdo->prepare('UPDATE stock_documents SET journal_entry_id = ? WHERE id = ?')->execute([$entry, $id]);
+            return [$id, $line];
+        };
+        [$id, $line] = $document('issue', '2026-06-01', 100);
+        if ($adjusted) $this->stockAdjustment($id, 1, 20, '2026-08-01');
+        if ($reversed !== null) $this->pdo->prepare("UPDATE stock_documents SET status = 'reversed', reversal_document_id = ? WHERE id = ?")->execute([$document('receipt', $reversed, $adjusted ? -120 : -100)[0], $id]);
+        return [$id, $line];
+    }
+
+    private function stockAdjustment(int $document, int $revision, float $amount, string $date): void
+    {
+        $this->pdo->prepare('INSERT INTO stock_accounting_adjustments(supplier_id, document_id, revision, old_amount, new_amount) VALUES (?, ?, ?, 0, ?)')->execute([$this->supplier, $document, $revision, $amount]);
+        $id = (int) $this->pdo->lastInsertId();
+        [$entry] = $this->post([['501', $amount, ['A']]], $date, ['stock_adjustment', $id]);
+        $this->pdo->prepare('UPDATE stock_accounting_adjustments SET journal_entry_id = ? WHERE id = ?')->execute([$entry, $id]);
+    }
+
+    /** Díl 30 Kč dostane v alokaci i v jejím zrušení akci B; řádky alokace se před zrušením měnit nesmí. */
+    private function movePart(int $batch): void
+    {
+        $moved = $this->pdo->query("SELECT l.id FROM joint_allocation_batches b JOIN joint_allocation_cancellations c ON c.batch_id = b.id JOIN journal_entry_lines l ON l.entry_id IN (b.journal_entry_id, c.reversal_entry_id) WHERE b.id = $batch AND l.amount = 30")->fetchAll(\PDO::FETCH_COLUMN);
+        self::assertCount(2, $moved);
+        foreach ($moved as $id) $this->dimensions((int) $id, ['B']);
+    }
+
+    /** @return array{0:int,1:int,2:list<int>} faktura, zápis a řádky */
+    private function bill(array $lines, string $date = '2026-06-01'): array
+    {
+        $invoice = $this->invoice();
+        return [$invoice, ...$this->post($lines, $date, ['purchase_invoice', $invoice])];
+    }
+
+    /** @return array{0:int,1:list<int>} */
+    private function note(int $invoice, array $lines, string $date = '2026-07-01'): array
+    {
+        return $this->post($lines, $date, ['purchase_invoice', $this->invoice($invoice)]);
+    }
+}

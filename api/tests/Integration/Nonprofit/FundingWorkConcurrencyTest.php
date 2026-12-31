@@ -243,7 +243,7 @@ final class FundingWorkConcurrencyTest extends TestCase
         } finally {
             $property->setValue($a, $pdo);
         }
-        self::assertSame(10000, $preview['after']['dimension']['closing_claimed_cents'] ?? $preview['after']['dimension']['claimed_cents']);
+        self::assertSame(10000, $preview['after']['dimension']['claimed_cents']);
         self::assertGreaterThan(0, $free);
         self::assertFalse($pdo->inTransaction());
     }

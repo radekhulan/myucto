@@ -45,7 +45,7 @@ final class FundingWorkAction
 
     public function incomeCandidates(Request $request, Response $response, array $args): Response
     {
-        return $this->read($request, $response, fn(int $s) => $this->service->incomeCandidates($s, (int) $args['id'], (int) $args['sid'], $this->query($request, 'search'), $this->page($request), $this->query($request, 'later') === '1'));
+        return $this->read($request, $response, fn(int $s) => $this->service->incomeCandidates($s, (int) $args['id'], (int) $args['sid'], $this->query($request, 'search'), $this->page($request)));
     }
 
     public function detail(Request $request, Response $response, array $args): Response
@@ -95,11 +95,6 @@ final class FundingWorkAction
     public function saveException(Request $request, Response $response, array $args): Response
     {
         return $this->write($request, $response, fn(int $s, array $body, int $actor) => $this->service->saveException($s, (int) $args['id'], (int) $args['sid'], $body, $actor));
-    }
-
-    public function saveSettlement(Request $request, Response $response, array $args): Response
-    {
-        return $this->write($request, $response, fn(int $s, array $body, int $actor) => $this->service->saveSettlement($s, (int) $args['id'], (int) $args['sid'], $body, $actor));
     }
 
     public function removeException(Request $request, Response $response, array $args): Response

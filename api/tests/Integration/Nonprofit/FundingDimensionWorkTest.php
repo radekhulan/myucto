@@ -14,7 +14,6 @@ use MyInvoice\Service\Accounting\AccountingPeriodDeletionException;
 use MyInvoice\Service\Accounting\ChartAccountUsage;
 use MyInvoice\Service\Accounting\Dimension\DimensionException;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
-use MyInvoice\Service\Accounting\Funding\CostCorrections;
 use MyInvoice\Service\Accounting\Reports\DimensionProfitService;
 use MyInvoice\Service\Accounting\Reports\TrialBalanceService;
 use MyInvoice\Service\Anonymization\AnonymizationPolicy;
@@ -98,11 +97,11 @@ final class FundingDimensionWorkTest extends TestCase
         $profit = $this->c->get(DimensionProfitService::class)->build($this->supplier, $this->types['akce'], '2026-01-01', '2026-12-31', [$this->supplier]);
         $row = array_values(array_filter($profit['rows'], fn(array $row): bool => ($row['value_id'] ?? null) === $this->values['A']))[0];
         self::assertSame(-45555, (int) round($row['total']['result'] * 100));
-        // Dobropis bez dimenze: předvaha ho nevidí, ořez na čistou částku ano.
+        // Dobropis bez dimenze nevidí předvaha ani náklady akce, zdroj ho má k dořešení.
         $second = $this->invoice();
         $this->post([['549', 100, ['A']]], '2026-06-01', ['purchase_invoice', $second]);
         $this->post([['549', -30]], '2026-07-01', ['purchase_invoice', $this->invoice($second)]);
-        self::assertSame(3000, $report() - $this->outcome($source)['action_cents']);
+        self::assertSame([0, 30], [$report() - $this->outcome($source)['action_cents'], $this->reasonCents($source)['unresolved_correction']]);
         $this->pdo->exec("UPDATE purchase_invoices SET parent_purchase_invoice_id = NULL WHERE parent_purchase_invoice_id = $second");
         self::assertSame(0, $report() - $this->outcome($source)['action_cents']);
         // Náklad mimo platnost zdroje.
@@ -322,12 +321,11 @@ final class FundingDimensionWorkTest extends TestCase
             return $action->$method($request, (new ResponseFactory())->createResponse(), $args + ['id' => (string) $this->periods[2026], 'sid' => (string) $source, 'xid' => '1'])->getStatusCode();
         };
         $foreign = $this->createIsolatedSupplier($this->pdo, $this->supplier);
-        foreach (['saveException', 'saveSettlement', 'removeException', 'preview'] as $method) {
+        foreach (['saveException', 'removeException', 'preview'] as $method) {
             self::assertSame(403, $call($method, $body, ['accounting' => 1]), $method);
             self::assertSame(403, $call($method, $body, ['accounting' => 2], 'bearer'), $method);
         }
         self::assertSame(404, $call('saveException', $body, ['accounting' => 2], 'session', $foreign));
-        self::assertSame(404, $call('saveSettlement', ['document_key' => 'entry:1', 'account_id' => 1, 'amount_cents' => 5000, 'later_cents' => -100, 'reason' => 'Synthetic', 'expected_version' => null], ['accounting' => 2], 'session', $foreign));
         self::assertSame(404, $call('removeException', ['expected_version' => 1, 'reason' => 'Synthetic'], ['accounting' => 2], 'session', $foreign));
         self::assertSame(404, $call('preview', ['source_id' => $source, 'expected_version' => 1] + $this->input(), ['accounting' => 2], 'session', $foreign));
         self::assertSame(403, $call('sourceTotals', ['sources' => (string) $source], ['accounting' => 0]));
@@ -335,6 +333,8 @@ final class FundingDimensionWorkTest extends TestCase
         self::assertSame(404, $call('sourceTotals', ['sources' => (string) $source], ['accounting' => 1], 'session', $foreign));
         foreach (['', 'x', '1,', '-1', '0', "1\n", ['1']] as $sources) self::assertSame(422, $call('sourceTotals', ['sources' => $sources], ['accounting' => 1]));
         self::assertSame(422, $call('saveException', ['amount_cents' => -1] + $body, ['accounting' => 2]));
+        self::assertSame(422, $call('saveException', ['action_cents' => 4999] + $body, ['accounting' => 2]), 'Náklady akce pod hrazenou částkou.');
+        self::assertSame(422, $call('saveException', ['later_cents' => 1] + $body, ['accounting' => 2]));
         self::assertSame(422, $call('saveException', ['document_key' => 'x', 'account_id' => 1, 'amount_cents' => 1], ['accounting' => 2]));
         self::assertSame(404, $call('saveException', ['document_key' => 'entry:999999999', 'account_id' => 1, 'amount_cents' => 1], ['accounting' => 2]));
         self::assertSame(0, $count());
@@ -348,19 +348,104 @@ final class FundingDimensionWorkTest extends TestCase
         self::assertSame(409, $call('preview', $this->input(), ['accounting' => 2]));
         self::assertSame([1, 5000], [$count(), $this->group($source)['exception']['amount_cents']]);
         $map = new RoutePermissionMap();
-        foreach ([['POST', 'sources/preview'], ['PUT', 'sources/1/exceptions'], ['PUT', 'sources/1/settlements'], ['POST', 'exceptions/1/remove']] as [$method, $path]) {
+        foreach ([['POST', 'sources/preview'], ['PUT', 'sources/1/exceptions'], ['POST', 'exceptions/1/remove']] as [$method, $path]) {
             $rule = $map->match($method, '/api/accounting/periods/1/funding-work/' . $path);
             self::assertSame(['accounting', 2], [$rule?->key, $rule?->minimum->value], $path);
         }
     }
 
-    /** A26 (R29): rychlá cesta proudem dá totéž co plná cesta přes CostCorrections, na náhodně skládaných datech. */
+    /** Náklady akce se rovnají Výsledovce po dimenzi i předvaze s filtrem, a to i se stornem, přeúčtováním, dobropisem, rozpadem a alokací, v obou letech. */
+    #[TestWith([1])]
+    #[TestWith([2])]
+    #[TestWith([3])]
+    #[TestWith([4])]
+    #[TestWith([5])]
+    public function testActionCostsEqualTheProfitStatementOnRandomData(int $seed): void
+    {
+        $this->randomLedger($seed);
+        foreach ([2026, 2027] as $year) {
+            $period = $this->periods[$year];
+            $profit = $this->c->get(DimensionProfitService::class)->build($this->supplier, $this->types['akce'], "$year-01-01", "$year-12-31", [$this->supplier]);
+            foreach ([['A'], ['A1'], ['B'], ['A', 'S'], ['B', 'T']] as $values) {
+                $filter = $this->c->get(DimensionService::class)->filters($this->supplier, array_map(fn(string $code): int => $this->values[$code], $values));
+                $rows = $this->c->get(TrialBalanceService::class)->build($this->supplier, $period, null, null, true, false, $filter)['rows'];
+                $expected = array_sum(array_map(static fn(array $row): int => str_starts_with($row['account_code'], '5') ? (int) round(($row['turnover_md'] - $row['turnover_d']) * 100) : 0, $rows));
+                $source = $this->work->create($this->supplier, $period, $this->input(['valid_from' => "$year-01-01", 'valid_to' => "$year-12-31", 'conditions' => $this->conditions($values)]), $this->actor)['source']['id'];
+                $totals = $this->work->detail($this->supplier, $period, $source)['totals']['dimension'];
+                self::assertNotSame(0, $expected);
+                // Rozpad na dvou osách zaokrouhluje předvaha i nároky po řádcích stejně.
+                self::assertSame([$expected, $expected], [$totals['action_cents'], $totals['claimed_cents']], $year . ' ' . implode('+', $values));
+                if (count($values) === 1) {
+                    $row = array_values(array_filter($profit['rows'], fn(array $row): bool => ($row['value_id'] ?? null) === $this->values[$values[0]]))[0];
+                    self::assertSame(-$expected, (int) round($row['total']['result'] * 100), "Výsledovka $year $values[0]");
+                }
+            }
+        }
+    }
+
+    /** Dávka zdrojů dá totéž co všechny zdroje najednou, hledání zápisů žádný nevynechá a převzetí do J6 sedí na součty. */
     #[TestWith([1, true])]
     #[TestWith([2, true])]
     #[TestWith([3, false])]
     #[TestWith([4, false])]
     #[TestWith([5, false])]
-    public function testFastPathMatchesFullPathOnRandomData(int $seed, bool $overlap): void
+    public function testBatchesMatchAllSourcesOnRandomData(int $seed, bool $overlap): void
+    {
+        ['costs' => $costs, 'textual' => $textual, 'zero' => $zero] = $this->randomLedger($seed);
+        $plain = $this->plain();
+        foreach (array_slice($costs, 0, 6) as $line) $this->allocate($plain, $line, 0.01);
+        $sources = [];
+        $conditions = $overlap ? [[['A'], []], [['A'], ['A1']], [['B'], ['T']], [['A', 'S'], []], [['A', 'B'], []]] : [[['A'], ['S']], [['A'], ['T']], [['B'], ['S']], [['B'], ['T']]];
+        foreach ($conditions as $i => [$action, $funded]) {
+            $sources[] = $this->grant($action, $funded, ['valid_from' => $i === 2 ? '2026-04-10' : '2026-01-01', 'valid_to' => $i === 3 ? '2026-08-20' : '2026-12-31', 'action_account_prefixes' => $i === 1 ? ['518'] : [], 'account_prefixes' => match ($i) { 0 => ['50', '518'], 3 => ['501', '549'], default => [] }]);
+        }
+        foreach (array_slice($costs, 6, 4) as $line) {
+            $q = $this->pdo->prepare('SELECT ROUND(amount * 40) FROM journal_entry_lines WHERE id = ?');
+            $q->execute([$line]);
+            try {
+                $this->exception($sources[0], $line, (int) $q->fetchColumn() / 100);
+            } catch (\MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkException) {
+            }
+        }
+        $claims = $this->claims();
+        // Hledání zápisů nesmí žádný vynechat: náklad by chyběl bez hlášení. Středisko jen textem a rozpad s nulovým dílem jsou v datech.
+        $filters = (new \ReflectionProperty(FundingDimensionClaims::class, 'filters'))->getValue($claims);
+        [$reached, $stream] = array_map(static fn(string $name): \ReflectionMethod => new \ReflectionMethod(FundingDimensionClaims::class, $name), ['reached', 'stream']);
+        $hits = [];
+        foreach ([...array_map(static fn(int $key): array => [$key], array_keys($filters)), array_keys($filters)] as $some) {
+            $expected = array_keys(iterator_to_array($stream->invoke($claims, null, $some)));
+            $actual = array_keys($reached->invoke($claims, $some));
+            sort($actual);
+            self::assertSame($expected, $actual);
+            self::assertNotSame([], $actual);
+            if (count($some) === 1) foreach ([$textual, $zero] as $entry) $hits[$entry] = ($hits[$entry] ?? 0) + (int) in_array($entry, $actual, true);
+        }
+        // Textové středisko trefí i filtr se střediskem, rozpad filtr obou svých hodnot.
+        self::assertGreaterThanOrEqual(2, min($hits));
+        $expected = $claims->totals($sources, $all);
+        self::assertGreaterThan(0, $expected[$sources[0]]['claimed_cents']);
+        foreach ([1, 2, 3] as $size) foreach (array_chunk($sources, $size) as $batch) {
+            self::assertEquals(array_intersect_key($expected, array_flip($batch)), $claims->totals($batch, $index));
+            foreach ($batch as $source) self::assertSame($all[$source], $index[$source]);
+        }
+        $sums = $reasons = [];
+        foreach ($claims->claims($sources) as $claim) {
+            $sum = &$sums[$claim['source_id']];
+            foreach (['claimed_cents', 'action_cents'] as $field) $sum[$field] = ($sum[$field] ?? 0) + $claim[$field];
+            unset($sum);
+            foreach ($claim['reasons'] as $code => $cents) $reasons[$claim['source_id']][$code] = ($reasons[$claim['source_id']][$code] ?? 0) + $cents;
+            self::assertSame($claim['dimension_cents'], array_sum(array_column($claim['lines'], 'funded_share_cents')), $claim['key']);
+        }
+        foreach ($sources as $source) {
+            self::assertSame(['claimed_cents' => $expected[$source]['claimed_cents'], 'action_cents' => $expected[$source]['action_cents']], $sums[$source]);
+            self::assertEquals(array_map(static fn(array $reason): int => $reason['cents'], $expected[$source]['reasons']), $reasons[$source] ?? []);
+            // Stránka detailu dočítá doklady znovu podle klíčů.
+            self::assertSame($expected[$source]['claimed_cents'], array_sum(array_column($claims->page($source, $all[$source]), 'claimed_cents')));
+        }
+    }
+
+    /** Náhodné doklady všech druhů. @return array{costs:list<int>,textual:int,zero:int} samostatné náklady, zápis se střediskem jen v textu a rozpad s nulovým dílem */
+    private function randomLedger(int $seed): array
     {
         mt_srand($seed * 7919);
         $pick = static fn(array $from): mixed => $from[mt_rand(0, count($from) - 1)];
@@ -371,8 +456,7 @@ final class FundingDimensionWorkTest extends TestCase
             for ($i = mt_rand(1, 3); $i > 0; --$i) $out[] = [$pick(['501', '502', '518', '549']), $sign * mt_rand(1, 90000) / 100, $pick($dimensions)];
             return $out;
         };
-        $plain = $this->plain();
-        $costs = $moves = [];
+        $costs = [];
         // Každý druh aspoň dvakrát, zbytek náhodně.
         $kinds = [...range(0, 13), ...range(0, 13), 14, 15, 14, 15];
         for ($i = 0; $i < 64; ++$i) {
@@ -409,7 +493,7 @@ final class FundingDimensionWorkTest extends TestCase
                 // Přeúčtování na jinou hodnotu nebo účet: samostatným interním dokladem, nebo druhým zápisem faktury s dobropisem.
                 $amount = mt_rand(100, 90000) / 100;
                 [$move] = $this->post([[$pick(['501', '518']), $amount, $pick($dimensions)], [$pick(['501', '518']), -$amount, $pick($dimensions)]], $when);
-                $moves[$kind === 14 ? 'internal_document:' . $this->internal($move) : 'purchase_invoice:' . $invoice] = true;
+                if ($kind === 14) $this->internal($move);
                 if ($kind === 15) {
                     $this->pdo->prepare("INSERT INTO journal_document_postings(supplier_id, doc_type, doc_id, entry_id) VALUES (?, 'purchase_invoice', ?, ?)")->execute([$this->supplier, $invoice, $move]);
                     $this->post($lines(-1), $later(), ['purchase_invoice', $this->invoice($invoice)]);
@@ -422,66 +506,7 @@ final class FundingDimensionWorkTest extends TestCase
         [$textual, [$line]] = $this->post([['518', 40, ['A']]]);
         $this->pdo->prepare("UPDATE journal_entry_lines SET cost_center = 'S' WHERE id = ?")->execute([$line]);
         [$zero] = $this->post([['501', 0.01, ['A' => 0.9, 'B' => 0.1, 'S']]]);
-        foreach (array_slice($costs, 0, 6) as $line) $this->allocate($plain, $line, 0.01);
-        $sources = [];
-        // Překrývající se zdroje posílají skoro každý doklad plnou cestou, bez překryvu většinu sečte databáze.
-        $conditions = $overlap ? [[['A'], []], [['A'], ['A1']], [['B'], ['T']], [['A', 'S'], []], [['A', 'B'], []]] : [[['A'], ['S']], [['A'], ['T']], [['B'], ['S']], [['B'], ['T']]];
-        foreach ($conditions as $i => [$action, $funded]) {
-            $sources[] = $this->grant($action, $funded, ['valid_from' => $i === 2 ? '2026-04-10' : '2026-01-01', 'valid_to' => $i === 3 ? '2026-08-20' : '2026-12-31', 'action_account_prefixes' => $i === 1 ? ['518'] : [], 'account_prefixes' => match ($i) { 0 => ['50', '518'], 3 => ['501', '549'], default => [] }]);
-        }
-        foreach (array_slice($costs, 6, 4) as $line) {
-            $q = $this->pdo->prepare('SELECT ROUND(amount * 40) FROM journal_entry_lines WHERE id = ?');
-            $q->execute([$line]);
-            try {
-                $this->exception($sources[0], $line, (int) $q->fetchColumn() / 100);
-            } catch (\MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkException) {
-            }
-        }
-        $fast = $this->claims();
-        $full = $this->claims();
-        $entries = $this->pdo->query("SELECT id FROM journal_entries WHERE supplier_id = {$this->supplier}")->fetchAll(\PDO::FETCH_COLUMN);
-        (new \ReflectionProperty(FundingDimensionClaims::class, 'affected'))->setValue($full, array_fill_keys(array_map('intval', $entries), true));
-        // Hledání zápisů nesmí žádný vynechat: náklad by chyběl bez hlášení. Středisko jen textem a rozpad s nulovým dílem jsou v datech.
-        $filters = (new \ReflectionProperty(FundingDimensionClaims::class, 'filters'))->getValue($fast);
-        [$reached, $stream] = array_map(static fn(string $name): \ReflectionMethod => new \ReflectionMethod(FundingDimensionClaims::class, $name), ['reached', 'stream']);
-        foreach ([...array_map(static fn(int $key): array => [$key], array_keys($filters)), array_keys($filters)] as $some) {
-            $expected = array_keys(iterator_to_array($stream->invoke($fast, null, $some)));
-            $actual = array_keys($reached->invoke($fast, $some));
-            sort($actual);
-            self::assertSame($expected, $actual);
-            self::assertNotSame([], $actual);
-            if (count($some) === 1) foreach ([$textual, $zero] as $entry) $hits[$entry] = ($hits[$entry] ?? 0) + (int) in_array($entry, $actual, true);
-        }
-        // Textové středisko trefí i filtr se střediskem, rozpad filtr obou svých hodnot.
-        self::assertGreaterThanOrEqual(2, min($hits));
-        // Dávka dá totéž co všechny zdroje najednou, ať jsou překrývající se zdroje v téže dávce, nebo v různých.
-        $expected = $full->totals($sources, $fullIndex);
-        self::assertGreaterThan(0, $expected[$sources[0]]['claimed_cents']);
-        foreach ([1, 2, 3, count($sources)] as $size) foreach (array_chunk($sources, $size) as $batch) foreach ([$fast, $full] as $claims) {
-            self::assertEquals(array_intersect_key($expected, array_flip($batch)), $claims->totals($batch, $index));
-            foreach ($batch as $source) self::assertCount(count($fullIndex[$source]), $index[$source]);
-        }
-        $rows = static function (iterable $claims): array {
-            $out = [];
-            foreach ($claims as $claim) $out[$claim['source_id'] . '|' . $claim['key']] = $claim;
-            ksort($out);
-            return $out;
-        };
-        $claims = $rows($fast->claims($sources));
-        self::assertEquals($rows($full->claims($sources)), $claims);
-        foreach ($sources as $source) $this->outcome($source);
-
-        // Rozdělení na řádky: součet nároku na haléř a nikdy víc, než řádek nese.
-        $used = [];
-        foreach ($claims as $claim) {
-            foreach ($claim['lines'] as $line) $used[$line['line_id']] = ['cents' => ($used[$line['line_id']]['cents'] ?? 0) + $line['closing_assigned_cents'], 'max' => max(0, $line['signed_cents'])];
-            if (!isset($claim['reasons']['overclaimed']) && $claim['closing_claimed_cents'] > 0) self::assertEqualsWithDelta($claim['closing_claimed_cents'], array_sum(array_column($claim['lines'], 'closing_assigned_cents')), 3, $claim['key']);
-            self::assertLessThanOrEqual(max(0, $claim['net_cents']), $claim['closing_claimed_cents']);
-            // Náklady akce jsou pod hrazeným jen u záporného dílu a u dokladu, který náklad přesouvá uvnitř akce (mimo fakturu každý záporný řádek).
-            $moved = isset($moves[$claim['document_key']]) || !str_starts_with($claim['document_key'], 'purchase_invoice:');
-            if ($claim['closing_action_cents'] >= 0 && !$moved) self::assertGreaterThanOrEqual($claim['closing_claimed_cents'], $claim['closing_action_cents']);
-        }
-        foreach ($used as $line => $sum) self::assertLessThanOrEqual($sum['max'], $sum['cents'], (string) $line);
+        return ['costs' => $costs, 'textual' => $textual, 'zero' => $zero];
     }
 
     /** A27 (P1 až P9): seznam pro J6 má stálý tvar i otisk, nese i zdroj s vazbami a neotevírá transakci. */
@@ -501,12 +526,12 @@ final class FundingDimensionWorkTest extends TestCase
         $this->work->cancel($this->supplier, $period['id'], $cancelled, 1, 'Synthetic', $this->actor);
         foreach ([$cancelled, $grant + 100000] as $missing) $this->expectError(fn() => $service->fingerprints($this->supplier, $period, [$plain, $missing]), 'funding_work_not_found');
         self::assertSame([$grant => true, $plain => false], array_replace([$grant => null, $plain => null], array_column($list['sources'], 'dimension_based', 'id')));
-        self::assertSame([['line_id' => $income, 'signed_cents' => 10000, 'date' => '2026-06-01', 'state' => 'ok', 'reason' => null, 'later' => false]], $list['sources'][$grant]['incomes']);
+        self::assertSame([['line_id' => $income, 'signed_cents' => 10000, 'date' => '2026-06-01', 'state' => 'ok', 'reason' => null]], $list['sources'][$grant]['incomes']);
         $claims = array_column(iterator_to_array($list['claims'], false), null, 'source_id');
-        self::assertSame(["purchase_invoice:$invoice", 10000, 'dimension', [[$line, 10000]]], [$claims[$grant]['document_key'], $claims[$grant]['closing_claimed_cents'], $claims[$grant]['origin'],
-            array_map(static fn(array $l): array => [$l['line_id'], $l['closing_assigned_cents']], $claims[$grant]['lines'])]);
+        self::assertSame(["purchase_invoice:$invoice", 10000, 'dimension', [[$line, 10000]]], [$claims[$grant]['document_key'], $claims[$grant]['claimed_cents'], $claims[$grant]['origin'],
+            array_map(static fn(array $l): array => [$l['line_id'], $l['funded_share_cents']], $claims[$grant]['lines'])]);
         self::assertSame([4000, 'link', [[$other, 4000]]], [$claims[$plain]['claimed_cents'], $claims[$plain]['origin'], array_map(static fn(array $l): array => [$l['line_id'], $l['assigned_cents']], $claims[$plain]['lines'])]);
-        $missing = array_diff(['key', 'document_key', 'account_id', 'net_cents', 'claimed_cents', 'closing_claimed_cents', 'origin', 'reasons', 'lines', 'later_cents', 'later_lines'], array_keys($claims[$plain]), array_keys($claims[$grant]));
+        $missing = array_diff(['key', 'document_key', 'account_id', 'net_cents', 'claimed_cents', 'origin', 'reasons', 'lines', 'later_cents', 'later_lines'], array_keys($claims[$plain]), array_keys($claims[$grant]));
         self::assertSame([], $missing);
 
         // Vazba na interní doklad a na dobropis má stejný klíč dokladu jako zdroj z dimenzí, zrušený náklad brání převzetí.
@@ -532,18 +557,20 @@ final class FundingDimensionWorkTest extends TestCase
         self::assertSame($before[$plain], $later[$plain]);
         $claim = iterator_to_array($this->claims()->claims([$grant]), false)[0];
         self::assertSame([-3000, [-3000]], [$claim['later_cents'], array_column($claim['later_lines'], 'signed_cents')]);
-        $this->settle($grant, $this->group($grant), 70);
-        self::assertNotSame($later[$grant], $settled = $print()[$grant]);
+        [, [$small]] = $this->post([['502', 10, ['A']]]);
+        $before = $print()[$grant];
+        $this->exception($grant, $small, 10, action: 10);
+        self::assertNotSame($before, $manual = $print()[$grant], 'Ruční částka mění otisk i při stejném výsledku.');
         // Přeúčtování na jiné řádky nemění částky, ale řádky nároku ano.
         $entry = (int) $this->pdo->query("SELECT entry_id FROM journal_entry_lines WHERE id = $line")->fetchColumn();
         $totals = $this->detail($grant)['totals'];
         $this->pdo->prepare('DELETE FROM journal_entry_lines WHERE entry_id = ?')->execute([$entry]);
         $this->lines($entry, [['518', 100, ['A']]]);
         self::assertSame($totals, $this->detail($grant)['totals']);
-        self::assertNotSame($settled, $print()[$grant]);
+        self::assertNotSame($manual, $print()[$grant]);
     }
 
-    /** A21: soupiska i vstup balíčku zdroje z dimenzí mají součet „hrazeno ze zdroje“, i po výjimce, dobropisu a vypořádání. */
+    /** A21: soupiska i vstup balíčku zdroje z dimenzí mají součet „hrazeno ze zdroje“, i po ruční částce a dobropisu; pozdější oprava ho nemění. */
     public function testDocumentListAndPackageSumToClaimedCosts(): void
     {
         $invoice = $this->invoice();
@@ -576,23 +603,23 @@ final class FundingDimensionWorkTest extends TestCase
         self::assertSame('některé vazby vyžadují kontrolu', $list['funding']['status']);
         $this->work->cancel($this->supplier, $this->periods[2026], $other, 1, 'Synthetic', $this->actor);
 
-        // Pozdější oprava: před vypořádáním beze změny, po něm nižší.
+        // Pozdější oprava jen upozorní.
         $this->post([['501', -50, ['A']]], '2027-02-01', ['purchase_invoice', $this->invoice($invoice)]);
-        self::assertStringContainsString('výsledek není konečný', $check(770.0, 0.0)['funding']['status']);
-        $this->settle($source, $this->group($source, '501'), 0);
-        $check(720.0, 0.0);
+        $check(770.0, 0.0);
+        self::assertSame(-50, $this->reasonCents($source)['later_correction']);
+        self::assertTrue($this->outcome($source)['final']);
     }
 
-    /** A21, R29: v soupisce, balíčku i seznamu pro J6 je doklad jednou, i po odpojení zápisu, dobropisu na jiném účtu, zrušené alokaci a vypořádání. */
+    /** A21, R29: v soupisce, balíčku i seznamu pro J6 je doklad jednou, i po odpojení zápisu, dobropisu na jiném účtu a zrušené alokaci. */
     public function testDocumentListKeepsWholeDocuments(): void
     {
         $source = $this->grant();
         $selection = ['basis' => FundingDocumentPackageSource::WORK, 'period_id' => $this->periods[2026], 'source_id' => $source];
         $period = ['id' => $this->periods[2026], 'starts_on' => '2026-01-01', 'ends_on' => '2026-12-31'];
-        $check = function (array $expected, int $outside = 0) use ($source, $selection, $period): array {
+        $check = function (array $expected) use ($source, $selection, $period): array {
             foreach ([$this->c->get(FundingDocumentListService::class)->work($this->supplier, $this->periods[2026], $source), $this->c->get(FundingDocumentPackageSource::class)->documentList($this->supplier, $selection, null, 100)] as $list) {
                 self::assertEqualsCanonicalizing($expected, array_map(static fn(array $d): float => (float) $d['amount'], $list['documents']));
-                self::assertCount($outside, array_filter($list['documents'], static fn(array $d): bool => in_array('Doklad má storno nebo opravu, která není mezi vazbami zdroje', $d['checks'], true)));
+                self::assertNotContains('Doklad má storno nebo opravu, která není mezi vazbami zdroje', array_merge(...array_column($list['documents'], 'checks')));
             }
             $claims = array_column(iterator_to_array($this->c->get(FundingClaims::class)->handover($this->supplier, $period, [$source])['claims'], false), 'claimed_cents');
             self::assertEquals(array_sum($expected), array_sum($claims) / 100);
@@ -614,16 +641,12 @@ final class FundingDimensionWorkTest extends TestCase
         // Alokace zrušená až v dalším období.
         [, [$line]] = $this->post([['518', 70, ['A']]], '2026-05-01', ['purchase_invoice', $this->invoice()]);
         $this->unshare($this->share([$line], '2026-06-30'), '2027-02-10');
-        // Zrušení v dalším období částku nemění, soupiska na něj ale upozorní.
-        $list = $check([900.0, 400.0, 0.0, 70.0], 1);
-        // Pozdější oprava se v soupisce objeví, až ji vypořádání do částky promítne.
+        // Alokace i její zrušení mají uvnitř akce součet nula, náklad se nemění v žádném roce a soupiska nemá na co upozornit.
+        $list = $check([900.0, 400.0, 0.0, 70.0]);
+        // Pozdější oprava do soupisky nepatří, částka se nemění.
         $before = count($list['documents']);
-        $this->post([['502', -30, ['A']]], '2027-02-01', ['purchase_invoice', $later = $this->invoice($invoice)]);
-        self::assertCount($before, $check([900.0, 400.0, 0.0, 70.0], 1)['documents']);
-        foreach ($this->detail($source)['groups'] as $group) if (isset($group['reasons']['later_correction'])) $this->settle($source, $group, ($group['closing_claimed_cents'] + $group['later_cents']) / 100);
-        $list = $check([870.0, 400.0, 0.0, 70.0, 0.0], 1);
-        $note = array_values(array_filter($list['documents'], static fn(array $d): bool => $d['doc_kind'] === 'purchase_invoice' && (int) $d['doc_id'] === $later))[0];
-        self::assertContains('Oprava z dalšího období, částku faktury snižuje její vypořádání', $note['checks']);
+        $this->post([['502', -30, ['A']]], '2027-02-01', ['purchase_invoice', $this->invoice($invoice)]);
+        self::assertCount($before, $check([900.0, 400.0, 0.0, 70.0])['documents']);
     }
 
     /** Zapnutí podmínek uvolní všechny vazby zdroje: historie se vejde do meze parametrů a počet dotazů neroste s počtem dokladů. */
@@ -694,7 +717,7 @@ final class FundingDimensionWorkTest extends TestCase
         $source = $this->grant();
         $claims = $this->claims();
         self::assertSame(0, $claims->totals([$source])[$source]['claimed_cents']);
-        $breaks = static fn(): bool => array_any(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 10), static fn(array $frame): bool => ($frame['class'] ?? '') === CostCorrections::class);
+        $breaks = static fn(): bool => array_any(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 10), static fn(array $frame): bool => ($frame['class'] ?? '') === FundingDimensionClaims::class && $frame['function'] === 'reversals');
         $this->withBrokenQueries($breaks, function () use ($claims, $source): void {
             try {
                 $claims->totals([$source]);

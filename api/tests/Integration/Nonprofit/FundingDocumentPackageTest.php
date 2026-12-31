@@ -149,8 +149,8 @@ final class FundingDocumentPackageTest extends TestCase
             json_decode((string) $audit->fetchColumn(), true));
     }
 
-    /** Zdroj z dimenzí (#403): originál dobropisu z dalšího roku je v balíčku, jakmile ho vypořádání promítne do částky. */
-    public function testLaterCorrectionOfADimensionSourceIsAttached(): void
+    /** Zdroj z dimenzí (#403): dobropis z dalšího roku částku nemění a do balíčku nepatří, dobropis téhož roku ano. */
+    public function testOnlyCorrectionsOfThePeriodAreAttachedToADimensionSource(): void
     {
         $later = $this->c->get(AccountingPeriodRepository::class)->create($this->supplier, 2027, '2027-01-01', '2027-12-31');
         $this->pdo->prepare("INSERT INTO dimension_types(supplier_id, code, name) VALUES (?, 'syn_akce', 'Synthetic action')")->execute([$this->supplier]);
@@ -176,8 +176,7 @@ final class FundingDocumentPackageTest extends TestCase
             return [$amounts, array_values(array_filter($entries, static fn(string $content): bool => str_starts_with($content, '%PDF')))];
         };
         self::assertSame([['PF-1' => 1000.0], ['%PDF-1.4 synthetic original']], $originals());
-        $group = $this->work->detail($this->supplier, $this->period, $source)['groups'][0];
-        $this->work->saveSettlement($this->supplier, $this->period, $source, ['document_key' => $group['document_key'], 'account_id' => $group['account_id'], 'amount_cents' => 60000, 'later_cents' => $group['later_cents'], 'reason' => 'Synthetic', 'expected_version' => null], $this->actor);
+        $this->pdo->prepare("UPDATE journal_entries SET entry_date = '2026-07-01', period_id = ? WHERE id = ?")->execute([$this->period, $noteEntry]);
         self::assertSame([['PF-1' => 600.0, 'DB-1' => 0.0], ['%PDF-1.4 synthetic original', '%PDF-1.4 synthetic correction']], $originals());
     }
 

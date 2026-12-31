@@ -73,8 +73,6 @@ final class FundingDimensionPropertiesTest extends TestCase
             $keys = array_flip(array_keys($this->build($plan, $codes, $reversed)));
             $sources = array_map(static fn(array $source): array => [$source[0], $source[1], array_map(static fn(string $code): string => $codes[$code], $source[2])], self::SPLITS[$split]);
             $claims = $this->read($this->sources($sources, $reversed))['cents'];
-            // Fakturu mezi zdroji s různými účty dělí pořadí účtů, viz {@see self::testAccountOrderDividesDiscountOfInvoice()}.
-            if ($split === 'akce a účty') $claims = array_filter($claims, static fn(string $key): bool => !str_starts_with($key, 'purchase_invoice:'), ARRAY_FILTER_USE_KEY);
             $result = [];
             foreach ($claims as $key => $rows) foreach ($rows as $source => $accounts) $result[$keys[$key]][$source] = array_sum($accounts);
             foreach ($result as &$rows) {
@@ -90,12 +88,13 @@ final class FundingDimensionPropertiesTest extends TestCase
         self::assertSame($results[0], $results[2]);
     }
 
-    /** Mez V2: slevu faktury na účtu, který žádný ze zdrojů nemá, nese zdroj s nižším číslem účtu. Součet zdrojů se nemění. */
-    public function testAccountOrderDividesDiscountOfInvoice(): void
+    /** Slevu faktury na účtu, který žádný ze zdrojů nemá, neodečte žádný z nich, oba ji ale ukážou. */
+    public function testDiscountOutsideAccountsIsPointedOutToBothSources(): void
     {
         $this->post([['501', 100, ['A']], ['518', 100, ['A']], ['549', -50, ['A']]], '2026-06-01', ['purchase_invoice', $this->invoice()]);
         $sources = $this->sources(['nižší' => [['A'], [], ['501']], 'vyšší' => [['A'], [], ['518']]]);
-        self::assertSame(['nižší' => 5000, 'vyšší' => 10000], array_map(array_sum(...), array_values($this->read($sources)['cents'])[0]));
+        self::assertSame(['nižší' => 10000, 'vyšší' => 10000], array_map(array_sum(...), array_values($this->read($sources)['cents'])[0]));
+        foreach (array_keys($sources) as $source) self::assertSame(['discount_elsewhere' => 50], $this->reasonCents($source));
     }
 
     /** V3: vedle zdroje A stojí zdroj A i B. Na každém dokladu, kde má A kladný nárok, se překryv hlásí u obou; ruční nula ho odstraní. */
@@ -233,7 +232,7 @@ final class FundingDimensionPropertiesTest extends TestCase
         $cents = $overclaimed = [];
         foreach ($this->claims()->claims(array_keys($sources)) as $claim) {
             $name = $sources[$claim['source_id']];
-            if ($claim['closing_claimed_cents'] !== 0) $cents[$claim['document_key']][$name][$claim['account_id']] = $claim['closing_claimed_cents'];
+            if ($claim['claimed_cents'] !== 0) $cents[$claim['document_key']][$name][$claim['account_id']] = $claim['claimed_cents'];
             if (isset($claim['reasons']['overclaimed'])) $overclaimed[$claim['document_key']][$name] = $name;
         }
         foreach ($overclaimed as &$names) {

@@ -3621,7 +3621,6 @@ final class Routes
             $g->post('/periods/{id:[0-9]+}/funding-work/sources/preview', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'preview']);
             $g->put('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'update']);
             $g->put('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/exceptions', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'saveException']);
-            $g->put('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/settlements', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'saveSettlement']);
             $g->post('/periods/{id:[0-9]+}/funding-work/exceptions/{xid:[0-9]+}/remove', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'removeException']);
             $g->post('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/cancel', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'cancel']);
             $g->post('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/incomes', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'addIncomes']);
