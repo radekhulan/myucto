@@ -14,12 +14,17 @@ use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\DocumentRepository;
 use MyInvoice\Repository\ImportJobRepository;
+use MyInvoice\Repository\JointAllocationKeyRepository;
 use MyInvoice\Repository\JournalDocumentShares;
 use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Security\RoutePermissionMap;
+use MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter;
+use MyInvoice\Service\Accounting\Allocation\JointAllocationPreviewService;
+use MyInvoice\Service\Accounting\Allocation\JointAllocationService;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
+use MyInvoice\Service\Accounting\DocumentJournalPurge;
 use MyInvoice\Service\Accounting\DocumentPostingGroup;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\Reports\JournalDocumentListService;
@@ -446,6 +451,40 @@ final class FundingDocumentPackageTest extends TestCase
         self::assertSame([['PF-16', 140.0, [$deleted, $kept], false, false]], $read());
         $this->pdo->prepare('DELETE FROM journal_entries WHERE id = ?')->execute([$deleted]);
         self::assertSame([['PF-16', 140.0, [$kept], true, true]], $read());
+    }
+
+    /** E4: po zrušení společné alokace jde původní zápis faktury smazat; kontrolní seznam to řekne stejně jako sloupec „K ověření“. */
+    public function testDeletedSourceEntryOfACancelledAllocationIsListed(): void
+    {
+        $db = $this->c->get(Connection::class);
+        [$invoice, $entry, $line] = $this->cost('PF-17', 600);
+        $catalog = $this->c->get(SystemDimensionCatalog::class)->ensureForFramework($this->supplier, '2026-01-01');
+        $this->pdo->prepare('INSERT INTO dimension_values(type_id, supplier_id, code, name) VALUES (?, ?, ?, ?)')->execute([$catalog['activity_kind']['id'], $this->supplier, 'SYN', 'Synthetic activity']);
+        $key = (int) (new JointAllocationKeyRepository($db))->create($this->supplier, 'SYN', 'Synthetic key', ['valid_from' => '2026-01-01', 'valid_to' => '2028-01-01', 'basis' => 'fixed', 'explanation' => 'Synthetic key',
+            'cells' => [['activity' => $catalog['activity']['values']['main'], 'activity_kind' => (int) $this->pdo->lastInsertId(), 'tax_regime' => $catalog['tax_regime']['values']['subject'], 'weight' => '1']]])['id'];
+        $preview = (new JointAllocationPreviewService($db))->preview($this->supplier, $key, '2026-06-30', [$line]);
+        $allocations = new JointAllocationService($db, new JointAllocationJournalAdapter($this->c->get(JournalEntryRepository::class)));
+        $batch = $allocations->apply($this->supplier, ['key_version_id' => $key, 'target_date' => '2026-06-30', 'source_line_ids' => [$line],
+            'preview_hash' => $preview['preview_hash'], 'idempotency_key' => 'synthetic-joint', 'reason' => 'Synthetic allocation']);
+        $target = $this->pdo->prepare("SELECT id FROM journal_entry_lines WHERE supplier_id = ? AND entry_id = ? AND side = 'debit'");
+        $target->execute([$this->supplier, $batch['journal_entry_id']]);
+        $source = $this->source();
+        $this->allocate($source, [(int) $target->fetchColumn() => 60000]);
+        $allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-31', 'idempotency_key' => 'synthetic-cancel', 'reason' => 'Synthetic cancellation']);
+        $missing = 'Společná alokace: původní zápis dokladu už v Deníku není';
+
+        [, $sheet, $checks] = $this->finish((int) $this->json($this->start($source))['job_id']);
+        self::assertSame('PF-17', $sheet->getCell('C11')->getValue());
+        self::assertStringNotContainsString($missing, json_encode($sheet->toArray(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+        self::assertSame(0, $checks[self::NO_ENTRY]);
+
+        // Mazání se stejnými pojistkami, jaké má Deník.
+        $purged = $this->c->get(DocumentJournalPurge::class)->purge($this->supplier, 'purchase_invoice', [$invoice], ['user_id' => $this->actor], 'Synthetic deletion');
+        self::assertSame([[$entry], null], [$purged['deleted'], $purged['blocked']]);
+        [, $sheet, $checks] = $this->finish((int) $this->json($this->start($source))['job_id']);
+        self::assertSame(['PF-17', null], [$sheet->getCell('C11')->getValue(), $sheet->getCell('C12')->getValue()]);
+        self::assertStringContainsString($missing, json_encode($sheet->toArray(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+        self::assertSame(1, $checks[self::NO_ENTRY]);
     }
 
     /** E4: u potvrzeného zdroje nemá vazba důvod ke kontrole, chybějící zápis hlásí jen příznak dokladu. */
