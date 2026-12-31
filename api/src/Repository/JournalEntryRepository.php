@@ -2558,7 +2558,8 @@ final class JournalEntryRepository
      * ale díl, ne řádek deníku. Díly v pořádku dávají `amount`, díly ke kontrole `review_amount`
      * a jejich důvody `reasons`. Nic se nevynechává: díl, jehož zápis už v deníku není, patří
      * dokladu podle snímku zdroje (chybějící zápis není v `entry_ids`).
-     * `entry_missing` = chybí zápis dílu v pořádku; u dílů ke kontrole to říkají jejich `reasons`.
+     * `entry_gone` = v deníku chybí zápis kteréhokoli dílu, `entry_missing` = chybí zápis dílu v pořádku.
+     * Z důvodu `removed` se chybějící zápis odvodit nedá: přeúčtování může zápis nechat a vyměnit jen řádky.
      *
      * @return list<array<string,mixed>>
      */
@@ -2680,10 +2681,10 @@ final class JournalEntryRepository
                           GROUP BY p.entry_id) root
               {$ownerJoins}";
             $measures = "SUM(IF(fl.review = 1, 0, fl.cents)) / 100 AS amount, SUM(IF(fl.review = 1, fl.cents, 0)) / 100 AS review_amount,
-                               GROUP_CONCAT(DISTINCT fl.reason ORDER BY fl.reason) AS reasons, MAX(k.gone = 1 AND fl.review = 0) AS entry_missing,
+                               GROUP_CONCAT(DISTINCT fl.reason ORDER BY fl.reason) AS reasons, MAX(k.gone = 1 AND fl.review = 0) AS entry_missing, MAX(k.gone) AS entry_gone,
                                MAX(IF(k.gone = 1, fl.document_no, NULL)) AS snapshot_no, 0 AS mixed_sides";
             // Bez zápisu nemá skupina hlavičku, údaje dokladu přesto má.
-            [$having, $extra, $entryJoin, $tenant] = ['', ', g.review_amount, g.reasons, g.entry_missing', 'LEFT JOIN', (string) $s];
+            [$having, $extra, $entryJoin, $tenant] = ['', ', g.review_amount, g.reasons, g.entry_missing, g.entry_gone', 'LEFT JOIN', (string) $s];
             $entryIds = 'IF(k.gone = 1, NULL, k.entry_id)';
             // Číslo ze snímku, když doklad už není. Bez zápisu drží firmu bankovního pohybu jen výpis;
             // u výpisu bez firmy se pohyb raději nedohledá a zůstane uložené číslo.
@@ -2784,6 +2785,7 @@ final class JournalEntryRepository
             if ($shares) {
                 $r['review_amount'] = round((float) $r['review_amount'], 2);
                 $r['entry_missing'] = (bool) $r['entry_missing'];
+                $r['entry_gone'] = (bool) $r['entry_gone'];
                 $r['reasons'] = $r['reasons'] === null ? [] : explode(',', (string) $r['reasons']);
             }
             $r['document_total'] = $r['document_total'] === null ? null : round((float) $r['document_total'], 2);

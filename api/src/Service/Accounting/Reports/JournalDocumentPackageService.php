@@ -1381,9 +1381,9 @@ final class JournalDocumentPackageService
             }
             if ($funding !== null) {
                 if ($list['documents'][$i]['reasons'] !== []) $add('review');
-                // Doklad může mít vedle smazaného zápisu i jiný platný; u vazeb ke kontrole to říká jejich důvod.
-                $document = $list['documents'][$i];
-                if ($document['entry_ids'] === [] || $document['entry_missing'] || in_array('removed', $document['reasons'], true)) $add('no_entry');
+                // Doklad může mít vedle smazaného zápisu i jiný platný. Důvod vazby `removed` nestačí,
+                // znamená jen chybějící řádek a zápis mohl po přeúčtování zůstat.
+                if ($list['documents'][$i]['entry_gone']) $add('no_entry');
             }
             if (($list['documents'][$i]['checks'] ?? []) !== []) $add('to_check');
         }

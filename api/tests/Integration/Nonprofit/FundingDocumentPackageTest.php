@@ -54,6 +54,7 @@ final class FundingDocumentPackageTest extends TestCase
 
     private const ALL = ['accounting' => 1, 'documents' => 1, 'purchase_invoices' => 1, 'invoices' => 1];
     private const REVIEW = 'Náklady zdroje ke kontrole (do částky K doložení se nepočítají, důvod uvádí sloupec „K ověření“)';
+    private const TO_CHECK = 'Doklady k ověření ve sloupci „K ověření“ soupisky';
     private const NO_ENTRY = 'Některý účetní zápis dokladu už v Deníku není (jeho přílohy přiložit nejde)';
 
     private \DI\Container $c;
@@ -414,12 +415,28 @@ final class FundingDocumentPackageTest extends TestCase
         self::assertSame([1, 1], [$checks[self::REVIEW], $checks[self::NO_ENTRY]]);
     }
 
+    /** E4: přeúčtování ponechá zápis a vymění jen řádky; doklad je ke kontrole, zápis ale v Deníku je. */
+    public function testRepostedEntryWithNewLinesIsNotReportedAsMissing(): void
+    {
+        [, $entry, $line] = $this->cost('PF-15', 120);
+        $source = $this->source();
+        $this->allocate($source, [$line => 12000]);
+        $this->pdo->prepare('DELETE FROM journal_entry_lines WHERE entry_id = ?')->execute([$entry]);
+        foreach ([['518', 'debit'], ['321', 'credit']] as $no => [$code, $side]) {
+            $this->pdo->prepare('INSERT INTO journal_entry_lines(supplier_id, entry_id, line_no, account_id, side, amount) VALUES (?, ?, ?, ?, ?, 120)')
+                ->execute([$this->supplier, $entry, $no, $this->accounts[$code], $side]);
+        }
+        [, $sheet, $checks] = $this->finish((int) $this->json($this->start($source))['job_id']);
+        self::assertSame(['PF-15', null], [$sheet->getCell('C11')->getValue(), $sheet->getCell('C12')->getValue()]);
+        self::assertSame([1, 1, 0], [$checks[self::REVIEW], $checks[self::TO_CHECK], $checks[self::NO_ENTRY]]);
+    }
+
     /** E4: u potvrzeného zdroje nemá vazba důvod ke kontrole, chybějící zápis hlásí jen příznak dokladu. */
     public function testMissingEntryFlagAloneIsListed(): void
     {
         $item = ['index' => 1, 'our_no' => 'PF-14', 'status' => '', 'partly_denied' => false, 'file_missing' => false, 'statement' => false];
         foreach ([[true, 1], [false, 0]] as [$missing, $count]) {
-            $list = ['funding' => ['separate_review' => false], 'documents' => [['reasons' => [], 'entry_ids' => [1], 'entry_missing' => $missing, 'checks' => []]]];
+            $list = ['funding' => ['separate_review' => false], 'documents' => [['reasons' => [], 'entry_ids' => [1], 'entry_gone' => $missing, 'checks' => []]]];
             self::assertSame($count, array_column(JournalDocumentPackageService::checklist($list, [$item], []), 1, 0)[self::NO_ENTRY]);
         }
     }
