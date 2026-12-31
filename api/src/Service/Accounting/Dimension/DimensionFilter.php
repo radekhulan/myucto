@@ -135,13 +135,121 @@ final class DimensionFilter
             array_push($params, ...$sourceParams);
             $parts[] = "c{$i}.amount";
         }
-        // Součin dílů vydělený (n-1)-tou mocninou částky řádku: v DECIMAL přesně, dělí se jen jednou.
-        $amount = 'CASE WHEN fl.amount = 0 THEN 0 ELSE ROUND(' . implode(' * ', $parts) . ' / ('
-            . implode(' * ', array_fill(0, count($parts) - 1, 'fl.amount')) . '), 2) END';
-        $sql = 'SELECT ' . sprintf($cols, $amount) . "
+        $sql = 'SELECT ' . sprintf($cols, self::productSql($parts)) . "
                   FROM journal_entry_lines fl{$joins}
                  WHERE fl.supplier_id = ?";
         $params[] = $supplierId;
+        return ["({$sql}) {$alias}", $params];
+    }
+
+    /**
+     * Částka řádku `fl` patřící do všech podmínek: součin dílů vydělený (n-1)-tou mocninou částky řádku,
+     * v DECIMAL přesně, dělí se jen jednou.
+     *
+     * @param non-empty-list<string> $parts díl každé podmínky
+     */
+    private static function productSql(array $parts): string
+    {
+        return 'CASE WHEN fl.amount = 0 THEN 0 ELSE ROUND(' . implode(' * ', $parts) . ' / ('
+            . implode(' * ', array_fill(0, count($parts) - 1, 'fl.amount')) . '), 2) END';
+    }
+
+    /**
+     * Totéž co {@see lineSource()} pro mnoho filtrů najednou: jedna odvozená tabulka se sloupci `k` (klíč filtru), `id`,
+     * `entry_id`, `account_id`, `side`, `amount`, `signed_amount` (díl) a `line_signed_amount` (celý řádek). Hodnoty a rozpady
+     * každého typu se přečtou jednou, ne pro každý filtr zvlášť; filtr s více podmínkami se skládá z už načtených dílů.
+     * Shodu s {@see lineSource()} na haléř drží `DimensionManyFiltersTest`.
+     *
+     * @param array<int,self> $filters
+     * @return array{0:string,1:list<int|string>}
+     */
+    public static function manyLineSource(array $filters, int $supplierId, string $alias, ?string $from, string $to): array
+    {
+        $entrySql = 'fe.supplier_id = ?' . ($from !== null ? ' AND fe.entry_date >= ?' : '') . ' AND fe.entry_date <= ?';
+        $entryParams = $from !== null ? [$supplierId, $from, $to] : [$supplierId, $to];
+        return self::composeMany($filters, $supplierId, $alias, ' JOIN journal_entries fe ON fe.supplier_id = fl.supplier_id AND fe.id = fl.entry_id', $entrySql, $entryParams,
+            static fn (?int $typeId): array => DimensionSplitAllocation::partsSql((int) $typeId, null, $supplierId, [$from, $to]));
+    }
+
+    /**
+     * {@see manyLineSource()} jen nad vybranými řádky firmy.
+     *
+     * @param array<int,self> $filters
+     * @param non-empty-list<int> $lineIds
+     * @return array{0:string,1:list<int|string>}
+     */
+    public static function manyLineSourceOf(array $filters, int $supplierId, string $alias, array $lineIds): array
+    {
+        return self::composeMany($filters, $supplierId, $alias, '', 'fl.id IN (' . implode(',', array_fill(0, count($lineIds), '?')) . ')', $lineIds,
+            static fn (): array => DimensionSplitAllocation::linePartsSql($supplierId, $lineIds));
+    }
+
+    /**
+     * @param array<int,self> $filters
+     * @param list<int|string> $lineParams
+     * @param \Closure(?int):array{0:string,1:list<int|string>} $splits díly rozpadů typu, s null díly všech typů najednou
+     * @return array{0:string,1:list<int|string>}
+     */
+    private static function composeMany(array $filters, int $supplierId, string $alias, string $entryJoin, string $lineSql, array $lineParams, \Closure $splits): array
+    {
+        // Stejná podmínka ve více filtrech se čte jednou.
+        $criteria = $members = $uses = [];
+        $most = 1;
+        foreach ($filters as $key => $filter) {
+            $own = $filter->criteria();
+            $most = max($most, count($own));
+            foreach ($own as $position => $criterion) {
+                $id = $criterion->typeId . ':' . implode(',', $criterion->valueIds) . ':' . json_encode($criterion->costCenterCodes, JSON_THROW_ON_ERROR);
+                $criteria[$id] ??= [count($criteria), $criterion];
+                $uses[] = [$key, $criteria[$id][0], $position, count($own)];
+            }
+        }
+        $types = [];
+        foreach ($criteria as [$number, $criterion]) {
+            $types[$criterion->typeId] = true;
+            foreach (array_unique($criterion->valueIds) as $value) {
+                $members[] = [$number, $criterion->typeId, $value];
+            }
+        }
+        // DISTINCT dá odvozené tabulce klíč, bez něj by se seznam procházel pro každý řádek.
+        $memberSql = "(SELECT DISTINCT c, t, v FROM JSON_TABLE(?, '$[*]' COLUMNS(c INT PATH '$[0]', t BIGINT UNSIGNED PATH '$[1]', v BIGINT UNSIGNED PATH '$[2]')) j)";
+        $memberJson = json_encode($members, JSON_THROW_ON_ERROR);
+
+        $sources = ["SELECT m.c, fd.line_id, fl.amount AS part
+                  FROM journal_entry_lines fl{$entryJoin}
+                  JOIN journal_entry_line_dimensions fd ON fd.line_id = fl.id
+                  JOIN {$memberSql} m ON m.v = fd.dimension_value_id AND m.t = fd.dimension_type_id
+                 WHERE fl.supplier_id = ? AND {$lineSql}"];
+        $params = [$memberJson, $supplierId, ...$lineParams];
+        $all = $entryJoin === '';
+        foreach ($all ? [null] : array_keys($types) as $type) {
+            [$partsSql, $partsParams] = $splits($type);
+            $typeSql = $all ? 'p.type_id' : (string) (int) $type;
+            $sources[] = "SELECT m.c, p.line_id, SUM(p.amount) AS part
+                  FROM ({$partsSql}) p JOIN {$memberSql} m ON m.v = p.value_id AND m.t = {$typeSql} GROUP BY m.c, p.line_id";
+            $params = [...$params, ...$partsParams, $memberJson];
+        }
+        foreach ($criteria as [$number, $criterion]) {
+            if ($criterion->costCenterCodes === []) continue;
+            [$ccSql, $ccParams] = $criterion->costCenterCondition('fl');
+            $sources[] = "SELECT {$number} AS c, fl.id AS line_id, fl.amount AS part FROM journal_entry_lines fl{$entryJoin} WHERE fl.supplier_id = ? AND {$lineSql} AND {$ccSql}";
+            array_push($params, $supplierId, ...$lineParams, ...$ccParams);
+        }
+        $parts = array_map(static fn (int $i): string => "g.p{$i}", range(0, $most - 1));
+        $pivot = implode(', ', array_map(static fn (int $i): string => "MAX(CASE WHEN u.p = {$i} THEN x.part END) AS p{$i}", range(0, $most - 1)));
+        $amount = 'CASE g.n WHEN 1 THEN g.p0';
+        for ($n = 2; $n <= $most; ++$n) {
+            $amount .= " WHEN {$n} THEN " . self::productSql(array_slice($parts, 0, $n));
+        }
+        $amount .= ' END';
+        $sql = "SELECT g.k, fl.id, fl.entry_id, fl.account_id, fl.side, {$amount} AS amount,
+                       (CASE WHEN fl.is_red_storno = 1 THEN -({$amount}) ELSE {$amount} END) AS signed_amount, fl.signed_amount AS line_signed_amount
+                  FROM (SELECT u.k, x.line_id, MAX(u.n) AS n, {$pivot}
+                          FROM (" . implode(' UNION ALL ', $sources) . ") x
+                          JOIN (SELECT DISTINCT k, c, p, n FROM JSON_TABLE(?, '$[*]' COLUMNS(k INT PATH '$[0]', c INT PATH '$[1]', p INT PATH '$[2]', n INT PATH '$[3]')) j) u ON u.c = x.c
+                         GROUP BY u.k, x.line_id HAVING COUNT(*) = MAX(u.n)) g
+                  JOIN journal_entry_lines fl ON fl.id = g.line_id AND fl.supplier_id = ?";
+        array_push($params, json_encode($uses, JSON_THROW_ON_ERROR), $supplierId);
         return ["({$sql}) {$alias}", $params];
     }
 

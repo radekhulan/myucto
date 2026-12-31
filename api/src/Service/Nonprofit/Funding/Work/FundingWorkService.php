@@ -127,7 +127,7 @@ final class FundingWorkService
         return ReadOnlySnapshot::run($this->db->pdo(), function () use ($supplier, $period, $sourceId, $limit): array {
             $periodRow = $this->period($supplier, $period, false);
             $source = $this->source($supplier, $period, $sourceId, false);
-            return ['period' => $periodRow, 'source' => $source, 'totals' => $this->claims->totals($supplier, [$sourceId => $source], $this->dimension($supplier, $periodRow, [$source]))[$sourceId], 'links' => $this->claims->costLinks($supplier, $sourceId, $limit)];
+            return ['period' => $periodRow, 'source' => $source, 'totals' => $this->claims->totals($supplier, [$sourceId => $source], $this->dimension($supplier, $periodRow, [$source]), $sourceId)[$sourceId], 'links' => $this->claims->costLinks($supplier, $sourceId, $limit)];
         });
     }
 
@@ -229,7 +229,7 @@ final class FundingWorkService
                 $periodRow = $this->lockPeriod($supplier, $period);
                 $totals = function (int $id) use ($supplier, $periodRow): array {
                     $source = $this->source($supplier, $periodRow['id'], $id, false);
-                    return $this->claims->totals($supplier, [$id => $source], $this->dimension($supplier, $periodRow, [$source]))[$id];
+                    return $this->claims->totals($supplier, [$id => $source], $this->dimension($supplier, $periodRow, [$source]), $id)[$id];
                 };
                 $before = $sourceId === null ? null : $totals($sourceId);
                 $links = $sourceId === null ? [] : $this->updateSource($supplier, $periodRow, $sourceId, $data, $expectedVersion, null, $actor, $decisions, true);

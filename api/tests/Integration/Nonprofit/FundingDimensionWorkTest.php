@@ -264,11 +264,12 @@ final class FundingDimensionWorkTest extends TestCase
     }
 
     /** A26 (R29): rychlá cesta proudem dá totéž co plná cesta přes CostCorrections, na náhodně skládaných datech. */
-    #[TestWith([1])]
-    #[TestWith([2])]
-    #[TestWith([3])]
-    #[TestWith([4])]
-    public function testFastPathMatchesFullPathOnRandomData(int $seed): void
+    #[TestWith([1, true])]
+    #[TestWith([2, true])]
+    #[TestWith([3, false])]
+    #[TestWith([4, false])]
+    #[TestWith([5, false])]
+    public function testFastPathMatchesFullPathOnRandomData(int $seed, bool $overlap): void
     {
         mt_srand($seed * 7919);
         $pick = static fn(array $from): mixed => $from[mt_rand(0, count($from) - 1)];
@@ -300,7 +301,9 @@ final class FundingDimensionWorkTest extends TestCase
         }
         foreach (array_slice($costs, 0, 6) as $line) $this->allocate($plain, $line, 0.01);
         $sources = [];
-        foreach ([[['A'], []], [['A'], ['A1']], [['B'], ['T']], [['A', 'S'], []], [['A', 'B'], []]] as $i => [$action, $funded]) {
+        // Překrývající se zdroje posílají skoro každý doklad plnou cestou, bez překryvu většinu sečte databáze.
+        $conditions = $overlap ? [[['A'], []], [['A'], ['A1']], [['B'], ['T']], [['A', 'S'], []], [['A', 'B'], []]] : [[['A'], ['S']], [['A'], ['T']], [['B'], ['S']], [['B'], ['T']]];
+        foreach ($conditions as $i => [$action, $funded]) {
             $sources[] = $this->grant($action, $funded, ['valid_from' => $i === 2 ? '2026-04-10' : '2026-01-01', 'valid_to' => $i === 3 ? '2026-08-20' : '2026-12-31', 'action_account_prefixes' => $i === 1 ? ['518'] : [], 'account_prefixes' => $i === 0 ? ['50', '518'] : []]);
         }
         foreach (array_slice($costs, 6, 4) as $line) {
@@ -315,10 +318,14 @@ final class FundingDimensionWorkTest extends TestCase
         $full = $this->claims();
         $entries = $this->pdo->query("SELECT id FROM journal_entries WHERE supplier_id = {$this->supplier}")->fetchAll(\PDO::FETCH_COLUMN);
         (new \ReflectionProperty(FundingDimensionClaims::class, 'affected'))->setValue($full, array_fill_keys(array_map('intval', $entries), true));
-        $expected = $full->totals($sources[0], $fullIndex);
-        self::assertEquals($expected, $fast->totals($sources[0], $fastIndex));
+        $expected = $full->totals();
+        self::assertEquals($expected, $fast->totals());
         self::assertGreaterThan(0, $expected[$sources[0]]['claimed_cents']);
-        self::assertCount(count($fullIndex), $fastIndex);
+        foreach ($sources as $source) {
+            self::assertEquals($expected[$source], $full->sourceTotals($source, $fullIndex));
+            self::assertEquals($expected[$source], $fast->sourceTotals($source, $fastIndex));
+            self::assertCount(count($fullIndex), $fastIndex);
+        }
         $rows = static function (iterable $claims): array {
             $out = [];
             foreach ($claims as $claim) $out[$claim['source_id'] . '|' . $claim['key']] = $claim;
@@ -405,12 +412,12 @@ final class FundingDimensionWorkTest extends TestCase
             }
         };
         $claims = $this->claims();
-        self::assertSame(0, $claims->totals($source)[$source]['claimed_cents']);
+        self::assertSame(0, $claims->totals()[$source]['claimed_cents']);
         $db = $this->c->get(Connection::class);
         $property = new \ReflectionProperty(Connection::class, 'pdo');
         $property->setValue($db, $broken);
         try {
-            $claims->totals($source);
+            $claims->totals();
             self::fail('Chyba databáze se nesmí ztratit.');
         } catch (\PDOException $e) {
             self::assertSame('Synthetic database error', $e->getMessage());
@@ -419,21 +426,36 @@ final class FundingDimensionWorkTest extends TestCase
         }
     }
 
-    /** A28 (R17): počet dotazů přehledu nezávisí na počtu zdrojů. */
-    public function testOverviewUsesTheSameNumberOfQueriesForManySources(): void
+    /**
+     * A28 (R17): počet dotazů nezávisí na počtu zdrojů. Smí růst jen s počtem dávek dohledávaných dokladů (po 500 dokladech),
+     * tady jedna; typy dimenzí se čtou jedním dotazem. 1 zdroj a 50 zdrojů s 50 různými podmínkami tak dají stejné číslo.
+     */
+    public function testNumberOfQueriesDoesNotDependOnNumberOfSources(): void
     {
-        $invoice = $this->invoice();
-        $this->post([['518', 100, ['A', 'S']]], '2026-06-01', ['purchase_invoice', $invoice]);
-        $this->post([['518', -10]], '2026-06-02', ['purchase_invoice', $this->invoice($invoice)]);
-        $count = function (): int {
+        for ($i = 0; $i < 50; ++$i) {
+            $this->value('akce', 'Q' . $i, $i % 5 === 0 ? 'A' : null);
+            $invoice = $this->invoice();
+            $this->post([['518', 100, ['Q' . $i, 'S' => 0.5, 'T' => 0.5]]], '2026-06-01', ['purchase_invoice', $invoice]);
+            if ($i < 3) $this->post([['518', -10]], '2026-06-02', ['purchase_invoice', $this->invoice($invoice)]);
+        }
+        $count = function (callable $read): int {
             $before = (int) $this->pdo->query("SHOW SESSION STATUS LIKE 'Com_select'")->fetch(\PDO::FETCH_NUM)[1];
-            $this->work->overview($this->supplier, $this->periods[2026]);
+            $read();
             return (int) $this->pdo->query("SHOW SESSION STATUS LIKE 'Com_select'")->fetch(\PDO::FETCH_NUM)[1] - $before;
         };
-        $this->grant(['A'], ['S']);
-        $this->work->overview($this->supplier, $this->periods[2026]);
-        $one = $count();
-        for ($i = 0; $i < 49; ++$i) $this->grant([['A'], ['A1'], ['B'], ['A', 'S'], ['B', 'T']][$i % 5]);
-        self::assertSame($one, $count());
+        $first = $this->grant(['Q0'], ['S']);
+        $reads = [
+            'přehled' => fn() => $this->work->overview($this->supplier, $this->periods[2026]),
+            'detail' => fn() => $this->detail($first),
+            'seznam pro J6' => fn() => iterator_to_array($this->claims()->claims([$first]), false),
+        ];
+        foreach ($reads as $read) $read();
+        $one = array_map($count, $reads);
+        for ($i = 1; $i < 50; ++$i) $this->grant(['Q' . $i], [['S'], ['T'], []][$i % 3]);
+        $many = array_map($count, $reads);
+        self::assertSame($one['přehled'], $many['přehled']);
+        self::assertSame($one['seznam pro J6'], $many['seznam pro J6']);
+        // Detail navíc čte díly ostatních zdrojů na svých zápisech: řádky zápisů a jejich díly, po 5 000 zápisech.
+        self::assertSame($one['detail'] + 2, $many['detail']);
     }
 }

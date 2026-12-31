@@ -235,7 +235,7 @@ final class FundingClaims
      * Souhrny zdrojů nad stejným výpočtem stavu jako detail; vazby sčítá databáze. Zdroj z dimenzí má navíc blok `dimension`.
      *
      * @param array<int,array<string,mixed>> $sources
-     * @param ?int $listed zdroj, jehož pořadí skupin se vrátí v `$index` pro {@see FundingDimensionClaims::page()}
+     * @param ?int $listed jediný zdroj v `$sources`; ostatní zdroje se pak počítají jen na jeho dokladech a `$index` dostane pořadí jeho skupin pro {@see FundingDimensionClaims::page()}
      */
     public function totals(int $supplier, array $sources, ?FundingDimensionClaims $dimension, ?int $listed = null, ?array &$index = null): array
     {
@@ -272,7 +272,7 @@ final class FundingClaims
         }
         $wanted = array_filter($sources, static fn(array $source): bool => FundingWorkSources::fromDimensions($source) && $source['status'] === 'active');
         if ($wanted === [] || $dimension === null) return $out;
-        $computed = $dimension->totals($listed, $index);
+        $computed = $listed === null ? $dimension->totals() : [$listed => $dimension->sourceTotals($listed, $index)];
         foreach ($wanted as $id => $source) $out[$id] = self::dimensionTotals($source, $out[$id], $computed[$id], $incomeReview[$id] ?? null);
         return $out;
     }
