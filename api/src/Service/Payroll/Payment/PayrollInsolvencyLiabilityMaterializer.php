@@ -339,7 +339,7 @@ final class PayrollInsolvencyLiabilityMaterializer
                     $this->integer($row, 'institution_account_row_version'),
                 ...$symbols,
                 'source_kind' => $this->text($row, 'source_kind'),
-                'source_reference' => $this->text($row, 'source_reference'),
+                'source_reference' => (string) ($row['source_reference'] ?? ''),
                 'verified_on' => $this->text($row, 'verified_on'),
                 'verified_by' => $this->integer($row, 'verified_by'),
             ]));

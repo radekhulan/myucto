@@ -94,7 +94,7 @@ final class PayrollHealthInsuranceLiabilityMaterializerTest extends TestCase
             'valid_from' => '2026-01-01',
             'valid_to' => null,
             'source_kind' => 'official_document',
-            'source_reference' => 'synthetic:official-account-notice',
+            'source_reference' => '',
             'verified_on' => '2026-06-15',
         ], $this->actorId);
         $this->payerCurrencyId = $this->createPayerCurrency($pdo);
@@ -822,7 +822,7 @@ final class PayrollHealthInsuranceLiabilityMaterializerTest extends TestCase
             'valid_from' => '2026-01-01',
             'valid_to' => null,
             'source_kind' => 'official_document',
-            'source_reference' => "synthetic:account:{$code}",
+            'source_reference' => '',
             'verified_on' => '2026-06-15',
         ], $this->actorId);
     }

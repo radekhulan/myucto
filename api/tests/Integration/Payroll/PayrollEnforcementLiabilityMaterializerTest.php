@@ -141,7 +141,7 @@ final class PayrollEnforcementLiabilityMaterializerTest extends TestCase
             'valid_from' => '2026-01-01',
             'valid_to' => null,
             'source_kind' => 'official_document',
-            'source_reference' => 'synthetic:enforcement-recipient',
+            'source_reference' => '',
             'verified_on' => '2026-06-15',
         ], $this->actorId);
         $this->recipientInstitutionId = $this->institutionId('EXEK1');
@@ -793,7 +793,7 @@ final class PayrollEnforcementLiabilityMaterializerTest extends TestCase
             'valid_from' => '2026-01-01',
             'valid_to' => '2026-05-31',
             'source_kind' => 'official_document',
-            'source_reference' => 'synthetic:expired-insolvency-recipient',
+            'source_reference' => '',
             'verified_on' => '2026-05-31',
         ], $this->actorId);
         $payload = $this->approvedInsolvencyPayload();

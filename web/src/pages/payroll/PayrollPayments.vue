@@ -2168,7 +2168,7 @@ onMounted(load)
                   </td>
                   <td v-if="tbl.isVisible('recipient')" class="px-4 py-3">
                     <div class="font-medium text-neutral-900">{{ recipientName(item) }}</div>
-                    <div v-if="item.institution_code" class="mt-0.5 text-xs text-neutral-500">
+                    <div v-if="/^\d+$/.test(item.institution_code ?? '')" class="mt-0.5 text-xs text-neutral-500">
                       {{ item.institution_code }}
                     </div>
                   </td>

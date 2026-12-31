@@ -83,7 +83,7 @@ final class PayrollRiskySavingsLiabilityMaterializerTest extends TestCase
             'valid_from' => '2026-01-01',
             'valid_to' => null,
             'source_kind' => 'official_document',
-            'source_reference' => 'synthetic:pension-account',
+            'source_reference' => '',
             'verified_on' => '2026-07-01',
         ], $this->actorId);
         $account = $institutions->lockEffectivePaymentTargets(

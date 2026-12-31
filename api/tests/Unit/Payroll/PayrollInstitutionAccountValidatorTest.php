@@ -21,6 +21,33 @@ final class PayrollInstitutionAccountValidatorTest extends TestCase
         );
     }
 
+    /** @return iterable<string,array{string,string,?string}> */
+    public static function taxAccounts(): iterable
+    {
+        yield 'záloha na správný účet' => ['ADVANCE_TAX', '713-1000000005/0710', null];
+        yield 'srážková na správný účet' => ['WITHHOLDING_TAX', '7720-1000000005/0710', null];
+        yield 'účet bez známého předčíslí' => ['ADVANCE_TAX', '1000000005/0710', null];
+        yield 'jiný druh platby' => ['OTHER', '7704-1000000005/0710', null];
+        yield 'záloha na účet DPPO' => ['ADVANCE_TAX', '7704-1000000005/0710', '713'];
+        yield 'záloha na účet srážkové daně' => ['ADVANCE_TAX', '7720-1000000005/0710', '713'];
+        yield 'srážková na účet zálohy' => ['WITHHOLDING_TAX', '713-1000000005/0710', '7720'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('taxAccounts')]
+    public function testTaxAccountPrefixMustMatchTaxKind(string $code, string $account, ?string $expectedPrefix): void
+    {
+        $input = [
+            'institution_type' => 'tax_office', 'institution_code' => $code, 'institution_name' => 'Syntetický úřad',
+            'bank_account' => $account, 'currency_code' => 'CZK', 'valid_from' => '2026-01-01',
+            'source_kind' => 'official_document', 'verified_on' => '2026-01-01',
+        ];
+        if ($expectedPrefix !== null) {
+            $this->expectException(\InvalidArgumentException::class);
+            $this->expectExceptionMessage('s předčíslím ' . $expectedPrefix);
+        }
+        self::assertSame($account, $this->validator->validateCreate($input)['bank_account']);
+    }
+
     public function testCreateNormalizesSyntheticCzechAccountAndMetadata(): void
     {
         $result = $this->validator->validateCreate([

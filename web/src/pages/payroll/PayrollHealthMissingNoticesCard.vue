@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import PayrollMessageText from '@/components/payroll/PayrollMessageText.vue'
 import {
   payrollHealthNotificationApi,
   type HealthDutyItem,
@@ -197,7 +198,7 @@ defineExpose({ reload: load })
 
     <ul v-if="failures.length" class="mt-3 space-y-1 text-sm text-danger-700" role="alert" data-test="health-missing-failures">
       <li v-for="failure in failures" :key="failure.insurer">
-        {{ failure.insurer }}: {{ failure.message }}
+        {{ failure.insurer }}: <PayrollMessageText :message="failure.message" />
         <RouterLink v-if="failure.fix" :to="failure.fix.path" class="font-medium underline">{{ t(failure.fix.actionKey) }}</RouterLink>
       </li>
     </ul>

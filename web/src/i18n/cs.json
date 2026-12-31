@@ -5247,7 +5247,7 @@
         "payer_account": "Účet plátce",
         "select_payer": "Vyberte účet plátce",
         "no_payer": "Žádný vhodný účet",
-        "no_payer_hint": "Pro zvolenou měnu a formát není v nastavení firmy platný aktivní účet plátce.",
+        "no_payer_hint": "Pro zvolenou měnu a formát nemá firma aktivní účet se správným číslem. Zkontrolujte číslo účtu a kód banky, pro SEPA i IBAN.",
         "no_payer_link": "Otevřít bankovní účty",
         "cash_hint": "Hotovostní výplata. K této dávce se nevytváří soubor pro banku.",
         "cash_payer": "Hotovostní výplata",
@@ -9071,17 +9071,17 @@
       "data_gap_where": {
         "tax_declaration_signed_on": "Zákonná evidence → Prohlášení poplatníka → Den podpisu",
         "employment": "založte ho dole na kartě, v sekci Pracovní vztahy",
-        "name": "Další údaje → Identita → Historie jména",
-        "identifier": "Další údaje → Kontakty → Identifikátory",
-        "residence": "Další údaje → Identita → Adresy, typ bydliště",
+        "name": "Úplná osobní evidence a historie → Identita a adresy → Historie jména",
+        "identifier": "Úplná osobní evidence a historie → Kontakty a identifikátory",
+        "residence": "Úplná osobní evidence a historie → Identita a adresy → Adresy, typ bydliště",
         "health_insurance": "Zákonná evidence → Příslušnost ke zdravotnímu pojištění; vyberte pojišťovnu a u „Stav doložení pojišťovny“ zvolte „Doloženo“",
         "tax_residence": "Zákonná evidence → Daňová rezidence",
-        "payout_account": "Další údaje → Výplata → Výplatní účty; účet musí být i ověřený",
-        "contact": "Další údaje → Kontakty, jeden označte jako hlavní",
-        "citizenship": "Další údaje → Identita → Údaje pro registraci zaměstnance",
-        "birth_date": "Další údaje → Identita → Údaje pro registraci zaměstnance",
+        "payout_account": "Úplná osobní evidence a historie → Výplata → Výplatní účty; účet musí být i ověřený",
+        "contact": "Úplná osobní evidence a historie → Kontakty a identifikátory, jeden označte jako hlavní",
+        "citizenship": "Úplná osobní evidence a historie → Identita a adresy → Údaje pro registraci zaměstnance",
+        "birth_date": "Úplná osobní evidence a historie → Identita a adresy → Údaje pro registraci zaměstnance",
         "tax_declaration": "Zákonná evidence → Prohlášení poplatníka",
-        "health_insurance_number": "Další údaje → Kontakty → Identifikátory, typ „Číslo pojištěnce ZP“; opište ho z průkazu pojištěnce",
+        "health_insurance_number": "Úplná osobní evidence a historie → Kontakty a identifikátory, typ „Číslo pojištěnce ZP“; opište ho z průkazu pojištěnce",
         "jmhz_person_identifier": "Pracovní vztahy → karta vztahu → Identifikátory přidělené ČSSZ pro JMHZ",
         "jmhz_employment_identifier": "Pracovní vztahy → karta vztahu → Identifikátory přidělené ČSSZ pro JMHZ",
         "jmhz_activity_code": "Pracovní vztahy → karta vztahu, pole Druh činnosti"
@@ -13467,6 +13467,9 @@
         "tax_kind": "Druh daně",
         "social_office": "Pracoviště správy sociálního zabezpečení",
         "social_office_name": "Správa sociálního zabezpečení – pracoviště {code}",
+        "tax_office": "Finanční úřad",
+        "tax_office_placeholder": "Vyberte úřad",
+        "tax_office_hint": "Číslo účtu se doplní podle úřadu a druhu daně.",
         "tax_office_codes": {
           "ADVANCE_TAX": "Zálohová daň ze závislé činnosti",
           "WITHHOLDING_TAX": "Daň vybíraná srážkou"
@@ -13694,7 +13697,7 @@
       },
       "accounting_row_hint": {
         "statutory_nonpartner_gross": "Závazek z odměny za výkon funkce jednatele nebo člena orgánu, který není společníkem: věřitelem je jako zaměstnanec, proto 523/331. U jednatele, který je společníkem (příznak na kartě vztahu), zůstává 523/366 z řádku Odměna za výkon funkce. Nechte prázdné, pokud má odměna všech jednatelů dál jít proti 366.",
-        "withholding_tax": "Daň zvláštní sazbou podle § 6 odst. 4 ZDP (dohody do limitu bez prohlášení, drobné příjmy). Odvádí se jinou platbou než záloha (předčíslí 7720 místo 7704), v jiném termínu a vykazuje se vlastním hlášením, takže na společném účtu se závazky slijí a saldo proti platbám nejde přiřadit k jedné z daní. Bonus i doplatek z ročního zúčtování patří na účet ZÁLOHY, ne sem - vracejí se ze záloh.",
+        "withholding_tax": "Daň zvláštní sazbou podle § 6 odst. 4 ZDP (dohody do limitu bez prohlášení, drobné příjmy). Odvádí se jinou platbou než záloha (předčíslí 7720 místo 713), v jiném termínu a vykazuje se vlastním hlášením, takže na společném účtu se závazky slijí a saldo proti platbám nejde přiřadit k jedné z daní. Bonus i doplatek z ročního zúčtování patří na účet ZÁLOHY, ne sem - vracejí se ze záloh.",
         "risky_savings": "Zákonný příspěvek zaměstnavatele na spoření na stáří u rizikové práce (4 % vyměřovacího základu od 1. 1. 2026). Zaměstnanci se nevyplácí, posílá se penzijní společnosti - proto zákonný sociální náklad (527) proti jinému závazku (379), ne pojistné na 336.",
         "employee_receivable": "Kam se překlopí záporná čistá mzda - typicky doplatek zdravotního pojištění do minimálního vyměřovacího základu v měsíci bez peněžního příjmu. Zaměstnanec dluží zaměstnavateli, takže jde o pohledávku (335), ne o závazek.",
         "non_deductible_benefit": "Osvobozená část nepeněžního benefitu (rekreace, sport, kultura, zdraví, tištěné knihy). Podle § 25 odst. 1 písm. h) ZDP je nedaňová právě ta OSVOBOZENÁ část; nadlimitní část se zaměstnanci zdaní a nákladem zůstává. Účet 528 se sám propíše do nedaňových nákladů v přiznání k dani z příjmů.",
@@ -15112,6 +15115,7 @@
       "direct_submission": "Obecné automatické podání libovolné agendy"
     },
     "health_notifications": {
+      "open_person_card": "otevřít kartu",
       "missing": {
         "title": "Oznámení nástupů, skončení a změn",
         "summary": "Pojišťovnám chybí žádné oznámení. | Pojišťovnám chybí 1 oznámení. | Pojišťovnám chybí {count} oznámení. | Pojišťovnám chybí {count} oznámení.",
@@ -34343,6 +34347,7 @@
     "th_default": "Výchozí",
     "th_active": "Aktivní",
     "currencies_empty": "Pro aktuálního dodavatele nejsou evidované žádné bankovní účty.",
+    "checksum_invalid": "Číslo účtu nesouhlasí s kontrolním součtem, opravte ho.",
     "multi_account_hint": "Pro více účtů ve stejné měně použijte „Nový bankovní účet“ a vyberte stejný kód měny.",
     "account_saved": "Bankovní účet uložen.",
     "account_added": "Bankovní účet přidán.",

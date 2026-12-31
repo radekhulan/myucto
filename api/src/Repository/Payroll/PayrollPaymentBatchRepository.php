@@ -424,10 +424,7 @@ final class PayrollPaymentBatchRepository
             'valid_from' => self::string($row, 'valid_from'),
             'valid_to' => self::nullableString($row, 'valid_to'),
             'source_kind' => self::string($row, 'source_kind'),
-            'source_reference' => self::string(
-                $row,
-                'source_reference',
-            ),
+            'source_reference' => (string) ($row['source_reference'] ?? ''),
             'verified_on' => self::string($row, 'verified_on'),
             'verified_by' => self::nullableInteger($row, 'verified_by'),
             'row_version' => self::integer($row, 'row_version'),

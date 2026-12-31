@@ -147,7 +147,7 @@ final class ChartOfAccountsTemplate
         ['code' => '342', 'name' => 'Ostatní přímé daně', 'type' => 'liability', 'normal_side' => 'credit'],
         // Rozpad 342 na zálohovou a srážkovou daň ze závislé činnosti (migrace 1648).
         // Obě jsou daní téhož poplatníka u téhož správce daně, ale odvádějí se DVĚMA
-        // platbami (předčíslí 7704 vs. 7720), v jiných termínech a vykazují se jiným
+        // platbami (předčíslí 713 vs. 7720), v jiných termínech a vykazují se jiným
         // hlášením (vyúčtování § 38j vs. § 38d odst. 3 ZDP). Na společném účtu se
         // závazky slijí a rozdíl mezi saldem a odvedenými platbami nejde přiřadit
         // k jedné z daní.

@@ -15,6 +15,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import PayrollMessageText from '@/components/payroll/PayrollMessageText.vue'
 import { useRoute } from 'vue-router'
 import { usePayrollServerMessage } from './payrollServerMessage'
 import { healthOverviewRemediation } from './payrollRemediation'
@@ -949,7 +950,7 @@ onMounted(() => {
         role="alert"
         data-test="health-hoz-sync-error"
       >
-        {{ obligationSyncError }}
+        <PayrollMessageText :message="obligationSyncError" />
       </p>
     </section>
 
@@ -1488,7 +1489,7 @@ onMounted(() => {
           role="alert"
           data-test="health-prepare-error"
         >
-          {{ prepareError }}
+          <PayrollMessageText :message="prepareError" />
           <RouterLink v-if="payerFix" :to="payerFix.path" class="mt-2 block font-medium underline">
             {{ t(payerFix.actionKey) }}
           </RouterLink>
@@ -1747,7 +1748,7 @@ onMounted(() => {
           role="alert"
           data-test="health-prepare-bulk-error"
         >
-          {{ prepareBulkError }}
+          <PayrollMessageText :message="prepareBulkError" />
           <RouterLink v-if="bulkPayerFix" :to="bulkPayerFix.path" class="mt-2 block font-medium underline">
             {{ t(bulkPayerFix.actionKey) }}
           </RouterLink>

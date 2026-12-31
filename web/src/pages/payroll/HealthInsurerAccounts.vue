@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { formatDate } from '@/composables/useFormat'
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -12,6 +12,7 @@ import {
   type PayrollInstitutionAccountUpdatePayload,
   type PayrollInstitutionType,
 } from '@/api/payroll'
+import { settingsApi, type TaxOffice } from '@/api/settings'
 import { useToast } from '@/composables/useToast'
 import { btnFilled, btnOutline, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
@@ -117,7 +118,7 @@ function institutionCodeOptions(
   if (type === 'tax_office') {
     return TAX_OFFICE_CODES.map(code => ({
       value: code,
-      label: `${code} - ${t(`payroll.employer.health_accounts.tax_office_codes.${code}`)}`,
+      label: t(`payroll.employer.health_accounts.tax_office_codes.${code}`),
     }))
   }
   if (type === 'social_security') {
@@ -240,6 +241,44 @@ const institutionAccounts = computed(() =>
     || left.institution_name.localeCompare(right.institution_name, 'cs'),
   ),
 )
+
+const TAX_OFFICE_ACCOUNT_KINDS: Record<string, 'employment' | 'withholding'> = {
+  ADVANCE_TAX: 'employment',
+  WITHHOLDING_TAX: 'withholding',
+}
+const taxOffices = ref<TaxOffice[]>([])
+const taxOfficeCode = ref<string | null>(null)
+const taxAccountKind = computed(() => createForm.institution_type === 'tax_office'
+  ? TAX_OFFICE_ACCOUNT_KINDS[createForm.institution_code.trim().toUpperCase()] ?? null
+  : null)
+const taxOfficeOptions = computed(() => {
+  const kind = taxAccountKind.value
+  return kind === null ? [] : taxOffices.value
+    .filter(office => office.accounts[kind])
+    .map(office => ({ value: office.code, label: office.name }))
+})
+
+watch(taxAccountKind, async (kind) => {
+  if (kind === null) {
+    taxOfficeCode.value = null
+    return
+  }
+  if (taxOffices.value.length === 0) {
+    try {
+      taxOffices.value = (await settingsApi.taxOffices()).offices
+    } catch {
+      taxOffices.value = []
+    }
+  }
+  if (taxOfficeCode.value !== null) fillTaxOfficeAccount(taxOfficeCode.value)
+})
+
+function fillTaxOfficeAccount(code: string | null): void {
+  taxOfficeCode.value = code
+  const kind = taxAccountKind.value
+  const account = kind === null ? null : taxOffices.value.find(office => office.code === code)?.accounts[kind]
+  if (account) createForm.bank_account = account
+}
 
 function nullable(value: string | null): string | null {
   const normalized = value?.trim() ?? ''
@@ -890,6 +929,19 @@ onMounted(async () => {
               </span>
             </label>
           </template>
+          <label v-if="taxOfficeOptions.length" class="block">
+            <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.employer.health_accounts.tax_office') }}</span>
+            <SearchableSelect
+              data-testid="tax-office-account"
+              :model-value="taxOfficeCode"
+              :options="taxOfficeOptions"
+              :placeholder="t('payroll.employer.health_accounts.tax_office_placeholder')"
+              :aria-label="t('payroll.employer.health_accounts.tax_office')"
+              accent="payroll"
+              @update:model-value="fillTaxOfficeAccount"
+            />
+            <span class="mt-1 block text-xs text-neutral-500">{{ t('payroll.employer.health_accounts.tax_office_hint') }}</span>
+          </label>
           <label class="block">
             <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.employer.health_accounts.bank_account') }}<RequiredMark /></span>
             <input v-model="createForm.bank_account" data-testid="health-create-account" type="text" maxlength="191" autocomplete="off" class="h-10 w-full rounded-md border border-neutral-300 bg-surface px-3 font-mono text-sm outline-none focus:border-payroll-500 focus:ring-2 focus:ring-payroll-500/20">

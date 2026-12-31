@@ -138,7 +138,7 @@ final class PayrollSocialInsuranceLiabilityMaterializerTest extends TestCase
             'valid_from' => '2026-01-01',
             'valid_to' => null,
             'source_kind' => 'official_document',
-            'source_reference' => 'synthetic:cssz-account-notice',
+            'source_reference' => '',
             'verified_on' => '2026-06-15',
         ], $this->actorId);
         $pdo->prepare(

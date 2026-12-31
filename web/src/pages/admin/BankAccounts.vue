@@ -20,6 +20,7 @@ import {
 import { clientsApi, type CrpDphAccount } from '@/api/clients'
 import { bankApi, type AccountBalancesResponse } from '@/api/bank'
 import { apiErrorCode, apiErrorMessage } from '@/api/errors'
+import { isInvalidDomesticAccount } from '@/utils/bankAccount'
 import { useToast } from '@/composables/useToast'
 import { formatMoney, formatDate, formatDateTime } from '@/composables/useFormat'
 import { useChartColors } from '@/composables/useTheme'
@@ -1031,6 +1032,9 @@ async function deleteMessage(m: BankEmailProcessedMessage) {
                 </td>
                 <td class="px-3 py-2 font-mono">
                   {{ c.account_number || '—' }}<span v-if="c.bank_code"> / {{ c.bank_code }}</span>
+                  <p v-if="isInvalidDomesticAccount(c.account_number, c.bank_code, c.iban)" class="mt-0.5 font-sans text-xs text-danger-700" data-test="bank-account-checksum">
+                    {{ t('bank_accounts.checksum_invalid') }}
+                  </p>
                 </td>
                 <td class="px-3 py-2 font-mono text-xs">{{ c.iban || '—' }}</td>
                 <td class="px-3 py-2 font-mono text-xs">{{ c.bic || '—' }}</td>
@@ -1930,6 +1934,9 @@ async function deleteMessage(m: BankEmailProcessedMessage) {
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank_accounts.account_number') }}</label>
             <input v-model="currencyDraft.account_number" type="text"
               class="w-full h-10 px-3 bg-surface border border-neutral-300 rounded-md text-sm font-mono" />
+            <p v-if="isInvalidDomesticAccount(currencyDraft.account_number, currencyDraft.bank_code, currencyDraft.iban)" class="mt-1 text-xs text-danger-700">
+              {{ t('bank_accounts.checksum_invalid') }}
+            </p>
           </div>
           <div>
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank_accounts.bank_code') }}</label>

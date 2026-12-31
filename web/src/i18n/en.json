@@ -5247,7 +5247,7 @@
         "payer_account": "Payer account",
         "select_payer": "Select payer account",
         "no_payer": "No suitable account",
-        "no_payer_hint": "There is no valid active payer account for the selected currency and format in company settings.",
+        "no_payer_hint": "The company has no active account with a valid number for this currency and format. Check the account number and bank code, and the IBAN for SEPA.",
         "no_payer_link": "Open bank accounts",
         "cash_hint": "Cash payout. No bank file will be created for this batch.",
         "cash_payer": "Cash payroll payment",
@@ -13467,6 +13467,9 @@
         "tax_kind": "Tax kind",
         "social_office": "Social security administration branch",
         "social_office_name": "Social security administration – branch {code}",
+        "tax_office": "Tax office",
+        "tax_office_placeholder": "Select the office",
+        "tax_office_hint": "The account number is filled in by office and tax type.",
         "tax_office_codes": {
           "ADVANCE_TAX": "Advance tax on employment income",
           "WITHHOLDING_TAX": "Withholding tax"
@@ -13694,7 +13697,7 @@
       },
       "accounting_row_hint": {
         "statutory_nonpartner_gross": "Liability for the statutory-office remuneration of a director or board member who is not a shareholder: the creditor is like an employee, hence 523/331. For a director who is a shareholder (flag on the employment card) it stays 523/366 from the Statutory-office remuneration row. Leave empty to keep posting all directors' remuneration against 366.",
-        "withholding_tax": "Tax at a special rate under § 6(4) of the Income Tax Act (small agreements without a taxpayer declaration). It is remitted by a separate payment (account prefix 7720 instead of 7704), on a different due date and reported separately, so a shared account merges both liabilities and the balance can no longer be matched against the payments. Tax bonuses and annual settlement refunds belong to the ADVANCE tax account, not here.",
+        "withholding_tax": "Tax at a special rate under § 6(4) of the Income Tax Act (small agreements without a taxpayer declaration). It is remitted by a separate payment (account prefix 7720 instead of 713), on a different due date and reported separately, so a shared account merges both liabilities and the balance can no longer be matched against the payments. Tax bonuses and annual settlement refunds belong to the ADVANCE tax account, not here.",
         "risky_savings": "Statutory employer contribution to retirement savings for risk work (4% of the assessment base from 1 January 2026). It is not paid to the employee but remitted to the pension company, so it is a statutory social expense (527) against other payables (379), not insurance on 336.",
         "employee_receivable": "Where a negative net wage is reclassified — typically health insurance topped up to the minimum assessment base in a month with no cash income. The employee owes the employer, so this is a receivable (335), not a payable.",
         "non_deductible_benefit": "The tax-exempt part of a non-cash benefit (recreation, sport, culture, health care, printed books). Under Section 25(1)(h) of the Income Tax Act it is precisely the EXEMPT part that is non-deductible; the part above the cap is taxed at the employee and stays deductible. Account 528 flows automatically into non-deductible expenses in the corporate income tax return.",
@@ -15112,6 +15115,7 @@
       "direct_submission": "Generic automatic submission of any agenda"
     },
     "health_notifications": {
+      "open_person_card": "open card",
       "missing": {
         "title": "Notices of starts, ends and changes",
         "summary": "No notices are missing. | 1 notice to an insurer is missing. | {count} notices to insurers are missing.",
@@ -34343,6 +34347,7 @@
     "th_default": "Default",
     "th_active": "Active",
     "currencies_empty": "No bank accounts are configured for the current supplier.",
+    "checksum_invalid": "The account number fails its checksum, please correct it.",
     "multi_account_hint": "For multiple accounts in the same currency use “New bank account” and pick the same currency code.",
     "account_saved": "Bank account saved.",
     "account_added": "Bank account added.",

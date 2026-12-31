@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import PayrollMessageText from '@/components/payroll/PayrollMessageText.vue'
 import { apiErrorCode, apiErrorMessage, externalJmhzSubmissionTarget } from '@/api/errors'
 import { PAYROLL_JMHZ_LATE_DISCOUNT_CONFIRMATION, PAYROLL_JMHZ_REGISTRATION_SETTLING } from '@/api/payrollTransportCodes'
 import {
@@ -397,8 +398,7 @@ function actionClass(item: PayrollMonthlyChecklistItem): string {
 function actionIcon(item: PayrollMonthlyChecklistItem): string {
   if (item.action.kind === 'send') return ICONS.send
   if (item.action.kind === 'generate') return ICONS.doc
-  if (item.action.kind === 'await') return ICONS.eye
-  return ICONS.x
+  return ICONS.eye
 }
 
 /** Zpráva odešla datovkou a dodání ještě není doložené — má smysl hledat doručenku. */
@@ -1287,7 +1287,7 @@ useSessionAwarePolling(async signal => {
                       role="alert"
                       data-test="monthly-checklist-prepare-error"
                     >
-                      {{ prepareError[prepareKey(item)] }}
+                      <PayrollMessageText :message="prepareError[prepareKey(item)] ?? ''" />
                       <RouterLink
                         v-if="prepareErrorTarget[prepareKey(item)]"
                         :to="prepareErrorTarget[prepareKey(item)]!"
@@ -1466,7 +1466,7 @@ useSessionAwarePolling(async signal => {
                   class="mt-1 text-xs text-danger-600"
                   role="alert"
                 >
-                  {{ prepareError[prepareKey(item)] }}
+                  <PayrollMessageText :message="prepareError[prepareKey(item)] ?? ''" />
                   <RouterLink
                     v-if="prepareErrorTarget[prepareKey(item)]"
                     :to="prepareErrorTarget[prepareKey(item)]!"

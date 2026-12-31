@@ -139,6 +139,7 @@ export function apiErrorMessage(err: any, fallback = 'Operace selhala'): string 
         seen.add(fieldErrs)
       }
     }
+    seen.delete(base)
     if (seen.size > 0) return `${base}: ${[...seen].join('; ')}`
   }
 
