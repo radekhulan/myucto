@@ -3617,7 +3617,11 @@ final class Routes
             $g->get('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'detail']);
             $g->get('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/document-list', [\MyInvoice\Action\Nonprofit\FundingDocumentListAction::class, 'work']);
             $g->post('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/document-package/start', [\MyInvoice\Action\Accounting\JournalDocumentPackageAction::class, 'startFundingWork']);
+            $g->post('/periods/{id:[0-9]+}/funding-work/sources/preview', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'preview']);
             $g->put('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'update']);
+            $g->put('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/exceptions', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'saveException']);
+            $g->put('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/settlements', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'saveSettlement']);
+            $g->post('/periods/{id:[0-9]+}/funding-work/exceptions/{xid:[0-9]+}/remove', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'removeException']);
             $g->post('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/cancel', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'cancel']);
             $g->post('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/incomes', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'addIncomes']);
             $g->get('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/cost-candidates', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'costCandidates']);

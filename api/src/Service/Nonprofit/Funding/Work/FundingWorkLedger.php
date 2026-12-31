@@ -32,7 +32,8 @@ final class FundingWorkLedger
      * Náklad: MD na nákladovém účtu třídy 5 mimo daň z příjmů 59x (shodně s CapitalLedger::cost),
      * mimo uzávěrkové, otevírací a modulové zápisy financování (NativeCostCoverage::EXCLUDED_INCOME_SOURCES),
      * v období zdroje, v rozsahu způsobilosti, na způsobilém účtu a druhu činnosti (rozpad druhu = nesplňuje).
-     * Výnos: Dal na výnosovém účtu třídy 6 v období zdroje.
+     * Výnos: Dal na výnosovém účtu třídy 6 v období zdroje. Zdroj z dimenzí počítá i vratku, přijme proto i Má dáti
+     * (zaúčtovanou vratku dotace), a to jako záporný výnos.
      */
     public static function problemSql(string $kind): string
     {
@@ -44,7 +45,7 @@ final class FundingWorkLedger
             WHEN e.source_type IN ($excluded) THEN 'not_" . $kind . "'";
         if ($kind === 'income') {
             return "CASE $common
-                WHEN l.side <> 'credit' OR a.account_type <> 'revenue' OR a.account_code NOT LIKE '6%' THEN 'not_income'
+                WHEN (l.side <> 'credit' AND NOT EXISTS(SELECT 1 FROM nonprofit_funding_work_conditions fc WHERE fc.supplier_id = s.supplier_id AND fc.source_id = s.id)) OR a.account_type <> 'revenue' OR a.account_code NOT LIKE '6%' THEN 'not_income'
                 ELSE NULL END";
         }
         return "CASE $common
@@ -89,7 +90,7 @@ final class FundingWorkLedger
         $q->execute([$sourceId, $supplier, ...$ids]);
         $out = [];
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $line = self::line($row);
+            $line = self::line($row, $kind);
             $line['problem'] = $row['problem'];
             $line['credit_notes'] = (int) $row['credit_notes'];
             $out[$line['id']] = $line;
@@ -160,7 +161,7 @@ final class FundingWorkLedger
         $q->execute($params);
         $rows = [];
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $line = self::line($row);
+            $line = self::line($row, $kind);
             if ($kind === 'cost') {
                 $line['allocated_cents'] = (int) $row['allocated_cents'];
                 $line['capacity_cents'] = $line['amount_cents'] - $line['allocated_cents'];
@@ -212,7 +213,7 @@ final class FundingWorkLedger
               AND (' . self::problemSql($kind) . ') IS NULL
             ORDER BY e.id, l.line_no, l.id LIMIT 5000');
         $q->execute($params);
-        return array_map(self::line(...), $q->fetchAll(PDO::FETCH_ASSOC));
+        return array_map(static fn(array $row): ?array => self::line($row, $kind), $q->fetchAll(PDO::FETCH_ASSOC));
     }
 
     /** Do nabídky doplní počet dobropisů k přijaté faktuře řádku (upozornění před přiřazením). @param list<array<string,mixed>> $rows */
@@ -255,8 +256,8 @@ final class FundingWorkLedger
         return $out;
     }
 
-    /** Řádek z výsledku s LINE_COLUMNS; null, když řádek už neexistuje. @param array<string,mixed> $row */
-    public static function line(array $row): ?array
+    /** Řádek z výsledku s LINE_COLUMNS; null, když řádek už neexistuje. Výnos na straně Má dáti (vratka) je záporný. @param array<string,mixed> $row */
+    public static function line(array $row, string $kind = 'cost'): ?array
     {
         if (($row['line_id_now'] ?? null) === null) return null;
         return [
@@ -267,7 +268,7 @@ final class FundingWorkLedger
             'account_code' => (string) $row['line_account_code'],
             'account_name' => (string) $row['line_account_name'],
             'side' => (string) $row['line_side'],
-            'amount_cents' => JournalLineAmount::signedCents(['amount' => $row['line_amount'], 'is_red_storno' => $row['line_red']]),
+            'amount_cents' => JournalLineAmount::signedCents(['amount' => $row['line_amount'], 'is_red_storno' => $row['line_red']]) * ($kind === 'income' && $row['line_side'] === 'debit' ? -1 : 1),
             'date' => (string) $row['line_date'],
             'document_no' => $row['line_document_no'],
             'description' => $row['line_description'],

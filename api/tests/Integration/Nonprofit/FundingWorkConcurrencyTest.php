@@ -154,6 +154,36 @@ final class FundingWorkConcurrencyTest extends TestCase
         $q = $pdo->prepare("SELECT COALESCE(SUM(amount_cents), 0) FROM nonprofit_funding_work_allocations WHERE supplier_id = ? AND source_id = ? AND status = 'active'");
         $q->execute([$supplier, $source]);
         self::assertSame(100000, (int) $q->fetchColumn());
+
+        // Zdroj z dimenzí (#403): B čeká, než A zdroj uloží, a pak vidí, že jeho nárok řádek vyčerpal.
+        $pdo->prepare("INSERT INTO dimension_types(supplier_id, code, name) VALUES (?, 'syn_akce', 'Synthetic action')")->execute([$supplier]);
+        $type = (int) $pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO dimension_values(type_id, supplier_id, code, name) VALUES (?, ?, 'A', 'Synthetic A')")->execute([$type, $supplier]);
+        $value = (int) $pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO journal_entries(supplier_id, period_id, entry_date, source_type, posted_at) VALUES (?, ?, '2026-05-01', 'manual', NOW())")->execute([$supplier, $period]);
+        $entry = (int) $pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO journal_entry_lines(supplier_id, entry_id, line_no, account_id, side, amount) VALUES (?, ?, 1, ?, 'credit', 100), (?, ?, 0, ?, 'debit', 100)")->execute([$supplier, $entry, $accounts['221'], $supplier, $entry, $accounts['518']]);
+        $q = $pdo->prepare("SELECT id FROM journal_entry_lines WHERE entry_id = ? AND side = 'debit'");
+        $q->execute([$entry]);
+        $line = (int) $q->fetchColumn();
+        $pdo->prepare("INSERT INTO journal_entry_line_dimensions(supplier_id, line_id, dimension_type_id, dimension_value_id, assignment_origin) VALUES (?, ?, ?, ?, 'explicit')")->execute([$supplier, $line, $type, $value]);
+        $pdo->beginTransaction();
+        $grant = $workA->create($supplier, $period, ['title' => 'Synthetic grant', 'conditions' => ['action' => [['type_id' => $type, 'value_id' => $value]], 'funded' => []]] + $input, $actor)['source']['id'];
+        try {
+            $workB->allocate($supplier, $period, $other, [['line_id' => $line, 'amount_cents' => 1]], $actor);
+            self::fail('Souběžný zápis musí čekat na zámek.');
+        } catch (\PDOException $e) {
+            self::assertTrue(TransactionFailure::lockConflict($e), $e->getMessage());
+        }
+        $pdo->commit();
+        try {
+            $workB->allocate($supplier, $period, $other, [['line_id' => $line, 'amount_cents' => 1]], $actor);
+            self::fail('Nárok z dimenzí a ruční vazba nesmí souběhem přetéct.');
+        } catch (FundingWorkException $e) {
+            self::assertSame(['funding_work_capacity_exceeded', 0, [$grant]], [$e->errorCode, $e->extra['capacity_cents'], $e->extra['source_ids']]);
+        }
+        $workB->saveException($supplier, $period, $grant, ['line_id' => $line, 'amount_cents' => 4000, 'reason' => 'Synthetic', 'expected_version' => null], $actor);
+        self::assertSame(4000, $workA->detail($supplier, $period, $grant)['totals']['dimension']['claimed_cents']);
     }
 
     private static function service(Connection $db): FundingWorkService
