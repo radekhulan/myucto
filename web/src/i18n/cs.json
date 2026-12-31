@@ -5281,7 +5281,7 @@
         "exports": "Exporty",
         "actions": "Akce",
         "revision": "Revize {revision}",
-        "item_count": "{count} položek",
+        "item_count": "{count} plateb | {count} platba | {count} platby | {count} plateb",
         "shifted_from_statutory": "Zákonný termín {date} - příkaz je dřív, aby částka stihla být připsaná.",
         "manual": "Ruční hotovostní výplata nevyžaduje bankovní soubor.",
         "no_export": "Export zatím nebyl vytvořen.",
@@ -5307,7 +5307,7 @@
         "discarded_hint": "Zahozená dávka už nedrží závazky a nic se z ní nevyrábí. Zůstává jen jako záznam o tom, co se připravilo.",
         "mode_earlier": "Dříve než splatnost {date}.",
         "mode_later": "Po splatnosti, poslední včasné datum bylo {date}.",
-        "settled_locked": "K dávce je doložená úhrada, datum ani zahození už změnit nejde.",
+        "settled_locked": "Dávka má spárovanou úhradu, proto ji už nejde změnit ani zahodit.",
         "rescheduled": "Původní dávka je zahozená a nový příkaz k {date} je připravený.",
         "discarded": "Dávka je zahozená, závazky jsou zpět v záložce Co zaplatit."
       },

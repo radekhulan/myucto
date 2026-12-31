@@ -1275,6 +1275,10 @@ function bankFileLabel(batch: PayrollPaymentBatch): string {
     : batch.export_format.toUpperCase()
 }
 
+function hasBankFile(batch: PayrollPaymentBatch): boolean {
+  return batch.exports.some(file => file.export_format === batch.export_format)
+}
+
 /**
  * Formát dávky větou, ne kódem ze sloupce.
  *
@@ -2465,7 +2469,7 @@ onMounted(load)
                   </td>
                   <td class="px-4 py-3">
                     <span
-                      class="rounded-full bg-payroll-50 px-2 py-1 text-xs font-medium text-payroll-700"
+                      class="inline-block rounded-md bg-payroll-50 px-2 py-1 text-xs font-medium text-payroll-700"
                       data-test="batch-format"
                     >
                       {{ batchFormatLabel(batch) }}
@@ -2533,7 +2537,7 @@ onMounted(load)
                       <button
                         v-if="batch.export_format !== 'manual'"
                         type="button"
-                        :class="btnFilledSm('primary')"
+                        :class="hasBankFile(batch) ? btnOutlineSm('neutral') : btnFilledSm('primary')"
                         :disabled="generatingBatchId !== null"
                         @click="generateExport(batch)"
                       >
@@ -2633,7 +2637,7 @@ onMounted(load)
                 </h2>
                 <p class="mt-1 text-sm text-neutral-500">
                   {{ formatDate(batch.planned_payment_date) }} ·
-                  {{ t('payroll.payments.batch.item_count', { count: batch.declared_item_count }) }}
+                  {{ t('payroll.payments.batch.item_count', { count: batch.declared_item_count }, batch.declared_item_count) }}
                 </p>
                 <p
                   v-if="batch.discarded"

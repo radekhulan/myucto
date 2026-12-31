@@ -20,8 +20,8 @@ const auth = useAuthStore()
 const { blockDemoMutation } = useDemoMode()
 const canRead = computed(() => auth.canRead('payroll.payments') && auth.canRead('settings.bank_accounts'))
 const maySubmit = computed(() => props.canWrite && auth.canWrite('payroll.payments') && auth.canWrite('settings.bank_accounts'))
-// Zahozená dávka už do banky nesmí: vedle náhradní dávky by znamenala druhou platbu.
-const eligible = computed(() => props.batches.filter(batch => batch.channel === 'bank' && batch.currency_code === 'CZK' && batch.export_format === 'abo' && !batch.discarded))
+// Zahozená ani už placená dávka do banky nesmí: znamenala by druhou platbu.
+const eligible = computed(() => props.batches.filter(batch => batch.channel === 'bank' && batch.currency_code === 'CZK' && batch.export_format === 'abo' && !batch.discarded && batch.settled_minor === 0))
 const selectedId = ref<number | null>(null)
 const selectedConnectionId = ref<number | null>(null)
 const batch = computed(() => eligible.value.find(item => item.id === selectedId.value))

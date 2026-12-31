@@ -82,13 +82,13 @@ export function batchPeriodLabel(batch: PayrollPaymentBatch): string | null {
  */
 export function batchDescription(
   batch: PayrollPaymentBatch,
-  t: (key: string, params?: Record<string, unknown>) => string,
+  t: (key: string, params: Record<string, unknown>, plural: number) => string,
 ): string {
   const parts = [
     batchPeriodLabel(batch),
     formatDate(batch.planned_payment_date),
     formatMoneyMinor(batch.declared_total_minor, batch.currency_code),
-    t('payroll.payments.batch.item_count', { count: batch.declared_item_count }),
+    t('payroll.payments.batch.item_count', { count: batch.declared_item_count }, batch.declared_item_count),
   ]
   return parts.filter((part): part is string => !!part).join(' · ')
 }

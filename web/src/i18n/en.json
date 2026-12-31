@@ -5281,7 +5281,7 @@
         "exports": "Exports",
         "actions": "Actions",
         "revision": "Revision {revision}",
-        "item_count": "{count} items",
+        "item_count": "{count} payments | {count} payment | {count} payments",
         "shifted_from_statutory": "Statutory due date {date} — the order goes out earlier so the amount is credited in time.",
         "manual": "A manual cash payment does not require a bank file.",
         "no_export": "No export has been generated yet.",
