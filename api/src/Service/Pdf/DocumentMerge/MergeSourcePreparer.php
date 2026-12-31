@@ -161,12 +161,12 @@ final class MergeSourcePreparer
             if ($source->reason !== null && $huge) {
                 // Obrázek nad stropem Imagicku od poškozeného odlišit nejde.
                 $source = MergeSource::skipped(MergeSource::TOO_LARGE);
-            } elseif ($source->reason === MergeSource::UNSUPPORTED_TYPE && $gd) {
+            } elseif ($source->reason === MergeSource::UNSUPPORTED_TYPE && $gd && !self::isAnimatedWebp($path, $coder)) {
                 $source = MergeSource::skipped(MergeSource::DAMAGED);
             }
         } else {
             if ($image !== false && ($page === null || ($pixels > RasterPdfWriter::PIXELS && $size > self::DIRECT_BYTES))) {
-                $page = array_intersect_key($page ?? [], ['rotate' => 0, 'mirror' => false]) + RasterPdfWriter::flatten($image, $tempFile());
+                $page = RasterPdfWriter::flatten($image, $tempFile(), $structure);
             }
             unset($image);
             RasterPdfWriter::save([$page], $target);
@@ -176,6 +176,12 @@ final class MergeSourcePreparer
             return $source;
         }
         return self::withAnimationNote($structure->complete ? $source : $source->withMissing('konec obrázku, soubor není celý'), $path, $coder);
+    }
+
+    /** Animované WebP GD nepřečte, ani když je v pořádku. */
+    private static function isAnimatedWebp(string $path, string $coder): bool
+    {
+        return $coder === 'webp' && str_contains((string) file_get_contents($path, false, null, 0, 4096), 'ANIM');
     }
 
     /** Z animace se na stranu vejde jen první snímek. */

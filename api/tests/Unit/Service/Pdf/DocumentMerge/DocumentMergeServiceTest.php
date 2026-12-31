@@ -9,6 +9,7 @@ use Mpdf\Output\Destination;
 use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeException;
 use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeLimits;
 use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeService;
+use MyInvoice\Service\Pdf\DocumentMerge\ImageStructure;
 use MyInvoice\Service\Pdf\DocumentMerge\ImagickPdfWriter;
 use MyInvoice\Service\Pdf\DocumentMerge\MergeSource;
 use MyInvoice\Service\Pdf\DocumentMerge\MergeSourcePreparer;
@@ -904,17 +905,35 @@ final class DocumentMergeServiceTest extends TestCase
         ob_start();
         imagejpeg($image);
         $jpeg = (string) ob_get_clean();
+        ob_start();
+        imagepng($image);
+        $png = (string) ob_get_clean();
+        ob_start();
+        imagewebp($image);
+        $webp = (string) ob_get_clean();
         // orientace → [na výšku, černá vpravo, černá dole]
         foreach ([1 => [false, false, false], 2 => [false, true, false], 3 => [false, true, true], 4 => [false, false, true],
             5 => [true, false, false], 6 => [true, true, false], 7 => [true, true, true], 8 => [true, false, true]] as $orientation => [$portrait, $right, $bottom]) {
-            $exif = "Exif\0\0MM\0*" . pack('N', 8) . pack('n', 1) . pack('nnNnn', 0x0112, 3, 1, $orientation, 0) . pack('N', 0);
-            $result = $this->merge([$this->document('0001-X', ['foto.jpg' => substr_replace($jpeg, "\xFF\xE1" . pack('n', strlen($exif) + 2) . $exif, 2, 0)])]);
-            $picture = $this->picture($result['parts'][0]['path'], 3);
-            [$w, $h] = [imagesx($picture), imagesy($picture)];
-            self::assertSame($portrait, $h > $w, (string) $orientation);
-            foreach ([[false, false], [true, false], [false, true], [true, true]] as [$x, $y]) {
-                $dark = (imagecolorat($picture, (int) ($w * ($x ? 0.9 : 0.1)), (int) ($h * ($y ? 0.9 : 0.1))) & 255) < 100;
-                self::assertSame([$x, $y] === [$right, $bottom], $dark, "orientace {$orientation}, vpravo " . (int) $x . ', dole ' . (int) $y);
+            // Fotoaparáty píší EXIF v pořadí bajtů Intel (II) i Motorola (MM), WebP a PNG v části se zarovnáním nebo součtem.
+            $motorola = "MM\0*" . pack('N', 8) . pack('n', 1) . pack('nnNnn', 0x0112, 3, 1, $orientation, 0) . pack('N', 0);
+            $intel = "II*\0" . pack('V', 8) . pack('v', 1) . pack('vvVvv', 0x0112, 3, 1, $orientation, 0) . pack('V', 0);
+            $segment = static fn (string $exif): string => "\xFF\xE1" . pack('n', strlen($exif) + 8) . "Exif\0\0" . $exif;
+            $files = [
+                'motorola.jpg' => substr_replace($jpeg, $segment($motorola), 2, 0),
+                'intel.jpg'    => substr_replace($jpeg, "\xFF\xFE\x00\x02ab" . $segment($intel), 2, 0),
+                'foto.png'     => substr_replace($png, pack('N', strlen($motorola)) . 'eXIf' . $motorola . pack('N', crc32('eXIf' . $motorola)), 33, 0),
+                'foto.webp'    => substr_replace($webp . 'EXIF' . pack('V', strlen($intel)) . $intel, pack('V', strlen($webp) + strlen($intel)), 4, 4),
+            ];
+            $result = $this->merge([$this->document('0001-X', $files)]);
+            self::assertSame([null, null, null, null], array_column($result['files'], 'reason'));
+            foreach (array_keys($files) as $n => $name) {
+                $picture = $this->picture($result['parts'][0]['path'], 3 + $n);
+                [$w, $h] = [imagesx($picture), imagesy($picture)];
+                self::assertSame($portrait, $h > $w, "{$name} {$orientation}");
+                foreach ([[false, false], [true, false], [false, true], [true, true]] as [$x, $y]) {
+                    $dark = (imagecolorat($picture, (int) ($w * ($x ? 0.9 : 0.1)), (int) ($h * ($y ? 0.9 : 0.1))) & 255) < 100;
+                    self::assertSame([$x, $y] === [$right, $bottom], $dark, "{$name} {$orientation}, vpravo " . (int) $x . ', dole ' . (int) $y);
+                }
             }
             $this->clean($result);
         }
@@ -937,6 +956,58 @@ final class DocumentMergeServiceTest extends TestCase
             self::assertGreaterThan(230, $this->corner($result['parts'][0]['path'], 3)[1], $name);
             $this->clean($result);
         }
+    }
+
+    /** Podvržený obrázek s miliony částí nesmí úlohu zaseknout, protože v ní mezitím nejde nic hlásit ani zrušit. */
+    public function testImageWithEndlessScansIsQuick(): void
+    {
+        file_put_contents($this->in . '/x', "\xFF\xD8" . str_repeat("\xFF\xDA\x00\x02", 2_500_000));
+        $started = microtime(true);
+        self::assertFalse(ImageStructure::of($this->in . '/x', 'jpeg')->complete);
+        self::assertLessThan(2.0, microtime(true) - $started);
+    }
+
+    /** Různé stavby souboru JPEG: úplnost ani konec se nesmí splést podle náhledu, výplně nebo restart značek. */
+    public function testJpegStructure(): void
+    {
+        $frame = "\xFF\xC0\x00\x03\x08\xFF\xDA\x00\x02";
+        $thumbnail = "\xFF\xE1" . pack('n', 14) . "Exif\0\0\xFF\xD8\xFF\xD9\0\0";
+        foreach ([
+            'náhled'         => [$thumbnail . $frame . "data\xFF\xD9", true],
+            'useknutý náhled' => [$thumbnail . $frame . 'data', false],
+            'výplň'          => ["\xFF\xFF\xFF\xE0\x00\x02" . $frame . "data\xFF\xFF\xD9", true],
+            'restart značky' => [$frame . "da\xFF\xD0ta\xFF\xD7a\xFF\x00b\xFF\xD9", true],
+            'bez konce'      => [$frame . "da\xFF\x00ta\xFF", false],
+            'délka 0'        => ["\xFF\xE0\x00\x00" . $frame . "\xFF\xD9", false],
+            'délka za konec' => ["\xFF\xE0\xFF\xFF" . $frame . "\xFF\xD9", false],
+            'půl hlavičky'   => ["\xFF\xE0\x00", false],
+            'značka na hranici bloku' => [$frame . str_repeat('a', 65_535) . "\xFF\xD9", true],
+        ] as $name => [$body, $complete]) {
+            $bytes = "\xFF\xD8" . $body;
+            file_put_contents($this->in . '/x', $bytes . 'video');
+            $structure = ImageStructure::of($this->in . '/x', 'jpeg');
+            self::assertSame([$complete, $complete ? strlen($bytes) : null], [$structure->complete, $structure->end], $name);
+        }
+        // Poškozený EXIF: orientace mimo rozsah a adresář za koncem.
+        foreach ([pack('N', 8) . pack('n', 1) . pack('nnNnn', 0x0112, 3, 1, 9, 0), pack('N', 5000), pack('N', 8) . "\xFF\xFF"] as $exif) {
+            file_put_contents($this->in . '/x', "\xFF\xD8\xFF\xE1" . pack('n', strlen($exif) + 12) . "Exif\0\0MM\0*" . $exif . $frame . "\xFF\xD9");
+            $structure = ImageStructure::of($this->in . '/x', 'jpeg');
+            self::assertSame([1, true], [$structure->orientation, $structure->complete]);
+        }
+    }
+
+    /** Zdravé animované WebP GD nepřečte; bez Imagicku se nesmí vydávat za poškozené. */
+    public function testAnimatedWebpWithoutImagick(): void
+    {
+        $this->requireImagick();
+        $animation = new \Imagick();
+        foreach (['red', 'blue'] as $color) {
+            $animation->newImage(60, 60, $color, 'webp');
+            $animation->setImageDelay(10);
+        }
+        $service = new DocumentMergeService(new MergeSourcePreparer(new PopplerPdfConverter(self::NO_POPPLER), new ImagickPdfWriter(false)));
+        $result = $service->merge(['title' => 'T'], [$this->document('0001-X', ['a.webp' => $animation->getImagesBlob()])], $this->out, 1 << 30, static fn (): bool => true);
+        self::assertSame(MergeSource::UNSUPPORTED_TYPE, $result['files']['0001-X/a.webp']['reason']);
     }
 
     /** GD bez podpory formátu (závisí na sestavení PHP): zdravý soubor se nevydává za poškozený. */

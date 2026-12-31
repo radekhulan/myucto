@@ -26,17 +26,28 @@ final class RasterPdfWriter
     {
         return match ($info[2]) {
             IMAGETYPE_JPEG => self::jpeg($source, $info, $structure),
-            IMAGETYPE_PNG  => self::png($source),
+            IMAGETYPE_PNG  => self::png($source, $structure),
             default        => null,
         };
     }
 
     /**
+     * Otočení strany podle EXIF. Zrcadlí se uložený obraz a teprve potom se strana otočí.
+     *
+     * @return array{rotate:int, mirror:bool}
+     */
+    private static function turn(ImageStructure $structure): array
+    {
+        [$rotate, $mirror] = [2 => [0, true], 3 => [180, false], 4 => [180, true], 5 => [270, true], 6 => [90, false], 7 => [90, true], 8 => [270, false]][$structure->orientation] ?? [0, false];
+        return ['rotate' => $rotate, 'mirror' => $mirror];
+    }
+
+    /**
      * Obrázek na bílém pozadí jako JPEG v souboru $file, nejvýš {@see PIXELS} pixelů.
      *
-     * @return array{width:int, height:int, rotate:int, image:string, data:list<array{0:string,1:int,2:int}>}
+     * @return array{width:int, height:int, rotate:int, mirror:bool, image:string, data:list<array{0:string,1:int,2:int}>}
      */
-    public static function flatten(\GdImage $image, string $file): array
+    public static function flatten(\GdImage $image, string $file, ImageStructure $structure): array
     {
         [$width, $height] = [imagesx($image), imagesy($image)];
         $scale = min(1.0, sqrt(self::PIXELS / ($width * $height)));
@@ -50,7 +61,7 @@ final class RasterPdfWriter
         if ($bytes === '' || @file_put_contents($file, $bytes) !== strlen($bytes)) {
             throw DocumentMergeException::failed('Dočasný soubor obrázku nelze uložit.');
         }
-        return ['width' => $w, 'height' => $h, 'rotate' => 0, 'image' => '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode', 'data' => [[$file, 0, strlen($bytes)]]];
+        return ['width' => $w, 'height' => $h, ...self::turn($structure), 'image' => '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode', 'data' => [[$file, 0, strlen($bytes)]]];
     }
 
     /**
@@ -65,14 +76,12 @@ final class RasterPdfWriter
         }
         // Programy Adobe ukládají CMYK v JPEG obráceně.
         $inverted = $space === '/DeviceCMYK' && $structure->adobe;
-        // Zrcadlí se uložený obraz a teprve potom se strana otočí.
-        [$rotate, $mirror] = [2 => [0, true], 3 => [180, false], 4 => [180, true], 5 => [270, true], 6 => [90, false], 7 => [90, true], 8 => [270, false]][$structure->orientation] ?? [0, false];
-        return ['width' => $info[0], 'height' => $info[1], 'rotate' => $rotate, 'mirror' => $mirror, 'image' => "/ColorSpace{$space}/BitsPerComponent 8/Filter/DCTDecode"
-            . ($inverted ? '/Decode[1 0 1 0 1 0 1 0]' : ''), 'data' => [[$source, 0, (int) filesize($source)]]];
+        return ['width' => $info[0], 'height' => $info[1], ...self::turn($structure), 'image' => "/ColorSpace{$space}/BitsPerComponent 8/Filter/DCTDecode"
+            . ($inverted ? '/Decode[1 0 1 0 1 0 1 0]' : ''), 'data' => [[$source, 0, $structure->end ?? (int) filesize($source)]]];
     }
 
     /** @return ?array<string,mixed> */
-    private static function png(string $source): ?array
+    private static function png(string $source, ImageStructure $structure): ?array
     {
         $file = fopen($source, 'rb');
         if ($file === false) {
@@ -116,7 +125,7 @@ final class RasterPdfWriter
             2       => '/DeviceRGB',
             default => '[/Indexed/DeviceRGB ' . (intdiv(strlen($palette), 3) - 1) . '<' . bin2hex($palette) . '>]',
         };
-        return ['width' => $header['width'], 'height' => $header['height'], 'rotate' => 0, 'image' => "/ColorSpace{$space}/BitsPerComponent {$header['depth']}/Filter/FlateDecode"
+        return ['width' => $header['width'], 'height' => $header['height'], ...self::turn($structure), 'image' => "/ColorSpace{$space}/BitsPerComponent {$header['depth']}/Filter/FlateDecode"
             . "/DecodeParms<</Predictor 15/Colors {$colors}/BitsPerComponent {$header['depth']}/Columns {$header['width']}>>", 'data' => $data];
     }
 

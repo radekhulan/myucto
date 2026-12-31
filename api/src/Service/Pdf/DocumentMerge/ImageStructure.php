@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Pdf\DocumentMerge;
 
 /**
- * Údaje ze struktury souboru JPEG a GIF, které GD nehlásí: jestli má obrázek konec, jak je otočený
+ * Údaje ze struktury souboru obrázku, které GD nehlásí: jestli má obrázek konec, jak je otočený
  * a jestli má obrácené CMYK. Soubor se čte po částech, na jeho velikosti nezáleží.
  *
  * Bajty se nehledají kdekoli v souboru: za obrázkem mohou být další data (video u pohyblivé fotky)
@@ -13,23 +13,30 @@ namespace MyInvoice\Service\Pdf\DocumentMerge;
  */
 final class ImageStructure
 {
-    private const CHUNK = 1024 * 1024;
+    private const CHUNK = 65_536;
+    private const MAX_SCANS = 1000;
+    private const MAX_CHUNKS = 100_000;
 
     /**
      * @param bool $complete obrázek má koncovou značku
      * @param int $orientation orientace podle EXIF (1–8)
      * @param bool $adobe značka programů Adobe: CMYK je uložené obráceně
+     * @param ?int $end kde obrázek JPEG končí; za ním může být třeba video
      */
-    private function __construct(public readonly bool $complete, public readonly int $orientation = 1, public readonly bool $adobe = false) {}
+    private function __construct(public readonly bool $complete, public readonly int $orientation = 1, public readonly bool $adobe = false, public readonly ?int $end = null) {}
 
     public static function of(string $path, string $coder): self
     {
-        $file = in_array($coder, ['jpeg', 'gif'], true) ? @fopen($path, 'rb') : false;
+        $file = in_array($coder, ['jpeg', 'gif', 'png', 'webp'], true) ? @fopen($path, 'rb') : false;
         if ($file === false) {
             return new self(true);
         }
         try {
-            return $coder === 'jpeg' ? self::jpeg($file) : new self(self::isGifComplete($file));
+            return match ($coder) {
+                'jpeg'  => self::jpeg($file),
+                'gif'   => new self(self::isGifComplete($file)),
+                default => new self(true, self::chunkOrientation($file, $coder)),
+            };
         } finally {
             fclose($file);
         }
@@ -40,21 +47,24 @@ final class ImageStructure
     {
         $orientation = 1;
         $adobe = false;
+        $scans = 0;
         fseek($file, 2);
         while (true) {
-            // Před značkou smí být výplň z bajtů FF.
-            for ($byte = fgetc($file); $byte === "\xFF"; $byte = fgetc($file)) {
-                $marker = true;
+            // Bajty navíc před značkou přeskakují i prohlížeče; před samotnou značkou smí být výplň z bajtů FF.
+            do {
+                $byte = fgetc($file);
+            } while ($byte !== false && $byte !== "\xFF");
+            while ($byte === "\xFF") {
+                $byte = fgetc($file);
             }
-            if ($byte === false || !($marker ?? false)) {
+            if ($byte === false) {
                 return new self(false, $orientation, $adobe);
             }
-            $marker = false;
             $code = ord($byte);
             if ($code === 0xD9) {
-                return new self(true, $orientation, $adobe);
+                return new self(true, $orientation, $adobe, (int) ftell($file));
             }
-            if ($code === 0x01 || ($code >= 0xD0 && $code <= 0xD7)) {
+            if ($code <= 0x01 || ($code >= 0xD0 && $code <= 0xD7)) {
                 continue;
             }
             $length = unpack('n', str_pad((string) fread($file, 2), 2, "\0"))[1] - 2;
@@ -68,10 +78,36 @@ final class ImageStructure
                 $adobe = $adobe || fread($file, 5) === 'Adobe';
             }
             fseek($file, $next);
-            if ($code === 0xDA && !self::skipScan($file)) {
+            // Skutečný obrázek má nejvýš desítky částí; podvržený by jich měl miliony a úloha by na nich uvázla.
+            if ($code === 0xDA && (++$scans > self::MAX_SCANS || !self::skipScan($file))) {
                 return new self(false, $orientation, $adobe);
             }
         }
+    }
+
+    /**
+     * Orientace z EXIF v PNG (část eXIf) a WebP (část EXIF).
+     *
+     * @param resource $file
+     */
+    private static function chunkOrientation($file, string $coder): int
+    {
+        [$offset, $format, $name] = $coder === 'png' ? [8, 'Nlength/a4type', 'eXIf'] : [12, 'a4type/Vlength', 'EXIF'];
+        for ($i = 0; $i < self::MAX_CHUNKS; $i++) {
+            fseek($file, $offset);
+            $head = (string) fread($file, 8);
+            if (strlen($head) < 8) {
+                break;
+            }
+            ['type' => $type, 'length' => $length] = unpack($format, $head);
+            if ($type === $name && $length > 0) {
+                $exif = (string) fread($file, min($length, 65_536));
+                return self::orientation(str_starts_with($exif, "Exif\0\0") ? $exif : "Exif\0\0" . $exif) ?? 1;
+            }
+            // Části WebP jsou zarovnané na sudý počet bajtů, PNG má za každou kontrolní součet.
+            $offset += 8 + $length + ($coder === 'png' ? 4 : $length % 2);
+        }
+        return 1;
     }
 
     /**
@@ -137,7 +173,8 @@ final class ImageStructure
                 }
                 fseek($file, $colors($image[8]) + 1, SEEK_CUR);
             } else {
-                return false;
+                // Bajty navíc mezi bloky přeskakují i prohlížeče.
+                continue;
             }
             do {
                 $length = fgetc($file);
