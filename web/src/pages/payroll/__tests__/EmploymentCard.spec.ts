@@ -1889,6 +1889,31 @@ describe('EmploymentCard', () => {
     wrapper.unmount()
   })
 
+  it('den skončení se zadává v dialogu, který otevře tlačítko v hlavičce vztahu', async () => {
+    vi.mocked(payrollApi.transitionEmployment).mockReset()
+      .mockResolvedValue({ ...employment(), status: 'ended' as const, end_date: '2026-10-31' })
+    const active = { ...employment(), status: 'active' as const, allowed_transitions: ['ended' as const] }
+    const wrapper = await mountCard(active, {
+      props: { employment: active, canWrite: true },
+      global: { stubs: actionBarStub },
+    })
+
+    await wrapper.get('[data-test="employment-end"]').trigger('click')
+    await flushPromises()
+    const date = wrapper.findAllComponents({ name: 'DateInput' })
+      .find(component => component.element.closest('[data-test="employment-confirm-date"]') !== null)!
+    date.vm.$emit('update:modelValue', '')
+    await flushPromises()
+    const ok = () => document.body.querySelector<HTMLButtonElement>('[data-test="employment-confirm-ok"]')!
+    expect(ok().disabled).toBe(true)
+    date.vm.$emit('update:modelValue', '2026-10-31')
+    await flushPromises()
+    ok().click()
+    await flushPromises()
+    expect(payrollApi.transitionEmployment).toHaveBeenCalledWith(10, 'ended', expect.objectContaining({ effective_on: '2026-10-31' }))
+    wrapper.unmount()
+  })
+
   it('důvod, proč smazat nejde, řekne až při pokusu', async () => {
     toastMocks.error.mockClear()
     const blocked: PayrollEmployment = {

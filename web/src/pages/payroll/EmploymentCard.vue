@@ -1560,6 +1560,8 @@ interface CardConfirm {
   message: string
   hint?: string
   confirmLabel: string
+  /** Popisek data, ke kterému se změna stavu provede; zadá se přímo v dialogu. */
+  dateLabel?: string
   tone: 'danger' | 'warning' | 'primary'
   icon?: string
 }
@@ -1665,8 +1667,10 @@ async function transition(target: PayrollEmploymentStatus) {
         message: t('payroll.people.transition_confirm_for', {
           question: t(`payroll.people.transition_confirm.${target}`),
           code: props.employment.code,
-          date: formatDate(transitionDate.value),
         }),
+        dateLabel: t(target === 'ended'
+          ? 'payroll.people.card_confirm.end_date'
+          : 'payroll.people.transition_date'),
         hint: target === 'ended' ? t('payroll.people.card_confirm.end_hint') : undefined,
         confirmLabel: t(`payroll.people.card_confirm.transition_confirm.${target}`),
         tone: 'danger',
@@ -2004,15 +2008,17 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
         <p v-if="employmentCodeLabel(employment.code) || employment.office_name" data-test="employment-code" class="mt-1 text-xs text-neutral-500">{{ personalNumberLabel(t, employment.code) }}<template v-if="employment.office_name"><template v-if="employmentCodeLabel(employment.code)"> · </template>{{ employment.office_name }}</template></p>
       </div>
       <div class="flex items-center gap-2">
-        <!--
-          Datum NENÍ údaj vztahu, který by se ukládal — je to účinnost pro
-          tlačítka pod ním. Bez viditelného popisku vypadalo jako políčko
-          k vyplnění a uživatel k němu marně hledal „Uložit".
-        -->
-        <label v-if="canWrite && employment.allowed_transitions.length && expanded" class="flex items-center gap-1.5 text-xs text-neutral-500">
-          {{ t('payroll.people.transition_date') }}
-          <DateInput v-model="transitionDate" class="h-9 rounded-md border border-neutral-300 bg-surface px-2 text-sm text-neutral-800" />
-        </label>
+        <button
+          v-if="canWrite && ['active', 'suspended'].includes(employment.status) && employment.allowed_transitions.includes('ended')"
+          type="button"
+          :class="[btnOutlineSm('danger'), 'whitespace-nowrap']"
+          :disabled="busy"
+          data-test="employment-end"
+          @click="transition('ended')"
+        >
+          <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.x" /></svg>
+          {{ t('payroll.people.card_confirm.end_action') }}
+        </button>
         <button
           v-if="isClosed"
           type="button"
@@ -3126,7 +3132,14 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
       </div>
     </form>
 
-    <ActionBar v-if="actions.some(action => action.show)" :actions="actions" :more-label="t('payroll.people.employment_more_actions')" class="mt-4" />
+    <div v-if="actions.some(action => action.show)" class="mt-4 flex flex-wrap items-center justify-end gap-3">
+      <!-- Datum není uložený údaj vztahu, ale účinnost tlačítek vedle něj. -->
+      <label v-if="canWrite && employment.allowed_transitions.length" class="flex items-center gap-1.5 text-xs text-neutral-500">
+        {{ t('payroll.people.transition_date') }}
+        <DateInput v-model="transitionDate" class="h-9 rounded-md border border-neutral-300 bg-surface px-2 text-sm text-neutral-800" />
+      </label>
+      <ActionBar :actions="actions" :more-label="t('payroll.people.employment_more_actions')" />
+    </div>
 
     <!--
       Povinnosti i časová osa byly vždycky rozbalené, takže jeden člověk se dvěma
@@ -3441,6 +3454,10 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
       @close="settleConfirm(false)"
     >
       <p class="whitespace-pre-line text-sm text-neutral-700" data-test="employment-confirm-message">{{ cardConfirm.message }}</p>
+      <label v-if="cardConfirm.dateLabel" class="mt-3 block text-sm font-medium text-neutral-700" data-test="employment-confirm-date">
+        {{ cardConfirm.dateLabel }}
+        <DateInput v-model="transitionDate" required :class="INPUT" />
+      </label>
       <p v-if="cardConfirm.hint" class="mt-3 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-xs text-primary-800" data-test="employment-confirm-hint">
         {{ cardConfirm.hint }}
       </p>
@@ -3449,7 +3466,7 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.x" /></svg>
           {{ t('common.cancel') }}
         </button>
-        <button type="button" :class="[btnFilled(cardConfirm.tone), 'whitespace-nowrap']" data-test="employment-confirm-ok" @click="settleConfirm(true)">
+        <button type="button" :class="[btnFilled(cardConfirm.tone), 'whitespace-nowrap']" :disabled="cardConfirm.dateLabel !== undefined && !transitionDate" data-test="employment-confirm-ok" @click="settleConfirm(true)">
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="cardConfirm.icon ?? ICONS.check" /></svg>
           {{ cardConfirm.confirmLabel }}
         </button>

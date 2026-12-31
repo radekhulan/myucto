@@ -75,7 +75,7 @@
 <table class="grid">
     {% if s.has_time %}
     <tr>
-        {{ ui.pair('Kalendářní dny', t.calendar_days is null ? '—' : t.calendar_days ~ ' d') }}
+        {{ ui.pair('Kalendářní dny', t.calendar_days is null or t.calendar_days == 0 ? '—' : t.calendar_days ~ ' d') }}
         {{ ui.pair('Fond pracovní doby', t.fund_millihours|hours ~ ' h') }}
         {{ ui.pair('Odpracováno', (t.worked_days is null ? '—' : t.worked_days ~ ' d') ~ ' / ' ~ t.worked_millihours|hours ~ ' h', true) }}
     </tr>
@@ -191,7 +191,11 @@
         {% else %}
         {{ ui.empty() }}
         {% endif %}
+        {% if separate_tax_line and s and s.separate_base_minor_units %}
+        {{ ui.pair('Samostatný základ daně', s.separate_base_minor_units|minor_money) }}
+        {% else %}
         {{ ui.empty() }}
+        {% endif %}
         {% if non_cash_line %}
         {{ ui.pair('Nepeněžní plnění mimo výplatu', non_cash_line.amount_minor_units|minor_money, true) }}
         {% else %}

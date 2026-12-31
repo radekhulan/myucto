@@ -10543,11 +10543,11 @@
         "unarchive": "Vrátit z archivu"
       },
       "transition_confirm": {
-        "ended": "Ukončit pracovní vztah k vybranému datu?",
+        "ended": "Ukončit pracovní vztah?",
         "archived": "Archivovat skončený pracovní vztah?",
         "no_show": "Potvrdit, že pracovník nenastoupil?"
       },
-      "transition_confirm_for": "{question}\n\nVztah: {code}, k datu {date}",
+      "transition_confirm_for": "{question}\n\nVztah: {code}",
       "card_confirm": {
         "start_title": "Potvrdit nástup",
         "start_confirm": "Uložit nulový stav a potvrdit nástup",
@@ -10561,6 +10561,8 @@
           "archived": "Archivovat",
           "no_show": "Nenastoupil"
         },
+        "end_date": "Poslední den pracovního vztahu",
+        "end_action": "Ukončit vztah",
         "end_hint": "Po ukončení karta sjede na panel Skončení vztahu. Tam zadáte způsob a důvod skončení (výpověď, dohoda, § 52), odstupné, proplacení dovolené a podklady pro potvrzení pro úřad práce.",
         "delete_title": "Smazat pracovní vztah",
         "delete_confirm": "Smazat vztah",

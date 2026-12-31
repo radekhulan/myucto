@@ -10547,7 +10547,7 @@
         "archived": "Archive the ended employment relationship?",
         "no_show": "Confirm that the worker did not start?"
       },
-      "transition_confirm_for": "{question}\n\nEmployment: {code}, effective {date}",
+      "transition_confirm_for": "{question}\n\nEmployment: {code}",
       "card_confirm": {
         "start_title": "Confirm start",
         "start_confirm": "Save zero balances and confirm start",
@@ -10561,6 +10561,8 @@
           "archived": "Archive",
           "no_show": "Did not start"
         },
+        "end_date": "Last day of employment",
+        "end_action": "End employment",
         "end_hint": "After ending, the card scrolls to the Termination panel. There you enter the manner and reason of termination (notice, agreement, § 52), severance pay, leave compensation and the data for the labour office confirmation.",
         "delete_title": "Delete employment",
         "delete_confirm": "Delete employment",
