@@ -73,11 +73,15 @@ final class AverageEarningsMonthlyConverter
             );
         }
 
+        // Vztah vzniklý až v rozhodném období má podmínky jen od svého vzniku.
+        // Vznikl-li po něm, platí pravděpodobný výdělek a doba sjednaná při vzniku.
+        $employmentStart = $this->revisions->employmentStartDate($supplierId, $employmentId);
+        $hoursFrom = max($decisiveFrom, $employmentStart ?? $decisiveFrom);
         $intervals = $this->weeklyHoursIntervals(
             $supplierId,
             $employmentId,
-            $decisiveFrom,
-            $decisiveTo,
+            $hoursFrom,
+            max($decisiveTo, $hoursFrom),
             $lockTerms,
         );
         $weeklyHoursMilli = AverageEarningsMonthlyMath::weightedWeeklyHoursMilli(

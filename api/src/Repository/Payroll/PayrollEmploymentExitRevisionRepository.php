@@ -276,6 +276,19 @@ final class PayrollEmploymentExitRevisionRepository
         return $this->decisivePeriodTermRows($supplierId, $employmentId, $decisiveFrom, $decisiveTo, false);
     }
 
+    public function employmentStartDate(int $supplierId, int $employmentId): ?string
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT COALESCE(actual_start_date, start_date)
+               FROM payroll_employments
+              WHERE supplier_id = ? AND id = ?',
+        );
+        $statement->execute([$supplierId, $employmentId]);
+        $date = $statement->fetchColumn();
+
+        return is_string($date) && $date !== '' ? $date : null;
+    }
+
     /**
      * @return list<array{
      *   id:int,
