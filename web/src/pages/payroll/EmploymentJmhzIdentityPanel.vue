@@ -5,11 +5,10 @@ import {
   payrollApi,
   type PayrollJmhzIdentityReveal,
   type PayrollJmhzIdentityStatus,
-  type PayrollRegzelEnvironment,
 } from '@/api/payroll'
 import { apiErrorMessage } from '@/api/errors'
 import EnvironmentSwitch from '@/components/ui/EnvironmentSwitch.vue'
-import { useSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
+import { useRememberedSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
 import { btnFilled, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import { todayIso } from './employmentLifecycleUi'
 import { formatDate } from '@/composables/useFormat'
@@ -34,8 +33,7 @@ const initialDate = computed(() => {
   return today
 })
 
-const environment = ref<PayrollRegzelEnvironment>('production')
-const { testAllowed: submissionTestAllowed } = useSubmissionEnvironment(environment)
+const { environment, testAllowed: submissionTestAllowed } = useRememberedSubmissionEnvironment()
 const onDate = ref(initialDate.value)
 const validFrom = ref(props.startDate ?? initialDate.value)
 const personIdentifier = ref('')

@@ -1337,6 +1337,22 @@ describe('PayrollTransportHistoryPanel', () => {
       expect(wrapper.get('[data-test="transport-imported-21"]').attributes('data-attached-to')).toBe('1')
     })
 
+    it('protokol podání odeslaného po půlnoci přiřadí podle českého dne', async () => {
+      periodScenario()
+      m.jmhzTransportHistory.mockResolvedValue({
+        environment: 'production',
+        // 8. 9. 2026 v 0:30 českého času.
+        attempts: [attempt({ id: 31, submission_id: 1, sent_at: '2026-09-07 22:30:00', period_start: '2026-08-01', period_end: '2026-08-31' }),
+          attempt({ id: 32, submission_id: 2, sent_at: '2026-09-08 22:30:00', period_start: '2026-08-01', period_end: '2026-08-31' })],
+        dispatched_submissions: [],
+      })
+      const wrapper = mount(PayrollTransportHistoryPanel)
+      await flushPromises()
+      const toggle = wrapper.find('[data-test="transport-history-toggle-2026-08"]')
+      if (toggle.exists()) await toggle.trigger('click')
+      expect(wrapper.get('[data-test="transport-imported-21"]').attributes('data-attached-to')).toBe('1')
+    })
+
     it('opravu a storno nabídne jen u platného podání období, ne u nahrazeného', async () => {
       periodScenario()
       const wrapper = mount(PayrollTransportHistoryPanel)

@@ -72,12 +72,18 @@ describe('PayrollSubmissionManualAcceptance', () => {
     await flushPromises()
     expect(m.overview).toHaveBeenCalledWith('test', 42)
 
-    const submit = wrapper.get('[data-test="manual-acceptance-submit"]')
+    const submit = () => wrapper.get('[data-test="manual-acceptance-submit"]')
     await wrapper.get('[data-test="manual-acceptance-note"]').setValue(' ')
-    expect(submit.attributes('disabled')).toBeDefined()
+    expect(submit().attributes('disabled')).toBeDefined()
 
     await wrapper.get('[data-test="manual-acceptance-variant-changed_by_authority"]').setValue(true)
     await wrapper.get('[data-test="manual-acceptance-note"]').setValue('x')
+    // Odmítnuté podání nejde označit za přijaté bez výslovného potvrzení.
+    expect(submit().attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-test="manual-acceptance-dialog"]').trigger('submit')
+    expect(m.accept).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="manual-acceptance-refused-confirm"]').setValue(true)
+    expect(submit().attributes('disabled')).toBeUndefined()
     await wrapper.get('[data-test="manual-acceptance-dialog"]').trigger('submit')
     await flushPromises()
 

@@ -71,6 +71,7 @@ const note = ref('')
 const acceptedOn = ref<string | null>(null)
 const attachment = ref<File | null>(null)
 const idempotencyKey = ref('')
+const refusalChecked = ref(false)
 
 const isJmhz = computed(() => (props.agendaCode ?? '').toUpperCase().startsWith('JMHZ'))
 const offered = computed(() =>
@@ -80,8 +81,11 @@ const offered = computed(() =>
 const openContradiction = computed(() =>
   props.summary?.contradiction != null && !props.summary.contradiction.is_resolved)
 const today = computed(() => new Date().toLocaleDateString('sv-SE'))
+const refused = computed(() =>
+  ['rejected', 'correction_required'].includes(overview.value?.submission.status ?? ''))
 const canSubmit = computed(() =>
   overview.value?.can_accept === true
+  && (!refused.value || refusalChecked.value)
   && note.value.trim() !== ''
   && !saving.value)
 
@@ -107,6 +111,7 @@ async function openDialog(): Promise<void> {
   note.value = ''
   acceptedOn.value = null
   attachment.value = null
+  refusalChecked.value = false
   idempotencyKey.value = newKey()
   loading.value = true
   try {
@@ -177,7 +182,7 @@ async function submit(): Promise<void> {
     <button
       v-if="offered"
       type="button"
-      :class="[btnOutlineSm('success'), 'whitespace-nowrap']"
+      :class="[btnOutlineSm(['rejected', 'correction_required'].includes(submissionStatus ?? '') ? 'neutral' : 'success'), 'whitespace-nowrap']"
       :data-test="`manual-acceptance-open-${submissionId}`"
       @click="openDialog"
     >
@@ -238,6 +243,18 @@ async function submit(): Promise<void> {
             status: statusLabel(overview.submission.status),
           }) }}
         </p>
+
+        <div
+          v-if="refused"
+          class="rounded-lg border border-danger-500/30 bg-danger-50 p-3 text-sm text-danger-700"
+          data-test="manual-acceptance-refused"
+        >
+          <p>{{ t('payroll.submissions.manual_acceptance.refused_warning') }}</p>
+          <label class="mt-2 flex items-start gap-2 font-medium">
+            <input v-model="refusalChecked" type="checkbox" class="mt-0.5" data-test="manual-acceptance-refused-confirm">
+            {{ t('payroll.submissions.manual_acceptance.refused_confirm') }}
+          </label>
+        </div>
 
         <fieldset class="space-y-2">
           <legend class="text-sm font-medium text-neutral-800">

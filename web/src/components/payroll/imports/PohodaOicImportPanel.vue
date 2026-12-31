@@ -7,11 +7,10 @@ import {
   type PohodaOicApplyResult,
   type PohodaOicPreview,
   type PohodaOicRow,
-  type RegistrationEnvironment,
 } from '@/api/payrollImports'
 import { apiErrorMessage } from '@/api/errors'
 import { useToast } from '@/composables/useToast'
-import { useSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
+import { useRememberedSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
 import { formatDate } from '@/composables/useFormat'
 import { personalNumberLabel } from '@/pages/payroll/employmentLifecycleUi'
 import { BTN_DISABLED_NOTE, btnFilled, btnOutline, btnOutlineSm, disabledTitle, ICONS } from '@/components/ui/buttonStyles'
@@ -35,8 +34,7 @@ const toast = useToast()
 
 const SUMMARY_ITEMS = ['total', 'ready', 'already_stored', 'conflict', 'blocked'] as const
 
-const environment = ref<RegistrationEnvironment>('production')
-const { testAllowed: submissionTestAllowed } = useSubmissionEnvironment(environment)
+const { environment, testAllowed: submissionTestAllowed } = useRememberedSubmissionEnvironment()
 const files = ref<File[]>([])
 const preview = ref<PohodaOicPreview | null>(null)
 const previewFingerprint = ref('')

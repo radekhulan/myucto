@@ -70,6 +70,7 @@ import PayrollPossiblyDeliveredNotice from '@/components/payroll/PayrollPossibly
 import { useProductionSendConfirm } from '@/composables/useProductionSendConfirm'
 import { usePayrollLabels } from '@/composables/usePayrollLabels'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
+import { appIsoDate } from '@/utils/date'
 import { isTestEnvironmentRejection, useSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
 import { jmhzBlockerLabel } from './jmhzBlockerRemediation'
 import { apiErrorDetails } from './payrollFieldFeedback'
@@ -601,10 +602,14 @@ const PROTOCOL_SUBMISSION_STATUS: Record<string, string> = {
   NotAccepted: 'rejected',
 }
 
-function sentDates(group: AttemptGroup): string[] {
-  const values = group.attempts.map(attempt => attempt.sent_at)
-  values.push(group.dispatched?.outbox_sent_at ?? null)
-  return values.filter((value): value is string => typeof value === 'string' && value !== '')
+/** Den odeslání v českém kalendáři: pokusy přes VREP mají čas v UTC, datová schránka místní. */
+function sentDays(group: AttemptGroup): string[] {
+  const days = group.attempts
+    .filter(attempt => typeof attempt.sent_at === 'string' && attempt.sent_at !== '')
+    .map(attempt => appIsoDate(new Date(`${attempt.sent_at!.slice(0, 19).replace(' ', 'T')}Z`)))
+  const databox = group.dispatched?.outbox_sent_at
+  if (databox) days.push(databox.slice(0, 10))
+  return days
 }
 
 /**
@@ -632,7 +637,7 @@ function protocolOwner(
   const submittedDay = (protocol.submitted_at ?? '').slice(0, 10)
   if (submittedDay !== '') {
     const byDay = candidates.filter(group =>
-      sentDates(group).some(value => value.slice(0, 10) === submittedDay))
+      sentDays(group).includes(submittedDay))
     if (byDay.length === 1) return byDay[0]!.submissionId
   }
   const status = PROTOCOL_SUBMISSION_STATUS[protocol.status_name]

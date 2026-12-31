@@ -1,4 +1,4 @@
-import { computed, watch, type Ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { apiErrorCode } from '@/api/errors'
 
@@ -40,4 +40,42 @@ export function useSubmissionEnvironment(model?: Ref<string | null | undefined>)
   }
 
   return { testAllowed, defaultEnvironment: 'production' as SubmissionEnvironment }
+}
+
+const STORAGE_KEY = 'myinvoice.payroll.submissionEnvironment'
+
+function storedEnvironment(testAllowed: boolean): SubmissionEnvironment {
+  try {
+    if (!testAllowed) {
+      sessionStorage.removeItem(STORAGE_KEY)
+      return 'production'
+    }
+    return sessionStorage.getItem(STORAGE_KEY) === 'test' ? 'test' : 'production'
+  } catch {
+    return 'production'
+  }
+}
+
+/**
+ * Prostředí mzdových podání společné pro celou záložku prohlížeče. Kdo na stránce podání
+ * přepne na test, najde ho i na kartě zaměstnance a v importech; jinak by odtud omylem
+ * podal na ostrý úřad. Mimo vývojovou instalaci platí vždy produkce a uložená volba se smaže.
+ */
+export function useRememberedSubmissionEnvironment(requested?: string | null) {
+  const allowed = authStoreOrNull()?.submissionTestEnvironmentAllowed === true
+  const stored = storedEnvironment(allowed)
+  const environment = ref<SubmissionEnvironment>(
+    allowed && (requested === 'test' || requested === 'production') ? requested : stored,
+  )
+  const { testAllowed } = useSubmissionEnvironment(environment)
+  watch(environment, value => {
+    try {
+      if (testAllowed.value) sessionStorage.setItem(STORAGE_KEY, value)
+      else sessionStorage.removeItem(STORAGE_KEY)
+    } catch {
+      // Bez úložiště (soukromé okno) platí volba jen do obnovení stránky.
+    }
+  })
+
+  return { environment, testAllowed }
 }

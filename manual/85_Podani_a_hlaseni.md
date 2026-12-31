@@ -630,7 +630,9 @@ protokol do MyÚčta nedorazil, nebo ČSSZ hlášení v aplikaci ČSSZ upravila.
 4. Vyplňte **Interní poznámka (povinná)**: co jste v aplikaci ČSSZ viděli
    a kdo to ověřil. Volitelně vyplňte **Datum přijetí podle ČSSZ
    (nepovinné)** a přiložte snímek nebo PDF.
-5. Klikněte na **Označit jako přijaté**.
+5. U podání, které ČSSZ odmítla nebo vrátila k opravě, zaškrtněte **V aplikaci ČSSZ je podání
+   vedené jako přijaté**. Pokud to tak není, okno zavřete, opravte údaje a podejte hlášení znovu.
+6. Klikněte na **Označit jako přijaté**.
 
 **Jak poznáte, že je hotovo:** U podání je štítek **Přijato ručně** a povinnost
 za měsíc je splněná. Pokud později dorazí ověřený protokol, který s ručním
@@ -2716,7 +2718,9 @@ nese nález a výsledek vyřešíte ručně.
 ### 85.14.20 Podání zdravotním pojišťovnám
 
 Záložka **Zdravotní pojišťovny** začíná akční kartou a kartami pojišťoven za
-období: co se podává, kolik a jak je na tom úhrada. Karta už podané
+období: co se podává, kolik a jak je na tom úhrada. Seznam všech podání
+pojišťovnám s podrobnostmi je sbalený pod nimi v oddílu **Evidence podání
+pojišťovnám a historie**. Karta už podané
 pojišťovny nenabízí **Podat datovkou** znovu (druhé podání by u pojišťovny
 založilo duplicitu), ukáže **Podáno** s datem a nechá jen stažení. Stav úhrady
 pojistného rozlišuje:

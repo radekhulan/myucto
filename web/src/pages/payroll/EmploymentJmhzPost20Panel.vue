@@ -6,12 +6,11 @@ import {
   payrollApi,
   type PayrollJmhzPost20Guide,
   type PayrollJmhzPost20Situation,
-  type PayrollJmhzTransportEnvironment,
 } from '@/api/payroll'
 import { apiErrorMessage } from '@/api/errors'
 import { btnFilled, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import { formatPeriod, formatDate } from '@/composables/useFormat'
-import { useSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
+import { useRememberedSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
 import { jmhzBlockerLabel } from './jmhzBlockerRemediation'
 
 /**
@@ -28,8 +27,7 @@ const props = defineProps<{
 const { t, te } = useI18n()
 const SITUATIONS: PayrollJmhzPost20Situation[] = ['late_termination', 'date_change', 'invalid_employment']
 
-const environment = ref<PayrollJmhzTransportEnvironment>('production')
-const { testAllowed } = useSubmissionEnvironment(environment)
+const { environment, testAllowed } = useRememberedSubmissionEnvironment()
 const situation = ref<PayrollJmhzPost20Situation | ''>('')
 const guide = ref<PayrollJmhzPost20Guide | null>(null)
 const loading = ref(false)

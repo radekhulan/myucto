@@ -8,14 +8,13 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   payrollApi,
   type PayrollEmployerSettings,
-  type PayrollRegzelEnvironment,
   type PayrollRegzelProfile,
   type PayrollRegzelSnapshot,
 } from '@/api/payroll'
 import { useAuthStore } from '@/stores/auth'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import EnvironmentSwitch from '@/components/ui/EnvironmentSwitch.vue'
-import { useSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
+import { useRememberedSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import { btnFilled, btnOutline, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import PayrollEldpPanel from './PayrollEldpPanel.vue'
@@ -114,35 +113,9 @@ const snapshotsPage = computed(() =>
 // Prostředí je jedna volba pro celou stránku. Kdyby si je držely jednotlivé
 // záložky samy, přepnutí z TESTU na jinou agendu by uživatele bez upozornění
 // vrátilo do produkce.
-//
-// Volba přežije načtení stránky (Q8-49): na vývojové instalaci se přepínač
-// po každém obnovení vracel na ostrý provoz. Pamatuje si ji jen tahle
-// záložka prohlížeče; výchozí zůstává produkce. Mimo vývoj se uložený `test`
-// vůbec nepoužije a z úložiště se smaže: kdyby se jím otevřela první záložka,
-// odešel by dotaz na test, server ho odmítne a seznam podání zůstane prázdný.
-const ENVIRONMENT_STORAGE_KEY = 'myinvoice.payroll.submissionEnvironment'
-function storedEnvironment(): PayrollRegzelEnvironment {
-  try {
-    if (!auth.submissionTestEnvironmentAllowed) {
-      sessionStorage.removeItem(ENVIRONMENT_STORAGE_KEY)
-      return 'production'
-    }
-    if (route.query.environment === 'test' || route.query.environment === 'production') return route.query.environment
-    return sessionStorage.getItem(ENVIRONMENT_STORAGE_KEY) === 'test' ? 'test' : 'production'
-  } catch {
-    return 'production'
-  }
-}
-const environment = ref<PayrollRegzelEnvironment>(storedEnvironment())
-const { testAllowed: submissionTestAllowed } = useSubmissionEnvironment(environment)
-watch(environment, value => {
-  try {
-    if (submissionTestAllowed.value) sessionStorage.setItem(ENVIRONMENT_STORAGE_KEY, value)
-    else sessionStorage.removeItem(ENVIRONMENT_STORAGE_KEY)
-  } catch {
-    // Bez úložiště (soukromé okno) platí volba jen do obnovení stránky.
-  }
-})
+const { environment, testAllowed: submissionTestAllowed } = useRememberedSubmissionEnvironment(
+  typeof route.query.environment === 'string' ? route.query.environment : null,
+)
 const officeId = ref<number | null>(null)
 const error = ref('')
 const success = ref('')

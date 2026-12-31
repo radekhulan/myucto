@@ -466,7 +466,8 @@ describe('EmployerPolicies', () => {
       expect(button).toBeDefined()
       await button!.trigger('click')
       await flushPromises()
-      expect(scrolled.some(text => text.includes('payroll.employer.policies.edit_title'))).toBe(true)
+      await vi.waitFor(() =>
+        expect(scrolled.some(text => text.includes('payroll.employer.policies.edit_title'))).toBe(true))
       expect(wrapper.get('[data-test="policy-delivery-channel"] input').attributes('aria-label'))
         .toBe('payroll.employer.policies.delivery_channel')
     } finally {

@@ -9,7 +9,6 @@ import {
   payrollApi,
   type PayrollJmhzTransportAttempt,
   type PayrollJmhzTransportPoll,
-  type PayrollJmhzTransportEnvironment,
   type PayrollRegistrationPreview,
   type PayrollRegistrationMode,
   type PayrollRegistrationEvent,
@@ -56,7 +55,7 @@ import DateInput from '@/components/ui/DateInput.vue'
 import ProductionSendConfirmDialog from '@/components/payroll/ProductionSendConfirmDialog.vue'
 import { useProductionSendConfirm } from '@/composables/useProductionSendConfirm'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
-import { useSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
+import { useRememberedSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
 
 const props = defineProps<{
   employmentId: number
@@ -109,8 +108,7 @@ const showXml = ref(false)
  * uživatele): po obnovení stránky se vrací produkce. Ručně zvolený Test je
  * zato zřetelně vidět u tlačítek i v oznámení pod hlavičkou.
  */
-const environment = ref<PayrollJmhzTransportEnvironment>(props.testRegistration ? 'test' : 'production')
-const { testAllowed: submissionTestAllowed } = useSubmissionEnvironment(environment)
+const { environment, testAllowed: submissionTestAllowed } = useRememberedSubmissionEnvironment(props.testRegistration ? 'test' : null)
 const transport =ref<PayrollJmhzTransportPoll | null>(null)
 const transportBusy = ref<'send' | 'poll' | 'close' | 'reprepare' | null>(null)
 /** Odeslání odmítlo zastaralý formát věty (REGZEC25 od 24. 12. 2026). */

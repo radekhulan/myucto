@@ -182,6 +182,12 @@ const detailLoadingId = ref<number | null>(null)
 const detailError = ref('')
 /* Detail se kreslí u svého řádku, takže je potřeba vědět, který to je. */
 const expandedId = ref<number | null>(null)
+/* Úkoly pojišťoven ukazuje přehled měsíce a karty nad seznamem, evidence podání je proto sbalená. */
+const listOpen = ref(false)
+function onListToggle(event: Event) {
+  if (event.target === event.currentTarget) listOpen.value = (event.currentTarget as HTMLDetailsElement).open
+}
+watch(expandedId, id => { if (id !== null) listOpen.value = true })
 const downloadingArtifactId = ref<number | null>(null)
 const artifactDownloadError = ref('')
 
@@ -1231,6 +1237,21 @@ useWindowRefresh(load, () => !loading.value && expandedId.value === null && sett
         </div>
       </section>
 
+      <component
+        :is="mode === 'health' ? 'details' : 'div'"
+        :open="mode === 'health' ? listOpen : undefined"
+        :class="mode === 'health' ? 'rounded-xl border border-neutral-200 bg-surface shadow-sm' : ''"
+        data-test="submission-list"
+        @toggle="onListToggle"
+      >
+      <summary
+        v-if="mode === 'health'"
+        class="cursor-pointer select-none px-4 py-3 text-sm font-semibold text-neutral-800 sm:px-6"
+        data-test="submission-list-toggle"
+      >
+        {{ t('payroll.submissions.overview.health_list', { count: counts.total }) }}
+      </summary>
+      <div class="space-y-4" :class="mode === 'health' ? 'border-t border-neutral-200 p-4 sm:p-6' : ''">
       <dl class="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <div
           v-for="entry in (['total', 'open', 'submitted', 'fulfilled', 'attention'] as const)"
@@ -1527,6 +1548,8 @@ useWindowRefresh(load, () => !loading.value && expandedId.value === null && sett
           @update:page="goToPage"
         />
       </section>
+      </div>
+      </component>
 
       <Teleport v-if="detailError || detail" :to="detailHost" :disabled="!detailHost">
       <p

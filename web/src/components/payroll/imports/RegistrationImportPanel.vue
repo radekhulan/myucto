@@ -9,7 +9,6 @@ import {
   payrollImportsApi,
   type RegistrationApplyResult,
   type RegistrationAverageStatus,
-  type RegistrationEnvironment,
   type RegistrationHistory,
   type RegistrationMatchStatus,
   type RegistrationOpeningBalanceStatus,
@@ -25,7 +24,7 @@ import { payrollApi } from '@/api/payroll'
 import { apiErrorMessage } from '@/api/errors'
 import { payrollWorkingPeriod } from '@/pages/payroll/payrollComponentsUi'
 import { useToast } from '@/composables/useToast'
-import { useSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
+import { useRememberedSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
 import { formatDate, formatMoneyMinor, formatPeriod, formatPeriodNumeric } from '@/composables/useFormat'
 import { BTN_DISABLED_NOTE, btnFilled, btnOutline, btnOutlineSm, disabledTitle, ICONS } from '@/components/ui/buttonStyles'
 import ImportFilesDropzone from './ImportFilesDropzone.vue'
@@ -70,8 +69,7 @@ const toast = useToast()
 
 const SELECT_CLASS = 'h-8 w-full min-w-48 rounded-md border border-neutral-300 bg-surface px-2 text-sm disabled:bg-neutral-100'
 
-const environment = ref<RegistrationEnvironment>('production')
-const { testAllowed: submissionTestAllowed } = useSubmissionEnvironment(environment)
+const { environment, testAllowed: submissionTestAllowed } = useRememberedSubmissionEnvironment()
 const files =ref<File[]>([])
 const preview = ref<RegistrationPreview | null>(null)
 const previewFingerprint = ref('')

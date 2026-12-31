@@ -382,6 +382,22 @@ describe('PayrollSubmissionOverviewPanel — odvození období', () => {
    * Podaná pojišťovna už nenabízí „Podat datovkou" (druhé podání = duplicita)
    * a nezaplacené pojistné před splatností jen čeká, nesvítí jako chyba.
    */
+  it('seznam podání pojišťovnám je sbalený, u ostatních agend zůstává otevřený', async () => {
+    const health = mount(PayrollSubmissionOverviewPanel, { props: { mode: 'health' } })
+    await flushPromises()
+    const list = health.get('[data-test="submission-list"]')
+    expect(list.element.tagName).toBe('DETAILS')
+    expect(list.attributes('open')).toBeUndefined()
+    expect(list.find('[data-test="submission-summary-total"]').exists()).toBe(true)
+    health.unmount()
+
+    const other = mount(PayrollSubmissionOverviewPanel, { props: { mode: 'other' } })
+    await flushPromises()
+    expect(other.get('[data-test="submission-list"]').element.tagName).toBe('DIV')
+    expect(other.find('[data-test="submission-list-toggle"]').exists()).toBe(false)
+    other.unmount()
+  })
+
   it('u podané pojišťovny ukáže Podáno a stav úhrady podle splatnosti', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.setSystemTime(new Date(2026, 9, 1, 9, 0, 0))

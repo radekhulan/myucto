@@ -41,11 +41,12 @@ import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { appIsoDate } from '@/utils/date'
+import { useRememberedSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
 import { payrollQueryPeriod } from '@/pages/payroll/payrollComponentsUi'
 import { runPayrollInputBatch } from '@/pages/payroll/payrollInputFilters'
 import PayrollMonthlyChecklistPanel from '@/pages/payroll/PayrollMonthlyChecklistPanel.vue'
 import PayrollTakeoverRunsPanel from '@/pages/payroll/PayrollTakeoverRunsPanel.vue'
-import type { PayrollRegzelEnvironment, PayrollStatutoryBulkResult } from '@/api/payroll'
+import type { PayrollStatutoryBulkResult } from '@/api/payroll'
 import DateInput from '@/components/ui/DateInput.vue'
 import PayrollStatutoryBulkDefaultsDialog from '@/components/payroll/PayrollStatutoryBulkDefaultsDialog.vue'
 import PayrollHideWarningDialog from '@/components/payroll/PayrollHideWarningDialog.vue'
@@ -294,7 +295,7 @@ async function fillProbableAverages(): Promise<void> {
 }
 
 const canWrite = computed(() => auth.canWrite('payroll.inputs.write'))
-const checklistEnvironment = ref<PayrollRegzelEnvironment>('production')
+const { environment: checklistEnvironment } = useRememberedSubmissionEnvironment()
 const preparationOpen = ref(false)
 
 /**

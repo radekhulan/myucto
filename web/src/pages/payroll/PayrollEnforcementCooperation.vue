@@ -12,7 +12,7 @@ import {
 } from '@/api/payrollEnforcement'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import EnvironmentSwitch from '@/components/ui/EnvironmentSwitch.vue'
-import { useSubmissionEnvironment, type SubmissionEnvironment as EnvironmentValue } from '@/composables/useSubmissionEnvironment'
+import { useRememberedSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
 import { btnFilled, btnOutline, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
@@ -20,8 +20,7 @@ import { useAuthStore } from '@/stores/auth'
 const { t, locale } = useI18n()
 const auth = useAuthStore()
 const toast = useToast()
-const environment = ref<EnvironmentValue>('production')
-const { testAllowed: submissionTestAllowed } = useSubmissionEnvironment(environment)
+const { environment, testAllowed: submissionTestAllowed } = useRememberedSubmissionEnvironment()
 const candidates = ref<XmlzamCandidate[]>([])
 const requestDetail = ref<XmlzamRequestDetail | null>(null)
 const cases = ref<EnforcementCaseSummary[]>([])

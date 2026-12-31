@@ -299,6 +299,7 @@ afterEach(() => {
 
 describe('EmploymentRegistrationPanel', () => {
   beforeEach(() => {
+    sessionStorage.clear()
     // Nabídky JMHZ číselníků se drží v paměti modulu na celý běh aplikace —
     // mezi případy se musí vyprázdnit, jinak druhý test dostane odpověď
     // (nebo `null` po chybě) z toho prvního (viz stejný vzorec u karty

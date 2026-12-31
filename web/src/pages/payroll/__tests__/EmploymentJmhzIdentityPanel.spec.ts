@@ -91,6 +91,7 @@ async function openPanel(wrapper: ReturnType<typeof mountPanel>) {
 
 describe('EmploymentJmhzIdentityPanel', () => {
   beforeEach(() => {
+    sessionStorage.clear()
     vi.clearAllMocks()
     setActivePinia(createPinia())
     useAuthStore().submissionTestEnvironmentAllowed = true
