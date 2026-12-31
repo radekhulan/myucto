@@ -578,6 +578,10 @@ final class PayrollQuickInputsApiTest extends TestCase
         // 40 % z 200 Kč/h × 2 h = 160 Kč.
         self::assertSame(16_000, $items[0]['overtime_premium_minor']);
         self::assertSame(47_800, $items[0]['overtime_wage_minor']);
+        // Formulář posílá zpátky verzi nosného řádku; sběrná složka u hodin prázdná je.
+        self::assertNull($items[0]['inputs']['overtime']);
+        self::assertSame($items[0]['inputs']['overtime_premium']['row_version'], $items[0]['overtime_row_version']);
+        self::assertSame(8_000, $items[0]['overtime_preview']['premium_hourly_minor']);
     }
 
     /**

@@ -7250,6 +7250,7 @@
       "save_error_title": "Měsíční podklady nebyly uloženy",
       "field_state": {
         "draft": "Rozpracovaný vstup - lze upravit.",
+        "approved_editable": "Schválený vstup. Změnu lze uložit a schválit znovu.",
         "approved": "Schválený vstup - pouze pro čtení.",
         "locked": "Uzamčeno mzdovým během - změnu proveďte opravnou revizí.",
         "managed": "Hodnotu spravuje jiný měsíční nebo pravidelný vstup."

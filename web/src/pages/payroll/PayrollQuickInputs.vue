@@ -1217,6 +1217,11 @@ function formatMoney(value: number): string {
   return formatMoneyMinor(value)
 }
 
+/** Přesčas v hodinách leží na příplatkové složce, celková částka na sběrné. */
+function overtimeInput(row: UiRow): PayrollQuickInputRef | null {
+  return row.inputs.overtime_premium ?? row.inputs.overtime ?? null
+}
+
 /** Pravidlo žije v `payrollComponentsUi.ts` — sdílí ho i karty zaměstnanců. */
 function editable(input: PayrollQuickInputRef | null): boolean {
   return payrollInputEditable(input?.status ?? null, canApprove.value)
@@ -1304,7 +1309,7 @@ function fieldState(
       ? row.overtime_managed_elsewhere
       : row.bonus_managed_elsewhere
   if (managed) return 'managed'
-  const input = row.inputs[kind]
+  const input = kind === 'overtime' ? overtimeInput(row) : row.inputs[kind]
   if (input?.status === 'draft' || input?.status === 'approved' || input?.status === 'locked') {
     return input.status
   }
@@ -1313,7 +1318,8 @@ function fieldState(
 
 function fieldStateMessage(row: UiRow, kind: 'base' | 'overtime' | 'bonus'): string {
   const state = fieldState(row, kind)
-  return state === null ? '' : t(`payroll.quick_inputs.field_state.${state}`)
+  if (state === null) return ''
+  return t(`payroll.quick_inputs.field_state.${state === 'approved' && canWrite.value && canApprove.value && !rowClosed(row) ? 'approved_editable' : state}`)
 }
 
 function fieldStateShort(row: UiRow, kind: 'base' | 'overtime' | 'bonus'): string {
@@ -1466,7 +1472,7 @@ function bonusError(row: UiRow): ValidationCode | null {
 }
 
 function overtimeError(row: UiRow): ValidationCode | null {
-  if (row.overtime_managed_elsewhere || !editable(row.inputs.overtime)) return null
+  if (row.overtime_managed_elsewhere || !editable(overtimeInput(row))) return null
   return row.overtime_mode === 'hours'
     ? hoursError(row.overtimeHours)
     : amountError(row.overtimeAmount)
@@ -1846,7 +1852,7 @@ function payload(batch: UiRow[], requestedPeriod = period.value): PayrollQuickIn
       ...componentPayload(row),
       versions: {
         base: row.inputs.base?.row_version ?? null,
-        overtime: row.inputs.overtime?.row_version ?? null,
+        overtime: row.overtime_row_version ?? overtimeInput(row)?.row_version ?? null,
         bonus: row.inputs.bonus?.row_version ?? null,
         surcharges: Object.fromEntries(SURCHARGE_KINDS
           .filter(kind => surchargeEditable(row, kind))
@@ -1949,7 +1955,7 @@ const zeroIncomeSelected = ref<number[]>([])
 
 function zeroIncomeEligible(row: UiRow): boolean {
   return (row.relation_type === 'dpp' || row.relation_type === 'dpc')
-    && row.inputs.base === null && row.inputs.overtime === null && row.inputs.bonus === null
+    && row.inputs.base === null && overtimeInput(row) === null && row.inputs.bonus === null
     && !row.base_managed_elsewhere && !rowClosed(row) && !hasHourlyEvidence(row)
     && (row.base_requires_entry || row.base_amount_minor === 0)
     && (row.worked_time?.worked_duration_units ?? 0) === 0
@@ -2983,7 +2989,7 @@ onMounted(() => {
                           :aria-pressed="row.overtime_mode === 'hours'"
                           :aria-label="t('payroll.quick_inputs.hours')"
                           :title="row.overtime_hours_available ? t('payroll.quick_inputs.hours') : t('payroll.quick_inputs.hours_unavailable')"
-                          :disabled="loading || saving || !canWrite || !row.overtime_hours_available || !editable(row.inputs.overtime)"
+                          :disabled="loading || saving || !canWrite || !row.overtime_hours_available || !editable(overtimeInput(row))"
                           @click="setOvertimeMode(row, 'hours')"
                         >{{ t('payroll.quick_inputs.mode_hours_short') }}</button>
                         <button
@@ -2993,7 +2999,7 @@ onMounted(() => {
                           :aria-pressed="row.overtime_mode === 'amount'"
                           :aria-label="t('payroll.quick_inputs.total_amount')"
                           :title="t('payroll.quick_inputs.total_amount')"
-                          :disabled="loading || saving || !canWrite || rowClosed(row) || !editable(row.inputs.overtime)"
+                          :disabled="loading || saving || !canWrite || rowClosed(row) || !editable(overtimeInput(row))"
                           @click="setOvertimeMode(row, 'amount')"
                         >{{ t('payroll.quick_inputs.mode_amount_short') }}</button>
                       </div>
@@ -3007,7 +3013,7 @@ onMounted(() => {
                         :aria-invalid="overtimeError(row) !== null"
                         :aria-describedby="overtimeError(row) ? `quick-overtime-error-${row.employment_id}` : undefined"
                         :class="[fieldClass(overtimeError(row), true, true), 'w-24']"
-                        :disabled="loading || saving || !canWrite || rowClosed(row) || !editable(row.inputs.overtime)"
+                        :disabled="loading || saving || !canWrite || rowClosed(row) || !editable(overtimeInput(row))"
                         @input="markDirty(row)"
                       >
                       <input
@@ -3020,7 +3026,7 @@ onMounted(() => {
                         :aria-invalid="overtimeError(row) !== null"
                         :aria-describedby="overtimeError(row) ? `quick-overtime-error-${row.employment_id}` : undefined"
                         :class="[fieldClass(overtimeError(row), true, true), row.overtime_hours_relation_supported ? 'w-24' : 'w-28']"
-                        :disabled="loading || saving || !canWrite || rowClosed(row) || !editable(row.inputs.overtime)"
+                        :disabled="loading || saving || !canWrite || rowClosed(row) || !editable(overtimeInput(row))"
                         @input="markDirty(row)"
                       >
                       <span v-if="rowClosed(row) && row.overtime_hours_relation_supported" class="shrink-0 text-xs text-neutral-500">
@@ -3497,9 +3503,9 @@ onMounted(() => {
                 <div v-else class="flex flex-wrap gap-2" role="group" :aria-label="t('payroll.quick_inputs.overtime_mode')">
                   <template v-if="row.overtime_hours_relation_supported">
                     <button type="button" class="cursor-pointer"
-  :class="modeButtonClass(row.overtime_mode === 'hours')" :aria-pressed="row.overtime_mode === 'hours'" :disabled="loading || saving || !canWrite || !row.overtime_hours_available || !editable(row.inputs.overtime)" @click="setOvertimeMode(row, 'hours')">{{ t('payroll.quick_inputs.hours') }}</button>
+  :class="modeButtonClass(row.overtime_mode === 'hours')" :aria-pressed="row.overtime_mode === 'hours'" :disabled="loading || saving || !canWrite || !row.overtime_hours_available || !editable(overtimeInput(row))" @click="setOvertimeMode(row, 'hours')">{{ t('payroll.quick_inputs.hours') }}</button>
                     <button type="button" class="cursor-pointer"
-  :class="modeButtonClass(row.overtime_mode === 'amount')" :aria-pressed="row.overtime_mode === 'amount'" :disabled="loading || saving || !canWrite || rowClosed(row) || !editable(row.inputs.overtime)" @click="setOvertimeMode(row, 'amount')">{{ t('payroll.quick_inputs.total_amount') }}</button>
+  :class="modeButtonClass(row.overtime_mode === 'amount')" :aria-pressed="row.overtime_mode === 'amount'" :disabled="loading || saving || !canWrite || rowClosed(row) || !editable(overtimeInput(row))" @click="setOvertimeMode(row, 'amount')">{{ t('payroll.quick_inputs.total_amount') }}</button>
                   </template>
                   <input
                     v-if="row.overtime_hours_relation_supported && row.overtime_mode === 'hours'"
@@ -3510,7 +3516,7 @@ onMounted(() => {
                     :aria-label="t('payroll.quick_inputs.overtime_hours')"
                     :aria-invalid="overtimeError(row) !== null"
                     :class="[fieldClass(overtimeError(row)), 'min-w-0 flex-1']"
-                    :disabled="loading || saving || !canWrite || rowClosed(row) || !editable(row.inputs.overtime)"
+                    :disabled="loading || saving || !canWrite || rowClosed(row) || !editable(overtimeInput(row))"
                     @input="markDirty(row)"
                   >
                   <input
@@ -3522,7 +3528,7 @@ onMounted(() => {
                     :aria-label="additionalIncomeLabel(row)"
                     :aria-invalid="overtimeError(row) !== null"
                     :class="[fieldClass(overtimeError(row)), 'min-w-0 flex-1']"
-                    :disabled="loading || saving || !canWrite || rowClosed(row) || !editable(row.inputs.overtime)"
+                    :disabled="loading || saving || !canWrite || rowClosed(row) || !editable(overtimeInput(row))"
                     @input="markDirty(row)"
                   >
                 </div>

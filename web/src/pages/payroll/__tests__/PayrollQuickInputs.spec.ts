@@ -948,7 +948,7 @@ describe('PayrollQuickInputs', () => {
     expect(wrapper.get('[data-testid="quick-base-state-12"]').text())
       .toBe('payroll.quick_inputs.field_state.locked')
     expect(wrapper.get('[data-testid="quick-overtime-state-12"]').text())
-      .toBe('payroll.quick_inputs.field_state.approved')
+      .toBe('payroll.quick_inputs.field_state.approved_editable')
     expect(wrapper.get('[data-testid="quick-bonus-state-12"]').text())
       .toBe('payroll.quick_inputs.field_state.draft')
     // Spravované pole: hodnota jen ke čtení a ikona se zdrojem; plná věta je
@@ -1688,6 +1688,30 @@ describe('PayrollQuickInputs', () => {
     await flushPromises()
     expect(text(saved)).toContain(money(2_877_000))
     saved.unmount()
+  })
+
+  it('uložený přesčas v hodinách jde změnit: posílá verzi řádku, který ho nese', async () => {
+    m.load.mockImplementation(async period => ({
+      period,
+      items: [fixture({
+        overtime_mode: 'hours', overtime_hours_available: true, overtime_hours_milli: 4_000,
+        overtime_amount_minor: 77_000, overtime_wage_minor: 60_900, overtime_premium_minor: 16_100,
+        overtime_hourly_rate_minor: 16_099, overtime_average_snapshot_id: 5, overtime_average_snapshot_version: 1,
+        overtime_row_version: 7,
+        inputs: {
+          base: inputRef('approved'), overtime: null, bonus: null,
+          overtime_wage: inputRef('approved', { row_version: 3 }), overtime_premium: inputRef('approved', { row_version: 7 }),
+        },
+      })],
+    }))
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="quick-overtime-state-12"]').text()).toContain('approved')
+    await wrapper.get('input[aria-label="payroll.quick_inputs.overtime_hours"]').setValue('0')
+    await wrapper.get('[data-testid="quick-payroll-save"]').trigger('click')
+    await flushPromises()
+    expect(m.save.mock.calls.at(-1)![0].rows[0]).toMatchObject({ overtime_hours_milli: 0, versions: { overtime: 7 } })
+    wrapper.unmount()
   })
 
   it('dokládá rozpad přesčasu na dosaženou mzdu a příplatek (§ 142 odst. 5 ZP)', async () => {

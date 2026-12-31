@@ -7250,6 +7250,7 @@
       "save_error_title": "Monthly inputs were not saved",
       "field_state": {
         "draft": "Draft input — it can be edited.",
+        "approved_editable": "Approved input. You can change it and approve it again.",
         "approved": "Approved input — read only.",
         "locked": "Locked by a payroll run — use a correction revision to change it.",
         "managed": "The value is managed by another monthly or recurring input."

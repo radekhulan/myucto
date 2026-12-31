@@ -77,7 +77,7 @@ final class PayrollRunQuickOvertimeHours
                     '%s: rychlý měsíční vstup platí %s h přesčasu, schválená docházka jich eviduje %s. '
                     . 'Hodiny přesčasu v měsíčním hlášení i odpracovaná doba pro průměrný výdělek se '
                     . 'berou z docházky: hlášení by neslo příplatek bez přesčasových hodin a průměr by '
-                    . 'vyšel vyšší. Zrušte běh, v rychlém vstupu hodiny přesčasu vymažte a přesčas '
+                    . 'vyšel vyšší. V rychlém vstupu hodiny přesčasu vymažte (založený běh nejdřív zrušte) a přesčas '
                     . 'zapište do docházky; její schválení mzdu i příplatek za přesčas založí samo. '
                     . 'Potvrďte jen u přesčasu odpracovaného v jiném měsíci.',
                     (string) ($row['full_name'] ?? ''),
