@@ -454,6 +454,33 @@ final class BankPostingSuggestionRepository
     }
 
     /**
+     * Čekající návrhy AI, ke kterým se člověk nevyjádřil a na které se sám neptal.
+     *
+     * @return list<array{suggestion_id:int, supplier_id:int, tx_id:int, posted_at:string}>
+     */
+    public function pendingAiCandidates(?int $supplierId = null): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT s.id, s.supplier_id, s.bank_transaction_id, bt.posted_at
+               FROM bank_posting_suggestions s
+               JOIN supplier sup ON sup.id = s.supplier_id AND sup.accounting_mode = 'double_entry'
+               JOIN bank_transactions bt ON bt.id = s.bank_transaction_id
+              WHERE s.status = 'pending' AND s.source IN ('knn','llm')
+                AND (s.note IS NULL OR s.note LIKE 'looks_like:#%')
+                AND (s.snoozed_until IS NULL OR s.snoozed_until <= NOW())
+                AND (? IS NULL OR s.supplier_id = ?)
+              ORDER BY s.supplier_id, bt.posted_at, s.id"
+        );
+        $stmt->execute([$supplierId, $supplierId]);
+        return array_map(static fn (array $r): array => [
+            'suggestion_id' => (int) $r['id'],
+            'supplier_id'   => (int) $r['supplier_id'],
+            'tx_id'         => (int) $r['bank_transaction_id'],
+            'posted_at'     => (string) $r['posted_at'],
+        ], $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    /**
      * Spárované pohyby, které nemají ANI zápis, ANI jakýkoli návrh.
      *
      * Tady končí úhrada dokladu, jehož předpis ještě nebyl v deníku:

@@ -18,14 +18,22 @@ final class MatchScorer
     public const W_VS_LEVENSHTEIN = 0.15;
     public const W_NAME_FUZZY = 0.10;
     public const W_DUE_PROXIMITY = 0.05;
+    /** Součet otevřených faktur odpovídá výplatě z terminálu nebo brány za den prodeje. */
+    public const W_PAYOUT_SUM = 0.45;
+    /** Stejný plátce dřív hradil faktury téhož odběratele. */
+    public const W_PAYER_HISTORY = 0.40;
+    /** Jediný otevřený doklad s touto částkou v celém okně. */
+    public const W_AMOUNT_UNIQUE = 0.10;
 
     public const SIGNALS = [
         'vs_exact', 'amount_remaining', 'subset_sum', 'invoice_no_in_message',
         'known_account', 'vs_typo', 'name_fuzzy', 'due_proximity',
+        'payout_sum', 'payer_history', 'amount_unique',
     ];
 
     public const BLOCKING_FLAGS = [
         'vs_typo', 'overpayment', 'fee_gap', 'currency_mismatch', 'proforma',
+        'payout', 'partial_payment',
     ];
 
     /** @param array<string,float|int> $signals */

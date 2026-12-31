@@ -33451,7 +33451,10 @@
       "known_account": "Protiúčet znáte z dřívějších plateb",
       "vs_typo": "VS se liší o jeden znak - možný překlep",
       "name_fuzzy": "Název protistrany se podobá klientovi",
-      "due_proximity": "Datum platby je blízko splatnosti"
+      "due_proximity": "Datum platby je blízko splatnosti",
+      "payout_sum": "Součet otevřených faktur ze dne prodeje odpovídá výplatě",
+      "payer_history": "Stejný plátce už hradil faktury tohoto odběratele nebo jde o jedinou otevřenou fakturu měsíce",
+      "amount_unique": "Žádný jiný otevřený doklad tuto částku nemá"
     },
     "match_flag": {
       "overpayment": "Platba převyšuje fakturu o {amount} (přeplatek) - potvrďte ručně",
@@ -33459,7 +33462,9 @@
       "vs_typo": "Překlep ve VS se nikdy nepáruje automaticky",
       "currency_mismatch": "Měny nesedí - zkontrolujte přepočet",
       "proforma": "Zálohová faktura - potvrďte ručně",
-      "retention_now": "Platba části k úhradě nyní (bez pozastávky)"
+      "retention_now": "Platba části k úhradě nyní (bez pozastávky)",
+      "payout": "Výplata z terminálu, brány nebo dobírek, počet faktur: {n} - zkontrolujte jejich výběr",
+      "partial_payment": "Uhradí se jen část faktury, zbytek zůstane k úhradě"
     },
     "match_failed": "Párování selhalo",
     "advance_final_force_confirm": "Jde opravdu o doplatek této faktury, ne o platbu zálohy? Potvrzením platbu spárujete s fakturou.",
@@ -33906,6 +33911,7 @@
       "ai_band_review": "ke kontrole",
       "settlement_case_badge": "Spárujte s dokladem",
       "settlement_case_hint": {
+        "card": "Platba kartou je nákup, ke kterému patří účtenka. Nahrajte ji nebo ji vyžádejte od klienta, kontace plyne z ní. AI návrh se tu nepočítá.",
         "history": "Platby tomuto protiúčtu se dosud účtovaly na saldokontní účty (odběratelé, dodavatelé, zaměstnanci, daně). Spárujte pohyb s dokladem nebo k němu doklad vytvořte, AI návrh se tu nepočítá.",
         "institution": "Platba finančnímu úřadu, správě sociálního zabezpečení nebo zdravotní pojišťovně. Spárujte ji s předpisem nebo zálohou, AI návrh se tu nepočítá.",
         "known_partner": "Účet protistrany patří známému odběrateli nebo dodavateli. Spárujte pohyb s jeho dokladem nebo doklad vytvořte, AI návrh se tu nepočítá."

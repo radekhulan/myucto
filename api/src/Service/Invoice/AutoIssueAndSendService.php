@@ -52,6 +52,7 @@ final class AutoIssueAndSendService
         private readonly \MyInvoice\Service\WorkReport\WorkReportBillingService $billing,
         private readonly InvoiceIssueTaxGate $taxGate,
         private readonly CreditNoteLimit $creditNoteLimit,
+        private readonly \MyInvoice\Service\Bank\IssuedBankRematch $bankRematch,
     ) {}
 
     /**
@@ -155,6 +156,7 @@ final class AutoIssueAndSendService
             // vystavená faktura musí být zaúčtovaná stejně jako ta z UI. Chyba se jen
             // zaloguje (DocumentAutoPoster ji spolkne), odeslání emailu tím neblokujeme.
             $this->autoPoster->maybeAutoPost($supplierId, 'invoice', $invoiceId, $userId, $ip, $ua);
+            $this->bankRematch->afterIssued($supplierId, [$invoiceId], $userId);
             // Cache statistik až za zaúčtováním; její chyba vystavení ani odeslání neshodí.
             $this->stats->recomputeAfterCommit($invoiceId);
 

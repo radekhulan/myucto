@@ -187,6 +187,7 @@ final class InvoiceImportService
         private readonly ImportedAdvancePairing $advancePairing,
         private readonly ClientBankAccountRepository $clientBankAccounts,
         private readonly IssuedInvoiceOriginalPdfStore $originalPdfs,
+        private readonly \MyInvoice\Service\Bank\IssuedBankRematch $bankRematch,
     ) {}
 
     /**
@@ -627,6 +628,9 @@ final class InvoiceImportService
         // ({@see ImportBatchEraser}). Zapisuje se AŽ TEĎ jedním UPDATE po tisícovkách,
         // ne u každého dokladu zvlášť.
         $this->stampBatch($supplierId, $batchId, $createdInvoiceIds, $createdPurchaseIds);
+
+        // Platby na převzaté faktury bývají v aplikaci dřív než faktury samy.
+        $this->bankRematch->afterIssued($supplierId, $createdInvoiceIds, $userId > 0 ? $userId : null);
 
         // Zbytek dávky, ke kterému se běh po zrušení nedostal. Bez tohohle čísla vypadá
         // zrušený import v reportu jako hotový — jen s menším počtem dokladů.

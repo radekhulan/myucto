@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Accounting\Bank\Detect;
 use DateTimeImmutable;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\PostingRuleRepository;
+use MyInvoice\Service\Accounting\Bank\BankPostingHistory;
 use MyInvoice\Service\Accounting\OperationType;
 use MyInvoice\Service\Accounting\Payroll\PayrollPostingAccountResolver;
 use MyInvoice\Service\Accounting\PostingService;
@@ -28,6 +29,17 @@ final class TaxRemittanceDetector implements BankTransactionDetector
 
     /** Jak daleko zpět od data platby se opakování hledá (shodně s učením kontací). */
     private const CONFIRMED_HISTORY_DAYS = 400;
+
+    /**
+     * Odvody, jejichž závazek firma bez mezd v MyÚčtu předepisuje sama. Analytiku pak
+     * určuje její dosavadní účtování, ne výchozí kontace mezd.
+     */
+    private const HISTORY_ACCOUNT_OPERATIONS = [
+        OperationType::REMITTANCE_SOCIAL, OperationType::REMITTANCE_HEALTH,
+        OperationType::REMITTANCE_SOCIAL_EMPLOYER, OperationType::REMITTANCE_HEALTH_EMPLOYER,
+        OperationType::REMITTANCE_INCOME, OperationType::REMITTANCE_PAYROLL, OperationType::REMITTANCE_WITHHOLDING,
+        OperationType::REMITTANCE_OTHER,
+    ];
 
     public function __construct(
         private readonly Connection $db,
@@ -92,6 +104,7 @@ final class TaxRemittanceDetector implements BankTransactionDetector
                     $difference = abs(abs((float) $tx['amount']) - (float) $schedule['amount']);
                     return $this->fromRule(
                         $supplierId,
+                        $tx,
                         $operation,
                         'schedule',
                         $difference <= 100.00001 ? 0.95 : 0.70,
@@ -119,6 +132,7 @@ final class TaxRemittanceDetector implements BankTransactionDetector
         if (($employerIdentifier['ambiguous'] ?? false) === true) {
             return $this->fromRule(
                 $supplierId,
+                $tx,
                 OperationType::REMITTANCE_OTHER,
                 'detector',
                 0.40,
@@ -151,6 +165,7 @@ final class TaxRemittanceDetector implements BankTransactionDetector
         ) {
             return $this->fromRule(
                 $supplierId,
+                $tx,
                 OperationType::REMITTANCE_OTHER,
                 'detector',
                 0.40,
@@ -199,6 +214,7 @@ final class TaxRemittanceDetector implements BankTransactionDetector
             : ($identified ? 0.90 : 0.70));
         return $this->fromRule(
             $supplierId,
+            $tx,
             (string) $map['operation_type'],
             'detector',
             $confidence,
@@ -455,6 +471,7 @@ final class TaxRemittanceDetector implements BankTransactionDetector
 
     private function fromRule(
         int $supplierId,
+        array $tx,
         string $operation,
         string $source,
         float $confidence,
@@ -555,6 +572,23 @@ final class TaxRemittanceDetector implements BankTransactionDetector
         ) {
             $debit = $expectedDebit;
             $credit = '221';
+        }
+        if (($rule['supplier_id'] ?? null) === null
+            && in_array($operation, self::HISTORY_ACCOUNT_OPERATIONS, true)
+            && !$this->payrollAccess->isEnabled($supplierId)
+        ) {
+            $usual = (new BankPostingHistory($this->db))->counterAccountWithin(
+                $supplierId,
+                $tx,
+                // Nezařazený odvod druh nezná, prozradí ho až dosavadní účtování.
+                $operation === OperationType::REMITTANCE_OTHER ? '' : substr($debit, 0, 3),
+            );
+            if ($usual !== null && $this->hasActiveAccount($supplierId, $usual)) {
+                $debit = $usual;
+                if ($note === 'payroll_insurance_split') {
+                    $note = null;
+                }
+            }
         }
         return new DetectionResult(
             $operation,

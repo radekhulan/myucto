@@ -33451,7 +33451,10 @@
       "known_account": "Known counterparty account from earlier payments",
       "vs_typo": "VS differs by one character — possible typo",
       "name_fuzzy": "Counterparty name resembles the client",
-      "due_proximity": "Payment date is near the due date"
+      "due_proximity": "Payment date is near the due date",
+      "payout_sum": "The open invoices from the day of sale add up to the payout",
+      "payer_history": "The same payer has paid this customer's invoices before, or this is the only open invoice of the month",
+      "amount_unique": "No other open document has this amount"
     },
     "match_flag": {
       "overpayment": "Overpays the invoice by {amount} — confirm manually",
@@ -33459,7 +33462,9 @@
       "vs_typo": "VS typos are never matched automatically",
       "currency_mismatch": "Currency mismatch — verify the conversion",
       "proforma": "Proforma invoice — confirm manually",
-      "retention_now": "Payment of the part payable now (excluding retention)"
+      "retention_now": "Payment of the part payable now (excluding retention)",
+      "payout": "Payout from a card terminal, gateway or cash on delivery, invoices: {n} - check the selected invoices",
+      "partial_payment": "Only part of the invoice will be paid, the rest stays open"
     },
     "match_failed": "Match failed",
     "advance_final_force_confirm": "Is this really a top-up payment of this invoice, not the advance payment? Confirming matches the payment with the invoice.",
@@ -33906,6 +33911,7 @@
       "ai_band_review": "to review",
       "settlement_case_badge": "Match with a document",
       "settlement_case_hint": {
+        "card": "A card payment is a purchase that needs a receipt. Upload it or request it from the client, the posting follows from it. No AI suggestion is made here.",
         "history": "Payments to this counter account have so far been posted to settlement accounts (customers, vendors, employees, taxes). Match the transaction with a document or create one for it, no AI suggestion is computed here.",
         "institution": "Payment to the tax office, social security administration or a health insurer. Match it with the assessment or advance, no AI suggestion is computed here.",
         "known_partner": "The counterparty account belongs to a known customer or vendor. Match the transaction with their document or create one, no AI suggestion is computed here."

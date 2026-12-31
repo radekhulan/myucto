@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Ai;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Accounting\Bank\BankMessageNormalizer;
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use PDO;
 
@@ -19,10 +20,11 @@ use PDO;
  * s dokladem, vytvoření dokladu z pohybu nebo vyžádání dokladu.
  *
  * Pořadí signálů:
- *  1. historie zaúčtování téže protistrany — rozhoduje, převažuje-li zúčtovací účet,
+ *  1. platba kartou (mimo výběr a poplatek): patří k ní účtenka;
+ *  2. historie zaúčtování téže protistrany — rozhoduje, převažuje-li zúčtovací účet,
  *     a naopak vyřadí partnera, se kterým se účtuje rovnou do nákladů (nájem bez faktur);
- *  2. účet u ČNB (0710) — finanční úřad, ČSSZ, zdravotní pojišťovny;
- *  3. účet známého dodavatele nebo odběratele z adresáře (`client_bank_accounts`).
+ *  3. účet u ČNB (0710) — finanční úřad, ČSSZ, zdravotní pojišťovny;
+ *  4. účet známého dodavatele nebo odběratele z adresáře (`client_bank_accounts`).
  */
 final class BankSettlementCaseDetector
 {
@@ -35,10 +37,13 @@ final class BankSettlementCaseDetector
 
     /**
      * @param array<string,mixed> $tx řádek `bank_transactions`
-     * @return string|null důvod (`history`, `institution`, `known_partner`), nebo null
+     * @return string|null důvod (`card`, `history`, `institution`, `known_partner`), nebo null
      */
     public function reason(int $supplierId, array $tx): ?string
     {
+        if ($this->isCardPurchase($tx)) {
+            return 'card';
+        }
         $account = trim((string) ($tx['counterparty_account'] ?? ''));
         if ($account === '') {
             return null;
@@ -55,6 +60,21 @@ final class BankSettlementCaseDetector
             return 'institution';
         }
         return $this->knownPartner($supplierId, $account, $bank) ? 'known_partner' : null;
+    }
+
+    /**
+     * Platba kartou je nákup, ke kterému patří účtenka, kontace plyne z ní. Výběr hotovosti
+     * a poplatek doklad nemají.
+     *
+     * @param array<string,mixed> $tx
+     */
+    private function isCardPurchase(array $tx): bool
+    {
+        if ((float) ($tx['amount'] ?? 0) >= 0 || trim((string) ($tx['card_last4'] ?? '')) === '') {
+            return false;
+        }
+        $text = BankMessageNormalizer::normalize(($tx['description'] ?? '') . ' ' . ($tx['counterparty_name'] ?? ''));
+        return preg_match('/\\b(vyber|vybery|bankomat|bankomatu|atm|cash|poplat\\w*|fee|cashback)\\b/', $text) !== 1;
     }
 
     /** @return array{total:int,settlement:int} */

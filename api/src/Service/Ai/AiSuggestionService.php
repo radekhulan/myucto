@@ -443,6 +443,22 @@ final class AiSuggestionService
         return $stmt->fetchColumn() !== false;
     }
 
+    /**
+     * Důvod, proč by se na pohyb dnes AI už neptala: patří k dokladu, nebo ho řeší pravidlo.
+     * Starší návrh pak jen zdržuje.
+     */
+    public function outdatedBankReason(int $supplierId, int $txId): ?string
+    {
+        $tx = $this->bankTransaction($supplierId, $txId);
+        if ($tx === null) {
+            return null;
+        }
+        if ($this->awaitsDocument($supplierId, $tx) || $this->settlementCases->reason($supplierId, $tx) !== null) {
+            return 'awaits_document';
+        }
+        return $this->matchesActiveRule($supplierId, $tx) ? 'rule_matched' : null;
+    }
+
     private function hasLiveEntry(int $supplierId, int $txId): bool
     {
         $stmt = $this->db->pdo()->prepare(

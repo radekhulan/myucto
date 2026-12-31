@@ -90,6 +90,10 @@ final class HiddenOuterTransaction extends PDO
 
     public function exec(string $statement): int|false
     {
+        // Izolaci nejde měnit uvnitř transakce, kterou drží test; bez ní by příkaz platil pro další.
+        if ($this->depth === 0 && stripos(ltrim($statement), 'SET TRANSACTION') === 0) {
+            return 0;
+        }
         return $this->inner->exec($statement);
     }
 

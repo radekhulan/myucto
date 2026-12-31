@@ -1550,8 +1550,8 @@ final class StatementMatcher
             if ($remaining <= 0.005) {
                 continue;
             }
-            if (\MyInvoice\Service\Bank\Card\CardPaymentCandidates::isOtherCard($cardLast4, $r['card_last4'] ?? null)) {
-                continue; // doklad jiné karty — koncovka přebíjí podobnost názvu
+            if ($this->cardCandidates()->isOtherCard($supplierId, $cardLast4, $r['card_last4'] ?? null)) {
+                continue; // doklad jiné karty firmy — koncovka přebíjí podobnost názvu
             }
             $m = $this->expectedMatch($remaining, (string) ($r['currency'] ?? self::LOCAL_CURRENCY), (float) ($r['exchange_rate'] ?: 0), $txCurrency, null, $cardLast4 !== null, $original);
             if ($m === null || abs($absAmount - $m['expected']) > $m['exact']) {
@@ -1677,9 +1677,10 @@ final class StatementMatcher
      * Jediný doklad se STEJNOU koncovkou, sedící částkou a datem se spáruje
      * automaticky. Doklad placený kartou bez koncovky je jen návrh ke kontrole, a to
      * pouze tehdy, když si ho nemůže nárokovat pohyb jiné karty se stejnou částkou.
-     * Doklad s jinou koncovkou kandidátem není nikdy (viz CardPaymentCandidates).
-     */
-    /**
+     * Doklad s koncovkou, kterou banka firmy nezná (platba telefonem), se páruje jen při
+     * shodě obchodníka nebo naučeného čísla zařízení, jinak jde ke kontrole. Doklad jiné
+     * karty firmy kandidátem není nikdy (viz CardPaymentCandidates).
+     *
      * @param list<string> $merchantNames
      * @param array{amount: float, currency: string, tx_amount: float}|null $original
      */
@@ -1702,7 +1703,7 @@ final class StatementMatcher
             if ($this->isAdvancePaymentForFinal($supplierId, (int) $r['id'], $absAmount)) {
                 continue;
             }
-            if (($r['card_last4'] ?? null) === $last4) {
+            if (($r['card_last4'] ?? null) === $last4 || $cards->isAliasOf($supplierId, $last4, $r['card_last4'] ?? null)) {
                 $strong[] = $r;
             } else {
                 $weak[] = $r;
@@ -1726,13 +1727,25 @@ final class StatementMatcher
             }
             return $this->pairCardDocument($pdo, $supplierId, $transactionId, $pi, $absAmount, $postedAt, $last4, 90);
         }
+        $foreignNumber = false;
+        foreach ($weak as $r) {
+            $foreignNumber = $foreignNumber || ($r['card_last4'] ?? null) !== null;
+        }
+        if ($foreignNumber) {
+            // Na účtence je číslo, které firma z banky nezná: může jít o zařízení, ale i o cizí
+            // kartu. Rozhoduje obchodník, samotná částka a datum stačí jen na návrh.
+            $named = $this->matchPurchaseByCardMerchant($pdo, $supplierId, $last4, $absAmount, $postedAt, $transactionId, $txCurrency, $merchantNames, $original, $merchantKey);
+            if ($named !== null) {
+                return $named;
+            }
+        }
         if (count($weak) === 1
             && $cards->competingTransactions($supplierId, $transactionId, $last4, $absAmount, $postedAt, false) === 0
             && $cards->competingTransactions($supplierId, $transactionId, $last4, $absAmount, $postedAt, true) === 0) {
             // Doklad placený kartou bez koncovky, částka sedí na haléř ve stejné měně a o tutéž
             // částku nesoupeří žádný jiný volný pohyb kartou: není co hádat, páruje se.
             // Doklad si zároveň zapamatuje koncovku, příště jde silnou větví.
-            if ($weak[0]['exact_amount']) {
+            if ($weak[0]['exact_amount'] && !$foreignNumber) {
                 return $this->pairCardDocument($pdo, $supplierId, $transactionId, $weak[0], $absAmount, $postedAt, $last4, 70, true);
             }
             return [
@@ -1753,7 +1766,7 @@ final class StatementMatcher
     }
 
     /**
-     * Pohyb kartou → doklad bez koncovky karty, jehož dodavatel je obchodník z pohybu.
+     * Pohyb kartou → doklad bez koncovky známé karty, jehož dodavatel je obchodník z pohybu.
      *
      * Doklad, na kterém karta nestojí (Google Pay přečtený jako jiný způsob úhrady), se
      * spáruje automaticky, jen když sedí všechno ostatní: název dodavatele sdílí významné
@@ -1780,7 +1793,7 @@ final class StatementMatcher
             ? (new \MyInvoice\Service\Bank\Card\CardMerchantMap($this->db))->clientsFor($supplierId, $merchantKey)
             : [];
         $named = [];
-        foreach ($cards->merchantDocuments($supplierId, $postedAt) as $r) {
+        foreach ($cards->merchantDocuments($supplierId, $last4, $postedAt) as $r) {
             $remaining = round((float) $r['amount_to_pay'] - (float) ($r['settled_amount'] ?? 0.0), 2);
             if ($remaining <= 0.005) {
                 continue;
@@ -2026,7 +2039,7 @@ final class StatementMatcher
                 if (strtoupper((string) $candidate['currency']) !== $currency) {
                     continue;
                 }
-                if (\MyInvoice\Service\Bank\Card\CardPaymentCandidates::isOtherCard($cardLast4, $candidate['card_last4'] ?? null)) {
+                if ($this->cardCandidates()->isOtherCard($supplierId, $cardLast4, $candidate['card_last4'] ?? null)) {
                     continue;
                 }
                 $settledAmount = round((float) $candidate['settled_amount'], 2);
@@ -2059,10 +2072,9 @@ final class StatementMatcher
                 return ['status' => 'unmatched', 'reason' => 'ambiguous_amount_date_match'];
             }
             $alreadyPaid = (string) $pi['status'] === 'paid';
-            if ($alreadyPaid && (
-                (string) ($pi['paid_at'] ?? '') !== $postedAt
-                || $this->nameSimilarity($counterpartyName, (string) $pi['vendor_name']) <= 0.0
-            )) {
+            $unknownCard = $this->cardCandidates()->hasUnknownNumber($supplierId, $cardLast4, $pi['card_last4'] ?? null);
+            if (($alreadyPaid && (string) ($pi['paid_at'] ?? '') !== $postedAt)
+                || (($alreadyPaid || $unknownCard) && $this->nameSimilarity($counterpartyName, (string) $pi['vendor_name']) <= 0.0)) {
                 $this->rollBack($pdo);
                 return [
                     'status' => 'unmatched',
