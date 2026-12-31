@@ -279,6 +279,50 @@ final class PayrollAnnualDocumentBatchRepository
         return is_array($row) ? $this->normalizeBatch($row) : null;
     }
 
+    /**
+     * Poslední hromadné dávky roku, které účetní ještě potřebuje vidět: běží,
+     * nebo po nich zůstal někdo bez dokladu. Komu doklad mezitím vznikl jinak,
+     * ten dávku otevřenou nedrží.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function unresolved(int $supplierId, int $taxYear): array
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT batch.*
+               FROM payroll_annual_document_batches batch
+              WHERE batch.supplier_id = ? AND batch.tax_year = ? AND batch.scope = "all"
+                AND NOT EXISTS (
+                    SELECT 1 FROM payroll_annual_document_batches newer
+                     WHERE newer.supplier_id = batch.supplier_id
+                       AND newer.tax_year = batch.tax_year
+                       AND newer.document_kind = batch.document_kind
+                       AND newer.scope = "all" AND newer.id > batch.id
+                )
+                AND (batch.status <> "completed" OR EXISTS (
+                    SELECT 1 FROM payroll_annual_document_batch_items item
+                     WHERE item.supplier_id = batch.supplier_id AND item.batch_id = batch.id
+                       AND (item.status = "failed"
+                            OR (item.status = "skipped"
+                                AND item.last_error_code = "annual_settlement_blocked"))
+                       AND NOT EXISTS (
+                           SELECT 1
+                             FROM payroll_generated_documents document
+                             JOIN payroll_annual_document_revisions annual
+                               ON annual.supplier_id = document.supplier_id
+                              AND annual.id = document.annual_revision_id
+                            WHERE document.supplier_id = item.supplier_id
+                              AND document.employee_id = item.employee_id
+                              AND document.document_kind = batch.document_kind
+                              AND annual.tax_year = batch.tax_year
+                       )
+                ))
+              ORDER BY batch.id DESC'
+        );
+        $statement->execute([$supplierId, $taxYear]);
+        return array_map($this->normalizeBatch(...), $statement->fetchAll(PDO::FETCH_ASSOC));
+    }
+
     /** @return array{items:list<array<string,mixed>>,total:int} */
     public function items(
         int $supplierId,
@@ -471,10 +515,10 @@ final class PayrollAnnualDocumentBatchRepository
     }
 
     /** @param array<string,mixed> $claim */
-    public function fail(array $claim, string $errorCode, string $message): void
+    public function fail(array $claim, string $errorCode, string $message, bool $retryable = true): void
     {
         $attemptNo = (int) $claim['attempt_count'];
-        $retry = $attemptNo < self::MAX_ATTEMPTS;
+        $retry = $retryable && $attemptNo < self::MAX_ATTEMPTS;
         $availableAt = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))
             ->modify('+' . min(3600, 30 * (2 ** max(0, $attemptNo - 1))) . ' seconds')
             ->format('Y-m-d H:i:s');

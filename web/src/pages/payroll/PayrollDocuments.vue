@@ -21,6 +21,7 @@ import {
   type PayrollTaxCertificateGenerationPayload,
 } from '@/api/payroll'
 import { apiErrorMessage } from '@/api/errors'
+import { isAnnualBatchDismissed, rememberAnnualBatchDismissed } from '@/utils/annualBatchDismissal'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import {
@@ -297,7 +298,11 @@ const batchNoIncome = computed(() =>
  * Doménová chyba nese větu pro uživatele (tutéž ukáže vystavení po jednom),
  * ostatní výjimky jsou technické a řeší je podpora.
  */
-function workerFailure(item: { last_error_code: string | null; last_error_message: string | null }): {
+function workerFailure(item: {
+  last_error_code: string | null
+  last_error_message: string | null
+  employee_id?: number | null
+}): {
   reason: string
   link: { to: string; label: string; icon: string }
 } {
@@ -311,6 +316,8 @@ function workerFailure(item: { last_error_code: string | null; last_error_messag
       ? { to: '/admin/settings', label: t('payroll.documents.open_company_settings'), icon: ICONS.link }
       : paymentMissing
         ? { to: '/payroll/payments', label: t('payroll.documents.open_payments'), icon: ICONS.link }
+        : known && item.employee_id
+          ? { to: `/payroll/people/${item.employee_id}`, label: t('payroll.documents.open_person'), icon: ICONS.link }
         : { to: '/admin/support', label: t('nav.support'), icon: ICONS.help },
   }
 }
@@ -336,6 +343,7 @@ function clearAnnualBatchPoll(): void {
 
 /** Zavře jen zprávu v prohlížeči. Dávka na serveru běží dál. */
 function dismissAnnualBatch(): void {
+  if (annualBatch.value?.status === 'completed') rememberAnnualBatchDismissed(annualBatch.value.id)
   clearAnnualBatchPoll()
   annualBatch.value = null
   annualBatchItems.value = []
@@ -380,6 +388,32 @@ async function pollAnnualBatch(loadItems = false): Promise<void> {
     annualBatchPollTimer = setTimeout(() => void pollAnnualBatch(), 2500)
   } catch (error) {
     toast.error(apiErrorMessage(error, t('payroll.documents.batch_annual.poll_failed')))
+  }
+}
+
+async function showUnresolvedAnnualBatch(): Promise<void> {
+  const requestedYear = year.value
+  if (annualBatch.value !== null) {
+    if (annualBatch.value.tax_year === requestedYear) {
+      if (annualBatchPollTimer === null && annualBatchOpen.value) await pollAnnualBatch()
+      return
+    }
+    clearAnnualBatchPoll()
+    annualBatch.value = null
+    annualBatchItems.value = []
+  }
+  try {
+    const batches = await payrollApi.unresolvedAnnualDocumentBatches(requestedYear)
+    if (year.value !== requestedYear || annualBatch.value !== null || enqueuingAnnualKind.value !== null) return
+    const batch = batches.find(row =>
+      row.document_kind !== 'annual_settlement_result' && !isAnnualBatchDismissed(row.id))
+    if (!batch) return
+    batchScope.value = 'all'
+    annualBatch.value = batch
+    await loadAnnualBatchItems(batch.id)
+    if (batch.status !== 'completed') await pollAnnualBatch()
+  } catch {
+    // Zpráva o dávce je doplněk seznamu; její výpadek seznam nezastaví.
   }
 }
 
@@ -619,6 +653,7 @@ async function load(): Promise<void> {
         annualItems.value = loaded.items
         total.value = loaded.total
         void loadSecureLinksFor(loaded.items)
+        void showUnresolvedAnnualBatch()
       }
     }
   } catch (error) {
@@ -1984,7 +2019,7 @@ onBeforeUnmount(() => {
                   </span>
                 </td>
                 <td v-if="tbl.isVisible('employee')" class="px-4 py-3 text-neutral-600">{{ item.employee_name || t('payroll.documents.company') }}</td>
-                <td v-if="tbl.isVisible('office')" class="px-4 py-3 text-neutral-600">{{ item.office_name || (item.tax_year ? String(item.tax_year) : t('payroll.documents.company')) }}</td>
+                <td v-if="tbl.isVisible('office')" class="px-4 py-3 text-neutral-600">{{ item.office_name || (item.tax_year ? '–' : t('payroll.documents.company')) }}</td>
                 <td v-if="tbl.isVisible('revision')" class="px-4 py-3 text-neutral-600">{{ item.annual_revision_no ?? item.revision_no ?? '—' }}</td>
                 <td v-if="tbl.isVisible('document_revision')" class="px-4 py-3 text-neutral-600">{{ item.document_revision_no ?? '—' }}</td>
                 <td v-if="tbl.isVisible('created')" class="whitespace-nowrap px-4 py-3 text-neutral-600">{{ formatCreated(item.created_at) }}</td>
@@ -2108,7 +2143,7 @@ onBeforeUnmount(() => {
             </div>
             <div>
               <dt class="text-neutral-500">{{ t('payroll.documents.office') }}</dt>
-              <dd class="mt-0.5 text-neutral-800">{{ item.office_name || (item.tax_year ? String(item.tax_year) : t('payroll.documents.company')) }}</dd>
+              <dd class="mt-0.5 text-neutral-800">{{ item.office_name || (item.tax_year ? '–' : t('payroll.documents.company')) }}</dd>
             </div>
             <div>
               <dt class="text-neutral-500">{{ t('payroll.documents.document_revision') }}</dt>

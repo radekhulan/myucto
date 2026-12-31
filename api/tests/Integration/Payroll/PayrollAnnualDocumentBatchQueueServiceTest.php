@@ -224,6 +224,47 @@ final class PayrollAnnualDocumentBatchQueueServiceTest extends TestCase
      * Osoba, která potvrzení za rok už má, se PŘESKAKUJE. Nahrazení je oprava
      * s povinným důvodem a ten za účetní vymyslet nelze — proto ne selhání.
      */
+    public function testUnresolvedBatchStaysVisibleUntilEveryoneHasTheDocument(): void
+    {
+        [$employeeId] = $this->approvedYear(2026, 1);
+        $kind = PayrollDocumentKind::TaxableIncomeAdvanceCertificate;
+        $batch = $this->queue->enqueue($this->supplierId, 2026, $kind, 'all', null, null);
+
+        self::assertSame([(int) $batch['id']], array_column($this->queue->unresolved($this->supplierId, 2026), 'id'));
+        self::assertSame([], $this->queue->unresolved($this->supplierId, 2025));
+
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_annual_document_batch_items SET status = "failed" WHERE supplier_id = ? AND batch_id = ?',
+        )->execute([$this->supplierId, $batch['id']]);
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_annual_document_batches SET status = "completed", failed_count = 1 WHERE supplier_id = ? AND id = ?',
+        )->execute([$this->supplierId, $batch['id']]);
+        self::assertSame([(int) $batch['id']], array_column($this->queue->unresolved($this->supplierId, 2026), 'id'));
+
+        $this->archivedCertificate($employeeId, 2026);
+        self::assertSame([], $this->queue->unresolved($this->supplierId, 2026));
+    }
+
+    public function testMissingDataFailsAtOnceAndDoesNotKeepTheBatchOpen(): void
+    {
+        $this->approvedYear(2026, 1);
+        $batch = $this->queue->enqueue(
+            $this->supplierId,
+            2026,
+            PayrollDocumentKind::PayrollSheet,
+            'all',
+            null,
+            null,
+        );
+        $claim = $this->batches->claimNext();
+        self::assertNotNull($claim);
+        $this->batches->fail($claim, 'render_domain_exception', 'Na kartě chybí rodné číslo.', false);
+
+        $detail = $this->queue->detail($this->supplierId, (int) $batch['id']);
+        self::assertSame('completed', $detail['status']);
+        self::assertSame(1, $detail['failed_count']);
+    }
+
     public function testExistingCertificateIsRecognisedBeforeAnythingIsRendered(): void
     {
         $employees = $this->approvedYear(2026, 1);

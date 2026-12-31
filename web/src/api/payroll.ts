@@ -11666,6 +11666,10 @@ export const payrollApi = {
       },
     ).then(response => response.data.batch)
   },
+  unresolvedAnnualDocumentBatches: (year: number) =>
+    api.get<{ batches: PayrollAnnualDocumentBatch[] }>(
+      `/payroll/documents/annual-batches/unresolved/${year}`,
+    ).then(response => response.data.batches),
   annualDocumentBatch: (batchId: number) =>
     api.get<{ batch: PayrollAnnualDocumentBatch }>(
       `/payroll/documents/annual-batches/${batchId}`,

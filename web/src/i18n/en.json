@@ -8106,7 +8106,8 @@
       "worker_failure": "The document or archive could not be completed. The exact cause has not been identified. You can retry; if the error persists, contact support and include the technical details below.",
       "worker_failure_technical": "Technical details for support",
       "open_company_settings": "Open company settings",
-      "open_payments": "Open payroll payments"
+      "open_payments": "Open payroll payments",
+      "open_person": "Open employee record"
     },
     "annual_settlement": {
       "unsaved_changes": "Save changes before settling. The preview will then be recalculated.",

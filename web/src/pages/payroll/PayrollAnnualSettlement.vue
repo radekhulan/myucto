@@ -38,6 +38,7 @@ import {
   type PayrollDocument,
 } from '@/api/payroll'
 import { apiErrorMessage } from '@/api/errors'
+import { isAnnualBatchDismissed, rememberAnnualBatchDismissed } from '@/utils/annualBatchDismissal'
 import PayrollJmhzReturnBar from '@/pages/payroll/PayrollJmhzReturnBar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
@@ -1287,6 +1288,29 @@ function dismissBulk(): void {
   bulkItems.value = []
 }
 
+function closeBulkReport(): void {
+  if (bulkBatch.value?.status === 'completed') rememberAnnualBatchDismissed(bulkBatch.value.id)
+  dismissBulk()
+}
+
+async function showUnresolvedBulk(): Promise<void> {
+  const requestedYear = year.value
+  const sequence = yearSequence
+  if (bulkBatch.value !== null) return
+  try {
+    const batches = await payrollApi.unresolvedAnnualDocumentBatches(requestedYear)
+    if (sequence !== yearSequence || bulkBatch.value !== null || bulkEnqueuing.value) return
+    const batch = batches.find(row =>
+      row.document_kind === 'annual_settlement_result' && !isAnnualBatchDismissed(row.id))
+    if (!batch) return
+    bulkBatch.value = batch
+    await loadBulkItems(batch.id)
+    if (batch.status !== 'completed') await pollBulk()
+  } catch {
+    // Zpráva o dávce je doplněk seznamu; její výpadek seznam nezastaví.
+  }
+}
+
 async function loadBulkItems(batchId: number): Promise<void> {
   const loaded: PayrollAnnualDocumentBatchItem[] = []
   let nextOffset = 0
@@ -1405,6 +1429,7 @@ watch(year, () => {
   bulkSelected.value = new Set()
   dismissBulk()
   void load()
+  void showUnresolvedBulk()
 })
 
 // Změna zúžení mění obsah seznamu, takže stránka musí na začátek — jinak by
@@ -1473,6 +1498,7 @@ onMounted(async () => {
   // Zúžení z odkazu má přednost před uloženým výchozím pohledem.
   if (queryState === null && await saved.applyDefaultIfAny()) return
   await load()
+  await showUnresolvedBulk()
 })
 </script>
 
@@ -1544,7 +1570,7 @@ onMounted(async () => {
           type="button"
           data-test="annual-settlement-bulk-dismiss"
           :class="[btnOutline('neutral'), 'whitespace-nowrap']"
-          @click="dismissBulk"
+          @click="closeBulkReport"
         >
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path :d="ICONS.x" />

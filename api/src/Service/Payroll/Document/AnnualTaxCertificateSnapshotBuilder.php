@@ -1450,7 +1450,7 @@ class AnnualTaxCertificateSnapshotBuilder
         $to = sprintf('%04d-12-31', $taxYear);
         $identities = $this->db->pdo()->prepare(
             'SELECT id, full_name, first_name, last_name, birth_surname,
-                    effective_from, effective_to
+                    citizenship_country_code, effective_from, effective_to
                FROM payroll_person_identity_history
               WHERE supplier_id = ? AND employee_id = ?
                 AND effective_from <= ?
@@ -1527,9 +1527,11 @@ class AnnualTaxCertificateSnapshotBuilder
         $fetchedIdentifier = $identifier->fetch(PDO::FETCH_ASSOC);
         if ($fetchedIdentifier === false
             && $taxResidence['status'] === TaxResidence::CzechResident->value
+            && in_array($currentIdentity['citizenship_country_code'] ?? null, [null, '', 'CZ'], true)
         ) {
             throw new \DomainException(
-                'Pro daňové potvrzení českého rezidenta chybí rodné číslo.',
+                'Na kartě zaměstnance chybí rodné číslo. Doplňte ho a potvrzení vystavte znovu.'
+                . ' U cizince, který české rodné číslo nemá, doplňte státní občanství.',
             );
         }
         $identifierLabel = 'Rodné číslo';
@@ -1554,7 +1556,7 @@ class AnnualTaxCertificateSnapshotBuilder
                 || preg_match('/^\d{4}-\d{2}-\d{2}$/D', $birthDate) !== 1
             ) {
                 throw new \DomainException(
-                    'Pro daňové potvrzení nerezidenta chybí rodné číslo i datum narození.',
+                    'Na kartě zaměstnance chybí rodné číslo i datum narození.',
                 );
             }
             $identifierLabel = 'Datum narození';

@@ -8106,7 +8106,8 @@
       "worker_failure": "Dokument nebo archiv se nepodařilo dokončit. Přesný důvod zatím není určen. Můžete zkusit opakování; pokud chyba přetrvává, obraťte se na podporu a přiložte technické podrobnosti níže.",
       "worker_failure_technical": "Technické podrobnosti pro podporu",
       "open_company_settings": "Otevřít nastavení firmy",
-      "open_payments": "Otevřít platby mezd"
+      "open_payments": "Otevřít platby mezd",
+      "open_person": "Otevřít kartu zaměstnance"
     },
     "annual_settlement": {
       "unsaved_changes": "Před zúčtováním uložte změny. Náhled se pak přepočítá.",

@@ -91,6 +91,12 @@ final class PayrollAnnualDocumentBatchQueueService
         return $this->batches->detail($supplierId, $batchId);
     }
 
+    /** @return list<array<string,mixed>> */
+    public function unresolved(int $supplierId, int $taxYear): array
+    {
+        return $this->batches->unresolved($supplierId, $taxYear);
+    }
+
     /** @return array{items:list<array<string,mixed>>,total:int} */
     public function items(int $supplierId, int $batchId, int $limit, int $offset): array
     {
@@ -193,6 +199,9 @@ final class PayrollAnnualDocumentBatchQueueService
                 $claim,
                 self::errorCode($exception),
                 $exception->getMessage(),
+                // Chybějící údaj další pokus nedoplní a otevřená dávka by
+                // zbytečně blokovala vystavení ostatních dokumentů.
+                !$exception instanceof \DomainException,
             );
             $outcome = 'failed';
         }

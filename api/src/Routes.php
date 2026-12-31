@@ -1809,6 +1809,10 @@ final class Routes
                 [PayrollAnnualDocumentBatchAction::class, 'enqueue'],
             );
             $g->get(
+                '/documents/annual-batches/unresolved/{year:[0-9]{4}}',
+                [PayrollAnnualDocumentBatchAction::class, 'unresolved'],
+            );
+            $g->get(
                 '/documents/annual-batches/{batchId:[0-9]+}',
                 [PayrollAnnualDocumentBatchAction::class, 'detail'],
             );
