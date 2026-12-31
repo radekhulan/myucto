@@ -1639,16 +1639,21 @@ function readinessFindingMessage(finding: PayrollRunReadinessFinding): string {
   }
   if (findingCount(finding) > 1 && finding.entities.length > 0) {
     const prefix = splitPersonPrefix(finding.message)
-    if (prefix !== null && finding.entities.some(entity => entity.label === prefix.label)) return prefix.rest
+    if (prefix !== null && finding.entities.some(entity => entityLabelMatches(entity, prefix.label))) return prefix.rest
   }
   return finding.message
+}
+
+/** Popisek záznamu nese za jménem i osobní číslo: „Jana Nováková (ZAM-12)“. */
+function entityLabelMatches(entity: ReadinessEntity, name: string): boolean {
+  return entity.label === name || (entity.label ?? '').startsWith(`${name} (`)
 }
 
 /** Text u záznamu jen tehdy, když říká něco jiného než společná věta nálezu. */
 function readinessEntityMessage(finding: PayrollRunReadinessFinding, entity: ReadinessEntity): string | null {
   if (!entity.message || entity.message === finding.message) return null
   const prefix = splitPersonPrefix(entity.message)
-  if (prefix === null || prefix.label !== entity.label) return entity.message
+  if (prefix === null || !entityLabelMatches(entity, prefix.label)) return entity.message
   const common = splitPersonPrefix(finding.message)
   return prefix.rest === (common?.rest ?? finding.message) ? null : entity.message
 }

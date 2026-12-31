@@ -2375,8 +2375,8 @@ describe('PayrollRuns', () => {
         count: 3,
         entity_total: 3,
         entities: [
-          entity(1, 'Syntetická Alena', `Syntetická Alena: ${sentence}`),
-          entity(2, 'Syntetický Bořek', `Syntetický Bořek: ${sentence}`),
+          entity(1, 'Syntetická Alena (ZAM-1)', `Syntetická Alena: ${sentence}`),
+          entity(2, 'Syntetický Bořek (ZAM-2)', `Syntetický Bořek: ${sentence}`),
           entity(3, 'Syntetický Cyril', 'Syntetický Cyril: Podání bylo odmítnuto.'),
         ],
         requires_override: true,
