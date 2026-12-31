@@ -1406,7 +1406,12 @@ final class PayrollPersonProfileRepository
                         ? "Zápočtem se čistá mzda nevyplácí, takže k {$boundary} "
                             . 'musí být podíl hotovosti i bankovní cíle nulové. '
                             . 'Vynulujte je, nebo zvolte jiný způsob výplaty.'
-                        : "Rozdělení výplaty není k {$boundary} přesně 100 %."
+                        : sprintf(
+                            'K %s dává podíl hotovosti a aktivních účtů %s %%, musí dát 100 %%. '
+                            . 'Upravte podíly, nebo nastavte „Rozdělení platí od“ na den, od kterého účet platí.',
+                            (new \DateTimeImmutable($boundary))->format('j. n. Y'),
+                            rtrim(rtrim(number_format(($cashBasisPoints + $accountBasisPoints) / 100, 2, ',', ''), '0'), ','),
+                        )
                 );
             }
         }

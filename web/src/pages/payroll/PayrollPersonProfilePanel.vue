@@ -547,8 +547,14 @@ const payoutAccountOptions = computed<{ value: number; label: string; secondary?
  * a pravidlo „zbytek čisté mzdy". Dřív zůstala hotovost 100 % i pravidlo
  * „Hotově" a karta s výplatou na účet vyplácela dál hotově.
  */
+let storedPayout: { method: PayrollPayoutMethod | null, effectiveOn: string | null } = { method: null, effectiveOn: null }
+
 function onPayoutMethodChange(method: PayrollPayoutMethod | null) {
   const accounts = form.accounts.filter(account => account.is_active && !account.deleted)
+  // Nové rozdělení platí ode dneška; ke staršímu dni by ho nový účet nepokryl.
+  form.payout_effective_on = method === storedPayout.method && storedPayout.effectiveOn !== null
+    ? storedPayout.effectiveOn
+    : todayIso()
   if (method === 'bank') {
     form.cash_allocation_basis_points = 0
     if (accounts.length === 1) accounts[0].allocation_basis_points = 10000
@@ -980,6 +986,7 @@ function hydrate(value: PayrollPersonProfile) {
   form.partner_settlement_account_code = value.partner_settlement_account_code ?? ''
   form.cash_allocation_basis_points = value.cash_allocation_basis_points
   form.payout_effective_on = value.payout_effective_on ?? value.payout_default_effective_on ?? todayIso()
+  storedPayout = { method: value.payout_method, effectiveOn: form.payout_effective_on }
   form.secure_delivery_channel = value.secure_delivery_channel
   form.row_version = value.row_version
   form.identity_history = value.identity_history.map(row => ({

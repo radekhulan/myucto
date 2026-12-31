@@ -1,3 +1,4 @@
+import { appIsoDate } from '@/utils/date'
 import { providePersonCardSave, type PersonCardSaveRegistry } from '@/pages/payroll/personCardSave'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -646,6 +647,27 @@ describe('PayrollPersonProfilePanel', () => {
     // Není co rozdělovat, takže se pole nenabízí a místo něj stojí důvod.
     expect(wrapper.find('[data-test="cash-allocation"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('payroll.people.profile.cash_allocation_settlement')
+  })
+
+  it('po změně způsobu výplaty platí nové rozdělení ode dneška, návrat obnoví uložené datum', async () => {
+    const wrapper = await mountedPanel()
+    await openPayout(wrapper)
+    const select = wrapper.findAllComponents({ name: 'SearchableSelect' })
+      .find(component => component.attributes('data-test') === 'payout-method')!
+    const original = select.props('modelValue')
+    const date = () => wrapper.findAllComponents({ name: 'DateInput' })
+      .find(component => component.element.closest('label')?.textContent?.includes('payout_effective_on'))!
+      .props('modelValue')
+    const stored = date()
+    expect(stored).not.toBe(appIsoDate())
+
+    select.vm.$emit('update:modelValue', original === 'cash' ? 'bank' : 'cash')
+    await flushPromises()
+    expect(date()).toBe(appIsoDate())
+
+    select.vm.$emit('update:modelValue', original)
+    await flushPromises()
+    expect(date()).toBe(stored)
   })
 
   /** Účet zápočtu se opisoval ručně; osnovu má nabídnout aplikace. */

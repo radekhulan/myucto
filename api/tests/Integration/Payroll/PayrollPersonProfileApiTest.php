@@ -777,7 +777,7 @@ final class PayrollPersonProfileApiTest extends TestCase
         self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
         $warnings = $this->json($response)['profile']['payout_warnings'];
         self::assertCount(1, $warnings);
-        self::assertStringContainsString('2026-07-01', (string) $warnings[0]);
+        self::assertStringContainsString('1. 7. 2026', (string) $warnings[0]);
         self::assertSame(1, $this->profileRowCount($this->employeeId));
     }
 
@@ -807,7 +807,7 @@ final class PayrollPersonProfileApiTest extends TestCase
 
         self::assertSame(422, $response->getStatusCode());
         self::assertStringContainsString(
-            '2026-07-01',
+            '1. 7. 2026',
             (string) $this->json($response)['error']['message'],
         );
         self::assertSame(0, $this->profileRowCount($this->employeeId));
