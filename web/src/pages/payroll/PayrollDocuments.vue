@@ -3,6 +3,7 @@ import TabIcon from '@/components/ui/TabIcon.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { separateTaxKey } from '@/utils/separateTaxBase'
+import { formatUtcDateTime } from '@/composables/useFormat'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   payrollApi,
@@ -852,6 +853,23 @@ async function generateTaxCertificate(
 const sendingPayslipsRevisionId = ref<number | null>(null)
 const payslipDelivery = ref<PayrollRevisionPayslipDeliveryResult | null>(null)
 
+async function refreshDeliveryStates(requestedPeriod: string): Promise<void> {
+  const sequence = loadSequence
+  try {
+    const loaded = await payrollApi.listDocuments(
+      requestedPeriod,
+      { limit: pageSize, offset: offset.value },
+      focusPersonId.value ?? undefined,
+    )
+    if (sequence !== loadSequence || activeTab.value !== 'monthly') return
+    data.value = loaded
+    total.value = loaded.total
+    await loadSecureLinksFor(loaded.items)
+  } catch {
+    // Pásky jsou zařazené; stav se dotáhne při dalším načtení stránky.
+  }
+}
+
 async function sendRevisionPayslips(revision: PayrollDocumentList['revisions'][number]): Promise<void> {
   if (sendingPayslipsRevisionId.value !== null) return
   if (!window.confirm(t('payroll.documents.payslip_delivery.confirm', {
@@ -869,6 +887,7 @@ async function sendRevisionPayslips(revision: PayrollDocumentList['revisions'][n
         queued: result.queued,
         already: result.already_queued,
       }))
+      await refreshDeliveryStates(requestedPeriod)
     }
   } catch (error) {
     showSecureDeliveryError(error, t('payroll.documents.payslip_delivery.failed'), requestedPeriod)
@@ -1223,7 +1242,7 @@ function secureDeliveryStatusText(item: PayrollDocument): string {
     return t(`payroll.documents.secure_delivery.status.${state === 'queued' && retrying ? 'retrying' : state}`)
   }
   if (latest?.sent_at) {
-    return t('payroll.documents.secure_delivery.status.sent', { date: formatCreated(latest.sent_at) })
+    return t('payroll.documents.secure_delivery.status.sent', { date: formatUtcDateTime(latest.sent_at) })
   }
   if (delivery?.secure_link_sent_at) {
     return t('payroll.documents.secure_delivery.status.sent', { date: formatCreated(delivery.secure_link_sent_at) })

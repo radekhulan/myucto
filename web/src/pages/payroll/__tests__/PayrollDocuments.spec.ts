@@ -1535,8 +1535,10 @@ describe('PayrollDocuments', () => {
     const wrapper = mount(PayrollDocuments)
     await flushPromises()
 
+    const loadsBefore = m.listDocuments.mock.calls.length
     await wrapper.get('[data-test="send-revision-payslips"]').trigger('click')
     await flushPromises()
+    expect(m.listDocuments.mock.calls.length).toBe(loadsBefore + 1)
 
     expect(confirmSpy).toHaveBeenCalledOnce()
     expect(m.sendRevisionPayslips).toHaveBeenCalledWith(11, 12)
