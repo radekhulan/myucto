@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useId } from 'vue'
+import { promptDialog } from '@/composables/useConfirmDialog'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { advanceCanonicalDomainLoginSession, canonicalDomainLoginSessionCsrf } from '@/security/domainLogin'
@@ -226,7 +227,13 @@ async function add() {
 }
 
 async function rename(item: PasskeyCredential) {
-  const next = window.prompt(t('passkeys.rename_prompt'), item.label)?.trim()
+  const next = await promptDialog({
+    title: t('passkeys.rename'),
+    message: t('passkeys.rename_prompt'),
+    inputLabel: t('passkeys.credential_label'),
+    inputValue: item.label,
+    confirmLabel: t('common.save'),
+  })
   if (!next || next === item.label) return
   try {
     await authApi.passkeyRename(item.id, next)

@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import type { PayrollDocumentKind } from '@/api/payroll'
+import { formatPeriod } from '@/composables/useFormat'
 import {
   payrollDocumentAccessApi,
   type PayrollDocumentAccessState,
@@ -25,7 +27,7 @@ const authError = ref('')
 const cooldown = ref(0)
 let cooldownTimer: number | null = null
 
-const KIND_LABELS: Record<string, string> = {
+const KIND_LABELS: Record<PayrollDocumentKind, string> = {
   payslip: t('payrollDocumentAccess.public.kind.payslip'),
   payroll_sheet: t('payrollDocumentAccess.public.kind.payroll_sheet'),
   taxable_income_advance_certificate: t('payrollDocumentAccess.public.kind.taxable_income_advance_certificate'),
@@ -35,9 +37,10 @@ const KIND_LABELS: Record<string, string> = {
   average_earnings_statement: t('payrollDocumentAccess.public.kind.average_earnings_statement'),
   annual_settlement_result: t('payrollDocumentAccess.public.kind.annual_settlement_result'),
   monthly_bundle: t('payrollDocumentAccess.public.kind.monthly_bundle'),
+  wage_statement: t('payrollDocumentAccess.public.kind.wage_statement'),
 }
 function kindLabel(kind: string): string {
-  return KIND_LABELS[kind] || kind
+  return (KIND_LABELS as Record<string, string>)[kind] || kind
 }
 
 function formatDate(value: string | null): string {
@@ -164,7 +167,7 @@ const downloadHref = computed(() => payrollDocumentAccessApi.downloadUrl(token.v
               {{ state.document ? kindLabel(state.document.kind) : t('payrollDocumentAccess.public.title') }}
             </h1>
             <p v-if="state.document?.period_start" class="mt-1 text-sm text-neutral-500">
-              {{ formatDate(state.document.period_start) }}
+              {{ formatPeriod(state.document.period_start) }}
             </p>
             <dl v-if="state.document" class="mt-4 grid grid-cols-2 gap-3 text-xs text-left">
               <div>

@@ -904,7 +904,7 @@ final readonly class HealthInsuranceSubmissionService
             )) {
                 throw new HealthNotificationException(
                     'zp_artifact_mismatch',
-                    'Otisk uloženého artefaktu neodpovídá zmrazené datové větě.',
+                    'Otisk uloženého souboru neodpovídá uložené datové větě.',
                 );
             }
 
@@ -931,7 +931,7 @@ final readonly class HealthInsuranceSubmissionService
             )) {
                 throw new HealthNotificationException(
                     'zp_pdf_artifact_mismatch',
-                    'Otisk uloženého PDF neodpovídá zmrazenému přehledu.',
+                    'Otisk uloženého PDF neodpovídá uloženému přehledu.',
                 );
             }
 
@@ -1079,7 +1079,7 @@ final readonly class HealthInsuranceSubmissionService
         if ($xml === null || $pdf === null) {
             throw new HealthNotificationException(
                 'zp_submission_artifact_missing',
-                'Dříve připravené podání nemá oba zmrazené podklady.',
+                'Dříve připravené podání nemá oba uložené podklady.',
             );
         }
         // Podání z doby před zmrazováním formátu značku nemá, rozhoduje den odeslání.
@@ -1340,7 +1340,7 @@ final readonly class HealthInsuranceSubmissionService
                 if ($artifact === null || $pdfArtifact === null) {
                     throw new HealthNotificationException(
                         'zp_submission_artifact_missing',
-                        'Dříve připravené hromadné oznámení nemá oba zmrazené podklady.',
+                        'Dříve připravené hromadné oznámení nemá oba uložené podklady.',
                     );
                 }
 
@@ -1408,7 +1408,7 @@ final readonly class HealthInsuranceSubmissionService
             )) {
                 throw new HealthNotificationException(
                     'zp_artifact_mismatch',
-                    'Otisk uloženého artefaktu neodpovídá zmrazené datové větě.',
+                    'Otisk uloženého souboru neodpovídá uložené datové větě.',
                 );
             }
 
@@ -1440,7 +1440,7 @@ final readonly class HealthInsuranceSubmissionService
             )) {
                 throw new HealthNotificationException(
                     'zp_pdf_artifact_mismatch',
-                    'Otisk uloženého PDF neodpovídá zmrazenému hromadnému oznámení.',
+                    'Otisk uloženého PDF neodpovídá uloženému hromadnému oznámení.',
                 );
             }
 
@@ -2124,6 +2124,7 @@ final readonly class HealthInsuranceSubmissionService
 
         $duties = [];
         $changes = [];
+        $problems = [];
         $matched = [];
         $startPeriod = $selected === null ? null : $this->historicalPeriods->startPeriod($supplierId);
         foreach ($set['duties'] as $entry) {
@@ -2146,12 +2147,26 @@ final readonly class HealthInsuranceSubmissionService
             }
             $matched[$id] = true;
             $duties[] = $duty;
-            $changes[] = $this->changeForDuty($supplierId, $duty);
+            try {
+                $changes[] = $this->changeForDuty($supplierId, $duty);
+            } catch (HealthNotificationException $exception) {
+                $problems[$exception->getMessage()] = $exception;
+            }
         }
         if ($selected !== null && array_diff_key($selected, $matched) !== []) {
             throw new HealthNotificationException(
                 'zp_bulk_notification_selection_stale',
                 'Některá vybraná událost už nepatří do období a pojišťovny nebo se neoznamuje. Obnovte seznam a ověřte výběr.',
+            );
+        }
+        if (count($problems) === 1) {
+            throw reset($problems);
+        }
+        if ($problems !== []) {
+            throw new HealthNotificationException(
+                'zp_bulk_notification_people_incomplete',
+                'Hromadné oznámení nejde sestavit, dokud neopravíte údaje těchto osob: '
+                . implode(' ', array_keys($problems)),
             );
         }
         if ($changes === []) {
@@ -2210,7 +2225,7 @@ final readonly class HealthInsuranceSubmissionService
         throw new HealthNotificationException(
             'zp_bulk_notification_address_review_required',
             sprintf(
-                'Číslo domu nelze bezpečně oddělit u těchto osob: %s%s. U těchto adres se v PDF vytiskne celý adresní řádek do pole Ulice. Opravte adresu platnou ke dni změny v agendě Mzdy → Osoby, nebo potvrďte tisk v tomto tvaru.',
+                'Číslo domu nelze bezpečně oddělit u těchto osob: %s%s. U těchto adres se v PDF vytiskne celý adresní řádek do pole Ulice. Opravte adresu platnou ke dni změny v agendě Mzdy → Zaměstnanci, nebo potvrďte tisk v tomto tvaru.',
                 implode(', ', array_slice($names, 0, 10)),
                 count($names) > 10 ? sprintf(' a u dalších %d osob', count($names) - 10) : '',
             ),
@@ -2302,10 +2317,25 @@ final readonly class HealthInsuranceSubmissionService
                 $periods[substr((string) $obligation['period_start'], 0, 7)] = true;
             }
         }
+        return $this->bulkNotifiedInPeriods(
+            $supplierId,
+            $environment,
+            array_map(strval(...), array_keys($periods)),
+        );
+    }
+
+    /**
+     * Oznámení pokrytá odeslanými hromadnými oznámeními daných měsíců.
+     *
+     * @param list<string> $periods RRRR-MM
+     * @return array<string,true> klíčem je `source_event_reference`
+     */
+    public function bulkNotifiedInPeriods(int $supplierId, string $environment, array $periods): array
+    {
         $covered = [];
-        foreach (array_keys($periods) as $period) {
+        foreach ($periods as $period) {
             try {
-                foreach ($this->bulkNotifiedDutyReferences($supplierId, $environment, (string) $period) as $reference) {
+                foreach ($this->bulkNotifiedDutyReferences($supplierId, $environment, $period) as $reference) {
                     $covered[$reference] = true;
                 }
             } catch (HealthNotificationException | \DomainException | \UnexpectedValueException) {
@@ -2456,14 +2486,27 @@ final readonly class HealthInsuranceSubmissionService
             throw new HealthNotificationException(
                 'zp_change_identity_missing',
                 sprintf(
-                    'K %s chybí u zaměstnance (id %d) historická identita se jménem a příjmením — hromadné oznámení bez nich sestavit nelze. Doplňte kartu osoby.',
-                    $duty->occurredOn,
+                    'K %s chybí u zaměstnance jméno nebo příjmení platné k tomuto dni, hromadné oznámení bez nich sestavit nelze. Doplňte je na kartě osoby v Mzdy → Zaměstnanci (/payroll/people?person=%d), oddíl Identita a adresy.',
+                    self::czechDate($duty->occurredOn),
                     $duty->employeeId,
                 ),
             );
         }
 
-        $code = $this->changeCodeFor($supplierId, $duty, $identity);
+        try {
+            $code = $this->changeCodeFor($supplierId, $duty, $identity);
+        } catch (HealthNotificationException $exception) {
+            throw new HealthNotificationException(
+                $exception->errorCode,
+                sprintf(
+                    '%s %s: %s Karta osoby: /payroll/people?person=%d.',
+                    $firstName,
+                    $lastName,
+                    $exception->getMessage(),
+                    $duty->employeeId,
+                ),
+            );
+        }
         $firstRegistrationNumber = null;
         if ($this->codes->isFirstRegistrationCode($code)) {
             try {
@@ -2477,13 +2520,12 @@ final readonly class HealthInsuranceSubmissionService
                 throw new HealthNotificationException(
                     $exception->errorCode,
                     sprintf(
-                        'Nástup zaměstnance %s %s (id %d) dne %s se hlásí jako první přihlášení cizince (kód %s): '
+                        'Nástup zaměstnance %s %s dne %s se hlásí jako první přihlášení cizince (kód %s): '
                         . 'místo čísla pojištěnce jde pohlaví a datum narození. Doplňte je na kartě '
-                        . 'osoby v Mzdy → Osoby (/payroll/people?person=%d), oddíl Identita a adresy.',
+                        . 'osoby v Mzdy → Zaměstnanci (/payroll/people?person=%d), oddíl Identita a adresy.',
                         $firstName,
                         $lastName,
-                        $duty->employeeId,
-                        $duty->occurredOn,
+                        self::czechDate($duty->occurredOn),
                         $code,
                         $duty->employeeId,
                     ),
@@ -2499,6 +2541,7 @@ final readonly class HealthInsuranceSubmissionService
                 : $this->insuranceNumberFor(
                     $supplierId,
                     $duty->employeeId,
+                    $firstName . ' ' . $lastName,
                 ),
             firstName: $firstName,
             lastName: $lastName,
@@ -2516,12 +2559,11 @@ final readonly class HealthInsuranceSubmissionService
             throw new HealthNotificationException(
                 $exception->errorCode,
                 sprintf(
-                    '%s %s (id %d, změna %s ke dni %s): %s Opravte údaj na kartě osoby v Mzdy → Osoby (/payroll/people?person=%d), oddíl Identita a adresy.',
+                    '%s %s (změna %s ke dni %s): %s Opravte údaj na kartě osoby v Mzdy → Zaměstnanci (/payroll/people?person=%d), oddíl Identita a adresy.',
                     $firstName,
                     $lastName,
-                    $duty->employeeId,
                     $code,
-                    $duty->occurredOn,
+                    self::czechDate($duty->occurredOn),
                     $exception->getMessage(),
                     $duty->employeeId,
                 ),
@@ -2620,6 +2662,7 @@ final readonly class HealthInsuranceSubmissionService
     private function insuranceNumberFor(
         int $supplierId,
         int $employeeId,
+        string $personName,
     ): string {
         $numbers = [];
         $hasEcp = false;
@@ -2671,13 +2714,13 @@ final readonly class HealthInsuranceSubmissionService
             'zp_change_insurance_number_missing',
             $hasEcp
                 ? sprintf(
-                    'Zaměstnanec (id %d) má v evidenci jen EČP. To je evidenční číslo ČSSZ, ne číslo pojištěnce zdravotní pojišťovny, a do hromadného oznámení se neposílá. Opište číslo pojištěnce z průkazu pojištěnce nebo z oznámení zdravotní pojišťovny na kartu osoby v Mzdy → Osoby (/payroll/people?person=%d), oddíl Identifikátory, typ „Číslo pojištěnce ZP".',
-                    $employeeId,
+                    '%s má v evidenci jen EČP. To je evidenční číslo ČSSZ, ne číslo pojištěnce zdravotní pojišťovny, a do hromadného oznámení se neposílá. Opište číslo pojištěnce z průkazu pojištěnce nebo z oznámení zdravotní pojišťovny na jeho kartu v Mzdy → Zaměstnanci (/payroll/people?person=%d), Běžné údaje zaměstnance → Upravit → Další identifikátory.',
+                    $personName,
                     $employeeId,
                 )
                 : sprintf(
-                    'Zaměstnanec (id %d) nemá evidované rodné číslo ani číslo pojištěnce zdravotní pojišťovny — hromadné oznámení bez čísla pojištěnce sestavit nelze. Doplňte jedno z nich na kartě osoby v Mzdy → Osoby (/payroll/people?person=%d), oddíl Identifikátory.',
-                    $employeeId,
+                    '%s nemá evidované rodné číslo ani číslo pojištěnce zdravotní pojišťovny, hromadné oznámení bez čísla pojištěnce sestavit nelze. Doplňte jedno z nich na jeho kartě v Mzdy → Zaměstnanci (/payroll/people?person=%d), Běžné údaje zaměstnance → Upravit.',
+                    $personName,
                     $employeeId,
                 ),
         );
@@ -2861,7 +2904,7 @@ final readonly class HealthInsuranceSubmissionService
                 sprintf(
                     'U platebního účtu %s účinného k %s není desetimístné číslo plátce. '
                     . 'Doplňte ho v Mzdy → Nastavení zaměstnavatele → Platební účty institucí '
-                    . 'do pole VS zaměstnavatele — pojišťovna ho přidělila při registraci '
+                    . 'do pole VS zaměstnavatele; pojišťovna ho přidělila při registraci '
                     . 'zaměstnavatele a má přesně deset číslic.',
                     $insurer,
                     $effectiveLabel,

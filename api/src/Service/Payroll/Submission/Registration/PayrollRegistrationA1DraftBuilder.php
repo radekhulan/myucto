@@ -60,7 +60,7 @@ final class PayrollRegistrationA1DraftBuilder
                 'identity.citizenship_country_code',
                 'Osoba nemá k rozhodnému dni státní občanství. Doplňte je na '
                 . 'kartě osoby → Identita a adresy → Historie jména → Údaje pro '
-                . 'registraci zaměstnance — rozhoduje o povinných skupinách A1.',
+                . 'registraci zaměstnance; rozhoduje o povinných skupinách A1.',
             );
         }
         $foreigner = $citizenship !== null && $citizenship !== 'CZ';
@@ -333,16 +333,25 @@ final class PayrollRegistrationA1DraftBuilder
         if ($country !== null) {
             $this->source("{$path}.country_code", $label);
         }
-        $this->miss(
-            "{$path}.house_number",
-            'Aplikace vede adresu jedním řádkem včetně čísla, samostatné '
-            . 'číslo popisné nezná. Opište je z personálního podkladu.',
-        );
+        // Karta vede ulici i s číslem na jednom řádku, ČSSZ je chce zvlášť.
+        $split = PayrollRegistrationA1DefaultsService::splitStreet(['street' => $street]) ?? [];
+        $houseNumber = $this->text($split['house_number'] ?? null);
+        $orientationNumber = $this->text($split['orientation_number'] ?? null);
+        if ($houseNumber === null) {
+            $this->miss(
+                "{$path}.house_number",
+                'Číslo popisné se z ulice na kartě osoby nedalo poznat. '
+                . 'Opište je z personálního podkladu.',
+            );
+        } else {
+            $this->source("{$path}.house_number", $label);
+            $this->source("{$path}.orientation_number", $label);
+        }
 
         return [
-            'street' => $street,
-            'house_number' => null,
-            'orientation_number' => null,
+            'street' => $this->text($split['street'] ?? null) ?? $street,
+            'house_number' => $houseNumber,
+            'orientation_number' => $orientationNumber,
             'city' => $city,
             'postal_code' => $postalCode,
             'country_code' => $country,
@@ -412,7 +421,7 @@ final class PayrollRegistrationA1DraftBuilder
             $this->miss(
                 'tax_residency.identifier_type',
                 'Aplikace nevede typ zahraničního daňového identifikátoru. '
-                . 'Vyberte jej ručně — u daňového rezidenta jiného státu '
+                . 'Vyberte jej ručně; u daňového rezidenta jiného státu '
                 . 'než ČR je typ i identifikátor povinný.',
             );
         } elseif ($country !== null && $country !== 'CZ') {
@@ -529,7 +538,7 @@ final class PayrollRegistrationA1DraftBuilder
                 'employment.small_scale',
                 $meets === null
                     ? 'Sjednaná měsíční odměna DPČ chybí, navrženo „ne". U odměny '
-                        . 'pod rozhodným příjmem jde o zaměstnání malého rozsahu — '
+                        . 'pod rozhodným příjmem jde o zaměstnání malého rozsahu; '
                         . 'doplňte odměnu v sjednaných podmínkách nebo příznak opravte.'
                     : 'Sjednaná měsíční odměna DPČ proti rozhodnému příjmu.',
             );
@@ -558,6 +567,19 @@ final class PayrollRegistrationA1DraftBuilder
                 'Sjednané podmínky pracovního vztahu (kód obce pracoviště).',
             );
         }
+        $workplaceCity = $municipalityCode === null
+            || !in_array($variant, [
+                PayrollRegistrationBusinessMatrix::VARIANT_OST,
+                PayrollRegistrationBusinessMatrix::VARIANT_SPEC,
+            ], true)
+                ? null
+                : PayrollRegistrationA1CodebookValues::municipalityName($municipalityCode, $effectiveOn);
+        if ($workplaceCity !== null) {
+            $this->source(
+                'employment.workplace_city',
+                'Číselník obcí podle kódu obce pracoviště ve sjednaných podmínkách.',
+            );
+        }
         $professionCode = $terms === null
             ? null
             : $this->text($terms['cz_isco_code'] ?? null);
@@ -578,7 +600,7 @@ final class PayrollRegistrationA1DraftBuilder
         if ($employmentStatusCode !== null) {
             $this->source(
                 'employment.employment_status_code',
-                'Návrh podle druhu pracovního vztahu a doby určité v evidenci — '
+                'Návrh podle druhu pracovního vztahu a doby určité v evidenci; '
                 . 'zkontrolujte ho proti smlouvě.',
             );
         }
@@ -599,6 +621,9 @@ final class PayrollRegistrationA1DraftBuilder
         };
         if ($employmentStatusCode !== null) {
             unset($untracked['employment_status_code']);
+        }
+        if ($workplaceCity !== null) {
+            unset($untracked['workplace_city']);
         }
         foreach ($untracked as $field => $label) {
             $this->miss(
@@ -638,7 +663,7 @@ final class PayrollRegistrationA1DraftBuilder
             'prevailing_workplace_code' => null,
             'expected_workplaces' => null,
             'contract_workplace' => $contractWorkplace,
-            'workplace_city' => null,
+            'workplace_city' => $workplaceCity,
             'workplace_municipality_code' => $municipalityCode,
             'profession_code' => $professionCode,
             'required_education_code' => null,
@@ -789,12 +814,12 @@ final class PayrollRegistrationA1DraftBuilder
         $this->miss(
             'proof_identity.type_code',
             'Aplikace nevede typ dokladu totožnosti. U cizince je ověřený '
-            . 'doklad v A1 povinný — vyberte typ ručně.',
+            . 'doklad v A1 povinný; vyberte typ ručně.',
         );
         $this->miss(
             'proof_identity.number',
             'Aplikace nevede číslo dokladu totožnosti. U cizince je ověřený '
-            . 'doklad v A1 povinný — opište číslo z dokladu.',
+            . 'doklad v A1 povinný; opište číslo z dokladu.',
         );
         $this->miss(
             'proof_identity.foreign_issuer',
@@ -830,7 +855,7 @@ final class PayrollRegistrationA1DraftBuilder
         if (PayrollEuFreeMovementCountries::contains($citizenship)) {
             $this->source(
                 'foreign_worker.free_access',
-                'Státní občanství v EU/EHP nebo Švýcarsku — volný přístup na '
+                'Státní občanství v EU/EHP nebo Švýcarsku, volný přístup na '
                 . 'trh práce ze zákona.',
             );
             $this->source(

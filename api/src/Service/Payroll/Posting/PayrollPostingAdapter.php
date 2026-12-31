@@ -232,7 +232,7 @@ final class PayrollPostingAdapter
                             $context['revision_no'],
                         ),
                         'description' => sprintf(
-                            'Mzdový předpis %02d/%04d — revize %d',
+                            'Mzdový předpis %02d/%04d, revize %d',
                             $month,
                             $year,
                             $context['revision_no'],

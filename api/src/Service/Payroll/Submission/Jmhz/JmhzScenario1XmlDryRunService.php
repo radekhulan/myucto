@@ -220,7 +220,7 @@ final readonly class JmhzScenario1XmlDryRunService
             'schema' => $result['schema'],
             'guids' => [
                 'scope' => 'preview_only',
-                'note' => 'GUIDy náhledu se pro ostré podání nepoužijí; to si vyžádá vlastní a zmrazí je.',
+                'note' => 'GUIDy náhledu se pro ostré podání nepoužijí; to si vyžádá vlastní a uzamkne je.',
             ],
             'official_submission' => $this->officialSubmission(),
         ];
@@ -380,7 +380,7 @@ final readonly class JmhzScenario1XmlDryRunService
             'reason_code' => 'jmhz_dry_run_is_not_a_submission',
             'reason' => 'Jde o lokální test: GUIDy vznikají při každém běhu nové'
                 . ' a nezakládá se žádné podání. Odeslání na ČSSZ se spouští'
-                . ' zvlášť nad zmrazeným podáním.',
+                . ' zvlášť nad uloženým podáním.',
         ];
     }
 }

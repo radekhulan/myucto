@@ -28,6 +28,13 @@ vi.mock('@/api/payroll', () => ({
   },
 }))
 
+vi.mock('@/api/settings', () => ({
+  settingsApi: { taxOffices: async () => ({
+    offices: [{ code: '1', name: 'Syntetický úřad', data_box: null, accounts: { employment: '713-1000000005/0710', withholding: '7720-1000000005/0710' } }],
+    workplaces: [],
+  }) },
+}))
+
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ success: m.toastSuccess, error: m.toastError }),
 }))
@@ -324,13 +331,17 @@ describe('HealthInsurerAccounts', () => {
       .get('[aria-label="payroll.employer.health_accounts.tax_kind"]')
       .trigger('focus')
     const kinds = wrapper.findAll('[role="option"]').map(option => option.text())
-    expect(kinds.some(text => text.startsWith('ADVANCE_TAX'))).toBe(true)
-    expect(kinds.some(text => text.startsWith('WITHHOLDING_TAX'))).toBe(true)
+    expect(kinds.some(text => text.endsWith('.ADVANCE_TAX'))).toBe(true)
+    expect(kinds.some(text => text.endsWith('.WITHHOLDING_TAX'))).toBe(true)
     const advance = wrapper.findAll('[role="option"]')
-      .find(option => option.text().startsWith('ADVANCE_TAX'))
+      .find(option => option.text().endsWith('.ADVANCE_TAX'))
     await advance!.trigger('click')
 
-    await wrapper.get('[data-testid="health-create-account"]').setValue('713-1000000005/0710')
+    await flushPromises()
+    await wrapper.get('[aria-label="payroll.employer.health_accounts.tax_office"]').trigger('focus')
+    await wrapper.findAll('[role="option"]').find(option => option.text() === 'Syntetický úřad')!.trigger('click')
+    const accountInput = wrapper.get('[data-testid="health-create-account"]').element as HTMLInputElement
+    expect(accountInput.value).toBe('713-1000000005/0710')
     await wrapper.get('[data-testid="health-create-source-reference"]').setValue('SYNTHETIC-FU-713')
     const create = wrapper.findAll('button')
       .find(button => button.text() === 'payroll.employer.health_accounts.create')
@@ -440,6 +451,24 @@ describe('HealthInsurerAccounts', () => {
     })
 
     wrapper.unmount()
+  })
+
+  it('editaci posune do zobrazení a upozorní na neúplné číslo plátce pojišťovny', async () => {
+    const wrapper = await mountComponent()
+    const original = HTMLElement.prototype.scrollIntoView
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    try {
+      await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
+      await flushPromises()
+      expect(scrollIntoView.mock.contexts[0]).toBe(wrapper.get('[data-testid="health-account-edit"]').element)
+      expect(wrapper.find('[data-testid="payer-number-hint"]').exists()).toBe(false)
+      await wrapper.get('[data-testid="health-edit-vs"]').setValue('12345678')
+      expect(wrapper.find('[data-testid="payer-number-hint"]').exists()).toBe(true)
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original
+      wrapper.unmount()
+    }
   })
 
   it('při editaci posílá jen povolená pole a zachová optimistickou verzi', async () => {

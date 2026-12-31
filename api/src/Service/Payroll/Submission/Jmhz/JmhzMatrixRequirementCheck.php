@@ -66,7 +66,7 @@ final class JmhzMatrixRequirementCheck
             return self::$loaded[$cacheKey];
         }
         $pin = self::PINS[$version->value] ?? throw new \UnexpectedValueException(
-            "Matice datových scénářů JMHZ pro ročník {$version->value} není připnutá.",
+            "Matice datových scénářů JMHZ pro ročník {$version->value} není předepsaná.",
         );
         $root = $resourceRoot ?? dirname(__DIR__, 5) . '/resources/payroll/jmhz';
         $path = $root . DIRECTORY_SEPARATOR . $pin['directory'] . DIRECTORY_SEPARATOR . 'scenario-requirement-manifest.json';
@@ -76,7 +76,7 @@ final class JmhzMatrixRequirementCheck
         }
         $manifest = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
         if (!is_array($manifest) || !hash_equals($pin['manifest_sha256'], (string) ($manifest['manifest_sha256'] ?? ''))) {
-            throw new \UnexpectedValueException('Matice datových scénářů JMHZ nemá připnutý hash manifestu.');
+            throw new \UnexpectedValueException('Matice datových scénářů JMHZ nemá předepsaný hash soupisu.');
         }
         $payload = $manifest['payload'] ?? [];
 

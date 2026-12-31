@@ -302,6 +302,9 @@ final class Bootstrap
                 )->constructorParameter(
                     'healthNotifications',
                     \DI\get(\MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissionService::class),
+                )->constructorParameter(
+                    'subjects',
+                    \DI\get(\MyInvoice\Service\Payroll\Submission\PayrollObligationSubjectResolver::class),
                 ),
             \MyInvoice\Service\Payroll\Submission\Sickness\SicknessCaseFromAbsenceService::class =>
                 \DI\autowire()->constructorParameter(
@@ -332,6 +335,9 @@ final class Bootstrap
                 )->constructorParameter(
                     'checklistCoverage',
                     \DI\get(\MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationChecklistCoverage::class),
+                )->constructorParameter(
+                    'healthFacts',
+                    \DI\get(\MyInvoice\Repository\Payroll\PayrollHealthNotificationRepository::class),
                 ),
             \MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationChecklistCoverage::class =>
                 fn (ContainerInterface $c) => new \MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationChecklistCoverage(
@@ -450,6 +456,10 @@ final class Bootstrap
                     $c->get(
                         \MyInvoice\Service\Payroll\Time\Overtime\PayrollOvertimeLimitService::class,
                     ),
+                    $c->get(
+                        \MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationChecklistCoverage::class,
+                    ),
+                    $c->get(\MyInvoice\Service\Payroll\Run\PayrollRunBaseWageProration::class),
                 ),
             \MyInvoice\Service\Payroll\Time\Overtime\OvertimeLimitRules::class =>
                 fn (ContainerInterface $c) =>

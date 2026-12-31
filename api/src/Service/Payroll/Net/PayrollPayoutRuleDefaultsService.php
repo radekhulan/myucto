@@ -97,7 +97,7 @@ final class PayrollPayoutRuleDefaultsService
             'applicable' => !$hasActiveRules,
             'has_active_rules' => $hasActiveRules,
             'blocked_reason' => $hasActiveRules
-                ? 'Zaměstnanec už má vlastní výplatní pravidla — výchozí sada '
+                ? 'Zaměstnanec už má vlastní výplatní pravidla; výchozí sada '
                     . 'je nepřepisuje.'
                 : null,
             'rules' => [[
@@ -317,7 +317,7 @@ final class PayrollPayoutRuleDefaultsService
                 $this->settlementAccountCode($profile),
             ),
             'mixed' => throw new \DomainException(
-                'Rozdělenou výplatu je nutné zadat ručně — z karty nelze poznat, '
+                'Rozdělenou výplatu je nutné zadat ručně; z karty nelze poznat, '
                 . 'kolik jde na účet a kolik v hotovosti.',
             ),
             default => throw new \DomainException(
@@ -343,14 +343,14 @@ final class PayrollPayoutRuleDefaultsService
         if ($ids === []) {
             throw new \DomainException(
                 'Zaměstnanec nemá ověřený výplatní účet. Zadejte účet na kartě '
-                . 'osoby a ověřte ho — teprve pak z něj lze odvodit výplatní '
+                . 'osoby a ověřte ho; teprve pak z něj lze odvodit výplatní '
                 . 'pravidlo.',
             );
         }
 
         throw new \DomainException(
             'Zaměstnanec má ' . count($ids) . ' ověřené výplatní účty. Výchozí '
-            . 'pravidlo z nich nelze odvodit — vyberte cílový účet ručně.',
+            . 'pravidlo z nich nelze odvodit; vyberte cílový účet ručně.',
         );
     }
 

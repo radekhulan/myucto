@@ -169,7 +169,7 @@ final class PayrollPeriodExportService
         return $this->create($supplierId, $scope, $periodStart, $periodEnd, $userId, function (string $kind, int $sourceId, string $hash, int $size) use ($supplierId, $stored): string {
             $storageKey = $stored[$kind . ':' . $sourceId] ?? null;
             if (!is_string($storageKey) || !hash_equals($hash, $storageKey)) {
-                throw new \UnexpectedValueException('Chybí dokončená neměnná část exportu mezd.');
+                throw new \UnexpectedValueException('Chybí dokončená uložená část exportu mezd.');
             }
             $bytes = $this->storage->readVerified($supplierId, $storageKey);
             $this->assertArchivedBytes($bytes, $hash, $size);
@@ -412,7 +412,7 @@ final class PayrollPeriodExportService
                 $expectedHash,
             )) {
                 throw new \UnexpectedValueException(
-                    'Otisk ročního snapshotu exportu mezd nesouhlasí.',
+                    'Otisk ročního podkladu exportu mezd nesouhlasí.',
                 );
             }
             $snapshot = json_decode(
@@ -422,7 +422,7 @@ final class PayrollPeriodExportService
             );
             if (!is_array($snapshot) || array_is_list($snapshot)) {
                 throw new \UnexpectedValueException(
-                    'Roční snapshot exportu mezd není objekt JSON.',
+                    'Roční podklad exportu mezd není objekt JSON.',
                 );
             }
             $annualRevision['snapshot_json'] = $snapshot;
@@ -459,15 +459,8 @@ final class PayrollPeriodExportService
             // v `documents/` zůstává jen to, co platí. Jinak by účetní našla
             // dvě pásky téhož člověka za tentýž měsíc a nepoznala, která je
             // ta pravá; přesně tomu má balíček předcházet.
-            $supersededDocument = (bool) ($document['superseded'] ?? false);
             $entries[] = new PayrollPeriodExportEntry(
-                sprintf(
-                    $supersededDocument
-                        ? 'documents/nahrazene/document-%012d.%s'
-                        : 'documents/document-%012d.%s',
-                    $documentId,
-                    $this->extension($mimeType),
-                ),
+                PayrollPeriodExportEntryName::document($document, $documentId, $this->extension($mimeType)),
                 $bytes,
                 $mimeType,
                 'payroll_document',
@@ -481,7 +474,6 @@ final class PayrollPeriodExportService
                 $artifact,
                 'submission_id',
             );
-            $environment = $this->stringField($artifact, 'environment');
             $artifactHash = $this->stringField(
                 $artifact,
                 'artifact_sha256',
@@ -497,9 +489,8 @@ final class PayrollPeriodExportService
                 $artifactSize,
             );
             $entries[] = new PayrollPeriodExportEntry(
-                sprintf(
-                    'submissions/%s/submission-%012d/artifact-%012d.%s',
-                    $environment,
+                PayrollPeriodExportEntryName::submissionArtifact(
+                    $artifact,
                     $submissionId,
                     $artifactId,
                     $this->extension($mimeType),
@@ -562,8 +553,8 @@ final class PayrollPeriodExportService
                 : $completedPartBytes('payment_export', $paymentExportId, $fileHash, $fileSize);
             $this->assertArchivedBytes($bytes, $fileHash, $fileSize);
             $entries[] = new PayrollPeriodExportEntry(
-                sprintf(
-                    'payments/payment-order-%012d.%s',
+                PayrollPeriodExportEntryName::payment(
+                    (string) ($paymentExport['suggested_filename'] ?? ''),
                     $paymentExportId,
                     $this->extension($mimeType),
                 ),
@@ -684,7 +675,7 @@ final class PayrollPeriodExportService
                 return $this->submissions->artifactBytes($supplierId, $sourceId);
             }
         }
-        throw new \DomainException('Zdrojový artefakt části exportu mezd nebyl nalezen.');
+        throw new \DomainException('Zdrojový soubor části exportu mezd nebyl nalezen.');
     }
 
     /** @param list<array<string,mixed>> $protocols */
@@ -715,7 +706,7 @@ final class PayrollPeriodExportService
         $domain = self::ANNUAL_FINGERPRINT_DOMAINS[$purpose] ?? null;
         if ($domain === null) {
             throw new \UnexpectedValueException(
-                'Účel ročního snapshotu exportu mezd není podporovaný.',
+                'Účel ročního podkladu exportu mezd není podporovaný.',
             );
         }
 

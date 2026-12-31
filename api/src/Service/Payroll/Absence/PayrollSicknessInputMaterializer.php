@@ -425,7 +425,7 @@ final class PayrollSicknessInputMaterializer
             throw new \DomainException('Původní vstup náhrady DPN není dostupný k reverzi.');
         }
         if ($row['component_snapshot_json'] === null || $row['component_snapshot_hash'] === null) {
-            throw new \DomainException('Původní vstup náhrady DPN nemá zmrazenou klasifikaci.');
+            throw new \DomainException('Původní vstup náhrady DPN nemá uloženou klasifikaci.');
         }
 
         return $row;

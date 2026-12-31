@@ -203,7 +203,8 @@ final class PayrollSubmissionQueueRepository
            AND (
                 submission.status IN (' . self::QUEUED_STATUSES_SQL . ')
              OR obligation.status NOT IN ("fulfilled", "cancelled")
-           )';
+           )
+           AND NOT ' . PayrollSubmissionRepository::SETTLED_REJECTION_SQL;
 
     /**
      * Řazení. Výchozí je podle lhůty — fronta se čte shora dolů a co je
@@ -501,7 +502,7 @@ final class PayrollSubmissionQueueRepository
      *
      * @param array<string,mixed> $row
      */
-    private static function registrationAction(array $row): ?string
+    public static function registrationAction(array $row): ?string
     {
         $agenda = (string) $row['agenda_code'];
         if ($agenda !== PayrollRegistrationSubmissionService::AGENDA_PREZEC

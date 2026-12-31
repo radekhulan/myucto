@@ -94,7 +94,7 @@ final class PayrollEmploymentDeletionRepository
             ],
             'code' => 'payroll_employment_has_submissions',
             'message' => 'Za tento pracovní vztah už bylo připraveno nebo odesláno hlášení JMHZ. '
-                . 'Podání nejde vzít zpět smazáním vztahu — použijte Označit nenástup nebo Ukončit.',
+                . 'Podání nejde vzít zpět smazáním vztahu; použijte Označit nenástup nebo Ukončit.',
         ],
         'eldp' => [
             'tables' => [
@@ -104,7 +104,7 @@ final class PayrollEmploymentDeletionRepository
             'code' => 'payroll_employment_has_eldp_statement',
             'message' => 'Za tento pracovní vztah je sestavený evidenční list důchodového '
                 . 'pojištění. Z něj se člověku jednou počítá důchod, takže je neměnný a vztah '
-                . 'smazat nelze — použijte Označit nenástup nebo Ukončit.',
+                . 'smazat nelze; použijte Označit nenástup nebo Ukončit.',
         ],
         // Blokuje i zrušený běh: revize běhu drží vztah cizím klíčem a zrušený
         // běh s revizí smazat nejde. Hlášku doplní {@see self::describe()}
@@ -175,7 +175,7 @@ final class PayrollEmploymentDeletionRepository
             'code' => 'payroll_employment_has_sickness_submission',
             'message' => 'Z případu dávky nemocenského pojištění k tomuto vztahu už bylo '
                 . 'připravené nebo odeslané podání ČSSZ (NEMPRI nebo HZUPN). Podání nejde vzít '
-                . 'zpět smazáním vztahu — zkontrolujte případ v Podání → Dávky nemocenského '
+                . 'zpět smazáním vztahu; zkontrolujte případ v Podání → Dávky nemocenského '
                 . 'pojištění a použijte Označit nenástup nebo Ukončit.',
         ],
     ];
@@ -619,7 +619,7 @@ final class PayrollEmploymentDeletionRepository
             $described[$employmentId]['message'] = $unsent['status'] === 'cancelled_in_time'
                 ? sprintf(
                     'K vztahu byla připravená přihláška ČSSZ (podání č. %d), která se zrušila a neodešla. '
-                    . 'Její zmrazený podklad zůstává k vztahu vázaný, proto vztah smazat nelze. '
+                    . 'Její uložený podklad zůstává k vztahu vázaný, proto vztah smazat nelze. '
                     . 'Pokud člověk nenastoupil, použijte Označit nenástup, jinak vztah ukončete.',
                     $unsent['submission_id'],
                 )
@@ -921,7 +921,7 @@ final class PayrollEmploymentDeletionRepository
         if ($guard->rowCount() !== 1) {
             throw new PayrollDeletionException(
                 'payroll_employment_delete_conflict',
-                'Pracovní vztah se mezitím změnil — někdo k němu mezitím přidal záznam. '
+                'Pracovní vztah se mezitím změnil; někdo k němu mezitím přidal záznam. '
                 . 'Načtěte kartu znovu a zkuste to prosím ještě jednou.',
                 $employmentId,
                 (string) $employment['code'],

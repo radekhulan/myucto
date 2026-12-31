@@ -807,7 +807,7 @@ final class PayrollSurchargeInputMaterializer
             throw PayrollSurchargeException::of(
                 'inputs_locked',
                 'Mzdové vstupy období jsou uzamčené mzdovým během. Příplatky do nich '
-                . 'promítnout nelze — otevřete běh znovu a materializaci zopakujte.',
+                . 'promítnout nelze; otevřete běh znovu a vytvoření vstupů zopakujte.',
             );
         }
     }

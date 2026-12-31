@@ -70,7 +70,7 @@ final readonly class PayrollSubmissionSettlementPolicy
         }
         if ($capability->authorityReportsResult) {
             return 'U téhle agendy dorazí výsledek od úřadu sám a aplikace'
-                . ' podle něj podání uzavře. Ručně ho uzavírat nelze — jinak by'
+                . ' podle něj podání uzavře. Ručně ho uzavírat nelze; jinak by'
                 . ' se za hotové prohlásilo něco, o čem úřad teprve rozhoduje.';
         }
         if (!in_array(

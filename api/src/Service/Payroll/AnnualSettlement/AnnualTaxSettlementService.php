@@ -355,6 +355,40 @@ final class AnnualTaxSettlementService implements AnnualSettlementPerformer
     }
 
     /**
+     * Zruší provedené zúčtování, dokud se jeho doplatek nedostal do mzdy. Po
+     * výplatě se chyba opravuje v běžné mzdě podle § 38i ZDP, ne novým zúčtováním.
+     *
+     * @return array<string,mixed> zrušený výsledek
+     */
+    public function cancel(int $supplierId, int $employeeId, int $taxYear, int $outcomeId): array
+    {
+        $pdo = $this->db->pdo();
+        $pdo->beginTransaction();
+        try {
+            $outcome = $this->settlements->findOutcome($supplierId, $employeeId, $taxYear, true);
+            if ($outcome === null || (int) $outcome['id'] !== $outcomeId) {
+                throw new \DomainException('Provedené roční zúčtování se mezitím změnilo. Obnovte stránku.');
+            }
+            if ($outcome['payout_run_id'] !== null) {
+                throw new \DomainException(sprintf(
+                    'Doplatek ze zúčtování je součástí mzdy za %s. Pokud mzda ještě není schválená, zahoďte její výpočet '
+                    . 'a zúčtování zrušte potom. Po výplatě se chyba opravuje v některé z dalších mezd (§ 38i zákona o daních z příjmů).',
+                    (new DateTimeImmutable((string) $outcome['payout_period_start']))->format('n/Y'),
+                ));
+            }
+            if (!$this->settlements->deleteUnpaidOutcome($supplierId, $employeeId, $taxYear, $outcomeId)) {
+                throw new \DomainException('Roční zúčtování se nepodařilo zrušit. Obnovte stránku.');
+            }
+            $pdo->commit();
+
+            return $outcome;
+        } catch (\Throwable $exception) {
+            $this->rollbackIfOpen($pdo);
+            throw $exception;
+        }
+    }
+
+    /**
      * Posouzení podmínek plus výpočet. Sdílené jádro obou operací — kdyby
      * existovalo dvakrát, mohl by náhled ukázat jiné číslo, než jaké se pak
      * zapíše do dokladu.

@@ -469,7 +469,7 @@ final class PayrollRunGarnishmentProcessor
         }
         $evidence = $context['evidence'][$employeeId]
             ?? throw new \UnexpectedValueException(
-                'Snapshot neobsahuje exekuční důkazy zaměstnance.',
+                'Podklad neobsahuje exekuční důkazy zaměstnance.',
             );
         $cashReduction = min(
             $excludedCashReduction,

@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Payroll\CzechBirthNumber;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\Net\PayrollPartnerSettlement;
 use MyInvoice\Service\Payroll\Payment\PayrollEmployeePaymentSymbol;
 use MyInvoice\Service\Payroll\PayrollApprovedPeriodFreeze;
@@ -435,8 +436,8 @@ final class PayrollPersonProfileRepository
                 $driverCode = (int) ($e->errorInfo[1] ?? 0);
                 throw new \InvalidArgumentException(
                     $driverCode === 1062
-                        ? 'Osobní karta obsahuje duplicitní záznam — stejná hodnota už je u zaměstnance vedená.'
-                        : 'Osobní kartu se nepodařilo uložit — chybí povinná hodnota nebo vazba na neexistující záznam.',
+                        ? 'Osobní karta obsahuje duplicitní záznam; stejná hodnota už je u zaměstnance vedená.'
+                        : 'Osobní kartu se nepodařilo uložit: chybí povinná hodnota nebo vazba na neexistující záznam.',
                     0,
                     $e,
                 );
@@ -611,13 +612,13 @@ final class PayrollPersonProfileRepository
                 if ($frozenThrough !== null && $start <= $frozenThrough) {
                     throw new \InvalidArgumentException(sprintf(
                         '%s od %s už kryje schválená mzda (do %s), takže ji nelze'
-                        . ' smazat — ukončete ji datem a novou skutečnost zapište'
+                        . ' smazat; ukončete ji datem a novou skutečnost zapište'
                         . ' jako další verzi. Když do toho období opravdu patří'
                         . ' omyl, otevřete nejdřív ten mzdový běh k opravě'
                         . ' a řádek půjde smazat.',
                         $spec['label'],
-                        $start,
-                        $frozenThrough,
+                        PayrollOpenAgreements::czechDate($start),
+                        PayrollOpenAgreements::czechDate($frozenThrough),
                     ));
                 }
                 if ($key === 'accounts') {
@@ -1405,7 +1406,12 @@ final class PayrollPersonProfileRepository
                         ? "Zápočtem se čistá mzda nevyplácí, takže k {$boundary} "
                             . 'musí být podíl hotovosti i bankovní cíle nulové. '
                             . 'Vynulujte je, nebo zvolte jiný způsob výplaty.'
-                        : "Rozdělení výplaty není k {$boundary} přesně 100 %."
+                        : sprintf(
+                            'K %s dává podíl hotovosti a aktivních účtů %s %%, musí dát 100 %%. '
+                            . 'Upravte podíly, nebo nastavte „Rozdělení platí od“ na den, od kterého účet platí.',
+                            (new \DateTimeImmutable($boundary))->format('j. n. Y'),
+                            rtrim(rtrim(number_format(($cashBasisPoints + $accountBasisPoints) / 100, 2, ',', ''), '0'), ','),
+                        )
                 );
             }
         }

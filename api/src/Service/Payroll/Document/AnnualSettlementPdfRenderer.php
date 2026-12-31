@@ -28,7 +28,7 @@ final class AnnualSettlementPdfRenderer
     // v3: u zúčtování s ročně uplatňovanými položkami (§ 38h odst. 6) doklad
     // ukazuje základ před odpočtem, nezdanitelné části po druzích (dary,
     // úroky, spoření na stáří) a slevu za zastavenou exekuci (§ 35 odst. 4).
-    public const VERSION = 'mz-25-annual-settlement-v3';
+    public const VERSION = 'mz-25-annual-settlement-v4';
 
     private ?Environment $twig = null;
 
@@ -103,6 +103,10 @@ final class AnnualSettlementPdfRenderer
                     'strict_variables' => true,
                 ] + TwigCache::options('payroll'),
             );
+            $this->twig->addFilter(new \Twig\TwigFilter(
+                'cz_date',
+                static fn (string $date): string => (new \DateTimeImmutable($date))->format('j. n. Y'),
+            ));
             $this->twig->addFilter(new \Twig\TwigFilter(
                 'minor_money',
                 static function (int $minorUnits): string {

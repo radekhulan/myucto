@@ -315,7 +315,7 @@ final class EldpAnnualStatementTakeoverTest extends TestCase
     {
         $revisions = $this->revisions(1, 12);
         unset($revisions[2]);
-        $expected = 'Chybí schválená mzdová revize za březen 2025 — '
+        $expected = 'Chybí schválená mzdová revize za březen 2025; '
             . 'bez ní nelze doložit dobu pojištění ani vyměřovací základ.';
 
         foreach ([null, $this->takeoverYear([], [])] as $takeover) {

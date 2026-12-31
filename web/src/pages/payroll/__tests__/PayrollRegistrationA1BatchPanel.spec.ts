@@ -6,6 +6,7 @@ const m = vi.hoisted(() => ({
   candidates: vi.fn(),
   prepare: vi.fn(),
   defaults: vi.fn(),
+  options: vi.fn(async (): Promise<unknown> => ({ education_levels: [{ code: 'M', label: 'Maturita' }] })),
   canWrite: vi.fn(() => true),
   supplier: { currentSupplierId: 1 },
   query: {} as Record<string, string>,
@@ -20,6 +21,18 @@ vi.mock('@/api/payroll', () => ({
     registrationA1Candidates: m.candidates,
     prepareRegistrationA1Batch: m.prepare,
     setRegistrationA1Defaults: m.defaults,
+  },
+}))
+
+vi.mock('@/composables/usePayrollJmhzOptions', () => ({
+  loadPayrollJmhzOptions: m.options,
+}))
+
+vi.mock('@/components/payroll/CzIscoPicker.vue', () => ({
+  default: {
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)">',
   },
 }))
 
@@ -226,12 +239,50 @@ describe('PayrollRegistrationA1BatchPanel', () => {
         workplace_city: null,
         position_name: 'Promotér',
         leadership: false,
+        profession_code: null,
+        highest_education_code: null,
       },
       overwrite: false,
       split_house_number: true,
     })
     expect(m.candidates).toHaveBeenCalledTimes(2)
     expect(wrapper.get('[data-test="registration-a1-defaults-result"]').text()).toContain('"verified":1')
+  })
+
+  it('nastaví profesi a vzdělání jen vybraným lidem', async () => {
+    m.candidates.mockResolvedValue({
+      from: '2026-12-01',
+      to: '2027-01-31',
+      items: [6, 7, 8].map(id => candidate({ employment_id: id, profile_status: 'draft', complete: false })),
+    })
+    m.defaults.mockResolvedValue({ results: [], counts: { verified: 2, draft: 0, skipped: 0, failed: 0 } })
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="registration-a1-defaults-toggle"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="registration-a1-defaults-profession"]').setValue('41100')
+    await wrapper.get('[data-test="registration-a1-defaults-education"]').setValue('M')
+    await wrapper.get('[data-test="registration-a1-defaults-target-7"]').setValue(false)
+    await wrapper.get('[data-test="registration-a1-defaults-apply"]').trigger('submit')
+    await flushPromises()
+
+    expect(m.defaults).toHaveBeenCalledWith(expect.objectContaining({
+      employment_ids: [6, 8],
+      defaults: expect.objectContaining({ profession_code: '41100', highest_education_code: 'M' }),
+    }))
+
+    await wrapper.get('[data-test="registration-a1-defaults-targets-all"]').setValue(true)
+    await wrapper.get('[data-test="registration-a1-defaults-targets-all"]').setValue(false)
+    expect(wrapper.get('[data-test="registration-a1-defaults-apply"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('výpadek číselníku vzdělání řekne ve formuláři', async () => {
+    m.options.mockResolvedValueOnce(null)
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="registration-a1-defaults-toggle"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('payroll.registrationA1.defaults.education_failed')
   })
 
   it('rozdělí 201 vztahů 200 lidí a po výpadku zopakuje pouze zbývající nebo vadné vztahy', async () => {

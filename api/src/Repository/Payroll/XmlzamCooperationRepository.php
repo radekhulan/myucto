@@ -177,7 +177,7 @@ final readonly class XmlzamCooperationRepository
                 || !hash_equals((string) $row['source_xml_sha256'], (string) $record['source_xml_sha256'])
                 || !hash_equals((string) $row['snapshot_fingerprint'], (string) $record['snapshot_fingerprint'])
             ) {
-                throw new \DomainException('XMLZAM idempotency key koliduje s jiným požadavkem.', previous: $e);
+                throw new \DomainException('Klíč požadavku XMLZAM koliduje s jiným požadavkem.', previous: $e);
             }
             return ['row' => $row, 'created' => false];
         }
@@ -335,7 +335,7 @@ final readonly class XmlzamCooperationRepository
                 [$record['supplier_id'], $record['environment'], $record['idempotency_key_hash']],
             );
             if ($row === null || !hash_equals((string) $row['snapshot_fingerprint'], (string) $record['snapshot_fingerprint'])) {
-                throw new \DomainException('XMLZAM idempotency key koliduje s jinou odpovědí.', previous: $e);
+                throw new \DomainException('Klíč požadavku XMLZAM koliduje s jinou odpovědí.', previous: $e);
             }
             return ['row' => $row, 'created' => false];
         }

@@ -1,3 +1,4 @@
+import { appIsoDate } from '@/utils/date'
 import { providePersonCardSave, type PersonCardSaveRegistry } from '@/pages/payroll/personCardSave'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -49,7 +50,8 @@ vi.mock('@/composables/useToast', () => ({
   }),
 }))
 
-vi.mock('vue-i18n', () => ({
+vi.mock('vue-i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-i18n')>()),
   useI18n: () => ({
     t: (key: string, params?: { items?: string }) => params?.items ? `${key}:${params.items}` : key,
     locale: { value: 'cs' },
@@ -387,6 +389,27 @@ describe('PayrollPersonProfilePanel', () => {
       .toBe('payroll.people.profile.registration_identity_filled')
   })
 
+  it('odkaz na číslo pojištěnce založí vlastní řádek a nenechá přepsat EČP', async () => {
+    const value = profile()
+    value.identifiers[0]!.identifier_type = 'ecp'
+    mocks.personProfile.mockResolvedValue(value)
+    const wrapper = await mountedPanel()
+
+    await wrapper.vm.focusSection('identifiers', 'identifier.health_insurance_number')
+    await wrapper.vm.focusSection('identifiers', 'identifier.health_insurance_number')
+    const inputs = wrapper.findAll('[data-a1-field="identifier.health_insurance_number"]')
+    expect(inputs).toHaveLength(1)
+    await inputs[0]!.setValue('7505041237')
+
+    mocks.savePersonProfile.mockResolvedValue(profile())
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.savePersonProfile.mock.calls[0]![1].identifiers).toEqual(expect.arrayContaining([
+      expect.objectContaining({ identifier_type: 'health_insurance_number', value: '7505041237' }),
+      expect.not.objectContaining({ value: '7505041237' }),
+    ]))
+  })
+
   /**
    * UI-10: bez uloženého rodného příjmení se pole jmenuje „Rodné příjmení"
    * (ne „Nové rodné příjmení") a nabídne příjmení; s ním jde, dokud ho
@@ -624,6 +647,27 @@ describe('PayrollPersonProfilePanel', () => {
     // Není co rozdělovat, takže se pole nenabízí a místo něj stojí důvod.
     expect(wrapper.find('[data-test="cash-allocation"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('payroll.people.profile.cash_allocation_settlement')
+  })
+
+  it('po změně způsobu výplaty platí nové rozdělení ode dneška, návrat obnoví uložené datum', async () => {
+    const wrapper = await mountedPanel()
+    await openPayout(wrapper)
+    const select = wrapper.findAllComponents({ name: 'SearchableSelect' })
+      .find(component => component.attributes('data-test') === 'payout-method')!
+    const original = select.props('modelValue')
+    const date = () => wrapper.findAllComponents({ name: 'DateInput' })
+      .find(component => component.element.closest('label')?.textContent?.includes('payout_effective_on'))!
+      .props('modelValue')
+    const stored = date()
+    expect(stored).not.toBe(appIsoDate())
+
+    select.vm.$emit('update:modelValue', original === 'cash' ? 'bank' : 'cash')
+    await flushPromises()
+    expect(date()).toBe(appIsoDate())
+
+    select.vm.$emit('update:modelValue', original)
+    await flushPromises()
+    expect(date()).toBe(stored)
   })
 
   /** Účet zápočtu se opisoval ručně; osnovu má nabídnout aplikace. */

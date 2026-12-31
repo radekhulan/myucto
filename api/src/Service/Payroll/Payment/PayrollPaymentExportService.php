@@ -33,8 +33,9 @@ final class PayrollPaymentExportService
      * nezakládají prázdné revize s totožným obsahem.
      *
      * v2: symboly VS/KS/SS ve vlastních sloupcích + období v hlavičce.
+     * v3: sloupec Ověření jen u dokladů, které ho plní.
      */
-    private const DOCUMENT_EXPORTER_VERSION = 'payroll-payment-order-pdf.v2';
+    private const DOCUMENT_EXPORTER_VERSION = 'payroll-payment-order-pdf.v3';
 
     /**
      * Formáty, které z jedné dávky vyrobit lze. `abo`/`sepa` je soubor pro
@@ -457,7 +458,7 @@ final class PayrollPaymentExportService
         $snapshot = $this->canonicalObject(
             $snapshotJson,
             $batch['snapshot_hash'],
-            'snapshot platební dávky',
+            'podklad platební dávky',
         );
         foreach ([
             'schema_reference' =>
@@ -477,7 +478,7 @@ final class PayrollPaymentExportService
         ] as $field => $expected) {
             if (($snapshot[$field] ?? null) !== $expected) {
                 throw new \DomainException(
-                    'Snapshot platební dávky neodpovídá neměnným údajům.',
+                    'Podklad platební dávky neodpovídá uloženým údajům.',
                 );
             }
         }
@@ -488,7 +489,7 @@ final class PayrollPaymentExportService
             || count($batch['items']) !== $batch['declared_item_count']
         ) {
             throw new \DomainException(
-                'Počet položek platební dávky neodpovídá snapshotu.',
+                'Počet položek platební dávky neodpovídá podkladu.',
             );
         }
         $payer = $this->object(
@@ -500,7 +501,7 @@ final class PayrollPaymentExportService
         foreach ($batch['items'] as $index => $storedItem) {
             $snapshotItem = $this->object(
                 $snapshotItems[$index] ?? null,
-                'položku snapshotu platební dávky',
+                'položku podkladu platební dávky',
             );
             foreach ([
                 'item_reference' => $storedItem['item_reference'],
@@ -512,7 +513,7 @@ final class PayrollPaymentExportService
             ] as $field => $expected) {
                 if (($snapshotItem[$field] ?? null) !== $expected) {
                     throw new \DomainException(
-                        'Položka platební dávky neodpovídá snapshotu.',
+                        'Položka platební dávky neodpovídá podkladu.',
                     );
                 }
             }
@@ -548,7 +549,7 @@ final class PayrollPaymentExportService
                 !== ($snapshotItem['liabilities'] ?? null)
             ) {
                 throw new \DomainException(
-                    'Alokace položky neodpovídají snapshotu dávky.',
+                    'Alokace položky neodpovídají podkladu dávky.',
                 );
             }
             if ($storedItem['amount_minor'] <= 0
@@ -650,7 +651,7 @@ final class PayrollPaymentExportService
                 'creation_datetime' => $this->requiredString(
                     $snapshot,
                     'creation_datetime',
-                    'snapshot platební dávky',
+                    'podklad platební dávky',
                 ),
                 'currency' => $batch['currency_code'],
                 'items' => $this->sepaWriterItems($instructions),

@@ -106,7 +106,7 @@ final class TaxBonusRequestService
                 );
             }
             throw new \DomainException(
-                'Za zvolené období není o co žádat — vyplacené bonusy se pokryly '
+                'Za zvolené období není o co žádat; vyplacené bonusy se pokryly '
                 . 'ze sražených záloh, nebo mzdový běh nemá datum výplaty.',
             );
         }
@@ -245,7 +245,7 @@ final class TaxBonusRequestService
         }
         if (!is_numeric($value)) {
             throw new \DomainException(
-                'Zmrazený mzdový výsledek nenese ' . $label . ' jako číslo.',
+                'Uložený mzdový výsledek nenese ' . $label . ' jako číslo.',
             );
         }
         $minor = (int) $value;

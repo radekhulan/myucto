@@ -855,7 +855,7 @@ final class AttendanceImportService
                 }
                 $results[] = self::failed(
                     $key,
-                    'Osobu se nepodařilo založit kvůli kolizi údajů — například rodné číslo už má jiná osoba. Zkontrolujte seznam zaměstnanců.',
+                    'Osobu se nepodařilo založit kvůli kolizi údajů, například rodné číslo už má jiná osoba. Zkontrolujte seznam zaměstnanců.',
                 );
             }
         }

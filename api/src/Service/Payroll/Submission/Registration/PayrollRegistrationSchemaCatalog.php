@@ -282,7 +282,7 @@ final class PayrollRegistrationSchemaCatalog
                 throw new PayrollRegistrationXmlException(
                     'registration_schema_integrity_failed',
                     'Předlohy formulářů ČSSZ v této instalaci chybí nebo se '
-                        . 'liší od ověřených. Podání proto nejde zkontrolovat — '
+                        . 'liší od ověřených. Podání proto nejde zkontrolovat; '
                         . 'není to chybou vašich údajů, obraťte se na podporu.',
                 );
             }

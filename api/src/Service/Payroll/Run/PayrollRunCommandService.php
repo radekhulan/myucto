@@ -166,7 +166,7 @@ final class PayrollRunCommandService
             'message' => sprintf(
                 'Za období %s už existuje jiný mzdový běh (%s) s jiným '
                 . 'rozsahem účtárny. Pokud jste nechtěla vést měsíc po '
-                . 'účtárnách zvlášť, jeden z běhů zrušte — uzávěrka roku se '
+                . 'účtárnách zvlášť, jeden z běhů zrušte; uzávěrka roku se '
                 . 'dívá jen na to, jestli je aspoň jeden uzavřený, takže '
                 . 'rozdělaný druhý běh by si nikdo nevšiml.',
                 PayrollPeriodLabel::monthYear($periodStart),
@@ -1951,7 +1951,7 @@ final class PayrollRunCommandService
         }
 
         throw new \DomainException(
-            'Převzatý mzdový běh se neřídí příkazy mzdového workflow — je to '
+            'Převzatý mzdový běh se neřídí příkazy mzdového běhu; je to '
             . 'zrcadlo výpočtu z předchozího programu. Opravit ho jde jen tak, '
             . 'že ho zrušíte a převezmete znovu.',
         );
@@ -1993,7 +1993,7 @@ final class PayrollRunCommandService
         foreach ($value as $key => $item) {
             if (!is_string($key)) {
                 throw new \DomainException(
-                    "Mzdový {$label}ní snapshot nemá platné klíče.",
+                    "Mzdový {$label}ní podklad nemá platné klíče.",
                 );
             }
             $result[$key] = $item;
@@ -2036,7 +2036,7 @@ final class PayrollRunCommandService
             throw new \InvalidArgumentException(
                 'Datum výplaty nesmí být pozdější než '
                 . $latest->format('j. n. Y')
-                . ' — mzda je splatná nejpozději v měsíci následujícím po'
+                . '; mzda je splatná nejpozději v měsíci následujícím po'
                 . ' mzdovém období (§ 141 odst. 1 zákoníku práce).',
             );
         }

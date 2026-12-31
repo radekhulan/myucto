@@ -14,7 +14,8 @@ withDefaults(defineProps<{
   cancelLabel?: string
   variant?: ActionVariant
   busy?: boolean
-}>(), { variant: 'primary', busy: false })
+  confirmDisabled?: boolean
+}>(), { variant: 'primary', busy: false, confirmDisabled: false })
 
 defineEmits<{ (e: 'confirm'): void; (e: 'cancel'): void }>()
 
@@ -23,7 +24,7 @@ const { t } = useI18n()
 
 <template>
   <Modal :title="title" width-class="max-w-md" @close="$emit('cancel')">
-    <p class="text-sm text-neutral-700" data-test="confirm-message">{{ message }}</p>
+    <p class="text-sm text-neutral-700 whitespace-pre-line" data-test="confirm-message">{{ message }}</p>
     <slot />
     <template #footer>
       <div class="flex flex-wrap justify-end gap-2">
@@ -31,7 +32,7 @@ const { t } = useI18n()
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
           {{ cancelLabel || t('common.cancel') }}
         </button>
-        <button type="button" :class="btnFilled(variant)" class="whitespace-nowrap" :disabled="busy" data-test="confirm-ok" @click="$emit('confirm')">
+        <button type="button" :class="btnFilled(variant)" class="whitespace-nowrap" :disabled="busy || confirmDisabled" data-test="confirm-ok" @click="$emit('confirm')">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
           {{ confirmLabel }}
         </button>

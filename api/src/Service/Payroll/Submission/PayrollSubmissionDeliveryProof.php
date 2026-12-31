@@ -111,11 +111,11 @@ final readonly class PayrollSubmissionDeliveryProof
     {
         return match (self::reason($outbox)) {
             'delivered' => 'Tuhle zprávu už datová schránka doručila adresátovi,'
-                . ' takže zahodit a podat znovu ji nelze — druhé podání by'
+                . ' takže zahodit a podat znovu ji nelze; druhé podání by'
                 . ' u úřadu založilo duplicitu. Pokud je obsah špatně, řeší se'
                 . ' to opravným nebo stornovacím podáním.',
             'receipt' => 'K podání je připnutá doručenka, takže je doložené, že'
-                . ' zprávu adresát dostal. Zahodit a podat znovu už nejde —'
+                . ' zprávu adresát dostal. Zahodit a podat znovu už nejde;'
                 . ' druhé podání by u úřadu založilo duplicitu.',
             'accepted' => 'Úřad se k tomuhle podání už vyjádřil, takže ho nelze'
                 . ' zahodit a podat znovu. Opravu řešte opravným podáním.',

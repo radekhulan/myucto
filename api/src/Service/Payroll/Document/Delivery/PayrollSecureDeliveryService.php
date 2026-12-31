@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Payroll\Document\Delivery;
 use MyInvoice\Repository\Payroll\PayrollDocumentAccessLinkRepository;
 use MyInvoice\Repository\Payroll\PayrollDocumentRepository;
 use MyInvoice\Service\Mail\Mailer;
+use MyInvoice\Service\Mail\SupplierEmailContext;
 use MyInvoice\Service\Payroll\Document\PayrollDocumentDeliveryLedgerService;
 use MyInvoice\Service\Payroll\PayrollProductionGateException;
 use MyInvoice\Service\Tenant\TenantUrlResolver;
@@ -40,6 +41,7 @@ final class PayrollSecureDeliveryService
         private readonly Mailer $mailer,
         private readonly TenantUrlResolver $tenantUrls,
         private readonly LoggerInterface $logger,
+        private readonly SupplierEmailContext $supplierEmail,
     ) {}
 
     /**
@@ -257,7 +259,8 @@ final class PayrollSecureDeliveryService
                 [
                     'url' => $this->publicUrl($supplierId, $token),
                     'documentKind' => (string) ($document['document_kind'] ?? ''),
-                    'validUntil' => (string) $claim['expires_at'],
+                    'validUntil' => self::localDateTime((string) $claim['expires_at']),
+                    'supplier' => $this->supplierEmail->forSupplier($supplierId),
                 ],
             );
             unset($token, $email);
@@ -345,6 +348,13 @@ final class PayrollSecureDeliveryService
         return preg_match('/^\d{4}-\d{2}-\d{2}$/D', $period) === 1
             ? $period
             : (new \DateTimeImmutable())->format('Y-m-d');
+    }
+
+    private static function localDateTime(string $utc): string
+    {
+        return (new \DateTimeImmutable($utc, new \DateTimeZone('UTC')))
+            ->setTimezone(new \DateTimeZone('Europe/Prague'))
+            ->format('j. n. Y H:i');
     }
 
     private static function errorCode(\Throwable $exception): string

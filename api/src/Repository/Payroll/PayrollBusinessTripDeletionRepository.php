@@ -59,8 +59,8 @@ final class PayrollBusinessTripDeletionRepository extends PayrollRowDeletionRepo
             ],
             'approved' => [
                 'code' => 'payroll_business_trip_approved',
-                'message' => 'Pracovní cesta je schválená a nese neměnný protokol výpočtu '
-                    . 'náhrad. Smazat ji nelze — pokud se nakonec nekonala, použijte '
+                'message' => 'Pracovní cesta je schválená a nese uložený protokol výpočtu '
+                    . 'náhrad. Smazat ji nelze; pokud se nakonec nekonala, použijte '
                     . 'Zrušit cestu.',
                 'sql' => "trip.status = 'approved'",
             ],
@@ -225,7 +225,7 @@ final class PayrollBusinessTripDeletionRepository extends PayrollRowDeletionRepo
         if ($update->rowCount() !== 1) {
             throw new PayrollDeletionException(
                 'payroll_business_trip_cancel_conflict',
-                'Pracovní cesta se mezitím změnila — nejspíš ji někdo vyúčtoval. '
+                'Pracovní cesta se mezitím změnila; nejspíš ji někdo vyúčtoval. '
                 . 'Načtěte stránku znovu a zkuste to prosím ještě jednou.',
             );
         }

@@ -110,6 +110,7 @@ function queueResponse(items: Record<string, unknown>[]): Record<string, unknown
       total: items.length,
       ready: items.filter(entry =>
         (entry.dispatch as { dispatchable: boolean }).dispatchable).length,
+      waiting: 0,
       blocked: 0,
       overdue: 0,
     },

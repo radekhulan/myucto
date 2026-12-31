@@ -118,7 +118,7 @@ final class PayrollDeliveryRecipientResolver
             $recipient['ciphertext'],
             PayrollSensitiveField::CONTACT_EMAIL,
             $supplierId,
-            $employeeId,
+            $recipient['contact_id'],
             PayrollRevealPurpose::DOCUMENT_SECURE_DELIVERY,
         );
         if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {

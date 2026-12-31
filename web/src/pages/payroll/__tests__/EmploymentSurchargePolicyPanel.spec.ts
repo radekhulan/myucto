@@ -245,7 +245,7 @@ describe('EmploymentSurchargePolicyPanel', () => {
 
     const wrapper = await mountPanel()
 
-    expect(wrapper.find('[data-test="surcharge-policy-current"]').text()).toContain('2026-01-01')
+    expect(wrapper.find('[data-test="surcharge-policy-current"]').text()).toContain('01. 01. 2026')
     expect(wrapper.find('[data-test="surcharge-policy-statutory"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="surcharge-policy-empty"]').exists()).toBe(false)
   })

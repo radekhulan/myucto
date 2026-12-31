@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Document;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\Payroll\PayrollLeaveRepository;
 use PDO;
 
 /**
@@ -77,12 +78,29 @@ final class PayslipSupplementReader
 
     /**
      * Zůstatek dovolené v minutách k poslednímu dni období, nebo `null`, když
-     * vztah knihu dovolené nevede (žádný zápis za rok).
+     * rok nemá stanovený nárok ani převzatý zůstatek. Součet samotného čerpání
+     * by na pásce vyšel záporně a zaměstnanci by tvrdil přečerpání.
      *
      * @param list<int> $employmentIds
      */
     private function remainingVacation(int $supplierId, array $employmentIds, int $year, string $asOf): ?int
     {
+        if ($employmentIds === []) {
+            return null;
+        }
+        $placeholders = implode(',', array_fill(0, count($employmentIds), '?'));
+        $known = $this->db->pdo()->prepare(
+            'SELECT DISTINCT employment_id
+               FROM payroll_leave_ledger
+              WHERE supplier_id = ? AND leave_year = ? AND effective_date <= ?
+                AND employment_id IN (' . $placeholders . ')
+                AND ' . PayrollLeaveRepository::KNOWN_BALANCE_CONDITION
+        );
+        $known->execute([
+            $supplierId, $year, $asOf, ...$employmentIds,
+            PayrollLeaveRepository::PREVIOUS_YEAR_CARRYOVER_NOTE . '%',
+        ]);
+        $employmentIds = array_map('intval', $known->fetchAll(PDO::FETCH_COLUMN));
         if ($employmentIds === []) {
             return null;
         }

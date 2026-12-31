@@ -178,7 +178,7 @@ final class TaxBonusClaimCalculator
     {
         if ($minor % 100 !== 0) {
             $warnings[] = sprintf(
-                '%s není v celých korunách (%d h) — do žádosti se zaokrouhlil.',
+                '%s není v celých korunách (%d h); do žádosti se zaokrouhlil.',
                 ucfirst($label),
                 $minor,
             );

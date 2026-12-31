@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Bank;
 
+use MyInvoice\Service\Payment\CzechBankAccountValidator;
 use MyInvoice\Service\Payment\IbanValidator;
 
 /**
@@ -66,7 +67,41 @@ final class CurrencyBankAccountFields
                 $errors[$field] = ['Kód banky může obsahovat jen písmena, číslice, mezery a pomlčky (např. 0800 nebo sort code 60-84-64).'];
             }
         }
+        if (!isset($errors['account_number']) && self::hasInvalidDomesticNumber($body, $stored)) {
+            $errors['account_number'] = ['Číslo účtu nesouhlasí s kontrolním součtem, některá číslice je nejspíš špatně. Opište ho přesně z internetového bankovnictví nebo z výpisu.'];
+        }
         return $errors;
+    }
+
+    /**
+     * Tuzemské číslo účtu, které neprojde kontrolou modulo 11. Banka by ho v příkazu odmítla
+     * a mzdy takový účet jako plátce nenabídnou. Účet v zahraničí (podle IBANu) se nekontroluje.
+     *
+     * @param array<string,mixed> $body
+     * @param array<string,mixed> $stored
+     */
+    private static function hasInvalidDomesticNumber(array $body, array $stored): bool
+    {
+        $current = static function (string $field) use ($body, $stored): ?string {
+            $value = array_key_exists($field, $body) ? $body[$field] : ($stored[$field] ?? null);
+            return is_scalar($value) ? self::normalizedField($field, $value) : null;
+        };
+        $previous = static fn (string $field): ?string
+            => is_scalar($stored[$field] ?? null) ? self::normalizedField($field, $stored[$field]) : null;
+        $number = $current('account_number');
+        $code = $current('bank_code');
+        if ($number === null || $code === null || preg_match('/^\d{4}$/D', $code) !== 1) return false;
+        if ($stored !== [] && $number === $previous('account_number') && $code === $previous('bank_code')) return false;
+        $iban = $current('iban');
+        if ($iban !== null && !in_array(substr($iban, 0, 2), ['CZ', 'SK'], true)) return false;
+        $compact = (string) preg_replace('/\s+/', '', $number);
+        if (preg_match('/^(?:0*(\d{1,6})-)?0*(\d{2,10})$/D', $compact, $m) !== 1) return false;
+        try {
+            (new CzechBankAccountValidator())->parse(($m[1] !== '' ? $m[1] . '-' : '') . $m[2] . '/' . $code);
+            return false;
+        } catch (\InvalidArgumentException) {
+            return true;
+        }
     }
 
     /** Hodnota k uložení: oříznutý text, prázdný jako NULL. */

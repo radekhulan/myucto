@@ -18,6 +18,20 @@ use PHPUnit\Framework\TestCase;
  */
 final class PayrollDispatchGateTest extends TestCase
 {
+    /** Bez téhle cesty by po odmítnutí šlo poslat jen znovu totéž odmítnuté znění. */
+    public function testOnlyAnAttemptWithoutTraceAtTheAuthorityAllowsWithdrawal(): void
+    {
+        $sent = ['sent_at' => '2026-12-30 09:00:00', 'released_at' => null, 'error_code' => null];
+
+        self::assertFalse(PayrollDispatchGate::attemptBlocksWithdrawal(['status' => 'failed', 'sent_at' => null]));
+        self::assertFalse(PayrollDispatchGate::attemptBlocksWithdrawal(['status' => 'completed', 'released_at' => '2026-12-30 10:00:00'] + $sent));
+        self::assertFalse(PayrollDispatchGate::attemptBlocksWithdrawal(['status' => 'expired', 'error_code' => PayrollDispatchGate::ABANDONED_ERROR_CODE] + $sent));
+        self::assertTrue(PayrollDispatchGate::attemptBlocksWithdrawal(['status' => 'expired', 'error_code' => PayrollDispatchGate::RETRY_CONFIRMED_ERROR_CODE] + $sent));
+        foreach (['prepared', 'sent', 'awaiting_protocol', 'possibly_delivered', 'completed', 'expired', 'failed'] as $status) {
+            self::assertTrue(PayrollDispatchGate::attemptBlocksWithdrawal(['status' => $status] + $sent), $status);
+        }
+    }
+
     private PayrollDispatchGate $gate;
 
     protected function setUp(): void
@@ -46,7 +60,7 @@ final class PayrollDispatchGateTest extends TestCase
                 0,
             );
             self::assertNotNull($reason);
-            self::assertStringContainsString('zmrazené', (string) $reason);
+            self::assertStringContainsString('uzamčené', (string) $reason);
         }
     }
 

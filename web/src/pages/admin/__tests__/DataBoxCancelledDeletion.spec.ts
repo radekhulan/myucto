@@ -48,7 +48,7 @@ vi.mock('vue-i18n', () => ({
       params ? `${key}|${JSON.stringify(params)}` : key,
   }),
 }))
-vi.mock('@/composables/useFormat', () => ({ formatUtcDateTime: (value: string) => value }))
+vi.mock('@/composables/useFormat', () => ({ formatDateTime: (value: string) => value, formatUtcDateTime: (value: string) => value }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (e: unknown) => String(e) }))
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ success: m.toastSuccess, error: m.toastError }),

@@ -34,7 +34,7 @@ final readonly class PayrollSubmissionDispatchProjection
             );
             if ($artifact === null) {
                 throw new \DomainException(
-                    'Mzdový artefakt odeslaného podání nebyl nalezen.',
+                    'Mzdový soubor odeslaného podání nebyl nalezen.',
                 );
             }
             $submission = $this->submissions->get(

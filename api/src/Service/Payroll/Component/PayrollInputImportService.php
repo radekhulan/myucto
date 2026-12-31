@@ -123,7 +123,7 @@ final class PayrollInputImportService
                             $existing['input_id'],
                             'changed_after_approval',
                             'Hodnota v importu se liší od už schváleného vstupu. Schválený vstup '
-                            . 'import nepřepisuje — opravte ho v Mzdových vstupech nebo ručním '
+                            . 'import nepřepisuje; opravte ho v Mzdových vstupech nebo ručním '
                             . 'přepisem v rychlém měsíčním vstupu.',
                         );
                         continue;

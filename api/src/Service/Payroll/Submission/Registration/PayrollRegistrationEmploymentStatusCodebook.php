@@ -173,7 +173,7 @@ final class PayrollRegistrationEmploymentStatusCodebook
             $label = $entry['label'] ?? null;
             if (!is_string($code) || !is_string($label)) {
                 throw new \UnexpectedValueException(
-                    'Připnutý číselník postavení v zaměstnání má neplatnou položku.',
+                    'Předepsaný číselník postavení v zaměstnání má neplatnou položku.',
                 );
             }
             if (preg_match('/^\d{4}$/D', $code) === 1) {
@@ -182,7 +182,7 @@ final class PayrollRegistrationEmploymentStatusCodebook
         }
         if ($entries === []) {
             throw new \UnexpectedValueException(
-                'Připnutý číselník postavení v zaměstnání nemá žádný čtyřmístný kód.',
+                'Předepsaný číselník postavení v zaměstnání nemá žádný čtyřmístný kód.',
             );
         }
         ksort($entries, SORT_STRING);

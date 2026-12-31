@@ -69,6 +69,50 @@ final class SupplierPostingHistoryTest extends BankPostingTestCase
         self::assertNotSame('', (string) $body['default_account_code']);
     }
 
+    public function testMixedVendorIsDecidedByTheSameItem(): void
+    {
+        $vendor = $this->client('__TEST Zboží i služby');
+        foreach ([['501', 'Synth papír 5 ks'], ['518', 'Synth servis 01/2099'], ['501', 'Synth papír 7 ks'], ['518', 'Synth servis 02/2099']] as $i => [$account, $text]) {
+            $this->postPredpis('purchase_invoice', $this->withItem($this->purchaseInvoice('__TEST-ITEM-' . $i, $vendor, 121.0), $text), $account, '321', 121.0);
+        }
+        $history = $this->container->get(SupplierPostingHistory::class);
+        self::assertNull($history->lookup($this->supplierId, $vendor)['decision']);
+
+        $service = $history->forInvoice($this->supplierId, $this->withItem($this->purchaseInvoice('__TEST-ITEM-S', $vendor, 121.0), 'Synth servis 03/2099'));
+        $goods = $history->forInvoice($this->supplierId, $this->withItem($this->purchaseInvoice('__TEST-ITEM-G', $vendor, 121.0), 'Synth papír 9 ks'));
+        $unknown = $history->forInvoice($this->supplierId, $this->withItem($this->purchaseInvoice('__TEST-ITEM-U', $vendor, 121.0), 'Synth doprava'));
+
+        self::assertStringStartsWith('518', (string) ($service['account_code'] ?? ''));
+        self::assertStringStartsWith('501', (string) ($goods['account_code'] ?? ''));
+        self::assertSame('item', $service['basis'] ?? null);
+        self::assertNull($unknown);
+    }
+
+    public function testNewVendorFollowsTheSameItemOfOtherVendorsOnlyWhenRepeated(): void
+    {
+        $history = $this->container->get(SupplierPostingHistory::class);
+        $open = $this->withItem($this->purchaseInvoice('__TEST-NEW-OPEN', $this->client('__TEST Nový'), 121.0), 'Synth jedinečný hosting');
+        foreach ([1, 2, 3] as $i) {
+            self::assertNull($history->forInvoice($this->supplierId, $open));
+            $this->postPredpis('purchase_invoice', $this->withItem(
+                $this->purchaseInvoice('__TEST-NEW-' . $i, $this->client('__TEST Jiný ' . $i), 121.0), 'Synth jedinečný hosting',
+            ), '518', '321', 121.0);
+        }
+
+        $found = $history->forInvoice($this->supplierId, $open);
+        self::assertStringStartsWith('518', (string) ($found['account_code'] ?? ''));
+        self::assertSame('other_vendor', $found['basis'] ?? null);
+    }
+
+    private function withItem(int $invoiceId, string $text): int
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare('DELETE FROM purchase_invoice_items WHERE purchase_invoice_id = ?')->execute([$invoiceId]);
+        $pdo->prepare('INSERT INTO purchase_invoice_items (purchase_invoice_id, description, quantity, unit_price_without_vat, vat_rate_id, vat_rate_snapshot, total_without_vat, total_vat, total_with_vat)
+            VALUES (?, ?, 1, 100, (SELECT MIN(id) FROM vat_rates), 21, 100, 21, 121)')->execute([$invoiceId, $text]);
+        return $invoiceId;
+    }
+
     public function testRecommendationUsesVendorHistoryInsteadOfPeriodText(): void
     {
         $vendor = $this->client('__TEST Nájem kanceláře');

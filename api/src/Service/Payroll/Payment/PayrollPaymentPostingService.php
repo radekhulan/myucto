@@ -126,6 +126,25 @@ final class PayrollPaymentPostingService
     }
 
     /**
+     * Závazkové účty, které má výplata čisté mzdy vyrovnat, a částky na nich.
+     *
+     * Prázdné pole znamená, že účet před zaúčtováním mzdy nejde určit.
+     *
+     * @return array<string,int>
+     */
+    public function netWageSplit(int $supplierId, int $liabilityId, int $amountMinor): array
+    {
+        $liability = $this->repository->liability($supplierId, $liabilityId);
+        if ($liability === null || $liability['liability_kind'] !== 'net_wage') {
+            return [];
+        }
+
+        return array_filter(
+            $this->netWageAmounts($supplierId, $liability, ['id' => 0], $amountMinor) ?? [],
+        );
+    }
+
+    /**
      * Zaúčtuje pohyb spárované platby a výsledek si poznamená na spárování.
      *
      * Volá se UVNITŘ transakce párování, hned po založení řádku
@@ -282,6 +301,11 @@ final class PayrollPaymentPostingService
 
         $expected = array_filter($accountAmounts ?? [$liabilityAccount => $amountMinor]);
         if ($externalEntryId !== null) {
+            if ($liability['liability_kind'] === 'net_wage') {
+                $expected = $this->netWageCoveredByEntry(
+                    $supplierId, $externalEntryId, $liability, $match, $amountMinor, $moneySigned > 0, $cashDocumentId !== null,
+                ) ?? $expected;
+            }
             $this->assertExternalPosting(
                 $supplierId, $externalEntryId, $expected, $match['evidence_amount_minor'], $moneySigned > 0, $cashDocumentId !== null,
             );
@@ -346,15 +370,43 @@ final class PayrollPaymentPostingService
         return self::outcome('posted', $entryId);
     }
 
-    /** @param array<string,int> $expected */
-    private function assertExternalPosting(
+    /**
+     * Kontace dokladu, který z otevřené mzdy vyrovnává jen některé její účty.
+     *
+     * Pokladní doklad má jediný protiúčet, takže mzda rozdělená na 331 a 366 se
+     * vyplácí dvěma doklady. Každý platí, dokud na svém účtu nevyrovná víc,
+     * než kolik tam mzdě zbývá.
+     *
+     * @param array<string,mixed> $liability
+     * @param array<string,mixed> $match
+     * @return array<string,int>|null
+     */
+    private function netWageCoveredByEntry(
         int $supplierId,
         int $entryId,
-        array $expected,
-        int $evidenceAmount,
+        array $liability,
+        array $match,
+        int $amount,
         bool $incoming,
         bool $cash,
-    ): void {
+    ): ?array {
+        $open = $this->netWageOpen($supplierId, $liability, $match, $amount);
+        [$money, $counterpart] = $this->entrySides($supplierId, $entryId, $incoming, $cash);
+        if ($open === null || $money !== $amount || array_sum($counterpart) !== $amount) {
+            return null;
+        }
+        foreach ($counterpart as $account => $minor) {
+            if ($minor <= 0 || $minor > ($open[$account] ?? 0)) {
+                return null;
+            }
+        }
+
+        return $counterpart;
+    }
+
+    /** @return array{0:int,1:array<string,int>} peníze a protiúčty zápisu */
+    private function entrySides(int $supplierId, int $entryId, bool $incoming, bool $cash): array
+    {
         $counterpart = [];
         $money = 0;
         $moneyAccount = $cash ? '211' : BankAnalyticAssigner::BANK_SYNTHETIC;
@@ -366,6 +418,20 @@ final class PayrollPaymentPostingService
                 $counterpart[$account] = -$signed;
             }
         }
+
+        return [$money, $counterpart];
+    }
+
+    /** @param array<string,int> $expected */
+    private function assertExternalPosting(
+        int $supplierId,
+        int $entryId,
+        array $expected,
+        int $evidenceAmount,
+        bool $incoming,
+        bool $cash,
+    ): void {
+        [$money, $counterpart] = $this->entrySides($supplierId, $entryId, $incoming, $cash);
         ksort($expected);
         ksort($counterpart);
         if ($money === array_sum($expected) && $counterpart === $expected) {
@@ -477,6 +543,23 @@ final class PayrollPaymentPostingService
      */
     private function netWageAmounts(int $supplierId, array $liability, array $match, int $amount): ?array
     {
+        $open = $this->netWageOpen($supplierId, $liability, $match, $amount);
+        if ($open === null || array_sum($open) < $amount) {
+            return null;
+        }
+
+        return PayrollPostingProportion::split($amount, $open);
+    }
+
+    /**
+     * Zůstatky čisté mzdy po účtech, které zbývá vyrovnat.
+     *
+     * @param array<string,mixed> $liability
+     * @param array<string,mixed> $match
+     * @return array<string,int>|null
+     */
+    private function netWageOpen(int $supplierId, array $liability, array $match, int $amount): ?array
+    {
         $employeeId = $liability['employee_id'];
         $runId = $liability['run_id'];
         if ($employeeId === null) {
@@ -545,12 +628,9 @@ final class PayrollPaymentPostingService
         }
 
         $open = array_filter($balances, static fn (int $balance): bool => $balance > 0);
-        if (array_sum($open) < $amount) {
-            return null;
-        }
         ksort($open, SORT_STRING);
 
-        return PayrollPostingProportion::split($amount, $open);
+        return $open;
     }
 
     /**

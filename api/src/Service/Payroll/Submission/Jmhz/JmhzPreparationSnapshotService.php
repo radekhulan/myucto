@@ -1240,7 +1240,7 @@ final readonly class JmhzPreparationSnapshotService
         if (!is_array($people) || !array_is_list($people)) {
             throw new JmhzPreparationSnapshotException(
                 'jmhz_snapshot_invalid',
-                'Vstupní snapshot revize nemá platný seznam osob.',
+                'Vstupní podklad revize nemá platný seznam osob.',
             );
         }
         foreach ($people as $person) {
@@ -1249,7 +1249,7 @@ final readonly class JmhzPreparationSnapshotService
             if (!is_int($employeeId) || $employeeId <= 0) {
                 throw new JmhzPreparationSnapshotException(
                     'jmhz_snapshot_invalid',
-                    'Vstupní snapshot revize nemá platnou identitu osoby.',
+                    'Vstupní podklad revize nemá platnou identitu osoby.',
                 );
             }
             $ids[] = $employeeId;

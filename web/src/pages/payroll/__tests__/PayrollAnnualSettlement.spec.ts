@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   saveAnnualSettlementRequest: vi.fn(),
   bulkSetAnnualSettlementRequestStatus: vi.fn(),
   settleAnnualSettlement: vi.fn(),
+  cancelAnnualSettlement: vi.fn(),
   saveAnnualSettlementCertificates: vi.fn(),
   saveAnnualSettlementAnnualClaims: vi.fn(),
   downloadDocument: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock('@/api/payroll', () => ({
     saveAnnualSettlementRequest: m.saveAnnualSettlementRequest,
     bulkSetAnnualSettlementRequestStatus: m.bulkSetAnnualSettlementRequestStatus,
     settleAnnualSettlement: m.settleAnnualSettlement,
+    cancelAnnualSettlement: m.cancelAnnualSettlement,
     saveAnnualSettlementCertificates: m.saveAnnualSettlementCertificates,
     saveAnnualSettlementAnnualClaims: m.saveAnnualSettlementAnnualClaims,
     downloadDocument: m.downloadDocument,
@@ -219,6 +221,15 @@ function previewResponse(overrides: Record<string, unknown> = {}) {
  * skončilo. Test si ho odvozuje stejně, aby nezčernal 1. ledna.
  */
 const defaultYear = new Date().getFullYear() - 1
+
+async function submitSettle() {
+  document.body.querySelector<HTMLButtonElement>('[data-test="annual-settlement-settle-confirm-submit"]')!.click()
+  await flushPromises()
+}
+
+function stateTab(wrapper: ReturnType<typeof mountPage>, state: string) {
+  return wrapper.findAll('[role="tab"]').find(tab => tab.attributes('id')?.endsWith(`-${state}`))!
+}
 
 function mountPage() {
   return mount(PayrollAnnualSettlement, {
@@ -511,10 +522,61 @@ describe('Roční zúčtování', () => {
 
     await settle.trigger('click')
     await flushPromises()
+    expect(m.settleAnnualSettlement).not.toHaveBeenCalled()
+    await submitSettle()
 
     expect(m.settleAnnualSettlement).toHaveBeenCalledWith(defaultYear, 7)
     expect(m.success).toHaveBeenCalledWith('payroll.annual_settlement.settled')
     expect(wrapper.find('[data-test="annual-settlement-download"]').exists()).toBe(true)
+  })
+
+  const settledOutcome = {
+    id: 31,
+    employee_id: 7,
+    tax_year: defaultYear,
+    annual_revision_id: 5,
+    outcome: 'overpayment',
+    tax_difference_minor: 373_400,
+    bonus_difference_minor: 0,
+    settlement_difference_minor: 373_400,
+    payable_minor: 373_400,
+    settled_on: '2027-01-11',
+    payout_run_id: null,
+    payout_revision_id: null,
+    payout_period_start: null,
+  }
+
+  it('provedené zúčtování před výplatou zruší s důvodem', async () => {
+    m.previewAnnualSettlement.mockResolvedValue(previewResponse({ already_settled: settledOutcome }))
+    m.cancelAnnualSettlement.mockResolvedValue({ tax_year: defaultYear, employee_id: 7, cancelled: true })
+    const prompt = vi.spyOn(window, 'prompt').mockReturnValueOnce(null).mockReturnValueOnce('  Chybné potvrzení  ')
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.find('[data-test="annual-settlement-person"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-test="annual-settlement-cancel"]').trigger('click')
+    await flushPromises()
+    expect(m.cancelAnnualSettlement).not.toHaveBeenCalled()
+
+    m.previewAnnualSettlement.mockResolvedValue(previewResponse())
+    await wrapper.get('[data-test="annual-settlement-cancel"]').trigger('click')
+    await flushPromises()
+    expect(m.cancelAnnualSettlement).toHaveBeenCalledWith(defaultYear, 7, 31, 'Chybné potvrzení')
+    expect(wrapper.find('[data-test="annual-settlement-cancel"]').exists()).toBe(false)
+    prompt.mockRestore()
+  })
+
+  it('zúčtování vyplacené ve mzdě zrušit nenabídne', async () => {
+    m.previewAnnualSettlement.mockResolvedValue(previewResponse({
+      already_settled: { ...settledOutcome, payout_run_id: 9, payout_revision_id: 9, payout_period_start: '2027-01-01' },
+    }))
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.find('[data-test="annual-settlement-person"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="annual-settlement-paid-out"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="annual-settlement-cancel"]').exists()).toBe(false)
   })
 
   it('vysvětlí nulový roční bonus příjmem pod roční hranicí', async () => {
@@ -591,6 +653,7 @@ describe('Roční zúčtování', () => {
     await flushPromises()
     await wrapper.find('[data-action="settle"]').trigger('click')
     await flushPromises()
+    await submitSettle()
 
     expect(m.error).not.toHaveBeenCalled()
     expect(m.warning).toHaveBeenCalledWith('payroll.annual_settlement.settle_refused')
@@ -629,6 +692,9 @@ describe('Roční zúčtování', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="annual-settlement-already"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="annual-settlement-locked"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="annual-settlement-save-certificates"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-test="annual-settlement-save-claims"]').attributes('disabled')).toBeDefined()
     expect(wrapper.find('[data-test="annual-settlement-blockers"]').exists()).toBe(false)
     await wrapper.get('[data-test="annual-settlement-download"]').trigger('click')
     expect(m.downloadDocument).toHaveBeenCalledWith(expect.objectContaining({ id: 42 }))
@@ -927,7 +993,7 @@ describe('Roční zúčtování', () => {
     const boxes = wrapper.findAll('[data-test="annual-settlement-person-check"]')
     expect(boxes.map(box => (box.element as HTMLInputElement).checked)).toEqual([true, false])
     expect(boxes[1].attributes('disabled')).toBeDefined()
-    await wrapper.get('[data-test="annual-settlement-state"]').setValue('unsettled')
+    await stateTab(wrapper, 'unsettled').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="annual-settlement-bulk-request-count"]').exists()).toBe(false)
   })
@@ -1235,8 +1301,7 @@ describe('Roční zúčtování', () => {
       { search: 'Novak', state: 'all' },
     )
 
-    const state = wrapper.get('[data-test="annual-settlement-state"]')
-    await state.setValue('requested')
+    await stateTab(wrapper, 'requested').trigger('click')
     await flushPromises()
 
     expect(m.listAnnualSettlements).toHaveBeenLastCalledWith(
@@ -1247,7 +1312,6 @@ describe('Roční zúčtování', () => {
   })
 
   it('hromadné zúčtování jde serverovou frontou a vypíše přeskočené s důvody', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     const batch = {
       id: 91,
       tax_year: defaultYear,
@@ -1294,7 +1358,8 @@ describe('Roční zúčtování', () => {
     await wrapper.get('[data-action="settle-all"]').trigger('click')
     await flushPromises()
 
-    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(m.enqueueAnnualDocumentBatch).not.toHaveBeenCalled()
+    await submitSettle()
     expect(m.enqueueAnnualDocumentBatch).toHaveBeenCalledWith(
       'annual_settlement_result',
       defaultYear,
@@ -1308,7 +1373,6 @@ describe('Roční zúčtování', () => {
     expect(wrapper.get('[data-test="annual-settlement-bulk-settled"]').text())
       .toContain('Syntetická osoba 3')
     expect(wrapper.find('[data-test="annual-settlement-bulk-failures"]').exists()).toBe(false)
-    confirm.mockRestore()
   })
 
   /**

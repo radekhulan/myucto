@@ -139,6 +139,41 @@ final readonly class PayrollSicknessCaseRepository
     }
 
     /**
+     * Srážky ze mzdy, o kterých zaměstnavatel ke dni události ví z evidence
+     * exekucí a insolvencí. ÚSSZ podle nich sráží z dávky.
+     *
+     * @return array{enforcement:int,insolvency:int}
+     */
+    public function recordedDeductions(int $supplierId, int $employeeId, string $onDate): array
+    {
+        $statement = $this->db->pdo()->prepare(
+            "SELECT EXISTS (
+                        SELECT 1
+                          FROM payroll_enforcement_cases c
+                         WHERE c.supplier_id = ? AND c.employee_id = ?
+                           AND c.case_kind = 'enforcement'
+                           AND c.status NOT IN ('paid', 'stopped', 'ended_at_payer')
+                           AND c.effective_from <= ?
+                           AND (c.effective_to IS NULL OR c.effective_to >= ?)
+                    ) AS enforcement,
+                    COALESCE((
+                        SELECT e.insolvency_mode IN ('approved_standard', 'court_determined_amount')
+                          FROM payroll_enforcement_person_month_evidence e
+                         WHERE e.supplier_id = ? AND e.employee_id = ? AND e.period_start <= ?
+                         ORDER BY e.period_start DESC, e.id DESC
+                         LIMIT 1
+                    ), 0) AS insolvency"
+        );
+        $statement->execute([
+            $supplierId, $employeeId, $onDate, $onDate,
+            $supplierId, $employeeId, $onDate,
+        ]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+
+        return ['enforcement' => (int) $row['enforcement'], 'insolvency' => (int) $row['insolvency']];
+    }
+
+    /**
      * Případy téhož vztahu, které se s obdobím překrývají. Dvě neschopnosti
      * téhož druhu ve stejný den by znamenaly dvě podání za tutéž věc.
      *

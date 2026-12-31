@@ -15,11 +15,11 @@ final class JmhzCodebookCatalog
         JmhzSpecPackageCatalog::validateManifest($manifest);
         $codebooks = $manifest['payload']['codebooks'] ?? null;
         if (!is_array($codebooks)) {
-            throw new \InvalidArgumentException('Manifest JMHZ neobsahuje číselníky.');
+            throw new \InvalidArgumentException('Soupis JMHZ neobsahuje číselníky.');
         }
         foreach ($codebooks as $codebook) {
             if (!is_array($codebook) || !is_string($codebook['codebook_key'] ?? null)) {
-                throw new \InvalidArgumentException('Manifest JMHZ obsahuje neplatný číselník.');
+                throw new \InvalidArgumentException('Soupis JMHZ obsahuje neplatný číselník.');
             }
             $this->codebooks[$codebook['codebook_key']] = $codebook;
         }
@@ -31,7 +31,7 @@ final class JmhzCodebookCatalog
         $codebook = $this->codebooks[$codebookKey] ?? null;
         if ($codebook === null) {
             throw new JmhzCodebookUnavailableException(
-                "Číselník JMHZ {$codebookKey} není v připnutém balíku dostupný.",
+                "Číselník JMHZ {$codebookKey} není v předepsaném balíku dostupný.",
             );
         }
         if (($codebook['source_kind'] ?? null) !== 'embedded') {
@@ -56,7 +56,7 @@ final class JmhzCodebookCatalog
         $codebook = $this->codebooks[$codebookKey] ?? null;
         if ($codebook === null || ($codebook['source_kind'] ?? null) !== 'embedded') {
             throw new JmhzCodebookUnavailableException(
-                "Číselník JMHZ {$codebookKey} není vložený v připnutém balíku.",
+                "Číselník JMHZ {$codebookKey} není vložený v předepsaném balíku.",
             );
         }
         $entries = $codebook['entries'] ?? null;

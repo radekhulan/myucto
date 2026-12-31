@@ -4,9 +4,11 @@ import type { MatchSuggestionCandidate } from '@/api/bank'
 const MATCH_SIGNAL_KEYS = new Set([
   'vs_exact', 'amount_remaining', 'subset_sum', 'invoice_no_in_message',
   'known_account', 'vs_typo', 'name_fuzzy', 'due_proximity',
+  'payout_sum', 'payer_history', 'amount_unique',
 ])
 const MATCH_FLAG_KEYS = new Set([
   'overpayment', 'fee_gap', 'vs_typo', 'currency_mismatch', 'proforma', 'retention_now',
+  'payout', 'partial_payment',
 ])
 
 export function candidateSignals(candidate: MatchSuggestionCandidate): string[] {

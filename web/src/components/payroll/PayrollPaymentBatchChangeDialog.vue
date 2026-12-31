@@ -20,6 +20,7 @@ import {
 } from '@/api/payrollPayments'
 import { apiErrorCode, apiErrorMessage } from '@/api/errors'
 import PayrollPaymentDateChoice from './PayrollPaymentDateChoice.vue'
+import { usePaymentTargetChange } from './usePaymentTargetChange'
 import {
   batchDescription,
   effectivePaymentDate,
@@ -41,6 +42,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { sendConfirmed } = usePaymentTargetChange()
 const today = computed(() => props.today ?? todayIso())
 const handover = ref<PayrollPaymentBatchHandoverState>(props.batch.handover_state ?? 'none')
 const bankCancellationConfirmed = ref(false)
@@ -80,11 +82,13 @@ async function submit(): Promise<void> {
         confirm_bank_cancellation: bankCancellationConfirmed.value,
       }))
     } else {
-      emit('rescheduled', await payrollPaymentsApi.rescheduleBatch(props.batch.id, {
+      const result = await sendConfirmed(confirmation => payrollPaymentsApi.rescheduleBatch(props.batch.id, {
         payment_date: newDate.value as string,
         accept_late_payment: late.value && lateConfirmed.value,
         confirm_bank_cancellation: bankCancellationConfirmed.value,
+        ...(confirmation === undefined ? {} : { confirmed_target_change: confirmation }),
       }))
+      if (result !== null) emit('rescheduled', result)
     }
   } catch (caught) {
     const code = apiErrorCode(caught)

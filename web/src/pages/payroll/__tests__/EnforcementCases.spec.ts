@@ -298,6 +298,28 @@ describe('EnforcementCases', () => {
     m.recipients.mockResolvedValue([])
   })
 
+  it('v pohybech srážek uvede měsíc a odliší pohyb nahrazený opravou mzdy', async () => {
+    const entry = {
+      claim_id: 51, month_result_id: 1, entry_kind: 'withheld' as const, amount_minor_units: 370_900,
+      actor_user_id: null, decision_event_id: null, created_at: '2027-01-11 10:18:32', period_start: '2027-01-01',
+    }
+    m.detail.mockResolvedValue({
+      ...detailOf(summary()),
+      ledger: [{ ...entry, id: 2, is_superseded: false }, { ...entry, id: 1, is_superseded: true }],
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    await expandFirstCase(wrapper)
+
+    const rows = wrapper.findAll('[data-test="enforcement-ledger-entry"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('2027')
+    expect(rows[0].text()).not.toContain('payroll.enforcement.ledger_superseded')
+    expect(rows[1].text()).toContain('payroll.enforcement.ledger_superseded')
+    expect(rows[1].get('dd').classes()).toContain('line-through')
+    wrapper.unmount()
+  })
+
   it('shows documented parties and the immutable claim breakdown in the case detail', async () => {
     const claim = verifiedClaim()
     m.detail.mockResolvedValue({ ...detailOf(summary()), claims: [claim] })
@@ -468,6 +490,16 @@ describe('EnforcementCases', () => {
     wrapper.unmount()
   })
 
+  it('v seznamu ukáže, kolik zbývá srazit, ne původní výši pohledávky', async () => {
+    m.casesPage.mockResolvedValue(page([summary({ remaining_to_withhold_minor: 190_000 })]))
+    const wrapper = mountPage()
+    await flushPromises()
+    const text = wrapper.text().replace(/\s/g, '')
+    expect(text).toContain('1900,00')
+    expect(text).not.toContain('2500,00')
+    wrapper.unmount()
+  })
+
   it('confirms deletion and sends the current row version', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     const unused = summary({ claim_count: 0, outstanding_minor_units: 0, row_version: 3 })
@@ -502,6 +534,40 @@ describe('EnforcementCases', () => {
     await wrapper.get('[data-test="enforcement-next-step-action"]').trigger('click')
 
     expect(wrapper.find('[data-test="enforcement-claim-form"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('odkaz z mzdového běhu otevře jediný případ osoby na měsíční kontrole', async () => {
+    m.routeQuery = { person: '7', period: '2026-12', section: 'monthly' }
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    const active = summary({ status: 'withhold_and_hold', evidence_complete: true })
+    m.casesPage.mockResolvedValue(page([active]))
+    m.detail.mockResolvedValue({ ...detailOf(active), claims: [verifiedClaim()] })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(m.detail).toHaveBeenCalledWith(active.id)
+    expect(wrapper.find('[data-test="enforcement-detail-panel"]').exists()).toBe(true)
+    expect(scrolled).toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('před zahájením srážek vede na doplnění chybějící strany případu', async () => {
+    const received = summary({ status: 'received', evidence_complete: true })
+    m.casesPage.mockResolvedValue(page([received]))
+    m.detail.mockResolvedValue({ ...detailOf(received), claims: [verifiedClaim()] })
+    const wrapper = mountPage()
+    await flushPromises()
+    await expandFirstCase(wrapper)
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="enforcement-next-step"]').text())
+      .toContain('payroll.enforcement.next_steps.add_parties.title')
+    await wrapper.get('[data-test="enforcement-next-step-action"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="enforcement-legal-facts"]').text())
+      .toContain('payroll.enforcement.legal_facts.party_name')
     wrapper.unmount()
   })
 
@@ -1231,7 +1297,7 @@ describe('EnforcementCases', () => {
       const facts = wrapper.get('[data-test="enforcement-legal-facts"]')
       expect(facts.get('[data-test="add-recipient-instruction"]').attributes('disabled'))
         .toBeDefined()
-      expect(facts.find('[data-test="recipient-account-missing"]').exists()).toBe(true)
+      expect(facts.get('[data-test="recipient-account-missing"]').find('[data-test="recipient-account-settings"]').exists()).toBe(true)
       wrapper.unmount()
     })
 

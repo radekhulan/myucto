@@ -443,7 +443,7 @@ final readonly class JmhzSubmissionBridgeService
             )) {
                 throw new JmhzXmlException(
                     'jmhz_submission_artifact_mismatch',
-                    'Otisk uloženého artefaktu neodpovídá zmrazenému XML JMHZ.',
+                    'Otisk uloženého souboru neodpovídá uloženému XML JMHZ.',
                 );
             }
             $validated = $this->submissions->transition(
@@ -587,7 +587,7 @@ final readonly class JmhzSubmissionBridgeService
             if (!hash_equals($package['sha256'], $artifact['artifact_sha256'])) {
                 throw new JmhzXmlException(
                     'jmhz_submission_artifact_mismatch',
-                    'Otisk uloženého artefaktu neodpovídá zmrazenému XML JMHZ.',
+                    'Otisk uloženého souboru neodpovídá uloženému XML JMHZ.',
                 );
             }
             $rowVersion = (int) $artifact['submission_row_version'];
@@ -889,7 +889,7 @@ final readonly class JmhzSubmissionBridgeService
         ) {
             throw new JmhzXmlException(
                 'jmhz_submission_replay_state_invalid',
-                'Existující podání JMHZ už není v idempotentním stavu ready.',
+                'Existující podání JMHZ už není ve stavu ready.',
             );
         }
         $artifact = $this->submissionRepository
@@ -923,7 +923,7 @@ final readonly class JmhzSubmissionBridgeService
         ) {
             throw new JmhzXmlException(
                 'jmhz_submission_replay_mismatch',
-                'Zmrazený artefakt podání JMHZ chybí nebo neodpovídá podání.',
+                'Uložený soubor podání JMHZ chybí nebo neodpovídá podání.',
             );
         }
         // `artifactBytes()` sám ověřuje délku i SHA-256 proti archivu, takže
@@ -1182,7 +1182,7 @@ final readonly class JmhzSubmissionBridgeService
     ): string {
         $parts = array_map(
             static fn (JmhzControlFinding $finding): string
-                => "kontrola {$finding->controlId} — {$finding->message}",
+                => "kontrola {$finding->controlId}: {$finding->message}",
             [...$report->blocking(), ...$report->coverageGaps()],
         );
 

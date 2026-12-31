@@ -14,7 +14,7 @@ use Twig\Loader\FilesystemLoader;
 
 final class AverageEarningsCertificatePdfRenderer
 {
-    public const VERSION = 'mz-average-earnings-certificate-2026-v1';
+    public const VERSION = 'mz-average-earnings-certificate-2026-v2';
 
     private ?Environment $twig = null;
 

@@ -17,7 +17,7 @@ final class RegzelXmlGenerator
         if ($snapshot->interaction !== 'supplemental_information') {
             throw new RegzelValidationException(
                 'regzel_schema_unavailable',
-                'Generátor nepodporuje REGZEL interakci bez připnutého XSD.',
+                'Generátor nepodporuje REGZEL interakci bez předepsaného XSD.',
             );
         }
 

@@ -381,6 +381,12 @@ final readonly class SicknessCaseService
         if ($values['ossz_code'] === null) {
             $values['ossz_code'] = $this->defaultOsszCode($context);
         }
+        $recorded = $this->cases->recordedDeductions($supplierId, (int) $context['employee_id'], $incapacityFrom);
+        foreach ($recorded as $column => $value) {
+            if (!array_key_exists($column, $input)) {
+                $values[$column] = $value;
+            }
+        }
         $this->assertCaredDependant($supplierId, (int) $context['employee_id'], $values);
         $workDays = $this->workIntervals($input);
         $decisiveMonths = $this->decisiveMonthsInput($input);
@@ -981,7 +987,7 @@ final readonly class SicknessCaseService
         throw new SicknessException(
             'sickness_case_document_settled',
             $documents . ' je už vyřízené (přijaté, nebo podané předchozím programem), takže '
-            . 'se jeho údaje nemění — evidence musí odpovídat tomu, co ČSSZ dostala. Opravu '
+            . 'se jeho údaje nemění; evidence musí odpovídat tomu, co ČSSZ dostala. Opravu '
             . 'podejte opravným podáním: zaškrtněte Opravné podání a vyplňte číslo rozhodnutí, '
             . 'nese-li ho druh dávky.',
         );

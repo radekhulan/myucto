@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Submission\Ozuspoj;
 
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Report\CzechWorkingDays;
 
@@ -73,9 +74,9 @@ final class OzuspojDeadlinePolicy
         if ($registrationSubmittedOn !== null && $due < $earliest) {
             throw new OzuspojException(
                 'ozuspoj_registration_after_notification_due',
-                'Přihláška zaměstnance byla podána až ' . $earliest->format('Y-m-d')
-                    . ', tedy po lhůtě pro oznámení záměru od ' . $intentFrom . ' ('
-                    . $due->format('Y-m-d') . '). Záměr nelze oznámit dřív než přihlášku '
+                'Přihláška zaměstnance byla podána až ' . $earliest->format('j. n. Y')
+                    . ', tedy po lhůtě pro oznámení záměru od ' . PayrollOpenAgreements::czechDate($intentFrom) . ' ('
+                    . $due->format('j. n. Y') . '). Záměr nelze oznámit dřív než přihlášku '
                     . '(§ 7a odst. 5 věta druhá), takže slevu od tohoto dne uplatnit nejde; '
                     . 'zvolte pozdější den, od kterého se sleva uplatní.',
             );

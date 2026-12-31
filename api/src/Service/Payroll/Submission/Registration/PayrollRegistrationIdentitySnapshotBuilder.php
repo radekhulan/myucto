@@ -66,7 +66,7 @@ final class PayrollRegistrationIdentitySnapshotBuilder
         ) {
             $this->invalid(
                 'registration_identity_unresolved',
-                'Stav ztotožnění ID PPV neodpovídá zmrazenému zdroji.',
+                'Stav ztotožnění ID PPV neodpovídá uloženému zdroji.',
             );
         }
 
@@ -556,13 +556,13 @@ final class PayrollRegistrationIdentitySnapshotBuilder
         if (!is_string($citizenship)) {
             $this->invalid(
                 'registration_identity_prezec_citizenship_unverified',
-                'Bez vyplněného státního občanství nelze částečné přihlášení PREZEC založit. Doplňte v kartě zaměstnance státní občanství a snapshot založte znovu.',
+                'Bez vyplněného státního občanství nelze částečné přihlášení PREZEC založit. Doplňte v kartě zaměstnance státní občanství a podklad založte znovu.',
             );
         }
         if ($citizenship !== 'CZ') {
             $this->invalid(
                 'registration_identity_prezec_foreign_requires_full_registration',
-                'PREZEC (částečné přihlášení před nástupem) se tady zakládá jen zaměstnanci s českým státním občanstvím. U zaměstnance s jiným občanstvím — i když má přidělené české rodné číslo — založte podání v agendě REGZEC25 (plná registrace) a podejte je před zahájením práce.',
+                'PREZEC (částečné přihlášení před nástupem) se tady zakládá jen zaměstnanci s českým státním občanstvím. U zaměstnance s jiným občanstvím, i když má přidělené české rodné číslo; založte podání v agendě REGZEC25 (plná registrace) a podejte je před zahájením práce.',
             );
         }
 

@@ -153,7 +153,7 @@ final class PayrollRegistrationA1MasterDataWriter
                     'label' => $label,
                     'reason' => $label . ' není ve formuláři vyplněný, takže '
                         . 'není co do kmenových dat zapsat. Prázdnou hodnotou '
-                        . 'se evidence nemaže — vyplňte údaj, nebo ho opravte '
+                        . 'se evidence nemaže; vyplňte údaj, nebo ho opravte '
                         . 'přímo na kartě.',
                 ];
                 continue;
@@ -465,11 +465,26 @@ final class PayrollRegistrationA1MasterDataWriter
             'postal_code' => $this->text($section, 'postal_code'),
             'country_code' => $this->text($section, 'country_code'),
         ];
+        $numbers = [
+            'house_number' => $this->text($section, 'house_number'),
+            'orientation_number' => $this->text($section, 'orientation_number'),
+        ];
         foreach ($items as $item) {
             $target = PayrollRegistrationA1MasterDataFields::target($item['path']);
-            if ($target !== null) {
+            if ($target === null) {
+                continue;
+            }
+            if (array_key_exists($target['column'], $numbers)) {
+                $numbers[$target['column']] = $item['value'];
+            } else {
                 $values[$target['column']] = $item['value'];
             }
+        }
+        // Karta vede ulici i s číslem na jednom řádku; bez doplnění čísla by
+        // oprava ulice číslo domu z karty smazala.
+        if ($values['street_line'] !== null && $numbers['house_number'] !== null) {
+            $values['street_line'] .= ' ' . $numbers['house_number']
+                . ($numbers['orientation_number'] === null ? '' : '/' . $numbers['orientation_number']);
         }
         foreach ($values as $column => $value) {
             if ($value === null) {
@@ -751,7 +766,7 @@ final class PayrollRegistrationA1MasterDataWriter
              */
             throw new \DomainException(
                 'Ke dni registrace platila starší verze sjednaných podmínek '
-                . 'než ta dnešní, takže se oprava nedá bezpečně zapsat — '
+                . 'než ta dnešní, takže se oprava nedá bezpečně zapsat; '
                 . 'změnila by jiné období. Opravte údaj na '
                 . PayrollRegistrationFieldVocabulary::WHERE_RELATIONSHIP_TERMS
                 . '.',
@@ -860,7 +875,7 @@ final class PayrollRegistrationA1MasterDataWriter
         }
         throw new \DomainException(
             'Nástup je zadaný dopředu, takže se historie osoby k tomu dni '
-            . 'ještě založit nedá — evidence nikdy nezačíná v budoucnu. '
+            . 'ještě založit nedá; evidence nikdy nezačíná v budoucnu. '
             . 'Zapište údaj po nástupu, nebo ho opravte přímo na kartě osoby.',
         );
     }

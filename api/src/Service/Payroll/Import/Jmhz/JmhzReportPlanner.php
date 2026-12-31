@@ -259,7 +259,7 @@ final class JmhzReportPlanner
             if ($oicEmployees !== [] && !in_array((int) $hit['employee_id'], $oicEmployees, true)) {
                 return ['public' => ['status' => 'ambiguous']] + $result(
                     'OIČ a ID PPV ve formuláři ukazují v evidenci na různé osoby. Nejspíš jde o duplicitní kartu '
-                    . 'nebo překlep — vyjasněte to ručně a import zopakujte.',
+                    . 'nebo překlep; vyjasněte to ručně a import zopakujte.',
                 );
             }
             $auto = $this->employment($supplierId, (int) $hit['employment_id']);
@@ -491,7 +491,7 @@ final class JmhzReportPlanner
         }
         if ($sourceKind() === 'trusted_receipt') {
             $plan['blocker'] = "{$label} ve formuláři se liší od čísla, které v evidenci stojí podle protokolu ČSSZ. "
-                . 'Formulář nejspíš patří jiné osobě nebo vztahu — zkontrolujte ho a zpracujte ručně.';
+                . 'Formulář nejspíš patří jiné osobě nebo vztahu; zkontrolujte ho a zpracujte ručně.';
         } else {
             $plan['warnings'][] = "{$label} ve formuláři se liší od ručně zapsaného čísla v evidenci. Import ho "
                 . 'nepřepisuje; opravte ho na kartě vztahu, pokud je v evidenci překlep.';
@@ -691,13 +691,13 @@ final class JmhzReportPlanner
         if ($idle !== null) {
             $plan['warnings'][] = "Od {$idle['from']} ({$idle['months']} " . ($idle['months'] === 1 ? 'měsíc' : 'měsíce/ů')
                 . ') zaměstnanec podle hlášení neodpracoval žádnou hodinu a nemá mzdu, vztah přitom trvá. Nejspíš '
-                . 'čerpá mateřskou nebo rodičovskou dovolenou (nebo neplacené volno) — zaevidujte nepřítomnost '
+                . 'čerpá mateřskou nebo rodičovskou dovolenou (nebo neplacené volno); zaevidujte nepřítomnost '
                 . 'v Mzdy → Nepřítomnosti, jinak ji výpočet mzdy od prvního zpracovaného měsíce nezohlední.';
         }
         $form = $item->form;
         if (!$item->file->lenient && $form->eldp === null && ($form->socialBase ?? 0) === 0) {
             $plan['warnings'][] = 'Vztah není účasten na důchodovém pojištění (formulář nemá ELDP ani vyměřovací '
-                . 'základ). Jde nejspíš o dohodu nebo zaměstnání malého rozsahu — zkontrolujte druh vztahu na kartě.';
+                . 'základ). Jde nejspíš o dohodu nebo zaměstnání malého rozsahu; zkontrolujte druh vztahu na kartě.';
         }
     }
 

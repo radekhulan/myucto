@@ -120,6 +120,18 @@ describe('payrollGridCellState', () => {
 })
 
 describe('payrollDayPlans', () => {
+  it('dny před nástupem a po skončení vztahu nejsou pracovní', () => {
+    const plans = payrollDayPlans({
+      calendar: null,
+      employment: { start_date: '2027-01-01', actual_start_date: '2027-01-04', end_date: '2027-01-27' },
+    }, payrollMonthDays('2027-01'), 480)
+    // 1. 1. 2027 je pátek a svátek, nástup je až v pondělí.
+    expect(plans.get('2027-01-01')).toEqual({ kind: 'non_working', plannedMinutes: 0, holidayName: null })
+    expect(plans.get('2027-01-04')?.plannedMinutes).toBe(480)
+    expect(plans.get('2027-01-27')?.kind).toBe('workday')
+    expect(plans.get('2027-01-28')?.kind).toBe('non_working')
+  })
+
   it('kalendář má přednost před odhadem pondělí až pátek', () => {
     const days = payrollMonthDays('2026-07')
     const plans = payrollDayPlans({

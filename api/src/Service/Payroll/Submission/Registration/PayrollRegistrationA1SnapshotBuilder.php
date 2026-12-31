@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Submission\Registration;
 
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 
 /**
@@ -133,7 +134,7 @@ final class PayrollRegistrationA1SnapshotBuilder
             // by pole, které na obrazovce neexistuje.
             $this->invalid(
                 'registration_regzec_a1_required_field_missing',
-                'Podklad registrace chybí — formulář se neuložil celý. '
+                'Podklad registrace chybí; formulář se neuložil celý. '
                     . 'Zavřete ho, otevřete registraci znovu a uložte ji ještě '
                     . 'jednou; pokud se hláška vrátí, jde o chybu aplikace.',
                 'source',
@@ -319,7 +320,7 @@ final class PayrollRegistrationA1SnapshotBuilder
             $this->invalid(
                 'registration_regzec_a1_czech_residence_missing',
                 'Adresa pobytu v ČR chybí. Zaměstnanec s trvalým pobytem mimo '
-                . 'ČR ji musí mít vyplněnou — výjimka platí jen pro dojíždějící '
+                . 'ČR ji musí mít vyplněnou; výjimka platí jen pro dojíždějící '
                 . 'z Německa, Rakouska, Polska a Slovenska. Vyplňte ji '
                 . PayrollRegistrationFieldVocabulary::IN_FORM . '.',
                 'czech_residence_address',
@@ -378,7 +379,7 @@ final class PayrollRegistrationA1SnapshotBuilder
         if (preg_match('/^[a-f0-9]{64}$/D', $hash) !== 1) {
             $this->invalid(
                 'registration_regzec_a1_source_invalid',
-                'Kontrolní otisk uložených údajů registrace nesouhlasí — záznam '
+                'Kontrolní otisk uložených údajů registrace nesouhlasí; záznam '
                     . 'se mezitím změnil jinde. Zavřete formulář, otevřete ho '
                     . 'znovu a zkuste to zopakovat.',
                 'source.reference_hash',
@@ -427,8 +428,8 @@ final class PayrollRegistrationA1SnapshotBuilder
         if ($actualStart !== '' && $actualStart !== $effectiveOn) {
             $this->invalid(
                 'registration_regzec_a1_start_date_invalid',
-                "Skutečné datum nástupu ({$actualStart}) se liší ode dne, ke "
-                    . "kterému se registrace podává ({$effectiveOn}). Srovnejte "
+                "Skutečné datum nástupu (" . PayrollOpenAgreements::czechDate($actualStart) . ") se liší ode dne, ke "
+                    . "kterému se registrace podává (" . PayrollOpenAgreements::czechDate($effectiveOn) . "). Srovnejte "
                     . 'obojí na kartě pracovního vztahu.',
                 'employment.actual_start_on',
             );
@@ -536,7 +537,7 @@ final class PayrollRegistrationA1SnapshotBuilder
             $this->malformed(
                 'employment.small_scale',
                 'nesmí být u druhu činnosti „' . $employment['activity_code']
-                    . '" (dohoda o provedení práce) zapnuté — zaměstnání malého '
+                    . '" (dohoda o provedení práce) zapnuté; zaměstnání malého '
                     . 'rozsahu se u dohod nepoužívá.',
                 'small_scale_dpp',
                 ['activity' => (string) $employment['activity_code']],
@@ -595,9 +596,9 @@ final class PayrollRegistrationA1SnapshotBuilder
         if (PayrollRegistrationMinimumAge::isUnderage($birthDate, $start)) {
             $this->invalid(
                 'registration_regzec_a1_underage',
-                'Zaměstnanci je k datu nástupu ' . $start . ' méně než '
+                'Zaměstnanci je k datu nástupu ' . PayrollOpenAgreements::czechDate($start) . ' méně než '
                     . PayrollRegistrationMinimumAge::YEARS . ' let (narozen '
-                    . $birthDate . ') a ČSSZ takové podání zamítne na vstupu. '
+                    . PayrollOpenAgreements::czechDate($birthDate) . ') a ČSSZ takové podání zamítne na vstupu. '
                     . 'Zkontrolujte datum narození na kartě osoby a datum '
                     . 'nástupu na kartě pracovního vztahu.',
                 'employment.actual_start_on',
@@ -627,7 +628,7 @@ final class PayrollRegistrationA1SnapshotBuilder
             $this->fail(
                 'registration_regzec_a1_required_field_missing',
                 PayrollRegistrationFieldVocabulary::label($key)
-                    . ' chybí — registraci na ČSSZ (REGZEC A1) bez toho podat '
+                    . ' chybí; registraci na ČSSZ (REGZEC A1) bez toho podat '
                     . 'nejde. ' . PayrollRegistrationFieldVocabulary::describe($key),
                 'identity.' . $key,
                 'missing',
@@ -1084,7 +1085,7 @@ final class PayrollRegistrationA1SnapshotBuilder
         if (count($normalized) > 1) {
             $this->malformed(
                 'health_restrictions',
-                'smí obsahovat jediné omezení — ČSSZ jich v jedné přihlášce '
+                'smí obsahovat jediné omezení; ČSSZ jich v jedné přihlášce '
                     . 'nepřijme víc, teď jich je ' . count($normalized)
                     . '. Ponechte omezení platné ke dni nástupu.',
                 'health_restrictions_max',
@@ -1254,7 +1255,7 @@ final class PayrollRegistrationA1SnapshotBuilder
             if ($data !== '' && base64_decode($data, true) === false) {
                 $this->invalid(
                     'registration_regzec_a1_attachments_invalid',
-                    'Obsah přílohy se nepodařilo přečíst — soubor se cestou porušil. '
+                    'Obsah přílohy se nepodařilo přečíst; soubor se cestou porušil. '
                     . 'Odeberte přílohu a připojte ji znovu.',
                     'attachments.data_base64',
                 );
@@ -1542,7 +1543,7 @@ final class PayrollRegistrationA1SnapshotBuilder
         $this->fail(
             'registration_regzec_a1_required_field_missing',
             PayrollRegistrationFieldVocabulary::label($path)
-                . ' chybí — registraci na ČSSZ (REGZEC A1) bez toho podat nejde. '
+                . ' chybí; registraci na ČSSZ (REGZEC A1) bez toho podat nejde. '
                 . PayrollRegistrationFieldVocabulary::describe($path),
             $path,
             'missing',

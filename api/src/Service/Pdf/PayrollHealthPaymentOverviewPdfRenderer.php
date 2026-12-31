@@ -91,7 +91,6 @@ final class PayrollHealthPaymentOverviewPdfRenderer extends ReportPdfRendererBas
             'contribution_czk' => $payload->contributionCzk,
             'internal_reference' => $payload->internalReference,
             'filled_on' => $filledOn,
-            'official_form_reason' => $decision->reason,
             'insurer_short_name' => match ($payload->insurerCode) {
                 '209' => 'ZPŠ',
                 '211' => 'ZP MV ČR',

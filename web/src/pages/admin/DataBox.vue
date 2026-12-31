@@ -15,6 +15,7 @@ import TabIcon from '@/components/ui/TabIcon.vue'
  *    vědomě, s vysvětlením, a ne přepínačem bez kontextu.
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { promptDialog } from '@/composables/useConfirmDialog'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { IsdsStoredAccess } from '@/api/isdsAccess'
@@ -52,7 +53,7 @@ import {
   type SubmissionRecipient,
 } from '@/api/dataBox'
 import { apiErrorMessage } from '@/api/errors'
-import { formatUtcDateTime } from '@/composables/useFormat'
+import { formatDateTime, formatUtcDateTime } from '@/composables/useFormat'
 import { useAutoSlug } from '@/composables/useAutoSlug'
 import { useToast } from '@/composables/useToast'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
@@ -529,6 +530,7 @@ function inboxMethodText(method: InboxAuthMethod, type: 'title' | 'description')
 const inboxAuthMethod = ref<InboxAuthMethod>('mobile_key')
 const inboxAccess = useIsdsSavedAccess(() => environment.value, 'receive', () => tab.value === 'inbox')
 const canUseInboxSavedAccess = inboxAccess.canUseSelected
+inboxAccess.preferSaved(() => { if (inboxAuthMethod.value === 'mobile_key') inboxAuthMethod.value = 'saved' })
 const inboxAuthMethods = computed(() => inboxMethods(inboxAccess.state.choices.length > 0 || inboxAuthMethod.value === 'saved'))
 const inboxAcknowledged = ref(false)
 const inboxUsername = ref('')
@@ -1274,8 +1276,13 @@ async function resolveUncertain(row: OutboxSubmission, access?: IsdsStoredAccess
 }
 
 async function verifyPayrollNotSent(row: OutboxSubmission) {
-  const note = window.prompt(t('databox.outbox.verifyPayrollNotSentHint'))?.trim()
-  if (!note) return
+  const note = await promptDialog({
+    title: t('databox.outbox.verifyPayrollNotSent'),
+    message: t('databox.outbox.verifyPayrollNotSentHint'),
+    inputLabel: t('databox.outbox.verifyPayrollNotSentNote'),
+    confirmLabel: t('databox.outbox.verifyPayrollNotSent'),
+  })
+  if (note === null) return
   busyId.value = row.id
   try {
     await dataBoxApi.verifyPayrollNotSent(row.id, row.environment, row.row_version, note)
@@ -1479,6 +1486,7 @@ const receiptsAccess = useIsdsSavedAccess(
   () => tab.value === 'outbox' && receiptsAwaiting.value.length > 0,
 )
 const canUseReceiptsSavedAccess = receiptsAccess.canUseSelected
+receiptsAccess.preferSaved(() => { if (receiptsAuthMethod.value === 'mobile_key') receiptsAuthMethod.value = 'saved' })
 const receiptsAuthMethods = computed(() => inboxMethods(receiptsAccess.state.choices.length > 0 || receiptsAuthMethod.value === 'saved'))
 const receiptRowId = ref<number | null>(null)
 const receiptRowAccess = useIsdsSavedAccess(
@@ -2344,7 +2352,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
         <div class="mt-1 text-xs text-neutral-600">
           {{ t('databox.receipts.messageId') }}: <code>{{ lastUpload.receipt.message_id }}</code>
           <span v-if="lastUpload.receipt.delivered_at">
-            · {{ t('databox.receipts.deliveredAt') }}: {{ lastUpload.receipt.delivered_at }}
+            · {{ t('databox.receipts.deliveredAt') }}: {{ formatDateTime(lastUpload.receipt.delivered_at) }}
           </span>
         </div>
         <!--
@@ -2399,7 +2407,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
               <div class="text-sm font-medium">{{ m.subject ?? t('databox.receipts.noSubject') }}</div>
               <div class="text-xs text-neutral-500">
                 {{ t('databox.receipts.messageId') }}: <code>{{ m.external_message_id }}</code>
-                <span v-if="m.delivered_at"> · {{ m.delivered_at }}</span>
+                <span v-if="m.delivered_at"> · {{ formatDateTime(m.delivered_at) }}</span>
               </div>
             </div>
             <button type="button" :class="btnOutlineSm('primary')" @click="showCandidates(m)">
@@ -2666,7 +2674,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
           v-if="row.receipt_document_id"
           class="mt-3 rounded-md bg-neutral-50 p-2 text-sm text-neutral-600"
         >
-          {{ t('databox.outbox.receiptAttached', { at: row.receipt_attached_at ?? '' }) }}
+          {{ t('databox.outbox.receiptAttached', { at: formatDateTime(row.receipt_attached_at) }) }}
           <span v-if="row.receipt_matched_by">
             ({{ t(`databox.receipts.matchedBy.${row.receipt_matched_by}`) }})
           </span>
@@ -3490,7 +3498,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
               <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-2">
                 <div>
                   <dt class="text-xs uppercase text-neutral-400">{{ t('databox.inbox.deliveredAt') }}</dt>
-                  <dd class="mt-1 break-words">{{ m.delivered_at ?? '—' }}</dd>
+                  <dd class="mt-1 break-words">{{ formatDateTime(m.delivered_at) }}</dd>
                 </div>
                 <div>
                   <dt class="text-xs uppercase text-neutral-400">{{ t('databox.inbox.messageId') }}</dt>
@@ -3727,7 +3735,7 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
                       >{{ m.matched_outbox_subject || t('databox.inbox.matchedSubmission') }}</button>
                     </div>
                   </td>
-                  <td class="whitespace-nowrap px-3 py-2">{{ m.delivered_at ?? '—' }}</td>
+                  <td class="whitespace-nowrap px-3 py-2">{{ formatDateTime(m.delivered_at) }}</td>
                   <!--
                     Rozhodný den doručení. Odznak nikdy neříká jen „doručeno" —
                     u fikce i u běžící lhůty musí být poznat, čím je to podložené,

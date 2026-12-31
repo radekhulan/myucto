@@ -38,6 +38,14 @@ final class JmhzExternalCodebookBundleTest extends TestCase
                 'country' => 'CIS1186_CS_2026-08-26.csv',
                 'build' => 'buildJanuary2027',
             ],
+            [
+                'directory' => 'external-codebooks-2027-02-01',
+                'source_directory' => 'external-codebooks-2026-09-01',
+                'municipality' => 'sb-2026-145-priloha-2-fragment-1836642.ttl',
+                'municipality_hash' => '2263cd58c4dc589e42bc48f13f30db464ffce16e611762364c73f6a1c5bbc003',
+                'country' => 'CIS1186_CS_2026-08-26.csv',
+                'build' => 'buildFebruary2027',
+            ],
         ];
 
         foreach ($profiles as $profile) {

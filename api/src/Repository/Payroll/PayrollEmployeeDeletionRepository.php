@@ -47,7 +47,7 @@ final class PayrollEmployeeDeletionRepository
             'tables' => ['payroll_monthly_records'],
             'code' => 'payroll_employee_has_legacy_payroll',
             'message' => 'Zaměstnanec má spočítané mzdy ve starší agendě Mzdová rekapitulace '
-                . 'a ty jsou navázané na účetní deník. Smazat ho nelze — místo toho ho '
+                . 'a ty jsou navázané na účetní deník. Smazat ho nelze; místo toho ho '
                 . 'deaktivujte.',
         ],
         'run' => [
@@ -113,7 +113,7 @@ final class PayrollEmployeeDeletionRepository
                 'payroll_benefit_accumulators',
             ],
             'code' => 'payroll_employee_has_money',
-            'message' => 'Na zaměstnance jsou navázané peníze — platební závazek, výplata '
+            'message' => 'Na zaměstnance jsou navázané peníze: platební závazek, výplata '
                 . 'nebo sražená částka. Smazat ho nelze.',
         ],
         // Personální spis má soubory na disku; smazat je potichu spolu s osobou
@@ -149,7 +149,7 @@ final class PayrollEmployeeDeletionRepository
         'statutory_obligation' => [
             'tables' => ['payroll_statutory_obligation_evidence'],
             'code' => 'payroll_employee_has_statutory_obligation_evidence',
-            'message' => 'K zaměstnanci je uložený neměnný důkaz splněné zákonné povinnosti. '
+            'message' => 'K zaměstnanci je uložený doklad o splnění zákonné povinnosti. '
                 . 'Smazat ho nelze.',
         ],
     ];
@@ -587,7 +587,7 @@ final class PayrollEmployeeDeletionRepository
         if ($guard->rowCount() !== 1) {
             throw new PayrollDeletionException(
                 'payroll_employee_delete_conflict',
-                'Zaměstnanec se mezitím změnil — někdo k němu přidal záznam. '
+                'Zaměstnanec se mezitím změnil; někdo k němu přidal záznam. '
                 . 'Načtěte seznam znovu a zkuste to prosím ještě jednou.',
             );
         }

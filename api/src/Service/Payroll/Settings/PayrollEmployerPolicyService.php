@@ -239,7 +239,7 @@ final class PayrollEmployerPolicyService
         if ($result['delivery_channel'] === self::UNIMPLEMENTED_DELIVERY_CHANNEL) {
             throw new \InvalidArgumentException(
                 'Šifrovaný e-mail (S/MIME) zatím mzdové dokumenty neodesílá. '
-                . 'Zvolte portál zaměstnance (zabezpečený odkaz), nebo auditované ruční předání.',
+                . 'Zvolte portál zaměstnance (zabezpečený odkaz), nebo ruční předání se záznamem.',
             );
         }
 

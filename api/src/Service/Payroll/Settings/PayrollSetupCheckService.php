@@ -149,7 +149,7 @@ final class PayrollSetupCheckService
                     ? 'Podpisový certifikát pro produkční podání je zvolený a platný.'
                     : 'Zvolte podpisový certifikát pro produkční prostředí'
                         . ' (Mzdy → Podání → Certifikát). Testovací volba ani prošlý'
-                        . ' certifikát se nepočítají — hlášení by ČSSZ odmítla.',
+                        . ' certifikát se nepočítají; hlášení by ČSSZ odmítla.',
                 // Nezablokuje nastavení: produkční endpoint VREP zatím není
                 // doložený, takže se z aplikace ostře stejně podat nedá.
                 // Vynucovat certifikát dřív, než k něčemu bude, znamená držet

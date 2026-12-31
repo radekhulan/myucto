@@ -141,7 +141,7 @@ final class PayrollEnforcementLiabilityMaterializerTest extends TestCase
             'valid_from' => '2026-01-01',
             'valid_to' => null,
             'source_kind' => 'official_document',
-            'source_reference' => 'synthetic:enforcement-recipient',
+            'source_reference' => '',
             'verified_on' => '2026-06-15',
         ], $this->actorId);
         $this->recipientInstitutionId = $this->institutionId('EXEK1');
@@ -749,7 +749,8 @@ final class PayrollEnforcementLiabilityMaterializerTest extends TestCase
         );
         $this->db->pdo()->prepare(
             'UPDATE payroll_institution_accounts
-                SET row_version = row_version + 1
+                SET bank_account_hash = UNHEX(SHA2("jiny-ucet", 256)),
+                    row_version = row_version + 1
               WHERE supplier_id = ? AND id = ?',
         )->execute([$this->supplierId, $this->recipientAccountId]);
 
@@ -793,7 +794,7 @@ final class PayrollEnforcementLiabilityMaterializerTest extends TestCase
             'valid_from' => '2026-01-01',
             'valid_to' => '2026-05-31',
             'source_kind' => 'official_document',
-            'source_reference' => 'synthetic:expired-insolvency-recipient',
+            'source_reference' => '',
             'verified_on' => '2026-05-31',
         ], $this->actorId);
         $payload = $this->approvedInsolvencyPayload();
@@ -851,7 +852,7 @@ final class PayrollEnforcementLiabilityMaterializerTest extends TestCase
         );
 
         $this->expectException(\DomainException::class);
-        $this->expectExceptionMessage('jen z neměnného pokynu schváleného');
+        $this->expectExceptionMessage('jen z uloženého pokynu schváleného');
         $this->insolvencyMaterializer->materialize(
             $this->supplierId,
             $revisionId,
@@ -982,6 +983,20 @@ final class PayrollEnforcementLiabilityMaterializerTest extends TestCase
         $decreaseRow = $this->liability($decrease['liability_ids'][0]);
         self::assertSame('incoming', $decreaseRow['direction']);
         self::assertSame(350_00, $this->integerValue($decreaseRow, 'amount_minor'));
+
+        $withheld = array_values(array_filter(
+            $this->enforcement->findCase($this->supplierId, $caseId)['ledger'],
+            static fn (array $entry): bool => $entry['entry_kind'] === 'withheld',
+        ));
+        self::assertSame(
+            [[100_00, false], [450_00, true], [300_00, true]],
+            array_map(
+                static fn (array $entry): array => [$entry['amount_minor_units'], $entry['is_superseded']],
+                $withheld,
+            ),
+            'Pohyb nahrazené revize se v historii odliší, platí jen poslední schválená.',
+        );
+        self::assertCount(1, array_unique(array_column($withheld, 'period_start')));
 
         $this->expectException(\DomainException::class);
         $this->expectExceptionMessage('Příchozí opravný závazek');
@@ -1241,6 +1256,16 @@ final class PayrollEnforcementLiabilityMaterializerTest extends TestCase
                 $totals[$field] += $claim[$field];
             }
         }
+        $listed = array_column(
+            $this->enforcement->listCases($this->supplierId)['items'],
+            'remaining_to_withhold_minor',
+            'id',
+        );
+        self::assertSame(
+            $totals['remaining_to_withhold_minor'],
+            $listed[$caseId],
+            'Seznam případů musí ukázat stejný zůstatek jako detail.',
+        );
 
         return $totals;
     }

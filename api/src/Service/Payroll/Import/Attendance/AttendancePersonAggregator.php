@@ -678,10 +678,10 @@ final class AttendancePersonAggregator
     private static function errorMessage(AttendanceCell $cell): string
     {
         if ($cell->text === AttendanceCell::NO_CACHED_VALUE) {
-            return 'vzorec nemá uloženou hodnotu — otevřete sešit v Excelu, nechte ho přepočítat, uložte a nahrajte znovu.';
+            return 'vzorec nemá uloženou hodnotu; otevřete sešit v Excelu, nechte ho přepočítat, uložte a nahrajte znovu.';
         }
 
-        return "vzorec končí chybou {$cell->text} — opravte ho v sešitu.";
+        return "vzorec končí chybou {$cell->text}; opravte ho v sešitu.";
     }
 
     private static function digits(string $value): string

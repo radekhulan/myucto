@@ -54,12 +54,12 @@ table.matrix tr.strong td { font-weight: bold; color: #351C2B; }
     <td style="width:34%">
       <div class="label">Zaměstnanec</div>
       <div class="value">{{ employee.name }}</div>
-      <div class="meta">{{ employee.identifier_label }}: {{ employee.identifier_value }}{% if employee_extras.birth_date %} · narození {{ employee_extras.birth_date }}{% endif %}<br>{{ employee.address }}{% if employee_extras.health_insurer %}<br>Zdravotní pojišťovna: {{ employee_extras.health_insurer }}{% endif %}</div>
+      <div class="meta">{{ employee.identifier_label }}: {{ employee.identifier_value }}{% if employee_extras.birth_date and employee.identifier_label != 'Datum narození' %} · narození {{ employee_extras.birth_date }}{% endif %}<br>{{ employee.address }}{% if employee_extras.nonresident %}<br>Daňový nerezident, stát {{ employee_extras.nonresident.country_code }} · zahraniční daňové číslo: {{ employee_extras.nonresident.tax_identifier|default('____________', true) }}<br>Typ a číslo dokladu totožnosti: ________________________{% endif %}{% if employee_extras.health_insurer %}<br>Zdravotní pojišťovna: {{ employee_extras.health_insurer }}{% endif %}</div>
     </td>
     <td style="width:33%">
       <div class="label">Dřívější jména v evidenci</div>
       <div class="value">{{ employee.previous_names is empty ? '—' : employee.previous_names|join(', ') }}</div>
-      <div class="meta">Roční zúčtování: {% if annual_settlement_status == 'approved' %}provedeno {{ annual_settlement.settled_on }}{% elseif annual_settlement_status == 'not_performed' %}neprovedeno{% else %}neevidováno{% endif %}</div>
+      <div class="meta">Roční zúčtování: {% if annual_settlement_status == 'approved' %}provedeno {{ annual_settlement.settled_on|cz_date }}{% elseif annual_settlement_status == 'not_performed' %}neprovedeno{% else %}neevidováno{% endif %}</div>
     </td>
   </tr>
 </table>
@@ -78,16 +78,19 @@ table.matrix tr.strong td { font-weight: bold; color: #351C2B; }
   <tbody>
   {% set relation_labels = {
     'employment': 'Pracovní poměr',
-    'agreement_work': 'Dohoda o provedení práce',
-    'agreement_activity': 'Dohoda o pracovní činnosti'
+    'small_scale_employment': 'Zaměstnání malého rozsahu',
+    'dpp': 'Dohoda o provedení práce',
+    'dpc': 'Dohoda o pracovní činnosti',
+    'partner_dependent': 'Práce společníka pro společnost',
+    'statutory_body': 'Výkon funkce člena orgánu'
   } %}
   {% for employment in employments %}
     <tr>
       <td class="first">{{ employment.code }}</td>
       <td class="first">{{ relation_labels[employment.relation_type]|default(employment.relation_type) }}</td>
-      <td class="first">{{ employment.start_date }}</td>
-      <td class="first">{{ employment.actual_start_date is null ? '—' : employment.actual_start_date }}</td>
-      <td class="first">{{ employment.end_date is null ? '—' : employment.end_date }}</td>
+      <td class="first">{{ employment.start_date|cz_date }}</td>
+      <td class="first">{{ employment.actual_start_date is null ? '—' : employment.actual_start_date|cz_date }}</td>
+      <td class="first">{{ employment.end_date is null ? '—' : employment.end_date|cz_date }}</td>
     </tr>
   {% else %}
     <tr><td class="first" colspan="5">Neevidováno v revizi, ze které doklad vznikl.</td></tr>
@@ -162,9 +165,7 @@ Podklady za převzaté období musí plátce doložit sestavou z předchozího p
 </div>
 {% elseif not carried_over_assessed %}
 <div class="note">
-Zda část roku zpracoval jiný mzdový program, tato revize neposuzovala: doklad vznikl nad
-starším mapováním. Není to tvrzení, že celý rok zpracovalo MyÚčto — nově vydaná revize
-dokladu to určí.
+Zda část roku zpracoval jiný mzdový program, tento mzdový list neuvádí. Nově vydaný mzdový list to doplní.
 </div>
 {% endif %}
 
@@ -172,7 +173,7 @@ dokladu to určí.
 {% if annual_settlement_status == 'approved' %}
 <table class="book">
   <tbody>
-    <tr><td class="first">Den provedení (§ 38ch odst. 4)</td><td>{{ annual_settlement.settled_on }}</td>
+    <tr><td class="first">Den provedení (§ 38ch odst. 4)</td><td>{{ annual_settlement.settled_on|cz_date }}</td>
         <td class="first">Uzavřených měsíců</td><td>{{ annual_settlement.completed_months }}</td></tr>
     <tr><td class="first">Úhrn základu záloh</td><td>{{ annual_settlement.advance_base_minor_units|minor_money }}</td>
         <td class="first">Základ daně (§ 16 odst. 2)</td><td>{{ annual_settlement.rounded_tax_base_minor_units|minor_money }}</td></tr>
@@ -202,55 +203,64 @@ dokladu to určí.
 {% else %}
 <div class="note">
 {% if annual_settlement_status == 'not_performed' %}
-Roční zúčtování se za tento rok neprovedlo — v evidenci není jeho zmrazený výsledek.
-{% if annual_settlement_evidence %}
-Doklad o posouzení podmínek § 38ch: žádost „{{ annual_settlement_evidence.request_status }}",
-předchozí plátci „{{ annual_settlement_evidence.prior_employers }}", povinnost podat přiznání
-„{{ annual_settlement_evidence.filing_obligation }}", ročně uplatňované nároky
-„{{ annual_settlement_evidence.annual_claims }}".
+Roční zúčtování zaměstnavatel za tento rok neprovedl.
+{{ {
+  'requested': 'Zaměstnanec o ně požádal.',
+  'not_requested': 'Zaměstnanec o ně nepožádal.',
+  'withdrawn': 'Zaměstnanec svou žádost vzal zpět.'
+}[annual_settlement_evidence.request_status|default('')]|default('Žádost zaměstnance není zaznamenaná.') }}
 {% else %}
-Za tento rok není založený ani záznam o žádosti podle § 38ch odst. 1, takže doklad nemůže
-uvést ani důvod. Chybějící záznam neznamená, že poplatník nepožádal.
-{% endif %}
-Odmítnuté zúčtování se do roční revize nezmrazuje, proto se tu jeho výpočet neuvádí.
-{% else %}
-Stav ročního zúčtování není evidován: doklad vznikl nad starším mapováním, které tento údaj
-nezjišťovalo. Není to „neprovedeno" — nově vydaná revize dokladu ho určí.
+Stav ročního zúčtování není evidován. Nově vydaný mzdový list ho uvede.
 {% endif %}
 </div>
 {% endif %}
 
+<div class="section">Uplatněné slevy, daňové zvýhodnění a nezdanitelné části (§ 38j odst. 2 písm. d)</div>
+{% if tax_reliefs is null %}
+<div class="note">Osoby a důvody uznání slev tento mzdový list neuvádí. Nově vydaný mzdový list je doplní.</div>
+{% elseif tax_reliefs is empty %}
+<div class="note">Zaměstnanec za měsíce zpracované v MyÚčtu neuplatnil žádnou slevu, daňové zvýhodnění ani nezdanitelnou část základu daně.</div>
+{% else %}
+<table class="book">
+  <thead>
+    <tr>
+      <th class="first">Druh a důvod uznání</th>
+      <th class="first">Osoba</th>
+      <th class="first">Rodné číslo</th>
+      <th class="first">Měsíce</th>
+      <th>Uplatněná částka</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for relief in tax_reliefs %}
+    <tr>
+      <td class="first">{{ relief.reason }}</td>
+      <td class="first">{{ relief.person }}</td>
+      <td class="first">{{ relief.identifier }}</td>
+      <td class="first">{{ relief.months }}</td>
+      <td>{{ relief.amount_minor_units is null ? 'v měsíčních slevách' : relief.amount_minor_units|minor_money }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% if carried_over or taken_over_month_numbers is not empty %}
+<div class="note">Osoby a důvody slev za měsíce zpracované předchozím programem uvádí mzdový list z tohoto programu.</div>
+{% endif %}
+
 <div class="note">
-<strong>Údaje § 38j odst. 2 ZDP, které tento doklad nenese.</strong>
-Písm. d) — jméno a rodné číslo osoby, na kterou se uplatňuje sleva podle § 35ba a daňové
-zvýhodnění, a rozpis nezdanitelných částek podle § 15 a slev podle § 35 odst. 4 a § 35ba
-s důvodem uznání: doklad uvádí jen měsíční úhrny uplatněných slev, nikoli osoby a důvody.
-Písm. f) bod 8 — nabytí podílu v obchodní korporaci nebo opce podle § 6 odst. 3 věty třetí:
-modul takové plnění neeviduje. Věta za bodem 8 — oddělené uvedení odměny člena orgánu
-právnické osoby u daňového nerezidenta: doklad se pro nerezidenta nevydává vůbec, protože
-nemá rozšířenou identitu podle písm. b). Prázdné místo v těchto údajích proto neznamená nulu.
-</div>
-<div class="note">
-Částky jsou uvedeny v Kč a vznikly součtem schválených měsíčních výsledků. Více účtáren nebo
-doplatek po skončení se v jednom měsíci sčítají.
-Roční zúčtování se v tomto dokumentu nedopočítává — hodnoty jsou převzaté ze samostatně
-schválené roční revize, na kterou doklad odkazuje otiskem. Řádek „daňové zvýhodnění na děti" je
-měsíční daňové zvýhodnění podle § 35c odst. 1; sleva a bonus jsou jeho části podle
-§ 35c odst. 2 a 3, ne další nárok. Řádek „sleva na dani § 35ba" je sleva poskytnutá podle
-§ 35d odst. 3 věty první, tedy nejvýše do výše zálohy; nárok, který se do zálohy nevešel,
-zákon nikam nepřevádí a bod 5 ho nežádá. Řádek „osvobozeno od daně" je podmnožina hrubého
-příjmu, ne samostatné plnění — do čisté mzdy se nepřičítá. Údaj „neevidováno" znamená, že revize
-vznikla před mapováním, které daný údaj zaznamenává; není to nula. Týká se osvobozených částek
-a základu srážkové daně, a u revizí vydaných před mapováním v3 také nároku na daňové zvýhodnění
-a stavu ročního zúčtování.
+Částky jsou v Kč a jsou součtem schválených mezd. „Daňové zvýhodnění na děti (nárok)" je celý měsíční nárok, sleva a bonus
+jsou jeho části. „Sleva na dani § 35ba (uplatněná)" je sleva skutečně odečtená od zálohy. „Osvobozeno od daně" je součástí
+hrubého příjmu. Nabytí podílu v obchodní korporaci nebo opce (§ 6 odst. 3 věta třetí) mzdy neevidují; pokud nastalo, doplňte je ručně.
+{% if not tax_detail_complete or not child_detail_complete %}
+Slovo „neevidováno" znamená, že schválené mzdy údaj nenesou, ne nulu.
+{% endif %}
 {% if not credit_detail_complete %}
-Hvězdička u slevy podle § 35ba označuje měsíce z revizí vydaných před mapováním v4, které
-do téhle kolonky zapisovaly nárok, ne poskytnutou slevu; u nízké mzdy je nárok vyšší.
+Hvězdička u slevy podle § 35ba označuje měsíce, ve kterých je uveden nárok, ne skutečně odečtená sleva.
 {% endif %}
 </div>
 <div class="audit">
-Renderer: <span class="mono">{{ renderer_version }}</span> · Chráněný otisk zdroje HMAC-SHA-256:
-<span class="mono">{{ source_snapshot_sha256 }}</span>
+Kontrolní otisk: <span class="mono">{{ source_snapshot_sha256 }}</span>
 </div>
 </body>
 </html>

@@ -83,13 +83,11 @@ final class PayrollInsolvencyLiabilityMaterializer
                 $target = $targets[$reference] ?? null;
                 $previous = $prior[$reference] ?? null;
                 if ($target !== null && $previous !== null
-                    && ($target['recipient_reference']
-                            !== $previous['recipient_reference']
-                        || $target['target_snapshot']
-                            !== $previous['target_snapshot'])
+                    && $target['recipient_reference']
+                        !== $previous['recipient_reference']
                 ) {
                     throw new \DomainException(
-                        'Neměnný cíl oddlužení se v opravném řetězci změnil.',
+                        'Uložený cíl oddlužení se v opravném řetězci změnil.',
                     );
                 }
                 $targetAmount = $target['amount_minor'] ?? 0;
@@ -108,7 +106,7 @@ final class PayrollInsolvencyLiabilityMaterializer
                 $snapshot = $target['target_snapshot']
                     ?? $previous['target_snapshot']
                     ?? throw new \LogicException(
-                        'Chybí zmrazený platební pokyn oddlužení.',
+                        'Chybí uložený platební pokyn oddlužení.',
                     );
                 $source = [
                     'schema_reference' => self::SOURCE_SCHEMA,
@@ -141,6 +139,18 @@ final class PayrollInsolvencyLiabilityMaterializer
                     $reference,
                 );
                 if ($existing !== null) {
+                    if (PayrollLiabilityTargetChange::isOnlyChange(
+                        $existing,
+                        PayrollInsolvencyPaymentRepository::LIABILITY_KIND,
+                        $direction,
+                        (string) $snapshot['payment_due_on'],
+                        $amount,
+                        $previousId,
+                        $sourceJson,
+                    )) {
+                        $ids[] = $existing['id'];
+                        continue;
+                    }
                     $this->assertReplay(
                         $existing,
                         $direction,
@@ -241,7 +251,7 @@ final class PayrollInsolvencyLiabilityMaterializer
                 || $input->insolvency->employmentId !== $employmentId
             ) {
                 throw new \DomainException(
-                    'Platební závazek smí vzniknout jen z neměnného pokynu '
+                    'Platební závazek smí vzniknout jen z uloženého pokynu '
                     . 'schváleného standardního oddlužení.',
                 );
             }
@@ -268,11 +278,6 @@ final class PayrollInsolvencyLiabilityMaterializer
             )
                 || $row['institution_type'] !== 'other_recipient'
                 || $row['currency_code'] !== 'CZK'
-                || $this->integer($row, 'current_account_row_version')
-                    !== $this->integer(
-                        $row,
-                        'institution_account_row_version',
-                    )
                 || !hash_equals(
                     $this->text($row, 'current_account_hash'),
                     $accountHash,
@@ -296,7 +301,7 @@ final class PayrollInsolvencyLiabilityMaterializer
             ) {
                 throw new PayrollPaymentPreparationException(
                     'insolvency_instruction_invalid',
-                    'Neměnný platební pokyn oddlužení už neodpovídá '
+                    'Uložený platební pokyn oddlužení už neodpovídá '
                     . 'ověřenému účtu nebo rozhodnutí.',
                 );
             }
@@ -339,7 +344,7 @@ final class PayrollInsolvencyLiabilityMaterializer
                     $this->integer($row, 'institution_account_row_version'),
                 ...$symbols,
                 'source_kind' => $this->text($row, 'source_kind'),
-                'source_reference' => $this->text($row, 'source_reference'),
+                'source_reference' => (string) ($row['source_reference'] ?? ''),
                 'verified_on' => $this->text($row, 'verified_on'),
                 'verified_by' => $this->integer($row, 'verified_by'),
             ]));
@@ -431,12 +436,13 @@ final class PayrollInsolvencyLiabilityMaterializer
                     'target_snapshot' => $snapshot,
                 ];
             } elseif ($state[$reference]['recipient_reference']
-                    !== $row['recipient_reference']
-                || $state[$reference]['target_snapshot'] !== $snapshot
+                !== $row['recipient_reference']
             ) {
                 throw new \DomainException(
-                    'Řetězec závazku oddlužení změnil zmrazený cíl.',
+                    'Řetězec závazku oddlužení změnil uložený cíl.',
                 );
+            } else {
+                $state[$reference]['target_snapshot'] = $snapshot;
             }
             $state[$reference]['signed_minor'] = $this->add(
                 $state[$reference]['signed_minor'],
@@ -474,7 +480,7 @@ final class PayrollInsolvencyLiabilityMaterializer
             )
         ) {
             throw new \DomainException(
-                'Idempotentní opakování závazku oddlužení nesouhlasí.',
+                'Opakovaný požadavek závazku oddlužení nesouhlasí.',
             );
         }
     }

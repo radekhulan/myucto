@@ -25,7 +25,7 @@ final class PayrollRunIssueGuidance
         'part_time_discount_weekly_working_time_missing' => ['Pro slevu zaměstnavatele chybí sjednaná týdenní pracovní doba. Doplňte ji v účinných podmínkách pracovního vztahu.', 'employment'],
         'part_time_discount_employment_length_missing' => ['Pro slevu zaměstnavatele chybí délka pracovního poměru v měsíci. Na kartě vztahu ověřte počátek a konec pracovního poměru.', 'employment'],
         'employer_rate_category_unverified' => ['Není ověřena kategorie sazby sociálního pojistného zaměstnavatele. Na kartě vztahu doložte zařazení práce do odpovídající kategorie.', 'employment'],
-        'dpp_annual_hours_exceeded' => ['Na dohodách o provedení práce odpracoval zaměstnanec u firmy za rok víc než 300 hodin (§ 75 zákoníku práce), započtené jsou i hodiny převzaté z předchozího programu. Práci nad limit nelze konat na DPP — na kartě zaměstnance uzavřete dohodu o pracovní činnosti nebo pracovní poměr.', 'employment'],
+        'dpp_annual_hours_exceeded' => ['Na dohodách o provedení práce odpracoval zaměstnanec u firmy za rok víc než 300 hodin (§ 75 zákoníku práce), započtené jsou i hodiny převzaté z předchozího programu. Práci nad limit nelze konat na DPP; na kartě zaměstnance uzavřete dohodu o pracovní činnosti nebo pracovní poměr.', 'employment'],
         'dpp_annual_hours_approaching' => ['Na dohodách o provedení práce se zaměstnanec u firmy blíží ročnímu limitu 300 hodin (§ 75 zákoníku práce), dosáhl prahu upozornění včetně hodin převzatých z předchozího programu. Výpočet běží dál; naplánujte zbývající hodiny, nebo včas na kartě zaměstnance uzavřete dohodu o pracovní činnosti nebo pracovní poměr.', 'employment'],
         'dpp_annual_hours_manual_review_required' => ['Ruční podklad pracovní doby je neúplný nebo neschválený; roční limit 300 hodin DPP (§ 75 zákoníku práce) nelze ověřit. V podkladech hodin doložte skutečně odpracovanou dobu a schvalte měsíc.', 'time'],
         'dpc_weekly_average_manual_review_required' => ['Ruční podklad pracovní doby je neúplný nebo neschválený; průměrný týdenní rozsah DPČ nelze ověřit. V podkladech hodin doložte skutečně odpracovanou dobu a schvalte měsíc.', 'time'],
@@ -62,7 +62,7 @@ final class PayrollRunIssueGuidance
         'risky_savings_assessment_base_missing' => ['Pro příspěvek za rizikovou práci chybí ověřený vyměřovací základ nebo platný uložený podklad. Nejprve dokončete kontrolu pojistného v tomto mzdovém běhu. Pokud je výpočet úplný, předejte revizi správci.', 'runs'],
         'risky_savings_claim_date_invalid' => ['Datum uplatnění nároku na příspěvek za rizikovou práci není platné. V Mzdových složkách na záložce Rizikové spoření doplňte skutečné datum uplatnění.', 'risky_savings'],
         'risky_savings_payment_target_invalid|risky_savings_payment_target_changed' => ['Údaje pro platbu příspěvku na spoření chybí nebo se změnily proti schválenému podkladu. V Mzdových složkách na záložce Rizikové spoření ověřte poskytovatele a platební údaje a připravte novou revizi.', 'risky_savings'],
-        'payroll_component_missing' => ['Chybí schválená mzdová složka. V měsíčních vstupech doplňte a schvalte složku pro uvedený pracovní vztah. Pokud vztah trvá a příjem v měsíci opravdu nevznikl, zadejte u základní složky 0 Kč — za vztah se podá nulové hlášení JMHZ.', 'inputs'],
+        'payroll_component_missing' => ['Chybí schválená mzdová složka. V měsíčních vstupech doplňte a schvalte složku pro uvedený pracovní vztah. Pokud vztah trvá a příjem v měsíci opravdu nevznikl, zadejte u základní složky 0 Kč; za vztah se podá nulové hlášení JMHZ.', 'inputs'],
         'payroll_component_invalid|component_mapping_failed|component_treatment_unverified|income_component_tax_treatment_unverified' => ['Mzdová složka nemá platné nebo ověřené zařazení do daně a pojistného. V číselníku Mzdové složky opravte její daňové a pojistné zacházení.', 'components'],
         'component_amount_invalid' => ['Částka mzdové složky není platná. V měsíčních vstupech opravte částku a znovu ji schvalte.', 'inputs'],
         'negative_component_requires_revision|prior_period_component_requires_revision' => ['Vstup obsahuje zápornou částku nebo částku za jiné období. Opravte příslušný původní mzdový běh opravnou revizí; částku nepřidávejte jako běžný příjem tohoto měsíce.', 'runs'],
@@ -99,13 +99,13 @@ final class PayrollRunIssueGuidance
         'other_withholding_eligibility_unverified' => ['Kontrola pochází ze starší revize výpočtu, kdy se srážková daň řídila ověřením účasti na nemocenském pojištění z odměny. Dnes ji výpočet určuje sám podle druhu vztahu a úhrnu příjmů od plátce; mzdový běh přepočítejte.', 'runs'],
         'relationship_tax_classification_conflict' => ['Daňové zařazení pracovního vztahu si odporuje s jeho druhem nebo účastí na pojištění. Na kartě vztahu opravte tyto údaje.', 'employment'],
         'net_pay_result_missing_or_unverified|insurance_or_tax_result_requires_manual_review' => ['Čistou mzdu zatím nelze použít, protože výpočet daně nebo pojistného nebyl dokončen. Nejprve opravte konkrétní kontroly zákonného výpočtu v tomto mzdovém běhu.', 'runs'],
-        'claim_register_evidence_incomplete' => ['Evidence pohledávek není úplná. V agendě Exekuce doplňte všechny doručené pohledávky a potvrďte úplnost jejich evidence.', 'enforcement'],
+        'claim_register_evidence_incomplete' => ['Evidence pohledávek není úplná. V agendě Exekuce doplňte všechny doručené pohledávky a na měsíční kontrole osoby potvrďte úplnost evidence za tento měsíc.', 'enforcement'],
         'dependants_evidence_incomplete' => ['Evidence vyživovaných osob není úplná. Na kartě zaměstnance doplňte osoby započítávané do nezabavitelné částky a ověřte jejich nárok.', 'dependants'],
         'spouse_allowance_evidence_incomplete|spouse_quarter_pension_evidence_unknown' => ['Není doložen nárok na započtení manžela či partnera do nezabavitelné částky. U vyživovaných osob ověřte příslušný důchod a jeho platnost v rozhodném období.', 'dependants'],
-        'income_register_evidence_incomplete' => ['Evidence příjmů pro srážky není úplná. V agendě Exekuce doplňte všechny příjmy zaměstnance a potvrďte úplnost podkladů.', 'enforcement'],
+        'income_register_evidence_incomplete' => ['Evidence příjmů pro srážky není úplná. V agendě Exekuce doplňte všechny příjmy zaměstnance a na měsíční kontrole osoby potvrďte úplnost podkladů za tento měsíc.', 'enforcement'],
         'severance_period_split_required' => ['U odstupného chybí počet násobků průměrného výdělku, ze kterých se podle § 299 odst. 4 o. s. ř. počítají srážky zvlášť. V kartě Skončení vztahu zadejte počet násobků u odstupného (případně u vstupu odstupného jako množství) a přepočítejte běh.', 'termination'],
         'severance_multiple_other_income_unresolved' => ['Povinný má v době poskytování odstupného jiný příjem (§ 299 odst. 4 věta druhá o. s. ř.) a násobky za ty měsíce se sčítají s ním. V kartě Skončení vztahu potvrďte, že nezabavitelnou částku za tyto měsíce započítává nový plátce, nebo opravte den vzniku jiného příjmu.', 'termination'],
-        'severance_with_court_determined_insolvency_installment' => ['Odstupné se vyplácí povinnému v oddlužení se soudem určenou měsíční splátkou. Jak splátku uplatnit na násobky odstupného, určuje výrok soudu — v agendě Insolvence ověřte rozhodnutí a srážku z odstupného proveďte podle pokynu insolvenčního správce.', 'insolvency'],
+        'severance_with_court_determined_insolvency_installment' => ['Odstupné se vyplácí povinnému v oddlužení se soudem určenou měsíční splátkou. Jak splátku uplatnit na násobky odstupného, určuje výrok soudu; v agendě Insolvence ověřte rozhodnutí a srážku z odstupného proveďte podle pokynu insolvenčního správce.', 'insolvency'],
         'kind_requires_manual_review' => ['Druh příjmu vyžaduje ruční posouzení srážek. V agendě Exekuce ověřte, zda a v jaké výši tento příjem podléhá srážkám.', 'enforcement'],
         'multiple_income_payers_require_separate_calculation|multiple_payers_protected_amount_decision_missing|multiple_payers_protected_amount_decision_not_verified' => ['Zaměstnanec má více plátců příjmu a chybí ověřené rozdělení nezabavitelné částky. V agendě Exekuce doplňte rozhodnutí určující částku pro tohoto zaměstnavatele.', 'enforcement'],
         'protected_amount_override_without_multiple_payers|protected_amount_decision_verified_without_multiple_payers' => ['Je zadáno rozdělení nezabavitelné částky, ale není evidováno více plátců příjmu. V agendě Exekuce opravte tento rozpor podle rozhodnutí.', 'enforcement'],
@@ -151,6 +151,17 @@ final class PayrollRunIssueGuidance
             ? ['remediation_path' => '/accounting/accounts']
             : [];
     }
+
+    /** Potvrzuje se v Měsíčních podkladech výpočtu, ne u pohledávky. */
+    private const array MONTHLY_ENFORCEMENT_ISSUES = [
+        'claim_register_evidence_incomplete',
+        'income_register_evidence_incomplete',
+        'multiple_income_payers_require_separate_calculation',
+        'multiple_payers_protected_amount_decision_missing',
+        'multiple_payers_protected_amount_decision_not_verified',
+        'protected_amount_override_without_multiple_payers',
+        'protected_amount_decision_verified_without_multiple_payers',
+    ];
 
     /** Seznam zaměstnanců zúžený na osoby jednoho nálezu běhu. */
     public static function peopleListPath(string $code, string $periodStart, string $paymentDate): string
@@ -230,6 +241,9 @@ final class PayrollRunIssueGuidance
             if ($employmentId !== null) $path .= '&employment=' . $employmentId;
         } elseif (in_array($target, ['enforcement', 'insolvency', 'agreements'], true) && $employeeId !== null) {
             $path .= '?person=' . $employeeId;
+            if ($target === 'enforcement' && array_intersect(self::MONTHLY_ENFORCEMENT_ISSUES, $parts) !== []) {
+                $path .= '&section=monthly';
+            }
         } elseif (in_array($target, ['inputs', 'time'], true) && $employmentId !== null) {
             $path .= '?employment=' . $employmentId;
         }

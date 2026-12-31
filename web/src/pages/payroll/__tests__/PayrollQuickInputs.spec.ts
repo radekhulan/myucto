@@ -94,6 +94,7 @@ vi.mock('@/composables/useUserPrefs', async () => {
   }
 })
 
+import { formatMoneyMinor } from '@/composables/useFormat'
 import PayrollQuickInputs from '@/pages/payroll/PayrollQuickInputs.vue'
 import PayrollFocusNotice from '@/components/payroll/PayrollFocusNotice.vue'
 import PayrollWorkedHoursPanel from '@/components/payroll/PayrollWorkedHoursPanel.vue'
@@ -947,7 +948,7 @@ describe('PayrollQuickInputs', () => {
     expect(wrapper.get('[data-testid="quick-base-state-12"]').text())
       .toBe('payroll.quick_inputs.field_state.locked')
     expect(wrapper.get('[data-testid="quick-overtime-state-12"]').text())
-      .toBe('payroll.quick_inputs.field_state.approved')
+      .toBe('payroll.quick_inputs.field_state.approved_editable')
     expect(wrapper.get('[data-testid="quick-bonus-state-12"]').text())
       .toBe('payroll.quick_inputs.field_state.draft')
     // Spravované pole: hodnota jen ke čtení a ikona se zdrojem; plná věta je
@@ -1000,6 +1001,33 @@ describe('PayrollQuickInputs', () => {
       .toHaveProperty('value', '40091,00')
     expect(wrapper.get('[data-testid="quick-base-proration-12"]').text())
       .toContain('payroll.quick_inputs.base_proration')
+  })
+
+  it('nabídne zkrácenou mzdu, když uložený základ vznikl před nepřítomností', async () => {
+    m.load.mockImplementation(async period => ({
+      period,
+      items: [fixture({
+        away_in_month: true,
+        agreed_monthly_gross_minor: 4_200_000,
+        base_amount_minor: 4_200_000,
+        base_proration: {
+          fund_minutes: 10_560,
+          replaced_minutes: 480,
+          replaced_minutes_by_title: { vacation: 480 },
+          amount_minor: 4_009_100,
+        },
+        inputs: { ...fixture().inputs, base: { id: 71, row_version: 1, status: 'approved' } },
+      })],
+    }))
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="quick-base-proration-12"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="quick-base-reduce-12"]').trigger('click')
+    expect(wrapper.get('[data-testid="quick-base-12"]').element).toHaveProperty('value', '40091,00')
+    expect(wrapper.find('[data-testid="quick-base-unreduced-12"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="quick-base-proration-12"]').exists()).toBe(true)
   })
 
   it('keeps the base explanation away when the month has no absence', async () => {
@@ -1652,6 +1680,66 @@ describe('PayrollQuickInputs', () => {
       .toContain('Zasada svatku neni sjednana.')
   })
 
+
+  it('náhled přesčasu před uložením i po něm odpovídá výpočtu podle § 114 odst. 1 ZP', async () => {
+    const overtime = {
+      base_amount_minor: 2_800_000,
+      bonus_amount_minor: 0,
+      overtime_mode: 'hours',
+      overtime_hours_available: true,
+      overtime_hourly_rate_minor: 16_099,
+      overtime_average_snapshot_id: 5,
+      overtime_average_snapshot_version: 1,
+      overtime_preview: { fund_minutes: 11_040, premium_hourly_minor: 4_025, rounding: 'ceil' },
+    }
+    const money = (minor: number) => formatMoneyMinor(minor).replace(/\s/g, ' ')
+    const text = (wrapper: ReturnType<typeof mountPage>) => wrapper.text().replace(/\s/g, ' ')
+
+    m.load.mockImplementation(async period => ({
+      period, items: [fixture({ ...overtime, overtime_amount_minor: 0, overtime_hours_milli: null })],
+    }))
+    const draft = mountPage()
+    await flushPromises()
+    await draft.get('input[aria-label="payroll.quick_inputs.overtime_hours"]').setValue('4')
+    await flushPromises()
+    // 28 000 / 184 × 4 = 608,70 -> 609 Kč; 4 × 40,25 = 161 Kč.
+    expect(text(draft)).toContain(money(2_877_000))
+    expect(draft.find('[data-testid="quick-overtime-split-12"]').exists()).toBe(true)
+    draft.unmount()
+
+    m.load.mockImplementation(async period => ({
+      period,
+      items: [fixture({ ...overtime, overtime_amount_minor: 77_000, overtime_wage_minor: 60_900, overtime_premium_minor: 16_100, overtime_hours_milli: 4_000 })],
+    }))
+    const saved = mountPage()
+    await flushPromises()
+    expect(text(saved)).toContain(money(2_877_000))
+    saved.unmount()
+  })
+
+  it('uložený přesčas v hodinách jde změnit: posílá verzi řádku, který ho nese', async () => {
+    m.load.mockImplementation(async period => ({
+      period,
+      items: [fixture({
+        overtime_mode: 'hours', overtime_hours_available: true, overtime_hours_milli: 4_000,
+        overtime_amount_minor: 77_000, overtime_wage_minor: 60_900, overtime_premium_minor: 16_100,
+        overtime_hourly_rate_minor: 16_099, overtime_average_snapshot_id: 5, overtime_average_snapshot_version: 1,
+        overtime_row_version: 7,
+        inputs: {
+          base: inputRef('approved'), overtime: null, bonus: null,
+          overtime_wage: inputRef('approved', { row_version: 3 }), overtime_premium: inputRef('approved', { row_version: 7 }),
+        },
+      })],
+    }))
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="quick-overtime-state-12"]').text()).toContain('approved')
+    await wrapper.get('input[aria-label="payroll.quick_inputs.overtime_hours"]').setValue('0')
+    await wrapper.get('[data-testid="quick-payroll-save"]').trigger('click')
+    await flushPromises()
+    expect(m.save.mock.calls.at(-1)![0].rows[0]).toMatchObject({ overtime_hours_milli: 0, versions: { overtime: 7 } })
+    wrapper.unmount()
+  })
 
   it('dokládá rozpad přesčasu na dosaženou mzdu a příplatek (§ 142 odst. 5 ZP)', async () => {
     m.load.mockImplementation(async period => ({

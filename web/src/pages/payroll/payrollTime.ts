@@ -136,6 +136,14 @@ function millihoursToMinutes(value: number | null | undefined): number {
   return typeof value === 'number' && value > 0 ? Math.round(value * 60 / 1000) : 0
 }
 
+/** Bez rozvržených směn se skutečnost porovnává s fondem; plán by dal rozdíl celého měsíce. */
+export function payrollTimeDifferenceMinutes(
+  summary: Pick<PayrollFundCoverageSource['summary'], 'fund_minutes' | 'actual_minutes'> & { planned_minutes: number; difference_minutes: number | null },
+): number | null {
+  if (summary.planned_minutes > 0 || summary.actual_minutes === null) return summary.difference_minutes
+  return summary.fund_minutes > 0 ? summary.actual_minutes - summary.fund_minutes : summary.difference_minutes
+}
+
 /**
  * Pokrývá evidence měsíce fond pracovní doby? Stejné pravidlo jako souhrn
  * měsíce pro JMHZ (`PayrollJmhzWorkMonthSummaryBuilder`): odpracované hodiny

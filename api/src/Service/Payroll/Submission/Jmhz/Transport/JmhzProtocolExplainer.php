@@ -89,6 +89,28 @@ final readonly class JmhzProtocolExplainer
         return [...$summary, ...$located];
     }
 
+    /**
+     * Testovací ČSSZ má rozhodné datum formuláře REGZEC 2027 posunuté na
+     * 5. 10. 2026 (Otázky a odpovědi k NV2027, odpověď 26), ostrá na
+     * 1. 1. 2027. Přihláška s dřívějším nástupem je proto v testu odmítnutá,
+     * i když je pro ostré podání správně.
+     */
+    private static function isTestEnvironmentForm2027(string $message): bool
+    {
+        return preg_match('/05\.\s?10\.\s?2026.*REGZEC\s?(20)?27/u', $message) === 1;
+    }
+
+    /**
+     * Přihláška odmítnutá pro překryv: zaměstnanec už u ČSSZ přihlášený je
+     * a hláška nese ID PPV, které stačí opsat na kartu vztahu.
+     */
+    private static function existingEmploymentId(string $message): ?string
+    {
+        return preg_match('/ID existujícího PV je\s+(\d{1,22})\b/u', $message, $match) === 1
+            ? $match[1]
+            : null;
+    }
+
     /** @return array<string,mixed> */
     private function describe(
         JmhzProtocolError $error,
@@ -112,6 +134,8 @@ final readonly class JmhzProtocolExplainer
             'control' => null,
             'remediation' => null,
             'original_at_cssz' => $error->reportsExistingIdenticalSubmission(),
+            'test_environment_form_2027' => self::isTestEnvironmentForm2027($error->message),
+            'existing_employment_id' => self::existingEmploymentId($error->message),
         ];
         if ($controlId === null) {
             return $described;

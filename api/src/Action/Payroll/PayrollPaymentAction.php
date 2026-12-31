@@ -26,6 +26,7 @@ use MyInvoice\Service\Payroll\Payment\PayrollPaymentBatchDiscardService;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentBatchHandoverException;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentBatchSettledException;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentLateDateException;
+use MyInvoice\Service\Payroll\Payment\PayrollPaymentTargetChangedException;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentDownloadGrantService;
 use MyInvoice\Service\Payroll\Payment\PayrollEvidenceUnavailable;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentEvidenceReference;
@@ -152,6 +153,10 @@ final class PayrollPaymentAction
             'items' => $page['items'],
             'total' => $page['total'],
             'totals' => $page['totals'],
+            'accident_insurance_pending' => $this->accidentInsurance->isPending(
+                $this->currentSupplierId($request),
+                $period,
+            ),
             'limit' => $limit,
             'offset' => $offset,
         ])
@@ -566,7 +571,7 @@ final class PayrollPaymentAction
             return Json::error(
                 $response,
                 'validation_failed',
-                'Párování vyžaduje alokaci, částku, důkaz a idempotentní klíč.',
+                'Párování vyžaduje alokaci, částku, důkaz a klíč požadavku.',
                 422,
             );
         }
@@ -689,7 +694,7 @@ final class PayrollPaymentAction
             return Json::error(
                 $response,
                 'validation_failed',
-                'Přijatá vratka vyžaduje závazek, částku, důkaz a idempotentní klíč.',
+                'Přijatá vratka vyžaduje závazek, částku, důkaz a klíč požadavku.',
                 422,
             );
         }
@@ -809,7 +814,7 @@ final class PayrollPaymentAction
             return Json::error(
                 $response,
                 'validation_failed',
-                'Reverze vratky vyžaduje původní příjem, částku, důkaz a idempotentní klíč.',
+                'Reverze vratky vyžaduje původní příjem, částku, důkaz a klíč požadavku.',
                 422,
             );
         }
@@ -958,7 +963,7 @@ final class PayrollPaymentAction
             return Json::error(
                 $response,
                 'validation_failed',
-                'Reverze vyžaduje původní platbu, částku, důkaz a idempotentní klíč.',
+                'Reverze vyžaduje původní platbu, částku, důkaz a klíč požadavku.',
                 422,
             );
         }
@@ -1066,12 +1071,14 @@ final class PayrollPaymentAction
         // splatnosti"; pozdější datum než splatnost projde jen s potvrzením.
         $paymentDate = $body['payment_date'] ?? null;
         $acceptLatePayment = $body['accept_late_payment'] ?? false;
+        $confirmedTargetChange = $body['confirmed_target_change'] ?? null;
         if (!is_string($format)
             || !is_string($payerReference)
             || !is_array($rawItems)
             || !array_is_list($rawItems)
             || ($paymentDate !== null && !is_string($paymentDate))
             || !is_bool($acceptLatePayment)
+            || ($confirmedTargetChange !== null && !is_string($confirmedTargetChange))
         ) {
             return Json::error(
                 $response,
@@ -1120,6 +1127,7 @@ final class PayrollPaymentAction
                 $request,
                 $paymentDate,
                 $acceptLatePayment,
+                $confirmedTargetChange,
             ): array {
                 $result = $this->batchBuilder->build(
                     $supplierId,
@@ -1129,6 +1137,7 @@ final class PayrollPaymentAction
                     $userId,
                     $paymentDate === null ? null : trim($paymentDate),
                     $acceptLatePayment,
+                    $confirmedTargetChange,
                 );
                 $payload = [
                     'export_format' => $result['export_format'],
@@ -1138,6 +1147,9 @@ final class PayrollPaymentAction
                 if ($paymentDate !== null) {
                     $payload['payment_date'] = $result['planned_payment_date'];
                     $payload['late_payment_confirmed'] = $acceptLatePayment;
+                }
+                if ($confirmedTargetChange !== null && $result['created']) {
+                    $payload['target_change_confirmed'] = $confirmedTargetChange;
                 }
                 $this->logPaymentActivity(
                     $request,
@@ -1155,6 +1167,8 @@ final class PayrollPaymentAction
             });
         } catch (PayrollPaymentLateDateException $exception) {
             return $this->lateDateError($response, $exception);
+        } catch (PayrollPaymentTargetChangedException $exception) {
+            return $this->targetChangedError($response, $exception);
         } catch (\InvalidArgumentException $exception) {
             return Json::error(
                 $response,
@@ -1277,11 +1291,13 @@ final class PayrollPaymentAction
         $paymentDate = $body['payment_date'] ?? null;
         $acceptLate = $body['accept_late_payment'] ?? false;
         $confirm = $body['confirm_bank_cancellation'] ?? false;
+        $confirmedTargetChange = $body['confirmed_target_change'] ?? null;
         $batchId = (int) $args['batchId'];
         $userId = $this->userId($request);
         if (!is_string($paymentDate)
             || !is_bool($acceptLate)
             || !is_bool($confirm)
+            || ($confirmedTargetChange !== null && !is_string($confirmedTargetChange))
             || $batchId <= 0
         ) {
             return Json::error(
@@ -1302,6 +1318,7 @@ final class PayrollPaymentAction
                 $paymentDate,
                 $acceptLate,
                 $confirm,
+                $confirmedTargetChange,
                 $userId,
                 $request,
             ): array {
@@ -1312,6 +1329,7 @@ final class PayrollPaymentAction
                     $acceptLate,
                     $confirm,
                     $userId,
+                    $confirmedTargetChange,
                 );
                 $this->logPaymentActivity(
                     $request,
@@ -1326,6 +1344,9 @@ final class PayrollPaymentAction
                         'payment_date' =>
                             $result['batch']['planned_payment_date'],
                         'late_payment_confirmed' => $acceptLate,
+                        ...($confirmedTargetChange === null
+                            ? []
+                            : ['target_change_confirmed' => $confirmedTargetChange]),
                     ],
                     $supplierId,
                     $userId,
@@ -1347,6 +1368,8 @@ final class PayrollPaymentAction
         return match (true) {
             $exception instanceof PayrollPaymentLateDateException =>
                 $this->lateDateError($response, $exception),
+            $exception instanceof PayrollPaymentTargetChangedException =>
+                $this->targetChangedError($response, $exception),
             $exception instanceof PayrollPaymentBatchHandoverException =>
                 Json::error(
                     $response,
@@ -1378,6 +1401,22 @@ final class PayrollPaymentAction
                 ),
             default => throw $exception,
         };
+    }
+
+    private function targetChangedError(
+        Response $response,
+        PayrollPaymentTargetChangedException $exception,
+    ): Response {
+        return Json::error(
+            $response,
+            'payment_target_changed',
+            $exception->getMessage(),
+            409,
+            [
+                'changes' => $exception->changes,
+                'confirmation' => $exception->confirmation,
+            ],
+        );
     }
 
     private function lateDateError(
@@ -1429,7 +1468,7 @@ final class PayrollPaymentAction
             return Json::error(
                 $response,
                 'validation_failed',
-                'Export vyžaduje dávku a idempotentní klíč.',
+                'Export vyžaduje dávku a klíč požadavku.',
                 422,
             );
         }

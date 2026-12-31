@@ -75,7 +75,7 @@ final class RegzelSchemaCatalog
             ) {
                 throw new RegzelValidationException(
                     'regzel_schema_integrity_failed',
-                    'Připnutý lokální REGZEL XSD balíček chybí nebo má jiný otisk.',
+                    'Předepsaný lokální REGZEL XSD balíček chybí nebo má jiný otisk.',
                 );
             }
         }

@@ -826,7 +826,7 @@ final class PayrollPaymentReconciliationService
             // který zhasne termín, ale salda se nedotkne.
             if ($evidence['source'] !== 'statement') {
                 throw new DomainException(
-                    'Bankovní avízo je jen provizorní — úhradu spárujte až z výpisu.',
+                    'Bankovní avízo je jen provizorní; úhradu spárujte až z výpisu.',
                 );
             }
             $signedMinor = $this->decimalToMinor(

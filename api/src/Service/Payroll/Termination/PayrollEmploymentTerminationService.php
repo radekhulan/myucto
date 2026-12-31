@@ -183,6 +183,8 @@ final class PayrollEmploymentTerminationService
                 'monthly_gross_minor' => $average['monthly_gross'],
                 'monthly_net_minor' => $average['monthly_net'],
             ],
+            'enforcement_cases' => $this->terminations
+                ->activeDeductions($supplierId, (int) $employment['employee_id'])['enforcement_cases'],
             'leave_settlement' => $leave,
             'severance' => $severance,
             'death' => $death,
@@ -490,9 +492,9 @@ final class PayrollEmploymentTerminationService
             if ($plan['state'] !== 'ready' || $plan['kind'] !== 'severance') {
                 throw new \DomainException(
                     $plan['kind'] === 'work_injury_compensation'
-                        ? 'Jednorázovou náhradu podle § 271ca ZP založte tlačítkem Založit náhradu —'
+                        ? 'Jednorázovou náhradu podle § 271ca ZP založte tlačítkem Založit náhradu;'
                             . ' aplikace se zeptá, kdo ji vyplácí a kdy.'
-                        : 'Odstupné teď založit nelze — nejdřív odstraňte překážky uvedené u návrhu.',
+                        : 'Odstupné teď založit nelze; nejdřív odstraňte překážky uvedené u návrhu.',
                 );
             }
             $this->components->ensureDefaults($supplierId);
@@ -573,14 +575,14 @@ final class PayrollEmploymentTerminationService
             }
             if ($plan['state'] !== 'ready') {
                 throw new \DomainException(
-                    'Náhradu teď založit nelze — nejdřív odstraňte překážky uvedené u návrhu'
+                    'Náhradu teď založit nelze; nejdřív odstraňte překážky uvedené u návrhu'
                     . ' (typicky chybějící průměrný výdělek).',
                 );
             }
             $endDate = (string) $employment['end_date'];
             if ($paidOn < $endDate) {
                 throw new \InvalidArgumentException(
-                    'Náhrada vzniká skončením pracovního poměru — den výplaty nemůže'
+                    'Náhrada vzniká skončením pracovního poměru; den výplaty nemůže'
                     . ' předcházet dni skončení (§ 271ca odst. 2 ZP).',
                 );
             }
@@ -740,6 +742,13 @@ final class PayrollEmploymentTerminationService
             $result['issues'] = $issues;
 
             return $result;
+        }
+        $through = $this->terminations->automaticEntitlementThrough($supplierId, $employmentId, $year);
+        if ($through !== null && $through < (string) $employment['end_date']) {
+            $issues[] = self::issue('leave_entitlement_stale', 'warning', [
+                'through' => $through,
+                'end' => (string) $employment['end_date'],
+            ]);
         }
         $previous = $this->leave->balance($supplierId, $employmentId, $year - 1);
         if ($previous > 0 && !$this->hasCarryover($supplierId, $employmentId, $year)) {
@@ -1204,8 +1213,8 @@ final class PayrollEmploymentTerminationService
         return match ($plan['state']) {
             'nothing' => 'Zůstatek dovolené k datu skončení je nulový, není co proplatit ani srazit.',
             'not_recoverable' => 'Náhradu za přečerpanou dovolenou po úmrtí zaměstnance srazit nelze'
-                . ' (§ 328 odst. 2 ZP — peněžitá práva zaměstnavatele smrtí zanikají).',
-            default => 'Vyrovnání dovolené teď založit nelze — nejdřív odstraňte překážky uvedené u dovolené.',
+                . ' (§ 328 odst. 2 ZP; peněžitá práva zaměstnavatele smrtí zanikají).',
+            default => 'Vyrovnání dovolené teď založit nelze; nejdřív odstraňte překážky uvedené u dovolené.',
         };
     }
 

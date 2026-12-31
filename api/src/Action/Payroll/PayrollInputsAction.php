@@ -670,7 +670,7 @@ final class PayrollInputsAction
             return Json::error(
                 $response,
                 'validation_failed',
-                'Důvod storna je povinný — bez něj nejde zpětně doložit, proč se koš uvolnil.',
+                'Důvod storna je povinný; bez něj nejde zpětně doložit, proč se koš uvolnil.',
                 422,
             );
         }

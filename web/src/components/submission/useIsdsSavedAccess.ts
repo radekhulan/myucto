@@ -97,13 +97,20 @@ export function useIsdsSavedAccess(
     }
   }
 
+  /** Kdo má přístup uložený, nemá ho hledat mezi ostatními způsoby přihlášení. */
+  function preferSaved(apply: () => void) {
+    watch(() => state.choices.length, (count, previous) => {
+      if (count > 0 && previous === 0) apply()
+    })
+  }
+
   onBeforeUnmount(() => {
     ++scopeVersion
     ++loadVersion
     reset()
   })
 
-  return { scope, state, selected, canUseSelected, reset, captureScope, credentials, forget }
+  return { scope, state, selected, canUseSelected, reset, captureScope, credentials, forget, preferSaved }
 }
 
 export type IsdsSavedAccessState = ReturnType<typeof useIsdsSavedAccess>

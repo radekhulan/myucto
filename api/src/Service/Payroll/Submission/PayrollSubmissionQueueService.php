@@ -47,6 +47,9 @@ use MyInvoice\Service\Payroll\Submission\Vrep\CsszFormVrepTransportService;
  */
 final class PayrollSubmissionQueueService
 {
+    /** Odeslaná podání, na kterých teď pracuje úřad; lhůta pro podání už u nich neběží. */
+    private const AWAITING_RESPONSE_STATUSES = ['submitted', 'processing', 'waiting_for_identity'];
+
     public function __construct(
         private readonly PayrollSubmissionQueueRepository $repository,
         private readonly PayrollDeadlineAssessmentService $deadlines,
@@ -65,7 +68,7 @@ final class PayrollSubmissionQueueService
     /**
      * @return array{
      *   items:list<array<string,mixed>>,total:int,limit:int,offset:int,
-     *   summary:array{total:int,ready:int,blocked:int,overdue:int}
+     *   summary:array{total:int,ready:int,waiting:int,blocked:int,overdue:int}
      * }
      */
     public function queue(
@@ -101,7 +104,7 @@ final class PayrollSubmissionQueueService
         // včetně vztahu, který už v evidenci není.
         $subjects = $this->subjects->resolve($supplierId, $items);
 
-        $summary = ['total' => $page['total'], 'ready' => 0, 'blocked' => 0, 'overdue' => 0];
+        $summary = ['total' => $page['total'], 'ready' => 0, 'waiting' => 0, 'blocked' => 0, 'overdue' => 0];
         $signingReady = $this->signingProfileReady($supplierId, $environment);
         $decorated = [];
         foreach ($items as $index => $item) {
@@ -121,8 +124,15 @@ final class PayrollSubmissionQueueService
                 (string) $item['obligation_status'],
                 (string) $item['submission_status'],
             );
+            $awaitingResponse = in_array(
+                $item['submission_status'],
+                self::AWAITING_RESPONSE_STATUSES,
+                true,
+            );
             if ($blockedReason === null) {
                 ++$summary['ready'];
+            } elseif ($awaitingResponse) {
+                ++$summary['waiting'];
             } else {
                 ++$summary['blocked'];
             }
@@ -130,6 +140,7 @@ final class PayrollSubmissionQueueService
                 ++$summary['overdue'];
             }
 
+            $item['awaiting_response'] = $awaitingResponse;
             $item['deadline'] = $deadline->toArray();
             $channels = $this->gate->channels($capability, $environment, $signingReady);
             $item['dispatch'] = [
@@ -148,7 +159,7 @@ final class PayrollSubmissionQueueService
                     $item['agenda_code'],
                     $item['submission_kind'],
                     $item['submission_status'],
-                    $item['attempt'] === null ? 0 : 1,
+                    $item['attempt'] !== null && PayrollDispatchGate::attemptBlocksWithdrawal($item['attempt']) ? 1 : 0,
                     $item['outbox'] !== null && !in_array($item['outbox']['dispatch_state'], ['failed', 'cancelled'], true),
                     $item['registration_action'] === 'A1',
                 ) === null;
@@ -595,7 +606,7 @@ final class PayrollSubmissionQueueService
         // podání, které ve frontě není, znamená odeslat něco jiného, než co
         // uživatel viděl.
         throw new \DomainException(
-            'Tohle podání už ve frontě k odeslání není. Načtěte frontu znovu —'
+            'Tohle podání už ve frontě k odeslání není. Načtěte frontu znovu;'
             . ' mezitím se mohlo odeslat odjinud nebo změnit stav.',
         );
     }

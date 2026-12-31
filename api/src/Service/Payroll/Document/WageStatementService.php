@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Payroll\Document;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\Payroll\PayrollEmployerPolicyRepository;
 use MyInvoice\Repository\Payroll\PayrollWageStatementRepository;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use PDO;
 
@@ -249,7 +250,7 @@ final class WageStatementService
                 sprintf(
                     'K %s nemá pracovní vztah sjednanou mzdu: doplňte mzdu v podmínkách '
                     . 'vztahu nebo opakující se mzdovou složku na kartě pracovního vztahu.',
-                    $effectiveFrom,
+                    PayrollOpenAgreements::czechDate($effectiveFrom),
                 ),
             );
         }
@@ -264,7 +265,7 @@ final class WageStatementService
                 sprintf(
                     'K %s chybí zaměstnavatelská mzdová politika s termínem výplaty. Doplňte ji '
                     . 'v Mzdy → Nastavení zaměstnavatele → Mzdové politiky.',
-                    $effectiveFrom,
+                    PayrollOpenAgreements::czechDate($effectiveFrom),
                 ),
             );
         }

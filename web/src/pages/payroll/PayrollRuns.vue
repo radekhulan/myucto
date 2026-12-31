@@ -450,7 +450,10 @@ function overrideGroupParts(items: PayrollRunValidation[]): Array<{ label: strin
 
 function overrideGroupMessage(items: PayrollRunValidation[]): string {
   const parts = overrideGroupParts(items)
-  if (parts === null) return validationDisplayMessage(items[0]!, items.length)
+  if (parts === null) {
+    const title = `payroll.runs.readiness.finding_title.${items[0]!.code}`
+    return te(title) ? t(title) : validationDisplayMessage(items[0]!, items.length)
+  }
   const rest = parts[0]!.rest
   const text = rest.charAt(0).toLocaleUpperCase('cs') + rest.slice(1)
   return containsInternalIssueCode(text) ? t('payroll.runs.validation.requires_attention') : text
@@ -1637,7 +1640,31 @@ function readinessFindingMessage(finding: PayrollRunReadinessFinding): string {
     const advisory = readinessBulkPeriod() < '2027-01'
     return t(`payroll.declaration_signature_dates.${advisory ? 'advisory' : 'blocking'}`, { count: finding.count }, finding.count)
   }
+  if (findingCount(finding) > 1 && finding.entities.length > 0) {
+    const prefix = splitPersonPrefix(finding.message)
+    if (prefix !== null && finding.entities.some(entity => entityLabelMatches(entity, prefix.label))) return prefix.rest
+  }
   return finding.message
+}
+
+/** Popisek záznamu nese za jménem i osobní číslo: „Jana Nováková (ZAM-12)“. */
+function entityLabelMatches(entity: ReadinessEntity, name: string): boolean {
+  return entity.label === name || (entity.label ?? '').startsWith(`${name} (`)
+}
+
+/** Text u záznamu jen tehdy, když říká něco jiného než společná věta nálezu. */
+function readinessEntityMessage(finding: PayrollRunReadinessFinding, entity: ReadinessEntity): string | null {
+  if (!entity.message || entity.message === finding.message) return null
+  const prefix = splitPersonPrefix(entity.message)
+  if (prefix === null || !entityLabelMatches(entity, prefix.label)) return entity.message
+  const common = splitPersonPrefix(finding.message)
+  return prefix.rest === (common?.rest ?? finding.message) ? null : entity.message
+}
+
+/** Agendy, kde se přihlášky a oznámení připraví za všechny najednou. */
+const READINESS_COLLECTIVE_PATHS: Record<string, { path: string, label: string }> = {
+  employment_social_registration_missing: { path: '/payroll/submissions/registration_a1', label: 'collective_social' },
+  employment_health_registration_missing: { path: '/payroll/submissions/health', label: 'collective_health' },
 }
 
 const SHORT_READINESS_TITLES = new Set([
@@ -1926,6 +1953,18 @@ function canRepairRunEmployment(run: PayrollRun): boolean {
     && !run.employment_repair
     && auth.canWrite('payroll.reopen')
     && auth.canWrite('payroll.inputs.write')
+}
+
+function canRepairInputs(run: PayrollRun, validation: PayrollRunValidation): boolean {
+  return validation.code === 'base_wage_not_matching_absences'
+    && validation.entity_type === 'employment'
+    && validation.entity_id !== null
+    && canRepairRunEmployment(run)
+}
+
+function repairInputs(run: PayrollRun, validation: PayrollRunValidation, label: string) {
+  if (validation.entity_id === null) return
+  repairTarget.value = { runId: run.id, employmentId: validation.entity_id, label }
 }
 
 function canExcludePeople(run: PayrollRun): boolean {
@@ -2506,6 +2545,15 @@ onMounted(() => { void load() })
                 <p class="mt-1 text-xs opacity-70">
                   {{ t(`payroll.runs.readiness.scope.${finding.scope}`) }}
                 </p>
+                <a
+                  v-if="READINESS_COLLECTIVE_PATHS[finding.code]"
+                  :href="readinessHref(READINESS_COLLECTIVE_PATHS[finding.code]!.path)"
+                  :class="[btnOutlineSm('success'), 'mt-2 inline-flex']"
+                  :data-test="`run-readiness-collective-${finding.code}`"
+                >
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.link" /></svg>
+                  {{ t(`payroll.runs.readiness.${READINESS_COLLECTIVE_PATHS[finding.code]!.label}`) }}
+                </a>
                 <ExpandableList
                   v-if="finding.entities.some(entity => entity.message || entity.remediation_path)"
                   class="mt-2"
@@ -2516,7 +2564,7 @@ onMounted(() => { void load() })
                   :test-id="`run-readiness-entities-${finding.code}`"
                 >
                   <template #item="{ item: entity }">
-                    <p v-if="entity.message && entity.message !== finding.message" class="text-sm">{{ entity.message }}</p>
+                    <p v-if="readinessEntityMessage(finding, entity)" class="text-sm">{{ readinessEntityMessage(finding, entity) }}</p>
                     <a v-if="entity.remediation_path" :href="readinessHref(entity.remediation_path)" :class="[btnOutlineSmWrap('neutral'), 'mt-1 max-w-full text-left']" data-test="run-readiness-entity-link">
                       <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.link" /></svg>
                       {{ t('payroll.runs.validation.open_remediation') }}<span v-if="entity.label">: {{ entity.label }}</span>
@@ -3842,6 +3890,18 @@ onMounted(() => { void load() })
                       {{ t('payroll.runs.validation.open_remediation') }}
                     </a>
                     <button
+                      v-if="canRepairInputs(run, item.validation)"
+                      type="button"
+                      :data-testid="`payroll-validation-${item.validation.id}-repair-inputs`"
+                      :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']"
+                      @click="repairInputs(run, item.validation, item.label)"
+                    >
+                      <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path :d="ICONS.edit" />
+                      </svg>
+                      {{ t('payroll.runs.employment_repair.action') }}
+                    </button>
+                    <button
                       v-if="canOverride && overrideEditable(run) && awaitsOverride(item.validation)"
                       type="button"
                       :data-testid="`payroll-validation-${item.validation.id}-override`"
@@ -3888,6 +3948,18 @@ onMounted(() => { void load() })
               <p class="flex-1 text-xs leading-snug">
                 {{ t('payroll.runs.override.awaiting') }}
               </p>
+              <button
+                v-if="canRepairInputs(run, validation)"
+                type="button"
+                :data-testid="`payroll-validation-${validation.id}-repair-inputs`"
+                :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']"
+                @click="repairInputs(run, validation, validation.message.split(':')[0] ?? '')"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path :d="ICONS.edit" />
+                </svg>
+                {{ t('payroll.runs.employment_repair.action') }}
+              </button>
               <button
                 v-if="canOverride && overrideEditable(run)"
                 type="button"
@@ -4060,6 +4132,15 @@ onMounted(() => { void load() })
                   names: entityLabelSummary(findingEntityLabels(finding), findingNotListed(finding)),
                 }) }}
               </p>
+              <a
+                v-if="READINESS_COLLECTIVE_PATHS[finding.code]"
+                :href="readinessHref(READINESS_COLLECTIVE_PATHS[finding.code]!.path)"
+                :class="[btnOutlineSm('success'), 'mt-2 inline-flex']"
+                :data-test="`run-readiness-dialog-collective-${finding.code}`"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.link" /></svg>
+                {{ t(`payroll.runs.readiness.${READINESS_COLLECTIVE_PATHS[finding.code]!.label}`) }}
+              </a>
               <ExpandableList
                 v-if="finding.entities.some(entity => entity.message || entity.remediation_path)"
                 class="mt-2"
@@ -4070,7 +4151,7 @@ onMounted(() => { void load() })
                 :test-id="`run-readiness-dialog-entities-${finding.code}`"
               >
                 <template #item="{ item: entity }">
-                  <p v-if="entity.message && entity.message !== finding.message">{{ entity.message }}</p>
+                  <p v-if="readinessEntityMessage(finding, entity)">{{ readinessEntityMessage(finding, entity) }}</p>
                   <a v-if="entity.remediation_path" :href="readinessHref(entity.remediation_path)" :class="[btnOutlineSmWrap('neutral'), 'mt-1 max-w-full text-left']" data-test="run-readiness-entity-link">
                     <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.link" /></svg>
                     {{ t('payroll.runs.validation.open_remediation') }}<span v-if="entity.label">: {{ entity.label }}</span>
@@ -4134,6 +4215,13 @@ onMounted(() => { void load() })
           {{ pendingCommand.run.revision_kind === 'correction'
             ? t('payroll.runs.cancel_correction_hint')
             : t('payroll.runs.cancel_hint') }}
+        </p>
+        <p
+          v-if="pendingCommand.command === 'request_correction'"
+          class="text-sm text-neutral-700"
+          data-test="run-request-correction-hint"
+        >
+          {{ t('payroll.runs.request_correction_hint') }}
         </p>
         <p
           v-if="pendingCommand.command === 'withdraw_correction'"

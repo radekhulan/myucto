@@ -288,6 +288,35 @@ final class PayrollSubmissionListPaginationTest extends TestCase
     }
 
     /**
+     * Přihláška k nástupu 1. 12. má lhůtu otevřenou už od 23. 11. Podle začátku
+     * období by v prosinci chyběla a historie tvrdila, že se nic neodeslalo.
+     */
+    public function testRegistrationBelongsToTheMonthOfItsEvent(): void
+    {
+        $this->seedTransportAttempts(1, 'REGZEC25');
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_obligations
+                SET period_start = "2025-12-24", period_end = "2026-01-01",
+                    source_event_reference = "payroll_employment_registration:991"
+              WHERE supplier_id = ?'
+        )->execute([$this->supplierId]);
+        $history = fn (string $year, string $month): array => $this->json($this->transportAction()->history(
+            $this->request('/api/payroll/submissions/jmhz/history')->withQueryParams([
+                'environment' => self::ENVIRONMENT, 'year' => $year, 'month' => $month,
+            ]),
+            new Response(),
+        ));
+
+        $january = $history('2026', '1');
+        self::assertSame(1, $january['total']);
+        self::assertSame('REGZEC25', $january['attempts'][0]['agenda_code']);
+        self::assertSame('A1', $january['attempts'][0]['registration_action']);
+        self::assertArrayHasKey('subject_label', $january['attempts'][0]);
+        self::assertSame([2026], array_map(intval(...), $january['years']));
+        self::assertSame(0, $history('2025', '12')['total']);
+    }
+
+    /**
      * Přehled podání: `summary.total` dřív hlásil počet PO tichém oříznutí.
      *
      * To je nejhorší varianta tichého stropu — číslo se tváří jako pravda.
@@ -552,9 +581,9 @@ final class PayrollSubmissionListPaginationTest extends TestCase
         ));
     }
 
-    private function seedTransportAttempts(int $count): void
+    private function seedTransportAttempts(int $count, string $agendaCode = 'jmhz'): void
     {
-        $this->seedInboxItems(1);
+        $this->seedInboxItems(1, $agendaCode);
         $pdo = $this->db->pdo();
         $obligationId = (int) $pdo->query(
             'SELECT MIN(id) FROM payroll_obligations WHERE supplier_id = '

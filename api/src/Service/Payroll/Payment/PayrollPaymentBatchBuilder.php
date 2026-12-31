@@ -19,7 +19,7 @@ use Psr\Clock\ClockInterface;
 final class PayrollPaymentBatchBuilder
 {
     private const MAX_LIABILITIES = 500;
-    private const INSTITUTION_LIABILITY_KINDS = [
+    public const INSTITUTION_LIABILITY_KINDS = [
         'health_insurance',
         'social_insurance',
         'advance_tax',
@@ -27,6 +27,7 @@ final class PayrollPaymentBatchBuilder
         'enforcement',
         'insolvency',
         'risky_savings',
+        'statutory_insurance',
     ];
 
     public function __construct(
@@ -63,6 +64,7 @@ final class PayrollPaymentBatchBuilder
         ?int $actorUserId = null,
         ?string $paymentDate = null,
         bool $acceptLatePayment = false,
+        ?string $confirmedTargetChange = null,
     ): array {
         if ($paymentDate !== null) {
             PayrollPaymentDatePolicy::assertDate($paymentDate);
@@ -100,6 +102,7 @@ final class PayrollPaymentBatchBuilder
             $actorUserId,
             $paymentDate,
             $acceptLatePayment,
+            $confirmedTargetChange,
         ): array {
             if (!$this->batches->lockSupplier($supplierId)) {
                 throw new \DomainException(
@@ -272,7 +275,7 @@ final class PayrollPaymentBatchBuilder
                     )
                 ) {
                     throw new \DomainException(
-                        'Reference příjemce nemá v dávce jednoznačný zmrazený cíl.',
+                        'Reference příjemce nemá v dávce jednoznačný uložený cíl.',
                     );
                 }
                 $groups[$groupKey]['amount_minor'] = $this->addAmounts(
@@ -322,6 +325,7 @@ final class PayrollPaymentBatchBuilder
             $batchReference = 'payroll-batch:'
                 . substr($idempotencyHex, 0, 48);
             $preparedItems = [];
+            $targetChanges = [];
             foreach ($groups as $groupKey => $group) {
                 $recipient = $group['recipient_reference'];
                 $itemReference = 'payroll-item:'
@@ -339,6 +343,7 @@ final class PayrollPaymentBatchBuilder
                     $currencyCode,
                     $plannedDate,
                     $group,
+                    $targetChanges,
                 );
                 $instructionJson = CanonicalJson::encode($instruction);
                 $instructionHash = hash('sha256', $instructionJson);
@@ -354,6 +359,17 @@ final class PayrollPaymentBatchBuilder
                     'instruction_hash' => $instructionHash,
                     'liabilities' => $group['liabilities'],
                 ];
+            }
+            if ($targetChanges !== []) {
+                $confirmation = hash('sha256', CanonicalJson::encode($targetChanges));
+                if ($confirmedTargetChange === null
+                    || !hash_equals($confirmation, $confirmedTargetChange)
+                ) {
+                    throw new PayrollPaymentTargetChangedException(
+                        $targetChanges,
+                        $confirmation,
+                    );
+                }
             }
             $declaredItemCount = count($preparedItems);
             $creationDateTime = \DateTimeImmutable::createFromInterface(
@@ -602,11 +618,11 @@ final class PayrollPaymentBatchBuilder
             );
         } catch (\JsonException $exception) {
             throw new \DomainException(
-                'Zdrojový snapshot závazku není platný.',
+                'Zdrojový podklad závazku není platný.',
                 previous: $exception,
             );
         }
-        $source = $this->object($decoded, 'zdrojový snapshot závazku');
+        $source = $this->object($decoded, 'zdrojový podklad závazku');
         $canonical = CanonicalJson::encode($source);
         if ($canonical !== $liability['source_snapshot_json']
             || !hash_equals(
@@ -621,12 +637,13 @@ final class PayrollPaymentBatchBuilder
                 'payroll-payment-enforcement-source.v1',
                 'payroll-payment-insolvency-source.v1',
                 'payroll-payment-risky-savings-source.v1',
+                ...PayrollAccidentInsuranceLiabilityMaterializer::SOURCE_SCHEMA_REFERENCES,
             ], true)
             || ($source['recipient_reference'] ?? null)
                 !== $liability['recipient_reference']
         ) {
             throw new \DomainException(
-                'Závazek neodpovídá svému zmrazenému zdroji.',
+                'Závazek neodpovídá svému uloženému zdroji.',
             );
         }
         if ($liability['liability_kind'] === 'net_wage'
@@ -667,12 +684,20 @@ final class PayrollPaymentBatchBuilder
                 'payroll-payment-risky-savings-source.v1',
                 'other_recipient',
             ],
+            'statutory_insurance' => [
+                PayrollAccidentInsuranceLiabilityMaterializer::SOURCE_SCHEMA_REFERENCES,
+                'statutory_insurance',
+            ],
             default => null,
         };
         if ($expectedInstitution !== null
             && (
                 $liability['employee_id'] !== null
-                || $source['schema_reference'] !== $expectedInstitution[0]
+                || !in_array(
+                    $source['schema_reference'],
+                    (array) $expectedInstitution[0],
+                    true,
+                )
                 || ($source['institution_type'] ?? null)
                     !== $expectedInstitution[1]
                 || ($source['liability_kind']
@@ -681,14 +706,14 @@ final class PayrollPaymentBatchBuilder
             )
         ) {
             throw new \DomainException(
-                'Institucionální závazek neodpovídá svému zmrazenému zdroji.',
+                'Institucionální závazek neodpovídá svému uloženému zdroji.',
             );
         }
         if ($expectedInstitution === null
             && $liability['liability_kind'] !== 'net_wage'
         ) {
             throw new \DomainException(
-                'Druh závazku neodpovídá svému zmrazenému zdroji.',
+                'Druh závazku neodpovídá svému uloženému zdroji.',
             );
         }
 
@@ -863,6 +888,7 @@ final class PayrollPaymentBatchBuilder
         string $currencyCode,
         string $plannedDate,
         array $group,
+        array &$targetChanges,
     ): array {
         if ($group['employee_id'] === null) {
             return $this->institutionRecipientInstruction(
@@ -871,6 +897,7 @@ final class PayrollPaymentBatchBuilder
                 $currencyCode,
                 $plannedDate,
                 $group,
+                $targetChanges,
             );
         }
         $employeeId = $group['employee_id'];
@@ -934,7 +961,7 @@ final class PayrollPaymentBatchBuilder
             ) !== 1
         ) {
             throw new \DomainException(
-                'Závazek nemá úplný zmrazený cíl příjemce.',
+                'Závazek nemá úplný uložený cíl příjemce.',
             );
         }
         $account = $this->batches->lockPersonAccount(
@@ -964,7 +991,7 @@ final class PayrollPaymentBatchBuilder
             || !hash_equals($account['bank_account_hash'], $frozenHash)
         ) {
             throw new \DomainException(
-                'Aktuální účet neodpovídá zmrazenému cíli závazku.',
+                'Aktuální účet neodpovídá uloženému cíli závazku.',
             );
         }
         $verificationSource = $account['verification_source'];
@@ -984,7 +1011,7 @@ final class PayrollPaymentBatchBuilder
             ) > $plannedDate
         ) {
             throw new \DomainException(
-                'Zmrazený platební cíl nemá úplné ověření.',
+                'Uložený platební cíl nemá úplné ověření.',
             );
         }
         /*
@@ -1019,7 +1046,7 @@ final class PayrollPaymentBatchBuilder
             && !hash_equals($frozenVerification, $verificationFingerprint($frozenVersion))
         ) {
             throw new \DomainException(
-                'Ověření účtu neodpovídá zmrazenému cíli závazku.',
+                'Ověření účtu neodpovídá uloženému cíli závazku.',
             );
         }
         $plaintext = $this->sensitiveData->reveal(
@@ -1036,7 +1063,7 @@ final class PayrollPaymentBatchBuilder
         ));
         if (!hash_equals($account['bank_account_hash'], $lookupHash)) {
             throw new \DomainException(
-                'Obsah účtu neodpovídá zmrazenému cíli závazku.',
+                'Obsah účtu neodpovídá uloženému cíli závazku.',
             );
         }
         if ($exportFormat === 'abo') {
@@ -1115,6 +1142,12 @@ final class PayrollPaymentBatchBuilder
                 'reference_code' => '[A-Z0-9][A-Z0-9._-]{0,31}',
                 'institution_code' => null,
                 'message' => 'Povinne sporeni rizikova prace',
+            ],
+            'statutory_insurance' => [
+                'type' => 'statutory_insurance',
+                'reference_code' => '[A-Z0-9][A-Z0-9._-]{0,31}',
+                'institution_code' => null,
+                'message' => 'Zakonne pojisteni odpovednosti',
             ],
             default => null,
         };
@@ -1199,36 +1232,16 @@ final class PayrollPaymentBatchBuilder
         $officeId = $source['payroll_office_id'] ?? null;
         if (!is_int($officeId) || $officeId <= 0) {
             throw new \DomainException(
-                'Sociální závazek nemá zmrazenou mzdovou účtárnu.',
+                'Sociální závazek nemá uloženou mzdovou účtárnu.',
             );
         }
         $context = $this->batches->lockSocialPaymentContext(
             $supplierId,
             $officeId,
         );
-        // `$context['institution_code']` je kód PRACOVIŠTĚ OSSZ z nastavení
-        // zaměstnavatele, `$institutionCode` kód ÚČTU. Dokud se musely rovnat,
-        // stačilo porovnat jedno s druhým. Od chvíle, kdy se účet ČSSZ smí
-        // dohledat i pod jiným kódem, se každá hodnota porovnává s tou svou:
-        // kód pracoviště proti zmrazenému kódu pracoviště. Závazky zmrazené
-        // dřív klíč nemají a tam obě hodnoty splývají, takže starší dávky
-        // projdou beze změny.
-        $frozenOfficeCode = $source['social_security_office_code']
-            ?? $institutionCode;
-        if ($context === null
-            || !$context['is_active']
-            || $context['institution_code'] !== $frozenOfficeCode
-            || $context['code'] !== ($source['payroll_office_code'] ?? null)
-            || $context['office_row_version']
-                !== ($source['payroll_office_row_version'] ?? null)
-            || $context['settings_row_version']
-                !== ($source['employer_settings_row_version'] ?? null)
-            || $context['variable_symbol']
-                !== ($source['variable_symbol'] ?? null)
-        ) {
+        if ($context === null) {
             throw new \DomainException(
-                'Mzdová účtárna nebo její platební identifikátory '
-                . 'neodpovídají zmrazenému sociálnímu závazku.',
+                'Mzdová účtárna sociálního závazku nebyla nalezena.',
             );
         }
 
@@ -1279,7 +1292,7 @@ final class PayrollPaymentBatchBuilder
         };
 
         throw new \DomainException(
-            'Institucionální platba nemá variabilní symbol — ' . $where
+            'Institucionální platba nemá variabilní symbol; ' . $where
             . '. Bez symbolu příjemce platbu nespáruje.',
         );
     }
@@ -1298,68 +1311,6 @@ final class PayrollPaymentBatchBuilder
         }
 
         return trim($value);
-    }
-
-    /**
-     * @param array<string,mixed> $account
-     * @param array<string,mixed> $source
-     * @param array{
-     *   variable_symbol:?string,
-     *   specific_symbol:?string,
-     *   constant_symbol:?string
-     * } $symbols
-     */
-    private function institutionVerificationHash(
-        string $institutionType,
-        string $institutionCode,
-        array $account,
-        array $source,
-        array $symbols,
-    ): string {
-        if ($institutionType === 'social_security') {
-            $material = [
-                'schema_reference' =>
-                    'payroll-social-institution-target-verification.v1',
-                'institution_type' => $institutionType,
-                'institution_code' => $institutionCode,
-                'payment_target_id' => $account['id'],
-                'payment_target_hash' => $account['bank_account_hash'],
-                'payment_target_row_version' => $account['row_version'],
-                'payroll_office_id' => $source['payroll_office_id'] ?? null,
-                'payroll_office_code' =>
-                    $source['payroll_office_code'] ?? null,
-                'payroll_office_row_version' =>
-                    $source['payroll_office_row_version'] ?? null,
-                'employer_settings_row_version' =>
-                    $source['employer_settings_row_version'] ?? null,
-                'variable_symbol' => $symbols['variable_symbol'],
-                'specific_symbol' => $symbols['specific_symbol'],
-                'constant_symbol' => $symbols['constant_symbol'],
-                'source_kind' => $account['source_kind'],
-                'source_reference' => $account['source_reference'],
-                'verified_on' => $account['verified_on'],
-                'verified_by' => $account['verified_by'],
-            ];
-        } else {
-            $material = [
-                'schema_reference' =>
-                    'payroll-institution-payment-target-verification.v1',
-                'institution_type' => $institutionType,
-                'institution_code' => $institutionCode,
-                'payment_target_id' => $account['id'],
-                'payment_target_hash' => $account['bank_account_hash'],
-                'row_version' => $account['row_version'],
-                'variable_symbol' => $symbols['variable_symbol'],
-                'specific_symbol' => $symbols['specific_symbol'],
-                'constant_symbol' => $symbols['constant_symbol'],
-                'source_kind' => $account['source_kind'],
-                'source_reference' => $account['source_reference'],
-                'verified_on' => $account['verified_on'],
-                'verified_by' => $account['verified_by'],
-            ];
-        }
-
-        return hash('sha256', CanonicalJson::encode($material));
     }
 
     /**
@@ -1384,6 +1335,7 @@ final class PayrollPaymentBatchBuilder
         string $currencyCode,
         string $plannedDate,
         array $group,
+        array &$targetChanges,
     ): array {
         $reference = $this->institutionReference(
             $group['liability_kind'],
@@ -1416,50 +1368,18 @@ final class PayrollPaymentBatchBuilder
             ) !== 1
         ) {
             throw new \DomainException(
-                'Institucionální závazek nemá úplný zmrazený cíl.',
+                'Institucionální závazek nemá úplný uložený cíl.',
             );
         }
-        $account = $this->batches->lockInstitutionAccount(
+        $account = $this->currentInstitutionAccount(
             $supplierId,
+            $institutionType,
+            $institutionCode,
             $accountId,
+            $currencyCode,
+            $plannedDate,
+            $source,
         );
-        if ($account === null
-            || $account['institution_type'] !== $institutionType
-            // Kód instituce se porovnává bez ohledu na velikost písmen, protože
-            // tak ho porovnává i databáze, přes kterou se účet dohledal při
-            // materializaci závazku. Kdyby se tu trvalo na přesné shodě, účet
-            // uložený jako „ADVANCE_TAX" by závazek zmrazený pod „advance_tax"
-            // shodil na „účet neodpovídá zmrazenému cíli" — až u přípravy
-            // platebního příkazu, tedy dávno po zaúčtování mezd. Unikátní klíč
-            // nad (firma, typ, kód) má stejnou kolaci, takže dva kódy lišící se
-            // jen velikostí písmen vedle sebe existovat nemohou.
-            || mb_strtolower($account['institution_code']) !== mb_strtolower($institutionCode)
-            || $account['currency_code'] !== $currencyCode
-            || $account['valid_from'] > $plannedDate
-            || ($account['valid_to'] !== null
-                && $account['valid_to'] < $plannedDate)
-            || $account['row_version'] !== $frozenVersion
-            || !hash_equals($account['bank_account_hash'], $frozenHash)
-            || !in_array($account['source_kind'], [
-                'official_registry',
-                'official_document',
-                'institution_notice',
-                'user_verified',
-            ], true)
-            || $account['verified_by'] === null
-            // Táž mez jako u materializace závazku: u období, jehož splatnost
-            // už uplynula (zpětné zpracování), se ověření měří k dnešku —
-            // jinak by zpětně zpracovaný měsíc nešel zaplatit nikdy.
-            // Viz {@see PayrollInstitutionVerificationWindow}.
-            || $this->date(
-                $account['verified_on'],
-                'datum ověření účtu instituce',
-            ) > PayrollInstitutionVerificationWindow::latestAcceptable($plannedDate)
-        ) {
-            throw new \DomainException(
-                'Aktuální účet instituce neodpovídá zmrazenému cíli.',
-            );
-        }
         $symbols = $this->institutionSymbols(
             $supplierId,
             $institutionType,
@@ -1473,41 +1393,34 @@ final class PayrollPaymentBatchBuilder
             $account['institution_name'],
             $symbols['variable_symbol'],
         );
-        $verificationHash = $this->institutionVerificationHash(
-            $institutionType,
-            $institutionCode,
-            $account,
-            $source,
-            $symbols,
-        );
-        if (!hash_equals($frozenVerification, $verificationHash)
-            || ($source['variable_symbol'] ?? null)
-                !== $symbols['variable_symbol']
-            || ($source['specific_symbol'] ?? null)
-                !== $symbols['specific_symbol']
-            || ($source['constant_symbol'] ?? null)
-                !== $symbols['constant_symbol']
-        ) {
-            throw new \DomainException(
-                'Ověření nebo symboly instituce se od materializace změnily.',
-            );
+        $plaintext = $this->revealInstitutionAccount($supplierId, $account);
+        $symbolChanges = [];
+        foreach (['variable_symbol', 'specific_symbol', 'constant_symbol'] as $kind) {
+            $previous = $source[$kind] ?? null;
+            if ($previous !== $symbols[$kind]) {
+                $symbolChanges[] = [
+                    'kind' => $kind,
+                    'previous' => is_string($previous) ? $previous : null,
+                    'current' => $symbols[$kind],
+                ];
+            }
         }
-        $plaintext = $this->sensitiveData->reveal(
-            $account['bank_account_ciphertext'],
-            PayrollSensitiveField::BANK_ACCOUNT,
-            $supplierId,
-            $accountId,
-            PayrollRevealPurpose::PAYMENT_BATCH,
-        );
-        $actualHash = bin2hex($this->sensitiveData->lookupHash(
-            $plaintext,
-            PayrollSensitiveField::BANK_ACCOUNT,
-            $supplierId,
-        ));
-        if (!hash_equals($frozenHash, $actualHash)) {
-            throw new \DomainException(
-                'Obsah účtu instituce neodpovídá zmrazenému cíli.',
-            );
+        $accountChanged = !hash_equals($frozenHash, $account['bank_account_hash']);
+        if ($accountChanged || $symbolChanges !== []) {
+            $targetChanges[] = [
+                'recipient_name' => $account['institution_name'],
+                'amount_minor' => $group['amount_minor'],
+                'account_changed' => $accountChanged,
+                'previous_account' => $accountChanged
+                    ? $this->previousInstitutionAccount(
+                        $supplierId,
+                        $accountId,
+                        $frozenHash,
+                    )
+                    : null,
+                'account' => $plaintext,
+                'symbols' => $symbolChanges,
+            ];
         }
         $base = [
             'schema_reference' =>
@@ -1540,6 +1453,157 @@ final class PayrollPaymentBatchBuilder
         }
 
         return [...$base, 'iban' => $iban];
+    }
+
+    /**
+     * Účet, na který se má dnes skutečně platit.
+     *
+     * Závazek nese účet z doby přípravy. Číslo, platnost i ověření se mezitím
+     * mohly změnit, a proto se účet čte živě. Skončila-li mu platnost, použije se
+     * jediný ověřený účet téže instituce. Příjemce srážky (exekutor, insolvenční
+     * správce) může mít pro každý spis jiný účet, takže se u něj nenahrazuje.
+     *
+     * @param array<string,mixed> $source
+     * @return array<string,mixed>
+     */
+    private function currentInstitutionAccount(
+        int $supplierId,
+        string $institutionType,
+        string $institutionCode,
+        int $accountId,
+        string $currencyCode,
+        string $plannedDate,
+        array $source,
+    ): array {
+        $account = $this->batches->lockInstitutionAccount($supplierId, $accountId);
+        $name = $account['institution_name'] ?? $institutionCode;
+        $lookupCode = $account['institution_code'] ?? $institutionCode;
+        $officeChanged = false;
+        if ($institutionType === 'social_security') {
+            $context = $this->batches->lockSocialPaymentContext(
+                $supplierId,
+                (int) ($source['payroll_office_id'] ?? 0),
+            );
+            $frozenOfficeCode = $source['social_security_office_code'] ?? $institutionCode;
+            if ($context !== null && $context['institution_code'] !== $frozenOfficeCode) {
+                $officeChanged = true;
+                $lookupCode = $context['institution_code'];
+            }
+        }
+        $usable = $account !== null
+            && $this->isUsableInstitutionAccount(
+                $account,
+                $institutionType,
+                $currencyCode,
+                $plannedDate,
+            );
+        if ($usable && !$officeChanged) {
+            return $account;
+        }
+        $candidates = [];
+        if ($institutionType !== 'other_recipient') {
+            foreach ($this->batches->effectiveInstitutionAccountIds(
+                $supplierId,
+                $institutionType,
+                $lookupCode,
+                $currencyCode,
+                $plannedDate,
+            ) as $candidateId) {
+                $candidate = $this->batches->lockInstitutionAccount($supplierId, $candidateId);
+                if ($candidate !== null && $this->isUsableInstitutionAccount(
+                    $candidate,
+                    $institutionType,
+                    $currencyCode,
+                    $plannedDate,
+                )) {
+                    $candidates[] = $candidate;
+                }
+            }
+        }
+        if (count($candidates) === 1) {
+            return $candidates[0];
+        }
+        if ($usable) {
+            return $account;
+        }
+
+        throw new \DomainException(sprintf(
+            $candidates === []
+                ? 'Účet příjemce „%s“ k datu úhrady %s neplatí nebo není ověřený.'
+                    . ' Doplňte platný účet v Nastavení mezd → Účty institucí.'
+                : 'Příjemce „%s“ má k datu úhrady %s více platných účtů.'
+                    . ' V Nastavení mezd → Účty institucí ukončete platnost těch,'
+                    . ' které se už nepoužívají.',
+            $name,
+            (new \DateTimeImmutable($plannedDate))->format('j. n. Y'),
+        ));
+    }
+
+    /** @param array<string,mixed> $account */
+    private function isUsableInstitutionAccount(
+        array $account,
+        string $institutionType,
+        string $currencyCode,
+        string $plannedDate,
+    ): bool {
+        return $account['institution_type'] === $institutionType
+            && $account['currency_code'] === $currencyCode
+            && $account['valid_from'] <= $plannedDate
+            && ($account['valid_to'] === null || $account['valid_to'] >= $plannedDate)
+            && in_array($account['source_kind'], [
+                'official_registry',
+                'official_document',
+                'institution_notice',
+                'user_verified',
+            ], true)
+            && $account['verified_by'] !== null
+            // Táž mez jako u materializace závazku: u období, jehož splatnost
+            // už uplynula (zpětné zpracování), se ověření měří k dnešku.
+            // Viz {@see PayrollInstitutionVerificationWindow}.
+            && $this->date(
+                $account['verified_on'],
+                'datum ověření účtu instituce',
+            ) <= PayrollInstitutionVerificationWindow::latestAcceptable($plannedDate);
+    }
+
+    /** @param array<string,mixed> $account */
+    private function revealInstitutionAccount(int $supplierId, array $account): string
+    {
+        $plaintext = $this->sensitiveData->reveal(
+            $account['bank_account_ciphertext'],
+            PayrollSensitiveField::BANK_ACCOUNT,
+            $supplierId,
+            $account['id'],
+            PayrollRevealPurpose::PAYMENT_BATCH,
+        );
+        $actualHash = bin2hex($this->sensitiveData->lookupHash(
+            $plaintext,
+            PayrollSensitiveField::BANK_ACCOUNT,
+            $supplierId,
+        ));
+        if (!hash_equals($account['bank_account_hash'], $actualHash)) {
+            throw new \DomainException(
+                'Obsah účtu instituce neodpovídá uloženému otisku.',
+            );
+        }
+
+        return $plaintext;
+    }
+
+    /** Původní číslo je známé, jen když ho evidence účtů nepřepsala. */
+    private function previousInstitutionAccount(
+        int $supplierId,
+        int $accountId,
+        string $frozenHash,
+    ): ?string {
+        $previous = $this->batches->lockInstitutionAccount($supplierId, $accountId);
+        if ($previous === null
+            || !hash_equals($frozenHash, $previous['bank_account_hash'])
+        ) {
+            return null;
+        }
+
+        return $this->revealInstitutionAccount($supplierId, $previous);
     }
 
     /**

@@ -335,7 +335,7 @@ pojišťovně (HOZ).
    **Údaje pro registraci zaměstnance** datum a místo narození, stát
    narození, státní občanství, pohlaví a tituly.
 2. Na kartě pracovního vztahu otevřete část **Registrace vztahu na ČSSZ**.
-3. Pro plnou registraci klikněte v části **Autoritativní profil REGZEC A1**
+3. Pro plnou registraci klikněte v části **Údaje pro přihlášku k pojištění (REGZEC A1)**
    na **Doplnit profil**, projděte sekce formuláře a klikněte na **Uložit**.
    Tlačítko **Kontrola** ukáže, co ještě chybí.
 4. Klikněte na **Zjistit, co se podá**. Náhled ukáže druh přihlášky a lhůtu.
@@ -433,7 +433,10 @@ kryje náhrada mzdy.
 4. Klikněte na **Připravit NEMPRI**. Aplikace ověří úplnost a napíše, který
    údaj chybí nebo přebývá.
 5. Klikněte na **Odeslat NEMPRI datovou schránkou** (nebo podání odešlete
-   ze záložky **K odeslání**).
+   ze záložky **K odeslání**). U případu pak vidíte, že podání odešlo,
+   a odkaz na zprávu v datové schránce. Srážky, které zaměstnanci evidujete
+   (exekuce, oddlužení), se do případu převezmou při jeho založení;
+   zkontrolujte je.
 6. Po doručení vyplňte u případu **Den doručení ČSSZ** a klikněte na
    **Zapsat přijetí NEMPRI**. Při odmítnutí vyplňte důvod a klikněte na
    **Zapsat odmítnutí**.
@@ -2376,7 +2379,7 @@ jiný vztah firmy; druhý zápis téhož čísla aplikace odmítne.
 ### 85.14.17 Profil REGZEC A1
 
 Úplný podklad zadáte na kartě pracovního vztahu v části **Registrace vztahu
-na ČSSZ → Autoritativní profil REGZEC A1**, tlačítkem **Doplnit profil**.
+na ČSSZ → Údaje pro přihlášku k pojištění (REGZEC A1)**, tlačítkem **Doplnit profil**.
 Profil obsahuje rozhodné datum a druh činnosti, trvalou adresu, variantní
 údaje pracovního místa a podle situace také daňovou rezidenci, zdravotní
 pojišťovnu, vzdělání, důchodové skutečnosti a údaje cizince. Vyplňujte pouze
@@ -2429,19 +2432,20 @@ registr přitom není totéž co sleva ZTP/P z daňových nároků; aplikace je
 vědomě nezaměňuje.
 
 > [!WARNING]
-> Uložení profilu samo nic nezapíše do karty osoby ani do karty
-> pracovního vztahu. Profil je snímek k datu registrace, ne editor kmenových
-> dat, a sám se neaktualizuje, když se kmenová data později změní.
+> Rozpracovaný profil je snímek k datu registrace. Když se karta zaměstnance
+> později změní, profil se sám neaktualizuje.
 
-Má-li formulář nějaký údaj jinak než kmenová data, ukáže blok **Formulář má
-tyhle údaje jinak než kmenová data** s výpisem „ve snímku X, v kmenových
-datech Y“. Opravu, kterou jste udělali v profilu (například adresu), přenesete
-do evidence osoby a pracovního vztahu tlačítkem **Zapsat do kmenových dat**
-u položky, nebo všechny najednou. Údaj, který kmenová data nevedou, tlačítko
-nemá a místo něj je uvedeno proč. Odešla-li už registrace na ČSSZ, úřad má
-u těchto údajů starou hodnotu; zápis do kmenových dat ji nezmění, změnu musíte
-ohlásit změnovým podáním A3. Tlačítkem **Vrátit návrh z kmenových dat** se
-formulář vrátí k předvyplněnému stavu.
+Údaj, který v profilu změníte, se při uložení propíše i do karty osoby nebo
+pracovního vztahu. Nemá-li se karta měnit, vypněte u tlačítka **Uložit** volbu
+**Moje opravy zapsat i do karty zaměstnance**.
+
+Má-li karta některý údaj jinak, ukáže formulář blok **Karta zaměstnance má
+některé údaje jinak**. Je-li správně karta, použijte **Převzít z karty** a profil
+uložte. Je-li správně formulář, použijte **Zapsat do karty**. Obojí jde i pro
+všechny položky najednou. U údaje, který se na kartě nevede, je uvedeno proč.
+Odešla-li už registrace na ČSSZ, úřad má u těchto údajů starou hodnotu a změnu
+je potřeba ohlásit změnovým podáním A3. Tlačítkem **Vyplnit znovu podle karty**
+se celý formulář vrátí k předvyplněnému stavu.
 
 ### 85.14.18 Hlášení změn do registru pojištěnců (A3)
 
@@ -2601,7 +2605,7 @@ odhláška A2 v [§ 85.14.16](#851416-registrace-zamestnance-prezec-a-regzec)).
 Postup u jednoho zaměstnance:
 
 1. Na kartě pracovního vztahu otevřete **Registrace vztahu na ČSSZ →
-   Autoritativní profil REGZEC A1**, doplňte ho a uložte (tlačítko
+   Údaje pro přihlášku k pojištění (REGZEC A1)**, doplňte ho a uložte (tlačítko
    **Kontrola** ukáže, co chybí).
 2. Klikněte na **Dohlásit údaje (A3)**. Formulář předvyplní dnešní den; do
    údaje „platnost od“ patří u dohlášení den, kdy podání odchází, a hlásí se

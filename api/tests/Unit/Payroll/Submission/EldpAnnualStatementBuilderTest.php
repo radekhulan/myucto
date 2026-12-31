@@ -965,7 +965,7 @@ final class EldpAnnualStatementBuilderTest extends TestCase
         );
 
         $this->expectException(EldpValidationException::class);
-        $this->expectExceptionMessage('neodpovídá přesnému zdrojovému snapshotu');
+        $this->expectExceptionMessage('neodpovídá přesnému zdrojovému podkladu');
         (new EldpXmlValidator())->validate($statement, $xml);
     }
 

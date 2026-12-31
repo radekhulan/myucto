@@ -357,6 +357,22 @@ final class PayrollEnforcementPaymentRepository
      */
     public function settlementForCase(int $supplierId, int $caseId): array
     {
+        return $this->settlementForCases($supplierId, [$caseId])[$caseId] ?? [];
+    }
+
+    /**
+     * Vyúčtování více případů jedním dotazem, aby seznam ukazoval stejný
+     * zůstatek jako detail.
+     *
+     * @param list<int> $caseIds
+     * @return array<int,list<array<string,mixed>>>
+     */
+    public function settlementForCases(int $supplierId, array $caseIds): array
+    {
+        if ($caseIds === []) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($caseIds), '?'));
         $statement = $this->db->pdo()->prepare(
             "WITH ledger_totals AS (
                 SELECT ledger.claim_id,
@@ -404,7 +420,7 @@ final class PayrollEnforcementPaymentRepository
                     ON run.supplier_id = revision.supplier_id
                    AND run.id = revision.run_id
                  WHERE ledger.supplier_id = ?
-                   AND ledger.case_id = ?
+                   AND ledger.case_id IN ({$marks})
                    AND ledger.claim_id IS NOT NULL
                    AND ledger.entry_kind IN (
                      'withheld', 'held', 'released_for_remittance',
@@ -452,7 +468,7 @@ final class PayrollEnforcementPaymentRepository
                   ) AS liability
                  GROUP BY liability.liability_reference
              )
-             SELECT claim.id AS claim_id, claim.category, claim.priority_date,
+             SELECT claim.id AS claim_id, claim.case_id, claim.category, claim.priority_date,
                     claim.is_active, claim.outstanding_minor_units,
                     COALESCE(ledger_totals.withheld_minor, 0) AS withheld_minor,
                     COALESCE(ledger_totals.returned_minor, 0) AS returned_minor,
@@ -469,15 +485,15 @@ final class PayrollEnforcementPaymentRepository
           LEFT JOIN payment_totals
                  ON payment_totals.liability_reference =
                     CONCAT('enforcement:c', claim.case_id, ':cl', claim.id)
-              WHERE claim.supplier_id = ? AND claim.case_id = ?
+              WHERE claim.supplier_id = ? AND claim.case_id IN ({$marks})
               ORDER BY claim.priority_date, claim.id"
         );
         $statement->execute([
             $supplierId,
-            $caseId,
+            ...$caseIds,
             $supplierId,
             $supplierId,
-            $caseId,
+            ...$caseIds,
         ]);
 
         $result = [];
@@ -488,7 +504,7 @@ final class PayrollEnforcementPaymentRepository
             $returned = self::integer($row, 'returned_minor');
             $adjustment = self::integer($row, 'adjustment_minor');
             $settled = self::integer($row, 'settled_minor');
-            $result[] = [
+            $result[self::integer($row, 'case_id')][] = [
                 'claim_id' => self::integer($row, 'claim_id'),
                 'category' => self::string($row, 'category'),
                 'priority_date' => self::nullableString(

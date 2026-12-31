@@ -1015,24 +1015,24 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
         self::assertStringNotContainsString('<pvpoj:PVPOJ>', $second);
     }
 
-    public function testFebruary2027ReportIsBlockedUntilCodebooksCoverFebruary(): void
+    public function testReportIsBlockedUntilCodebooksCoverItsMonth(): void
     {
         $resolution = $this->resolutionFor(
-            $this->pvpoj(period: '2027-02'),
-            $this->payloadForPeriod('2027-02-01', '2027-02-28'),
-            periodStart: '2027-02-01',
-            periodEnd: '2027-02-28',
+            $this->pvpoj(period: '2027-09'),
+            $this->payloadForPeriod('2027-09-01', '2027-09-30'),
+            periodStart: '2027-09-01',
+            periodEnd: '2027-09-30',
         );
 
         try {
-            $this->bridge($resolution, '2027-03-05 10:00:00 Europe/Prague')->bridge(
+            $this->bridge($resolution, '2027-10-05 10:00:00 Europe/Prague')->bridge(
                 $this->supplierId,
                 self::PREPARATION_ID,
                 null,
                 self::ENVIRONMENT,
                 $this->userId,
             );
-            self::fail('Hlášení za 02/2027 vyžaduje číselníky pro únor.');
+            self::fail('Hlášení za 09/2027 vyžaduje číselníky pro září.');
         } catch (JmhzXmlException $exception) {
             self::assertSame(JmhzSpecPackageCatalog::UNAVAILABLE_CODE, $exception->validationCode);
             self::assertSame('conflict', JmhzSubmissionBridgeService::clientErrorCode($exception));
@@ -2623,10 +2623,10 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
 
                 return new Response(200, ['Content-Type' => 'text/xml'], self::splitAcknowledgement(self::SPLIT_CORRELATION_1));
             },
-            new ConnectException(
+            ...array_fill(0, 3, new ConnectException(
                 'cURL error 7: Failed to connect',
                 new Request('POST', 'https://t-epodani.cssz.cz/VREP/submission'),
-            ),
+            )),
         ], $history);
         try {
             $this->sendSplit($dispatch, $submissionId, 'split-send-1');
@@ -2635,7 +2635,7 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
             self::assertSame('jmhz_vrep_unavailable', $exception->errorCode);
             self::assertFalse($exception->possiblyDelivered);
         }
-        self::assertCount(2, $history);
+        self::assertCount(4, $history);
         self::assertSame('submitted', $this->submissions->get($this->supplierId, $submissionId)['status']);
         $ready = $this->readyEntry($submissionId);
         self::assertNotNull($ready, 'Hlášení s neodeslaným balíkem musí zůstat v nabídce k odeslání.');

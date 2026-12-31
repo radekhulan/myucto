@@ -24,8 +24,10 @@ use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationSubmiss
  *
  * CO SE ZRUŠIT SMÍ
  * ------------------------------------------------------------------------------
- * Jen řádné měsíční hlášení v předodeslaném stavu, které nemá jediný pokus
- * o odeslání a nečeká v odchozí frontě datové schránky. Jakmile se odesílat
+ * Jen řádné podání v předodeslaném stavu, které nemá pokus s dokladem u úřadu
+ * ({@see PayrollDispatchGate::attemptBlocksWithdrawal()}) a nečeká v odchozí
+ * frontě datové schránky. Podání, které úřad odmítl a účetní pokus zahodila,
+ * zrušit jde: jinak by šlo poslat jen znovu totéž odmítnuté znění. Jakmile se odesílat
  * začalo, rozhoduje o dalším postupu odpověď úřadu a vede tudy zahození pokusu
  * ({@see PayrollSubmissionAbandonService}) nebo opravné hlášení, ne tahle
  * služba. Aplikace nevidí hlášení nahrané na ePortál ručně ze staženého XML,
@@ -121,7 +123,10 @@ final readonly class PayrollUnsentSubmissionWithdrawService
                 (string) $obligation['agenda_code'],
                 (string) $submission['submission_kind'],
                 (string) $submission['status'],
-                (int) $this->attempts->hasAttemptForUpdate($supplierId, $environment, $submissionId),
+                count(array_filter(
+                    $this->attempts->listForSubmission($supplierId, $environment, $submissionId, forUpdate: true),
+                    PayrollDispatchGate::attemptBlocksWithdrawal(...),
+                )),
                 $this->repository->hasActiveIsdsOutbox($supplierId, $environment, $submissionId, forUpdate: true),
                 PayrollRegistrationSubmissionService::isA1Source(
                     (string) $obligation['agenda_code'],

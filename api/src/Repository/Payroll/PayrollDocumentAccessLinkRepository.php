@@ -101,7 +101,8 @@ final class PayrollDocumentAccessLinkRepository
      * odkaz vyhořelý na špatné adrese skončily tím, že `create()` vrátil starý
      * mrtvý řádek s `created:false` a účetní dostala „odesláno", i když se
      * nic nezařadilo. Počet mrtvých odkazů se proto stává součástí klíče:
-     * dvojklik zůstává idempotentní, ale po zneplatnění vznikne nový odkaz.
+     * dvojklik zůstává idempotentní, ale po zneplatnění nebo vypršení platnosti
+     * vznikne nový odkaz.
      */
     public function deadLinkGeneration(int $supplierId, int $documentId): int
     {
@@ -109,6 +110,7 @@ final class PayrollDocumentAccessLinkRepository
             'SELECT COUNT(*) FROM payroll_document_access_links
               WHERE supplier_id = ? AND payroll_document_id = ?
                 AND (revoked_at IS NOT NULL
+                     OR expires_at <= UTC_TIMESTAMP()
                      OR dispatch_state IN ("failed", "cancelled"))',
         );
         $stmt->execute([$supplierId, $documentId]);

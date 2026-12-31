@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { formatDate } from '@/composables/useFormat'
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -12,6 +12,7 @@ import {
   type PayrollInstitutionAccountUpdatePayload,
   type PayrollInstitutionType,
 } from '@/api/payroll'
+import { settingsApi, type TaxOffice } from '@/api/settings'
 import { useToast } from '@/composables/useToast'
 import { btnFilled, btnOutline, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
@@ -35,6 +36,7 @@ const loadFailed = ref(false)
 const saving = ref(false)
 const showCreate = ref(false)
 const createSection = ref<HTMLElement | null>(null)
+const editSection = ref<HTMLElement | null>(null)
 const showValidation = ref(false)
 const editingId = ref<number | null>(null)
 const deletingId = ref<number | null>(null)
@@ -94,6 +96,10 @@ const employerOfficeCode = ref<string | null>(null)
  */
 const TAX_OFFICE_CODES = ['ADVANCE_TAX', 'WITHHOLDING_TAX'] as const
 
+function isInternalCode(code: string): boolean {
+  return (TAX_OFFICE_CODES as readonly string[]).includes(code.toUpperCase())
+}
+
 function institutionCodeName(type: PayrollInstitutionType, code: string): string {
   if (code === '') return ''
   if (type === 'health_insurer') return healthInsurerName(code) ?? ''
@@ -109,6 +115,11 @@ function institutionCodeName(type: PayrollInstitutionType, code: string): string
   return ''
 }
 
+function codeOptionLabel(type: PayrollInstitutionType, code: string, name: string): string {
+  if (name === '') return code
+  return type === 'tax_office' ? name : `${code} - ${name}`
+}
+
 function institutionCodeOptions(
   type: PayrollInstitutionType,
 ): Array<{ value: string; label: string }> | null {
@@ -116,7 +127,7 @@ function institutionCodeOptions(
   if (type === 'tax_office') {
     return TAX_OFFICE_CODES.map(code => ({
       value: code,
-      label: `${code} - ${t(`payroll.employer.health_accounts.tax_office_codes.${code}`)}`,
+      label: t(`payroll.employer.health_accounts.tax_office_codes.${code}`),
     }))
   }
   if (type === 'social_security') {
@@ -211,7 +222,7 @@ const selectedInsurerOption = computed(() => {
   const code = selectedInsurerCode.value
   if (code === null) return null
   const known = institutionCodeName(createForm.institution_type, code)
-  return { value: code, label: known === '' ? code : `${code} - ${known}` }
+  return { value: code, label: codeOptionLabel(createForm.institution_type, code, known) }
 })
 
 const editingAccount = computed(() =>
@@ -230,7 +241,7 @@ const selectedEditCodeOption = computed(() => {
   const code = selectedEditCode.value
   if (code === null) return null
   const known = institutionCodeName(editCodeType.value, code)
-  return { value: code, label: known === '' ? code : `${code} - ${known}` }
+  return { value: code, label: codeOptionLabel(editCodeType.value, code, known) }
 })
 
 const institutionAccounts = computed(() =>
@@ -239,6 +250,44 @@ const institutionAccounts = computed(() =>
     || left.institution_name.localeCompare(right.institution_name, 'cs'),
   ),
 )
+
+const TAX_OFFICE_ACCOUNT_KINDS: Record<string, 'employment' | 'withholding'> = {
+  ADVANCE_TAX: 'employment',
+  WITHHOLDING_TAX: 'withholding',
+}
+const taxOffices = ref<TaxOffice[]>([])
+const taxOfficeCode = ref<string | null>(null)
+const taxAccountKind = computed(() => createForm.institution_type === 'tax_office'
+  ? TAX_OFFICE_ACCOUNT_KINDS[createForm.institution_code.trim().toUpperCase()] ?? null
+  : null)
+const taxOfficeOptions = computed(() => {
+  const kind = taxAccountKind.value
+  return kind === null ? [] : taxOffices.value
+    .filter(office => office.accounts[kind])
+    .map(office => ({ value: office.code, label: office.name }))
+})
+
+watch(taxAccountKind, async (kind) => {
+  if (kind === null) {
+    taxOfficeCode.value = null
+    return
+  }
+  if (taxOffices.value.length === 0) {
+    try {
+      taxOffices.value = (await settingsApi.taxOffices()).offices
+    } catch {
+      taxOffices.value = []
+    }
+  }
+  if (taxOfficeCode.value !== null) fillTaxOfficeAccount(taxOfficeCode.value)
+})
+
+function fillTaxOfficeAccount(code: string | null): void {
+  taxOfficeCode.value = code
+  const kind = taxAccountKind.value
+  const account = kind === null ? null : taxOffices.value.find(office => office.code === code)?.accounts[kind]
+  if (account) createForm.bank_account = account
+}
 
 function nullable(value: string | null): string | null {
   const normalized = value?.trim() ?? ''
@@ -502,6 +551,12 @@ function startEdit(account: PayrollInstitutionAccount) {
   const matched = options?.find(option => option.value === account.institution_code.toUpperCase())
   if (matched) editForm.institution_code = matched.value
   manualEditCode.value = matched === undefined
+  void nextTick(() => editSection.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }))
+}
+
+/** Bez desetimístného čísla plátce se přehled ani oznámení pojišťovně nesestaví. */
+function payerNumberIncomplete(type: PayrollInstitutionType, symbol: string | null): boolean {
+  return type === 'health_insurer' && !/^\d{10}$/.test((symbol ?? '').trim())
 }
 
 function cancelEdit() {
@@ -734,13 +789,13 @@ onMounted(async () => {
               <tr v-for="account in institutionAccounts" :key="account.id">
                 <td v-if="tbl.isVisible('institution')" class="px-3 py-3">
                   <p class="font-medium text-neutral-900">{{ account.institution_name }}</p>
-                  <p class="font-mono text-xs text-neutral-500">{{ account.institution_code }}</p>
+                  <p v-if="!isInternalCode(account.institution_code)" class="font-mono text-xs text-neutral-500">{{ account.institution_code }}</p>
                 </td>
                 <td v-if="tbl.isVisible('account')" class="px-3 py-3">
                   <p class="font-mono text-base font-semibold text-neutral-900" data-testid="account-number">{{ accountNumber(account) }}</p>
                   <p class="text-xs text-neutral-500">{{ account.currency_code }}</p>
                 </td>
-                <td v-if="tbl.isVisible('variable_symbol')" class="px-3 py-3 font-mono font-medium text-neutral-900" data-testid="account-vs">{{ account.variable_symbol || '—' }}</td>
+                <td v-if="tbl.isVisible('variable_symbol')" class="px-3 py-3 font-mono font-medium text-neutral-900" data-testid="account-vs">{{ account.variable_symbol || '—' }}<span v-if="payerNumberIncomplete(account.institution_type, account.variable_symbol)" class="block font-sans text-xs font-normal text-warning-700">{{ t('payroll.employer.health_accounts.payer_number_short') }}</span></td>
                 <td v-if="tbl.isVisible('institution_type')" class="px-3 py-3 text-neutral-700">{{ institutionTypeLabel(account.institution_type) }}</td>
                 <td v-if="tbl.isVisible('validity')" class="px-3 py-3 text-neutral-700">{{ formatDate(account.valid_from) }} – {{ account.valid_to ? formatDate(account.valid_to) : t('payroll.employer.health_accounts.open_ended') }}</td>
                 <td v-if="tbl.isVisible('verification')" class="px-3 py-3">
@@ -778,7 +833,7 @@ onMounted(async () => {
             <div class="min-w-0">
               <p class="mb-1 text-xs font-medium uppercase tracking-wide text-payroll-700">{{ institutionTypeLabel(account.institution_type) }}</p>
               <h3 class="font-medium text-neutral-900">{{ account.institution_name }}</h3>
-              <p class="font-mono text-xs text-neutral-500">{{ account.institution_code }}</p>
+              <p v-if="!isInternalCode(account.institution_code)" class="font-mono text-xs text-neutral-500">{{ account.institution_code }}</p>
             </div>
             <div v-if="canWrite" class="flex items-center gap-2">
               <button type="button" :class="btnOutlineSm('neutral')" @click="startEdit(account)">
@@ -804,7 +859,7 @@ onMounted(async () => {
             </div>
             <div>
               <dt class="text-xs text-neutral-500">{{ t('payroll.employer.health_accounts.variable_symbol') }}</dt>
-              <dd class="font-mono font-medium text-neutral-900">{{ account.variable_symbol || '—' }}</dd>
+              <dd class="font-mono font-medium text-neutral-900">{{ account.variable_symbol || '—' }}<span v-if="payerNumberIncomplete(account.institution_type, account.variable_symbol)" class="block font-sans text-xs font-normal text-warning-700">{{ t('payroll.employer.health_accounts.payer_number_short') }}</span></dd>
             </div>
             <div>
               <dt class="text-xs text-neutral-500">{{ t('payroll.employer.health_accounts.validity') }}</dt>
@@ -883,6 +938,19 @@ onMounted(async () => {
               </span>
             </label>
           </template>
+          <label v-if="taxOfficeOptions.length" class="block">
+            <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.employer.health_accounts.tax_office') }}</span>
+            <SearchableSelect
+              data-testid="tax-office-account"
+              :model-value="taxOfficeCode"
+              :options="taxOfficeOptions"
+              :placeholder="t('payroll.employer.health_accounts.tax_office_placeholder')"
+              :aria-label="t('payroll.employer.health_accounts.tax_office')"
+              accent="payroll"
+              @update:model-value="fillTaxOfficeAccount"
+            />
+            <span class="mt-1 block text-xs text-neutral-500">{{ t('payroll.employer.health_accounts.tax_office_hint') }}</span>
+          </label>
           <label class="block">
             <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.employer.health_accounts.bank_account') }}<RequiredMark /></span>
             <input v-model="createForm.bank_account" data-testid="health-create-account" type="text" maxlength="191" autocomplete="off" class="h-10 w-full rounded-md border border-neutral-300 bg-surface px-3 font-mono text-sm outline-none focus:border-payroll-500 focus:ring-2 focus:ring-payroll-500/20">
@@ -891,6 +959,7 @@ onMounted(async () => {
           <label class="block">
             <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.employer.health_accounts.variable_symbol') }}</span>
             <input v-model="createForm.variable_symbol" data-testid="health-create-vs" type="text" inputmode="numeric" maxlength="10" autocomplete="off" :aria-invalid="showValidation && !symbolValid(createForm.variable_symbol, 10)" class="h-10 w-full rounded-md border border-neutral-300 bg-surface px-3 font-mono text-sm outline-none focus:border-payroll-500 focus:ring-2 focus:ring-payroll-500/20">
+            <span v-if="payerNumberIncomplete(createForm.institution_type, createForm.variable_symbol)" class="mt-1 block text-xs text-warning-700" data-testid="payer-number-hint">{{ t('payroll.employer.health_accounts.payer_number_hint') }}</span>
           </label>
           <label class="block">
             <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.employer.health_accounts.specific_symbol') }}</span>
@@ -946,7 +1015,7 @@ onMounted(async () => {
         </div>
       </div>
 
-      <div v-if="editingId !== null" data-testid="health-account-edit" class="mt-5 rounded-lg border border-neutral-300 bg-neutral-50 p-4 sm:p-5">
+      <div v-if="editingId !== null" ref="editSection" data-testid="health-account-edit" class="mt-5 scroll-mt-24 rounded-lg border border-neutral-300 bg-neutral-50 p-4 sm:p-5">
         <div class="mb-4">
           <h3 class="font-semibold text-neutral-900">{{ t('payroll.employer.health_accounts.edit_title') }}</h3>
           <p class="mt-1 text-sm text-neutral-500">{{ t('payroll.employer.health_accounts.edit_hint') }}</p>
@@ -1006,6 +1075,7 @@ onMounted(async () => {
           <label class="block">
             <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.employer.health_accounts.variable_symbol') }}</span>
             <input v-model="editForm.variable_symbol" data-testid="health-edit-vs" type="text" inputmode="numeric" maxlength="10" autocomplete="off" :aria-invalid="showValidation && !symbolValid(editForm.variable_symbol, 10)" class="h-10 w-full rounded-md border border-neutral-300 bg-surface px-3 font-mono text-sm outline-none focus:border-payroll-500 focus:ring-2 focus:ring-payroll-500/20">
+            <span v-if="payerNumberIncomplete(editingAccount?.institution_type ?? 'other_recipient', editForm.variable_symbol)" class="mt-1 block text-xs text-warning-700" data-testid="payer-number-hint">{{ t('payroll.employer.health_accounts.payer_number_hint') }}</span>
           </label>
           <label class="block">
             <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.employer.health_accounts.specific_symbol') }}</span>

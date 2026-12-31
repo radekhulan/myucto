@@ -58,7 +58,7 @@ const methods = computed<Method[]>(() => {
   return items
 })
 
-const outboxLink = computed(() => `/admin/databox?tab=outbox&outbox=${props.outboxId}`)
+const outboxLink = computed(() => `/admin/databox?tab=outbox&outbox=${props.outboxId}${props.environment === 'test' ? '&environment=test' : ''}`)
 
 const gatewayAvailable = computed(() =>
   gatewayRegistered.value
@@ -66,7 +66,11 @@ const gatewayAvailable = computed(() =>
   || props.transport?.channel === 'gateway',
 )
 
-const recommended = computed<Method>(() => (props.gatewayOnly || gatewayAvailable.value ? 'gateway' : 'mobile_key'))
+const recommended = computed<Method>(() => {
+  if (props.gatewayOnly || gatewayAvailable.value) return 'gateway'
+  return savedAccess.state.choices.length ? 'saved' : 'mobile_key'
+})
+savedAccess.preferSaved(() => { if (!touched.value) method.value = recommended.value })
 
 function available(option: Method): boolean {
   if (option === 'gateway') return gatewayAvailable.value

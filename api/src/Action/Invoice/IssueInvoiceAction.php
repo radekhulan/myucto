@@ -79,6 +79,7 @@ final class IssueInvoiceAction
         private readonly \MyInvoice\Service\WorkReport\WorkReportBillingService $billing,
         private readonly \MyInvoice\Service\Invoice\InvoiceOtherItemLinkService $otherItemLink,
         private readonly \MyInvoice\Service\Invoice\CreditNoteLimit $creditNoteLimit,
+        private readonly \MyInvoice\Service\Bank\IssuedBankRematch $bankRematch,
     ) {}
 
     public function __invoke(Request $request, Response $response, array $args): Response
@@ -542,6 +543,13 @@ final class IssueInvoiceAction
                 $request->getHeaderLine('User-Agent'),
             );
         }
+
+        // Platba na fakturu už mohla dorazit s dřívějším výpisem; po zaúčtování se dohledá.
+        $this->bankRematch->afterIssued(
+            $supplierId,
+            array_map('intval', $calendarInstalmentIds ?? [$id]),
+            isset($user['id']) ? (int) $user['id'] : null,
+        );
 
         // Prodej majetku (1177): řádky navázané na kartu ji uzavřou — drobný majetek přejde na
         // 'sold', dlouhodobý se vyřadí (541/08x + 08x/02x). Až PO auto-postu, aby v deníku

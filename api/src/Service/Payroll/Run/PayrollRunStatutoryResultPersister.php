@@ -131,11 +131,11 @@ final class PayrollRunStatutoryResultPersister
     {
         if (($inputSnapshot['schema_version'] ?? null) !== 'payroll-run-input.v2') {
             throw new \DomainException(
-                'Zákonné výsledky vyžadují zmrazený vstup payroll-run-input.v2.',
+                'Zákonné výsledky vyžadují uložený vstup payroll-run-input.v2.',
             );
         }
         if (($inputSnapshot['supplier_id'] ?? null) !== $supplierId) {
-            throw new \DomainException('Zmrazený vstup patří jiné firmě.');
+            throw new \DomainException('Uložený vstup patří jiné firmě.');
         }
 
         $statutoryPeriod = $this->statutoryPeriod(
@@ -145,7 +145,7 @@ final class PayrollRunStatutoryResultPersister
         $rawPeople = $inputSnapshot['people'] ?? null;
         if (!is_array($rawPeople) || !array_is_list($rawPeople) || $rawPeople === []) {
             throw new \DomainException(
-                'Zmrazený vstup zákonného výpočtu neobsahuje žádnou osobu.',
+                'Uložený vstup zákonného výpočtu neobsahuje žádnou osobu.',
             );
         }
 
@@ -154,13 +154,13 @@ final class PayrollRunStatutoryResultPersister
         foreach ($rawPeople as $personIndex => $person) {
             if (!is_array($person) || array_is_list($person)) {
                 throw new \DomainException(
-                    "Zmrazená osoba {$personIndex} není objekt.",
+                    "Uložená osoba {$personIndex} není objekt.",
                 );
             }
             $employee = $person['employee'] ?? null;
             if (!is_array($employee) || array_is_list($employee)) {
                 throw new \DomainException(
-                    "Zmrazená osoba {$personIndex} nemá identitu zaměstnance.",
+                    "Uložená osoba {$personIndex} nemá identitu zaměstnance.",
                 );
             }
             $employeeId = $this->positiveInt(
@@ -169,26 +169,26 @@ final class PayrollRunStatutoryResultPersister
             );
             if (isset($people[$employeeId])) {
                 throw new \DomainException(
-                    "Zmrazený vstup obsahuje osobu employee:{$employeeId} vícekrát.",
+                    "Uložený vstup obsahuje osobu employee:{$employeeId} vícekrát.",
                 );
             }
             $rawRelationships = $person['employments'] ?? null;
             if (!is_array($rawRelationships) || !array_is_list($rawRelationships)) {
                 throw new \DomainException(
-                    "Zmrazená osoba employee:{$employeeId} nemá seznam vztahů.",
+                    "Uložená osoba employee:{$employeeId} nemá seznam vztahů.",
                 );
             }
             $relationships = [];
             foreach ($rawRelationships as $relationshipIndex => $relationship) {
                 if (!is_array($relationship) || array_is_list($relationship)) {
                     throw new \DomainException(
-                        "Zmrazený vztah {$relationshipIndex} není objekt.",
+                        "Uložený vztah {$relationshipIndex} není objekt.",
                     );
                 }
                 $employment = $relationship['employment'] ?? null;
                 if (!is_array($employment) || array_is_list($employment)) {
                     throw new \DomainException(
-                        "Zmrazený vztah {$relationshipIndex} nemá identitu.",
+                        "Uložený vztah {$relationshipIndex} nemá identitu.",
                     );
                 }
                 $employmentId = $this->positiveInt(
@@ -202,7 +202,7 @@ final class PayrollRunStatutoryResultPersister
                 }
                 if (isset($allRelationships[$employmentId])) {
                     throw new \DomainException(
-                        "Zmrazený vstup obsahuje vztah employment:{$employmentId} vícekrát.",
+                        "Uložený vstup obsahuje vztah employment:{$employmentId} vícekrát.",
                     );
                 }
                 $allRelationships[$employmentId] = $employeeId;
@@ -869,7 +869,7 @@ final class PayrollRunStatutoryResultPersister
             || preg_match('/^[0-9a-f]{64}$/D', $storedHash) !== 1
         ) {
             throw new \DomainException(
-                'Mzdová revize nemá platný zmrazený vstup.',
+                'Mzdová revize nemá platný uložený vstup.',
             );
         }
         $inputJson = CanonicalJson::encode($inputSnapshot);
@@ -879,7 +879,7 @@ final class PayrollRunStatutoryResultPersister
             || !hash_equals($storedHash, hash('sha256', $storedJson))
         ) {
             throw new \DomainException(
-                'Předaný zmrazený vstup neodpovídá mzdové revizi.',
+                'Předaný uložený vstup neodpovídá mzdové revizi.',
             );
         }
     }
@@ -1009,7 +1009,7 @@ final class PayrollRunStatutoryResultPersister
     ): void {
         if (($manifest[$rulesetId] ?? null) !== $rulesetHash) {
             throw new \DomainException(
-                "Výsledek {$context} neodpovídá zmrazenému manifestu pravidel.",
+                "Výsledek {$context} neodpovídá uloženému soupisu pravidel.",
             );
         }
     }
@@ -1021,7 +1021,7 @@ final class PayrollRunStatutoryResultPersister
     ): void {
         if ($actual !== $expected) {
             throw new \DomainException(
-                "Výsledek {$context} má jiné zákonné datum než zmrazený vstup.",
+                "Výsledek {$context} má jiné zákonné datum než uložený vstup.",
             );
         }
     }
@@ -1093,7 +1093,7 @@ final class PayrollRunStatutoryResultPersister
         sort($actualIds, SORT_NUMERIC);
         if ($expectedIds !== $actualIds) {
             throw new \DomainException(
-                "{$context} výsledek {$personReference} nepokrývá přesně zmrazené vztahy.",
+                "{$context} výsledek {$personReference} nepokrývá přesně uložené vztahy.",
             );
         }
     }
@@ -1113,7 +1113,7 @@ final class PayrollRunStatutoryResultPersister
         sort($actualIds, SORT_NUMERIC);
         if ($expectedIds !== $actualIds) {
             throw new \DomainException(
-                "Výsledek {$context} nepokrývá přesně zmrazené osoby.",
+                "Výsledek {$context} nepokrývá přesně uložené osoby.",
             );
         }
     }
@@ -1137,7 +1137,7 @@ final class PayrollRunStatutoryResultPersister
         sort($actualKeys, SORT_NUMERIC);
         if (array_keys($expected) !== $actualKeys) {
             throw new \DomainException(
-                "Mapa {$context} nepokrývá přesně zmrazené osoby.",
+                "Mapa {$context} nepokrývá přesně uložené osoby.",
             );
         }
     }
@@ -1251,7 +1251,7 @@ final class PayrollRunStatutoryResultPersister
     {
         if (!is_array($value) || array_is_list($value)) {
             throw new \DomainException(
-                'Zmrazený vstup nemá zákonné období.',
+                'Uložený vstup nemá zákonné období.',
             );
         }
         $result = [];
@@ -1269,7 +1269,7 @@ final class PayrollRunStatutoryResultPersister
                 : false;
             if ($parsed === false || $parsed->format('Y-m-d') !== $date) {
                 throw new \DomainException(
-                    "Zmrazené zákonné období nemá platné pole {$field}.",
+                    "Uložené zákonné období nemá platné pole {$field}.",
                 );
             }
             $result[$field] = $date;
@@ -1285,14 +1285,14 @@ final class PayrollRunStatutoryResultPersister
     {
         if (!is_array($value) || !array_is_list($value) || $value === []) {
             throw new \DomainException(
-                'Zmrazený vstup nemá manifest pravidel.',
+                'Uložený vstup nemá soupis pravidel.',
             );
         }
         $manifest = [];
         foreach ($value as $index => $entry) {
             if (!is_array($entry) || array_is_list($entry)) {
                 throw new \DomainException(
-                    "Položka manifestu {$index} není objekt.",
+                    "Položka soupisu {$index} není objekt.",
                 );
             }
             $id = $entry['id'] ?? null;
@@ -1302,12 +1302,12 @@ final class PayrollRunStatutoryResultPersister
                 || preg_match('/^[0-9a-f]{64}$/D', $hash) !== 1
             ) {
                 throw new \DomainException(
-                    "Položka manifestu {$index} nemá platnou identitu.",
+                    "Položka soupisu {$index} nemá platnou identitu.",
                 );
             }
             if (isset($manifest[$id])) {
                 throw new \DomainException(
-                    "Manifest obsahuje sadu {$id} vícekrát.",
+                    "Soupis obsahuje sadu {$id} vícekrát.",
                 );
             }
             $manifest[$id] = $hash;

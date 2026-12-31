@@ -294,7 +294,7 @@ final class PayrollDeductionAgreementRepository
             if ($status->isTerminal()) {
                 throw new \DomainException(
                     'Ukončenou ani zrušenou dohodu nelze měnit přímo. '
-                    . 'Vraťte ji nejdřív krokem „Znovu otevřít“ — vrátí se do '
+                    . 'Vraťte ji nejdřív krokem „Znovu otevřít“; vrátí se do '
                     . 'pozastaveného stavu, kde ji lze opravit, a teprve pak ji obnovte.',
                 );
             }
@@ -308,7 +308,7 @@ final class PayrollDeductionAgreementRepository
                     || $terms->validFrom !== (string) $current['valid_from'])
             ) {
                 throw new \DomainException(
-                    'Dohoda už byla použita ve schválené mzdě — titul srážky ani '
+                    'Dohoda už byla použita ve schválené mzdě; titul srážky ani '
                     . 'začátek účinnosti už měnit nelze.',
                 );
             }
@@ -320,7 +320,7 @@ final class PayrollDeductionAgreementRepository
             // dohody bez něj se řadí až za všechny exekuce.
             if ($withheld > 0 && $terms->deliveredOn !== $currentDeliveredOn) {
                 throw new \DomainException(
-                    'Dohoda už byla použita ve schválené mzdě — den doručení '
+                    'Dohoda už byla použita ve schválené mzdě; den doručení '
                     . 'plátci mzdy už měnit nelze.',
                 );
             }
@@ -427,7 +427,7 @@ final class PayrollDeductionAgreementRepository
                     || $this->ledgerCount($supplierId, $id) > 0)
             ) {
                 throw new \DomainException(
-                    'Dohodu s historií srážek nelze zrušit — lze ji jen ukončit.',
+                    'Dohodu s historií srážek nelze zrušit; lze ji jen ukončit.',
                 );
             }
 

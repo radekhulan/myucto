@@ -142,6 +142,8 @@ export interface VendorPostingHistory {
   total: number
   last_date: string
   recent: boolean
+  /** Z čeho účet plyne: stejná položka dodavatele, jeho doklady celkem, stejný text u jiných dodavatelů. */
+  basis?: 'item' | 'vendor' | 'other_vendor'
 }
 
 /** Strukturovaný platební účet dodavatele (pro QR platbu / ruční editaci). */

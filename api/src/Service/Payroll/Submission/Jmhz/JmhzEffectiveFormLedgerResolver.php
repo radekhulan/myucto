@@ -216,7 +216,7 @@ final readonly class JmhzEffectiveFormLedgerResolver
             if (!isset($formsByGuid[$guid])) {
                 throw new JmhzXmlException(
                     'jmhz_effective_state_protocol_conflict',
-                    'Podepsaný protokol odkazuje na formulář mimo zmrazené podání.',
+                    'Podepsaný protokol odkazuje na formulář mimo uložené podání.',
                 );
             }
             $status = $row['form_remote_status'] ?? null;
@@ -232,7 +232,7 @@ final readonly class JmhzEffectiveFormLedgerResolver
                 ) {
                     throw new JmhzXmlException(
                         'jmhz_effective_state_protocol_conflict',
-                        'Identita formuláře v protokolu neodpovídá zmrazenému XML.',
+                        'Identita formuláře v protokolu neodpovídá uloženému XML.',
                     );
                 }
                 if ($frozenValue === null && is_string($protocolValue)) {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll;
 
 use MyInvoice\Repository\Payroll\PayrollPersonStatutoryEvidenceRepository;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 
 /**
  * Zdravotní pojišťovna osoby od daného měsíce — jediná zapisovací cesta mimo
@@ -77,7 +78,7 @@ final class PayrollHealthInsurerWriter
             // (pozdější věta existuje) zůstává na člověku.
             if ($rows !== [] && !self::allEndBefore($rows, $monthStart)) {
                 throw new \DomainException(
-                    "Zdravotní pojištění k {$monthStart} v evidenci vedené není a navazuje na jiné období. "
+                    "Zdravotní pojištění k " . PayrollOpenAgreements::czechDate($monthStart) . " v evidenci vedené není a navazuje na jiné období. "
                     . 'Zapište pojišťovnu ručně v zákonné evidenci osoby.',
                 );
             }

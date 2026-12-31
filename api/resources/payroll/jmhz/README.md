@@ -50,10 +50,17 @@ Všech 6 254 obcí z přílohy má odpovídající kód, u 554782 uznáváme tak
 z ČSÚ. Čtyři vojenské újezdy mimo přílohu nepřidáváme. Shoduje se všech 250 států.
 Lednový manifest používá stejné zdrojové soubory jako září 2026 a slovník 2027.
 Před prvním podáním znovu prověřte případné změny vyhlášené po datu stažení.
-Pro únor a další měsíce je třeba ověřit nové období.
+
+Dne 31. 12. 2026 jsme totéž porovnání zopakovali pro 28. února a 31. srpna 2027.
+Exporty ČSÚ 43 i 1186 jsou shodné s lednovými a e-Sbírka neeviduje novelu ani zrušení
+vyhlášky č. 145/2026 Sb. Podle § 24 zákona o obcích se obce slučují a oddělují jen
+k 1. lednu. Balík `external-codebooks-2027-02-01` proto platí do 31. 8. 2027,
+od 1. září obvykle nastupuje nová vyhláška. Na blížící se konec pokrytí upozorní
+`tools/check-payroll-codebook-horizon.php`.
 
 ```sh
 php tools/JmhzExternalCodebookPackageBuilder.php api/resources/payroll/jmhz/external-codebooks-2026-09-01 api/resources/payroll/jmhz/external-codebooks-2027-01-01/manifest.json january-2027
+php tools/JmhzExternalCodebookPackageBuilder.php api/resources/payroll/jmhz/external-codebooks-2026-09-01 api/resources/payroll/jmhz/external-codebooks-2027-02-01/manifest.json february-2027
 ```
 
 ## Balík specifikace pro rok 2027

@@ -317,14 +317,14 @@ final class PayrollSubmissionArtifactDownloadGrantRepository
     {
         if (!is_array($value) || array_is_list($value)) {
             throw new \UnexpectedValueException(
-                'Databáze vrátila neplatný download grant artefaktu.',
+                'Databáze vrátila neplatný download grant souboru.',
             );
         }
         $result = [];
         foreach ($value as $key => $item) {
             if (!is_string($key)) {
                 throw new \UnexpectedValueException(
-                    'Download grant artefaktu nemá textové klíče.',
+                    'Download grant souboru nemá textové klíče.',
                 );
             }
             $result[$key] = $item;

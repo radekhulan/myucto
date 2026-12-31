@@ -37,7 +37,7 @@ final class PayrollSubmissionArtifactDownloadService
             || $userId <= 0
         ) {
             throw new \InvalidArgumentException(
-                'Firma, podání, artefakt a uživatel musí být kladná čísla.',
+                'Firma, podání, soubor a uživatel musí být kladná čísla.',
             );
         }
         if ($ttlSeconds < 30 || $ttlSeconds > 900) {
@@ -67,7 +67,7 @@ final class PayrollSubmissionArtifactDownloadService
             );
             if ($artifact === null) {
                 throw new \DomainException(
-                    'Artefakt podání nebyl nalezen ve stejné firmě.',
+                    'Soubor podání nebyl nalezen ve stejné firmě.',
                 );
             }
             $now = $this->grants->currentUtcDateTime();
@@ -131,7 +131,7 @@ final class PayrollSubmissionArtifactDownloadService
             || $userId <= 0
         ) {
             throw new \InvalidArgumentException(
-                'Firma, podání, artefakt a uživatel musí být kladná čísla.',
+                'Firma, podání, soubor a uživatel musí být kladná čísla.',
             );
         }
         $token = trim($token);
@@ -180,7 +180,7 @@ final class PayrollSubmissionArtifactDownloadService
                 )
             ) {
                 throw new \DomainException(
-                    'Archivovaný artefakt podání nemá platnou integritu.',
+                    'Archivovaný soubor podání nemá platnou integritu.',
                 );
             }
             $usedAt = $now->format('Y-m-d H:i:s.u');

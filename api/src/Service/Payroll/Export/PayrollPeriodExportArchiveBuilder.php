@@ -120,7 +120,9 @@ final class PayrollPeriodExportArchiveBuilder
             'SLOZKY',
             '  documents/            platne vyplatni pasky a dokumenty obdobi',
             '  documents/nahrazene/  starsi verze, ktere uz nahradila nova - nerozesilat',
-            '  submissions/          artefakty podani (JMHZ, pojistovny) a protokoly uradu',
+            '                        nazev: druh, obdobi, osobni cislo, poradove cislo dokladu',
+            '  submissions/          podani (JMHZ, prihlasky, pojistovny) a odpovedi uradu;',
+            '                        test = zkusebni prostredi, production = ostra podani',
             '  payments/             platebni prikazy: soubor pro banku i tisteny doklad',
             '',
         ]);

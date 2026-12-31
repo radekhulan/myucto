@@ -253,7 +253,7 @@ final class OzuspojXmlSerializerTest extends TestCase
     public function testSchemaCatalogRejectsAnUnknownDocumentType(): void
     {
         $this->expectException(OzuspojException::class);
-        $this->expectExceptionMessage('nemá připnuté XSD');
+        $this->expectExceptionMessage('nemá předepsané XSD');
         (new OzuspojSchemaCatalog())->schemaFor('OZUSPOJ99');
     }
 }

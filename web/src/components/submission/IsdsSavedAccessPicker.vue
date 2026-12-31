@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiErrorMessage } from '@/api/errors'
 import { ICONS, btnOutlineSm } from '@/components/ui/buttonStyles'
@@ -10,6 +10,12 @@ const props = defineProps<{ access: IsdsSavedAccessState; disabled?: boolean; bo
 const { t } = useI18n()
 const toast = useToast()
 const choices = computed(() => props.access.state.choices.filter(choice => !props.boxId || choice.box_id === props.boxId))
+
+watch([choices, () => props.access.state.selectedId], () => {
+  if (props.access.state.selectedId === null && choices.value.length === 1) {
+    props.access.state.selectedId = choices.value[0]!.id
+  }
+}, { immediate: true })
 
 async function forget() {
   const selected = props.access.selected.value
@@ -67,5 +73,12 @@ async function forget() {
         {{ t('databox.savedAccess.forget') }}
       </button>
     </div>
+    <p
+      v-if="access.selected.value && !access.state.confirmed"
+      class="text-xs text-neutral-500"
+      data-test="isds-saved-access-confirm-hint"
+    >
+      {{ t('databox.savedAccess.confirmHint') }}
+    </p>
   </div>
 </template>

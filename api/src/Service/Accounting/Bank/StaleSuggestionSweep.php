@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\BankPostingSuggestionRepository;
 use MyInvoice\Service\Accounting\AutoPostingPolicyService;
+use MyInvoice\Service\Ai\AiSuggestionService;
 use PDO;
 
 /**
@@ -47,6 +48,7 @@ final class StaleSuggestionSweep
         private readonly BankPostingService $service,
         private readonly BankPostingSuggestionRepository $suggestions,
         private readonly AutoPostingPolicyService $policy,
+        private readonly AiSuggestionService $ai,
     ) {}
 
     /**
@@ -54,7 +56,7 @@ final class StaleSuggestionSweep
      * @param int|null $supplierId omezení na jednu firmu (event trigger / test)
      * @return array{
      *   dry_run:bool, candidates:int, reevaluated:int, posted:int, refreshed:int,
-     *   queued:int, unchanged:int, skipped:int, skip_reasons:array<string,int>,
+     *   queued:int, withdrawn:int, unchanged:int, skipped:int, skip_reasons:array<string,int>,
      *   per_supplier:array<int,array{posted:int,refreshed:int,queued:int}>,
      *   errors:list<array{tx_id:int,message:string}>
      * }
@@ -68,6 +70,7 @@ final class StaleSuggestionSweep
             'posted'       => 0,
             'refreshed'    => 0,
             'queued'       => 0,
+            'withdrawn'    => 0,
             'unchanged'    => 0,
             'skipped'      => 0,
             'skip_reasons' => [],
@@ -76,8 +79,9 @@ final class StaleSuggestionSweep
         ];
 
         $candidates = $this->candidates($supplierId);
-        $report['candidates'] = count($candidates);
-        if ($candidates === []) {
+        $aiCandidates = $this->suggestions->pendingAiCandidates($supplierId);
+        $report['candidates'] = count($candidates) + count($aiCandidates);
+        if ($candidates === [] && $aiCandidates === []) {
             return $report;
         }
 
@@ -95,6 +99,9 @@ final class StaleSuggestionSweep
         try {
             foreach ($candidates as $candidate) {
                 $this->handle($candidate, $report);
+            }
+            foreach ($aiCandidates as $candidate) {
+                $this->reconsiderAi($candidate, $report);
             }
         } catch (\Throwable $e) {
             TransactionFailure::rollbackIfAborted($pdo, $e);
@@ -159,6 +166,43 @@ final class StaleSuggestionSweep
             }
             $report['refreshed']++;
             $this->tallySupplier($report, $supplierId, 'refreshed');
+        } catch (\Throwable $e) {
+            if (TransactionFailure::aborted($e)) {
+                throw $e;
+            }
+            $this->tallySkip($report, 'error');
+            $report['errors'][] = ['tx_id' => $txId, 'message' => mb_substr($e->getMessage(), 0, 300)];
+        }
+    }
+
+    /**
+     * Návrh AI vznikl, když o pohybu nebylo víc známo. Jakmile firma stejný pohyb zaúčtuje
+     * sama, přibude pravidlo nebo se najde doklad, odhad z popisu už jen zdržuje. Pohyb
+     * projde vyhodnocením znovu, ale nikdy se tím rovnou nezaúčtuje.
+     *
+     * @param array{suggestion_id:int, supplier_id:int, tx_id:int, posted_at:string} $candidate
+     * @param array<string,mixed> $report
+     */
+    private function reconsiderAi(array $candidate, array &$report): void
+    {
+        $supplierId = $candidate['supplier_id'];
+        $txId = $candidate['tx_id'];
+        try {
+            if (!$this->policy->isOpenDate($supplierId, $candidate['posted_at'])) {
+                $this->tallySkip($report, 'period_closed');
+                return;
+            }
+            $report['reevaluated']++;
+            $reason = $this->service->knowsFromHistory($supplierId, $txId)
+                ? 'overwritten_by_history'
+                : $this->ai->outdatedBankReason($supplierId, $txId);
+            if ($reason === null) {
+                $report['unchanged']++;
+                return;
+            }
+            $this->suggestions->supersedePendingForTx($supplierId, $txId, $reason);
+            $report['withdrawn']++;
+            $this->service->handleTransaction($txId, null, true);
         } catch (\Throwable $e) {
             if (TransactionFailure::aborted($e)) {
                 throw $e;

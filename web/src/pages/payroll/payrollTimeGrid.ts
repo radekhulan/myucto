@@ -86,6 +86,16 @@ export interface PayrollGridDayPlan {
   holidayName: string | null
 }
 
+/** Den před nástupem nebo po skončení vztahu; odpracovat ho nejde. */
+export function payrollDayOutsideEmployment(
+  employment: Partial<Pick<PayrollTimeOverviewItem['employment'], 'start_date' | 'actual_start_date' | 'end_date'>> | undefined,
+  date: string,
+): boolean {
+  const from = employment?.actual_start_date ?? employment?.start_date
+  const to = employment?.end_date
+  return Boolean((from && date < from) || (to && date > to))
+}
+
 /**
  * Druh dne a plánované minuty podle kalendáře vztahu.
  *
@@ -95,7 +105,8 @@ export interface PayrollGridDayPlan {
  * jako odhad, ať uživatel neplní svátky jen proto, že o nich mřížka neví.
  */
 export function payrollDayPlans(
-  item: Pick<PayrollTimeOverviewItem, 'calendar'>,
+  item: Pick<PayrollTimeOverviewItem, 'calendar'>
+    & { employment?: Pick<PayrollTimeOverviewItem['employment'], 'start_date' | 'actual_start_date' | 'end_date'> },
   days: PayrollGridDay[],
   fallbackMinutes: number,
 ): Map<string, PayrollGridDayPlan> {
@@ -103,6 +114,10 @@ export function payrollDayPlans(
   const calendarDays = item.calendar?.days ?? []
   const byDate = new Map(calendarDays.map(day => [day.date, day]))
   for (const day of days) {
+    if (payrollDayOutsideEmployment(item.employment, day.date)) {
+      plans.set(day.date, { kind: 'non_working', plannedMinutes: 0, holidayName: null })
+      continue
+    }
     const known = byDate.get(day.date)
     if (known) {
       plans.set(day.date, {
@@ -122,7 +137,7 @@ export function payrollDayPlans(
 }
 
 /**
- * Dny schválené nepřítomnosti podle vztahu (jen v rámci `period`).
+ * Dny schválené nebo čekající nepřítomnosti podle vztahu (jen v rámci `period`).
  *
  * Why: „Vyplnit pracovní dny" plnilo osm hodin i do dnů DPN a ošetřovného —
  * v tentýž den tak vznikla práce i nemoc a uživatel musel buňky ručně mazat.
@@ -134,7 +149,7 @@ export function payrollAbsenceDays(
   const result = new Map<number, Set<string>>()
   const days = payrollMonthDays(period)
   for (const absence of absences) {
-    if (absence.status !== 'approved') continue
+    if (absence.status !== 'approved' && absence.status !== 'requested') continue
     const set = result.get(absence.employment_id) ?? new Set<string>()
     for (const day of days) {
       if (day.date >= absence.date_from && day.date <= absence.date_to) set.add(day.date)

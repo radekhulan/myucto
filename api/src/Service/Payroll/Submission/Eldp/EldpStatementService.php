@@ -169,7 +169,7 @@ final readonly class EldpStatementService
         $idempotencyKey = trim($idempotencyKey);
         if ($idempotencyKey === '' || strlen($idempotencyKey) > 190) {
             throw new \InvalidArgumentException(
-                'Idempotency klíč musí mít 1 až 190 bajtů.',
+                'Klíč požadavku musí mít 1 až 190 bajtů.',
             );
         }
         $idempotencyHash = hash('sha256', $idempotencyKey, true);
@@ -228,7 +228,7 @@ final readonly class EldpStatementService
                 )) {
                     throw new EldpValidationException(
                         'eldp_idempotency_payload_mismatch',
-                        'Idempotentní opakování evidenčního listu má jiný obsah potvrzení.',
+                        'Opakovaný požadavek evidenčního listu má jiný obsah potvrzení.',
                     );
                 }
                 $boundStatementId = $claim['statement_id'];
@@ -265,7 +265,7 @@ final readonly class EldpStatementService
                 if ($corrected === null) {
                     throw new EldpValidationException(
                         'eldp_correction_without_original',
-                        "Za rok {$year} zatím žádný evidenční list zmrazený není, takže není "
+                        "Za rok {$year} zatím žádný evidenční list uzamčený není, takže není "
                             . 'co opravovat. Připravte řádný evidenční list.',
                     );
                 }
@@ -368,7 +368,7 @@ final readonly class EldpStatementService
             ) {
                 throw new EldpValidationException(
                     'eldp_correction_without_change',
-                    "Podklad evidenčního listu za rok {$year} se od zmrazeného listu "
+                    "Podklad evidenčního listu za rok {$year} se od uloženého listu "
                         . 'nezměnil, takže opravný list nemá co opravit.',
                 );
             }
@@ -379,8 +379,8 @@ final readonly class EldpStatementService
                 )) {
                     throw new EldpValidationException(
                         'eldp_scope_already_frozen',
-                        "Evidenční list za rok {$year} je už zmrazený s jiným obsahem. "
-                            . 'Zmrazený list se nepřepisuje: změněný podklad podejte jako '
+                        "Evidenční list za rok {$year} je už uzamčený s jiným obsahem. "
+                            . 'Uložený list se nepřepisuje: změněný podklad podejte jako '
                             . 'opravný evidenční list (volba „Opravný evidenční list").',
                     );
                 }
@@ -593,7 +593,7 @@ final readonly class EldpStatementService
         )) {
             throw new EldpValidationException(
                 'eldp_hash_mismatch',
-                'Otisk manifestu evidenčního listu nesouhlasí.',
+                'Otisk soupisu evidenčního listu nesouhlasí.',
             );
         }
         $plaintext = $this->encryption->decryptFor(
@@ -617,7 +617,7 @@ final readonly class EldpStatementService
         )) {
             throw new EldpValidationException(
                 'eldp_hash_mismatch',
-                'Citlivý snapshot evidenčního listu má jiný otisk.',
+                'Citlivý podklad evidenčního listu má jiný otisk.',
             );
         }
         $payload = json_decode($plaintext, true, flags: JSON_THROW_ON_ERROR);
@@ -628,7 +628,7 @@ final readonly class EldpStatementService
         ) {
             throw new EldpValidationException(
                 'eldp_hash_mismatch',
-                'Citlivý snapshot evidenčního listu neodpovídá manifestu.',
+                'Citlivý podklad evidenčního listu neodpovídá soupisu.',
             );
         }
 
@@ -740,7 +740,7 @@ final readonly class EldpStatementService
         );
         if (!hash_equals($xmlSha256, (string) $artifact['artifact_sha256'])) {
             throw new \UnexpectedValueException(
-                'Otisk artefaktu neodpovídá přesnému XML evidenčního listu.',
+                'Otisk souboru neodpovídá přesnému XML evidenčního listu.',
             );
         }
         $validated = $this->submissions->transition(
@@ -780,7 +780,7 @@ final readonly class EldpStatementService
         if (!in_array($submission['status'] ?? null, ['prepared', 'validated'], true)) {
             throw new EldpValidationException(
                 'eldp_submission_replay_state_invalid',
-                'Existující podání evidenčního listu už není v idempotentním stavu připraveno.',
+                'Existující podání evidenčního listu už není ve stavu připraveno.',
             );
         }
         $artifact = $this->submissionRepository

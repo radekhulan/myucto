@@ -34,6 +34,32 @@ final class CurrencyBankAccountFieldsTest extends TestCase
         self::assertArrayHasKey('account_number', CurrencyBankAccountFields::validationErrors(['account_number' => ['x']]));
     }
 
+    public function testDomesticNumberFailingChecksumIsRejected(): void
+    {
+        $errors = CurrencyBankAccountFields::validationErrors(['account_number' => '2000000014', 'bank_code' => '0100']);
+        self::assertStringContainsString('kontrolním součtem', $errors['account_number'][0] ?? '');
+        self::assertArrayHasKey('account_number', CurrencyBankAccountFields::validationErrors(
+            ['bank_code' => '0100'],
+            ['account_number' => '2000000014', 'bank_code' => null],
+        ));
+        foreach (['19-1000000005', '0000001000000005', '000019-0000001000000005', '1000000005'] as $number) {
+            self::assertSame([], CurrencyBankAccountFields::validationErrors(['account_number' => $number, 'bank_code' => '0100']), $number);
+        }
+    }
+
+    public function testStoredInvalidNumberDoesNotBlockOtherChanges(): void
+    {
+        $stored = ['account_number' => '2000000014', 'bank_code' => '0100', 'bank_name' => null];
+        self::assertSame([], CurrencyBankAccountFields::validationErrors(['bank_name' => 'Banka'] + $stored, $stored));
+    }
+
+    public function testForeignAccountWithFourDigitCodeIsNotChecked(): void
+    {
+        self::assertSame([], CurrencyBankAccountFields::validationErrors(
+            ['account_number' => '2000000014', 'bank_code' => '5000', 'iban' => 'SE4550000000058398257466'],
+        ));
+    }
+
     public function testForeignBankCodeForInvoice(): void
     {
         // Český kód se tiskne jako „číslo / kód", ne zvlášť.

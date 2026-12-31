@@ -3,6 +3,7 @@ import TabIcon from '@/components/ui/TabIcon.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { separateTaxKey } from '@/utils/separateTaxBase'
+import { formatUtcDateTime } from '@/composables/useFormat'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   payrollApi,
@@ -12,6 +13,7 @@ import {
   type PayrollDocumentBatch,
   type PayrollDocumentBatchItem,
   type PayrollDocumentList,
+  type PayrollDocumentDeliverySummary,
   type PayrollDocumentSecureLink,
   type PayrollPeriodExportJob,
   type PayrollPeriodExportScope,
@@ -21,6 +23,7 @@ import {
   type PayrollTaxCertificateGenerationPayload,
 } from '@/api/payroll'
 import { apiErrorMessage } from '@/api/errors'
+import { isAnnualBatchDismissed, rememberAnnualBatchDismissed } from '@/utils/annualBatchDismissal'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import {
@@ -297,7 +300,11 @@ const batchNoIncome = computed(() =>
  * Doménová chyba nese větu pro uživatele (tutéž ukáže vystavení po jednom),
  * ostatní výjimky jsou technické a řeší je podpora.
  */
-function workerFailure(item: { last_error_code: string | null; last_error_message: string | null }): {
+function workerFailure(item: {
+  last_error_code: string | null
+  last_error_message: string | null
+  employee_id?: number | null
+}): {
   reason: string
   link: { to: string; label: string; icon: string }
 } {
@@ -311,6 +318,8 @@ function workerFailure(item: { last_error_code: string | null; last_error_messag
       ? { to: '/admin/settings', label: t('payroll.documents.open_company_settings'), icon: ICONS.link }
       : paymentMissing
         ? { to: '/payroll/payments', label: t('payroll.documents.open_payments'), icon: ICONS.link }
+        : known && item.employee_id
+          ? { to: `/payroll/people/${item.employee_id}`, label: t('payroll.documents.open_person'), icon: ICONS.link }
         : { to: '/admin/support', label: t('nav.support'), icon: ICONS.help },
   }
 }
@@ -336,6 +345,7 @@ function clearAnnualBatchPoll(): void {
 
 /** Zavře jen zprávu v prohlížeči. Dávka na serveru běží dál. */
 function dismissAnnualBatch(): void {
+  if (annualBatch.value?.status === 'completed') rememberAnnualBatchDismissed(annualBatch.value.id)
   clearAnnualBatchPoll()
   annualBatch.value = null
   annualBatchItems.value = []
@@ -380,6 +390,32 @@ async function pollAnnualBatch(loadItems = false): Promise<void> {
     annualBatchPollTimer = setTimeout(() => void pollAnnualBatch(), 2500)
   } catch (error) {
     toast.error(apiErrorMessage(error, t('payroll.documents.batch_annual.poll_failed')))
+  }
+}
+
+async function showUnresolvedAnnualBatch(): Promise<void> {
+  const requestedYear = year.value
+  if (annualBatch.value !== null) {
+    if (annualBatch.value.tax_year === requestedYear) {
+      if (annualBatchPollTimer === null && annualBatchOpen.value) await pollAnnualBatch()
+      return
+    }
+    clearAnnualBatchPoll()
+    annualBatch.value = null
+    annualBatchItems.value = []
+  }
+  try {
+    const batches = await payrollApi.unresolvedAnnualDocumentBatches(requestedYear)
+    if (year.value !== requestedYear || annualBatch.value !== null || enqueuingAnnualKind.value !== null) return
+    const batch = batches.find(row =>
+      row.document_kind !== 'annual_settlement_result' && !isAnnualBatchDismissed(row.id))
+    if (!batch) return
+    batchScope.value = 'all'
+    annualBatch.value = batch
+    await loadAnnualBatchItems(batch.id)
+    if (batch.status !== 'completed') await pollAnnualBatch()
+  } catch {
+    // Zpráva o dávce je doplněk seznamu; její výpadek seznam nezastaví.
   }
 }
 
@@ -619,6 +655,7 @@ async function load(): Promise<void> {
         annualItems.value = loaded.items
         total.value = loaded.total
         void loadSecureLinksFor(loaded.items)
+        void showUnresolvedAnnualBatch()
       }
     }
   } catch (error) {
@@ -816,6 +853,23 @@ async function generateTaxCertificate(
 const sendingPayslipsRevisionId = ref<number | null>(null)
 const payslipDelivery = ref<PayrollRevisionPayslipDeliveryResult | null>(null)
 
+async function refreshDeliveryStates(requestedPeriod: string): Promise<void> {
+  const sequence = loadSequence
+  try {
+    const loaded = await payrollApi.listDocuments(
+      requestedPeriod,
+      { limit: pageSize, offset: offset.value },
+      focusPersonId.value ?? undefined,
+    )
+    if (sequence !== loadSequence || activeTab.value !== 'monthly') return
+    data.value = loaded
+    total.value = loaded.total
+    await loadSecureLinksFor(loaded.items)
+  } catch {
+    // Pásky jsou zařazené; stav se dotáhne při dalším načtení stránky.
+  }
+}
+
 async function sendRevisionPayslips(revision: PayrollDocumentList['revisions'][number]): Promise<void> {
   if (sendingPayslipsRevisionId.value !== null) return
   if (!window.confirm(t('payroll.documents.payslip_delivery.confirm', {
@@ -833,6 +887,7 @@ async function sendRevisionPayslips(revision: PayrollDocumentList['revisions'][n
         queued: result.queued,
         already: result.already_queued,
       }))
+      await refreshDeliveryStates(requestedPeriod)
     }
   } catch (error) {
     showSecureDeliveryError(error, t('payroll.documents.payslip_delivery.failed'), requestedPeriod)
@@ -1114,7 +1169,7 @@ function liveSecureLink(documentId: number): PayrollDocumentSecureLink | null {
 }
 
 async function loadSecureLinksFor(items: PayrollDocument[]): Promise<void> {
-  const candidates = items.filter(item => item.employee_id !== null && item.delivery?.secure_link_sent_at)
+  const candidates = items.filter(item => item.employee_id !== null && (item.delivery?.secure_link_sent_at || item.delivery?.secure_link_state))
   await Promise.all(candidates.map(async (item) => {
     try {
       const links = await payrollApi.documentSecureLinks(item.id)
@@ -1167,11 +1222,27 @@ function showSecureDeliveryError(error: unknown, fallback: string, documentPerio
   }
 }
 
+function secureLinkState(link: PayrollDocumentSecureLink): NonNullable<PayrollDocumentDeliverySummary['secure_link_state']> {
+  if (link.revoked_at !== null || link.dispatch_state === 'cancelled') return 'revoked'
+  if (link.dispatch_state === 'failed') return 'failed'
+  if (!link.is_live) return 'expired'
+  return link.dispatch_state === 'sent' ? 'sent' : 'queued'
+}
+
 /** Kompaktní stav řádku: "Neodesláno" / "Odesláno <datum>" / "Převzato <datum>". */
 function secureDeliveryStatusText(item: PayrollDocument): string {
   const delivery = item.delivery
   if (delivery?.self_downloaded_at) {
     return t('payroll.documents.secure_delivery.status.picked_up', { date: formatCreated(delivery.self_downloaded_at) })
+  }
+  const latest = secureLinksByDocument.value.get(item.id)?.[0]
+  const state = latest ? secureLinkState(latest) : delivery?.secure_link_state
+  if (state && state !== 'sent') {
+    const retrying = latest ? latest.last_error_code !== null : delivery?.secure_link_retrying === true
+    return t(`payroll.documents.secure_delivery.status.${state === 'queued' && retrying ? 'retrying' : state}`)
+  }
+  if (latest?.sent_at) {
+    return t('payroll.documents.secure_delivery.status.sent', { date: formatUtcDateTime(latest.sent_at) })
   }
   if (delivery?.secure_link_sent_at) {
     return t('payroll.documents.secure_delivery.status.sent', { date: formatCreated(delivery.secure_link_sent_at) })
@@ -1185,7 +1256,11 @@ async function sendSecureLink(item: PayrollDocument): Promise<void> {
   sendingSecureLinkDocumentId.value = item.id
   try {
     const result = await payrollApi.sendDocumentSecureLink(item.id)
-    toast.success(t('payroll.documents.secure_delivery.link_sent', { recipient: result.recipient_masked }))
+    if (result.created) {
+      toast.success(t('payroll.documents.secure_delivery.link_sent', { recipient: result.recipient_masked }))
+    } else {
+      toast.warning(t('payroll.documents.secure_delivery.link_already_exists', { recipient: result.recipient_masked }))
+    }
     const links = await payrollApi.documentSecureLinks(item.id)
     secureLinksByDocument.value.set(item.id, links)
   } catch (error) {
@@ -1584,7 +1659,7 @@ onBeforeUnmount(() => {
           </p>
           <div class="mt-4 flex flex-wrap items-end gap-3">
             <label class="block min-w-44 flex-1">
-              <span class="form-label">{{ t('payroll.documents.period') }}</span>
+              <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll.documents.period') }}</span>
               <input
                 v-model="period"
                 data-test="period-export-month"
@@ -1620,7 +1695,7 @@ onBeforeUnmount(() => {
           </p>
           <div class="mt-4 flex flex-wrap items-end gap-3">
             <label class="block min-w-44 flex-1">
-              <span class="form-label">{{ t('payroll.documents.year') }}</span>
+              <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll.documents.year') }}</span>
               <input
                 v-model.number="year"
                 data-test="period-export-year"
@@ -1736,7 +1811,7 @@ onBeforeUnmount(() => {
 
       <div class="mt-3 flex flex-wrap items-end gap-3">
         <div v-if="batchScope === 'selected'" class="min-w-64 flex-1">
-          <span class="form-label">{{ t('payroll.documents.select_employee') }}</span>
+          <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll.documents.select_employee') }}</span>
           <PayrollPersonSearchSelect
             v-model="selectedEmployeeId"
             :placeholder="t('payroll.documents.select_employee_placeholder')"
@@ -1865,7 +1940,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <label class="mt-4 block">
-          <span class="form-label">{{ t('payroll.documents.correction_reason') }}</span>
+          <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll.documents.correction_reason') }}</span>
           <textarea
             v-model="correctionReason"
             data-test="correction-reason"
@@ -1984,7 +2059,7 @@ onBeforeUnmount(() => {
                   </span>
                 </td>
                 <td v-if="tbl.isVisible('employee')" class="px-4 py-3 text-neutral-600">{{ item.employee_name || t('payroll.documents.company') }}</td>
-                <td v-if="tbl.isVisible('office')" class="px-4 py-3 text-neutral-600">{{ item.office_name || (item.tax_year ? String(item.tax_year) : t('payroll.documents.company')) }}</td>
+                <td v-if="tbl.isVisible('office')" class="px-4 py-3 text-neutral-600">{{ item.office_name || (item.tax_year ? '–' : t('payroll.documents.company')) }}</td>
                 <td v-if="tbl.isVisible('revision')" class="px-4 py-3 text-neutral-600">{{ item.annual_revision_no ?? item.revision_no ?? '—' }}</td>
                 <td v-if="tbl.isVisible('document_revision')" class="px-4 py-3 text-neutral-600">{{ item.document_revision_no ?? '—' }}</td>
                 <td v-if="tbl.isVisible('created')" class="whitespace-nowrap px-4 py-3 text-neutral-600">{{ formatCreated(item.created_at) }}</td>
@@ -2108,7 +2183,7 @@ onBeforeUnmount(() => {
             </div>
             <div>
               <dt class="text-neutral-500">{{ t('payroll.documents.office') }}</dt>
-              <dd class="mt-0.5 text-neutral-800">{{ item.office_name || (item.tax_year ? String(item.tax_year) : t('payroll.documents.company')) }}</dd>
+              <dd class="mt-0.5 text-neutral-800">{{ item.office_name || (item.tax_year ? '–' : t('payroll.documents.company')) }}</dd>
             </div>
             <div>
               <dt class="text-neutral-500">{{ t('payroll.documents.document_revision') }}</dt>

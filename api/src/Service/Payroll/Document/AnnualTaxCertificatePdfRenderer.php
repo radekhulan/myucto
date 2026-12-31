@@ -14,7 +14,7 @@ use Twig\Loader\FilesystemLoader;
 
 class AnnualTaxCertificatePdfRenderer
 {
-    public const VERSION = 'mz-annual-tax-certificate-v4';
+    public const VERSION = 'mz-annual-tax-certificate-v5';
 
     private ?Environment $twig = null;
 

@@ -121,7 +121,7 @@ final class OpeningBalanceMonthValidator
         }
 
         return sprintf(
-            'Měsíc %d nemá vyplněnou žádnou částku. Prázdný měsíc není nula — vyplňte úhrny '
+            'Měsíc %d nemá vyplněnou žádnou částku. Prázdný měsíc není nula; vyplňte úhrny '
                 . 'z předchozího programu, nebo potvrďte, že v něm zaměstnanec opravdu neměl žádný příjem.',
             (int) ($row['month'] ?? 0),
         );
@@ -167,7 +167,7 @@ final class OpeningBalanceMonthValidator
             if (($values[$amount] ?? 0) > 0 && ($values[$base] ?? 0) === 0) {
                 return sprintf(
                     'V měsíci %d je vyplněný sloupec „%s", ale „%s" je nulový. '
-                        . 'Taková kombinace vzniknout nemůže — zkontrolujte, ze kterého sloupce sestavy jste čísla opsali.',
+                        . 'Taková kombinace vzniknout nemůže; zkontrolujte, ze kterého sloupce sestavy jste čísla opsali.',
                     $month,
                     self::label($amount),
                     self::label($base),

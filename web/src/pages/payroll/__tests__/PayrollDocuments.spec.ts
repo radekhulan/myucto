@@ -22,6 +22,7 @@ const m = vi.hoisted(() => ({
   retryDocumentBatchItem: vi.fn(),
   enqueueAnnualDocumentBatch: vi.fn(),
   annualDocumentBatch: vi.fn(),
+  unresolvedAnnualDocumentBatches: vi.fn(),
   annualDocumentBatchItems: vi.fn(),
   retryAnnualDocumentBatchItem: vi.fn(),
   startPeriodExport: vi.fn(),
@@ -70,6 +71,7 @@ vi.mock('@/api/payroll', () => ({
     retryDocumentBatchItem: m.retryDocumentBatchItem,
     enqueueAnnualDocumentBatch: m.enqueueAnnualDocumentBatch,
     annualDocumentBatch: m.annualDocumentBatch,
+    unresolvedAnnualDocumentBatches: m.unresolvedAnnualDocumentBatches,
     annualDocumentBatchItems: m.annualDocumentBatchItems,
     retryAnnualDocumentBatchItem: m.retryAnnualDocumentBatchItem,
     startPeriodExport: m.startPeriodExport,
@@ -285,6 +287,8 @@ describe('PayrollDocuments', () => {
       completed_at: null,
       updated_at: '2026-08-01 08:00:00',
     })
+    m.unresolvedAnnualDocumentBatches.mockResolvedValue([])
+    localStorage.clear()
     m.annualDocumentBatch.mockResolvedValue({
       id: 501,
       tax_year: 2026,
@@ -580,7 +584,7 @@ describe('PayrollDocuments', () => {
     expect(report.text()).toContain('payroll.documents.batch_progress')
     expect(report.get('[data-test="document-worker-failure-message"]').text()).toBe('Chybí povinný podklad výplatní pásky.')
     expect(report.get('[data-test="document-worker-failure-technical"]').attributes('open')).toBeUndefined()
-    expect(report.get('[data-test="document-worker-support"]').attributes('data-to')).toBe(JSON.stringify('/admin/support'))
+    expect(report.get('[data-test="document-worker-support"]').attributes('data-to')).toBe(JSON.stringify('/payroll/people/31'))
 
     await wrapper.get('[data-test="retry-document-batch-item"]').trigger('click')
     await flushPromises()
@@ -974,6 +978,37 @@ describe('PayrollDocuments', () => {
     wrapper.unmount()
   })
 
+  it('po návratu na stránku ukáže, komu dávka doklad nevystavila, a zavřenou zprávu už nevrací', async () => {
+    m.unresolvedAnnualDocumentBatches.mockResolvedValue([{ ...(await m.annualDocumentBatch()), id: 501 }])
+    const source = await m.annualDocumentBatchItems()
+    m.annualDocumentBatchItems.mockResolvedValue({
+      ...source,
+      items: source.items.map((item: { status: string }) => item.status === 'failed'
+        ? { ...item, last_error_code: 'render_domain_exception', last_error_message: 'Na kartě chybí rodné číslo.' }
+        : item),
+    })
+    const openAnnual = async () => {
+      const wrapper = mount(PayrollDocuments)
+      await flushPromises()
+      await wrapper.findAll('nav button')
+        .find(button => button.text() === 'payroll.documents.tabs.annual')!
+        .trigger('click')
+      await flushPromises()
+      return wrapper
+    }
+    const wrapper = await openAnnual()
+    const failures = wrapper.get('[data-test="annual-batch-failures"]')
+    expect(failures.text()).toContain('Druhá Osoba')
+    expect(failures.text()).toContain('payroll.documents.open_person')
+    expect(m.enqueueAnnualDocumentBatch).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-test="annual-batch-dismiss"]').trigger('click')
+    wrapper.unmount()
+    const again = await openAnnual()
+    expect(again.find('[data-test="annual-batch-report"]').exists()).toBe(false)
+    again.unmount()
+  })
+
   /**
    * Neúspěšný řádek se nesmí ztratit v počtu — dávka ho vypíše jménem
    * i důvodem, jinak zbývá otevřít 500 lidí a hádat, kdo chybí. Chyba u jednoho
@@ -998,7 +1033,7 @@ describe('PayrollDocuments', () => {
     expect(failures.get('[data-test="annual-worker-failure-message"]').text()).toBe('Chybí schválená revize.')
     expect(failures.get('[data-test="annual-worker-failure-technical"]').text()).toContain('Chybí schválená revize.')
     expect(failures.get('[data-test="annual-worker-failure-technical"]').attributes('open')).toBeUndefined()
-    expect(failures.get('[data-test="annual-worker-support"]').attributes('data-to')).toBe(JSON.stringify('/admin/support'))
+    expect(failures.get('[data-test="annual-worker-support"]').attributes('data-to')).toBe(JSON.stringify('/payroll/people/32'))
     expect(failures.text()).not.toContain('Třetí Osoba')
 
     await wrapper.get('[data-test="retry-annual-batch-item"]').trigger('click')
@@ -1145,6 +1180,44 @@ describe('PayrollDocuments', () => {
     expect(m.toastSuccess).toHaveBeenCalledWith(
       'payroll.documents.secure_delivery.link_revoked',
     )
+  })
+
+  it.each([
+    [{ dispatch_state: 'pending' }, 'queued'],
+    [{ dispatch_state: 'pending', last_error_code: 'dispatch_transport_exception', attempt_count: 1 }, 'retrying'],
+    [{ dispatch_state: 'failed', last_error_code: 'dispatch_transport_exception' }, 'failed'],
+    [{ dispatch_state: 'sent', sent_at: '2026-08-01 08:00:00', is_live: false }, 'expired'],
+    [{ dispatch_state: 'cancelled', revoked_at: '2026-08-01 08:00:00', is_live: false }, 'revoked'],
+    [{ dispatch_state: 'sent', sent_at: '2026-08-01 08:00:00' }, 'sent'],
+  ])('po odeslání ukáže skutečný stav odkazu %o', async (overrides, expected) => {
+    m.documentSecureLinks.mockResolvedValueOnce([{
+      id: 5, document_id: 21, employee_id: 31, recipient_masked: 'te***@example.com',
+      dispatch_state: 'pending', attempt_count: 0, last_error_code: null,
+      expires_at: '2026-08-08 00:00:00', sent_at: null, revoked_at: null,
+      first_downloaded_at: null, last_downloaded_at: null, download_count: 0, is_live: true,
+      ...overrides,
+    }])
+    const wrapper = mount(PayrollDocuments)
+    await flushPromises()
+    await wrapper.get('[data-test="send-secure-link"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="secure-delivery-status"]').text())
+      .toContain(`payroll.documents.secure_delivery.status.${expected}`)
+  })
+
+  it('u platného odkazu netvrdí, že se poslal znovu', async () => {
+    m.sendDocumentSecureLink.mockResolvedValueOnce({
+      link_id: 5, created: false, recipient_masked: 'te***@example.com', expires_at: '2026-08-08 00:00:00',
+    })
+    const wrapper = mount(PayrollDocuments)
+    await flushPromises()
+    m.toastSuccess.mockClear()
+    await wrapper.get('[data-test="send-secure-link"]').trigger('click')
+    await flushPromises()
+
+    expect(m.toastSuccess).not.toHaveBeenCalled()
+    expect(m.toastWarning).toHaveBeenCalledWith(expect.stringContaining('link_already_exists'))
   })
 
   /** 409 `secure_delivery_blocked` se přeloží na srozumitelnou větu podle `reason`. */
@@ -1462,8 +1535,10 @@ describe('PayrollDocuments', () => {
     const wrapper = mount(PayrollDocuments)
     await flushPromises()
 
+    const loadsBefore = m.listDocuments.mock.calls.length
     await wrapper.get('[data-test="send-revision-payslips"]').trigger('click')
     await flushPromises()
+    expect(m.listDocuments.mock.calls.length).toBe(loadsBefore + 1)
 
     expect(confirmSpy).toHaveBeenCalledOnce()
     expect(m.sendRevisionPayslips).toHaveBeenCalledWith(11, 12)

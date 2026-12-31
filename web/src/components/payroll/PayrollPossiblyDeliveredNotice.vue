@@ -133,7 +133,7 @@ async function submit() {
         {{ t('payroll.transport_delivery.import_link') }}
       </RouterLink>
       <a
-        href="/admin/databox?tab=inbox"
+        :href="`/admin/databox?tab=inbox${environment === 'test' ? '&environment=test' : ''}`"
         :class="btnOutline('neutral')"
         :data-test="`possibly-delivered-databox-${submissionId}`"
       >

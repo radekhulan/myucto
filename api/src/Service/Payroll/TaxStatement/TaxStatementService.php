@@ -29,6 +29,16 @@ final class TaxStatementService
 
     public const FORMS = [self::FORM_DEPENDENT_ACTIVITY, self::FORM_WITHHOLDING_TAX];
 
+    private const MONTH = [
+        1 => 'leden', 'únor', 'březen', 'duben', 'květen', 'červen',
+        'červenec', 'srpen', 'září', 'říjen', 'listopad', 'prosinec',
+    ];
+
+    private const IN_MONTH = [
+        1 => 'v lednu', 'v únoru', 'v březnu', 'v dubnu', 'v květnu', 'v červnu',
+        'v červenci', 'v srpnu', 'v září', 'v říjnu', 'v listopadu', 'v prosinci',
+    ];
+
     public function __construct(
         private readonly Connection $db,
         private readonly PayrollTaxStatementRepository $repository,
@@ -211,18 +221,18 @@ final class TaxStatementService
             $byMonth[$priorWithholding['month']]['withholding'] += $priorRemitted;
             if ($priorRemitted > 0) {
                 $withholdingWarnings[] = sprintf(
-                    'Řádek měsíce %d obsahuje ručně doplněnou srážkovou daň ze mzdy vyplacené mimo aplikaci. '
+                    'Řádek za měsíc výplaty %s obsahuje ručně doplněnou srážkovou daň ze mzdy vyplacené mimo aplikaci. '
                     . 'Aplikace ji uvádí jako odvedenou v plné výši, ověřte ji proti osobnímu daňovému účtu.',
-                    $priorWithholding['month'],
+                    self::MONTH[$priorWithholding['month']],
                 );
             }
         } elseif ($priorMonth !== null && !$this->hasRunBefore($supplierId, $year)) {
             $withholdingWarnings[] = sprintf(
                 'Vedení mezd v MyÚčtu začíná v roce %d. Srážková daň patří do měsíce výplaty, takže mzda '
-                . 'za předchozí měsíc vyplacená v měsíci %d mimo aplikaci v podkladu chybí. Pokud z ní byla '
+                . 'za předchozí měsíc vyplacená %s mimo aplikaci v podkladu chybí. Pokud z ní byla '
                 . 'daň sražena, doplňte částku a měsíc v části Srážková daň. Pokud nebyla, doplňte nulu.',
                 $year,
-                $priorMonth,
+                self::IN_MONTH[$priorMonth],
             );
         }
 
@@ -487,7 +497,7 @@ final class TaxStatementService
         }
         if (!is_numeric($value)) {
             throw new \DomainException(
-                'Zmrazený mzdový výsledek nenese ' . $label . ' jako číslo.',
+                'Uložený mzdový výsledek nenese ' . $label . ' jako číslo.',
             );
         }
         $amount = (int) $value;

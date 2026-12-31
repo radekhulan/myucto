@@ -62,16 +62,16 @@ final readonly class PayrollRiskySavingsRules
     public static function fromSnapshot(array $snapshot): self
     {
         if (($snapshot['schema'] ?? null) !== self::SNAPSHOT_SCHEMA) {
-            throw new InvalidArgumentException('Snapshot povinného spoření má neznámé schéma.');
+            throw new InvalidArgumentException('Podklad povinného spoření má neznámé schéma.');
         }
         foreach (['ruleset_id', 'ruleset_sha256', 'effective_from', 'rate', 'payment_due_rule'] as $key) {
             if (!is_string($snapshot[$key] ?? null)) {
-                throw new InvalidArgumentException("Snapshot povinného spoření nemá textové pole {$key}.");
+                throw new InvalidArgumentException("Podklad povinného spoření nemá textové pole {$key}.");
             }
         }
         foreach (['minimum_shift_eighths', 'payment_due_months_after_period'] as $key) {
             if (!is_int($snapshot[$key] ?? null)) {
-                throw new InvalidArgumentException("Snapshot povinného spoření nemá celočíselné pole {$key}.");
+                throw new InvalidArgumentException("Podklad povinného spoření nemá celočíselné pole {$key}.");
             }
         }
 
@@ -111,7 +111,7 @@ final readonly class PayrollRiskySavingsRules
         string $paymentDueRule,
     ): self {
         if ($rulesetId === '' || preg_match('/^[0-9a-f]{64}$/D', $rulesetSha256) !== 1) {
-            throw new InvalidArgumentException('Snapshot povinného spoření nemá platnou identitu rulesetu.');
+            throw new InvalidArgumentException('Podklad povinného spoření nemá platnou identitu rulesetu.');
         }
         $date = DateTimeImmutable::createFromFormat('!Y-m-d', $effectiveFrom);
         if ($date === false || $date->format('Y-m-d') !== $effectiveFrom) {

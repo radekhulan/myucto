@@ -121,12 +121,8 @@ final class PayrollEnforcementLiabilityMaterializer
                 $target = $targets[$reference] ?? null;
                 $previous = $prior[$reference] ?? null;
                 if ($target !== null && $previous !== null
-                    && (
-                        $target['recipient_reference']
-                            !== $previous['recipient_reference']
-                        || $target['target_snapshot']
-                            !== $previous['target_snapshot']
-                    )
+                    && $target['recipient_reference']
+                        !== $previous['recipient_reference']
                 ) {
                     throw new \DomainException(
                         'Ověřený účet příjemce srážky se proti předchozímu závazku '
@@ -149,7 +145,7 @@ final class PayrollEnforcementLiabilityMaterializer
                     ?? throw new \LogicException('Chybí příjemce závazku.');
                 $targetSnapshot = $target['target_snapshot']
                     ?? $previous['target_snapshot']
-                    ?? throw new \LogicException('Chybí snapshot příjemce.');
+                    ?? throw new \LogicException('Chybí podklad příjemce.');
                 $releaseEvidence = $target === null
                     ? ($previous['release_evidence'] ?? self::emptyReleaseEvidence())
                     : $target['release_evidence'];
@@ -189,6 +185,18 @@ final class PayrollEnforcementLiabilityMaterializer
                     $reference,
                 );
                 if ($existing !== null) {
+                    if (PayrollLiabilityTargetChange::isOnlyChange(
+                        $existing,
+                        PayrollEnforcementPaymentRepository::LIABILITY_KIND,
+                        $direction,
+                        $targetDueOn,
+                        $amount,
+                        $previousId,
+                        $sourceJson,
+                    )) {
+                        $ids[] = $existing['id'];
+                        continue;
+                    }
                     $this->assertReplay(
                         $existing,
                         $direction,
@@ -735,12 +743,13 @@ final class PayrollEnforcementLiabilityMaterializer
                     'target_snapshot' => $snapshot,
                 ];
             } elseif ($state[$reference]['recipient_reference']
-                    !== $row['recipient_reference']
-                || $state[$reference]['target_snapshot'] !== $snapshot
+                !== $row['recipient_reference']
             ) {
                 throw new \DomainException(
-                    'Řetězec exekučního závazku změnil zmrazený cíl.',
+                    'Řetězec exekučního závazku změnil uložený cíl.',
                 );
+            } else {
+                $state[$reference]['target_snapshot'] = $snapshot;
             }
             $state[$reference]['signed_minor'] = $this->add(
                 $state[$reference]['signed_minor'],

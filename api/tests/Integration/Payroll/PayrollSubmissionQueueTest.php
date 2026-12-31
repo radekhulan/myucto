@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Integration\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Payroll\Submission\PayrollDispatchCapabilityCatalog;
+use MyInvoice\Service\Payroll\Submission\PayrollSubmissionAbandonService;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionQueueService;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
@@ -158,6 +159,10 @@ final class PayrollSubmissionQueueTest extends TestCase
             'zahodit a podat znovu',
             (string) $row['dispatch']['blocked_reason'],
         );
+        self::assertTrue($row['awaiting_response']);
+        $summary = $this->queue->queue($this->supplierId, 'test', 200, 0)['summary'];
+        self::assertSame(1, $summary['waiting']);
+        self::assertSame(0, $summary['blocked'], 'Odeslané podání není nic, co by účetní měla dodělat.');
     }
 
     /**
@@ -401,6 +406,38 @@ final class PayrollSubmissionQueueTest extends TestCase
         self::assertNull($otherRow['registration_action']);
     }
 
+    /** Odmítnutá přihláška s novou náhradou by jinak lákala k duplicitnímu odeslání. */
+    public function testRejectedSubmissionLeavesTheQueueOnceReplaced(): void
+    {
+        $agenda = PayrollDispatchCapabilityCatalog::canonical('REGZEC25');
+        $seed = fn (string $status, int $employment): int => $this->seed(
+            $agenda,
+            $status,
+            dueOn: '2026-09-01',
+            subjectReference: 'payroll_employment:' . $employment,
+            sourceEventReference: 'payroll_employment_registration:' . $employment,
+        );
+        $rejected = $seed('rejected', 991);
+        self::assertNotNull($this->row($rejected));
+
+        $seed('ready', 992);
+        $seed('cancelled_in_time', 991);
+        self::assertNotNull($this->row($rejected), 'Cizí ani zrušené podání odmítnuté nenahrazuje.');
+
+        $rejectedAgain = $seed('rejected', 991);
+        self::assertNull($this->row($rejected), 'Z odmítnutých zůstává jen poslední.');
+        self::assertNotNull($this->row($rejectedAgain));
+
+        $new = $seed('ready', 991);
+        self::assertNull($this->row($rejectedAgain));
+        self::assertNotNull($this->row($new));
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('č. ' . $new);
+        \MyInvoice\Tests\Support\PayrollTestContainer::build()->get(PayrollSubmissionAbandonService::class)
+            ->abandon($this->supplierId, 'test', $rejected, 1, 'zkouška');
+    }
+
     private function key(): string
     {
         return 'queue-test-' . bin2hex(random_bytes(8));
@@ -468,12 +505,14 @@ final class PayrollSubmissionQueueTest extends TestCase
             $this->userId,
         ]);
 
+        $undecided = !in_array($status, ['rejected', 'cancelled_in_time'], true);
         $this->pdo->prepare(
             'INSERT INTO payroll_submissions
                 (supplier_id, environment, obligation_id, submission_kind,
                  channel, status, source_snapshot_hash, request_fingerprint,
-                 idempotency_key_hash, row_version, created_by)
-             VALUES (?, "test", ?, "regular", "vrep_apep", ?, ?, ?, ?, 1, ?)',
+                 idempotency_key_hash, row_version, created_by,
+                 submitted_at, decided_at)
+             VALUES (?, "test", ?, "regular", "vrep_apep", ?, ?, ?, ?, 1, ?, ?, ?)',
         )->execute([
             $this->supplierId,
             $obligationId,
@@ -482,6 +521,8 @@ final class PayrollSubmissionQueueTest extends TestCase
             str_repeat('b', 64),
             random_bytes(32),
             $this->userId,
+            $undecided && $status !== 'submitted' ? null : '2026-08-02 08:00:00',
+            $undecided ? null : '2026-08-02 09:00:00',
         ]);
 
         return (int) $this->pdo->lastInsertId();

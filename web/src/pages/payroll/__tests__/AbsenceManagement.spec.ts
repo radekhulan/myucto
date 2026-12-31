@@ -228,7 +228,7 @@ describe('AbsenceManagement', () => {
     m.leaveEntitlementCandidates.mockResolvedValue({
       items: [], total: 0, limit: 25, offset: 0,
     })
-    m.createAutomaticEntitlements.mockResolvedValue([])
+    m.createAutomaticEntitlements.mockResolvedValue({ entitlements: [{}], skipped: [] })
     m.averageCandidates.mockResolvedValue({
       items: [], total: 0, limit: 25, offset: 0,
     })
@@ -308,8 +308,13 @@ describe('AbsenceManagement', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="load-failed"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('payroll_absence.absences.empty')
+    expect(wrapper.text()).toContain('payroll_absence.absences.empty_employee')
     expect(wrapper.text()).not.toContain('payroll_absence.messages.load_failed_hint')
+    m.absencesPage.mockClear()
+    await wrapper.get('[data-test="absence-empty-show-all"]').trigger('click')
+    await flushPromises()
+    expect(m.absencesPage.mock.calls.at(-1)?.[2]).toBeUndefined()
+    expect(wrapper.find('[data-test="absence-empty-show-all"]').exists()).toBe(false)
   })
 
   /*
@@ -620,6 +625,29 @@ describe('AbsenceManagement', () => {
       13,
       expect.any(Object),
     )
+  })
+
+  it('předvybere jediný schválený průměr čtvrtletí, do kterého nepřítomnost patří', async () => {
+    m.routeQuery.employment = '12'
+    m.routeQuery.period = '2026-05'
+    const wrapper = mount(AbsenceManagement)
+    await flushPromises()
+
+    await wrapper.get('[data-test="absence-form"]').trigger('submit')
+    await flushPromises()
+    expect(m.createAbsence.mock.calls.at(-1)?.[0]).toMatchObject({ date_from: '2026-05-01', average_snapshot_id: 8 })
+    wrapper.unmount()
+  })
+
+  it('bez výběru nabídne zaměstnance, který v zobrazeném období pracuje', async () => {
+    const [first, second] = await m.context()
+    m.context.mockResolvedValue([{ ...first, start_date: '2026-06-01' }, { ...second, start_date: '2026-01-01' }])
+    m.routeQuery.period = '2026-05'
+    const wrapper = mount(AbsenceManagement)
+    await flushPromises()
+
+    expect(m.absencesPage).toHaveBeenLastCalledWith('2026-05-01', '2026-05-31', 13, expect.any(Object))
+    wrapper.unmount()
   })
 
   /*
@@ -1804,6 +1832,9 @@ describe('AbsenceManagement', () => {
       await wrapper.get('[data-test="tab-leave"]').trigger('click')
       expect(wrapper.find('[data-test="leave-person-required"]').exists()).toBe(true)
       expect(wrapper.text()).toContain('payroll_absence.person_required.leave')
+      // Výpočet nároku a převod zůstatků platí pro celou firmu, osoba k nim není potřeba.
+      expect(wrapper.find('[data-test="automatic-leave-entitlements"]').exists()).toBe(true)
+      expect(wrapper.find('[data-test="leave-entry-form"]').exists()).toBe(false)
       wrapper.unmount()
     })
 
@@ -2128,6 +2159,9 @@ describe('AbsenceManagement', () => {
       await wrapper.get('[data-test="tab-averages"]').trigger('click')
       await flushPromises()
 
+      // Schválený průměr, který odpovídá podkladům, nic doplnit nežádá.
+      expect(wrapper.get('[data-test="bulk-average-state-12"]').text()).toBe('payroll_absence.averages.bulk_settled')
+      expect(wrapper.text()).not.toContain('payroll_absence.averages.blockers.average_already_exists')
       await wrapper.get('[data-test="probable-select-minimum"]').trigger('click')
       expect(wrapper.get('[data-test="probable-apply"]').text()).toContain('payroll_absence.averages.probable_bulk.apply')
       // Bez odůvodnění se nic neodešle (§ 355 odst. 2 ZP).

@@ -64,7 +64,7 @@ final class PayrollAccidentInsuranceLiabilityMaterializer
      *
      * @var list<string>
      */
-    private const SOURCE_SCHEMA_REFERENCES = [
+    public const SOURCE_SCHEMA_REFERENCES = [
         self::SOURCE_SCHEMA_CAPPED,
         self::SOURCE_SCHEMA_CURRENT,
     ];
@@ -82,6 +82,59 @@ final class PayrollAccidentInsuranceLiabilityMaterializer
         private readonly PayrollHistoricalPeriodService $historical,
         private readonly PayrollTakeoverReader $takeovers,
     ) {}
+
+    /**
+     * Má firma za čtvrtletí končící tímto měsícem pojistné platit, ale závazek
+     * ještě nevznikl? Přehled plateb se na to ptá, protože chybějící pojistné
+     * v seznamu závazků samo o sobě není vidět.
+     */
+    public function isPending(int $supplierId, string $period): bool
+    {
+        $month = (int) substr($period, 5, 2);
+        if ($month % 3 !== 0) {
+            return false;
+        }
+        $periodStart = $period . '-01';
+        $quarterStart = sprintf('%s-%02d-01', substr($period, 0, 4), $month - 2);
+        $statement = $this->db->pdo()->prepare(
+            'SELECT COUNT(*) AS revisions,
+                    SUM(EXISTS (
+                      SELECT 1 FROM payroll_payment_liabilities liability
+                        JOIN payroll_run_revisions liability_revision
+                          ON liability_revision.supplier_id = liability.supplier_id
+                         AND liability_revision.id = liability.revision_id
+                       WHERE liability.supplier_id = run.supplier_id
+                         AND liability_revision.run_id = run.id
+                         AND liability.liability_kind = ?
+                         AND liability.liability_reference = ?
+                    )) AS prepared
+               FROM payroll_runs run
+               JOIN payroll_run_revisions revision
+                 ON revision.supplier_id = run.supplier_id
+                AND revision.run_id = run.id
+                AND revision.revision_no = run.current_revision_no
+              WHERE run.supplier_id = ? AND run.period_start = ?
+                AND revision.status = "approved"',
+        );
+        $statement->execute([
+            self::LIABILITY_KIND,
+            sprintf('accident-insurance:quarter:%s', substr($quarterStart, 0, 7)),
+            $supplierId,
+            $periodStart,
+        ]);
+        $row = $statement->fetch(\PDO::FETCH_ASSOC);
+        if ($row === false || (int) $row['revisions'] === 0 || (int) $row['prepared'] > 0) {
+            return false;
+        }
+        for ($offset = 0; $offset < 3; ++$offset) {
+            $monthStart = sprintf('%s-%02d-01', substr($period, 0, 4), $month - $offset);
+            if ($this->hasEmploymentRelationshipIn($supplierId, $monthStart)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /**
      * `posting` nese výsledek předpisu do deníku ({@see PayrollAccidentInsurancePosting}):
@@ -180,12 +233,12 @@ final class PayrollAccidentInsuranceLiabilityMaterializer
                 return ['liability_ids' => [], 'created_count' => 0, 'warnings' => []];
             }
 
-            $rate = $this->rates->effectiveOn($supplierId, $quarterStart);
+            $rate = $this->rates->forQuarter($supplierId, $quarterStart);
             if ($rate === null) {
                 throw new PayrollPaymentPreparationException(
                     'accident_rate_missing',
                     'Sazba zákonného pojištění odpovědnosti není nastavena. '
-                    . 'Doplňte ji v Nastavení mezd podle výměru pojišťovny.',
+                    . 'Určete ji podle převažující činnosti firmy v Nastavení mezd.',
                 );
             }
             $premiumMinor = $this->calculator->premiumMinor(
@@ -249,15 +302,6 @@ final class PayrollAccidentInsuranceLiabilityMaterializer
                     'Opravná revize nemá předchozí revizi.',
                 );
             }
-            if ($prior !== null
-                && ($prior['recipient_reference'] !== $target['recipient_reference']
-                    || $prior['target_snapshot'] !== $target['target_snapshot'])
-            ) {
-                throw new \DomainException(
-                    'Ověřený cíl zákonného pojištění odpovědnosti se proti '
-                    . 'předchozímu závazku změnil.',
-                );
-            }
             $priorSigned = $prior['signed_minor'] ?? 0;
             $delta = $premiumMinor - $priorSigned;
             if ($delta === 0) {
@@ -288,13 +332,21 @@ final class PayrollAccidentInsuranceLiabilityMaterializer
                 $reference,
             );
             if ($existing !== null) {
-                if (($existing['direction'] ?? null) !== $direction
+                if (!PayrollLiabilityTargetChange::isOnlyChange(
+                    $existing,
+                    self::LIABILITY_KIND,
+                    $direction,
+                    $dueOn,
+                    $amount,
+                    $prior['latest_id'] ?? null,
+                    $sourceJson,
+                ) && (($existing['direction'] ?? null) !== $direction
                     || ($existing['amount_minor'] ?? null) !== $amount
                     || !is_string($existing['source_snapshot_hash'] ?? null)
                     || !hash_equals($existing['source_snapshot_hash'], $sourceHash)
                     || !is_string($existing['idempotency_key_hash'] ?? null)
                     || !hash_equals($existing['idempotency_key_hash'], $idempotencyHash)
-                ) {
+                )) {
                     if (!$this->wasBuiltOnCappedBase($existing)
                         && !$this->wasBuiltWithoutTakeoverBase($existing)
                     ) {
@@ -308,7 +360,7 @@ final class PayrollAccidentInsuranceLiabilityMaterializer
                                 . 'vyměřovacího základu (roční maximum podle § 15a). '
                                 . 'Zákonné pojištění odpovědnosti se počítá ze základu '
                                 . 'bez ročního maxima, takže je předepsaná částka nižší, '
-                                . 'než má být. Rozdíl doplňte opravnou revizí — přepsat '
+                                . 'než má být. Rozdíl doplňte opravnou revizí; přepsat '
                                 . 'už předepsaný závazek na místě by smazalo stopu, '
                                 . 'podle které se dohledá, co se pojišťovně poslalo.',
                         default =>
@@ -958,12 +1010,9 @@ final class PayrollAccidentInsuranceLiabilityMaterializer
                     'latest_id' => $row['id'],
                     'target_snapshot' => $target,
                 ];
-            } elseif ($state['recipient_reference'] !== $row['recipient_reference']
-                || $state['target_snapshot'] !== $target
-            ) {
-                throw new \DomainException(
-                    'Řetězec zákonného pojištění odpovědnosti změnil zmrazený cíl.',
-                );
+            } else {
+                $state['recipient_reference'] = $row['recipient_reference'];
+                $state['target_snapshot'] = $target;
             }
             $signed = $row['direction'] === 'outgoing'
                 ? $row['amount_minor']

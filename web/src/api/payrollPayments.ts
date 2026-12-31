@@ -21,6 +21,8 @@ export interface PayrollPaymentLiability {
   liability_kind: string
   direction: 'outgoing' | 'incoming'
   recipient_kind: 'bank' | 'cash'
+  /** Mzda je schválená v hotovosti, karta osoby už má výplatu na účet. */
+  payout_changed_to_bank?: boolean
   payment_target_status: 'ready'
   payment_target_masked: string | null
   batch_eligibility: 'ready' | 'blocked'
@@ -64,6 +66,8 @@ export interface PayrollPaymentLiabilityList {
     allocated_minor: number
     settled_minor: number
   }
+  /** Čtvrtletí končí tímto měsícem a závazek zákonného pojištění ještě nevznikl. */
+  accident_insurance_pending?: boolean
   limit: number
   offset: number
 }
@@ -151,6 +155,13 @@ export interface PayrollPaymentBatchDiscardResult {
   replayed: boolean
 }
 
+export interface PayrollCashPayoutResult {
+  documents: { id: number; doc_number: string | null; employee_name: string; amount_minor: number }[]
+  /** Zaměstnanci bez dokladu, protože účet mzdy nejde určit. */
+  skipped: string[]
+  warnings: string[]
+}
+
 export interface PayrollPaymentBatchRescheduleResult {
   discarded_batch_id: number
   handover_state: PayrollPaymentBatchHandoverState
@@ -203,6 +214,7 @@ export interface PayrollPaymentAllocation {
   direction: 'outgoing' | 'incoming'
   currency_code: string
   employee_name: string | null
+  recipient_name: string | null
   amount_minor: number
   settled_minor: number
   remaining_minor: number
@@ -216,6 +228,7 @@ export interface PayrollIncomingRefundLiability {
   due_on: string
   currency_code: string
   employee_name: string | null
+  recipient_name: string | null
   amount_minor: number
   settled_minor: number
   remaining_minor: number
@@ -271,6 +284,7 @@ export interface PayrollPaymentMatch {
   allocation_direction: 'outgoing' | 'incoming'
   allocation_currency_code: string
   employee_name: string | null
+  recipient_name: string | null
   reversible_minor: number
   created_at: string
 }
@@ -367,6 +381,8 @@ export const payrollPaymentsApi = {
     payment_date?: string
     /** Datum po splatnosti projde jen s výslovným potvrzením. */
     accept_late_payment?: boolean
+    /** Otisk změny účtu nebo symbolů, kterou uživatel potvrdil. */
+    confirmed_target_change?: string
   }) =>
     api.post<PayrollPaymentBatchResult>(
       '/payroll/payments/batches',
@@ -381,11 +397,18 @@ export const payrollPaymentsApi = {
       `/payroll/payments/batches/${batchId}/discard`,
       payload,
     ).then(response => response.data),
+  /** Hotovostní dávka: zaúčtované výdajové doklady a jejich spárování. */
+  cashPayout: (batchId: number, payload: { register_id: number; paid_on: string }) =>
+    api.post<PayrollCashPayoutResult>(
+      `/payroll/payments/batches/${batchId}/cash-payout`,
+      payload,
+    ).then(response => response.data),
   /** Nové datum úhrady = zahodit dávku a sestavit ze stejných závazků novou. */
   rescheduleBatch: (batchId: number, payload: {
     payment_date: string
     accept_late_payment: boolean
     confirm_bank_cancellation: boolean
+    confirmed_target_change?: string
   }) =>
     api.post<PayrollPaymentBatchRescheduleResult>(
       `/payroll/payments/batches/${batchId}/reschedule`,

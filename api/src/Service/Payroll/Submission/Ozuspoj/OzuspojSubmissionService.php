@@ -184,7 +184,7 @@ final readonly class OzuspojSubmissionService
             )) {
                 throw new OzuspojException(
                     'ozuspoj_artifact_mismatch',
-                    'Otisk uloženého artefaktu neodpovídá zmrazenému XML OZUSPOJ.',
+                    'Otisk uloženého souboru neodpovídá uloženému XML OZUSPOJ.',
                 );
             }
             $validated = $this->submissions->transition(

@@ -210,7 +210,7 @@ final class PayrollAnnualDocumentRepository
                 || !hash_equals((string) $existing['snapshot_hash'], (string) $record['snapshot_hash'])
             ) {
                 throw new \RuntimeException(
-                    'Roční zdrojový snapshot koliduje s jinou revizí.',
+                    'Roční zdrojový podklad koliduje s jinou revizí.',
                     previous: $exception,
                 );
             }
@@ -236,7 +236,7 @@ final class PayrollAnnualDocumentRepository
         }
 
         return $this->find((int) $record['supplier_id'], $annualRevisionId)
-            ?? throw new \RuntimeException('Roční zdrojový snapshot nelze načíst.');
+            ?? throw new \RuntimeException('Roční zdrojový podklad nelze načíst.');
     }
 
     /** @return list<array<string,mixed>> */

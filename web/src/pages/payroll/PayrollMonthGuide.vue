@@ -234,6 +234,7 @@ function factLines(step: PayrollMonthGuideStep): string[] {
       if (facts.hoz_open !== null && facts.hoz_open !== undefined) {
         lines.push(t('payroll.month_guide.facts.hoz', { count: facts.hoz_open }))
       }
+      if ((facts.hoz_missing ?? 0) > 0) lines.push(t('payroll.month_guide.facts.hoz_missing', { count: facts.hoz_missing }))
       if ((facts.hoz_waiting ?? 0) > 0) lines.push(t('payroll.month_guide.facts.hoz_waiting', { count: facts.hoz_waiting }))
       break
     case 'check':

@@ -3020,6 +3020,76 @@ final class PayrollEnforcementApiTest extends TestCase
     }
 
     /**
+     * § 282 o. s. ř.: plátce sráží od doručení nařízení, i když ještě neví, kam
+     * peníze poslat. Chybějící účet příjemce smí zastavit odesílání, ne srážení.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('activationPaths')]
+    public function testWithholdingStartsWithoutRecipientAccount(bool $bulk): void
+    {
+        $caseId = PayrollTimeValue::int($this->createCase($this->employeeId)['id'] ?? null, 'id');
+        $this->recordDocumentedRecipient($caseId, withInstruction: false);
+        $this->repository->addClaim($this->supplierId, $caseId, [
+            'legal_basis' => 'statutory',
+            'category' => 'non_priority',
+            'outstanding_minor_units' => 100_000,
+            'maintenance_weight_minor_units' => null,
+            'first_payer_delivered_on' => '2026-05-20',
+            'order_issued_on' => '2026-05-19',
+            'legal_title_verified' => true,
+            'order_or_notice_delivered' => true,
+            'priority_classification_verified' => true,
+            'agreement_verified' => false,
+            'due_monetary_claim_verified' => true,
+        ]);
+        $row = $this->db->pdo()->prepare(
+            'SELECT status, recipient_verified, row_version FROM payroll_enforcement_cases WHERE supplier_id = ? AND id = ?',
+        );
+        $case = function () use ($row, $caseId): array {
+            $row->execute([$this->supplierId, $caseId]);
+
+            return (array) $row->fetch(\PDO::FETCH_ASSOC);
+        };
+        if ($bulk) {
+            $service = new \MyInvoice\Service\Payroll\Garnishment\EnforcementBulkActivationService(
+                $this->db,
+                $this->repository,
+                $this->lifecycle,
+            );
+            $result = $service->activate(
+                $this->supplierId,
+                [['case_id' => $caseId, 'row_version' => (int) $case()['row_version']]],
+                $this->userId,
+            );
+            self::assertSame('activated', $result[0]['status'], (string) $result[0]['message']);
+        } else {
+            $this->repository->updateCaseEvidence(
+                $this->supplierId, $caseId, true, false, (int) $case()['row_version'], $this->userId,
+            );
+            $this->transition(
+                $caseId,
+                'mark_final',
+                (int) $case()['row_version'],
+                $this->document($this->supplierId, str_repeat('a', 64)),
+            );
+        }
+        self::assertSame('withhold_and_hold', $case()['status']);
+        self::assertSame(0, (int) $case()['recipient_verified']);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('platební instrukci');
+        $this->repository->updateCaseEvidence(
+            $this->supplierId, $caseId, true, true, (int) $case()['row_version'], $this->userId,
+        );
+    }
+
+    /** @return iterable<string,array{bool}> */
+    public static function activationPaths(): iterable
+    {
+        yield 'jednotlivě v detailu případu' => [false];
+        yield 'hromadným ověřením' => [true];
+    }
+
+    /**
      * Převzaté exekuce čekají na ověření a běh sráží 0 Kč (C-9). Hromadné
      * ověření zahájí srážení u případu s doloženými stranami a instrukcí
      * příjemce; případ bez nich nechá čekat a řekne proč.
@@ -3101,6 +3171,7 @@ final class PayrollEnforcementApiTest extends TestCase
     private function recordDocumentedRecipient(
         int $caseId,
         string $effectiveFrom = '2026-05-20',
+        bool $withInstruction = true,
     ): void
     {
         if (!isset($this->legalRecipientDocumentId)) {
@@ -3149,6 +3220,9 @@ final class PayrollEnforcementApiTest extends TestCase
             'Syntetický oprávněný', 'SYNTH-BENEFICIARY',
             $this->legalRecipientDocumentId, $hash, $this->userId,
         ]);
+        if (!$withInstruction) {
+            return;
+        }
         $beneficiaryId = (int) $this->db->pdo()->lastInsertId();
         $this->db->pdo()->prepare(
             'INSERT INTO payroll_enforcement_recipient_instructions

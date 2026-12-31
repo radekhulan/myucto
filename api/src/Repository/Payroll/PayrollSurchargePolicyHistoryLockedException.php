@@ -27,7 +27,7 @@ namespace MyInvoice\Repository\Payroll;
 final class PayrollSurchargePolicyHistoryLockedException extends \DomainException
 {
     public function __construct(
-        string $message = 'Uzavřenou ani překrytou verzi zásady příplatků nelze měnit — mzdy spočítané podle ní na ni dál ukazují. Založte místo toho novou verzi.',
+        string $message = 'Uzavřenou ani překrytou verzi zásady příplatků nelze měnit; mzdy spočítané podle ní na ni dál ukazují. Založte místo toho novou verzi.',
     ) {
         parent::__construct($message);
     }

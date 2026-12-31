@@ -113,7 +113,7 @@ final readonly class JmhzEldpEvidenceSnapshotService
         }
         $idempotencyKey = trim($idempotencyKey);
         if ($idempotencyKey === '' || strlen($idempotencyKey) > 190) {
-            throw new \InvalidArgumentException('Idempotency klíč musí mít 1 až 190 bajtů.');
+            throw new \InvalidArgumentException('Klíč požadavku musí mít 1 až 190 bajtů.');
         }
         $idempotencyHash = hash('sha256', $idempotencyKey, true);
         $confirmationFingerprint = $this->confirmationFingerprint(
@@ -159,7 +159,7 @@ final readonly class JmhzEldpEvidenceSnapshotService
                     throw new JmhzEldpEvidenceException('jmhz_eldp_idempotency_scope_mismatch', 'Opakování ELDP neodpovídá původnímu rozsahu.');
                 }
                 if (!hash_equals((string) ($claim['confirmation_fingerprint'] ?? ''), $confirmationFingerprint)) {
-                    throw new JmhzEldpEvidenceException('jmhz_eldp_idempotency_payload_mismatch', 'Idempotentní opakování ELDP má jiný obsah potvrzení.');
+                    throw new JmhzEldpEvidenceException('jmhz_eldp_idempotency_payload_mismatch', 'Opakovaný požadavek ELDP má jiný obsah potvrzení.');
                 }
                 $snapshotId = $claim['evidence_snapshot_id'] ?? null;
                 if (!is_int($snapshotId)) {
@@ -217,7 +217,7 @@ final readonly class JmhzEldpEvidenceSnapshotService
             if ($existing !== null) {
                 $payload = $this->verifyStored($existing);
                 if (!hash_equals((string) $existing['request_fingerprint'], $requestFingerprint)) {
-                    throw new JmhzEldpEvidenceException('jmhz_eldp_scope_already_frozen', 'ELDP tohoto vztahu je již zmrazené s jiným obsahem.');
+                    throw new JmhzEldpEvidenceException('jmhz_eldp_scope_already_frozen', 'ELDP tohoto vztahu je již uzamčené s jiným obsahem.');
                 }
                 $this->repository->bindClaim($supplierId, $environment, $idempotencyHash, (int) $existing['id']);
                 return ['stored' => $existing, 'payload' => $payload, 'created' => false];
@@ -424,7 +424,7 @@ final readonly class JmhzEldpEvidenceSnapshotService
         if (!is_string($manifestJson) || !is_string($manifestHash)
             || !hash_equals($manifestHash, hash('sha256', $manifestJson))
         ) {
-            throw new JmhzEldpEvidenceException('jmhz_eldp_hash_mismatch', 'Otisk manifestu ELDP nesouhlasí.');
+            throw new JmhzEldpEvidenceException('jmhz_eldp_hash_mismatch', 'Otisk soupisu ELDP nesouhlasí.');
         }
         $manifest = json_decode($manifestJson, true, flags: JSON_THROW_ON_ERROR);
         if (!is_array($manifest) || array_is_list($manifest)
@@ -436,7 +436,7 @@ final readonly class JmhzEldpEvidenceSnapshotService
             || ($stored['section_count'] ?? null) !== 1
             || ($manifest['snapshot_fingerprint'] ?? null) !== ($stored['snapshot_fingerprint'] ?? null)
         ) {
-            throw new JmhzEldpEvidenceException('jmhz_eldp_hash_mismatch', 'Manifest ELDP není kanonický nebo úplný.');
+            throw new JmhzEldpEvidenceException('jmhz_eldp_hash_mismatch', 'Soupis ELDP není kanonický nebo úplný.');
         }
         $scope = $manifest['scope'] ?? null;
         if (!is_array($scope) || array_is_list($scope)
@@ -464,7 +464,7 @@ final readonly class JmhzEldpEvidenceSnapshotService
             (string) $stored['snapshot_fingerprint'],
             $this->sensitiveData->keyedFingerprint($plaintext, 'jmhz-eldp-evidence', (int) $stored['supplier_id']),
         )) {
-            throw new JmhzEldpEvidenceException('jmhz_eldp_hash_mismatch', 'Citlivý snapshot ELDP má jiný otisk.');
+            throw new JmhzEldpEvidenceException('jmhz_eldp_hash_mismatch', 'Citlivý podklad ELDP má jiný otisk.');
         }
         $payload = json_decode($plaintext, true, flags: JSON_THROW_ON_ERROR);
         if (!is_array($payload) || array_is_list($payload)
@@ -476,7 +476,7 @@ final readonly class JmhzEldpEvidenceSnapshotService
             // Dvě sekce má jen měsíc, ve kterém zaměstnanec dovršil důchodový věk.
             || !in_array(count($payload['eldp_sections'] ?? []), [1, 2], true)
         ) {
-            throw new JmhzEldpEvidenceException('jmhz_eldp_hash_mismatch', 'Citlivý snapshot ELDP neodpovídá manifestu.');
+            throw new JmhzEldpEvidenceException('jmhz_eldp_hash_mismatch', 'Citlivý podklad ELDP neodpovídá soupisu.');
         }
         $payloadEvidence = $payload['source_evidence'] ?? null;
         $manifestEvidence = $manifest['source_evidence'] ?? null;
@@ -489,7 +489,7 @@ final readonly class JmhzEldpEvidenceSnapshotService
                 'work_summary_sha256' => $payloadEvidence['work_summary_sha256'] ?? null,
             ]) !== CanonicalJson::encode($manifestEvidence)
         ) {
-            throw new JmhzEldpEvidenceException('jmhz_eldp_hash_mismatch', 'Provenance ELDP neodpovídá manifestu.');
+            throw new JmhzEldpEvidenceException('jmhz_eldp_hash_mismatch', 'Provenance ELDP neodpovídá soupisu.');
         }
         $expectedRequest = hash('sha256', CanonicalJson::encode([
             'schema_reference' => self::REQUEST_SCHEMA,

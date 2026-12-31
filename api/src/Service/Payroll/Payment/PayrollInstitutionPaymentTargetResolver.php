@@ -210,7 +210,7 @@ final class PayrollInstitutionPaymentTargetResolver
             '%s nemá k %s ověřený účinný účet pod kódem „%s" (%s)%s'
             . ' Zadejte a ověřte v Nastavení mezd → Účty institucí účet'
             . ' s kódem instituce „%s", nebo tento kód opravte u účtu, který'
-            . ' už tam je. Jiný účet aplikace použít nesmí — u tohoto typu'
+            . ' už tam je. Jiný účet aplikace použít nesmí; u tohoto typu'
             . ' instituce kód říká, komu se platí.',
             $institutionLabel,
             $effectiveOn,

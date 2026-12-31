@@ -132,6 +132,41 @@ final class PayrollSicknessNempriPreviewTest extends TestCase
         self::assertStringNotContainsString('1234567890', $xml);
     }
 
+    /** ÚSSZ podle těchto údajů sráží z dávky, evidované srážky proto případ převezme sám. */
+    public function testNewCaseTakesOverRecordedEnforcementAndInsolvency(): void
+    {
+        [$employeeId, $employmentId] = $this->employee();
+        $pdo = $this->db->pdo();
+        $flags = function (string $from, array $input = []) use ($employmentId): array {
+            $case = $this->service(SicknessCaseService::class)->create(
+                $this->supplierId, 'test', $employmentId, 'NEM',
+                ['incapacity_from' => $from, 'incapacity_to' => $from, ...$input],
+                $this->userId,
+            );
+
+            return [(int) $case['enforcement'], (int) $case['insolvency']];
+        };
+
+        self::assertSame([0, 0], $flags('2026-02-02'));
+
+        $pdo->prepare(
+            "INSERT INTO payroll_enforcement_cases (supplier_id, employee_id, case_key, case_kind, status, effective_from)
+             VALUES (?, ?, 'synthetic-order', 'enforcement', 'remit', '2026-02-03')"
+        )->execute([$this->supplierId, $employeeId]);
+        $pdo->prepare(
+            "INSERT INTO payroll_enforcement_person_month_evidence (supplier_id, employee_id, period_start, insolvency_mode, updated_by)
+             VALUES (?, ?, '2026-03-01', 'approved_standard', ?)"
+        )->execute([$this->supplierId, $employeeId, $this->userId]);
+
+        self::assertSame([0, 0], $flags('2026-02-01'));
+        self::assertSame([1, 0], $flags('2026-02-04'));
+        self::assertSame([1, 1], $flags('2026-03-04'));
+        self::assertSame([0, 1], $flags('2026-03-06', ['enforcement' => false]));
+
+        $pdo->prepare("UPDATE payroll_enforcement_cases SET status = 'paid' WHERE supplier_id = ?")->execute([$this->supplierId]);
+        self::assertSame([0, 1], $flags('2026-03-09'));
+    }
+
     public function testCareBenefitCaseBuildsCompleteSubmission(): void
     {
         [$employeeId, $employmentId] = $this->employee();

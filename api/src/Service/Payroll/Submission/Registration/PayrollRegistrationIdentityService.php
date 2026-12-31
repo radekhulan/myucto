@@ -193,7 +193,7 @@ final readonly class PayrollRegistrationIdentityService
                  */
                 throw new \InvalidArgumentException(self::fieldMessage(
                     'employment.actual_start_on',
-                    'chybí. Registrace se zmrazuje právě k tomuhle dni, '
+                    'chybí. Registrace se uzamyká právě k tomuhle dni, '
                     . 'takže bez data nástupu se formulář nedá otevřít.',
                 ));
             }
@@ -459,7 +459,7 @@ final readonly class PayrollRegistrationIdentityService
                 . 'zmrazuje. ' . self::REOPEN_FORM . ' (effective_on)',
             );
         }
-        $this->date($effectiveOn, 'Den, ke kterému se registrace zmrazuje,');
+        $this->date($effectiveOn, 'Den, ke kterému se registrace uzamyká,');
         unset($input['row_version'], $input['created_at'], $input['reference_hash']);
 
         return $this->repository->transaction(function () use (
@@ -490,7 +490,7 @@ final readonly class PayrollRegistrationIdentityService
                     'registration_regzec_a1_source_scope_mismatch',
                     'Datum nástupu se mezitím na kartě pracovního vztahu '
                     . 'změnilo, takže otevřený formulář míří na jiný den, než '
-                    . 'ke kterému se registrace zmrazuje. '
+                    . 'ke kterému se registrace uzamyká. '
                     . self::REOPEN_FORM . ' Rozepsané změny se pak uloží '
                     . 'ke správnému dni.',
                 );
@@ -721,7 +721,7 @@ final readonly class PayrollRegistrationIdentityService
                         'code' => 'registration_regzec_a1_start_date_missing',
                         'message' => self::fieldMessage(
                             'employment.actual_start_on',
-                            'chybí. Registrace se zmrazuje právě k tomuhle '
+                            'chybí. Registrace se uzamyká právě k tomuhle '
                             . 'dni, takže bez data nástupu kontrolu dokončit '
                             . 'nejde.',
                             false,
@@ -3289,13 +3289,13 @@ final readonly class PayrollRegistrationIdentityService
             );
         } catch (\JsonException $exception) {
             throw new \RuntimeException(
-                'Autoritativní profil REGZEC A1 není platný JSON.',
+                'Údaje pro přihlášku REGZEC A1 nejsou platný JSON.',
                 previous: $exception,
             );
         }
         if (!is_array($profile) || array_is_list($profile)) {
             throw new \RuntimeException(
-                'Autoritativní profil REGZEC A1 nemá platný objekt.',
+                'Údaje pro přihlášku REGZEC A1 nemají platnou strukturu.',
             );
         }
         // Profil uložený 3. až 11. 11. 2026 pro nástup v roce 2027 mohl nést

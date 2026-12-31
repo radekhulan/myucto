@@ -102,7 +102,7 @@ final class PayrollInsolvencyDepositRunTest extends TestCase
             'valid_from' => '2026-01-01',
             'valid_to' => null,
             'source_kind' => 'official_document',
-            'source_reference' => 'synthetic:insolvency-administrator',
+            'source_reference' => '',
             'verified_on' => date('Y-m-d'),
         ], $this->actorId);
         $documentId = $this->decisionDocument();

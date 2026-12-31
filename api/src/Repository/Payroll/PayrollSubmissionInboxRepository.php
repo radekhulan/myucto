@@ -134,7 +134,7 @@ final class PayrollSubmissionInboxRepository
      *   subject_type:string,subject_reference:string,period_start:string,
      *   period_end:string,source_event_type:string,
      *   earliest_submission_on:string,due_on:string,
-     *   submission_id:?int,submission_status:?string,
+     *   submission_id:?int,submission_status:?string,rejection_settled:bool,
      *   inbox_id:?int,inbox_problem_kind:?string,
      *   inbox_escalation_level:?string,inbox_status:?string,
      *   inbox_row_version:?int,inbox_snoozed_until:?string
@@ -176,7 +176,7 @@ final class PayrollSubmissionInboxRepository
      *   subject_type:string,subject_reference:string,period_start:string,
      *   period_end:string,source_event_type:string,
      *   earliest_submission_on:string,due_on:string,
-     *   submission_id:?int,submission_status:?string,
+     *   submission_id:?int,submission_status:?string,rejection_settled:bool,
      *   inbox_id:?int,inbox_problem_kind:?string,
      *   inbox_escalation_level:?string,inbox_status:?string,
      *   inbox_row_version:?int,inbox_snoozed_until:?string
@@ -196,6 +196,7 @@ final class PayrollSubmissionInboxRepository
                     deadline.earliest_submission_on, deadline.due_on,
                     latest_submission.id AS submission_id,
                     latest_submission.status AS submission_status,
+                    ' . PayrollSubmissionRepository::LATEST_REJECTION_SETTLED_SQL . ' AS rejection_settled,
                     inbox.id AS inbox_id,
                     inbox.problem_kind AS inbox_problem_kind,
                     inbox.escalation_level AS inbox_escalation_level,
@@ -258,7 +259,7 @@ final class PayrollSubmissionInboxRepository
 
         $result = [];
         while (($row = $statement->fetch(PDO::FETCH_ASSOC)) !== false) {
-            $row = self::associativeRow($row, 'kandidáta pro inbox');
+            $row = self::associativeRow($row, 'kandidáta pro přehled povinností');
             $result[] = [
                 'obligation_id' => self::integer($row, 'obligation_id'),
                 'obligation_status' => self::string(
@@ -287,6 +288,7 @@ final class PayrollSubmissionInboxRepository
                     $row,
                     'submission_status',
                 ),
+                'rejection_settled' => self::integer($row, 'rejection_settled') === 1,
                 'inbox_id' => self::nullableInteger($row, 'inbox_id'),
                 'inbox_problem_kind' => self::nullableString(
                     $row,
@@ -369,7 +371,7 @@ final class PayrollSubmissionInboxRepository
         ]);
         if ($statement->rowCount() !== 1) {
             throw new PayrollSubmissionConflictException(
-                'Položka inboxu se mezitím změnila.',
+                'Položka přehledu povinností se mezitím změnila.',
             );
         }
     }
@@ -398,7 +400,7 @@ final class PayrollSubmissionInboxRepository
         ]);
         if ($statement->rowCount() !== 1) {
             throw new PayrollSubmissionConflictException(
-                'Položka inboxu se mezitím změnila.',
+                'Položka přehledu povinností se mezitím změnila.',
             );
         }
     }
@@ -421,7 +423,7 @@ final class PayrollSubmissionInboxRepository
         $statement->execute([$supplierId, $itemId, $expectedRowVersion]);
         if ($statement->rowCount() !== 1) {
             throw new PayrollSubmissionConflictException(
-                'Položka inboxu se mezitím změnila.',
+                'Položka přehledu povinností se mezitím změnila.',
             );
         }
     }
@@ -448,7 +450,7 @@ final class PayrollSubmissionInboxRepository
         if ($row === false) {
             return null;
         }
-        $row = self::associativeRow($row, 'položku inboxu');
+        $row = self::associativeRow($row, 'položku přehledu povinností');
 
         return [
             'id' => self::integer($row, 'id'),
@@ -493,7 +495,7 @@ final class PayrollSubmissionInboxRepository
         ]);
         if ($statement->rowCount() !== 1) {
             throw new PayrollSubmissionConflictException(
-                'Položka inboxu se mezitím změnila.',
+                'Položka přehledu povinností se mezitím změnila.',
             );
         }
     }
@@ -526,7 +528,7 @@ final class PayrollSubmissionInboxRepository
         ]);
         if ($statement->rowCount() !== 1) {
             throw new PayrollSubmissionConflictException(
-                'Položka inboxu se mezitím změnila.',
+                'Položka přehledu povinností se mezitím změnila.',
             );
         }
     }
@@ -643,7 +645,7 @@ final class PayrollSubmissionInboxRepository
             'snoozed' => 0,
         ];
         while (($row = $statement->fetch(PDO::FETCH_ASSOC)) !== false) {
-            $row = self::associativeRow($row, 'souhrn inboxu');
+            $row = self::associativeRow($row, 'souhrn přehledu povinností');
             $count = self::integer($row, 'item_count');
             $summary['total'] += $count;
             $status = self::string($row, 'status');
@@ -667,7 +669,7 @@ final class PayrollSubmissionInboxRepository
      */
     private static function item(mixed $raw): array
     {
-        $row = self::associativeRow($raw, 'položku inboxu');
+        $row = self::associativeRow($raw, 'položku přehledu povinností');
 
         return [
             'id' => self::integer($row, 'id'),

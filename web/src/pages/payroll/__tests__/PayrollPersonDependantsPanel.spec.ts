@@ -103,9 +103,9 @@ function response(overrides: Partial<PayrollDependantsResponse> = {}): PayrollDe
   }
 }
 
-function mountPanel(canWrite = true) {
+function mountPanel(canWrite = true, props: { employmentStartsOn?: string } = {}) {
   return mount(PayrollPersonDependantsPanel, {
-    props: { personId: 21, canWrite },
+    props: { personId: 21, canWrite, ...props },
     global: { stubs: { ActionBar: true, SearchableSelect: true } },
   })
 }
@@ -409,14 +409,23 @@ describe('PayrollPersonDependantsPanel', () => {
       mocks.personDependants.mockResolvedValue(base)
     }
 
-    async function openNewClaim() {
+    async function openNewClaim(props: { employmentStartsOn?: string } = {}) {
       mocks.createPersonDependantClaim.mockResolvedValue(response())
-      const wrapper = mountPanel()
+      const wrapper = mountPanel(true, props)
       await flushPromises()
       await wrapper.find('tbody [aria-expanded]').trigger('click')
       await wrapper.find('[data-test="add-claim-7"]').trigger('click')
       return wrapper
     }
+
+    it('nárok u dřív narozeného dítěte předvyplní od měsíce nástupu a dítě bez nároku označí', async () => {
+      withChild({ birth_date: '2015-05-12', existence_from: '2015-05-12' })
+      const wrapper = await openNewClaim({ employmentStartsOn: '2026-12-14' })
+
+      expect(wrapper.find('[data-test="no-claim-7"]').exists()).toBe(true)
+      expect((wrapper.find('[data-test="claim-effective-from"]').element as HTMLInputElement).value)
+        .toBe('01. 12. 2026')
+    })
 
     it('dítě narozené 15. 5. má nárok předvyplněný od května', async () => {
       withChild({ birth_date: '2026-05-15', existence_from: '2026-05-15' })

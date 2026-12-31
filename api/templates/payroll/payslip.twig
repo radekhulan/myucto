@@ -56,7 +56,7 @@
         </td>
         <td style="width:30%;">
             <div class="period-label">Mzdové období</div>
-            <div class="period">{{ period }}</div>
+            <div class="period">{{ period_label }}</div>
         </td>
     </tr>
 </table>
@@ -75,7 +75,7 @@
 <table class="grid">
     {% if s.has_time %}
     <tr>
-        {{ ui.pair('Kalendářní dny', t.calendar_days is null ? '—' : t.calendar_days ~ ' d') }}
+        {{ ui.pair('Kalendářní dny', t.calendar_days is null or t.calendar_days == 0 ? '—' : t.calendar_days ~ ' d') }}
         {{ ui.pair('Fond pracovní doby', t.fund_millihours|hours ~ ' h') }}
         {{ ui.pair('Odpracováno', (t.worked_days is null ? '—' : t.worked_days ~ ' d') ~ ' / ' ~ t.worked_millihours|hours ~ ' h', true) }}
     </tr>
@@ -191,7 +191,11 @@
         {% else %}
         {{ ui.empty() }}
         {% endif %}
+        {% if separate_tax_line and s and s.separate_base_minor_units %}
+        {{ ui.pair('Samostatný základ daně', s.separate_base_minor_units|minor_money) }}
+        {% else %}
         {{ ui.empty() }}
+        {% endif %}
         {% if non_cash_line %}
         {{ ui.pair('Nepeněžní plnění mimo výplatu', non_cash_line.amount_minor_units|minor_money, true) }}
         {% else %}
@@ -248,7 +252,7 @@
 {% if visible_claims %}
 <pagebreak />
 <div class="title">Rozpis hodinových nároků</div>
-<div class="employer">{{ employee.display_name }} · {{ period }}</div>
+<div class="employer">{{ employee.display_name }} · {{ period_label }}</div>
 <p>Úplné nároky za pracovní období. V části Složky mzdy jsou skutečně zúčtované částky, při opravě pouze jejich rozdíl. Částky úseků jsou analytické; nárok se zaokrouhluje jednou za měsíc a druh nároku.</p>
 {% for claim in visible_claims %}
 <div class="section">{{ claim.label }} · {{ claim.work_period_start|slice(0, 7) }}</div>

@@ -470,7 +470,7 @@ final class PayrollRunPaymentCommandsTest extends TestCase
             PayrollHealthInsuranceLiabilityMaterializer::class,
         );
         $health->method('materialize')->willThrowException(
-            new \DomainException('Revize nemá neměnný výsledek zdravotního pojištění.'),
+            new \DomainException('Revize nemá uložený výsledek zdravotního pojištění.'),
         );
         $service = $this->commandService(paymentPreparation: $this->preparation(
             healthInsurance: $health,
@@ -737,6 +737,9 @@ final class PayrollRunPaymentCommandsTest extends TestCase
             ),
             $this->container->get(
                 PayrollRiskySavingsLiabilityMaterializer::class,
+            ),
+            $this->container->get(
+                \MyInvoice\Service\Payroll\Payment\PayrollAccidentInsuranceLiabilityMaterializer::class,
             ),
             $this->container->get(PayrollProductionGate::class),
             $this->container->get(\MyInvoice\Infrastructure\Database\Connection::class),

@@ -168,8 +168,8 @@ watch(() => newEmployment.value?.relation_type, (relationType, previous) => {
   }
   if (newEmployment.value && previous !== undefined && isAgreementRelation(relationType) !== isAgreementRelation(previous)) {
     const terms = newEmployment.value.terms
-    if (isAgreementRelation(relationType) && terms.weekly_hours === '40.00') terms.weekly_hours = null
-    if (!isAgreementRelation(relationType) && !terms.weekly_hours?.trim()) terms.weekly_hours = '40.00'
+    if (isAgreementRelation(relationType) && terms.weekly_hours === '40') terms.weekly_hours = null
+    if (!isAgreementRelation(relationType) && !terms.weekly_hours?.trim()) terms.weekly_hours = '40'
   }
   if (newEmployment.value?.terms.remuneration_type === 'hourly' && !['employment', 'small_scale_employment', 'dpp', 'dpc'].includes(relationType ?? '')) {
     newEmployment.value.terms.remuneration_type = null
@@ -461,7 +461,7 @@ const employeeForm = reactive({
   fixed_term_end_on: '',
   employment_code: '',
   monthly_gross: null as number | null,
-  weekly_hours: '40.00',
+  weekly_hours: '40',
   office_id: null as number | null,
   health_insurer_code: '',
   /*
@@ -1095,7 +1095,7 @@ function resetEmployeeForm(
   employeeAgreement.value = template !== null
     ? employeeAgreementFromTemplate(template)
     : isAgreementRelation(employeeForm.relation_type) ? emptyEmployeeAgreement() : null
-  employeeForm.weekly_hours = '40.00'
+  employeeForm.weekly_hours = '40'
   employeeForm.office_id = next?.office_id ?? null
   employeeForm.health_insurer_code = ''
   employeeForm.jmhz_apz_contribution_status = 'no'
@@ -1373,7 +1373,7 @@ function employmentDraft(
       planned_start_on: start,
       actual_start_on: null,
       fixed_term_end_on: null,
-      weekly_hours: isAgreementRelation(relationType) ? null : '40.00',
+      weekly_hours: isAgreementRelation(relationType) ? null : '40',
       work_place: null,
       regular_workplace: null,
       jmhz_workplace_municipality_code: null,
@@ -1523,6 +1523,13 @@ async function saveNew(personId: number, choice: { use_open_agreement?: number; 
   } finally {
     savingNew.value = false
   }
+}
+
+function firstEmploymentStart(personId: number): string | null {
+  return (details.value[personId]?.employments ?? [])
+    .map(item => item.actual_start_date ?? item.start_date)
+    .filter((date): date is string => date !== null)
+    .sort()[0] ?? null
 }
 
 function updateEmployment(personId: number, updated: PayrollEmployment) {
@@ -1734,6 +1741,14 @@ async function refreshDataGaps(personId: number) {
     target.data_gap_counts = fresh.data_gap_counts
     target.setup_gaps = fresh.setup_gaps
     target.needs_setup = fresh.needs_setup
+  }
+  // Prohlášení k dani i povinnosti vztahu se odvozují ze zákonné evidence osoby.
+  // Přebírají se jen tyhle údaje, aby se nepřepsal rozepsaný formulář vztahu.
+  for (const employment of details.value[personId]?.employments ?? []) {
+    const updated = fresh.employments?.find(item => item.id === employment.id)
+    if (!updated) continue
+    employment.tax_declaration = updated.tax_declaration
+    employment.checklist = updated.checklist
   }
 }
 
@@ -2660,6 +2675,7 @@ onMounted(async () => {
           <div data-panel-anchor="dependants" class="scroll-mt-24">
             <PayrollPersonDependantsPanel
               :person-id="expandedId"
+              :employment-starts-on="firstEmploymentStart(expandedId)"
               :can-write="auth.canWrite('payroll.person.write')"
             />
           </div>
@@ -2860,7 +2876,7 @@ onMounted(async () => {
         <div class="flex flex-wrap items-center justify-between gap-3">
           <p class="min-w-0 text-sm text-neutral-800">
             <span class="font-semibold">{{ t('payroll.people.card_save.unsaved', { count: unsavedSectionLabels.length }, unsavedSectionLabels.length) }}</span>
-            <span class="text-neutral-600" data-test="person-card-save-sections"> {{ unsavedSectionLabels.join(', ') }}</span>
+            <span class="ml-1 text-neutral-600" data-test="person-card-save-sections">{{ unsavedSectionLabels.join(', ') }}</span>
           </p>
           <div class="flex flex-wrap items-center gap-2">
             <button

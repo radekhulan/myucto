@@ -74,7 +74,7 @@ final class PayrollPostingLineBuilder
         $resultPeople = $this->resultPeople($result);
         if (array_keys($snapshotPeople) !== array_keys($resultPeople)) {
             throw new \DomainException(
-                'Účetní výsledek nepokrývá přesně osoby zmrazené revize.',
+                'Účetní výsledek nepokrývá přesně osoby uložené revize.',
             );
         }
 
@@ -193,7 +193,7 @@ final class PayrollPostingLineBuilder
                     );
                     if ($debit !== $snapshotDebit || $credit !== $snapshotCredit) {
                         throw new \DomainException(
-                            "Účetní mapování input:{$inputId} neodpovídá zmrazené složce.",
+                            "Účetní mapování input:{$inputId} neodpovídá uložené složce.",
                         );
                     }
                     if (($debit === null) !== ($credit === null)) {
@@ -904,7 +904,7 @@ final class PayrollPostingLineBuilder
         $taxable = $this->integer($inputSnapshot, 'benefit_taxable_minor');
         if ($exempt < 0 || $taxable < 0) {
             throw new \DomainException(
-                'Rozpad koše osvobození zmrazeného vstupu je záporný.',
+                'Rozpad koše osvobození uloženého vstupu je záporný.',
             );
         }
         if ($this->add($exempt, $taxable) !== $postedAmount) {
@@ -1916,7 +1916,7 @@ final class PayrollPostingLineBuilder
         $actualHash = $result['source_snapshot_hash'] ?? null;
         if (!is_string($actualHash) || !hash_equals($expectedHash, $actualHash)) {
             throw new \DomainException(
-                'Výsledek účetního můstku neodpovídá zmrazenému vstupu.',
+                'Výsledek účetního můstku neodpovídá uloženému vstupu.',
             );
         }
         $statutory = $this->object(
@@ -1951,7 +1951,7 @@ final class PayrollPostingLineBuilder
             $employeeId = $this->positiveInt($employee, 'id');
             if (isset($result[$employeeId])) {
                 throw new \DomainException(
-                    "Snapshot obsahuje employee:{$employeeId} vícekrát.",
+                    "Podklad obsahuje employee:{$employeeId} vícekrát.",
                 );
             }
             $employments = [];
@@ -1966,7 +1966,7 @@ final class PayrollPostingLineBuilder
                 $employmentId = $this->positiveInt($identity, 'id');
                 if (isset($employments[$employmentId])) {
                     throw new \DomainException(
-                        "Snapshot obsahuje employment:{$employmentId} vícekrát.",
+                        "Podklad obsahuje employment:{$employmentId} vícekrát.",
                     );
                 }
                 if (($identity['employee_id'] ?? null) !== $employeeId) {
@@ -1984,7 +1984,7 @@ final class PayrollPostingLineBuilder
                         : $this->positiveInt($input, 'id');
                     if (isset($inputs[$inputId])) {
                         throw new \DomainException(
-                            "Snapshot obsahuje input:{$inputId} vícekrát.",
+                            "Podklad obsahuje input:{$inputId} vícekrát.",
                         );
                     }
                     $inputs[$inputId] = $input;

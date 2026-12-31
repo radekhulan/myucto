@@ -1393,7 +1393,7 @@ describe('EmploymentCard', () => {
     await wrapper.get('[data-test="terms-discard"]').trigger('click')
     expect(wrapper.find('[data-test="terms-save-bar"]').exists()).toBe(false)
     expect((wrapper.get('[data-test="terms-weekly-hours"]').element as HTMLInputElement).value)
-      .toBe('40.00')
+      .toBe('40')
   })
 
   /**
@@ -1889,6 +1889,31 @@ describe('EmploymentCard', () => {
     wrapper.unmount()
   })
 
+  it('den skončení se zadává v dialogu, který otevře tlačítko v hlavičce vztahu', async () => {
+    vi.mocked(payrollApi.transitionEmployment).mockReset()
+      .mockResolvedValue({ ...employment(), status: 'ended' as const, end_date: '2026-10-31' })
+    const active = { ...employment(), status: 'active' as const, allowed_transitions: ['ended' as const] }
+    const wrapper = await mountCard(active, {
+      props: { employment: active, canWrite: true },
+      global: { stubs: actionBarStub },
+    })
+
+    await wrapper.get('[data-test="employment-end"]').trigger('click')
+    await flushPromises()
+    const date = wrapper.findAllComponents({ name: 'DateInput' })
+      .find(component => component.element.closest('[data-test="employment-confirm-date"]') !== null)!
+    date.vm.$emit('update:modelValue', '')
+    await flushPromises()
+    const ok = () => document.body.querySelector<HTMLButtonElement>('[data-test="employment-confirm-ok"]')!
+    expect(ok().disabled).toBe(true)
+    date.vm.$emit('update:modelValue', '2026-10-31')
+    await flushPromises()
+    ok().click()
+    await flushPromises()
+    expect(payrollApi.transitionEmployment).toHaveBeenCalledWith(10, 'ended', expect.objectContaining({ effective_on: '2026-10-31' }))
+    wrapper.unmount()
+  })
+
   it('důvod, proč smazat nejde, řekne až při pokusu', async () => {
     toastMocks.error.mockClear()
     const blocked: PayrollEmployment = {
@@ -2073,6 +2098,33 @@ describe('EmploymentCard', () => {
     expect(wrapper.get('[data-test="employment-checklist"]').text()).toContain('payroll.people.checklist_all_done')
     expect(wrapper.find('[data-test="checklist-na-social_jmhz_registration"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="legacy-registration-warning"]').exists()).toBe(false)
+  })
+
+  it('povinnost splněnou evidencí nenabídne znovu ke splnění', async () => {
+    const done: PayrollEmployment = {
+      ...employment(),
+      checklist: [{
+        id: 3,
+        phase: 'onboarding',
+        item_key: 'tax_declaration',
+        status: 'pending',
+        effective_status: 'completed',
+        effective_reason: 'evidence',
+        due_date: null,
+        completed_at: null,
+        note: null,
+        row_version: 1,
+      }],
+    }
+    const wrapper = await mountCard(done, {
+      props: { employment: done, canWrite: true },
+      global: { stubs: actionBarStub },
+    })
+
+    const checklist = wrapper.get('[data-test="employment-checklist"]')
+    expect(checklist.findAll('button').map(button => button.text())).not.toContain('payroll.people.complete')
+    expect(checklist.find('[data-test="checklist-na-tax_declaration"]').exists()).toBe(false)
+    expect(checklist.text()).not.toContain('payroll.people.reopen')
   })
 
   /**

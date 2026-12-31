@@ -113,7 +113,7 @@ final class PayrollRegistrationIdentitySnapshotRepository
             hash('sha256', $this->string($row, 'revision_input_json')),
         )) {
             throw new \UnexpectedValueException(
-                'Zdrojová revize má neplatný otisk vstupního snapshotu.',
+                'Zdrojová revize má neplatný otisk vstupního podkladu.',
             );
         }
 
@@ -159,7 +159,7 @@ final class PayrollRegistrationIdentitySnapshotRepository
             hash('sha256', $this->string($row, 'input_snapshot_json')),
         )) {
             throw new \UnexpectedValueException(
-                'Zdrojová revize má neplatný otisk vstupního snapshotu.',
+                'Zdrojová revize má neplatný otisk vstupního podkladu.',
             );
         }
 
@@ -405,14 +405,14 @@ final class PayrollRegistrationIdentitySnapshotRepository
     {
         if (!is_array($value) || array_is_list($value)) {
             throw new \UnexpectedValueException(
-                'Databáze vrátila neplatný snapshot registrační identity.',
+                'Databáze vrátila neplatný podklad registrační identity.',
             );
         }
         $row = [];
         foreach ($value as $key => $item) {
             if (!is_string($key)) {
                 throw new \UnexpectedValueException(
-                    'Databáze vrátila neplatný klíč snapshotu identity.',
+                    'Databáze vrátila neplatný klíč podkladu identity.',
                 );
             }
             $row[$key] = $item;

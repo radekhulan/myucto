@@ -57,7 +57,7 @@ final class PayrollNetWageLiabilityMaterializer
             $input = $this->canonicalObject(
                 $context['input_snapshot_json'],
                 $context['input_snapshot_hash'],
-                'vstupního snapshotu',
+                'vstupního podkladu',
             );
             $result = $this->canonicalObject(
                 $context['result_snapshot_json'],
@@ -83,7 +83,7 @@ final class PayrollNetWageLiabilityMaterializer
             );
             if (array_keys($snapshotPeople) !== array_keys($storedPeople)) {
                 throw new \DomainException(
-                    'Schválená revize nepokrývá přesně zmrazené osoby.',
+                    'Schválená revize nepokrývá přesně uložené osoby.',
                 );
             }
 
@@ -315,7 +315,7 @@ final class PayrollNetWageLiabilityMaterializer
     ): void {
         if (($input['schema_version'] ?? null) !== 'payroll-run-input.v2') {
             throw new \DomainException(
-                'Zmrazený vstup nemá schéma payroll-run-input.v2.',
+                'Uložený vstup nemá schéma payroll-run-input.v2.',
             );
         }
         if (($result['schema_version'] ?? null) !== 'payroll-run-result.v2') {
@@ -325,18 +325,18 @@ final class PayrollNetWageLiabilityMaterializer
         }
         if (($input['supplier_id'] ?? null) !== $supplierId) {
             throw new \DomainException(
-                'Zmrazený vstup nepatří požadované firmě.',
+                'Uložený vstup nepatří požadované firmě.',
             );
         }
         if (($input['payment_date'] ?? null) !== $paymentDate) {
             throw new \DomainException(
-                'Datum výplaty snapshotu neodpovídá schválenému běhu.',
+                'Datum výplaty podkladu neodpovídá schválenému běhu.',
             );
         }
         $sourceHash = $result['source_snapshot_hash'] ?? null;
         if (!is_string($sourceHash) || !hash_equals($inputHash, $sourceHash)) {
             throw new \DomainException(
-                'Výsledek revize neodpovídá zmrazenému vstupu.',
+                'Výsledek revize neodpovídá uloženému vstupu.',
             );
         }
     }
@@ -385,7 +385,7 @@ final class PayrollNetWageLiabilityMaterializer
             );
             if (isset($result[$employeeId])) {
                 throw new \DomainException(
-                    "Snapshot obsahuje osobu {$employeeId} vícekrát.",
+                    "Podklad obsahuje osobu {$employeeId} vícekrát.",
                 );
             }
             $result[$employeeId] = $person;
@@ -532,7 +532,7 @@ final class PayrollNetWageLiabilityMaterializer
         if (!array_key_exists('payout_accounts', $personSnapshot)) {
             throw new PayrollPaymentPreparationException(
                 'revision_outdated',
-                "Revize osoby {$employeeId} neobsahuje zmrazené výplatní účty. "
+                "Revize osoby {$employeeId} neobsahuje uložené výplatní účty. "
                 . 'Pro platby vytvořte opravnou revizi z aktuálních podkladů.',
             );
         }
@@ -759,7 +759,7 @@ final class PayrollNetWageLiabilityMaterializer
             );
             if (isset($accounts[$id])) {
                 throw new \DomainException(
-                    "Zmrazený účet {$id} je uveden vícekrát.",
+                    "Uložený účet {$id} je uveden vícekrát.",
                 );
             }
             $hash = $this->requiredString(
@@ -770,7 +770,7 @@ final class PayrollNetWageLiabilityMaterializer
                 || $hash === str_repeat('0', 64)
             ) {
                 throw new \DomainException(
-                    "Zmrazený účet {$id} nemá tenant-safe SHA-256 otisk.",
+                    "Uložený účet {$id} nemá tenant-safe SHA-256 otisk.",
                 );
             }
             $effectiveFrom = $this->date(
@@ -788,7 +788,7 @@ final class PayrollNetWageLiabilityMaterializer
                 || ($effectiveTo !== null && $effectiveTo < $paymentDate)
             ) {
                 throw new PayrollPaymentPreparationException('person_account_not_effective',
-                    "Zmrazený účet {$id} není účinný k datu výplaty.",
+                    "Uložený účet {$id} není účinný k datu výplaty.",
                     $employeeId,
                 );
             }
@@ -810,7 +810,7 @@ final class PayrollNetWageLiabilityMaterializer
                 || $verifiedBy <= 0
             ) {
                 throw new PayrollPaymentPreparationException('person_account_unverified',
-                    "Zmrazený účet {$id} nemá úplné ověření.",
+                    "Uložený účet {$id} nemá úplné ověření.",
                     $employeeId,
                 );
             }
@@ -831,7 +831,7 @@ final class PayrollNetWageLiabilityMaterializer
             )) {
                 throw new PayrollPaymentPreparationException(
                     'person_account_verified_late',
-                    "Zmrazený účet {$id} je ověřen až po datu výplaty "
+                    "Uložený účet {$id} je ověřen až po datu výplaty "
                     . "({$verifiedOn} > {$paymentDate}). Ověřte účet dřívějším "
                     . 'dokladem, nebo nejdřív dopočítejte starší období.',
                     $employeeId,
@@ -903,7 +903,7 @@ final class PayrollNetWageLiabilityMaterializer
             ) !== 1
         ) {
             throw new \DomainException(
-                'Bankovní výplata vyžaduje zmrazený cíl account:<id>.',
+                'Bankovní výplata vyžaduje uložený cíl account:<id>.',
             );
         }
         $accountId = (int) $match[1];
@@ -911,7 +911,7 @@ final class PayrollNetWageLiabilityMaterializer
         if ($account === null) {
             throw new PayrollPaymentPreparationException(
                 'payout_rule_invalid',
-                "Bankovní cíl account:{$accountId} není ve zmrazených účtech.",
+                "Bankovní cíl account:{$accountId} není v uložených účtech.",
                 $employeeId,
             );
         }

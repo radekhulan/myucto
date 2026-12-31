@@ -77,7 +77,7 @@ final class PayrollRegistrationRelationshipDetailPolicy
         }
         if (!$filled) {
             throw new \InvalidArgumentException(
-                $detail . " chybí — u druhu činnosti „{$activityCode}“ ho ČSSZ "
+                $detail . " chybí; u druhu činnosti „{$activityCode}“ ho ČSSZ "
                     . 'vyžaduje. ' . $where,
             );
         }

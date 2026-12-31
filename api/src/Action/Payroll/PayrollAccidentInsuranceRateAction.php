@@ -85,7 +85,7 @@ final class PayrollAccidentInsuranceRateAction
             return Json::error(
                 $response,
                 'validation_failed',
-                'Vyplňte kód pojistitele — je to kód platebního účtu typu Zákonné pojištění'
+                'Vyplňte kód pojistitele; je to kód platebního účtu typu Zákonné pojištění'
                 . ' z Mzdy → Nastavení mezd → Účty institucí.',
                 422,
             );

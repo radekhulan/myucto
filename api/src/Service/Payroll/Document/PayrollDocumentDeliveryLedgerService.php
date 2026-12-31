@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Document;
 
+use MyInvoice\Repository\Payroll\PayrollDocumentAccessLinkRepository;
 use MyInvoice\Repository\Payroll\PayrollDocumentRepository;
 
 /**
@@ -13,7 +14,10 @@ use MyInvoice\Repository\Payroll\PayrollDocumentRepository;
  */
 final class PayrollDocumentDeliveryLedgerService
 {
-    public function __construct(private readonly PayrollDocumentRepository $documents) {}
+    public function __construct(
+        private readonly PayrollDocumentRepository $documents,
+        private readonly PayrollDocumentAccessLinkRepository $links,
+    ) {}
 
     /**
      * Události, které do evidence zapisuje UŽIVATEL aplikace o tom, co udělal
@@ -137,10 +141,43 @@ final class PayrollDocumentDeliveryLedgerService
 
     /**
      * @param list<int> $documentIds
-     * @return array<int,array{handed_over_at:?string,downloaded_at:?string,external_notification_at:?string}>
+     * @return array<int,array{handed_over_at:?string,downloaded_at:?string,external_notification_at:?string,secure_link_sent_at:?string,self_downloaded_at:?string,secure_link_state:?string,secure_link_retrying:bool}>
      */
     public function summaries(int $supplierId, array $documentIds): array
     {
-        return $this->documents->deliverySummaries($supplierId, $documentIds);
+        $summaries = $this->documents->deliverySummaries($supplierId, $documentIds);
+        $links = $this->links->summariesForDocuments($supplierId, $documentIds);
+        $result = [];
+        foreach (array_unique([...array_keys($summaries), ...array_keys($links)]) as $documentId) {
+            $link = $links[$documentId] ?? null;
+            $state = $link === null ? null : self::linkState($link);
+            $result[$documentId] = [
+                ...($summaries[$documentId] ?? [
+                    'handed_over_at' => null,
+                    'downloaded_at' => null,
+                    'external_notification_at' => null,
+                    'secure_link_sent_at' => null,
+                    'self_downloaded_at' => null,
+                ]),
+                'secure_link_state' => $state,
+                'secure_link_retrying' => $state === 'queued' && $link['last_error_code'] !== null,
+            ];
+        }
+        return $result;
+    }
+
+    /**
+     * @param array<string,mixed> $link
+     * @return 'queued'|'failed'|'sent'|'revoked'|'expired'
+     */
+    private static function linkState(array $link): string
+    {
+        return match (true) {
+            $link['revoked_at'] !== null, $link['dispatch_state'] === 'cancelled' => 'revoked',
+            $link['dispatch_state'] === 'failed' => 'failed',
+            !$link['is_live'] => 'expired',
+            $link['dispatch_state'] === 'sent' => 'sent',
+            default => 'queued',
+        };
     }
 }

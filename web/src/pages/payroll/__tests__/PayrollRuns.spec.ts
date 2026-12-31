@@ -755,7 +755,7 @@ describe('PayrollRuns', () => {
     expect(wrapper.text()).toContain('Jana Syntetická')
     expect(wrapper.text()).toContain('Petr Syntetický')
     expect(wrapper.get('[data-test="payroll-validation-remediation"]').attributes('href'))
-      .toBe('/payroll/enforcement')
+      .toBe('/payroll/enforcement?period=2026-08')
   })
 
   it('zachová odlišné cíle opravy každé osoby ve sloučené kontrole', async () => {
@@ -767,7 +767,7 @@ describe('PayrollRuns', () => {
     const wrapper = mount(PayrollRuns)
     await flushPromises()
     const links = wrapper.findAll('[data-test="payroll-validation-remediation"]')
-    expect(links.map(link => link.attributes('href'))).toEqual(['/payroll/enforcement?person=2', '/payroll/enforcement?person=3'])
+    expect(links.map(link => link.attributes('href'))).toEqual(['/payroll/enforcement?person=2&period=2026-08', '/payroll/enforcement?person=3&period=2026-08'])
     expect(links[0]?.text()).toContain('Jana Syntetická')
     expect(links[1]?.text()).toContain('Petr Syntetický')
   })
@@ -2108,6 +2108,29 @@ describe('PayrollRuns', () => {
     m.advanceTo.mockReset()
   })
 
+  it('u nezkrácené mzdy nabídne opravu vstupů té osoby přímo u nálezu', async () => {
+    const unreduced = (id: number, name: string) => validation({
+      id, entity_id: id, code: 'base_wage_not_matching_absences', message: `${name}: základní mzda není zkrácená.`,
+    })
+    m.runs.mockResolvedValue([run({
+      status: 'calculated',
+      can_delete: false,
+      revision_id: 40,
+      revision_kind: 'regular',
+      validations: [unreduced(5, 'Syntetická Osoba'), unreduced(6, 'Syntetický Kolega'), validation({ id: 7 })],
+    })])
+
+    const wrapper = mount(PayrollRuns, { global: { stubs: {
+      PayrollRunEmploymentRepairPanel: { props: ['target'], template: '<div data-test="repair-stub">{{ target?.employmentId }}</div>' },
+    } } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="payroll-validation-7-repair-inputs"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="repair-stub"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="payroll-validation-6-repair-inputs"]').trigger('click')
+    expect(wrapper.get('[data-test="repair-stub"]').text()).toBe('6')
+  })
+
   it('s blokujícími kontrolami schválení nepustí, řekne kolik jich je a ukáže je', async () => {
     m.runs.mockResolvedValue([run({
       status: 'calculated',
@@ -2346,6 +2369,52 @@ describe('PayrollRuns', () => {
       .toContain('payroll.runs.override.awaiting')
     expect(wrapper.get('[data-testid="run-readiness-employment_social_registration_missing"]').classes())
       .toContain('bg-danger-50')
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['employment_social_registration_missing', '/payroll/submissions/registration_a1?period=2026-12'],
+    ['employment_health_registration_missing', '/payroll/submissions/health?period=2026-12'],
+  ])('nález %s řekne společnou větu jednou a vede na hromadné vyřízení', async (code, href) => {
+    const sentence = 'Chybí podání. Podejte ho v agendě.'
+    const entity = (id: number, label: string, message: string) => ({
+      entity_type: 'employment' as const, entity_id: id, label, message,
+      remediation_path: `/payroll/people?person=${id}&employment=${id}`,
+    })
+    m.runs.mockResolvedValue([])
+    m.readiness.mockReturnValue({
+      period_start: '2026-12-01',
+      payment_date: '2027-01-15',
+      office_id: null,
+      ready: true,
+      has_findings: true,
+      findings: [{
+        code,
+        severity: 'warning',
+        impact: 'approval',
+        scope: 'setup',
+        message: `Syntetická Alena: ${sentence}`,
+        remediation_path: null,
+        count: 3,
+        entity_total: 3,
+        entities: [
+          entity(1, 'Syntetická Alena (ZAM-1)', `Syntetická Alena: ${sentence}`),
+          entity(2, 'Syntetický Bořek (ZAM-2)', `Syntetický Bořek: ${sentence}`),
+          entity(3, 'Syntetický Cyril', 'Syntetický Cyril: Podání bylo odmítnuto.'),
+        ],
+        requires_override: true,
+        bulk_actions: [],
+      }],
+    } satisfies PayrollRunReadiness)
+
+    const wrapper = mount(PayrollRuns)
+    await flushPromises()
+
+    const text = wrapper.get(`[data-testid="run-readiness-${code}"]`).text()
+    expect(text.split(sentence)).toHaveLength(2)
+    expect(text).not.toContain(`Syntetická Alena: ${sentence}`)
+    expect(text).toContain('Syntetický Cyril: Podání bylo odmítnuto.')
+    expect(wrapper.get(`[data-test="run-readiness-collective-${code}"]`).attributes('href')).toBe(href)
     wrapper.unmount()
   })
 

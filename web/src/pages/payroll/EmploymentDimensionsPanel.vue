@@ -13,6 +13,7 @@ import { useToast } from '@/composables/useToast'
 import { btnFilled, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import DateInput from '@/components/ui/DateInput.vue'
+import { formatDate } from '@/composables/useFormat'
 
 const props = defineProps<{
   employmentId: number
@@ -338,7 +339,7 @@ onMounted(load)
               class="ml-1 inline-flex rounded-full bg-payroll-50 px-2 py-0.5 font-semibold text-payroll-700"
             >{{ t('payroll.people.dimensions.share_badge', { share: assignment.share_percent }) }}</span>
           </p>
-          <p class="text-neutral-500">{{ assignment.valid_from }} – {{ assignment.valid_to ?? '∞' }}</p>
+          <p class="text-neutral-500">{{ formatDate(assignment.valid_from) }} – {{ assignment.valid_to ? formatDate(assignment.valid_to) : '∞' }}</p>
         </div>
         <button v-if="canWrite" type="button" :class="btnOutlineSm('neutral')" data-test="dimensions-edit" @click="edit(assignment)">
           {{ t('common.edit') }}

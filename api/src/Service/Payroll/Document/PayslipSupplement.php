@@ -35,6 +35,7 @@ final readonly class PayslipSupplement
         public ?int $taxableIncomeMinorUnits = null,
         public array $creditBreakdown = [],
         public ?int $appliedCreditsMinorUnits = null,
+        public ?int $separateBaseMinorUnits = null,
     ) {}
 
     /**
@@ -67,6 +68,9 @@ final readonly class PayslipSupplement
             $breakdown,
             is_int($tax['applied_non_refundable_credits_minor_units'] ?? null)
                 ? $tax['applied_non_refundable_credits_minor_units']
+                : null,
+            is_int($tax['withholding_base_minor_units'] ?? null)
+                ? $tax['withholding_base_minor_units']
                 : null,
         );
     }
@@ -114,6 +118,7 @@ final readonly class PayslipSupplement
             'payout_account' => $this->facts->payoutAccountMasked,
             'remaining_vacation_minutes' => $this->remainingVacationMinutes,
             'taxable_income_minor_units' => $this->taxableIncomeMinorUnits,
+            'separate_base_minor_units' => $this->separateBaseMinorUnits,
             'credit_lines' => $this->creditLines(),
         ];
     }

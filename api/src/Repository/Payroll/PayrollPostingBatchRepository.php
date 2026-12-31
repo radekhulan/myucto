@@ -7,6 +7,7 @@ namespace MyInvoice\Repository\Payroll;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\AccountingPeriodProvisioner;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\Posting\PayrollPostingPreview;
 use PDO;
 
@@ -358,10 +359,10 @@ final class PayrollPostingBatchRepository
         }
 
         throw new \DomainException(
-            "Mzdový předpis za období do {$payrollPeriodEnd} by se zaúčtoval "
-            . "k {$entryDate}, tedy do jiného účetního roku ({$entryFiscalYear} "
+            "Mzdový předpis za období do " . PayrollOpenAgreements::czechDate($payrollPeriodEnd) . " by se zaúčtoval "
+            . "k " . PayrollOpenAgreements::czechDate($entryDate) . ", tedy do jiného účetního roku ({$entryFiscalYear} "
             . "místo {$payrollFiscalYear}). Časová souvislost nákladu podle § 3 "
-            . 'odst. 1 zákona o účetnictví to nedovoluje — otevřete účetní '
+            . 'odst. 1 zákona o účetnictví to nedovoluje; otevřete účetní '
             . 'období mzdy, nebo mzdu zaúčtujte ručně jako dohadnou položku.',
         );
     }

@@ -456,6 +456,24 @@ describe('EmployerPolicies', () => {
     wrapper.unmount()
   })
 
+  it('po Upravit posune stránku na formulář a pole výběru mají popisek', async () => {
+    const scrolled: string[] = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.textContent ?? '') }
+    try {
+      const wrapper = await mountComponent()
+      const button = wrapper.findAll('button').find(item => item.text() === 'common.edit')
+      expect(button).toBeDefined()
+      await button!.trigger('click')
+      await flushPromises()
+      expect(scrolled.some(text => text.includes('payroll.employer.policies.edit_title'))).toBe(true)
+      expect(wrapper.get('[data-test="policy-delivery-channel"] input').attributes('aria-label'))
+        .toBe('payroll.employer.policies.delivery_channel')
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
   it('při úpravě zachová původ a optimistickou verzi', async () => {
     const current = policy({ source_kind: 'migration', row_version: 8 })
     const wrapper = await mountComponent(true, [current])

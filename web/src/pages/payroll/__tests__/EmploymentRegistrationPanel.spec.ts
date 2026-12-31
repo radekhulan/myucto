@@ -831,17 +831,55 @@ describe('EmploymentRegistrationPanel', () => {
     expect(m.poll).not.toHaveBeenCalled()
     expect(wrapper.get('[data-test="registration-transport-result"]').text())
       .toContain('registration.awaiting_protocol')
+    expect(wrapper.get('[data-test="registration-prepared"]').text()).toContain('registration.sent_waiting')
+    expect(wrapper.get('[data-test="registration-prepared"]').text()).not.toContain('registration.not_sent_yet')
 
     await actions.get('button').trigger('click')
     await flushPromises()
     expect(m.poll).toHaveBeenCalledWith(87, 'production')
     expect(m.close).not.toHaveBeenCalled()
+    const accepted = wrapper.get('[data-test="registration-prepared"]').text()
+    expect(accepted).toContain('payroll.people.registration.accepted')
+    expect(accepted).not.toContain('registration.sent_waiting')
 
     await actions.get('button').trigger('click')
     await flushPromises()
     expect(m.close).toHaveBeenCalledWith(87, 'production')
     expect(wrapper.get('[data-test="registration-transport-result"]').text())
       .toContain('registration.closed')
+  })
+
+  it('talks about the change, not about registering, and admits a rejected filing', async () => {
+    m.prepare.mockResolvedValue({ ...preparedSubmission('production'), agenda_code: 'REGZEC25', interaction: 'change' })
+    m.send.mockResolvedValue({
+      acknowledgement: { correlation_id: 'CID-2', poll_interval_seconds: 30, gateway_timestamp: null },
+      settled: false,
+      attempt: { id: 88, status: 'awaiting_protocol', closed_at: null },
+    })
+    m.poll.mockResolvedValue({
+      acknowledgement: null,
+      settled: true,
+      report: { status: 'NotAccepted', errors: [{}] },
+      attempt: { id: 88, status: 'completed', closed_at: null },
+    })
+    const wrapper = mountPanel()
+    await wrapper.get('[data-test="registration-preview"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="registration-prepare"]').trigger('click')
+    await flushPromises()
+    const box = () => wrapper.get('[data-test="registration-prepared"]')
+    expect(box().text()).toContain('registration.not_sent_yet_event')
+
+    await wrapper.get('[data-test="registration-transport-actions"] button').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="production-send-confirm-yes"]').trigger('click')
+    await flushPromises()
+    expect(box().text()).toContain('registration.sent_waiting_event')
+    await wrapper.get('[data-test="registration-transport-actions"] button').trigger('click')
+    await flushPromises()
+    expect(box().text()).toContain('payroll.people.registration.rejected')
+    expect(box().text()).toContain('payroll.people.registration.rejected_note')
+    expect(box().classes()).toContain('bg-danger-50')
   })
 
   it('does not send to production when the confirmation is cancelled', async () => {
@@ -1208,7 +1246,9 @@ describe('EmploymentRegistrationPanel', () => {
     await wrapper.get('[data-test="registration-event-source-submission-id"]').setValue('44')
 
     expect(wrapper.get('[data-test="registration-event-save"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-test="registration-event-missing"]').text()).toContain('payroll.people.registration.event.missing')
     await wrapper.get('[data-test="registration-event-not-started"]').setValue(true)
+    expect(wrapper.find('[data-test="registration-event-missing"]').exists()).toBe(false)
     await wrapper.get('[data-test="registration-event-save"]').trigger('click')
     await flushPromises()
 
@@ -1605,6 +1645,25 @@ describe('EmploymentRegistrationPanel', () => {
     expect(wrapper.find('[data-test="a1-election-commission-hint"]').exists()).toBe(false)
     await wrapper.get('[data-test="a1-employment-activity-code"]').setValue('13')
     expect(wrapper.find('[data-test="a1-election-commission-hint"]').exists()).toBe(true)
+  })
+
+  it('po opravě občanství na české nabídne odebrat skryté údaje cizince', async () => {
+    const stored = {
+      ...a1Suggested(),
+      proof_identity: { type_code: 'I', number: 'EA123456', foreign_issuer: 'Nitra', country_code: 'SK' },
+    }
+    m.a1Profile.mockResolvedValue(a1View({ foreigner: false, citizenship_country_code: 'CZ', suggested: stored }))
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="registration-a1-toggle"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="a1-proof-identity-type-code"]').exists()).toBe(false)
+    await wrapper.get('[data-test="registration-a1-remove-foreign"]').trigger('click')
+    expect(wrapper.find('[data-test="registration-a1-stale-foreign"]').exists()).toBe(false)
+    await wrapper.get('[data-test="registration-a1-save"]').trigger('click')
+    await flushPromises()
+    expect(m.saveA1Profile.mock.calls[0][1]).toMatchObject({ proof_identity: null, foreign_worker: null })
   })
 
   async function openForeignA1(startOn: string) {
@@ -2297,12 +2356,58 @@ describe('EmploymentRegistrationPanel', () => {
     )
     expect(toggle.element.checked).toBe(true)
 
+    await wrapper.get('[data-test="a1-permanent-city"]').setValue('Kolín')
     await wrapper.get('[data-test="registration-a1-save"]').trigger('click')
     await flushPromises()
 
     // Zapisuje se jen to, co má v kmenových datech kam jít.
     expect(m.writeA1MasterData)
       .toHaveBeenCalledWith(5, ['permanent_address.city'])
+  })
+
+  it('uložení jiné změny nevrátí na kartu starou hodnotu z rozpracovaného formuláře', async () => {
+    m.a1Profile.mockResolvedValue(driftedView(false))
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="registration-a1-toggle"]').trigger('click')
+    await wrapper.get('[data-test="a1-employment-position-name"]').setValue('Účetní')
+
+    await wrapper.get('[data-test="registration-a1-save"]').trigger('click')
+    await flushPromises()
+
+    expect(m.saveA1Profile).toHaveBeenCalled()
+    expect(m.writeA1MasterData).not.toHaveBeenCalled()
+  })
+
+  it('správný údaj z karty jde převzít do rozpracovaného formuláře', async () => {
+    m.a1Profile.mockResolvedValue(driftedView(false))
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="registration-a1-toggle"]').trigger('click')
+    expect(insurerInput(wrapper).value).toContain('201')
+
+    await wrapper.get('[data-test="registration-a1-take-health_insurance_code"]').trigger('click')
+    await flushPromises()
+
+    expect(insurerInput(wrapper).value).not.toContain('201')
+    expect(wrapper.find('[data-test="registration-a1-take-health_insurance_code"]').exists()).toBe(false)
+    await wrapper.get('[data-test="registration-a1-save"]').trigger('click')
+    await flushPromises()
+    expect(m.saveA1Profile).toHaveBeenCalledWith(5, expect.objectContaining({
+      health_insurance_code: a1Suggested().health_insurance_code,
+    }))
+  })
+
+  it('prázdný údaj formuláře nenabízí zápis do karty, jen převzetí', async () => {
+    const view = driftedView(false)
+    view.draft.writeback[0].stored = null as unknown as string
+    m.a1Profile.mockResolvedValue(view)
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="registration-a1-toggle"]').trigger('click')
+
+    expect(wrapper.find('[data-test="registration-a1-master-data-health_insurance_code"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="registration-a1-take-health_insurance_code"]').exists()).toBe(true)
   })
 
   it('vypnuté zaškrtávátko do kmenových dat nezapíše', async () => {
@@ -2523,7 +2628,25 @@ describe('EmploymentRegistrationPanel', () => {
 
     expect(wrapper.get('[data-test="registration-existing-sent"]').text()).toContain('existing_sent')
     expect(JSON.parse(wrapper.get('[data-test="registration-existing-link"]').attributes('data-to')!))
-      .toMatchObject({ params: { tab: 'transport' }, query: { environment: 'production', submission: '45', period: '2026-08' } })
+      .toMatchObject({ params: { tab: 'transport' }, query: { environment: 'production', submission: '45' } })
+  })
+
+  it('odmítnutou přihlášku hlásí jako nepřihlášeného a nechá připravit novou', async () => {
+    m.current.mockResolvedValue({
+      submission_id: 45,
+      agenda_code: 'REGZEC25',
+      status: 'rejected',
+      created_at: '2027-01-05 10:00:00',
+      submitted_at: '2027-01-05 11:00:00',
+      sent: true,
+    })
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="registration-existing-rejected"]').text()).toContain('existing_rejected')
+    expect(wrapper.find('[data-test="registration-existing-sent"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="registration-existing-link"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="registration-prepare"]').exists()).toBe(true)
   })
 
   it('UI-27: náhled a příprava jsou dvě tlačítka, příprava až po náhledu', async () => {

@@ -32,7 +32,7 @@ use Twig\Loader\FilesystemLoader;
  */
 final class EldpStatementCopyService
 {
-    public const VERSION = 'mz-eldp-copy-2026-v1';
+    public const VERSION = 'mz-eldp-copy-2026-v2';
 
     public const VARIANT_EMPLOYEE = 'employee';
     public const VARIANT_EMPLOYER = 'employer';
@@ -95,7 +95,7 @@ final class EldpStatementCopyService
         }
         $statement = $this->statements->statement($supplierId, $environment, $employmentId, $year);
         if ($statement === null) {
-            throw new \OutOfBoundsException('Za tento rok a vztah zatím žádný evidenční list zmrazený není.');
+            throw new \OutOfBoundsException('Za tento rok a vztah zatím žádný evidenční list uzamčený není.');
         }
         $payload = $statement['payload'];
         $scope = is_array($payload['scope'] ?? null) ? $payload['scope'] : [];

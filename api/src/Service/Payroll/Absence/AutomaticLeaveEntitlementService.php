@@ -95,7 +95,7 @@ final class AutomaticLeaveEntitlementService
      * @param array<string,string> $absenceDecisions druh absence => include|exclude;
      *        rozhodnutí účetní, jestli se jiná schválená absence počítá do
      *        odpracované doby. Platí pro všechny vztahy dávky (hromadné posouzení).
-     * @return list<array<string,mixed>>
+     * @return array{entitlements:list<array<string,mixed>>,skipped:list<array<string,mixed>>}
      */
     public function calculateBatch(
         int $supplierId,
@@ -137,16 +137,27 @@ final class AutomaticLeaveEntitlementService
         }
         try {
             $candidates = [];
+            $skipped = [];
             foreach ($ids as $employmentId => $expectedVersion) {
                 $employment = $this->employmentForUpdate($supplierId, (int) $employmentId);
                 $candidate = $this->candidate($supplierId, $year, $through, $employment, $absenceDecisions);
                 if (!hash_equals($expectedVersion, (string) $candidate['input_version'])) {
                     throw new AutomaticLeaveEntitlementConflictException((int) $employmentId);
                 }
+                if ($candidate['blockers'] === ['leave_conditions_not_met']) {
+                    // Pozná se až po posouzení absencí; ostatní vybrané to nezastaví.
+                    $skipped[] = [
+                        'employment_id' => $candidate['employment_id'],
+                        'employee_name' => $candidate['employee_name'],
+                        'conditions' => $candidate['conditions'],
+                    ];
+                    continue;
+                }
                 if (!$candidate['ready']) {
-                    throw new \InvalidArgumentException(
-                        sprintf('%s: %s', $candidate['employee_name'], implode(', ', $candidate['blockers'])),
-                    );
+                    throw new \InvalidArgumentException(sprintf(
+                        '%s: podklady pro výpočet dovolené nejsou úplné. Načtěte přehled znovu a doplňte, co u řádku chybí.',
+                        $candidate['employee_name'],
+                    ));
                 }
                 $candidates[] = $candidate;
             }
@@ -214,7 +225,7 @@ final class AutomaticLeaveEntitlementService
                 $pdo->commit();
             }
 
-            return $results;
+            return ['entitlements' => $results, 'skipped' => $skipped];
         } catch (\Throwable $exception) {
             if ($ownsTransaction && $pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -260,6 +271,9 @@ final class AutomaticLeaveEntitlementService
                 'ready' => false,
                 'blockers' => [],
                 'takeover' => $takeover,
+                'entitlement_minutes' => null,
+                'existing' => null,
+                'conditions' => null,
                 'assessment_absences' => [],
                 'absence_assessments' => [],
                 'predecessor_absences' => 0,
@@ -403,10 +417,18 @@ final class AutomaticLeaveEntitlementService
 
         // Jiná schválená absence: bez rozhodnutí účetní blokuje, s rozhodnutím
         // (hromadně po druhu) přinese do odpracované doby své směny, nebo nic.
+        $existingEntitlement = $this->existingEntitlement(
+            $supplierId,
+            (int) $employment['id'],
+            $year,
+        );
+        $previousDecisions = $existingEntitlement['absence_decisions'] ?? [];
         $absenceAssessments = [];
         $creditedAbsences = [];
         foreach ($assessmentAbsences as $assessed) {
-            $decision = $absenceDecisions[$assessed['absence_type']] ?? null;
+            $decision = $absenceDecisions[$assessed['absence_type']]
+                ?? $previousDecisions[$assessed['id']]
+                ?? null;
             if ($decision === null) {
                 $blockers['absence_legal_assessment_required'] = true;
                 continue;
@@ -459,17 +481,42 @@ final class AutomaticLeaveEntitlementService
             $blockers['worked_equivalent_time_missing'] = true;
         }
 
-        $existingEntitlement = $this->existingEntitlement(
-            $supplierId,
-            (int) $employment['id'],
-            $year,
-        );
-        if ($existingEntitlement !== null) {
-            $blockers['entitlement_already_exists'] = true;
-        }
-
         $continuousDays = (int) (new \DateTimeImmutable($start))
             ->diff(new \DateTimeImmutable($end))->days + 1;
+        $conditions = null;
+        $entitlementMinutes = null;
+        if ($blockers === []) {
+            // § 213 odst. 1, 3 a 4 ZP: bez 4 týdnů trvání a 4násobku týdenní
+            // doby právo na dovolenou nevzniklo. Není co doplňovat.
+            $conditions = $this->unmetConditions(
+                $year,
+                (int) $resolved['weekly_minutes'],
+                $continuousDays,
+                (int) $workedEquivalent,
+            );
+            if ($conditions !== null) {
+                $blockers['leave_conditions_not_met'] = true;
+            } else {
+                $entitlementMinutes = $this->calculator->calculate(
+                    sprintf('%04d-01-01', $year),
+                    (string) $employment['relation_type'],
+                    (int) $resolved['weekly_minutes'],
+                    (int) $resolved['entitlement_weeks'],
+                    $continuousDays,
+                    (int) $workedEquivalent,
+                    'náhled',
+                )->entitlementMinutes;
+            }
+        }
+        // Ručně stanovený nárok automat nepřepisuje. Vlastní dřívější výpočet
+        // přepočítá, jakmile z přibylé docházky vychází jiný nárok.
+        if ($existingEntitlement !== null
+            && ($existingEntitlement['calculation_mode'] !== 'automatic'
+                || $entitlementMinutes === null
+                || $entitlementMinutes === (int) $existingEntitlement['entitlement_minutes'])
+        ) {
+            $blockers['entitlement_already_exists'] = true;
+        }
         $sources = [
             'employment' => [
                 'id' => (int) $employment['id'],
@@ -508,6 +555,13 @@ final class AutomaticLeaveEntitlementService
             'ready' => $blockers === [],
             'blockers' => array_keys($blockers),
             'takeover' => null,
+            'entitlement_minutes' => $entitlementMinutes,
+            'existing' => $existingEntitlement === null ? null : [
+                'minutes' => (int) $existingEntitlement['entitlement_minutes'],
+                'mode' => (string) $existingEntitlement['calculation_mode'],
+                'through' => $existingEntitlement['through'],
+            ],
+            'conditions' => $conditions,
             'assessment_absences' => $sources['assessment_absences'],
             'absence_assessments' => $absenceAssessments,
             'predecessor_absences' => $predecessorAbsences,
@@ -723,14 +777,51 @@ final class AutomaticLeaveEntitlementService
     private function existingEntitlement(int $supplierId, int $employmentId, int $year): ?array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT id, revision_no, support_status, calculation_mode, row_version
+            'SELECT id, revision_no, support_status, calculation_mode, row_version,
+                    entitlement_minutes, calculation_trace
                FROM payroll_leave_entitlement_snapshots
               WHERE supplier_id = ? AND employment_id = ? AND leave_year = ?
               ORDER BY revision_no DESC LIMIT 1',
         );
         $stmt->execute([$supplierId, $employmentId, $year]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        return is_array($row) ? $row : null;
+        if (!is_array($row)) {
+            return null;
+        }
+        $trace = json_decode((string) $row['calculation_trace'], true);
+        $trace = is_array($trace) ? $trace : [];
+        unset($row['calculation_trace']);
+        $row['through'] = is_string($trace['through'] ?? null) ? $trace['through'] : null;
+        // Jednou posouzenou absenci se účetní při přepočtu neptáme znovu.
+        $row['absence_decisions'] = [];
+        foreach ((array) ($trace['absence_assessments'] ?? []) as $assessed) {
+            if (is_array($assessed) && is_int($assessed['id'] ?? null)
+                && in_array($assessed['decision'] ?? null, [self::DECISION_INCLUDE, self::DECISION_EXCLUDE], true)
+            ) {
+                $row['absence_decisions'][$assessed['id']] = $assessed['decision'];
+            }
+        }
+
+        return $row;
+    }
+
+    /**
+     * Podmínky vzniku práva na dovolenou (§ 213 odst. 1, 3 a 4 ZP), nebo null, když jsou splněné.
+     *
+     * @return array{worked_minutes:int,required_minutes:int,days:int,required_days:int}|null
+     */
+    private function unmetConditions(int $year, int $weeklyMinutes, int $days, int $workedMinutes): ?array
+    {
+        $rules = AbsenceRuleset::forYear($this->rulesets, $year);
+        $requiredMinutes = $rules->leaveMinimumWorkedWeekMultiples() * $weeklyMinutes;
+        $requiredDays = $rules->leaveMinimumContinuousCalendarDays();
+
+        return $workedMinutes >= $requiredMinutes && $days >= $requiredDays ? null : [
+            'worked_minutes' => $workedMinutes,
+            'required_minutes' => $requiredMinutes,
+            'days' => $days,
+            'required_days' => $requiredDays,
+        ];
     }
 
     /** @param array<string,bool> $approvedPeriods */

@@ -818,6 +818,122 @@ final class PayrollPaymentPostingServiceTest extends TestCase
         self::assertNull($this->entry($original['journal_entry_id'])['reversed_by']);
     }
 
+    /** Mzda na dvou účtech se vyplatí dvěma doklady a běh zůstane bez dluhu. */
+    public function testCashPayoutIssuesPostedDocumentsAndSettlesTheWholeBatch(): void
+    {
+        [$payouts, $registerId, $batchId] = $this->cashPayoutFixture();
+        $this->postAllocations([
+            ['gross:employment:101:input:901:debit', '521', 70_000],
+            ['gross:employment:101:input:901:credit', '331.001', -70_000],
+            ['gross:employment:101:input:902:debit', '521', 30_000],
+            ['gross:employment:101:input:902:credit', '331.002', -30_000],
+        ]);
+        $actorId = (int) $this->pdo->query('SELECT MIN(id) FROM users')->fetchColumn();
+
+        $result = $payouts->pay($this->supplierId, $batchId, $registerId, date('Y-m-d'), $actorId);
+
+        self::assertSame([], $result['skipped']);
+        self::assertSame([70_000, 30_000], array_column($result['documents'], 'amount_minor'));
+        $statement = $this->pdo->prepare(
+            'SELECT document.status, document.doc_type, document.partner_name, document.description,
+                    posting.posting_status, posting.journal_entry_id
+               FROM payroll_payment_matches matched
+               JOIN cash_documents document ON document.id = matched.cash_document_id
+               JOIN payroll_payment_match_postings posting ON posting.match_id = matched.id
+              WHERE matched.supplier_id = ? ORDER BY matched.id',
+        );
+        $statement->execute([$this->supplierId]);
+        $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+        self::assertCount(2, $rows);
+        foreach ($rows as $row) {
+            self::assertSame(
+                ['posted', 'out', 'Syntetická účetní osoba', 'Výplata mzdy za 1/2099', 'posted_elsewhere'],
+                array_slice(array_values($row), 0, 5),
+            );
+        }
+        self::assertSame(['211|credit' => '700.00', '331.001|debit' => '700.00'], $this->lines((int) $rows[0]['journal_entry_id']));
+        self::assertSame(['211|credit' => '300.00', '331.002|debit' => '300.00'], $this->lines((int) $rows[1]['journal_entry_id']));
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('už mají doloženou výplatu');
+        $payouts->pay($this->supplierId, $batchId, $registerId, date('Y-m-d'), $actorId);
+    }
+
+    public function testCashPayoutRefusesAFutureDateAndABankBatch(): void
+    {
+        [$payouts, $registerId, $batchId] = $this->cashPayoutFixture();
+        $actorId = (int) $this->pdo->query('SELECT MIN(id) FROM users')->fetchColumn();
+        try {
+            $payouts->pay($this->supplierId, $batchId, $registerId, date('Y-m-d', strtotime('+1 day')), $actorId);
+            self::fail('Výplatu nejde doložit dopředu.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertStringContainsString('v budoucnosti', $exception->getMessage());
+        }
+        $bankBatch = $this->pdo->prepare('SELECT MIN(id) FROM payroll_payment_batches WHERE supplier_id = ? AND channel = "bank"');
+        $bankBatch->execute([$this->supplierId]);
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('jen platná hotovostní dávka');
+        $payouts->pay($this->supplierId, (int) $bankBatch->fetchColumn(), $registerId, date('Y-m-d'), $actorId);
+    }
+
+    public function testCashDocumentCannotSettleMoreThanTheWageOwesOnItsAccount(): void
+    {
+        [, $registerId, $batchId] = $this->cashPayoutFixture();
+        $this->postAllocations([
+            ['gross:employment:101:input:901:debit', '521', 70_000],
+            ['gross:employment:101:input:901:credit', '331.001', -70_000],
+            ['gross:employment:101:input:902:debit', '521', 30_000],
+            ['gross:employment:101:input:902:credit', '331.002', -30_000],
+        ]);
+        $document = \MyInvoice\Tests\Support\PayrollTestContainer::build()
+            ->get(\MyInvoice\Service\Accounting\Cash\CashDocumentService::class)
+            ->create($this->supplierId, [
+                'register_id' => $registerId, 'issue_date' => date('Y-m-d'), 'description' => 'Výplata',
+                'purpose' => 'other', 'counter_account_code' => '331.002', 'doc_type' => 'out', 'total_amount' => 400.00,
+            ], null);
+        $allocation = $this->pdo->prepare(
+            'SELECT allocation.id FROM payroll_payment_allocations allocation
+               JOIN payroll_payment_items item ON item.id = allocation.item_id WHERE item.batch_id = ?',
+        );
+        $allocation->execute([$batchId]);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('nevyrovnává mzdový závazek');
+        $this->service->match(new PayrollPaymentReconciliationCommand(
+            $this->supplierId, (int) $allocation->fetchColumn(), 40_000,
+            PayrollPaymentEvidenceReference::cash($document['id']), 'cash-over-account', null,
+        ));
+    }
+
+    /** @return array{0:\MyInvoice\Service\Payroll\Payment\PayrollCashPayoutService,1:int,2:int} */
+    private function cashPayoutFixture(): array
+    {
+        foreach ([['211', 'asset'], ['521', 'expense'], ['331.001', 'liability'], ['331.002', 'liability']] as [$code, $type]) {
+            $this->pdo->prepare(
+                'INSERT IGNORE INTO chart_of_accounts (supplier_id, account_code, name, account_type, is_active)
+                 VALUES (?, ?, ?, ?, 1)',
+            )->execute([$this->supplierId, $code, $code, $type]);
+        }
+        $year = (int) date('Y');
+        $this->pdo->prepare(
+            'INSERT IGNORE INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status)
+             VALUES (?, ?, ?, ?, "open")',
+        )->execute([$this->supplierId, $year, "{$year}-01-01", "{$year}-12-31"]);
+        $container = \MyInvoice\Tests\Support\PayrollTestContainer::build();
+        $registerId = $container->get(\MyInvoice\Service\Accounting\Cash\CashRegisterService::class)
+            ->create($this->supplierId, ['name' => 'Syntetická pokladna', 'account_code' => '211']);
+        $liabilityId = $this->insertLiability($this->revisionId, 'net_wage', '-payout', $this->employeeId);
+        $this->insertAllocation($liabilityId, 100_000, 'cash');
+        $batchId = $this->pdo->prepare('SELECT MAX(id) FROM payroll_payment_batches WHERE supplier_id = ? AND channel = "cash"');
+        $batchId->execute([$this->supplierId]);
+
+        return [
+            $container->get(\MyInvoice\Service\Payroll\Payment\PayrollCashPayoutService::class),
+            $registerId,
+            (int) $batchId->fetchColumn(),
+        ];
+    }
+
     // ── fixtures ────────────────────────────────────────────────────────────
 
     private function makeDoubleEntry(): void

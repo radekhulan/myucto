@@ -44,7 +44,7 @@ final class PayrollPaymentSettlementDeclarationService
         }
         if ($liability['direction'] !== 'outgoing') {
             throw new DomainException(
-                'Prohlásit se dá jen odchozí platba — příchozí vratku párujte proti pohybu.',
+                'Prohlásit se dá jen odchozí platba; příchozí vratku párujte proti pohybu.',
             );
         }
         $outstanding = $liability['amount_minor'] - $liability['settled_minor'];

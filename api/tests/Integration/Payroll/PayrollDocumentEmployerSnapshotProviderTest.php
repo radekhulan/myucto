@@ -159,7 +159,7 @@ final class PayrollDocumentEmployerSnapshotProviderTest extends TestCase
 
         $this->expectException(\LogicException::class);
         $this->expectExceptionMessage(
-            'Snapshot zaměstnavatele vyžaduje aktivní transakci.',
+            'Podklad zaměstnavatele vyžaduje aktivní transakci.',
         );
         ($this->provider)($this->supplierId);
     }

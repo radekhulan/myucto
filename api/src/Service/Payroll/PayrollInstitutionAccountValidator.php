@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll;
 
+use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Payment\CzechBankAccountValidator;
 use MyInvoice\Service\Payment\IbanValidator;
+use MyInvoice\Service\Tax\TaxOfficeBankAccounts;
 
 final class PayrollInstitutionAccountValidator
 {
@@ -52,6 +54,10 @@ final class PayrollInstitutionAccountValidator
         $bankAccount = $this->normalizeBankAccount(
             $this->requiredString($input['bank_account'] ?? null, 'bank_account')
         );
+
+        if ($type === InstitutionAccountType::TAX_OFFICE) {
+            $this->assertTaxAccountPrefix($code, $bankAccount);
+        }
 
         $validFrom = $this->date($input['valid_from'] ?? null, 'valid_from');
         $validTo = $this->optionalDate($input['valid_to'] ?? null, 'valid_to');
@@ -207,6 +213,38 @@ final class PayrollInstitutionAccountValidator
             'source_reference' => $sourceReference,
             'verified_on' => $verifiedOn,
         ];
+    }
+
+    /**
+     * Druh daně určuje předčíslí účtu finančního úřadu. Platba na předčíslí jiné daně se úřadu
+     * připíše jinam a odvod z mezd zůstane neuhrazený.
+     */
+    private function assertTaxAccountPrefix(string $code, string $bankAccount): void
+    {
+        $expected = match ($code) {
+            'ADVANCE_TAX' => [TaxOfficeBankAccounts::PREFIX_EMPLOYMENT, 'zálohu na daň ze závislé činnosti'],
+            'WITHHOLDING_TAX' => [TaxOfficeBankAccounts::PREFIX_WITHHOLDING, 'srážkovou daň'],
+            default => null,
+        };
+        $prefix = AccountNumberNormalizer::czechAccountPrefix($bankAccount);
+        $others = [
+            TaxOfficeBankAccounts::PREFIX_VAT => 'DPH',
+            TaxOfficeBankAccounts::PREFIX_VAT_SECURITY => 'zajištění DPH',
+            TaxOfficeBankAccounts::PREFIX_DPPO => 'dani z příjmů právnických osob',
+            TaxOfficeBankAccounts::PREFIX_DPFO => 'dani z příjmů fyzických osob podle přiznání',
+            TaxOfficeBankAccounts::PREFIX_EMPLOYMENT => 'dani ze závislé činnosti',
+            TaxOfficeBankAccounts::PREFIX_WITHHOLDING => 'srážkové dani',
+        ];
+        if ($expected === null || $prefix === null || $prefix === $expected[0] || !isset($others[$prefix])) {
+            return;
+        }
+        throw new \InvalidArgumentException(sprintf(
+            'Předčíslí účtu %s patří %s. Pro %s použijte účet finančního úřadu s předčíslím %s.',
+            $prefix,
+            $others[$prefix],
+            $expected[1],
+            $expected[0],
+        ));
     }
 
     private function normalizeBankAccount(string $raw): string

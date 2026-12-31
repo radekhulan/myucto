@@ -30,7 +30,7 @@ final readonly class EldpXmlValidator
         if (!hash_equals(hash('sha256', $expected), hash('sha256', $xml))) {
             throw new EldpValidationException(
                 'eldp_xml_snapshot_mismatch',
-                'XML evidenčního listu neodpovídá přesnému zdrojovému snapshotu.',
+                'XML evidenčního listu neodpovídá přesnému zdrojovému podkladu.',
             );
         }
 
@@ -59,7 +59,7 @@ final readonly class EldpXmlValidator
             ));
             throw new EldpValidationException(
                 'eldp_xsd_validation_failed',
-                'XML evidenčního listu neprošlo připnutým XSD: '
+                'XML evidenčního listu neprošlo předepsaným schématem: '
                     . implode('; ', $messages),
             );
         }

@@ -205,7 +205,7 @@ final class PayrollSurchargeEvidence
                         'message' => sprintf(
                             'Za práci ve svátek %s se podle § 115 odst. 1 poskytuje náhradní volno '
                             . 'nejpozději do konce %d. kalendářního měsíce po svátku. Modul jeho '
-                            . 'poskytnutí k tomuto dni neeviduje — ověřte ho ručně.',
+                            . 'poskytnutí k tomuto dni neeviduje; ověřte ho ručně.',
                             $segment->localDate,
                             $ruleset->compensatoryTimeOffMonths($kind),
                         ),

@@ -228,7 +228,7 @@ final class PayrollRunPaymentSettlementService
             $label = self::KIND_LABELS[$item['liability_kind']]
                 ?? $item['liability_kind'];
             if ($item['employee_name'] !== null) {
-                $label .= ' — ' . $item['employee_name'];
+                $label .= ', ' . $item['employee_name'];
             }
             if ($item['direction'] === 'incoming') {
                 $label = 'příchozí opravná vratka: ' . $label;

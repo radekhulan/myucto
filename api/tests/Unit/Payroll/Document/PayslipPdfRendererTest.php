@@ -52,6 +52,7 @@ final class PayslipPdfRendererTest extends TestCase
         self::assertNull($source->revisionNumber);
         self::assertSame($source->revisionId, $source->revisionLabel());
         self::assertStringContainsString('revize ' . $source->revisionId, PayslipPdfRenderer::footerHtml($source));
+        self::assertStringContainsString('Výplatní páska červenec 2026', PayslipPdfRenderer::footerHtml($source));
     }
 
     public function testRejectsNonPositiveRevisionNumber(): void

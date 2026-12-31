@@ -215,9 +215,7 @@
                 </td>
                 <td>
                     <span class="label">Dřívější jména</span>
-                    {{ employee.previous_names is empty
-                        ? '—'
-                        : employee.previous_names|join(', ') }}
+                    {{ employee.previous_names|filter(name => name != employee.last_name)|join(', ')|default('—') }}
                 </td>
             </tr>
         </table>
@@ -471,7 +469,7 @@
     <div class="closing-block">
         <div class="evidence">
             Skutečné vyplacení částek{% if carried_over %} za měsíce {{ own_months_label }}{% endif %}
-            bylo doloženo neměnnou platební evidencí.
+            dokládá evidence úhrad mezd.
             Poslední doložená úhrada: {{ payment_evidence.last_payment_date }};
             rozhodný stav k {{ payment_evidence.cutoff }}.
             {% if carried_over %}
@@ -496,10 +494,9 @@
         </table>
 
         <p class="footnote">
-            Zdroj: schválené mzdové revize a neměnná evidence skutečných úhrad{% if carried_over %},
+            Zdroj: schválené výpočty mezd a evidence jejich úhrad{% if carried_over %},
             u měsíců {{ carried_over.months_label }} počáteční stavy převzaté z předchozího
             mzdového programu{% endif %}.
-            Zdrojový otisk a verze rendereru jsou vloženy do metadat PDF.
         </p>
     </div>
 </body>

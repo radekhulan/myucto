@@ -13,7 +13,7 @@ import {
 import ExpandableList from '@/components/ui/ExpandableList.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import { btnFilled, btnOutline, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
-import { formatPeriod } from '@/composables/useFormat'
+import { formatPeriod, formatDate } from '@/composables/useFormat'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{ runs: PayrollRun[], focusRequested?: boolean }>()
@@ -381,7 +381,7 @@ watch(
             <li v-for="item in state(run)!.ozpWages" :key="item.employment_id">
               {{ t('payroll.submissions.overview.jmhz_ozp_wage.summary', {
                 employment: item.employment_id,
-                date: item.wage.payment_date,
+                date: formatDate(item.wage.payment_date),
                 cash: t(item.wage.cash_paid ? 'payroll.submissions.overview.jmhz_ozp_wage.cash_yes' : 'payroll.submissions.overview.jmhz_ozp_wage.cash_no'),
               }) }}
               <span v-if="!item.wage.employer_deductions_made">{{ t('payroll.submissions.overview.jmhz_ozp_wage.no_deductions') }}</span>

@@ -746,6 +746,44 @@ final class AnnualTaxCertificateSnapshotBuilderIntegrationTest extends TestCase
     }
 
     /** @return array{int,int} */
+    public function testCzechTaxResidentWithoutBirthNumber(): void
+    {
+        $container = \MyInvoice\Tests\Support\PayrollTestContainer::build();
+        $connection = $container->get(Connection::class);
+        $builder = $container->get(AnnualTaxCertificateSnapshotBuilder::class);
+        $sensitive = $container->get(PayrollSensitiveData::class);
+        $pdo = $connection->pdo();
+        $sourceSupplierId = (int) $pdo->query('SELECT id FROM supplier ORDER BY id LIMIT 1')->fetchColumn();
+        $pdo->beginTransaction();
+        try {
+            [$supplierId, $employeeId] = $this->fixture($pdo, $sourceSupplierId, $sensitive);
+            $pdo->prepare('DELETE FROM payroll_person_identifiers WHERE supplier_id = ? AND employee_id = ?')
+                ->execute([$supplierId, $employeeId]);
+            $pdo->prepare('UPDATE payroll_employees SET birth_date = "1990-01-01" WHERE supplier_id = ? AND id = ?')
+                ->execute([$supplierId, $employeeId]);
+
+            $this->assertBuildRefused($builder, $supplierId, $employeeId, 'Na kartě zaměstnance chybí rodné číslo');
+
+            $pdo->prepare(
+                'UPDATE payroll_person_identity_history SET citizenship_country_code = "SK"
+                  WHERE supplier_id = ? AND employee_id = ?',
+            )->execute([$supplierId, $employeeId]);
+            $document = $builder->build(
+                $supplierId,
+                $employeeId,
+                2026,
+                PayrollDocumentKind::TaxableIncomeAdvanceCertificate,
+                null,
+            )['document'];
+
+            self::assertSame('Datum narození', $document->personalIdentifierLabel);
+            self::assertSame('1. 1. 1990', $document->personalIdentifierValue);
+        } finally {
+            $pdo->rollBack();
+            $connection->close();
+        }
+    }
+
     private function fixture(
         PDO $pdo,
         int $sourceSupplierId,

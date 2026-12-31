@@ -43,6 +43,10 @@ describe('PayrollBankPaymentSubmission', () => {
     const wrapper = mount(PayrollBankPaymentSubmission, { props: { ...props, batches: [batch, { ...batch, id: 8, currency_code: 'EUR' }, { ...batch, id: 9, channel: 'cash' }, { ...batch, id: 10, export_format: 'sepa' }] } })
     expect(wrapper.findAll('[data-test="batch"] option')).toHaveLength(2)
   })
+  it('does not offer a batch that already has a matched payment', () => {
+    const wrapper = mount(PayrollBankPaymentSubmission, { props: { ...props, batches: [batch, { ...batch, id: 12, settled_minor: 100 }] } })
+    expect(wrapper.findAll('[data-test="batch"] option')).toHaveLength(2)
+  })
   it('labels batches by period, date, amount and count and skips discarded ones', () => {
     const wrapper = mount(PayrollBankPaymentSubmission, { props: { ...props, batches: [{ ...batch, period_from: '2026-09', period_to: '2026-09' }, { ...batch, id: 11, discarded: true }] } })
     const options = wrapper.findAll('[data-test="batch"] option')

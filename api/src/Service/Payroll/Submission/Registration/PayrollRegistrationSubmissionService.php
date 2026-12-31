@@ -1614,7 +1614,7 @@ final readonly class PayrollRegistrationSubmissionService
                     . 'nepodařilo zaevidovat, takže termín '
                     . $employer['due_on']
                     . ' nikde nehlídáme. Přihlášku zaměstnance to '
-                    . 'nezastavilo — ta je připravená. Důvod: '
+                    . 'nezastavilo; ta je připravená. Důvod: '
                     . $exception->getMessage(),
             ];
         }
@@ -1625,7 +1625,8 @@ final readonly class PayrollRegistrationSubmissionService
     /**
      * Živé základní podání (P1/A1) vztahu pro kartu po načtení: bez něj karta
      * po obnovení stránky nabízela „Připravit podání" znovu, i když přihláška
-     * už čekala ve frontě nebo odešla.
+     * už čekala ve frontě nebo odešla. Po odmítnutí vrací odmítnutou přihlášku,
+     * dokud ji nenahradí nová.
      *
      * @return array{
      *   submission_id:int,agenda_code:string,status:string,created_at:string,
@@ -1639,6 +1640,10 @@ final readonly class PayrollRegistrationSubmissionService
     ): ?array {
         $this->requireContext($supplierId, $employmentId, $environment);
         $live = $this->registrations->liveBaseRegistration(
+            $supplierId,
+            $environment,
+            $employmentId,
+        ) ?? $this->registrations->rejectedBaseRegistration(
             $supplierId,
             $environment,
             $employmentId,
@@ -1763,7 +1768,7 @@ final readonly class PayrollRegistrationSubmissionService
                 'registration_replay_artifact_missing',
                 'Registrační podání pro tenhle pracovní vztah už existuje, '
                 . 'ale nemá uložené XML, které by šlo odeslat. Nové podání '
-                . 'se nezakládá, aby u ČSSZ nevznikla duplicita — otevřete '
+                . 'se nezakládá, aby u ČSSZ nevznikla duplicita; otevřete '
                 . 'původní podání v Mzdy → Podání a hlášení a dokončete '
                 . 'ho tam.',
             );
@@ -1841,7 +1846,7 @@ final readonly class PayrollRegistrationSubmissionService
             // a je to zároveň hranice mezi firmami.
             throw new \OutOfBoundsException(
                 'Pracovní vztah, který se má u ČSSZ přihlásit, v téhle '
-                . 'firmě neexistuje. Otevřete kartu zaměstnance znovu — '
+                . 'firmě neexistuje. Otevřete kartu zaměstnance znovu; '
                 . 'vztah mohl být mezitím smazán, nebo patří jiné firmě.',
             );
         }
@@ -1893,8 +1898,8 @@ final readonly class PayrollRegistrationSubmissionService
                 'registration_calendar_basis_unsupported',
                 'Lhůta pro přihlášku se počítá podle kalendáře, který '
                 . 'aplikace neumí zaevidovat, takže registraci nelze '
-                . 'připravit. Jde o chybu v legislativních pravidlech mezd '
-                . "— ozvěte se prosím podpoře ({$basis}).",
+                . 'připravit. Jde o chybu v legislativních pravidlech mezd'
+                . "; ozvěte se prosím podpoře ({$basis}).",
             );
         }
 

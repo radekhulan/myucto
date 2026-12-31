@@ -9,6 +9,7 @@ use MyInvoice\Service\Payroll\PayrollHourlyEntitlementContextLoader;
 use MyInvoice\Service\Payroll\PayrollHourlyEntitlementLedger;
 use MyInvoice\Service\Payroll\PayrollHourlyMonthlyParts;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\Payroll\PayrollChecklistEvidenceSql;
 use MyInvoice\Repository\Payroll\PayrollEmploymentLifecycleSql;
 use MyInvoice\Repository\Payroll\PayrollEmployerPolicyDeletionRepository;
 use MyInvoice\Repository\Payroll\PayrollEmployerPolicyRepository;
@@ -27,7 +28,7 @@ use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetProvider;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetYearCoverage;
 use MyInvoice\Service\Payroll\HealthInsurance\PayrollExpectedHealthParticipation;
 use MyInvoice\Service\Payroll\SocialInsurance\PayrollExpectedParticipation;
-use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationSubmissionService;
+use MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationChecklistCoverage;
 use MyInvoice\Service\Payroll\SocialInsurance\SocialPartTimeDiscountAgeCondition;
 use MyInvoice\Service\Payroll\RiskySavings\PayrollRiskySavingsPolicy;
 use MyInvoice\Service\Payroll\RiskySavings\PayrollRiskySavingsRules;
@@ -63,6 +64,8 @@ final class PayrollRunSnapshotBuilder
         private readonly ?PayrollEmployerPolicyRepository $employerPolicies = null,
         private readonly ?JmhzExternalCodebookCatalog $jmhzExternalCodebooks = null,
         private readonly ?PayrollOvertimeLimitService $overtimeLimits = null,
+        private readonly ?HealthBulkNotificationChecklistCoverage $healthChecklistCoverage = null,
+        private readonly ?PayrollRunBaseWageProration $baseWageProration = null,
     ) {
         // Loader je čistý SQL pomocník nad týmž spojením — vědomě se nedává do
         // konstruktoru, aby nepřibyl další volitelný parametr, který by PHP-DI
@@ -257,6 +260,10 @@ final class PayrollRunSnapshotBuilder
         ) as $validation) {
             $validations[] = $validation;
         }
+        // Nepřítomnost schválená až po zadání mzdy: vstup zůstal nezkrácený.
+        foreach ($this->baseWageProration?->validations($supplierId, $employments, $periodStart, $periodEnd) ?? [] as $validation) {
+            $validations[] = $validation;
+        }
         $hourlyFrozen = $this->batch->hourlyFrozenClaims($supplierId, array_keys($evidenceTerms), $periodStart);
         $hourlyPreviews = $evidenceTerms === [] ? [] : (new \MyInvoice\Service\Payroll\PayrollHourlyWagePreview($this->db))->fromSources(
             $supplierId, $periodStart, $employments, $evidenceTerms, $hourlyTerms, $workedTimeEvidence, $hourlyContexts, $monthlyParts);
@@ -362,7 +369,7 @@ final class PayrollRunSnapshotBuilder
                                 || ($frozen['full_claim']['payable_minor'] ?? null) !== ($claim['payable_minor'] ?? null)
                                 || ($frozen['full_claim']['worked_duration_units'] ?? null) !== ($claim['worked_duration_units'] ?? null)) {
                                 $validations[] = new PayrollRunValidation('blocker', 'hourly_claims_not_materialized', 'employment', $employmentId,
-                                    'Úplný hodinový výpočet ještě není zmrazený. Zamkněte nebo obnovte podklady mzdového běhu.');
+                                    'Úplný hodinový výpočet ještě není uzamčený. Zamkněte nebo obnovte podklady mzdového běhu.');
                                 break;
                             }
                         }
@@ -481,7 +488,7 @@ final class PayrollRunSnapshotBuilder
                     $employmentId,
                     sprintf(
                         '%s: pracovní vztah nemá schválenou docházku. Zamknutím vstupů se '
-                        . 'stav zmrazí a měsíční hlášení ČSSZ by ji už nevidělo. Schvalte '
+                        . 'stav uzamkne a měsíční hlášení ČSSZ by ji už nevidělo. Schvalte '
                         . 'docházku v Mzdy → Docházka (odkaz otevře tento vztah a měsíc).',
                         (string) $row['full_name'],
                     ),
@@ -545,7 +552,7 @@ final class PayrollRunSnapshotBuilder
             }
             foreach ($hourlyFrozen['invalid'][$employmentId] ?? [] as $invalidClaim) {
                 $validations[] = new PayrollRunValidation('blocker', 'hourly_claim_provenance_invalid', 'employment', $employmentId,
-                    'Hodinový nárok nemá platný zmrazený podklad. Obnovte podklady mzdového běhu.');
+                    'Hodinový nárok nemá platný uložený podklad. Obnovte podklady mzdového běhu.');
             }
             foreach ($inputRows[$employmentId] ?? [] as $inputRow) {
                 if (str_contains((string) ($inputRow['benefit_allocation_json'] ?? ''), 'limit_awaits_publication')) {
@@ -652,7 +659,7 @@ final class PayrollRunSnapshotBuilder
                         // proklik vede rovnou na hromadné vytvoření vstupů.
                         ? sprintf(
                             '%s: pravidelná mzdová složka za období ještě nemá vytvořený a schválený vstup. '
-                            . 'V Rychlém zadání mezd použijte „Vytvořit a schválit vstupy z pravidelných složek" '
+                            . 'V Rychlém měsíčním vstupu použijte „Vytvořit a schválit vstupy z pravidelných složek" '
                             . 'a pak obnovte podklady běhu.',
                             (string) $row['full_name'],
                         )
@@ -662,7 +669,7 @@ final class PayrollRunSnapshotBuilder
                         : sprintf(
                             '%s: pracovní vztah nemá v období žádnou schválenou mzdovou složku. '
                             . 'Pokud vztah trvá a příjem v měsíci opravdu nevznikl, zadejte u základní '
-                            . 'složky 0 Kč — za vztah se podá nulové hlášení JMHZ.',
+                            . 'složky 0 Kč; za vztah se podá nulové hlášení JMHZ.',
                             (string) $row['full_name'],
                         ),
                     $pendingRecurring > 0
@@ -682,7 +689,7 @@ final class PayrollRunSnapshotBuilder
                     $employmentId,
                     sprintf(
                         '%s: pravidelná mzdová složka (typicky měsíční mzda) za období nemá vstup, '
-                        . 'protože její částku nešlo automaticky určit. V Rychlém zadání mezd zadejte '
+                        . 'protože její částku nešlo automaticky určit. V Rychlém měsíčním vstupu zadejte '
                         . 'částku ručně nebo odstraňte příčinu z hlášení předpisu a obnovte podklady běhu.',
                         (string) $row['full_name'],
                     ),
@@ -2369,10 +2376,11 @@ final class PayrollRunSnapshotBuilder
     /**
      * Chybějící registrace OSOBY u ČSSZ a u zdravotní pojišťovny.
      *
-     * Mezera se pozná ze DVOU nezávislých pramenů a hlásí se, jen když mlčí
-     * oba: položka nástupního checklistu je pořád „nevyřízeno" **a** k vztahu
-     * neexistuje evidovaná povinnost podání. Přihláška se totiž mohla podat
-     * mimo aplikaci — pak ji obsluha odklikne v checklistu a varování zmizí.
+     * Hlásí se nevyřízená položka nástupního checklistu bez dokladu o odeslání.
+     * Doklad je týž jako na kartě vztahu a v Termínech
+     * ({@see PayrollChecklistEvidenceSql}, {@see HealthBulkNotificationChecklistCoverage}):
+     * připravené, odmítnuté ani testovací podání registraci nenahrazuje.
+     * Přihlášku podanou mimo aplikaci obsluha odklikne v checklistu.
      * Položku z doby před začátkem vedení mezd v MyÚčtu vyřídil předchozí
      * program ({@see PayrollPredecessorObligationScope}) a nehlásí se.
      *
@@ -2394,64 +2402,38 @@ final class PayrollRunSnapshotBuilder
         }
         $placeholders = implode(',', array_fill(0, count($employmentIds), '?'));
         $statement = $this->db->pdo()->prepare(
-            'SELECT employment.id AS employment_id,
-                    EXISTS (
-                      SELECT 1 FROM payroll_employment_checklist_items item
-                       WHERE item.supplier_id = employment.supplier_id
-                         AND item.employment_id = employment.id
-                         AND item.phase = \'onboarding\'
-                         AND item.item_key = \'social_jmhz_registration\'
-                         AND item.status = \'pending\'
-                         AND NOT ' . PayrollPredecessorObligationScope::sql('item') . '
-                    ) AS social_pending,
-                    EXISTS (
-                      SELECT 1 FROM payroll_employment_checklist_items item
-                       WHERE item.supplier_id = employment.supplier_id
-                         AND item.employment_id = employment.id
-                         AND item.phase = \'onboarding\'
-                         AND item.item_key = \'health_insurance_registration\'
-                         AND item.status = \'pending\'
-                         AND NOT ' . PayrollPredecessorObligationScope::sql('item') . '
-                    ) AS health_pending,
-                    EXISTS (
-                      SELECT 1 FROM payroll_obligations obligation
-                       WHERE obligation.supplier_id = employment.supplier_id
-                         AND obligation.source_event_type = ?
-                         AND obligation.source_event_reference
-                               = CONCAT(?, employment.id)
-                         AND obligation.status <> \'cancelled\'
-                    ) AS social_submitted,
-                    EXISTS (
-                      SELECT 1 FROM payroll_obligations obligation
-                       WHERE obligation.supplier_id = employment.supplier_id
-                         AND obligation.source_event_type
-                               = \'payroll_health_notification\'
-                         AND obligation.source_event_reference LIKE CONCAT(
-                               \'payroll_health_notification:\',
-                               employment.id,
-                               \':employment_start:%\'
-                             )
-                         AND obligation.status <> \'cancelled\'
-                    ) AS health_submitted
-               FROM payroll_employments employment
-              WHERE employment.supplier_id = ?
+            'SELECT item.id, item.employment_id, item.item_key
+               FROM payroll_employment_checklist_items item
+               JOIN payroll_employments employment
+                 ON employment.supplier_id = item.supplier_id
+                AND employment.id = item.employment_id
+              WHERE item.supplier_id = ?
                 AND employment.is_legacy_projection = 0
-                AND employment.id IN (' . $placeholders . ')'
+                AND item.phase = \'onboarding\'
+                AND item.item_key IN (\'social_jmhz_registration\', \'health_insurance_registration\')
+                AND item.status = \'pending\'
+                AND NOT ' . PayrollPredecessorObligationScope::sql('item') . '
+                AND NOT (' . PayrollChecklistEvidenceSql::evidencePresent() . ')
+                AND item.employment_id IN (' . $placeholders . ')'
         );
-        $statement->execute([
-            PayrollRegistrationSubmissionService::SOURCE_EVENT_TYPE,
-            PayrollRegistrationSubmissionService::EMPLOYMENT_REFERENCE_PREFIX,
+        $statement->execute([$supplierId, ...$employmentIds]);
+        $items = $statement->fetchAll(PDO::FETCH_ASSOC);
+        $notified = $this->healthChecklistCoverage?->coveredItems(
             $supplierId,
-            ...$employmentIds,
-        ]);
+            array_map(static fn (array $item): array => [
+                'item_id' => (int) $item['id'],
+                'employment_id' => (int) $item['employment_id'],
+                'item_key' => (string) $item['item_key'],
+            ], $items),
+        ) ?? [];
         $gaps = [];
-        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $gaps[(int) $row['employment_id']] = [
-                'social' => (bool) $row['social_pending']
-                    && !(bool) $row['social_submitted'],
-                'health' => (bool) $row['health_pending']
-                    && !(bool) $row['health_submitted'],
-            ];
+        foreach ($items as $item) {
+            if (isset($notified[(int) $item['id']])) {
+                continue;
+            }
+            $employmentId = (int) $item['employment_id'];
+            $gaps[$employmentId] ??= ['social' => false, 'health' => false];
+            $gaps[$employmentId][$item['item_key'] === 'social_jmhz_registration' ? 'social' : 'health'] = true;
         }
 
         return $gaps;
@@ -3354,7 +3336,7 @@ final class PayrollRunSnapshotBuilder
                 flags: JSON_THROW_ON_ERROR,
             );
             if (!is_array($component)) {
-                throw new \UnexpectedValueException('Snapshot mzdové složky není objekt.');
+                throw new \UnexpectedValueException('Podklad mzdové složky není objekt.');
             }
             $entry = [
                 'id' => (int) $row['id'],

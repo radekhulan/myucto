@@ -444,6 +444,33 @@ final class PayrollDocumentRepository
         ));
     }
 
+    /**
+     * Osobní číslo podle prvního pracovního vztahu osoby.
+     *
+     * @param list<int> $employeeIds
+     * @return array<int,string>
+     */
+    public function employeeCodes(int $supplierId, array $employeeIds): array
+    {
+        $employeeIds = array_values(array_unique($employeeIds));
+        if ($employeeIds === []) {
+            return [];
+        }
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT employee_id, code FROM payroll_employments
+              WHERE supplier_id = ? AND employee_id IN ('
+            . implode(',', array_fill(0, count($employeeIds), '?')) . ')
+              ORDER BY id DESC'
+        );
+        $stmt->execute([$supplierId, ...$employeeIds]);
+        $codes = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $codes[(int) $row['employee_id']] = (string) $row['code'];
+        }
+
+        return $codes;
+    }
+
     /** @return array<string,mixed>|null */
     public function latestForRevisionKind(
         int $supplierId,

@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Integration\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\Payroll\PayrollDeadlineOverviewRepository;
+use MyInvoice\Repository\Payroll\PayrollHealthNotificationRepository;
 use MyInvoice\Repository\Payroll\PayrollSicknessCaseRepository;
 use MyInvoice\Repository\Payroll\PayrollPensionRequestRepository;
 use MyInvoice\Repository\Payroll\PayrollTaxableIncomeConfirmationRequestRepository;
@@ -94,6 +95,10 @@ final class PayrollDeadlineOverviewTest extends TestCase
             new PayrollSicknessCaseRepository($this->db),
             new SicknessDeadlinePolicy($container->get(PayrollRulesetProvider::class)),
             $clock,
+            healthFacts: new PayrollHealthNotificationRepository(
+                $this->db,
+                $container->get(PayrollRulesetProvider::class),
+            ),
         );
 
         $pdo = $this->db->pdo();
@@ -333,7 +338,7 @@ final class PayrollDeadlineOverviewTest extends TestCase
         $pdo->prepare(
             'INSERT INTO payroll_employments
                 (supplier_id, employee_id, code, relation_type, status, is_primary, start_date)
-             VALUES (?, ?, "TRM-2", "dpp", "active", 0, "2026-03-02")',
+             VALUES (?, ?, "TRM-2", "employment", "active", 0, "2026-03-02")',
         )->execute([$this->supplierId, $this->employeeId]);
         $spring = (int) $pdo->lastInsertId();
         $insert = $pdo->prepare(
@@ -517,6 +522,40 @@ final class PayrollDeadlineOverviewTest extends TestCase
 
         self::assertCount(1, $items);
         self::assertSame('overdue', $items[0]['phase']);
+    }
+
+    /**
+     * Dohoda pod rozhodnou částkou není zaměstnáním pro zdravotní pojištění,
+     * oznámení pojišťovně u ní povinností není. Registrace u ČSSZ ano.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('healthDutyRelations')]
+    public function testHealthNotificationIsADeadlineOnlyWithParticipation(
+        string $relationType,
+        ?int $monthlyGrossMinor,
+        bool $expected,
+    ): void {
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_employments SET relation_type = ?, monthly_gross_minor = ? WHERE id = ?',
+        )->execute([$relationType, $monthlyGrossMinor, $this->employmentId]);
+        $this->checklistItem('health_insurance_registration', '2026-08-25');
+        $this->checklistItem('social_jmhz_registration', '2026-08-25');
+
+        $titles = array_column(
+            $this->itemsOfSource($this->service->overview($this->supplierId, 'production'), 'checklist'),
+            'title',
+        );
+
+        self::assertContains('social_jmhz_registration', $titles);
+        self::assertSame($expected, in_array('health_insurance_registration', $titles, true));
+    }
+
+    /** @return iterable<string,array{string,?int,bool}> */
+    public static function healthDutyRelations(): iterable
+    {
+        yield 'pracovní poměr' => ['employment', 3_000_00, true];
+        yield 'DPP' => ['dpp', 9_000_00, false];
+        yield 'DPČ pod rozhodnou částkou' => ['dpc', 3_000_00, false];
+        yield 'DPČ nad rozhodnou částkou' => ['dpc', 8_000_00, true];
     }
 
     public function testDeadlineBeyondTheHorizonIsNotReported(): void

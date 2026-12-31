@@ -427,7 +427,7 @@ final class PayrollRunJmhzReadinessProbe
                 . '(typicky složka „podle hlavičky" z importu docházky). Otevřete '
                 . 'Mzdy → Mzdové složky → Číselník, u složky zvolte „Zařazení do '
                 . 'JMHZ" a vyberte pole hlášení, kam částka patří. Mzdový běh tím '
-                . 'omezený není — spočítat a vyplatit jde i teď.',
+                . 'omezený není; spočítat a vyplatit jde i teď.',
                 $named !== '' ? $named : $count . '× mzdová složka',
             ),
             'component_jmhz_bonus_regularity_unverified' => sprintf(
@@ -452,14 +452,14 @@ final class PayrollRunJmhzReadinessProbe
             ),
             'jmhz_identity_missing' => sprintf(
                 'Chybí „OIČ / IK MPSV osoby" a „ID PPV pracovního vztahu" u: %s. '
-                . 'Obě čísla přiděluje ČSSZ při registraci zaměstnance — '
+                . 'Obě čísla přiděluje ČSSZ při registraci zaměstnance; '
                 . 'aplikace je vymyslet nemůže. Když zaměstnanec u ČSSZ ještě '
                 . 'registrovaný není, podejte nejdřív přihlášku (PREZEC/REGZEC '
                 . 'A1) a čísla se doplní z protokolu sama. Když registrovaný je '
                 . '(typicky u firmy, která běží roky), opište je z protokolu '
                 . 'ČSSZ nebo z ePortálu. Vyplňují se na kartě pracovního vztahu '
                 . 'v části „Identifikátory přidělené ČSSZ pro JMHZ". Mzdový běh '
-                . 'to nijak neomezuje — doplnit to stačí před podáním hlášení.',
+                . 'to nijak neomezuje; doplnit to stačí před podáním hlášení.',
                 $named !== '' ? $named : $count . '× pracovní vztah',
             ),
             'jmhz_identity_unresolved' => sprintf(
@@ -474,14 +474,14 @@ final class PayrollRunJmhzReadinessProbe
                 . 'Mzdy → Absence a dovolená → Průměrný výdělek a v části „Hromadné '
                 . 'vypočtení průměrů za čtvrtletí" průměry vypočtěte a schvalte, '
                 . 'a to PŘED zamknutím vstupů a výpočtem. Schválený později se do '
-                . 'zmrazených vstupů revize nedostane a oprava stojí opravnou revizi. '
+                . 'uložených vstupů revize nedostane a oprava stojí opravnou revizi. '
                 . 'Mzdový běh tím omezený není.',
                 $named !== '' ? $named : $count . '× pracovní vztah',
             ),
             'jmhz_annual_request_status_unresolved' => sprintf(
                 'Není rozhodnuto, zda o roční zúčtování za minulý rok požádal(a): %s. '
                 . 'Hlášení za leden a únor tu odpověď vyžaduje u každé osoby a bez ní '
-                . 'se nezmrazí. Otevřete Mzdy → Roční zúčtování, vyberte osoby, které '
+                . 'se neuzamkne. Otevřete Mzdy → Roční zúčtování, vyberte osoby, které '
                 . 'nepožádaly, a nastavte „nepožádal" hromadně; u těch, kdo požádali, '
                 . 'zapište žádost. Mzdový běh tím omezený není.',
                 $named !== '' ? $named : $count . '× osoba',
@@ -494,18 +494,18 @@ final class PayrollRunJmhzReadinessProbe
             'jmhz_office_variable_symbol_invalid' => JmhzBlockerExplainer::reason($code, $detail)
                 . ($named === '' ? '' : ' Týká se: ' . $named . '.')
                 . ' ' . JmhzBlockerExplainer::action($code)
-                . ' Opravte ho před zamknutím vstupů: symbol se do mzdového běhu zmrazí'
+                . ' Opravte ho před zamknutím vstupů: symbol se do mzdového běhu uzamkne'
                 . ' a po schválení by oprava stála opravnou revizi. Mzdový běh tím omezený není.',
             'jmhz_scenario1_child_credit_caregiver_unknown',
             'jmhz_scenario1_child_credit_caregiver_inconsistent' => JmhzBlockerExplainer::reason($code)
                 . ($named === '' ? '' : ' Týká se: ' . $named . '.')
                 . ' Měsíční hlášení tu odpověď vyžaduje u každého, kdo uplatňuje zvýhodnění na děti (údaj 10453),'
                 . ' a bez ní se nesestaví. ' . JmhzBlockerExplainer::action($code)
-                . ' Rozhodněte to před zamknutím vstupů: odpověď se do mzdového běhu zmrazí'
+                . ' Rozhodněte to před zamknutím vstupů: odpověď se do mzdového běhu uzamkne'
                 . ' a po schválení by doplnění stálo opravnou revizi. Mzdový běh tím omezený není.',
             'jmhz_workplace_codebooks_not_published' => JmhzBlockerExplainer::reason($code) . ' '
                 . JmhzBlockerExplainer::action($code)
-                . ' Hlášení za tento měsíc se proto zatím nezmrazí ani neodešle u žádného zaměstnance.',
+                . ' Hlášení za tento měsíc se proto zatím neuzamkne ani neodešle u žádného zaměstnance.',
             default => JmhzBlockerExplainer::guidance($code)
                 . ($named === '' ? '' : ' Týká se: ' . $named . '.')
                 . ' Odkaz vede na místo opravy; potom ověřte stav testem hlášení v Mzdová podání → JMHZ.'

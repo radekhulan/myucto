@@ -245,7 +245,7 @@ final class PayrollSubmissionTransportAttemptRepository
         // v přehledu nadepsaná („Období 01. 08. – 31. 08."), ne podle dne
         // odeslání. Pokus bez podání (osiřelý ledger) období nemá a filtrem
         // proto propadne — to je správně, filtruje se na měsíc hlášení.
-        $filter = ($period ?? PeriodFilter::none())->sqlFor('obligation.period_start');
+        $filter = ($period ?? PeriodFilter::none())->sqlFor(self::periodDateSql());
         $join = ' LEFT JOIN payroll_submissions submission
                       ON submission.supplier_id = attempt.supplier_id
                      AND submission.id = attempt.submission_id
@@ -277,6 +277,15 @@ final class PayrollSubmissionTransportAttemptRepository
                     submission.submission_kind,
                     submission.status AS submission_status,
                     submission.corrects_submission_id,
+                    obligation.agenda_code,
+                    obligation.subject_reference,
+                    obligation.source_event_reference,
+                    (SELECT snapshot.action_code
+                       FROM payroll_registration_event_snapshots snapshot
+                      WHERE snapshot.supplier_id = obligation.supplier_id
+                        AND obligation.source_event_reference
+                            = CONCAT("payroll_registration_event:", snapshot.id)
+                    ) AS registration_event_action,
                     (SELECT MAX(receipt.id)
                        FROM payroll_submission_receipts receipt
                        JOIN payroll_submission_artifacts receipt_artifact
@@ -348,6 +357,70 @@ final class PayrollSubmissionTransportAttemptRepository
     }
 
     /**
+     * Den, podle kterého podání patří do měsíce. Registrace zaměstnance mzdové
+     * období nemá: `period_start` je první den, kdy ji lze podat, takže nástup
+     * k 1. 12. by spadl do listopadu. Rozhoduje den události (`period_end`),
+     * stejně jako ve frontě k odeslání.
+     */
+    private static function periodDateSql(): string
+    {
+        return 'CASE WHEN obligation.agenda_code IN ("' . implode('", "', self::REGISTRATION_AGENDAS)
+            . '") THEN obligation.period_end ELSE obligation.period_start END';
+    }
+
+    /** Agenda podání, ke kterému pokus patří; `null` = pokus nebo podání v evidenci není. */
+    public function agendaCode(int $supplierId, string $environment, int $attemptId): ?string
+    {
+        self::assertEnvironment($environment);
+        $statement = $this->db->pdo()->prepare(
+            'SELECT obligation.agenda_code
+               FROM ' . self::TABLE . ' attempt
+               JOIN payroll_submissions submission
+                 ON submission.supplier_id = attempt.supplier_id
+                AND submission.environment = attempt.environment
+                AND submission.id = attempt.submission_id
+               JOIN payroll_obligations obligation
+                 ON obligation.supplier_id = submission.supplier_id
+                AND obligation.environment = submission.environment
+                AND obligation.id = submission.obligation_id
+              WHERE attempt.supplier_id = ? AND attempt.environment = ? AND attempt.id = ?',
+        );
+        $statement->execute([$supplierId, $environment, $attemptId]);
+        $code = $statement->fetchColumn();
+
+        return is_string($code) ? $code : null;
+    }
+
+    /**
+     * Uložený protokol, který dotáhl tenhle pokus. Ověřený má přednost před
+     * neověřeným, mezi stejnými platí nejnovější.
+     *
+     * @return array{submission_id:int,receipt_id:int}|null
+     */
+    public function protocolReceipt(int $supplierId, string $environment, int $attemptId): ?array
+    {
+        self::assertEnvironment($environment);
+        $statement = $this->db->pdo()->prepare(
+            'SELECT receipt.submission_id, receipt.id AS receipt_id
+               FROM ' . self::TABLE . ' attempt
+               JOIN payroll_submission_receipts receipt
+                 ON receipt.supplier_id = attempt.supplier_id
+                AND receipt.environment = attempt.environment
+                AND receipt.submission_id = attempt.submission_id
+                AND receipt.correlation_reference = attempt.correlation_reference
+              WHERE attempt.supplier_id = ? AND attempt.environment = ? AND attempt.id = ?
+              ORDER BY receipt.verification_status = "trusted" DESC, receipt.id DESC
+              LIMIT 1',
+        );
+        $statement->execute([$supplierId, $environment, $attemptId]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+
+        return is_array($row)
+            ? ['submission_id' => (int) $row['submission_id'], 'receipt_id' => (int) $row['receipt_id']]
+            : null;
+    }
+
+    /**
      * Roky, které smí nabídnout filtr — staví se z DAT, ne z pevného rozsahu.
      *
      * Bere se ROK OBDOBÍ, protože podle něj se i filtruje. Zdrojem jsou VŠECHNA
@@ -382,7 +455,7 @@ final class PayrollSubmissionTransportAttemptRepository
                 . implode(', ', array_fill(0, count($agendaCodes), '?')) . ')';
         }
         $statement = $this->db->pdo()->prepare(
-            'SELECT DISTINCT YEAR(obligation.period_start) AS y
+            'SELECT DISTINCT YEAR(' . self::periodDateSql() . ') AS y
                FROM payroll_submissions submission
                JOIN payroll_obligations obligation
                  ON obligation.supplier_id = submission.supplier_id
@@ -809,18 +882,6 @@ final class PayrollSubmissionTransportAttemptRepository
         }
 
         return $rows;
-    }
-
-    public function hasAttemptForUpdate(int $supplierId, string $environment, int $submissionId): bool
-    {
-        $statement = $this->db->pdo()->prepare(
-            'SELECT 1 FROM ' . self::TABLE . '
-              WHERE supplier_id = ? AND environment = ? AND submission_id = ?
-              LIMIT 1 FOR UPDATE',
-        );
-        $statement->execute([$supplierId, $environment, $submissionId]);
-
-        return $statement->fetchColumn() !== false;
     }
 
     /**
@@ -1569,7 +1630,7 @@ final class PayrollSubmissionTransportAttemptRepository
         } catch (\PDOException $exception) {
             if (str_contains($exception->getMessage(), 'are append-only')) {
                 throw new \DomainException(
-                    'Databáze smazání pokusu odmítla — chybí migrace 1758,'
+                    'Databáze smazání pokusu odmítla; chybí migrace 1758,'
                     . ' která k tomu ledgeru otevírá adresnou výjimku.',
                     0,
                     $exception,
@@ -1668,7 +1729,7 @@ final class PayrollSubmissionTransportAttemptRepository
         }
         if ($existing['request_sha256'] !== $requestSha256) {
             throw new \DomainException(
-                'Stejný idempotenční klíč nesmí nést jiný obsah požadavku.',
+                'Stejný klíč požadavku nesmí nést jiný obsah požadavku.',
             );
         }
 

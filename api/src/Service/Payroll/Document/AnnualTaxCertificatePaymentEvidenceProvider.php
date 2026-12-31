@@ -402,7 +402,7 @@ final class AnnualTaxCertificatePaymentEvidenceProvider
                 !== $liability['amount_minor_units']
             ) {
                 throw new PayrollDocumentPaymentMissingException(sprintf(
-                    'Čistá mzda nebyla podle neměnné evidence plně vyplacena '
+                    'Čistá mzda nebyla podle uložené evidence plně vyplacena '
                     . 'do %s. V Mzdy > Platby > Spárování úhrad vyberte '
                     . 'platbu zaměstnance a spárujte skutečnou úhradu '
                     . 's bankovním pohybem nebo zaúčtovaným pokladním dokladem. '

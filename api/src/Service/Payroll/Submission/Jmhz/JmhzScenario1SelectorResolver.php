@@ -174,7 +174,7 @@ final class JmhzScenario1SelectorResolver
             || ($this->codebooks->requireValue('blizsi_urceni_pracovnepravn', '1')['row_hash'] ?? null)
                 !== self::RELATIONSHIP_DETAIL_NONE_ROW_SHA256
         ) {
-            throw new \UnexpectedValueException('Připnutý resolver scénáře 1 JMHZ neodpovídá zdrojovým katalogům.');
+            throw new \UnexpectedValueException('Předepsaný resolver scénáře 1 JMHZ neodpovídá zdrojovým katalogům.');
         }
     }
 
@@ -189,7 +189,7 @@ final class JmhzScenario1SelectorResolver
                 return $row;
             }
         }
-        throw new \UnexpectedValueException('Zdrojový katalog scénářů JMHZ nemá připnutý řádek.');
+        throw new \UnexpectedValueException('Zdrojový katalog scénářů JMHZ nemá předepsaný řádek.');
     }
 
     private function codebookHash(string $key): string

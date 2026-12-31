@@ -57,19 +57,19 @@ final class PayrollRegistrationNkpzClassification
         $directory = $root . DIRECTORY_SEPARATOR . $packageDirectory;
         $json = @file_get_contents($directory . DIRECTORY_SEPARATOR . 'manifest.json');
         if ($json === false || $json === '') {
-            throw new \RuntimeException('Manifest klasifikace NKPZ nelze načíst.');
+            throw new \RuntimeException('Soupis klasifikace NKPZ nelze načíst.');
         }
         $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
         if (!is_array($decoded)
             || !is_string($decoded['manifest_sha256'] ?? null)
             || !is_array($decoded['payload'] ?? null)
         ) {
-            throw new \UnexpectedValueException('Manifest klasifikace NKPZ nemá očekávanou strukturu.');
+            throw new \UnexpectedValueException('Soupis klasifikace NKPZ nemá očekávanou strukturu.');
         }
         /** @var array{manifest_sha256:string,payload:array<string,mixed>} $decoded */
         $expectedKey = $packageDirectory === self::REVISION_DIRECTORY ? self::REVISION_PACKAGE_KEY : self::PACKAGE_KEY;
         if (($decoded['payload']['package_key'] ?? null) !== $expectedKey) {
-            throw new \UnexpectedValueException('Manifest klasifikace NKPZ nemá očekávanou účinnost.');
+            throw new \UnexpectedValueException('Soupis klasifikace NKPZ nemá očekávanou účinnost.');
         }
         self::validateManifest($decoded, true);
         $source = $decoded['payload']['source'];
@@ -78,7 +78,7 @@ final class PayrollRegistrationNkpzClassification
         if (!is_string($hash) || !hash_equals((string) $source['sha256'], $hash)
             || filesize($sourcePath) !== $source['byte_length']
         ) {
-            throw new \UnexpectedValueException('Export NKPZ neodpovídá manifestu.');
+            throw new \UnexpectedValueException('Export NKPZ neodpovídá soupisu.');
         }
 
         $leaves = [];
@@ -109,19 +109,19 @@ final class PayrollRegistrationNkpzClassification
         [$pin, $validFrom] = match ($package) {
             self::PACKAGE_KEY => [self::MANIFEST_SHA256, self::APPLIES_FROM],
             self::REVISION_PACKAGE_KEY => [self::REVISION_MANIFEST_SHA256, self::REVISION_EFFECTIVE_FROM],
-            default => throw new \UnexpectedValueException('Manifest klasifikace NKPZ má neznámou identitu.'),
+            default => throw new \UnexpectedValueException('Soupis klasifikace NKPZ má neznámou identitu.'),
         };
         $actual = hash('sha256', CanonicalJson::encode($payload));
         if (!hash_equals($manifest['manifest_sha256'], $actual)
             || ($requirePinnedHash && !hash_equals($pin, $actual))
         ) {
-            throw new \UnexpectedValueException('Manifest klasifikace NKPZ nemá připnutý SHA-256.');
+            throw new \UnexpectedValueException('Soupis klasifikace NKPZ nemá předepsaný SHA-256.');
         }
         if (($payload['schema_version'] ?? null) !== self::SCHEMA_VERSION
             || ($payload['applies_from'] ?? null) !== $validFrom
             || !is_array($payload['source'] ?? null)
         ) {
-            throw new \UnexpectedValueException('Manifest klasifikace NKPZ má neznámou identitu.');
+            throw new \UnexpectedValueException('Soupis klasifikace NKPZ má neznámou identitu.');
         }
         $entries = $payload['entries'] ?? null;
         if (!is_array($entries) || !array_is_list($entries)
@@ -131,7 +131,7 @@ final class PayrollRegistrationNkpzClassification
                 hash('sha256', CanonicalJson::encode(['entries' => $entries])),
             )
         ) {
-            throw new \UnexpectedValueException('Obsah klasifikace NKPZ neodpovídá otisku v manifestu.');
+            throw new \UnexpectedValueException('Obsah klasifikace NKPZ neodpovídá otisku v soupisu.');
         }
         $codes = [];
         foreach ($entries as $ordinal => $entry) {

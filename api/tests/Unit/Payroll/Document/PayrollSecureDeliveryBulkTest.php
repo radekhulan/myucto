@@ -11,6 +11,7 @@ use MyInvoice\Repository\Payroll\PayrollEmployerPolicyRepository;
 use MyInvoice\Repository\Payroll\PayrollModuleStateRepository;
 use MyInvoice\Repository\SupplierDomainRepository;
 use MyInvoice\Service\Mail\Mailer;
+use MyInvoice\Service\Mail\SupplierEmailContext;
 use MyInvoice\Service\Payroll\Document\Delivery\PayrollDeliveryRecipientResolver;
 use MyInvoice\Service\Payroll\Document\Delivery\PayrollSecureDeliveryBlockedException;
 use MyInvoice\Service\Payroll\Document\Delivery\PayrollSecureDeliveryPolicy;
@@ -186,6 +187,7 @@ final class PayrollSecureDeliveryBulkTest extends TestCase
             $mailer,
             $urls,
             new NullLogger(),
+            $this->createStub(SupplierEmailContext::class),
         );
     }
 

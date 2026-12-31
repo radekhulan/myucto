@@ -700,17 +700,19 @@ final class JmhzScenario1Xml2027SerializerTest extends TestCase
         self::fail('Období 12/2026 se podává verzí 2026.');
     }
 
-    public function testJanuaryCanBeFrozenButFebruaryStillRequiresCodeBooks(): void
+    public function testMonthIsFrozenOnlyWithPinnedCodeBooks(): void
     {
         $validator = new JmhzScenario1XmlValidator();
         $xml = $validator->dryRun(self::resolution(JmhzScenario1Payload2027::full()), self::envelope())['xml'];
         self::assertSame('1.5.0', $validator->validateFrozen($xml)['data_version']);
         $february = str_replace('<mesic>1</mesic>', '<mesic>2</mesic>', $xml);
         self::assertNotSame($xml, $february);
-        self::assertSame('1.5.0', $validator->validateImportedReport($february)['data_version']);
+        self::assertSame('1.5.0', $validator->validateFrozen($february)['data_version']);
+        $september = str_replace('<mesic>1</mesic>', '<mesic>9</mesic>', $xml);
+        self::assertSame('1.5.0', $validator->validateImportedReport($september)['data_version']);
         $this->expectException(JmhzXmlException::class);
-        $this->expectExceptionMessage('02/2027');
-        $validator->validateFrozen($february);
+        $this->expectExceptionMessage('09/2027');
+        $validator->validateFrozen($september);
     }
 
     /**

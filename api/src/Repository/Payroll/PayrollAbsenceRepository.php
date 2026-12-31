@@ -1466,7 +1466,7 @@ final class PayrollAbsenceRepository
         // Stav řekni jménem a rovnou i to, co s ním jde dělat — „v tomto stavu
         // to nelze“ účetní nechávalo hádat, jestli je slepá ulička, nebo ne.
         throw new \InvalidArgumentException(match ((string) $row['status']) {
-            'cancelled' => 'Tahle nepřítomnost je zrušená. Zrušení se nevrací zpět — '
+            'cancelled' => 'Tahle nepřítomnost je zrušená. Zrušení se nevrací zpět; '
                 . 'zapište nepřítomnost znovu, období už není blokované.',
             'approved' => 'Tahle nepřítomnost je už schválená. Chcete-li ji změnit, '
                 . 'nejdřív ji zrušte (čerpání dovolené i mzdový vstup se vrátí) '

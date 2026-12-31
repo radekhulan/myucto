@@ -40,6 +40,7 @@ import { registrationItemLabel } from './registrationMissingItems'
 import { usePersonCardSaveSection } from './personCardSave'
 import PayrollPaymentSymbolInput from './PayrollPaymentSymbolInput.vue'
 import DateInput from '@/components/ui/DateInput.vue'
+import { formatDate } from '@/composables/useFormat'
 
 const props = defineProps<{
   personId: number
@@ -368,6 +369,11 @@ async function focusSection(
   if (sectionRows(section).length === 0 && props.canWrite) {
     SECTION_STARTERS[section]?.()
   }
+  // Bez vlastního řádku by kurzor skončil v poli EČP a přepsal ho.
+  if (field === 'identifier.health_insurance_number' && props.canWrite
+    && !form.identifiers.some(row => row.identifier_type === 'health_insurance_number' && !row.deleted)) {
+    addIdentifier('health_insurance_number')
+  }
   await nextTick()
   if (field !== undefined && field !== '') {
     if (revealField(fieldSelector(field))) return
@@ -541,8 +547,14 @@ const payoutAccountOptions = computed<{ value: number; label: string; secondary?
  * a pravidlo „zbytek čisté mzdy". Dřív zůstala hotovost 100 % i pravidlo
  * „Hotově" a karta s výplatou na účet vyplácela dál hotově.
  */
+let storedPayout: { method: PayrollPayoutMethod | null, effectiveOn: string | null } = { method: null, effectiveOn: null }
+
 function onPayoutMethodChange(method: PayrollPayoutMethod | null) {
   const accounts = form.accounts.filter(account => account.is_active && !account.deleted)
+  // Nové rozdělení platí ode dneška; ke staršímu dni by ho nový účet nepokryl.
+  form.payout_effective_on = method === storedPayout.method && storedPayout.effectiveOn !== null
+    ? storedPayout.effectiveOn
+    : todayIso()
   if (method === 'bank') {
     form.cash_allocation_basis_points = 0
     if (accounts.length === 1) accounts[0].allocation_basis_points = 10000
@@ -974,6 +986,7 @@ function hydrate(value: PayrollPersonProfile) {
   form.partner_settlement_account_code = value.partner_settlement_account_code ?? ''
   form.cash_allocation_basis_points = value.cash_allocation_basis_points
   form.payout_effective_on = value.payout_effective_on ?? value.payout_default_effective_on ?? todayIso()
+  storedPayout = { method: value.payout_method, effectiveOn: form.payout_effective_on }
   form.secure_delivery_channel = value.secure_delivery_channel
   form.row_version = value.row_version
   form.identity_history = value.identity_history.map(row => ({
@@ -1465,9 +1478,9 @@ function addContact() {
   })
 }
 
-function addIdentifier() {
+function addIdentifier(type: PayrollPersonIdentifierType = 'birth_number') {
   form.identifiers.unshift({
-    identifier_type: 'birth_number',
+    identifier_type: type,
     value_masked: '',
     value: '',
   })
@@ -1864,7 +1877,7 @@ onMounted(load)
         <section data-panel-anchor="identifiers" :class="sectionBoxClass">
           <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 class="font-semibold text-neutral-900">{{ t('payroll.people.profile.identifiers_title') }}</h3>
-            <button v-if="canWrite" type="button" :class="btnOutline('primary')" @click="addIdentifier"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.plus" /></svg>{{ t('payroll.people.profile.add_identifier') }}</button>
+            <button v-if="canWrite" type="button" :class="btnOutline('primary')" @click="addIdentifier()"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.plus" /></svg>{{ t('payroll.people.profile.add_identifier') }}</button>
           </div>
           <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
             <article v-for="(row, index) in form.identifiers" :key="row.id ?? `new-identifier-${index}`" :class="cardClass">
@@ -1885,7 +1898,7 @@ onMounted(load)
                     {{ revealed ? t('payroll.people.profile.hide') : t('payroll.people.profile.reveal') }}
                   </button>
                 </div>
-                <label v-if="canWrite" :class="[labelClass, 'sm:col-span-2']">{{ t('payroll.people.profile.new_value') }} <RequiredMark v-if="!row.id" /><input v-model="row.value" :required="!row.id" autocomplete="off" :class="inputClass" :placeholder="row.id ? t('payroll.people.profile.keep_masked') : ''" :data-a1-field="index === 0 ? 'identifier.value' : undefined"></label>
+                <label v-if="canWrite" :class="[labelClass, 'sm:col-span-2']">{{ t('payroll.people.profile.new_value') }} <RequiredMark v-if="!row.id" /><input v-model="row.value" :required="!row.id" autocomplete="off" :class="inputClass" :placeholder="row.id ? t('payroll.people.profile.keep_masked') : ''" :data-a1-field="row.identifier_type === 'health_insurance_number' ? 'identifier.health_insurance_number' : index === 0 ? 'identifier.value' : undefined"></label>
               </div>
               <div v-if="canWrite" class="mt-3 flex items-center justify-end gap-2"><span v-if="row.deleted" class="text-xs text-danger-600">{{ t('common.deleted') }}</span><button v-if="row.deleted" type="button" :class="btnOutlineSm('neutral')" @click="restoreRow(form.identifiers, index)">{{ t('common.undo') }}</button><button v-else type="button" :class="btnOutlineSm('danger')" @click="removeRow(form.identifiers, index)"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t('common.remove') }}</button></div>
             </article>
@@ -1978,7 +1991,7 @@ onMounted(load)
                     <p class="text-sm font-medium text-neutral-800">{{ t('payroll.people.profile.account_verification') }}</p>
                     <p v-if="row.verified_on && row.verification_source" class="mt-1 text-xs text-success-600" data-test="verification-status">
                       {{ t('payroll.people.profile.verified_summary', {
-                        date: row.verified_on,
+                        date: formatDate(row.verified_on),
                         source: t(`payroll.people.profile.verification_source.${row.verification_source}`),
                       }) }}
                     </p>

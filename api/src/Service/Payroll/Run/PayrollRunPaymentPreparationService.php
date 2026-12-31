@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Run;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Payroll\Payment\PayrollAccidentInsuranceLiabilityMaterializer;
 use MyInvoice\Service\Payroll\Payment\PayrollEnforcementLiabilityMaterializer;
 use MyInvoice\Service\Payroll\Payment\PayrollHealthInsuranceLiabilityMaterializer;
 use MyInvoice\Service\Payroll\Payment\PayrollIncomeTaxLiabilityMaterializer;
@@ -24,6 +25,10 @@ use MyInvoice\Service\Payroll\PayrollProductionGate;
  * Přechod běhu do `payment_ready` ale tvrdí, že platby JSOU připravené — proto
  * je tahle cesta fail-closed: první druh závazku, který se nepodaří vytvořit,
  * shodí celou přípravu a běh zůstane v `posted`.
+ *
+ * Výjimkou je čtvrtletní zákonné pojištění odpovědnosti: chybějící sazba nebo
+ * účet pojistitele nesmí zdržet výplaty ani odvody. Že závazek nevznikl, hlásí
+ * přehled plateb ({@see PayrollAccidentInsuranceLiabilityMaterializer::isPending()}).
  */
 final class PayrollRunPaymentPreparationService
 {
@@ -45,6 +50,7 @@ final class PayrollRunPaymentPreparationService
         private readonly PayrollInsolvencyLiabilityMaterializer $insolvency,
         private readonly PayrollEnforcementLiabilityMaterializer $enforcement,
         private readonly PayrollRiskySavingsLiabilityMaterializer $riskySavings,
+        private readonly PayrollAccidentInsuranceLiabilityMaterializer $accidentInsurance,
         private readonly PayrollProductionGate $productionGate,
         private readonly Connection $db,
     ) {}
@@ -132,6 +138,16 @@ final class PayrollRunPaymentPreparationService
             $liabilityIds = [...$liabilityIds, ...$result['liability_ids']];
             $createdCount += $result['created_count'];
         }
+        try {
+            $result = $this->accidentInsurance->materialize(
+                $supplierId,
+                $revisionId,
+                $actorUserId,
+            );
+            $liabilityIds = [...$liabilityIds, ...$result['liability_ids']];
+            $createdCount += $result['created_count'];
+        } catch (\InvalidArgumentException|\DomainException) {
+        }
         sort($liabilityIds, SORT_NUMERIC);
 
         return [
@@ -199,7 +215,7 @@ final class PayrollRunPaymentPreparationService
                 : 'Platby nelze připravit: výplatní pravidlo chybí těmto lidem: %s. '
                     . 'Není kam poslat jejich čistou mzdu. Doplňte jim výplatní '
                     . 'pravidlo v kartě zaměstnance, pak u mzdového běhu '
-                    . 'vyžádejte opravu a znovu ho spočítejte - do zmrazených '
+                    . 'vyžádejte opravu a znovu ho spočítejte - do uložených '
                     . 'podkladů se nová pravidla dostanou až novou revizí.',
             implode(', ', $missing),
         );

@@ -63,7 +63,7 @@ vi.mock('@/workspace/supplierContext', async importOriginal => ({
   getWindowSupplierScope: () => m.frame ? { windowId: 'window-test', supplierId: 1 } : null,
 }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'cs' }, t: (key: string) => key }) }))
-vi.mock('@/composables/useFormat', () => ({ formatUtcDateTime: (value: string) => value }))
+vi.mock('@/composables/useFormat', () => ({ formatDateTime: (value: string) => value, formatUtcDateTime: (value: string) => value }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (e: unknown) => String(e) }))
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ success: m.toastSuccess, error: m.toastError, info: m.toastInfo, warning: m.toastWarning }),

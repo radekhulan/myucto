@@ -14,7 +14,7 @@ use Twig\Loader\FilesystemLoader;
 
 final class EmploymentCertificatePdfRenderer
 {
-    public const VERSION = 'mz-employment-certificate-2026-v1';
+    public const VERSION = 'mz-employment-certificate-2026-v2';
 
     private ?Environment $twig = null;
 

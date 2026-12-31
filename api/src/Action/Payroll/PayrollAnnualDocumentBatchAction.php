@@ -153,6 +153,26 @@ final class PayrollAnnualDocumentBatchAction
     }
 
     /** @param array<string,string> $args */
+    public function unresolved(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->requirePermission(
+            $request,
+            $response,
+            'payroll.documents',
+            AccessLevel::READ,
+            $error,
+        ) || !$this->requirePayrollEnabled($request, $response, $this->moduleAccess, $error)) {
+            return $error ?? Json::error($response, 'forbidden', 'Pro tuto akci nemáte oprávnění.', 403);
+        }
+        return Json::ok($response, ['batches' => $this->batch->unresolved(
+            $this->currentSupplierId($request),
+            (int) ($args['year'] ?? 0),
+        )])
+            ->withHeader('Cache-Control', 'private, no-store')
+            ->withHeader('Pragma', 'no-cache');
+    }
+
+    /** @param array<string,string> $args */
     public function items(Request $request, Response $response, array $args): Response
     {
         if (!$this->requirePermission(

@@ -76,6 +76,7 @@
         </tr>
     </table>
 
+    {% set show_check = with_qr or items|filter(it => it.account_verified|default(null))|length > 0 %}
     <table class="orders">
         <thead>
             <tr>
@@ -85,7 +86,7 @@
                 <th class="col-vs">VS</th>
                 <th class="col-ks">KS</th>
                 <th class="col-ss">SS</th>
-                <th>{{ with_qr ? 'QR Platba' : 'Ověření' }}</th>
+                {% if show_check %}<th>{{ with_qr ? 'QR Platba' : 'Ověření' }}</th>{% endif %}
                 <th class="col-amt num">Částka</th>
             </tr>
         </thead>
@@ -102,7 +103,7 @@
                 <td class="mono">{{ it.variable_symbol }}</td>
                 <td class="mono">{{ it.constant_symbol }}</td>
                 <td class="mono">{{ it.specific_symbol }}</td>
-                <td>
+                {% if show_check %}<td>
                     {% if it.qr_error %}{{ it.qr_error }}
                     {% elseif it.qr %}<img src="{{ it.qr }}" alt="QR Platba" style="width: 32mm; height: 32mm">
                     {% endif %}
@@ -110,19 +111,19 @@
                     {% elseif it.account_verified == 'unreliable' %}<span class="badge badge-bad">nespolehlivý</span>
                     {% elseif it.account_verified == 'not_listed' %}<span class="badge badge-warn">nezveřejněný</span>
                     {% endif %}
-                </td>
+                </td>{% endif %}
                 <td class="num">{{ it.amount|cz_money }} {{ it.currency }}</td>
             </tr>
             {% endfor %}
         </tbody>
         <tfoot>
             <tr>
-                <td colspan="7">Celkem ({{ items|length }} plateb)</td>
+                <td colspan="{{ show_check ? 7 : 6 }}">Celkem (počet plateb: {{ items|length }})</td>
                 <td class="num">{{ total_amount|cz_money }} {{ currency }}</td>
             </tr>
         </tfoot>
     </table>
 
-    <div class="disclaimer">Vygenerováno aplikací MyÚčto.cz — kontrolní přehled platebního příkazu, není daňový doklad.</div>
+    <div class="disclaimer">Vygenerováno aplikací MyÚčto.cz, kontrolní přehled platebního příkazu, není daňový doklad.</div>
 </body>
 </html>

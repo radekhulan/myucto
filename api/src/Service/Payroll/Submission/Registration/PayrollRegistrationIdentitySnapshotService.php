@@ -55,20 +55,20 @@ final readonly class PayrollRegistrationIdentitySnapshotService
         }
         if ($createdBy !== null && $createdBy <= 0) {
             throw new \InvalidArgumentException(
-                'Uživatel snapshotu musí být kladné číslo.',
+                'Uživatel podkladu musí být kladné číslo.',
             );
         }
         if (!in_array($environment, ['production', 'test'], true)) {
             throw new PayrollRegistrationIdentitySnapshotException(
                 'registration_identity_environment_invalid',
-                'Prostředí snapshotu registrační identity není platné.',
+                'Prostředí podkladu registrační identity není platné.',
             );
         }
         $this->date($effectiveOn, 'Rozhodné datum');
         $idempotencyKey = trim($idempotencyKey);
         if ($idempotencyKey === '' || strlen($idempotencyKey) > 190) {
             throw new \InvalidArgumentException(
-                'Idempotency klíč snapshotu musí mít 1 až 190 bajtů.',
+                'Klíč požadavku podkladu musí mít 1 až 190 bajtů.',
             );
         }
         $idempotencyHash = hash('sha256', $idempotencyKey, true);
@@ -102,7 +102,7 @@ final readonly class PayrollRegistrationIdentitySnapshotService
                 )) {
                     throw new PayrollRegistrationIdentitySnapshotException(
                         'registration_identity_idempotent_replay_scope_mismatch',
-                        'Idempotentní opakování neodpovídá původnímu rozsahu snapshotu.',
+                        'Opakovaný požadavek neodpovídá původnímu rozsahu podkladu.',
                     );
                 }
                 $this->verifyStoredSnapshot($idempotent);
@@ -119,7 +119,7 @@ final readonly class PayrollRegistrationIdentitySnapshotService
             if ($existing !== null) {
                 throw new PayrollRegistrationIdentitySnapshotException(
                     'registration_identity_scope_already_frozen',
-                    'Tento rozsah už má snapshot pod jiným idempotency klíčem.',
+                    'Tento rozsah už má podklad pod jiným klíčem požadavku.',
                 );
             }
             $registrationScope = $this->repository->lockScope(
@@ -161,13 +161,13 @@ final readonly class PayrollRegistrationIdentitySnapshotService
             ) {
                 throw new PayrollRegistrationIdentitySnapshotException(
                     'registration_identity_revision_not_current_approved',
-                    'Snapshot vyžaduje aktuální schválenou zdrojovou revizi.',
+                    'Podklad vyžaduje aktuální schválenou zdrojovou revizi.',
                 );
             }
             if ($registrationScope['submission_status'] !== 'draft') {
                 throw new PayrollRegistrationIdentitySnapshotException(
                     'registration_identity_submission_not_draft',
-                    'Nový snapshot lze zmrazit pouze v konceptu podání.',
+                    'Nový podklad lze uzamknout pouze v konceptu podání.',
                 );
             }
 
@@ -250,7 +250,7 @@ final readonly class PayrollRegistrationIdentitySnapshotService
             );
             if ($stored === null) {
                 throw new \RuntimeException(
-                    'Uložený snapshot registrační identity nelze načíst.',
+                    'Uložený podklad registrační identity nelze načíst.',
                 );
             }
             $this->verifyStoredSnapshot($stored);
@@ -271,13 +271,13 @@ final readonly class PayrollRegistrationIdentitySnapshotService
     ): array {
         if ($supplierId <= 0 || $snapshotId <= 0) {
             throw new \InvalidArgumentException(
-                'Rozsah snapshotu identity není platný.',
+                'Rozsah podkladu identity není platný.',
             );
         }
         if (!in_array($environment, ['production', 'test'], true)) {
             throw new PayrollRegistrationIdentitySnapshotException(
                 'registration_identity_environment_invalid',
-                'Prostředí snapshotu registrační identity není platné.',
+                'Prostředí podkladu registrační identity není platné.',
             );
         }
         $stored = $this->repository->find(
@@ -287,7 +287,7 @@ final readonly class PayrollRegistrationIdentitySnapshotService
         );
         if ($stored === null) {
             throw new \OutOfBoundsException(
-                'Snapshot registrační identity nebyl nalezen.',
+                'Podklad registrační identity nebyl nalezen.',
             );
         }
 
@@ -312,7 +312,7 @@ final readonly class PayrollRegistrationIdentitySnapshotService
             !== PayrollRegistrationIdentitySnapshot::SCHEMA_REFERENCE
         ) {
             throw new \RuntimeException(
-                'Snapshot identity má nepodporované schéma.',
+                'Podklad identity má nepodporované schéma.',
             );
         }
         if (!hash_equals(
@@ -320,7 +320,7 @@ final readonly class PayrollRegistrationIdentitySnapshotService
             hash('sha256', $stored['source_manifest_json']),
         )) {
             throw new \RuntimeException(
-                'Veřejný manifest snapshotu identity má neplatný otisk.',
+                'Veřejný soupis podkladu identity má neplatný otisk.',
             );
         }
         $manifest = $this->canonicalObject(
@@ -334,7 +334,7 @@ final readonly class PayrollRegistrationIdentitySnapshotService
         );
         $manifestSourceVersions = $this->object(
             $manifest['source_versions'] ?? null,
-            'Zdrojové verze manifestu snapshotu identity',
+            'Zdrojové verze soupisu podkladu identity',
         );
         $manifestRevisionHash =
             $manifest['source_revision_input_hash'] ?? null;
@@ -354,7 +354,7 @@ final readonly class PayrollRegistrationIdentitySnapshotService
             || !hash_equals($storedRevisionHash, $manifestRevisionHash)
         ) {
             throw new \RuntimeException(
-                'Manifest snapshotu identity neodpovídá archivním metadatům.',
+                'Soupis podkladu identity neodpovídá archivním metadatům.',
             );
         }
         $plaintext = $this->encryption->decryptFor(
@@ -367,7 +367,7 @@ final readonly class PayrollRegistrationIdentitySnapshotService
         );
         $snapshot = $this->canonicalObject(
             $plaintext,
-            'citlivého snapshotu identity',
+            'citlivého podkladu identity',
         );
         $fingerprint = $this->sensitiveData->keyedFingerprint(
             $plaintext,
@@ -376,15 +376,15 @@ final readonly class PayrollRegistrationIdentitySnapshotService
         );
         $snapshotScope = $this->object(
             $snapshot['scope'] ?? null,
-            'Rozsah citlivého snapshotu identity',
+            'Rozsah citlivého podkladu identity',
         );
         $officialSubmission = $this->object(
             $snapshot['official_submission'] ?? null,
-            'Stav oficiálního podání snapshotu identity',
+            'Stav oficiálního podání podkladu identity',
         );
         $snapshotSourceVersions = $this->object(
             $snapshot['source_versions'] ?? null,
-            'Zdrojové verze citlivého snapshotu identity',
+            'Zdrojové verze citlivého podkladu identity',
         );
         if (!hash_equals($stored['snapshot_fingerprint'], $fingerprint)
             || ($snapshot['schema_reference'] ?? null)
@@ -397,7 +397,7 @@ final readonly class PayrollRegistrationIdentitySnapshotService
                 !== CanonicalJson::encode($manifestSourceVersions)
         ) {
             throw new \RuntimeException(
-                'Citlivý snapshot identity neodpovídá archivním metadatům.',
+                'Citlivý podklad identity neodpovídá archivním metadatům.',
             );
         }
         $expectedRequest = hash(
@@ -416,7 +416,7 @@ final readonly class PayrollRegistrationIdentitySnapshotService
             $expectedRequest,
         )) {
             throw new \RuntimeException(
-                'Request fingerprint snapshotu identity nesouhlasí.',
+                'Request fingerprint podkladu identity nesouhlasí.',
             );
         }
 

@@ -635,7 +635,7 @@ final class PayrollPaymentExportServiceTest extends TestCase
             self::fail('Pozměněný hash snapshotu musí export zastavit.');
         } catch (\DomainException $exception) {
             self::assertStringContainsString(
-                'snapshot',
+                'podklad platební dávky',
                 mb_strtolower($exception->getMessage(), 'UTF-8'),
             );
         }

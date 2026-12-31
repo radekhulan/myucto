@@ -229,7 +229,7 @@ final readonly class XmlzamCooperationFlowService
             $periodStart = $period . '-01';
             $revision = $this->repository->approvedRevisionForPeriod($supplierId, $employeeId, $periodStart);
             if ($revision === null) {
-                throw new \DomainException("Období {$period} nemá schválenou neměnnou mzdovou revizi.");
+                throw new \DomainException("Období {$period} nemá schválenou mzdovou revizi.");
             }
             $breakdown = $this->netResults->breakdown($supplierId, (int) $revision['id'], $employeeId);
             $evidence = self::enforcementEvidence((string) ($revision['enforcement_input_json'] ?? ''));
@@ -344,7 +344,7 @@ final readonly class XmlzamCooperationFlowService
                 || (int) $existing['case_id'] !== $caseId
                 || $existingPeriods !== $normalizedPeriods
             ) {
-                throw new \DomainException('XMLZAM idempotency key koliduje s jinou odpovědí.');
+                throw new \DomainException('Klíč požadavku XMLZAM koliduje s jinou odpovědí.');
             }
             return [
                 'id' => (int) $existing['id'],
@@ -510,7 +510,7 @@ final readonly class XmlzamCooperationFlowService
                 throw new \UnexpectedValueException('Request snapshot mismatch.');
             }
         } catch (\Throwable $e) {
-            throw new \DomainException('Zašifrovaný snapshot požadavku XMLZAM nelze bezpečně ověřit.', previous: $e);
+            throw new \DomainException('Zašifrovaný podklad požadavku XMLZAM nelze bezpečně ověřit.', previous: $e);
         }
 
         $unsupported = array_values(array_diff($scopes, [
@@ -606,7 +606,7 @@ final readonly class XmlzamCooperationFlowService
     private static function enforcementEvidence(string $json): int
     {
         if ($json === '') {
-            throw new \DomainException('Schválená revize nemá zmrazený exekuční podklad.');
+            throw new \DomainException('Schválená revize nemá uložený exekuční podklad.');
         }
         $payload = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
         $value = $payload['evidence']['eligible_dependants'] ?? $payload['eligible_dependants'] ?? null;

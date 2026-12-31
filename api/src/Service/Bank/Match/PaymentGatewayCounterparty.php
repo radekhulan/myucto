@@ -17,7 +17,14 @@ final class PaymentGatewayCounterparty
     private const E = '(?![\p{L}\p{N}])';
 
     private const GATEWAYS = 'gopay|comgate|the\s?pay|stripe|paypal|adyen|sumup|global\s+payments|gp\s?webpay|worldline|'
+        . 'teya|banking\s+circle|pay\.nl|pay\.\s?n\.?v\.?|'
         . 'six\s+payment|shoptet\s+pay|twisto|skip\s?pay|barion|payu|klarna|mollie|braintree|nexi|platebn[ií]\s+br[aá]n[aay]?';
+
+    /** Dopravci, kteří posílají vybrané dobírky souhrnně za víc faktur. */
+    private const CARRIERS = 'ppl|dpd|gls|geis|z[aá]silkovna|packeta|[cč]esk[aá]\s+po[sš]ta|balikobot';
+
+    /** Reference výplaty zpracovatele slepená s číslem obchodníka („…TEYA261130"). */
+    private const REFERENCES = '\d{5,}teya\d{6}';
 
     private const BANKS = 'banka|bank|spořitelna|sporitelna|čsob|csob|raiffeisenbank|unicredit|moneta|fio';
 
@@ -31,6 +38,21 @@ final class PaymentGatewayCounterparty
         }
         $text = trim((string) $message);
         return $text !== '' && preg_match(self::pattern(self::GATEWAYS . '|' . self::MESSAGE_ONLY), $text) === 1;
+    }
+
+    /**
+     * Souhrnná výplata prodejů: zpracovatel karet, brána nebo dopravce s dobírkami. Obecné
+     * názvy bank sem nepatří, pod nimi chodí i běžný převod od klienta banky.
+     */
+    public static function isGateway(?string $counterpartyName, ?string $message): bool
+    {
+        $name = trim((string) $counterpartyName);
+        if ($name !== '' && preg_match(self::pattern(self::GATEWAYS . '|' . self::CARRIERS), $name) === 1) {
+            return true;
+        }
+        $text = trim((string) $message);
+        return $text !== ''
+            && preg_match(self::pattern(self::GATEWAYS . '|' . self::REFERENCES . '|' . self::MESSAGE_ONLY), $text) === 1;
     }
 
     private static function pattern(string $alternatives): string

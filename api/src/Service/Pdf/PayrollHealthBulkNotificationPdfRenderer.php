@@ -84,7 +84,6 @@ final class PayrollHealthBulkNotificationPdfRenderer extends ReportPdfRendererBa
             'internal_reference' => $payload->internalReference,
             'filled_on' => $filledOn,
             'period' => $period,
-            'official_form_reason' => $decision->reason,
             'changes' => array_map(
                 static fn (HealthNotificationChange $change): array => [
                     'change_code' => $change->changeCode,

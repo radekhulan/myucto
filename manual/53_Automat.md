@@ -619,6 +619,12 @@ saldokontní účty, se AI neposílá. Kontaci takové platby určuje doklad, ne
 U nezaúčtovaného pohybu se místo AI návrhu zobrazí štítek **Spárujte s
 dokladem** s vysvětlením; pohyb spárujte s dokladem nebo předpisem, případně
 doklad vytvořte.
+Totéž platí pro platbu kartou bez účtenky: účet určí až účtenka. Výběr hotovosti a
+poplatek ke kartě se navrhují dál.
+
+**Přednost má vlastní účtování firmy.** Čekající návrh AI aplikace stáhne, jakmile
+pro stejný pohyb existuje odpovídající pravidlo, shodné dřívější zaúčtování nebo
+doklad k úhradě. Pohyb přitom zůstane nezaúčtovaný a dostane návrh z tohoto zdroje.
 
 **Jistota AI návrhu.** Návrh s jistotou modelu aspoň 95 % se zobrazí jako
 **Návrh AI**. Návrh s jistotou od 50 do 95 % se zobrazí jako **Ke kontrole**:

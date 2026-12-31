@@ -6,8 +6,10 @@ namespace MyInvoice\Tests\Unit\Payroll\Document;
 
 use MyInvoice\Service\Payroll\Document\PayrollFrozenMonthFacts;
 use MyInvoice\Service\Payroll\Document\PayslipDocumentData;
+use MyInvoice\Service\Payroll\Document\PayslipLine;
 use MyInvoice\Service\Payroll\Document\PayslipPdfRenderer;
 use MyInvoice\Service\Payroll\Document\PayslipSupplement;
+use MyInvoice\Service\Payroll\IncomeTax\SeparateTaxBaseRegime;
 use MyInvoice\Tests\Fixtures\Payroll\SyntheticPayslipFixture;
 use PHPUnit\Framework\TestCase;
 
@@ -56,6 +58,23 @@ final class PayslipSupplementTest extends TestCase
         self::assertStringContainsString('na účet ••••0005/0100', $html);
         self::assertStringContainsString('Sleva na poplatníka', $html);
         self::assertStringContainsString('Stravenkový paušál', $html);
+    }
+
+    public function testSeparateTaxLineShowsTheBaseItWasCalculatedFrom(): void
+    {
+        $result = self::resultPerson();
+        $result['statutory']['income_tax']['withholding_base_minor_units'] = 900_000;
+        $base = get_object_vars(SyntheticPayslipFixture::document());
+        $html = (new PayslipPdfRenderer())->renderHtml(new PayslipDocumentData(...[
+            ...$base,
+            'otherDeductionLines' => [new PayslipLine(SeparateTaxBaseRegime::forTaxYear(2027)->payslipTaxLabel(), 135_000)],
+            'netMinorUnits' => $base['netMinorUnits'] + 8_000 - 135_000,
+            'supplement' => PayslipSupplement::fromFrozen(self::inputPerson(), $result, null),
+        ]));
+
+        self::assertStringContainsString('Samostatný základ daně', $html);
+        self::assertStringContainsString('9 000,00', $html);
+        self::assertStringContainsString('1 350,00', $html);
     }
 
     public function testComponentGroupsFollowCodeAndKind(): void

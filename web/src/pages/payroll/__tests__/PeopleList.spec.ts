@@ -658,6 +658,37 @@ describe('PeopleList toolbar and shared employee creation', () => {
     expect(m.person).toHaveBeenLastCalledWith(1)
   })
 
+  it('po uložení zákonné evidence převezme do vztahu prohlášení k dani i splněné povinnosti', async () => {
+    const relation = {
+      id: 11,
+      tax_declaration: null as unknown,
+      checklist: [{ id: 1, item_key: 'tax_declaration', status: 'pending', effective_status: 'pending', row_version: 1 }],
+    }
+    const response = (employment: unknown) => ({
+      ...person(1, 'Alfa Aktivní', true, false),
+      employments: [employment],
+    })
+    m.person.mockResolvedValue(response(relation))
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('[data-test="edit-employee-1"]').trigger('click')
+    await flushPromises()
+    const shown = () => wrapper.findComponent({ name: 'EmploymentCard' }).props('employment')
+    const before = shown()
+
+    m.person.mockResolvedValue(response({
+      ...relation,
+      tax_declaration: { status: 'signed' },
+      checklist: [{ ...relation.checklist[0], effective_status: 'completed', effective_reason: 'evidence' }],
+    }))
+    wrapper.findComponent({ name: 'PayrollPersonStatutoryEvidencePanel' }).vm.$emit('saved')
+    await flushPromises()
+
+    expect(shown()).toBe(before)
+    expect(shown().tax_declaration).toEqual({ status: 'signed' })
+    expect(shown().checklist[0].effective_status).toBe('completed')
+  })
+
   it('opens the reading summary first and keeps advanced editors collapsed', async () => {
     m.person.mockResolvedValue({
       ...person(1, 'Alfa Aktivní', true, false),
@@ -1292,7 +1323,7 @@ describe('PeopleList toolbar and shared employee creation', () => {
       monthly_gross: null,
       office_id: null,
       // Úvazek jde nově rovnou ze zakládacího formuláře, ne až z nové verze podmínek.
-      weekly_hours: '40.00',
+      weekly_hours: '40',
       health_insurer_code: null,
       // Tři otázky pro ČSSZ jdou rovnou ze zakládacího formuláře s předvybraným
       // „ne" — jinak by je účetní potkala až u zmrazení měsíčního hlášení.

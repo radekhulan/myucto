@@ -180,6 +180,37 @@ final class AverageEarningProbableDerivationTest extends TestCase
             ],
             Derivation::probableReason($suggestion),
         );
+
+        // Nástup až po rozhodném období: žádné měsíce k převzetí neexistují.
+        self::assertSame(
+            [
+                'codes' => ['started_after_decisive_period'],
+                'missing_run_periods' => [],
+                'worked_days' => 21,
+                'minimum_worked_days' => 21,
+            ],
+            Derivation::probableReason(['employment_started_after_decisive_period' => true] + $suggestion),
+        );
+    }
+
+    /** Nástup 1. 12. a 21 odpracovaných dnů: skutečný průměr (§ 354 odst. 3, § 355 odst. 1 ZP). */
+    public function testMonthsBeforeEmploymentDoNotPreventTheActualAverage(): void
+    {
+        self::assertTrue(Derivation::isBeforeEmploymentWithinDecisivePeriod('2026-11-01', '2026-12-01', '2027-01-01'));
+        self::assertFalse(Derivation::isBeforeEmploymentWithinDecisivePeriod('2026-12-01', '2026-12-31', '2027-01-01'));
+        self::assertFalse(Derivation::isBeforeEmploymentWithinDecisivePeriod('2026-11-01', '2027-01-01', '2027-01-01'));
+        self::assertFalse(Derivation::isBeforeEmploymentWithinDecisivePeriod('2026-11-01', null, '2027-01-01'));
+
+        $suggestion = Derivation::combine([
+            ['period_start' => '2026-10-01'] + Derivation::monthBeforeEmployment(),
+            ['period_start' => '2026-11-01'] + Derivation::monthBeforeEmployment(),
+            ['worked_days' => 21] + $this->closedMonth('2026-12-01', 5_000_000, 10_080),
+        ], 21, false);
+
+        self::assertSame('actual', $suggestion['source_kind']);
+        self::assertSame(5_000_000, $suggestion['gross_earnings_minor']);
+        self::assertSame(10_080, $suggestion['worked_minutes']);
+        self::assertSame(21, $suggestion['worked_days']);
     }
 
     public function testProbableReasonStatesWorkedDaysBelowTheLegalMinimum(): void

@@ -135,15 +135,48 @@ final class JmhzVrepClientTest extends TestCase
 
     public function testTransportFailureIsMappedToUnavailable(): void
     {
-        $client = $this->client([
+        $client = $this->client(array_fill(
+            0,
+            3,
             new ConnectException('spojení selhalo', new Request('POST', 'https://example.invalid')),
-        ]);
+        ));
 
         try {
             $client->submit('<GovTalkMessage/>');
             self::fail('Selhání spojení musí skončit výjimkou.');
         } catch (JmhzTransportException $e) {
             self::assertSame('jmhz_vrep_unavailable', $e->errorCode);
+            self::assertStringContainsString('nic se neodeslalo', $e->getMessage());
+        }
+        self::assertCount(3, $this->history);
+    }
+
+    /** Nenavázané spojení nic neodeslalo, takže ho klient smí zkusit znovu sám. */
+    public function testConnectionThatNeverOpenedIsRetried(): void
+    {
+        $client = $this->client([
+            new ConnectException('spojení selhalo', new Request('POST', 'https://example.invalid')),
+            new Response(200, ['Content-Type' => 'text/xml'], '<GovTalkMessage/>'),
+        ]);
+
+        self::assertSame(200, $client->submit('<GovTalkMessage/>')->httpStatus);
+        self::assertCount(2, $this->history);
+    }
+
+    public function testUnavailablePollDoesNotClaimThatNothingWasSent(): void
+    {
+        $client = $this->client(array_fill(
+            0,
+            3,
+            new ConnectException('spojení selhalo', new Request('POST', 'https://example.invalid')),
+        ));
+
+        try {
+            $client->poll('ABC123', '<GovTalkMessage>ABC123</GovTalkMessage>');
+            self::fail('Selhání spojení musí skončit výjimkou.');
+        } catch (JmhzTransportException $e) {
+            self::assertSame('jmhz_vrep_unavailable', $e->errorCode);
+            self::assertStringNotContainsString('neodeslalo', $e->getMessage());
         }
     }
 
@@ -164,6 +197,7 @@ final class JmhzVrepClientTest extends TestCase
             self::assertSame('jmhz_vrep_response_lost', $e->errorCode);
             self::assertTrue($e->possiblyDelivered);
         }
+        self::assertCount(1, $this->history);
     }
 
     public function testServerErrorIsPossiblyDeliveredButClientErrorIsNot(): void

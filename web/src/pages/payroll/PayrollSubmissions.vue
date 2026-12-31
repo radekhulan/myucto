@@ -22,6 +22,7 @@ import PayrollEldpPanel from './PayrollEldpPanel.vue'
 import PayrollDiscountIntentsPanel from './PayrollDiscountIntentsPanel.vue'
 import PayrollSicknessCasesPanel from './PayrollSicknessCasesPanel.vue'
 import PayrollHealthNotificationPanel from './PayrollHealthNotificationPanel.vue'
+import PayrollHealthMissingNoticesCard from './PayrollHealthMissingNoticesCard.vue'
 import PayrollHealthFormatDialog from './PayrollHealthFormatDialog.vue'
 import PayrollSubmissionInboxPanel from './PayrollSubmissionInboxPanel.vue'
 import PayrollSubmissionOverviewPanel from './PayrollSubmissionOverviewPanel.vue'
@@ -46,6 +47,8 @@ type SubmissionTab = PayrollSubmissionTab
 
 const healthFormatsOpen = ref(false)
 const healthPanel = ref<InstanceType<typeof PayrollHealthNotificationPanel> | null>(null)
+const healthDataVersion = ref(0)
+const healthDetails = ref<HTMLElement | null>(null)
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -478,6 +481,12 @@ watch(() => route.query.environment, value => {
   if (value === 'production' || (value === 'test' && submissionTestAllowed.value)) environment.value = value
 })
 
+async function showHealthDetails() {
+  detailsOpen.value = { ...detailsOpen.value, health: true }
+  await nextTick()
+  healthDetails.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+}
+
 function rememberDetails(tab: string, event: Event) {
   const open = (event.target as HTMLDetailsElement).open
   if (detailsOpen.value[tab] === open) return
@@ -765,8 +774,15 @@ function rememberDetails(tab: string, event: Event) {
         @close="healthFormatsOpen = false"
         @saved="healthPanel?.reloadCapability?.()"
       />
+      <PayrollHealthMissingNoticesCard
+        :period="overviewPeriod"
+        :environment="environment"
+        @prepared="healthDataVersion++"
+        @show-details="showHealthDetails"
+      />
       <section class="space-y-3" data-test="submissions-action-card">
         <PayrollMonthlyChecklistPanel
+          :key="`health-checklist-${healthDataVersion}`"
           v-model:environment="environment"
           :period="overviewPeriod"
           :agendas="['PPZ_2026', 'HOZ_2026']"
@@ -774,6 +790,7 @@ function rememberDetails(tab: string, event: Event) {
         />
       </section>
       <PayrollSubmissionOverviewPanel
+        :key="`health-overview-${healthDataVersion}`"
         embedded
         v-model:environment="environment"
         v-model:period="overviewPeriod"
@@ -782,6 +799,7 @@ function rememberDetails(tab: string, event: Event) {
         @close-submission="clearRequestedSubmission"
       />
       <details
+        ref="healthDetails"
         class="rounded-xl border border-neutral-200 bg-surface shadow-sm"
         :open="detailsOpen.health === true"
         data-test="submissions-details-health"
@@ -792,6 +810,7 @@ function rememberDetails(tab: string, event: Event) {
         </summary>
         <div class="border-t border-neutral-200 p-4 sm:p-6">
           <PayrollHealthNotificationPanel
+            :key="`health-panel-${healthDataVersion}`"
             ref="healthPanel"
             embedded
             v-model:period="overviewPeriod"

@@ -186,7 +186,7 @@ readonly class JmhzDispatchService
             ) {
                 throw new JmhzTransportException(
                     'jmhz_dispatch_payload_not_frozen',
-                    'Předaná datová věta neodpovídá zmrazenému artefaktu podání.',
+                    'Předaná datová věta neodpovídá uloženému souboru podání.',
                 );
             }
             $payloadXml = $frozenXml;
@@ -195,7 +195,7 @@ readonly class JmhzDispatchService
             // `frozen` v Bootstrap svázaný) není odkud zmrazené XML vzít.
             throw new JmhzTransportException(
                 'jmhz_dispatch_payload_missing',
-                'Chybí datová věta zmrazeného podání.',
+                'Chybí datová věta uloženého podání.',
             );
         }
         $replay = $this->replay(
@@ -274,7 +274,7 @@ readonly class JmhzDispatchService
         if ($payloadXml !== null && trim($payloadXml) !== '') {
             throw new JmhzTransportException(
                 'jmhz_dispatch_payload_not_frozen',
-                'Rozdělené hlášení se odesílá jen ze zmrazených dílčích balíků.',
+                'Rozdělené hlášení se odesílá jen z uložených dílčích balíků.',
             );
         }
         $this->assertSendable(
@@ -285,7 +285,7 @@ readonly class JmhzDispatchService
             $idempotencyKey,
             true,
         );
-        $frozen = $this->frozen ?? throw new \LogicException('Zmrazené balíky nejsou k dispozici.');
+        $frozen = $this->frozen ?? throw new \LogicException('Uložené balíky nejsou k dispozici.');
         $count = count($packages);
         $previous = $this->attempts->listForSubmission($supplierId, $environment, $submissionId);
         $outcome = null;
@@ -375,7 +375,7 @@ readonly class JmhzDispatchService
             throw new \DomainException('Idempotenční klíč pokusu o odeslání už patří jinému podání.');
         }
         if (!hash_equals($requestSha256, (string) $attempt['request_sha256'])) {
-            throw new \DomainException('Stejný idempotenční klíč nesmí nést jiný obsah požadavku.');
+            throw new \DomainException('Stejný klíč požadavku nesmí nést jiný obsah požadavku.');
         }
 
         return $attempt;
@@ -1283,6 +1283,42 @@ readonly class JmhzDispatchService
     }
 
     /**
+     * Uložený protokol pokusu, bez dotazu na ČSSZ. Důvod odmítnutí musí být
+     * k přečtení i později a i tehdy, když výsledek dotáhla automatika.
+     */
+    public function storedReport(int $supplierId, string $environment, int $attemptId): ?JmhzDispatchOutcome
+    {
+        $attempt = $this->requireAttempt($supplierId, $environment, $attemptId);
+        $stored = $this->attempts->protocolReceipt($supplierId, $environment, $attemptId);
+        if ($stored === null || $this->submissions === null) {
+            return null;
+        }
+        $receipt = $this->submissions->storedReceipt(
+            $supplierId,
+            $environment,
+            $stored['submission_id'],
+            $stored['receipt_id'],
+        );
+        if ($receipt === null) {
+            return null;
+        }
+        $report = $this->protocols->parse(
+            $this->submissions->artifactBytes($supplierId, $receipt['artifact_id']),
+            1,
+            (string) $attempt['correlation_reference'],
+        );
+        $period = $this->submissions->obligationOf($supplierId, $environment, $stored['submission_id']);
+
+        return new JmhzDispatchOutcome(
+            $attempt,
+            null,
+            $report,
+            reportingYear: $report->periodYear
+                ?? ($period === null ? null : (int) substr((string) $period['period_end'], 0, 4)),
+        );
+    }
+
+    /**
      * Reference znovu ověřeného protokolu. Klíč `(firma, prostředí, kód
      * protokolu, reference)` je jedinečný, takže nový řádek nemůže převzít
      * referenci neověřeného předchůdce.
@@ -1658,7 +1694,7 @@ readonly class JmhzDispatchService
         }
         throw new JmhzTransportException(
             'jmhz_dispatch_frozen_symbol_unavailable',
-            'Ze zmrazeného hlášení nelze zjistit variabilní symbol. Protokol ověřte na ePortálu ČSSZ.',
+            'Z uloženého hlášení nelze zjistit variabilní symbol. Protokol ověřte na ePortálu ČSSZ.',
             409,
         );
     }

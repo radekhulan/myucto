@@ -333,7 +333,7 @@ final class PayrollTimeImportApprovalService
             return [
                 'month_approved_other_source',
                 'Pracovní měsíc je už schválený z jiného zdroje docházky. Dávka ho nepřepíše; '
-                    . 'platí-li podklady z importu, měsíc nejdřív auditovaně znovu otevřete.',
+                    . 'platí-li podklady z importu, měsíc nejdřív znovu otevřete.',
             ];
         }
         if ($this->time->hasEntriesInPeriod($supplierId, $employmentId, $periodStart)) {

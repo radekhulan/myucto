@@ -5,9 +5,18 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\Payroll\PayrollDocumentAccessLinkRepository;
+use MyInvoice\Service\Mail\Mailer;
+use MyInvoice\Service\Payroll\Document\Delivery\PayrollDocumentAccessService;
+use MyInvoice\Service\Payroll\Document\Delivery\PayrollSecureDeliveryPolicy;
+use MyInvoice\Service\Payroll\Document\Delivery\PayrollSecureDeliveryService;
 use MyInvoice\Service\Payroll\Document\PayrollDocumentDeliveryLedgerService;
+use MyInvoice\Service\Payroll\Security\PayrollSensitiveData;
+use MyInvoice\Service\Payroll\Security\PayrollSensitiveField;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
+use MyInvoice\Tests\Support\PayrollTestContainer;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
@@ -99,6 +108,124 @@ final class PayrollDocumentDeliveryLedgerTest extends TestCase
         $this->db->pdo()->prepare(
             'UPDATE payroll_document_delivery_events SET event_type = "downloaded" WHERE id = ?',
         )->execute([$handover['id']]);
+    }
+
+    #[DataProvider('linkStates')]
+    public function testSummaryTellsWhatHappenedToTheLatestLink(string $set, string $state, bool $retrying): void
+    {
+        $this->seedLink('vyřízený', 'revoked_at = UTC_TIMESTAMP(), dispatch_state = "cancelled"');
+        $this->seedLink('poslední', $set);
+
+        $summary = $this->ledger->summaries($this->supplierId, [$this->documentId])[$this->documentId];
+
+        self::assertSame($state, $summary['secure_link_state']);
+        self::assertSame($retrying, $summary['secure_link_retrying']);
+        self::assertNull($summary['secure_link_sent_at']);
+        self::assertSame([], $this->ledger->summaries($this->otherSupplierId, [$this->documentId]));
+    }
+
+    /** @return iterable<string,array{string,string,bool}> */
+    public static function linkStates(): iterable
+    {
+        yield 'čeká' => ['dispatch_state = "pending"', 'queued', false];
+        yield 'čeká na další pokus' => ['dispatch_state = "pending", last_error_code = "dispatch_x"', 'queued', true];
+        yield 'selhal' => ['dispatch_state = "failed", last_error_code = "dispatch_x"', 'failed', false];
+        yield 'vypršel' => ['expires_at = UTC_TIMESTAMP() - INTERVAL 1 DAY', 'expired', false];
+    }
+
+    public function testExpiredLinkDoesNotBlockSendingANewOne(): void
+    {
+        $this->seedLink('platný', 'dispatch_state = "pending"');
+        $repository = new PayrollDocumentAccessLinkRepository($this->db);
+        self::assertSame(0, $repository->deadLinkGeneration($this->supplierId, $this->documentId));
+
+        $this->seedLink('vypršelý', 'expires_at = UTC_TIMESTAMP() - INTERVAL 1 DAY');
+        self::assertSame(1, $repository->deadLinkGeneration($this->supplierId, $this->documentId));
+    }
+
+    public function testQueuedLinkAndCodeReachTheEmployeeUnderTheEmployersName(): void
+    {
+        $this->seedEmailContact('osoba@example.invalid');
+        $this->db->pdo()->prepare('UPDATE supplier SET company_name = ?, display_name = NULL WHERE id = ?')
+            ->execute(['Zaměstnavatel s.r.o.', $this->supplierId]);
+        $policy = $this->createStub(PayrollSecureDeliveryPolicy::class);
+        $policy->method('isChannelEnabled')->willReturn(true);
+        $policy->method('maxDispatchAttempts')->willReturn(5);
+        $policy->method('linkTtlDays')->willReturn(30);
+        $policy->method('codeTtlSeconds')->willReturn(600);
+        $sent = [];
+        $mailer = $this->createStub(Mailer::class);
+        $mailer->method('sendTemplate')->willReturnCallback(
+            static function (string $code, string $locale, array $to, array $vars) use (&$sent): string {
+                $sent[] = ['code' => $code, 'to' => $to, 'vars' => $vars];
+                return '250 ok';
+            },
+        );
+        $container = PayrollTestContainer::build();
+        $container->set(Connection::class, $this->db);
+        $container->set(PayrollSecureDeliveryPolicy::class, $policy);
+        $container->set(Mailer::class, $mailer);
+
+        $delivery = $container->get(PayrollSecureDeliveryService::class);
+        $queued = $delivery->enqueue($this->supplierId, $this->documentId, $this->userId);
+        self::assertTrue($queued['created']);
+        $links = new PayrollDocumentAccessLinkRepository($this->db);
+        self::assertSame(
+            ['processed' => true, 'succeeded' => true, 'link_id' => $queued['link_id']],
+            $delivery->dispatchOne(),
+            (string) ($links->find($this->supplierId, $queued['link_id'])['last_error_code'] ?? ''),
+        );
+        $link = $links->find($this->supplierId, $queued['link_id']);
+        self::assertNotNull($link);
+        $container->get(PayrollDocumentAccessService::class)->issueCode($link, null);
+
+        self::assertSame(
+            ['payroll_document_secure_link', 'payroll_document_access_code'],
+            array_column($sent, 'code'),
+        );
+        foreach ($sent as $mail) {
+            self::assertSame(['osoba@example.invalid'], $mail['to']);
+            self::assertSame($this->supplierId, (int) $mail['vars']['supplier']['id']);
+            self::assertSame('Zaměstnavatel s.r.o.', $mail['vars']['supplier']['company_name']);
+        }
+        self::assertMatchesRegularExpression('/^\d{1,2}\. \d{1,2}\. \d{4} \d{2}:\d{2}$/', $sent[0]['vars']['validUntil']);
+        self::assertSame(
+            'sent',
+            $this->ledger->summaries($this->supplierId, [$this->documentId])[$this->documentId]['secure_link_state'],
+        );
+    }
+
+    private function seedEmailContact(string $email): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            "INSERT INTO payroll_person_contacts
+                (supplier_id, employee_id, contact_type, contact_value_ciphertext,
+                 contact_value_hash, contact_value_masked, is_primary, is_active)
+             VALUES (?, ?, 'email', '', ?, '', 1, 1)",
+        )->execute([$this->supplierId, $this->employeeId, random_bytes(32)]);
+        $id = (int) $pdo->lastInsertId();
+        self::assertNotSame($this->employeeId, $id);
+        $sealed = PayrollTestContainer::build()->get(PayrollSensitiveData::class)
+            ->seal($email, PayrollSensitiveField::CONTACT_EMAIL, $this->supplierId, $id);
+        $pdo->prepare(
+            'UPDATE payroll_person_contacts
+                SET contact_value_ciphertext = ?, contact_value_hash = ?, contact_value_masked = ? WHERE id = ?',
+        )->execute([$sealed->ciphertext, $sealed->lookupHash, $sealed->masked, $id]);
+    }
+
+    private function seedLink(string $key, string $set): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            'INSERT INTO payroll_document_access_links
+                (supplier_id, payroll_document_id, employee_id, recipient_email_hash, recipient_masked,
+                 idempotency_key, expires_at)
+             VALUES (?, ?, ?, ?, "t***@example.com", ?, UTC_TIMESTAMP() + INTERVAL 7 DAY)',
+        )->execute([
+            $this->supplierId, $this->documentId, $this->employeeId, hash('sha256', $key, true), $key,
+        ]);
+        $pdo->exec('UPDATE payroll_document_access_links SET ' . $set . ' WHERE id = ' . (int) $pdo->lastInsertId());
     }
 
     public function testTenantPersonAndDocumentMustMatch(): void

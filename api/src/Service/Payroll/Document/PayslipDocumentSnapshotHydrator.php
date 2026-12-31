@@ -33,12 +33,12 @@ final class PayslipDocumentSnapshotHydrator
         if (!is_string($schemaVersion)
             || !in_array($schemaVersion, self::SUPPORTED_SCHEMA_VERSIONS, true)
         ) {
-            throw new \DomainException('Výsledek osoby nemá podporovaný snapshot výplatní pásky.');
+            throw new \DomainException('Výsledek osoby nemá podporovaný podklad výplatní pásky.');
         }
         $detailRecorded = $schemaVersion !== 'payroll-payslip-document.v1';
         $hourly = $schemaVersion === 'payroll-payslip-document.v3';
         if ($hourly && (!is_array($snapshot['hourly_claims'] ?? null) || !array_is_list($snapshot['hourly_claims']) || $snapshot['hourly_claims'] === [])) {
-            throw new \DomainException('Hodinová páska nemá zmrazené nároky.');
+            throw new \DomainException('Hodinová páska nemá uložené nároky.');
         }
 
         return new PayslipDocumentData(
@@ -103,7 +103,7 @@ final class PayslipDocumentSnapshotHydrator
     {
         $value = $snapshot[$key] ?? null;
         if (!is_string($value) || trim($value) === '') {
-            throw new \DomainException("Snapshot výplatní pásky nemá pole {$key}.");
+            throw new \DomainException("Podklad výplatní pásky nemá pole {$key}.");
         }
         return $value;
     }
@@ -113,7 +113,7 @@ final class PayslipDocumentSnapshotHydrator
     {
         $value = $snapshot[$key] ?? null;
         if (!is_int($value)) {
-            throw new \DomainException("Snapshot výplatní pásky nemá celé číslo {$key}.");
+            throw new \DomainException("Podklad výplatní pásky nemá celé číslo {$key}.");
         }
         return $value;
     }
@@ -123,7 +123,7 @@ final class PayslipDocumentSnapshotHydrator
     {
         $value = $snapshot[$key] ?? null;
         if (!is_bool($value)) {
-            throw new \DomainException("Snapshot výplatní pásky nemá logickou hodnotu {$key}.");
+            throw new \DomainException("Podklad výplatní pásky nemá logickou hodnotu {$key}.");
         }
         return $value;
     }
@@ -136,13 +136,13 @@ final class PayslipDocumentSnapshotHydrator
     {
         $rows = $snapshot[$key] ?? null;
         if (!is_array($rows) || !array_is_list($rows)) {
-            throw new \DomainException("Snapshot výplatní pásky nemá seznam {$key}.");
+            throw new \DomainException("Podklad výplatní pásky nemá seznam {$key}.");
         }
         $result = [];
         foreach ($rows as $index => $row) {
             if (!is_array($row) || array_is_list($row)) {
                 throw new \DomainException(
-                    "Řádek {$key}.{$index} ve snapshotu výplatní pásky není objekt.",
+                    "Řádek {$key}.{$index} v podkladu výplatní pásky není objekt.",
                 );
             }
             $line = [];

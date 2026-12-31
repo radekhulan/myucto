@@ -528,7 +528,7 @@ final class RoutePermissionMap
         ['POST', '#^/api/payroll/payments/liabilities/[0-9]+/settlement-signal$#', 'payroll.payments', AccessLevel::WRITE],
         ['DELETE', '#^/api/payroll/payments/liabilities/[0-9]+/settlement-signal$#', 'payroll.payments', AccessLevel::WRITE],
         ['POST', '#^/api/payroll/payments/batches/[0-9]+/exports$#', 'payroll.payments', AccessLevel::WRITE],
-        ['POST', '#^/api/payroll/payments/batches/[0-9]+/(discard|reschedule)$#', 'payroll.payments', AccessLevel::WRITE],
+        ['POST', '#^/api/payroll/payments/batches/[0-9]+/(discard|reschedule|cash-payout)$#', 'payroll.payments', AccessLevel::WRITE],
         ['POST', '#^/api/payroll/payments/exports/[0-9]+/download-grants$#', 'payroll.payments', AccessLevel::WRITE],
         ['POST', '#^/api/payroll/payments/exports/download$#', 'payroll.payments', AccessLevel::WRITE],
         ['POST', '#^/api/payroll/revisions/[0-9]+/payments/(?:liabilities|net-wage-liabilities)$#', 'payroll.payments', AccessLevel::WRITE],
@@ -628,6 +628,7 @@ final class RoutePermissionMap
         ['*', '#^/api/payroll/submissions/signing-profile$#', 'payroll.submissions', AccessLevel::WRITE],
         ['GET', '#^/api/payroll/submissions/jmhz-transport$#', 'payroll.submissions', AccessLevel::READ],
         ['GET', '#^/api/payroll/submissions/jmhz-transport/[0-9]+$#', 'payroll.submissions', AccessLevel::READ],
+        ['GET', '#^/api/payroll/submissions/jmhz-transport/[0-9]+/protocol$#', 'payroll.submissions', AccessLevel::READ],
         ['POST', '#^/api/payroll/submissions/jmhz-transport/[0-9]+/close$#', 'payroll.submissions', AccessLevel::WRITE],
         // Znovu ověření uloženého protokolu má stejné právo jako „Zjistit
         // stav" (GET výše): obojí vede k `remote_status` jen přes ověřený podpis.

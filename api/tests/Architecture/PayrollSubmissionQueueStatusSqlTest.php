@@ -139,7 +139,7 @@ final class PayrollSubmissionQueueStatusSqlTest extends TestCase
                 0,
             );
             self::assertIsString($reason);
-            self::assertStringNotContainsString('zmrazené k odeslání', $reason);
+            self::assertStringNotContainsString('uzamčené k odeslání', $reason);
             self::assertStringContainsString('zahodit a podat znovu', $reason);
         }
     }

@@ -74,6 +74,7 @@ final class RecurringInvoiceGenerator
         private readonly InvoicePaymentService $payments,
         private readonly InvoiceIssueTaxGate $taxGate,
         private readonly RecyclingFeeLines $recyclingFees,
+        private readonly \MyInvoice\Service\Bank\IssuedBankRematch $bankRematch,
     ) {}
 
     /**
@@ -863,6 +864,7 @@ final class RecurringInvoiceGenerator
         // cronem ze šablony musí být zaúčtovaná stejně jako ta vystavená z UI. Chybu
         // DocumentAutoPoster jen zaloguje, generaci nesmí shodit.
         $this->autoPoster->maybeAutoPost($supplierId, 'invoice', $invoiceId, $userId, $ip, $ua);
+        $this->bankRematch->afterIssued($supplierId, [$invoiceId], $userId);
         // Cache statistik až za zaúčtováním; její chyba vystavení neshodí.
         $this->stats->recomputeAfterCommit($invoiceId);
 

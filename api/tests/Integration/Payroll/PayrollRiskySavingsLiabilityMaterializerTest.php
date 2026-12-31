@@ -83,7 +83,7 @@ final class PayrollRiskySavingsLiabilityMaterializerTest extends TestCase
             'valid_from' => '2026-01-01',
             'valid_to' => null,
             'source_kind' => 'official_document',
-            'source_reference' => 'synthetic:pension-account',
+            'source_reference' => '',
             'verified_on' => '2026-07-01',
         ], $this->actorId);
         $account = $institutions->lockEffectivePaymentTargets(
@@ -183,7 +183,7 @@ final class PayrollRiskySavingsLiabilityMaterializerTest extends TestCase
         self::assertSame(10_000, (int) $liability['amount_minor']);
     }
 
-    public function testChangedTargetCannotRedirectExistingLiability(): void
+    public function testOnlyRealAccountChangeStopsExistingLiability(): void
     {
         $revision = $this->revision(1, 'regular', null);
         $this->contribution($revision, 40_000);
@@ -198,6 +198,21 @@ final class PayrollRiskySavingsLiabilityMaterializerTest extends TestCase
               WHERE supplier_id = ? AND id = ?',
         )->execute([$this->supplierId, $this->accountId]);
 
+        self::assertSame(
+            0,
+            $this->materializer->materialize(
+                $this->supplierId,
+                $revision,
+                $this->actorId,
+            )['created_count'],
+        );
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_institution_accounts
+                SET bank_account_hash = UNHEX(SHA2("jiny-ucet", 256)),
+                    row_version = row_version + 1
+              WHERE supplier_id = ? AND id = ?',
+        )->execute([$this->supplierId, $this->accountId]);
+
         try {
             $this->materializer->materialize(
                 $this->supplierId,
@@ -209,7 +224,7 @@ final class PayrollRiskySavingsLiabilityMaterializerTest extends TestCase
             self::assertStringContainsString('po schválení', $exception->getMessage());
         }
         $this->expectException(\DomainException::class);
-        $this->expectExceptionMessage('zmrazenému cíli');
+        $this->expectExceptionMessage('uloženému otisku');
         $this->batches->build(
             $this->supplierId,
             'abo',

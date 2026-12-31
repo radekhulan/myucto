@@ -2952,7 +2952,7 @@ final class PayrollEmploymentRepository
         if ($reported !== null) {
             $period = JmhzReportedEmploymentPeriods::label($reported);
             throw new \DomainException(sprintf(
-                'Ukončený vztah %s už je v hlášení JMHZ za %s, které je zmrazené nebo podané, takže jeho údaje '
+                'Ukončený vztah %s už je v hlášení JMHZ za %s, které je uzamčené nebo podané, takže jeho údaje '
                 . 'nejde opravit tady. Vraťte ukončení vztahu na kartě, údaje opravte, vztah znovu ukončete '
                 . 'a za %s podejte opravné hlášení JMHZ.',
                 $code,
@@ -3055,7 +3055,7 @@ final class PayrollEmploymentRepository
         if ($storedTo !== null && $movedFrom > $storedTo) {
             throw new \DomainException(sprintf(
                 'Účinnost nelze posunout za konec této verze (%s).',
-                $storedTo,
+                self::czechDate($storedTo),
             ));
         }
         if ($predecessor !== null) {
@@ -3065,7 +3065,7 @@ final class PayrollEmploymentRepository
                     'Účinnost musí zůstat pozdější než předchozí verze podmínek'
                     . ' (od %s). Opravte nejdřív ji, nebo verzi ponechte a novou'
                     . ' skutečnost zapište od data, kdy začíná platit.',
-                    $predecessorFrom,
+                    self::czechDate($predecessorFrom),
                 ));
             }
 
@@ -3077,7 +3077,7 @@ final class PayrollEmploymentRepository
         if (is_string($start) && $start !== '' && $movedFrom < $start) {
             throw new \DomainException(sprintf(
                 'První verze podmínek nemůže začít před nástupem (%s).',
-                $start,
+                self::czechDate($start),
             ));
         }
     }
@@ -3530,7 +3530,7 @@ final class PayrollEmploymentRepository
         $officeId ??= $currentOfficeId ?? $this->defaultOffice($supplierId);
         if ($officeId === null) {
             throw new \InvalidArgumentException(
-                'Pracovní vztah nelze vést bez mzdové účtárny —'
+                'Pracovní vztah nelze vést bez mzdové účtárny;'
                 . ' nejdřív ji nastavte u zaměstnavatele.',
             );
         }

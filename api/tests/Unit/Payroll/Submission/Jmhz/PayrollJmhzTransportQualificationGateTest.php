@@ -8,6 +8,7 @@ use MyInvoice\Action\Payroll\PayrollJmhzTransportAction;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\Payroll\PayrollImportedJmhzProtocolRepository;
+use MyInvoice\Repository\Payroll\PayrollObligationSubjectRepository;
 use MyInvoice\Repository\Payroll\PayrollSubmissionManualAcceptanceRepository;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionManualAcceptanceReader;
 use MyInvoice\Repository\Payroll\PayrollSubmissionTransportAttemptRepository;
@@ -18,7 +19,12 @@ use MyInvoice\Service\Payroll\PayrollProductionGate;
 use MyInvoice\Service\Payroll\PayrollProductionGateException;
 use MyInvoice\Service\Payroll\Submission\Jmhz\Transport\JmhzDispatchService;
 use MyInvoice\Service\Payroll\Submission\Jmhz\Transport\JmhzProtocolExplainer;
+use MyInvoice\Service\Payroll\Submission\PayrollObligationSubjectResolver;
+use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationTransportService;
+use MyInvoice\Service\Payroll\Submission\Vrep\CsszFormVrepTransportService;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use MyInvoice\Service\Payroll\Submission\Jmhz\Transport\JmhzDispatchOutcome;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response;
 use MyInvoice\Infrastructure\Database\Connection;
@@ -74,6 +80,11 @@ final class PayrollJmhzTransportQualificationGateTest extends TestCase
                 new PayrollSubmissionManualAcceptanceRepository($this->createStub(Connection::class)),
             ),
             new SubmissionInboxRepository($this->createStub(Connection::class)),
+            new PayrollObligationSubjectResolver(
+                new PayrollObligationSubjectRepository($this->createStub(Connection::class)),
+            ),
+            $this->createStub(PayrollRegistrationTransportService::class),
+            $this->createStub(CsszFormVrepTransportService::class),
         );
 
         $response = $action->send(
@@ -122,6 +133,11 @@ final class PayrollJmhzTransportQualificationGateTest extends TestCase
                 new PayrollSubmissionManualAcceptanceRepository($this->createStub(Connection::class)),
             ),
             new SubmissionInboxRepository($this->createStub(Connection::class)),
+            new PayrollObligationSubjectResolver(
+                new PayrollObligationSubjectRepository($this->createStub(Connection::class)),
+            ),
+            $this->createStub(PayrollRegistrationTransportService::class),
+            $this->createStub(CsszFormVrepTransportService::class),
         );
 
         $response = $action->send($request, new Response(), ['submissionId' => '42']);
@@ -130,5 +146,74 @@ final class PayrollJmhzTransportQualificationGateTest extends TestCase
         self::assertSame(400, $response->getStatusCode());
         self::assertIsArray($payload);
         self::assertSame('environment_required', $payload['error']['code'] ?? null);
+    }
+
+    /**
+     * Historie slévá pokusy všech agend. Kdyby se na výsledek registrace ptala
+     * služba JMHZ, hledala by variabilní symbol v jiné datové větě a skončila chybou.
+     *
+     * @return iterable<string,array{?string,string}>
+     */
+    public static function agendaTransports(): iterable
+    {
+        yield 'měsíční hlášení' => ['JMHZ25', 'jmhz'];
+        yield 'přihláška zaměstnance' => ['REGZEC25', 'registration'];
+        yield 'částečné přihlášení' => ['PREZEC26', 'registration'];
+        yield 'nemocenské' => ['NEMPRI', 'form'];
+        yield 'hlášení o ukončení neschopnosti' => ['HZUPN', 'form'];
+        yield 'sleva na pojistném' => ['OZUSPOJ', 'form'];
+        yield 'osiřelý pokus' => [null, 'jmhz'];
+    }
+
+    #[DataProvider('agendaTransports')]
+    public function testResultIsAskedThroughTheTransportOfTheAgenda(?string $agenda, string $expected): void
+    {
+        $services = [
+            'jmhz' => $this->createMock(JmhzDispatchService::class),
+            'registration' => $this->createMock(PayrollRegistrationTransportService::class),
+            'form' => $this->createMock(CsszFormVrepTransportService::class),
+        ];
+        foreach ($services as $name => $service) {
+            $service->expects($name === $expected ? self::once() : self::never())
+                ->method('poll')
+                ->willReturn(new JmhzDispatchOutcome(['id' => 5, 'status' => 'awaiting_protocol']));
+            $service->expects($name === $expected ? self::once() : self::never())
+                ->method('close')
+                ->willReturn(['closed' => true, 'already_closed' => false, 'attempt' => ['id' => 5]]);
+        }
+        $attempts = $this->createStub(PayrollSubmissionTransportAttemptRepository::class);
+        $attempts->method('agendaCode')->willReturn($agenda);
+        $access = $this->createStub(PayrollModuleAccess::class);
+        $access->method('isEnabled')->willReturn(true);
+        $states = $this->createStub(PayrollModuleStateRepository::class);
+        $states->method('get')->willReturn(['status' => 'active']);
+        $connection = $this->createStub(Connection::class);
+        $action = new PayrollJmhzTransportAction(
+            $services['jmhz'],
+            new JmhzProtocolExplainer(),
+            $attempts,
+            $access,
+            new PayrollProductionGate($states),
+            new PayrollSubmissionAttemptDeletionService($attempts),
+            $this->createStub(ActivityLogger::class),
+            $this->createStub(IpMatcher::class),
+            new PayrollImportedJmhzProtocolRepository($connection),
+            new PayrollSubmissionManualAcceptanceReader(
+                new PayrollSubmissionManualAcceptanceRepository($connection),
+            ),
+            new SubmissionInboxRepository($connection),
+            new PayrollObligationSubjectResolver(new PayrollObligationSubjectRepository($connection)),
+            $services['registration'],
+            $services['form'],
+        );
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('POST', '/api/payroll/submissions/transport/5/poll')
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, 11)
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => 9, 'role' => 'admin'])
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
+            ->withParsedBody(['environment' => 'test']);
+
+        self::assertSame(200, $action->poll($request, new Response(), ['attemptId' => '5'])->getStatusCode());
+        self::assertSame(200, $action->close($request, new Response(), ['attemptId' => '5'])->getStatusCode());
     }
 }

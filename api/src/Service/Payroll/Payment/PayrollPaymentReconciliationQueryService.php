@@ -10,6 +10,17 @@ use PDO;
 
 final class PayrollPaymentReconciliationQueryService
 {
+    /** Jméno zaměstnance, u odvodů a srážek název instituce z jejího účtu. */
+    private const RECIPIENT_NAME = 'COALESCE(employee.full_name, (
+        SELECT institution_account.institution_name
+          FROM payroll_institution_accounts institution_account
+         WHERE institution_account.supplier_id = liability.supplier_id
+           AND liability.recipient_reference LIKE "institution:%:account:%"
+           AND institution_account.id = CAST(SUBSTRING_INDEX(
+                 liability.recipient_reference, ":", -1
+               ) AS UNSIGNED)
+    ))';
+
     public const LIST_DEFAULT_LIMIT = 25;
     public const LIST_MAX_LIMIT = 200;
 
@@ -352,7 +363,7 @@ final class PayrollPaymentReconciliationQueryService
         $search = trim((string) ($filters['search'] ?? ''));
         $searchClause = $search === ''
             ? ''
-            : ' AND (employee.full_name LIKE ?
+            : ' AND (' . self::RECIPIENT_NAME . ' LIKE ?
                      OR payment_item.item_reference LIKE ?
                      OR payment_batch.batch_reference LIKE ?
                      OR liability.liability_kind LIKE ?)';
@@ -368,6 +379,7 @@ final class PayrollPaymentReconciliationQueryService
                     liability.direction,
                     liability.currency_code,
                     employee.full_name AS employee_name,
+                    ' . self::RECIPIENT_NAME . ' AS recipient_name,
                     allocation.amount_minor,
                     COALESCE(SUM(payment_match.amount_minor), 0)
                       AS settled_minor
@@ -405,6 +417,7 @@ final class PayrollPaymentReconciliationQueryService
                        payment_batch.planned_payment_date,
                        liability.id, liability.liability_kind,
                        liability.direction, liability.currency_code,
+                       liability.supplier_id, liability.recipient_reference,
                        employee.full_name, allocation.amount_minor
               HAVING allocation.amount_minor
                      - COALESCE(SUM(payment_match.amount_minor), 0) > 0
@@ -473,6 +486,10 @@ final class PayrollPaymentReconciliationQueryService
                     $row,
                     'employee_name',
                 ),
+                'recipient_name' => self::nullableText(
+                    $row,
+                    'recipient_name',
+                ),
                 'amount_minor' => $amount,
                 'settled_minor' => $settled,
                 'remaining_minor' => $amount - $settled,
@@ -497,7 +514,7 @@ final class PayrollPaymentReconciliationQueryService
         $currency = trim((string) ($filters['currency'] ?? ''));
         $searchClause = $search === ''
             ? ''
-            : ' AND (employee.full_name LIKE ?
+            : ' AND (' . self::RECIPIENT_NAME . ' LIKE ?
                      OR liability.liability_reference LIKE ?
                      OR liability.liability_kind LIKE ?)';
         $currencyClause = $currency === ''
@@ -509,6 +526,7 @@ final class PayrollPaymentReconciliationQueryService
             ) . ' SELECT liability.id, liability.liability_reference,
                          liability.liability_kind, liability.direction, liability.due_on,
                          liability.currency_code, employee.full_name AS employee_name,
+                         ' . self::RECIPIENT_NAME . ' AS recipient_name,
                          liability.settled_minor, liability.settled_minor + liability.uncovered_minor AS amount_minor
                     FROM balances liability
                LEFT JOIN payroll_employees employee
@@ -564,6 +582,10 @@ final class PayrollPaymentReconciliationQueryService
                 'employee_name' => self::nullableText(
                     $row,
                     'employee_name',
+                ),
+                'recipient_name' => self::nullableText(
+                    $row,
+                    'recipient_name',
                 ),
                 'amount_minor' => $amount,
                 'settled_minor' => $settled,
@@ -628,6 +650,7 @@ final class PayrollPaymentReconciliationQueryService
                     liability.direction AS allocation_direction,
                     liability.currency_code AS allocation_currency_code,
                     employee.full_name AS employee_name,
+                    ' . self::RECIPIENT_NAME . ' AS recipient_name,
                     posting.posting_status,
                     posting.posting_skipped_reason,
                     posting.journal_entry_id,
@@ -800,6 +823,10 @@ final class PayrollPaymentReconciliationQueryService
                 'employee_name' => self::nullableText(
                     $row,
                     'employee_name',
+                ),
+                'recipient_name' => self::nullableText(
+                    $row,
+                    'recipient_name',
                 ),
                 'reversible_minor' => $reversible,
                 'created_at' => self::text($row, 'created_at'),

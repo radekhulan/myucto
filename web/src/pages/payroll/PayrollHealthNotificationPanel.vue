@@ -15,6 +15,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import PayrollMessageText from '@/components/payroll/PayrollMessageText.vue'
 import { useRoute } from 'vue-router'
 import { usePayrollServerMessage } from './payrollServerMessage'
 import { healthOverviewRemediation } from './payrollRemediation'
@@ -379,7 +380,11 @@ async function load() {
     if (preselectEmployment) {
       preselectEmployment = false
       if (canWrite.value) selectVisibleDuties('all')
-      void nextTick(() => dutiesSection.value?.scrollIntoView?.({ block: 'center' }))
+      // Co umí připravit karta nahoře jedním tlačítkem, k tomu se dolů neposouvá.
+      const handledByCard = page.items.length > 0 && page.items.every(item =>
+        item.reported_by_employer && !item.handled_by_predecessor && !item.notification_status
+        && item.change_code.documented && Boolean(item.change_code.code))
+      if (!handledByCard) void nextTick(() => dutiesSection.value?.scrollIntoView?.({ block: 'center' }))
     }
     total.value = page.total
     summary.value = page.summary
@@ -949,7 +954,7 @@ onMounted(() => {
         role="alert"
         data-test="health-hoz-sync-error"
       >
-        {{ obligationSyncError }}
+        <PayrollMessageText :message="obligationSyncError" />
       </p>
     </section>
 
@@ -1488,7 +1493,7 @@ onMounted(() => {
           role="alert"
           data-test="health-prepare-error"
         >
-          {{ prepareError }}
+          <PayrollMessageText :message="prepareError" />
           <RouterLink v-if="payerFix" :to="payerFix.path" class="mt-2 block font-medium underline">
             {{ t(payerFix.actionKey) }}
           </RouterLink>
@@ -1747,7 +1752,7 @@ onMounted(() => {
           role="alert"
           data-test="health-prepare-bulk-error"
         >
-          {{ prepareBulkError }}
+          <PayrollMessageText :message="prepareBulkError" />
           <RouterLink v-if="bulkPayerFix" :to="bulkPayerFix.path" class="mt-2 block font-medium underline">
             {{ t(bulkPayerFix.actionKey) }}
           </RouterLink>

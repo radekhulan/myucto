@@ -27,10 +27,13 @@ const props = withDefaults(defineProps<{
   required?: boolean
   limit?: number
   effectiveOn?: string | null
+  /** Nabídne jen pětimístné kategorie: jiný kód registrace ČSSZ nepřijme. */
+  categoriesOnly?: boolean
 }>(), {
   disabled: false,
   required: false,
   limit: 20,
+  categoriesOnly: false,
 })
 
 const emit = defineEmits<{
@@ -81,9 +84,12 @@ async function onSearch(rawQuery: string): Promise<void> {
   failed.value = false
   loading.value = true
   try {
-    const result = await payrollApi.searchCzIsco(query, props.limit, effectiveOn.value)
+    const result = await payrollApi.searchCzIsco(query, props.categoriesOnly ? 50 : props.limit, effectiveOn.value)
     if (token !== requestToken) return
-    options.value = result.items.map(toOption)
+    options.value = result.items
+      .filter(item => !props.categoriesOnly || item.level === 5)
+      .slice(0, props.limit)
+      .map(toOption)
   } catch {
     if (token !== requestToken) return
     options.value = []

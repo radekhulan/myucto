@@ -258,6 +258,47 @@ final class PayrollPaymentSettlementRecognizerTest extends TestCase
         self::assertSame(0, $this->signalCount());
     }
 
+    /**
+     * Sociální pojištění odchází s variabilním symbolem mzdové účtárny, ne s tím
+     * u účtu ČSSZ. Na účtu smí chybět nebo být jiný a platba se přesto pozná.
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith([null])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['1234567890'])]
+    public function testSocialInsuranceIsMatchedByThePayrollOfficeSymbol(?string $accountSymbol): void
+    {
+        $this->pdo->prepare(
+            'UPDATE payroll_institution_accounts SET variable_symbol = ? WHERE supplier_id = ?',
+        )->execute([$accountSymbol, $this->supplierId]);
+        $snapshot = json_encode([
+            'schema_reference' => 'payroll-payment-social-insurance-source.v1',
+            'variable_symbol' => self::VARIABLE_SYMBOL,
+        ], JSON_THROW_ON_ERROR);
+        $this->pdo->prepare(
+            'INSERT INTO payroll_payment_liabilities
+                (supplier_id, revision_id, liability_reference,
+                 liability_kind, direction, recipient_reference, due_on,
+                 currency_code, amount_minor, source_snapshot_json,
+                 source_snapshot_hash, idempotency_key_hash)
+             SELECT supplier_id, revision_id, "social-insurance.synthetic",
+                    "social_insurance", "outgoing",
+                    CONCAT("institution:social_security:110:account:", ?),
+                    due_on, "CZK", 1425000, ?, ?, ?
+               FROM payroll_payment_liabilities WHERE id = ?',
+        )->execute([
+            $this->institutionAccountId(),
+            $snapshot,
+            hash('sha256', $snapshot),
+            hash('sha256', "settlement-social-{$this->supplierId}", true),
+            $this->liabilityId,
+        ]);
+        $this->insertBankTransaction('2026-02-10', '-14250.00', 'social', 'email_notice');
+
+        self::assertSame(
+            ['matched' => 0, 'signalled' => 1, 'ambiguous' => 0],
+            $this->recognizer->recognizeForSupplier($this->supplierId),
+        );
+    }
+
     /** Ruční párování na avízo musí platební kniha odmítnout. */
     public function testManualMatchingRejectsEmailNoticeEvidence(): void
     {

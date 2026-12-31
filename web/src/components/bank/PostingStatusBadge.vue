@@ -72,7 +72,7 @@ const postedTitle = computed(() => {
   </span>
 
   <span v-else-if="posting?.ai_hint === 'settlement_case'" data-test="settlement-case-hint"
-    :title="t(`bank.posting.settlement_case_hint.${['history', 'institution', 'known_partner'].includes(posting.ai_hint_reason ?? '') ? posting.ai_hint_reason : 'history'}`)"
+    :title="t(`bank.posting.settlement_case_hint.${['card', 'history', 'institution', 'known_partner'].includes(posting.ai_hint_reason ?? '') ? posting.ai_hint_reason : 'history'}`)"
     class="mt-1 inline-flex items-center text-xs px-2 py-0.5 rounded font-medium bg-primary-50 text-primary-700">
     {{ t('bank.posting.settlement_case_badge') }}
   </span>

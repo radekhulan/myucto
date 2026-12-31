@@ -568,7 +568,7 @@ final class PayrollPeriodExportJobRepository
         if (($archive && $storageKey !== null)
             || (!$archive && (!is_string($storageKey)
                 || !hash_equals((string) $part['source_sha256'], $storageKey)))) {
-            throw new \InvalidArgumentException('Dokončená část exportu nemá očekávaný neměnný obsah.');
+            throw new \InvalidArgumentException('Dokončená část exportu nemá očekávaný uložený obsah.');
         }
         $statement = $this->db->pdo()->prepare(
             'UPDATE payroll_period_export_job_parts

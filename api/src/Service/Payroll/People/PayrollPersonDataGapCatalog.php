@@ -54,6 +54,8 @@ final class PayrollPersonDataGapCatalog
 
     public const TAX_DECLARATION_SIGNED_ON = 'tax_declaration_signed_on';
 
+    public const HEALTH_INSURANCE_NUMBER = 'health_insurance_number';
+
     public const TAX_DECLARATION_SIGNATURE_REQUIRED_FROM = '2027-01-01';
 
     /**
@@ -86,6 +88,7 @@ final class PayrollPersonDataGapCatalog
         'citizenship',
         'birth_date',
         'tax_declaration',
+        self::HEALTH_INSURANCE_NUMBER,
         'jmhz_person_identifier',
         'jmhz_employment_identifier',
         'jmhz_activity_code',
@@ -199,6 +202,13 @@ final class PayrollPersonDataGapCatalog
                 'severity' => self::SEVERITY_ADVISORY,
                 'panel' => 'statutory_evidence',
                 'field' => 'statutory.tax_declarations',
+                'legacy_setup' => false,
+            ],
+            // EČP ani VČP číslem pojištěnce zdravotní pojišťovny nejsou, bez RČ se oznámení nesestaví.
+            self::HEALTH_INSURANCE_NUMBER => [
+                'severity' => self::SEVERITY_ADVISORY,
+                'panel' => 'identifiers',
+                'field' => 'identifier.health_insurance_number',
                 'legacy_setup' => false,
             ],
             /*
@@ -451,6 +461,7 @@ final class PayrollPersonDataGapCatalog
         'citizenship',
         'birth_date',
         'tax_declaration',
+        self::HEALTH_INSURANCE_NUMBER,
     ];
 
     /**
@@ -620,6 +631,27 @@ final class PayrollPersonDataGapCatalog
                    AND (gap.effective_to IS NULL OR gap.effective_to >= CURRENT_DATE))",
                 $employee,
                 $hasRelation,
+            ),
+            self::HEALTH_INSURANCE_NUMBER => sprintf(
+                "EXISTS (
+                SELECT 1 FROM payroll_person_identifiers gap
+                 WHERE gap.supplier_id = %1\$s.supplier_id
+                   AND gap.employee_id = %1\$s.id
+                   AND gap.identifier_type IN ('ecp', 'vcp'))
+                 AND NOT EXISTS (
+                SELECT 1 FROM payroll_person_identifiers gap
+                 WHERE gap.supplier_id = %1\$s.supplier_id
+                   AND gap.employee_id = %1\$s.id
+                   AND gap.identifier_type IN ('birth_number', 'health_insurance_number'))
+                 AND EXISTS (
+                SELECT 1 FROM payroll_person_health_coverage_history gap
+                 WHERE gap.supplier_id = %1\$s.supplier_id
+                   AND gap.employee_id = %1\$s.id
+                   AND gap.insurer_status <> 'not_applicable'
+                   AND gap.insurer_code IS NOT NULL
+                   AND gap.effective_from <= CURRENT_DATE
+                   AND (gap.effective_to IS NULL OR gap.effective_to >= CURRENT_DATE))",
+                $employee,
             ),
             /*
              * ── Údaje na pracovním vztahu ───────────────────────────────────

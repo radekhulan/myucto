@@ -40,11 +40,27 @@ final class PayrollRegistrationA1DraftBuilderTest extends TestCase
             '554782',
             $suggested['employment']['workplace_municipality_code'],
         );
+        self::assertSame('Hlavní město Praha', $suggested['employment']['workplace_city']);
+        self::assertArrayHasKey('employment.workplace_city', $draft['sources']);
+        self::assertNotContains('employment.workplace_city', self::missingFields($draft));
 
         // U každé odvozené hodnoty musí být poznat, co účetní potvrzuje.
         self::assertArrayHasKey('permanent_address.city', $draft['sources']);
         self::assertArrayHasKey('health_insurance_code', $draft['sources']);
         self::assertArrayHasKey('employment.activity_code', $draft['sources']);
+    }
+
+    public function testWorkplaceCityStaysMissingWhenItsCodeIsUnknown(): void
+    {
+        $sources = self::sources();
+        foreach (['999999', null] as $code) {
+            $sources['terms']['workplace_municipality_code'] = $code;
+            $draft = (new PayrollRegistrationA1DraftBuilder())->build(
+                $sources, self::identity(), null, null, '2026-08-14', 0, null,
+            );
+            self::assertNull($draft['suggested']['employment']['workplace_city']);
+            self::assertContains('employment.workplace_city', self::missingFields($draft));
+        }
     }
 
     public function testNamesMissingValuesConcretelyInsteadOfGuessingThem(): void
@@ -60,7 +76,7 @@ final class PayrollRegistrationA1DraftBuilderTest extends TestCase
         );
         $missing = self::missingFields($draft);
 
-        // Aplikace vede adresu jedním řádkem, číslo popisné se nedomýšlí.
+        // Ulice na kartě je bez čísla, číslo popisné se nedomýšlí.
         self::assertContains('permanent_address.house_number', $missing);
         self::assertNull(
             $draft['suggested']['permanent_address']['house_number'],

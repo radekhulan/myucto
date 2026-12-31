@@ -282,10 +282,20 @@ export interface PayrollSicknessReadySubmission {
   outbox_external_message_id: string | null
 }
 
+/** Podání, jehož odeslání dokládá řádek odchozí fronty. */
+export interface PayrollSicknessSentSubmission {
+  submission_id: number
+  outbox_id: number
+  outbox_dispatch_state: 'sent' | 'delivered'
+  outbox_sent_at: string | null
+  outbox_delivered_at: string | null
+}
+
 export interface PayrollSicknessCaseList {
   items: PayrollSicknessCase[]
   transport: PayrollSicknessTransport
   ready_submissions: PayrollSicknessReadySubmission[]
+  dispatched_submissions?: PayrollSicknessSentSubmission[]
 }
 
 /** Výsledek zařazení do fronty podání datovou schránkou. */

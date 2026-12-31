@@ -59,7 +59,7 @@ final class PayrollSocialInsuranceLiabilityMaterializer
             $input = $this->canonicalObject(
                 $revision['input_snapshot_json'],
                 $revision['input_snapshot_hash'],
-                'vstupního snapshotu revize',
+                'vstupního podkladu revize',
             );
             if (($input['schema_version'] ?? null) !== 'payroll-run-input.v2'
                 || ($input['supplier_id'] ?? null) !== $supplierId
@@ -67,7 +67,7 @@ final class PayrollSocialInsuranceLiabilityMaterializer
                     !== $revision['period_start']
             ) {
                 throw new \DomainException(
-                    'Zmrazený vstup neodpovídá firmě a období revize.',
+                    'Uložený vstup neodpovídá firmě a období revize.',
                 );
             }
             /*
@@ -82,7 +82,7 @@ final class PayrollSocialInsuranceLiabilityMaterializer
                 && (!is_int($scopeOfficeId) || $scopeOfficeId <= 0)
             ) {
                 throw new \DomainException(
-                    'Zmrazený filtr mzdové účtárny není platný.',
+                    'Uložený filtr mzdové účtárny není platný.',
                 );
             }
             $statutory = $this->statutoryResults->find(
@@ -92,7 +92,7 @@ final class PayrollSocialInsuranceLiabilityMaterializer
             );
             if ($statutory === null) {
                 throw new \DomainException(
-                    'Revize nemá neměnný výsledek sociálního pojištění.',
+                    'Revize nemá uložený výsledek sociálního pojištění.',
                 );
             }
             if (($statutory['schema_version'] ?? null)
@@ -104,7 +104,7 @@ final class PayrollSocialInsuranceLiabilityMaterializer
                 )
             ) {
                 throw new \DomainException(
-                    'Sociální závazek vyžaduje vypočtený výsledek ze stejného zmrazeného vstupu.',
+                    'Sociální závazek vyžaduje vypočtený výsledek ze stejného uloženého vstupu.',
                 );
             }
             $root = $this->object(
@@ -252,7 +252,7 @@ final class PayrollSocialInsuranceLiabilityMaterializer
                 && array_column($allocations, 'office_id') !== [$scopeOfficeId]
             ) {
                 throw new \DomainException(
-                    'Zmrazený vstup zúžený na účtárnu obsahuje vztahy jiné účtárny.',
+                    'Uložený vstup zúžený na účtárnu obsahuje vztahy jiné účtárny.',
                 );
             }
             $allocated = 0;
@@ -306,18 +306,6 @@ final class PayrollSocialInsuranceLiabilityMaterializer
             foreach ($references as $reference) {
                 $target = $targets[$reference] ?? null;
                 $previous = $prior[$reference] ?? null;
-                if ($target !== null && $previous !== null
-                    && (
-                        $previous['recipient_reference']
-                            !== $target['recipient_reference']
-                        || $previous['target_snapshot']
-                            !== $target['target_snapshot']
-                    )
-                ) {
-                    throw new \DomainException(
-                        'Ověřený cíl sociálního pojištění se proti předchozímu závazku změnil.',
-                    );
-                }
                 $officeAmount = $target['amount_minor'] ?? 0;
                 $priorSigned = $previous['signed_minor'] ?? 0;
                 $delta = $this->subtract($officeAmount, $priorSigned);
@@ -331,7 +319,7 @@ final class PayrollSocialInsuranceLiabilityMaterializer
                     ?? throw new \LogicException('Chybí příjemce sociálního závazku.');
                 $targetSnapshot = $target['target_snapshot']
                     ?? $previous['target_snapshot']
-                    ?? throw new \LogicException('Chybí snapshot příjemce.');
+                    ?? throw new \LogicException('Chybí podklad příjemce.');
                 $source = [
                     'schema_reference' =>
                         'payroll-payment-social-insurance-source.v1',
@@ -371,6 +359,18 @@ final class PayrollSocialInsuranceLiabilityMaterializer
                     $reference,
                 );
                 if ($existing !== null) {
+                    if (PayrollLiabilityTargetChange::isOnlyChange(
+                        $existing,
+                        'social_insurance',
+                        $direction,
+                        $dueOn,
+                        $amount,
+                        $previousId,
+                        $sourceJson,
+                    )) {
+                        $ids[] = $existing['id'];
+                        continue;
+                    }
                     $this->assertReplay(
                         $existing,
                         $direction,
@@ -459,14 +459,14 @@ final class PayrollSocialInsuranceLiabilityMaterializer
         $raw = $statement->fetch(PDO::FETCH_ASSOC);
         if ($raw === false) {
             throw new \DomainException(
-                'Zmrazená mzdová účtárna neexistuje.',
+                'Uložená mzdová účtárna neexistuje.',
             );
         }
         $office = $this->databaseRow($raw, 'mzdovou účtárnu');
         if (!$this->boolean($office, 'is_active')) {
             throw new PayrollPaymentPreparationException(
                 'office_invalid',
-                'Zmrazená mzdová účtárna není aktivní.',
+                'Uložená mzdová účtárna není aktivní.',
             );
         }
         PayrollSocialSecurityOfficeIdentifiers::assertPayable(
@@ -718,13 +718,9 @@ final class PayrollSocialInsuranceLiabilityMaterializer
                     'latest_id' => $row['id'],
                     'target_snapshot' => $target,
                 ];
-            } elseif ($state[$reference]['recipient_reference']
-                    !== $row['recipient_reference']
-                || $state[$reference]['target_snapshot'] !== $target
-            ) {
-                throw new \DomainException(
-                    'Řetězec sociálního závazku změnil zmrazený cíl.',
-                );
+            } else {
+                $state[$reference]['recipient_reference'] = $row['recipient_reference'];
+                $state[$reference]['target_snapshot'] = $target;
             }
             $signed = $row['direction'] === 'outgoing'
                 ? $row['amount_minor']

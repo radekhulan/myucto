@@ -152,7 +152,7 @@ final class PayrollEmployerPolicyAction
             return Json::error(
                 $response,
                 'validation_failed',
-                'Zakládaná mzdová politika ještě žádnou verzi nemá — pole row_version buď vynechte, nebo pošlete 0.',
+                'Zakládaná mzdová politika ještě žádnou verzi nemá; pole row_version buď vynechte, nebo pošlete 0.',
                 422,
             );
         }

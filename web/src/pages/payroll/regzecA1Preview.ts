@@ -1,4 +1,5 @@
 import type { PayrollEmploymentJmhzEvidenceOptions } from '@/api/payroll'
+import { formatDate } from '@/composables/useFormat'
 import { healthInsurerName } from '@/utils/healthInsurers'
 import { registrationA1FieldLabel } from './registrationA1FieldLabels'
 
@@ -150,6 +151,8 @@ export function regzecA1DisplayValue(
     const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0
     return t(prefix + '.attachment_bytes', { size: Math.max(0, Math.floor(value.length * 3 / 4) - padding) })
   }
+
+  if (/^\d{4}-\d{2}-\d{2}$/u.test(value)) return formatDate(value)
 
   let label: string | null | undefined
   if (key === 'action') label = t(prefix + '.action_a1')

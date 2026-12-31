@@ -478,18 +478,18 @@ final class PayrollE2ePodaniYearTransitionTest extends TestCase
         $employmentIds = array_map(static fn (array $person): int => $person['employment_id'], array_values($firm));
         foreach ([
             fn () => $this->container->get(\MyInvoice\Service\Payroll\PayrollEmploymentWorkplaceBulkFill::class)
-                ->apply($this->supplierId, '2027-02-01', '554782', 'CZ', $employmentIds, $this->actors[0], null, null),
+                ->apply($this->supplierId, '2027-09-01', '554782', 'CZ', $employmentIds, $this->actors[0], null, null),
             fn () => $this->container->get(\MyInvoice\Service\Payroll\PayrollEmploymentTermsBulkEdit::class)
-                ->apply($this->supplierId, '2027-02-01', 'overwrite', [
+                ->apply($this->supplierId, '2027-09-01', 'overwrite', [
                     'jmhz_workplace_municipality_code' => '554782',
                     'jmhz_workplace_country_code' => 'CZ',
                 ], $employmentIds, $this->actors[0], null, null),
         ] as $bulk) {
             try {
                 $bulk();
-                self::fail('Hromadné ověření pracoviště za 02/2027 nesmí projít bez číselníku 2027.');
+                self::fail('Hromadné ověření pracoviště za 09/2027 nesmí projít bez číselníku 2027.');
             } catch (\InvalidArgumentException $exception) {
-                self::assertStringContainsString('pro období 02/2027 není v aplikaci dostupný', $exception->getMessage());
+                self::assertStringContainsString('pro období 09/2027 není v aplikaci dostupný', $exception->getMessage());
                 self::assertStringNotContainsString('neplatí v číselníku', $exception->getMessage());
             }
         }

@@ -38,7 +38,7 @@ final readonly class JmhzFrozenSubmissionIdentity
         if (!$loaded) {
             throw new JmhzXmlException(
                 'jmhz_submission_frozen_xml_unreadable',
-                'Zmrazené XML podání JMHZ nelze načíst.',
+                'Uložené XML podání JMHZ nelze načíst.',
             );
         }
         $namespace = (string) $dom->documentElement?->namespaceURI;
@@ -46,7 +46,7 @@ final readonly class JmhzFrozenSubmissionIdentity
         if ($specVersion === null || JmhzSchemaCatalog::podaniNamespaceFor($specVersion) !== $namespace) {
             throw new JmhzXmlException(
                 'jmhz_submission_frozen_identity_missing',
-                'Zmrazené podání JMHZ nemá kořen v jmenném prostoru známé verze hlášení.',
+                'Uložené podání JMHZ nemá kořen v jmenném prostoru známé verze hlášení.',
             );
         }
         $xpath = new \DOMXPath($dom);
@@ -62,7 +62,7 @@ final readonly class JmhzFrozenSubmissionIdentity
         ) {
             throw new JmhzXmlException(
                 'jmhz_submission_frozen_identity_invalid',
-                'Zmrazené podání JMHZ nenese platný GUID nebo variabilní symbol.',
+                'Uložené podání JMHZ nenese platný GUID nebo variabilní symbol.',
             );
         }
         $month = self::textAt($xpath, '/p:jmhz/p:hlavicka/p:mesic');
@@ -72,7 +72,7 @@ final readonly class JmhzFrozenSubmissionIdentity
         ) {
             throw new JmhzXmlException(
                 'jmhz_submission_frozen_period_invalid',
-                'Zmrazené podání JMHZ nenese platné rozhodné období.',
+                'Uložené podání JMHZ nenese platné rozhodné období.',
             );
         }
 
@@ -109,7 +109,7 @@ final readonly class JmhzFrozenSubmissionIdentity
         if ($node === null) {
             throw new JmhzXmlException(
                 'jmhz_submission_frozen_identity_missing',
-                "Zmrazené podání JMHZ neobsahuje {$path}.",
+                "Uložené podání JMHZ neobsahuje {$path}.",
             );
         }
 

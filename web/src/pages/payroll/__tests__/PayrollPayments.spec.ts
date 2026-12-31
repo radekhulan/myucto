@@ -129,6 +129,31 @@ function liabilityList(items: Array<Record<string, unknown>>) {
   }
 }
 
+const directIncomingMatch = {
+  id: 103,
+  allocation_id: null,
+  liability_id: 44,
+  event_kind: 'matched' as const,
+  source_match_id: null,
+  amount_minor: 50_000,
+  evidence_kind: 'bank' as const,
+  bank_statement_id: 95,
+  bank_transaction_id: 96,
+  cash_document_id: null,
+  actual_payment_date: '2026-08-20',
+  evidence_amount_minor: 50_000,
+  evidence_currency_code: 'CZK',
+  evidence_fact_hash: 'c'.repeat(64),
+  batch_reference: null,
+  liability_kind: 'net_wage',
+  allocation_direction: 'incoming' as const,
+  allocation_currency_code: 'CZK',
+  employee_name: 'Syntetická osoba, opravná vratka',
+  recipient_name: 'Syntetická osoba, opravná vratka',
+  reversible_minor: 50_000,
+  created_at: '2026-08-20 10:00:00',
+}
+
 describe('PayrollPayments', () => {
   // Výchozí období je minulý měsíc; fixtury počítají se srpnem 2026.
   beforeEach(() => {
@@ -407,6 +432,19 @@ describe('PayrollPayments', () => {
     expect(wrapper.findComponent({ name: 'Modal' }).exists()).toBe(true)
     expect(wrapper.get('[data-test="batch-selection-summary"]').text())
       .toContain('"count":2')
+  })
+
+  it('u hotovostní mzdy řekne, že osoba už má výplatu na účet, a odkáže na běh', async () => {
+    m.routeQuery = { period: '2026-08' }
+    const base = (await m.liabilities()).items[0]
+    m.liabilities.mockResolvedValue(liabilityList([
+      { ...base, id: 901, recipient_kind: 'cash', payout_changed_to_bank: true },
+      { ...base, id: 902, recipient_kind: 'cash', payout_changed_to_bank: false },
+    ]))
+    const wrapper = mount(PayrollPayments, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="payout-changed-to-bank"]')).toHaveLength(1)
+    expect(wrapper.get('[data-test="payout-changed-to-bank"]').find('a').exists()).toBe(true)
   })
 
   it('explains an overdue cash batch without bank instructions', async () => {
@@ -712,6 +750,27 @@ describe('PayrollPayments', () => {
     expect(text.split('payroll.payments.preparation.unknown_kind')).toHaveLength(2)
   })
 
+  it('netvrdí, že je vše zařazené, když zbývá závazek mimo příkaz', async () => {
+    const base = {
+      id: 80, run_id: 11, revision_id: 12, revision_no: 1, employee_id: null, employee_name: null,
+      recipient_name: 'Syntetický příjemce', institution_type: null, institution_code: null,
+      liability_kind: 'social_insurance', direction: 'outgoing', recipient_kind: 'bank',
+      payment_target_status: 'ready', payment_target_masked: '••••0005/0100',
+      batch_eligibility: 'ready', batch_block_reason: null, revision_kind: 'regular',
+      due_on: '2026-08-20', currency_code: 'CZK', amount_minor: 100_000,
+      allocated_minor: 100_000, settled_minor: 0, state: 'batched', created_at: '2026-08-03 08:00:00',
+    }
+    m.liabilities.mockResolvedValue(liabilityList([
+      base,
+      { ...base, id: 81, liability_kind: 'other', batch_eligibility: 'blocked',
+        batch_block_reason: 'unsupported_liability_kind', allocated_minor: 0, state: 'open' },
+    ]))
+    const wrapper = mount(PayrollPayments)
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="nothing-to-select"]').text()).toContain('select_blocked_rest')
+  })
+
   it('materializes only the approved current revision and safely replays it', async () => {
     const wrapper = mount(PayrollPayments)
     await flushPromises()
@@ -964,6 +1023,59 @@ describe('PayrollPayments', () => {
     expect(wrapper.find('[data-layout="batch-mobile"]').exists()).toBe(true)
   })
 
+  it('announces the missing quarterly accident insurance and prepares it', async () => {
+    m.liabilities.mockResolvedValue({
+      ...liabilityList([]),
+      accident_insurance_pending: true,
+    })
+    const wrapper = mountPaymentsWithEditor()
+    await flushPromises()
+
+    await wrapper.get('[data-test="accident-insurance-materialize"]').trigger('click')
+    await flushPromises()
+    expect(m.materialize).toHaveBeenCalled()
+  })
+
+  it.each([true, false])('asks before paying to a changed account (confirmed: %s)', async confirmed => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(confirmed)
+    m.createBatch.mockRejectedValueOnce({
+      response: {
+        data: {
+          error: {
+            code: 'payment_target_changed',
+            message: 'Platební údaje se změnily.',
+            confirmation: 'c'.repeat(64),
+            changes: [{
+              recipient_name: 'Finanční úřad',
+              amount_minor: 5_752_100,
+              account_changed: true,
+              previous_account: '7704-77628031/0710',
+              account: '713-77628031/0710',
+              symbols: [],
+            }],
+          },
+        },
+      },
+    })
+    const wrapper = mountPaymentsWithEditor()
+    await flushPromises()
+    await selectFirstLiability(wrapper)
+    await createButtonOf(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(confirm.mock.calls[0][0]).toContain('713-77628031/0710')
+    expect(m.createBatch).toHaveBeenCalledTimes(confirmed ? 2 : 1)
+    if (confirmed) {
+      expect(m.createBatch).toHaveBeenLastCalledWith(expect.objectContaining({
+        confirmed_target_change: 'c'.repeat(64),
+      }))
+    } else {
+      expect(m.success).not.toHaveBeenCalled()
+    }
+    confirm.mockRestore()
+  })
+
   it('admits an idempotent replay instead of claiming a second batch was created', async () => {
     m.createBatch.mockResolvedValue({
       batch_id: 51,
@@ -1177,6 +1289,10 @@ describe('PayrollPayments', () => {
   })
 
   it('renders settlement matching with standard searchable inputs and hides writes from read-only users', async () => {
+    m.reconciliation.mockResolvedValue({
+      ...await m.reconciliation(),
+      reversible_matches: [directIncomingMatch],
+    })
     const wrapper = mount(PayrollPayments)
     await flushPromises()
     await wrapper.findAll('nav button')[2].trigger('click')
@@ -1194,6 +1310,31 @@ describe('PayrollPayments', () => {
     expect(readonlyWrapper.text()).not.toContain('payroll.payments.settlements.new_match')
     expect(readonlyWrapper.text()).not.toContain('payroll.payments.settlements.new_reversal')
     expect(readonlyWrapper.text()).toContain('payroll.payments.settlements.history')
+  })
+
+  it('offers only the matching steps that have something to work with and names the institution', async () => {
+    const template = await m.reconciliation()
+    m.reconciliation.mockResolvedValue({
+      ...template,
+      allocations: [],
+      incoming_liabilities: [],
+      reversible_matches: [],
+      matches: [{
+        ...directIncomingMatch,
+        employee_name: null,
+        recipient_name: 'Syntetická správa sociálního zabezpečení',
+      }],
+      matches_total: 1,
+    })
+    const wrapper = mount(PayrollPayments)
+    await flushPromises()
+    await wrapper.findAll('nav button')[2].trigger('click')
+
+    expect(wrapper.find('[data-test="incoming-refund-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="payment-match-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="payment-reversal-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="settlements-all-matched"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Syntetická správa sociálního zabezpečení')
   })
 
   it('matches a partial incoming refund only after an explicit receipt confirmation', async () => {
@@ -1311,29 +1452,6 @@ describe('PayrollPayments', () => {
 
   it('routes reversal of a direct incoming match to the incoming-refund endpoint', async () => {
     const base = await m.reconciliation()
-    const directIncomingMatch = {
-      id: 103,
-      allocation_id: null,
-      liability_id: 44,
-      event_kind: 'matched' as const,
-      source_match_id: null,
-      amount_minor: 50_000,
-      evidence_kind: 'bank' as const,
-      bank_statement_id: 95,
-      bank_transaction_id: 96,
-      cash_document_id: null,
-      actual_payment_date: '2026-08-20',
-      evidence_amount_minor: 50_000,
-      evidence_currency_code: 'CZK',
-      evidence_fact_hash: 'c'.repeat(64),
-      batch_reference: null,
-      liability_kind: 'net_wage',
-      allocation_direction: 'incoming' as const,
-      allocation_currency_code: 'CZK',
-      employee_name: 'Syntetická osoba – opravná vratka',
-      reversible_minor: 50_000,
-      created_at: '2026-08-20 10:00:00',
-    }
     m.reconciliation.mockResolvedValue({
       ...base,
       reversible_matches: [directIncomingMatch],

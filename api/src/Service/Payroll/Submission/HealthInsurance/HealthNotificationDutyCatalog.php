@@ -173,7 +173,7 @@ final class HealthNotificationDutyCatalog
                 HealthNotificationDutyKind::EmploymentStart,
                 'Nástup zaměstnance do zaměstnání',
                 'Přihláška zaměstnance. Povinnost zaměstnavatele se zúžením '
-                . 'od 1. 1. 2026 nijak nedotčena — týká se jen kategorií, kde '
+                . 'od 1. 1. 2026 nijak nedotčena; týká se jen kategorií, kde '
                 . 'je plátcem stát.',
             ),
             $employment(

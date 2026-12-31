@@ -35,7 +35,7 @@ final class PayrollInputExportFormatter
 
     /** Popisky vztahů, shodné s `payroll.people.relations` v cs.json. */
     private const RELATION_LABELS = [
-        'employment' => 'Pracovní poměr (mimo výkon funkce)',
+        'employment' => 'Pracovní poměr',
         'small_scale_employment' => 'Zaměstnání malého rozsahu',
         'dpp' => 'Dohoda o provedení práce',
         'dpc' => 'Dohoda o pracovní činnosti',

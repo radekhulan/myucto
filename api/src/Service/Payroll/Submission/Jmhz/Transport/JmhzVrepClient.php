@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Payroll\Submission\Jmhz\Transport;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
+use Psr\Http\Message\ResponseInterface;
 
 /**
  * POX rozhraní VREP/APEP.
@@ -65,6 +66,8 @@ final class JmhzVrepClient
         'production' => 'https://epodani.cssz.cz/VREP/ws/public.svc',
     ];
     private const MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
+    /** Nenavázané spojení se opakuje: k ČSSZ prokazatelně nic nedorazilo. */
+    private const CONNECT_ATTEMPTS = 3;
     private const USER_AGENT = 'MyUcto-JMHZ-VREP/1.0';
 
     private readonly Client $http;
@@ -95,7 +98,11 @@ final class JmhzVrepClient
                 'Do VREP nelze odeslat prázdnou obálku.',
             );
         }
-        $response = $this->post($this->endpoint('submission'), $envelopeXml);
+        $response = $this->post(
+            $this->endpoint('submission'),
+            $envelopeXml,
+            'VREP je dočasně nedostupné; spojení se nenavázalo a nic se neodeslalo.',
+        );
 
         return new JmhzVrepSubmitResult(
             $response['http_status'],
@@ -129,7 +136,12 @@ final class JmhzVrepClient
                 'Poll obálka neodkazuje na dotazovaný CorrelationID.',
             );
         }
-        $response = $this->post($this->endpoint('poll'), $requestXml);
+        $response = $this->post(
+            $this->endpoint('poll'),
+            $requestXml,
+            'VREP je dočasně nedostupné, stav podání se nepodařilo zjistit.'
+                . ' Na podání to nic nemění, zkuste to za chvíli znovu.',
+        );
 
         return new JmhzVrepPollResult(
             $response['http_status'],
@@ -142,23 +154,15 @@ final class JmhzVrepClient
     /**
      * @return array{body:string,http_status:int,content_type:string}
      */
-    private function post(string $url, string $body): array
+    private function post(string $url, string $body, string $unavailableMessage): array
     {
         try {
-            $response = $this->http->post($url, [
-                'headers' => [
-                    'Accept' => 'application/xml, text/xml',
-                    'Content-Type' => 'text/xml; charset=utf-8',
-                    'User-Agent' => self::USER_AGENT,
-                ],
-                'body' => $body,
-            ]);
+            $response = $this->send($url, $body);
         } catch (GuzzleException $exception) {
             if (self::provablyNotSent($exception)) {
                 throw new JmhzTransportException(
                     'jmhz_vrep_unavailable',
-                    'VREP je dočasně nedostupné; spojení se nenavázalo a nic se'
-                        . ' neodeslalo.',
+                    $unavailableMessage,
                 );
             }
 
@@ -197,6 +201,26 @@ final class JmhzVrepClient
             'http_status' => $status,
             'content_type' => strtolower($response->getHeaderLine('Content-Type')),
         ];
+    }
+
+    private function send(string $url, string $body): ResponseInterface
+    {
+        for ($attempt = 1; ; ++$attempt) {
+            try {
+                return $this->http->post($url, [
+                    'headers' => [
+                        'Accept' => 'application/xml, text/xml',
+                        'Content-Type' => 'text/xml; charset=utf-8',
+                        'User-Agent' => self::USER_AGENT,
+                    ],
+                    'body' => $body,
+                ]);
+            } catch (GuzzleException $exception) {
+                if ($attempt >= self::CONNECT_ATTEMPTS || !self::provablyNotSent($exception)) {
+                    throw $exception;
+                }
+            }
+        }
     }
 
     /**

@@ -9,9 +9,16 @@ export interface ConfirmDialogRequest {
   variant?: ActionVariant
 }
 
+export interface PromptDialogRequest extends ConfirmDialogRequest {
+  inputLabel: string
+  inputValue?: string
+  maxLength?: number
+}
+
 interface PendingConfirm extends ConfirmDialogRequest {
   id: number
-  resolve: (confirmed: boolean) => void
+  input?: { label: string; value: string; maxLength?: number }
+  resolve: (confirmed: boolean, text: string) => void
 }
 
 /**
@@ -35,11 +42,11 @@ export function registerConfirmHost(): () => void {
   }
 }
 
-export function settleConfirm(confirmed: boolean): void {
+export function settleConfirm(confirmed: boolean, text = ''): void {
   const [current, ...rest] = queue.value
   if (!current) return
   queue.value = rest
-  current.resolve(confirmed)
+  current.resolve(confirmed, text)
 }
 
 export function confirmDialog(request: ConfirmDialogRequest): Promise<boolean> {
@@ -47,6 +54,20 @@ export function confirmDialog(request: ConfirmDialogRequest): Promise<boolean> {
   if (hosts <= 0) return Promise.resolve(window.confirm(request.message))
   return new Promise(resolve => {
     queue.value = [...queue.value, { ...request, id: ++sequence, resolve }]
+  })
+}
+
+/** Potvrzení s povinným textem (důvod, poznámka). Vrací oříznutý text, při zrušení `null`. */
+export function promptDialog({ inputLabel, inputValue = '', maxLength, ...request }: PromptDialogRequest): Promise<string | null> {
+  const result = (text: string | null) => text?.trim() || null
+  if (hosts <= 0) return Promise.resolve(result(window.prompt(request.message, inputValue)))
+  return new Promise(resolve => {
+    queue.value = [...queue.value, {
+      ...request,
+      id: ++sequence,
+      input: { label: inputLabel, value: inputValue, maxLength },
+      resolve: (confirmed, text) => resolve(confirmed ? result(text) : null),
+    }]
   })
 }
 
@@ -68,7 +89,7 @@ export async function confirmDiscardChanges(message?: string): Promise<boolean> 
 }
 
 export function useConfirmDialog() {
-  return { confirm: confirmDialog, confirmDiscardChanges }
+  return { confirm: confirmDialog, prompt: promptDialog, confirmDiscardChanges }
 }
 
 /** Potvrzení zavření nebo obnovy oken pracovní plochy s neuloženými změnami; `true` = zahodit. */

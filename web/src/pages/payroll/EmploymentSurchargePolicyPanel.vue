@@ -67,6 +67,7 @@ import {
 import PayrollHourlyPolicyTermsEditor from '@/components/payroll/PayrollHourlyPolicyTermsEditor.vue'
 import PayrollHourlyPolicyTermsSummary from '@/components/payroll/PayrollHourlyPolicyTermsSummary.vue'
 import DateInput from '@/components/ui/DateInput.vue'
+import { formatDate } from '@/composables/useFormat'
 
 const props = defineProps<{
   employmentId: number
@@ -713,7 +714,7 @@ onMounted(load)
     <div v-if="currentPolicy" data-test="surcharge-policy-current" class="mt-2 rounded-md bg-payroll-50 px-3 py-2 text-xs">
       <p class="font-medium text-neutral-800">
         {{ t('payroll.people.surcharge_policy.current_title') }}
-        · {{ currentPolicy.valid_from }} – {{ t('payroll.people.surcharge_policy.open_ended') }}
+        · {{ formatDate(currentPolicy.valid_from) }} – {{ t('payroll.people.surcharge_policy.open_ended') }}
       </p>
       <p class="mt-1 text-neutral-600">
         {{ t('payroll.people.surcharge_policy.overtime_mode') }}: {{ modeLabel(currentPolicy.overtime_mode) }}
@@ -764,7 +765,7 @@ onMounted(load)
           :key="policy.id"
           class="rounded-md bg-neutral-50 px-3 py-2 text-xs text-neutral-600"
         >
-          <span class="font-medium text-neutral-800">{{ policy.valid_from }} – {{ policy.valid_to }}</span>
+          <span class="font-medium text-neutral-800">{{ formatDate(policy.valid_from) }} – {{ formatDate(policy.valid_to) }}</span>
           · {{ t('payroll.people.surcharge_policy.overtime_mode') }}: {{ modeLabel(policy.overtime_mode) }}
           · {{ t('payroll.people.surcharge_policy.holiday_mode') }}: {{ modeLabel(policy.holiday_mode) }}
           <button

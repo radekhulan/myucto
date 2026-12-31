@@ -112,8 +112,8 @@ final class PayrollRunAttendanceOvertimeWage
                         $employmentId,
                         sprintf(
                             '%s: schválení docházky založilo dosaženou mzdu za %s h přesčasu %s Kč '
-                            . '(§ 114 odst. 1 zákoníku práce); dřív se z docházky zakládal jen příplatek. '
-                            . 'Pokud jste tuto mzdu dosud doplňovali ručním vstupem, ruční vstup zrušte, '
+                            . '(§ 114 odst. 1 zákoníku práce). '
+                            . 'Pokud tuto mzdu doplňujete i ručním vstupem, ruční vstup zrušte, '
                             . 'jinak se vyplatí dvakrát.',
                             $name,
                             self::hours($autoHours),

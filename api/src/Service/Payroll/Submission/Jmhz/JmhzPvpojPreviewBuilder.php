@@ -97,7 +97,7 @@ final class JmhzPvpojPreviewBuilder
                 $revision['input_snapshot_hash'] ?? null,
                 'revision.input_snapshot_hash',
             ),
-            'zmrazeného vstupu revize',
+            'uloženého vstupu revize',
         );
         if (($revisionInput['schema_version'] ?? null) !== 'payroll-run-input.v2'
             || ($revisionInput['supplier_id'] ?? null) !== $supplierId
@@ -105,7 +105,7 @@ final class JmhzPvpojPreviewBuilder
         ) {
             $this->invalid(
                 'jmhz_revision_input_mismatch',
-                'Zmrazený vstup revize neodpovídá firmě nebo období.',
+                'Uložený vstup revize neodpovídá firmě nebo období.',
             );
         }
 
@@ -149,7 +149,7 @@ final class JmhzPvpojPreviewBuilder
         ) {
             $this->invalid(
                 'jmhz_revision_input_mismatch',
-                'Sociální výsledek nevychází ze stejného zmrazeného vstupu.',
+                'Sociální výsledek nevychází ze stejného uloženého vstupu.',
             );
         }
 
@@ -398,7 +398,7 @@ final class JmhzPvpojPreviewBuilder
                 $revision['input_snapshot_hash'] ?? null,
                 'revision.input_snapshot_hash',
             ),
-            'zmrazeného vstupu revize',
+            'uloženého vstupu revize',
         );
         unset($source);
         $known = $this->frozenOffices($this->frozenPeople($input));
@@ -504,7 +504,7 @@ final class JmhzPvpojPreviewBuilder
                 ) {
                     $this->invalid(
                         'office_registration_history_missing',
-                        "Pracovní vztah employment:{$employmentId} nemá zmrazenou doloženou registraci ČSSZ mzdové účtárny office:{$officeId}.",
+                        "Pracovní vztah employment:{$employmentId} nemá uloženou doloženou registraci ČSSZ mzdové účtárny office:{$officeId}.",
                     );
                 }
                 $candidate = [
@@ -516,7 +516,7 @@ final class JmhzPvpojPreviewBuilder
                     'registration_sha256' => $registration['sha256'],
                 ];
                 if (isset($offices[$officeId]) && $offices[$officeId] !== $candidate) {
-                    $this->invalid('office_registration_snapshot_mismatch', "Zmrazené registrace ČSSZ pro office:{$officeId} nejsou shodné.");
+                    $this->invalid('office_registration_snapshot_mismatch', "Uložené registrace ČSSZ pro office:{$officeId} nejsou shodné.");
                 }
                 $offices[$officeId] = $candidate;
             }
@@ -547,7 +547,7 @@ final class JmhzPvpojPreviewBuilder
                 $this->invalid(
                     'jmhz_social_multiple_offices',
                     'Mzdový běh obsahuje vztahy z více mzdových účtáren. PVPOJ se podává'
-                    . ' za každou účtárnu zvlášť — zvolte, za kterou se má sestavit.',
+                    . ' za každou účtárnu zvlášť; zvolte, za kterou se má sestavit.',
                 );
             }
             $officeId = $officeIds[0];
@@ -565,7 +565,7 @@ final class JmhzPvpojPreviewBuilder
                     'jmhz_office_variable_symbol_missing',
                     "Mzdová účtárna office:{$officeId} nemá variabilní symbol"
                     . ' zaměstnavatele u ČSSZ v podatelném tvaru (deset číslic)'
-                    . ' — bez něj přehled podat nelze.',
+                    . '; bez něj přehled podat nelze.',
                 );
             }
 
@@ -678,7 +678,7 @@ final class JmhzPvpojPreviewBuilder
             if (isset($people[$employeeId])) {
                 $this->invalid(
                     'jmhz_person_set_mismatch',
-                    "Zmrazený vstup obsahuje employee:{$employeeId} vícekrát.",
+                    "Uložený vstup obsahuje employee:{$employeeId} vícekrát.",
                 );
             }
             $relationships = [];
@@ -699,7 +699,7 @@ final class JmhzPvpojPreviewBuilder
                 ) {
                     $this->invalid(
                         'jmhz_relationship_set_mismatch',
-                        "Zmrazený vztah employment:{$employmentId} nemá jednoznačného vlastníka.",
+                        "Uložený vztah employment:{$employmentId} nemá jednoznačného vlastníka.",
                     );
                 }
                 $relationships[$employmentId] = $entry;
@@ -791,7 +791,7 @@ final class JmhzPvpojPreviewBuilder
             ) {
                 $this->invalid(
                     'jmhz_person_set_mismatch',
-                    "Vstup employee:{$employeeId} neodpovídá zmrazené revizi.",
+                    "Vstup employee:{$employeeId} neodpovídá uložené revizi.",
                 );
             }
             $personResult = $this->object(
@@ -866,7 +866,7 @@ final class JmhzPvpojPreviewBuilder
                 ) {
                     $this->invalid(
                         'jmhz_relationship_set_mismatch',
-                        "Vstup employment:{$employmentId} neodpovídá zmrazené revizi.",
+                        "Vstup employment:{$employmentId} neodpovídá uložené revizi.",
                     );
                 }
                 $result = $this->object(
@@ -976,7 +976,7 @@ final class JmhzPvpojPreviewBuilder
                 sort($relationshipReferences, SORT_STRING);
                 $this->invalid(
                     'jmhz_relationship_set_mismatch',
-                    "Sociální výsledek employee:{$employeeId} nepokrývá přesně zmrazené vztahy.",
+                    "Sociální výsledek employee:{$employeeId} nepokrývá přesně uložené vztahy.",
                 );
             }
             if ($partTimeDiscountClaims > 1) {
@@ -1060,7 +1060,7 @@ final class JmhzPvpojPreviewBuilder
         if ($actualEmployeeIds !== $expectedEmployeeIds) {
             $this->invalid(
                 'jmhz_person_set_mismatch',
-                'Sociální výsledek nepokrývá přesně zmrazené osoby.',
+                'Sociální výsledek nepokrývá přesně uložené osoby.',
             );
         }
         ksort($reconciliation, SORT_NUMERIC);

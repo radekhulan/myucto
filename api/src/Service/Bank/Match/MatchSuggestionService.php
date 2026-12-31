@@ -249,7 +249,10 @@ final class MatchSuggestionService
             $fee = isset($candidate['fee_amount']) && $candidate['fee_amount'] !== null ? (float) $candidate['fee_amount'] : null;
             $feePct = $fee !== null && (float) ($candidate['display']['amount'] ?? 0) > 0
                 ? $fee / (float) $candidate['display']['amount'] : null;
-            $this->recordTargets($supplierId, $tx, $result, true, $feePct, $userId);
+            // Účet zpracovatele plateb nepatří odběratelům, jejichž faktury výplata uhradila.
+            if (!in_array('payout', (array) ($candidate['flags'] ?? []), true)) {
+                $this->recordTargets($supplierId, $tx, $result, true, $feePct, $userId);
+            }
             if ($fee !== null) $this->createFeePostingSuggestion($supplierId, (int) $suggestion['bank_transaction_id'], $fee);
             $pdo->commit();
             $result['bank_transaction_id'] = (int) $suggestion['bank_transaction_id'];
@@ -419,7 +422,9 @@ final class MatchSuggestionService
                 ? round((float) $candidate['fee_amount'], 2) : null;
             $expected = round(abs((float) $tx['amount']) + ($fee ?? 0.0), 2);
             $matchTolerance = $fee === null ? 1.0 : 0.01;
-            if (count($clientIds) !== 1 || abs($currentSum - $storedSum) > 0.01 || abs($currentSum - $expected) > $matchTolerance) {
+            // Výplata z terminálu, brány nebo dobírek hradí faktury různých odběratelů.
+            $payout = $manual && in_array('payout', (array) ($candidate['flags'] ?? []), true);
+            if ((count($clientIds) !== 1 && !$payout) || abs($currentSum - $storedSum) > 0.01 || abs($currentSum - $expected) > $matchTolerance) {
                 throw new MatchSuggestionException('candidate_stale', 'Zůstatky faktur se změnily; načtěte nové návrhy.', 409);
             }
         }

@@ -2,6 +2,7 @@
 import Drawer from '@/components/ui/Drawer.vue'
 import TabIcon from '@/components/ui/TabIcon.vue'
 import { computed, nextTick, onMounted, ref, watch, type Ref } from 'vue'
+import { promptDialog } from '@/composables/useConfirmDialog'
 import { useI18n } from 'vue-i18n'
 import { personalNumberLabel, todayIso } from './employmentLifecycleUi'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -2007,9 +2008,16 @@ async function cancelInput(input: PayrollInput) {
 async function reverseSelectedMeals() {
   const items = selectedMeals.value.map(input => ({ id: input.id, row_version: input.row_version }))
   if (saving.value || items.length === 0) return
-  const reason = window.prompt(t('payroll.components.inputs.reverse_meals_confirm', { count: items.length }))
-  if (reason === null) return
-  if (reason.trim() === '' || reason.trim().length > 190) {
+  const reason = await promptDialog({
+    title: t('payroll.components.inputs.reverse_benefit'),
+    message: t('payroll.components.inputs.reverse_meals_confirm', { count: items.length }),
+    inputLabel: t('common.reason_label'),
+    maxLength: 190,
+    confirmLabel: t('payroll.components.inputs.reverse_benefit'),
+    variant: 'danger',
+  })
+  if (reason === null || saving.value) return
+  if (reason.length > 190) {
     inputError.value = t('payroll.components.inputs.reverse_meals_reason')
     return
   }
@@ -2033,12 +2041,14 @@ async function reverseSelectedMeals() {
 }
 
 async function reverseBenefitInput(input: PayrollInput) {
-  const reason = window.prompt(t('payroll.components.inputs.reverse_benefit_reason'))
-  if (reason === null) return
-  if (reason.trim() === '') {
-    inputError.value = t('payroll.components.inputs.reverse_benefit_reason_required')
-    return
-  }
+  const reason = await promptDialog({
+    title: t('payroll.components.inputs.reverse_benefit'),
+    message: t('payroll.components.inputs.reverse_benefit_reason'),
+    inputLabel: t('common.reason_label'),
+    confirmLabel: t('payroll.components.inputs.reverse_benefit'),
+    variant: 'danger',
+  })
+  if (reason === null || saving.value) return
   inputError.value = ''
   saving.value = true
   try {

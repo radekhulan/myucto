@@ -44,7 +44,7 @@ import {
 } from './registrationRemediation'
 import { usePersonCardSaveSection } from './personCardSave'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
-import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
+import { btnFilled, btnOutline, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import CzIscoPicker from '@/components/payroll/CzIscoPicker.vue'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
@@ -437,6 +437,17 @@ const a1Variant = computed(() => a1Draft.value?.variant ?? null)
 const a1IsFull = computed(() => a1Variant.value === 'OST')
 const a1IsLimited = computed(() => a1Variant.value === '10')
 const a1IsForeigner = computed(() => a1Draft.value?.foreigner === true)
+/** Občanství na kartě je české, ale profil dál nese doklad a přístup na trh práce cizince. */
+const a1StaleForeignData = computed(() => a1Draft.value !== null
+  && a1Draft.value.citizenship_country_code === 'CZ'
+  && a1Form.value !== null
+  && ((a1Form.value.proof_identity ?? null) !== null || (a1Form.value.foreign_worker ?? null) !== null))
+
+function removeA1ForeignData(): void {
+  if (a1Form.value === null) return
+  a1Form.value.proof_identity = null
+  a1Form.value.foreign_worker = null
+}
 /**
  * Odešla registrace na ČSSZ? Dokud ne, je profil rozepsaná práce: server
  * pracovní řádek při uložení přepisuje, historie žádná nevzniká, a číslo verze
@@ -888,10 +899,11 @@ async function loadA1Profile(): Promise<void> {
   try {
     const view = await payrollApi.employmentRegistrationA1Profile(props.employmentId)
     a1Draft.value = view.draft
+    a1TakenFields.value = new Set()
     a1Stored.value = view.profile
     a1Warnings.value = view.warnings ?? []
     // Formulář dostane VLASTNÍ kopii: psaní do sdílené odpovědi přepisovalo
-    // i návrh z kmenových dat, na který se vrací „Vrátit návrh z kmenových dat".
+    // i návrh z kmenových dat, na který se vrací „Vyplnit znovu podle karty".
     a1Form.value = JSON.parse(JSON.stringify(
       view.profile === null ? view.draft.suggested : editableA1Profile(view.profile),
     )) as PayrollRegistrationA1ProfilePayload
@@ -934,10 +946,12 @@ async function saveA1Profile(): Promise<boolean> {
   a1ProfileError.value = ''
   a1ProfileErrorCode.value = ''
   a1ProfileMessage.value = ''
+  const before = a1Baseline.value === '' ? {} : JSON.parse(a1Baseline.value) as object
+  const edited = blankToNull(a1Form.value)
   try {
     const profile = await payrollApi.saveEmploymentRegistrationA1Profile(
       props.employmentId,
-      blankToNull(a1Form.value),
+      edited,
     )
     a1Stored.value = profile
     a1Form.value = editableA1Profile(profile)
@@ -966,12 +980,14 @@ async function saveA1Profile(): Promise<boolean> {
      * starou hodnotu a formulář ji donekonečna hlásí jako rozdíl proti
      * snímku — rozdíl, se kterým odsud nešlo nic udělat.
      *
-     * Zapisuje se jen to, co se OPRAVDU liší a co má v kmenových datech kam
-     * jít; když se neliší nic, neděje se nic. Výsledek se vypíše, nikdy
-     * potichu — zápis do evidence osoby se zamlčet nesmí.
+     * Zapisuje se jen údaj, který účetní v tomhle formuláři ZMĚNILA. Údaj,
+     * který se liší proto, že se mezitím opravila karta, by se jinak uložením
+     * vrátil na starou hodnotu. Výsledek se vypíše, nikdy potichu.
      */
     if (a1WriteMasterData.value) {
-      const writable = a1WritebackWritable.value.map(item => item.field)
+      const writable = a1WritebackWritable.value
+        .map(item => item.field)
+        .filter(field => a1FieldValue(edited, field) !== a1FieldValue(before, field))
       if (writable.length > 0) await writeA1MasterData(writable)
     }
     succeeded = true
@@ -1233,7 +1249,7 @@ async function focusA1Gap(field: string): Promise<void> {
  * a pracovního vztahu s tím, co účetní opravila ve formuláři.
  */
 /**
- * „Zapsat i do kmenových dat" u tlačítka Uložit.
+ * „Moje opravy zapsat i do karty" u tlačítka Uložit.
  *
  * Zapnuté je schválně: uživatel opakovaně říkal, že když něco opraví, chce to
  * mít opravené i v kartě osoby a nechápe, k čemu je rozdíl mezi poslední verzí
@@ -1245,10 +1261,50 @@ const a1WritebackBusy = ref(false)
 const a1WritebackMessage = ref('')
 const a1WritebackProblems = ref<{ label: string, reason: string }[]>([])
 
-const a1Writeback = computed(() => a1Draft.value?.writeback ?? [])
+function a1FieldValue(root: unknown, field: string): string {
+  const value = field.split('.').reduce<unknown>(
+    (node, key) => node !== null && typeof node === 'object'
+      ? (node as Record<string, unknown>)[key]
+      : undefined,
+    root,
+  )
+
+  return JSON.stringify(blankToNull(value) ?? null)
+}
+
+const a1Writeback = computed(() => (a1Draft.value?.writeback ?? []).filter(item =>
+  item.suggested === null || !a1TakenFields.value.has(item.field)
+  || a1FieldValue(a1Form.value, item.field) !== a1FieldValue(a1Draft.value?.suggested, item.field),
+))
 const a1WritebackWritable = computed(
-  () => a1Writeback.value.filter(item => item.writable),
+  () => a1Writeback.value.filter(item => item.writable && item.stored !== null),
 )
+const a1WritebackTakeable = computed(
+  () => a1Writeback.value.filter(item => item.suggested !== null),
+)
+
+/** Údaje převzaté z karty; ze seznamu rozdílů mizí hned, na server jdou uložením. */
+const a1TakenFields = ref(new Set<string>())
+
+function takeA1FromMasterData(fields: string[]): void {
+  const suggested = a1Draft.value?.suggested
+  if (!props.canWrite || suggested === undefined) return
+  for (const field of fields) {
+    const keys = field.split('.')
+    const last = keys.pop() as string
+    let target = a1Form.value as unknown as Record<string, unknown>
+    let source: unknown = suggested
+    for (const key of keys) {
+      if (target[key] === null || typeof target[key] !== 'object') target[key] = {}
+      target = target[key] as Record<string, unknown>
+      source = (source as Record<string, unknown> | null | undefined)?.[key]
+    }
+    target[last] = JSON.parse(JSON.stringify(
+      (source as Record<string, unknown> | null | undefined)?.[last] ?? null,
+    ))
+  }
+  a1TakenFields.value = new Set([...a1TakenFields.value, ...fields])
+}
 
 async function writeA1MasterData(fields: string[]): Promise<void> {
   if (!props.canWrite || a1WritebackBusy.value || fields.length === 0) return
@@ -1345,61 +1401,70 @@ const deltaValueReady = computed(() => {
 
 const settlementNeeded = computed(() => ['4', '5'].includes(terminationReason.value))
 
-const a2Ready = computed(() => {
+const a2Missing = computed<string[]>(() => {
   if (unemploymentMode.value === 'spec_early') {
-    return /^[0-9]$/u.test(earlyTerminationReason.value)
+    return /^[0-9]$/u.test(earlyTerminationReason.value) ? [] : ['early_termination_reason']
   }
+  const missing: string[] = []
   if (['not_provided_3', 'provided'].includes(unemploymentMode.value)) {
-    const periodsReady = pensionPeriods.value.length > 0
-      && pensionPeriods.value.every(period => period.from !== '' && period.to !== '')
-    if (!/^[0-9]{1,10}$/u.test(averageNetEarnings.value) || !periodsReady) return false
+    if (!/^[0-9]{1,10}$/u.test(averageNetEarnings.value)) missing.push('average_net_earnings')
+    if (pensionPeriods.value.length === 0
+      || pensionPeriods.value.some(period => period.from === '' || period.to === '')
+    ) missing.push('pension_periods')
   }
   if (unemploymentMode.value === 'provided' && employmentType.value !== 'omit') {
-    if (!/^[0-9]{1,3}$/u.test(terminationReason.value)) return false
+    if (!/^[0-9]{1,3}$/u.test(terminationReason.value)) missing.push('termination_reason')
     if (settlementNeeded.value) {
-      if (entitlement.value === 'omit') return false
+      if (entitlement.value === 'omit') missing.push('entitlement')
       if (entitlement.value === 'yes' && !/^[0-9]{1,10}$/u.test(settlementAmount.value)) {
-        return false
+        missing.push('settlement_amount')
       }
     }
   }
-  return true
+  return missing
 })
 
-const eventCanSave = computed(() => {
-  if (!props.canWrite || eventSaving.value || busy.value || submission.value !== null
-    || effectiveOn.value === ''
-  ) return false
-  if (sourceReferenceRequired.value && sourceReference.value.trim() === '') return false
-  if (eventInteraction.value === 'termination') return a2Ready.value
-  if (isCompletion.value) return true
-  if (eventInteraction.value === 'change') return deltaValueReady.value
-  if (eventInteraction.value === 'correction') {
-    return deltaValueReady.value
-      && (!correctionNeedsAttachment.value || cancellationAttachment.value !== null)
-      && discoveredOn.value !== ''
-      && sourceSubmissionId.value !== null
-      && sourceSubmissionId.value > 0
+/** Co ještě chybí, než jde zdroj události schválit. Vypisuje se u tlačítka. */
+const eventMissing = computed<string[]>(() => {
+  const missing: string[] = []
+  const need = (ready: boolean, key: string): void => { if (!ready) missing.push(key) }
+  const interaction = eventInteraction.value
+  const hasSource = sourceSubmissionId.value !== null && sourceSubmissionId.value > 0
+  need(effectiveOn.value !== '', 'effective_on')
+  need(!sourceReferenceRequired.value || sourceReference.value.trim() !== '', 'source_reference')
+  if (interaction === 'termination') return [...missing, ...a2Missing.value]
+  if (isCompletion.value) return missing
+  if (interaction === 'change' || interaction === 'correction') need(deltaValueReady.value, 'changed_value')
+  if (interaction === 'correction') {
+    need(!correctionNeedsAttachment.value || cancellationAttachment.value !== null, 'attachment')
+    need(discoveredOn.value !== '', 'discovered_on')
+    need(hasSource, 'source_submission')
   }
-  if (eventInteraction.value === 'variable_symbol_transfer') {
-    return /^[0-9]{8,10}$/u.test(newVariableSymbol.value)
+  if (interaction === 'variable_symbol_transfer') {
+    need(/^[0-9]{8,10}$/u.test(newVariableSymbol.value), 'new_variable_symbol')
   }
-  if (eventInteraction.value === 'czech_legislation_start') {
-    return foreignName.value.trim() !== '' && /^[A-Z]{2}$/u.test(foreignCountryCode.value)
+  if (interaction === 'czech_legislation_start' || interaction === 'czech_legislation_end') {
+    need(foreignName.value.trim() !== '', 'foreign_name')
+    need(/^[A-Z]{2}$/u.test(foreignCountryCode.value), 'foreign_country')
   }
-  if (eventInteraction.value === 'czech_legislation_end') {
-    return foreignName.value.trim() !== ''
-      && /^[A-Z]{2}$/u.test(foreignCountryCode.value)
-      && foreignIdentifier.value.trim() !== ''
+  if (interaction === 'czech_legislation_end') need(foreignIdentifier.value.trim() !== '', 'foreign_identifier')
+  if (interaction === 'cancellation') {
+    need(hasSource, 'source_submission')
+    if (cancellationReason.value === 'not_started') need(notStartedConfirmed.value, 'not_started_confirmation')
+    else need(cancellationAttachment.value !== null, 'attachment')
   }
-  if (eventInteraction.value === 'cancellation') {
-    return sourceSubmissionId.value !== null
-      && sourceSubmissionId.value > 0
-      && (cancellationReason.value === 'not_started'
-        ? notStartedConfirmed.value
-        : cancellationAttachment.value !== null)
-  }
-  return true
+  return missing
+})
+
+const eventCanSave = computed(() => props.canWrite && !eventSaving.value && !busy.value
+  && submission.value === null && eventMissing.value.length === 0)
+
+const eventBlockedNote = computed(() => {
+  if (submission.value !== null) return t('payroll.people.registration.event.blocked_by_submission')
+  if (eventMissing.value.length === 0) return ''
+  return t('payroll.people.registration.event.missing', {
+    items: eventMissing.value.map(key => t(`payroll.people.registration.event.missing_item.${key}`)).join(', '),
+  })
 })
 
 /**
@@ -1454,6 +1519,14 @@ const registrationInQueue = computed(() => submission.value === null
   && currentRegistration.value !== null
   && !currentRegistration.value.sent)
 
+/** ČSSZ přihlášku odmítla a nová zatím nevznikla: zaměstnanec přihlášený není. */
+const registrationRejected = computed(() => currentRegistration.value?.status === 'rejected')
+
+const currentRegistrationKind = computed(() => {
+  if (registrationRejected.value) return 'rejected'
+  return currentRegistration.value?.sent ? 'sent' : 'ready'
+})
+
 const currentRegistrationStatus = computed(() => {
   const status = currentRegistration.value?.status ?? ''
   const key = `payroll.submissions.overview.status.${status}`
@@ -1484,6 +1557,46 @@ const interactionLabel = computed(() => {
   return key ? t(`payroll.people.registration.interaction.${key}`) : ''
 })
 
+/** U událostí A2–A8 už zaměstnanec přihlášený je, texty o přihlášení na ně neplatí. */
+const isInitialRegistration = computed(() => ['direct_full_registration', 'full_registration_after_p1', 'limited_pre_registration']
+  .includes(submission.value?.interaction ?? preview.value?.interaction ?? ''))
+const filingLabel = computed(() => {
+  if (isInitialRegistration.value || interactionLabel.value === '') return agendaLabel.value
+  return interactionLabel.value.charAt(0).toLocaleUpperCase() + interactionLabel.value.slice(1)
+})
+
+/** Výsledek z protokolu ČSSZ; `null`, dokud se na něj čeká. */
+const filingOutcome = computed<'accepted' | 'partial' | 'rejected' | null>(() => {
+  switch (transport.value?.report?.status) {
+    case 'ProcessedAndComplete':
+    case 'ContainsPassableErrors':
+      return 'accepted'
+    case 'PartiallyAccepted':
+      return 'partial'
+    case 'NotAccepted':
+    case 'Rejected':
+      return 'rejected'
+  }
+  // Po obnovení karty protokol v ruce není, stav podání z něj ale už vychází.
+  switch (transportAttempt.value?.submission_status) {
+    case 'accepted': return 'accepted'
+    case 'partially_accepted': return 'partial'
+    case 'rejected': return 'rejected'
+    default: return null
+  }
+})
+const filingFailed = computed(() => filingOutcome.value === 'rejected' || filingOutcome.value === 'partial')
+const filingTitle = computed(() => {
+  const state = filingOutcome.value ?? (alreadySent.value ? 'sent' : 'prepared')
+  return t(`payroll.people.registration.${state}`, { agenda: filingLabel.value })
+})
+const filingNote = computed(() => {
+  if (filingOutcome.value === 'accepted') return ''
+  if (filingOutcome.value !== null) return t('payroll.people.registration.rejected_note')
+  const key = alreadySent.value ? 'sent_waiting' : 'not_sent_yet'
+  return t(`payroll.people.registration.${key}${isInitialRegistration.value ? '' : '_event'}`)
+})
+
 const deadline = computed(
   () => submission.value?.deadline ?? preview.value?.deadline ?? null,
 )
@@ -1491,6 +1604,9 @@ const deadline = computed(
 const transportAttempt = computed<PayrollJmhzTransportAttempt | null>(
   () => transport.value?.attempt ?? null,
 )
+
+const alreadySent = computed(() => transportAttempt.value !== null
+  && ['sent', 'awaiting_protocol', 'completed', 'possibly_delivered'].includes(transportAttempt.value.status))
 
 const canPoll = computed(
   () => transportAttempt.value?.status === 'awaiting_protocol',
@@ -2182,6 +2298,8 @@ async function openA1ProfileFromError(): Promise<void> {
     ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
+const resultAnchor = ref<HTMLElement | null>(null)
+
 async function run(action: 'preview' | 'prepare'): Promise<void> {
   busy.value = true
   error.value = ''
@@ -2280,6 +2398,11 @@ async function run(action: 'preview' | 'prepare'): Promise<void> {
       )
   } finally {
     busy.value = false
+  }
+  // Mezi tlačítkem a výsledkem může být otevřený dlouhý formulář přihlášky.
+  if (a1ProfileOpen.value) {
+    await nextTick()
+    resultAnchor.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
   }
 }
 
@@ -2536,14 +2659,16 @@ async function copyXml(): Promise<void> {
     <div
       v-if="currentRegistration && submission === null && selectedEventId === null"
       class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
-      :class="currentRegistration.sent
+      :class="registrationRejected
+        ? 'border-danger-500/30 bg-danger-50 text-danger-700'
+        : currentRegistration.sent
         ? 'border-success-500/30 bg-success-50 text-success-800'
         : 'border-primary-200 bg-primary-50 text-primary-800'"
       role="status"
-      :data-test="`registration-existing-${currentRegistration.sent ? 'sent' : 'ready'}`"
+      :data-test="`registration-existing-${currentRegistrationKind}`"
     >
       <span>
-        {{ t(`payroll.people.registration.filing_state.existing_${currentRegistration.sent ? 'sent' : 'ready'}`, {
+        {{ t(`payroll.people.registration.filing_state.existing_${currentRegistrationKind}`, {
           id: currentRegistration.submission_id,
           status: currentRegistrationStatus,
         }) }}
@@ -2552,7 +2677,6 @@ async function copyXml(): Promise<void> {
         v-if="currentRegistration.sent"
         :to="{ ...queueRoute, params: { tab: 'transport' }, query: {
           environment, submission: String(currentRegistration.submission_id),
-          period: currentRegistration.period_start?.slice(0, 7),
         } }"
         :class="btnOutline('neutral')"
         class="whitespace-nowrap"
@@ -2756,6 +2880,26 @@ async function copyXml(): Promise<void> {
           </p>
         </div>
 
+        <div
+          v-if="a1StaleForeignData"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning-300 bg-warning-50 p-3 text-xs text-warning-800"
+          data-test="registration-a1-stale-foreign"
+        >
+          <span>{{ t('payroll.people.registration.a1.stale_foreign') }}</span>
+          <button
+            v-if="canWrite"
+            type="button"
+            :class="btnOutline('warning')"
+            data-test="registration-a1-remove-foreign"
+            @click="removeA1ForeignData"
+          >
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path :d="ICONS.x" />
+            </svg>
+            {{ t('payroll.people.registration.a1.stale_foreign_remove') }}
+          </button>
+        </div>
+
         <!-- Výsledek tlačítka „Kontrola". Souhrn je jen rozcestník: co brání
              podání, svítí červeně přímo u pole. -->
         <div
@@ -2834,7 +2978,16 @@ async function copyXml(): Promise<void> {
                 {{ t('payroll.people.registration.a1.gap_open') }}
               </button>
               <button
-                v-if="item.writable && canWrite"
+                v-if="item.suggested !== null && canWrite"
+                type="button"
+                class="ml-1 whitespace-nowrap rounded-full bg-primary-100 px-2 py-0.5 font-medium underline underline-offset-2 hover:bg-primary-200 hover:text-primary-900 focus:outline-none focus:ring-2 focus:ring-primary-500/40"
+                :data-test="`registration-a1-take-${item.field}`"
+                @click="takeA1FromMasterData([item.field])"
+              >
+                {{ t('payroll.people.registration.a1.master_data_take') }}
+              </button>
+              <button
+                v-if="item.writable && item.stored !== null && canWrite"
                 type="button"
                 class="ml-1 whitespace-nowrap rounded-full bg-primary-100 px-2 py-0.5 font-medium underline underline-offset-2 hover:bg-primary-200 hover:text-primary-900 focus:outline-none focus:ring-2 focus:ring-primary-500/40 disabled:opacity-50"
                 :disabled="a1WritebackBusy"
@@ -2851,10 +3004,22 @@ async function copyXml(): Promise<void> {
             </li>
           </ul>
           <div
-            v-if="canWrite && a1WritebackWritable.length > 1"
-            class="mt-2"
+            v-if="canWrite && (a1WritebackTakeable.length > 1 || a1WritebackWritable.length > 1)"
+            class="mt-2 flex flex-wrap gap-2"
           >
             <button
+              v-if="a1WritebackTakeable.length > 1"
+              type="button"
+              :class="btnFilled('primary')"
+              data-test="registration-a1-take-all"
+              @click="takeA1FromMasterData(a1WritebackTakeable.map(item => item.field))"
+            >
+              {{ t('payroll.people.registration.a1.master_data_take_all', {
+                count: a1WritebackTakeable.length,
+              }) }}
+            </button>
+            <button
+              v-if="a1WritebackWritable.length > 1"
               type="button"
               :class="btnOutline('primary')"
               :disabled="a1WritebackBusy"
@@ -3441,6 +3606,7 @@ async function copyXml(): Promise<void> {
               <CzIscoPicker
                 v-model="a1Form.employment.profession_code"
                 :effective-on="a1Form.employment.actual_start_on"
+                categories-only
                 :class="a1FieldRing('employment.profession_code')"
                 :data-a1-field="'employment.profession_code'"
                 :disabled="a1Busy"
@@ -4297,9 +4463,7 @@ async function copyXml(): Promise<void> {
               :disabled="a1Busy"
               data-test="registration-a1-write-master-data"
             >
-            {{ t('payroll.people.registration.a1.write_master_data', {
-              count: a1WritebackWritable.length,
-            }) }}
+            {{ t('payroll.people.registration.a1.write_master_data') }}
           </label>
           <button
             type="button"
@@ -4934,7 +5098,8 @@ async function copyXml(): Promise<void> {
           </template>
         </div>
 
-        <div class="mt-5 flex flex-wrap justify-end gap-2">
+        <p v-if="canWrite && eventBlockedNote" :class="[BTN_DISABLED_NOTE, 'ml-auto mt-5 text-right']" data-test="registration-event-missing">{{ eventBlockedNote }}</p>
+        <div class="mt-2 flex flex-wrap justify-end gap-2">
           <button type="button" :class="btnOutline('neutral')" :disabled="eventSaving" @click="eventFormOpen = false">
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.x" /></svg>
             {{ t('common.cancel') }}
@@ -5008,13 +5173,15 @@ async function copyXml(): Promise<void> {
       </div>
     </div>
 
+    <div ref="resultAnchor" class="scroll-mt-60" />
+
     <div
       v-if="deadline"
       class="mt-3 rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-xs text-neutral-700"
       data-test="registration-deadline"
     >
       <p class="font-medium text-neutral-900">
-        {{ agendaLabel }} · {{ interactionLabel }}
+        {{ isInitialRegistration ? `${agendaLabel} · ${interactionLabel}` : filingLabel }}
       </p>
       <p v-if="deadline.statutory === false" class="mt-1" data-test="registration-deadline-not-statutory">
         {{ t('payroll.people.registration.registration_window.not_statutory', {
@@ -5060,24 +5227,12 @@ async function copyXml(): Promise<void> {
 
     <div
       v-if="submission"
-      class="mt-3 rounded-lg border border-success-500/30 bg-success-50 p-3"
+      class="mt-3 rounded-lg border p-3"
+      :class="filingFailed ? 'border-danger-500/30 bg-danger-50' : 'border-success-500/30 bg-success-50'"
       data-test="registration-prepared"
     >
-      <p class="text-sm font-medium text-success-700">
-        {{ t('payroll.people.registration.prepared', {
-          agenda: agendaLabel,
-        }) }}
-      </p>
-      <!--
-        Záměrně NE „zaměstnanec je přihlášený": podání je připravené k odeslání
-        a potvrzení od ČSSZ zatím žádné není.
-      -->
-      <p class="mt-1 text-xs text-success-700">
-        {{ t('payroll.people.registration.not_sent_yet') }}
-      </p>
-      <p class="mt-1 break-all font-mono text-xs text-success-700">
-        {{ submission.artifact_sha256.slice(0, 16) }}…
-      </p>
+      <p class="text-sm font-medium" :class="filingFailed ? 'text-danger-700' : 'text-success-700'">{{ filingTitle }}</p>
+      <p v-if="filingNote" class="mt-1 text-xs" :class="filingFailed ? 'text-danger-700' : 'text-success-700'">{{ filingNote }}</p>
       <p
         v-if="vintageExpired"
         class="mt-2 rounded-md border border-warning-300 bg-warning-50 px-2 py-1 text-xs text-warning-800"

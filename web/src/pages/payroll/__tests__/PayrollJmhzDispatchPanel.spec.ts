@@ -34,7 +34,8 @@ vi.mock('@/api/dataBox', () => ({
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({ canWrite: () => true }),
 }))
-vi.mock('vue-i18n', () => ({
+vi.mock('vue-i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-i18n')>()),
   useI18n: () => ({ locale: { value: 'cs' }, t: (key: string, params?: Record<string, unknown>) =>
     params ? `${key}:${JSON.stringify(params)}` : key }),
 }))

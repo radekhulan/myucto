@@ -47,7 +47,7 @@ final class PayrollHealthPaymentOverviewPdfRendererTest extends TestCase
             'Přehled o platbě pojistného na zdravotní pojištění zaměstnavatele',
             $text,
         );
-        self::assertStringContainsString('ZPŠ — kód 209', $text);
+        self::assertStringContainsString('ZPŠ, kód 209', $text);
         self::assertStringContainsString('Počet zaměstnanců pojištěných u ZPŠ', $text);
         self::assertStringContainsString('Syntetický zaměstnavatel', $text);
         self::assertStringContainsString('123 456,78 Kč', $text);
@@ -85,7 +85,7 @@ final class PayrollHealthPaymentOverviewPdfRendererTest extends TestCase
             );
 
         $text = (new Parser())->parseContent($bytes)->getText();
-        self::assertStringContainsString('ZP MV ČR — kód 211', $text);
+        self::assertStringContainsString('ZP MV ČR, kód 211', $text);
         self::assertStringContainsString(
             'Počet zaměstnanců pojištěných u ZP MV ČR',
             $text,

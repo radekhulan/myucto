@@ -54,6 +54,15 @@ describe('CzIscoPicker', () => {
     m.searchCzIsco.mockResolvedValue(result([]))
   })
 
+  it('pro registraci nabídne jen pětimístné kategorie', async () => {
+    const wrapper = mount(CzIscoPicker, { props: { modelValue: null, categoriesOnly: true } })
+    await flushPromises()
+    m.searchCzIsco.mockResolvedValue(result([{ ...ACCOUNTANT, code: '4311', level: 4 }, ACCOUNTANT]))
+    await select(wrapper).vm.$emit('search', 'ucetni')
+    await flushPromises()
+    expect(select(wrapper).props('options').map((option: { value: string }) => option.value)).toEqual(['43111'])
+  })
+
   it('hledá na serveru a nabídne kód i název', async () => {
     const wrapper = mount(CzIscoPicker, { props: { modelValue: null } })
     await flushPromises()

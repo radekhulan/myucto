@@ -171,7 +171,7 @@ final readonly class JmhzProtocolSignatureVerifier implements JmhzProtocolSignat
             if ($verified !== true) {
                 throw new JmhzTransportException(
                     'jmhz_protocol_signature_invalid',
-                    'Podpis protokolu ČSSZ neplatí — obsah podpisu neodpovídá'
+                    'Podpis protokolu ČSSZ neplatí; obsah podpisu neodpovídá'
                         . ' podepsaným datům.',
                 );
             }
@@ -259,7 +259,7 @@ final readonly class JmhzProtocolSignatureVerifier implements JmhzProtocolSignat
         if ($anchor === null) {
             throw new JmhzTransportException(
                 'jmhz_protocol_signer_untrusted',
-                'Protokol podepsal certifikát, který není připnutým certifikátem'
+                'Protokol podepsal certifikát, který není předepsaným certifikátem'
                     . ' ČSSZ. Nedůvěryhodný protokol podání neposune.',
             );
         }

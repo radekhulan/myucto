@@ -66,6 +66,7 @@ const ALLOWED_GAPS: Record<string, { areas: readonly DataArea[]; reason: string 
   '/accounting/account-statement/:accountId(\\d+)': { areas: ['documents'], reason: DRAWER_ATTACHMENTS },
   '/accounting/setup-assistant': { areas: ['documents'], reason: DRAWER_ATTACHMENTS },
   '/accounting/cash': { areas: ['documents'], reason: DRAWER_ATTACHMENTS },
+  '/payroll/enforcement': { areas: ['documents'], reason: 'dokument čte jen hned po vlastním nahrání, seznam příloh nese případ' },
   '/bank': { areas: ['documents'], reason: DRAWER_ATTACHMENTS },
   '/bank/:id(\\d+)': { areas: ['documents'], reason: DRAWER_ATTACHMENTS },
   '/accounting/ai-assistant': { areas: ['documents'], reason: 'přílohu konverzace načte asistent při jejím otevření' },

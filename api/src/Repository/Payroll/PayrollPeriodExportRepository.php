@@ -268,8 +268,16 @@ final class PayrollPeriodExportRepository
                         artifact.mime_type, artifact.byte_size,
                         artifact.artifact_sha256, artifact.xsd_version,
                         artifact.catalog_version, artifact.channel,
-                        artifact.created_at
+                        artifact.created_at, obligation.agenda_code,
+                        obligation.period_start
                    FROM payroll_submission_artifacts artifact
+                   JOIN payroll_submissions submission
+                     ON submission.supplier_id = artifact.supplier_id
+                    AND submission.id = artifact.submission_id
+                   JOIN payroll_obligations obligation
+                     ON obligation.supplier_id = submission.supplier_id
+                    AND obligation.environment = submission.environment
+                    AND obligation.id = submission.obligation_id
                   WHERE artifact.supplier_id = ?
                     AND artifact.submission_id IN (%s)
                     AND artifact.artifact_kind IN (
@@ -374,7 +382,7 @@ final class PayrollPeriodExportRepository
                     ],
                     [
                         'category' => 'mutable_personnel_master_data',
-                        'reason' => 'Export období vychází ze schválených snapshotů, nikoli z dnešní editovatelné karty zaměstnance.',
+                        'reason' => 'Export období vychází ze schválených podkladů, nikoli z dnešní editovatelné karty zaměstnance.',
                     ],
                     [
                         'category' => 'undated_unmatched_protocols',
@@ -382,7 +390,7 @@ final class PayrollPeriodExportRepository
                     ],
                     [
                         'category' => 'mutable_submission_workflow_state',
-                        'reason' => 'Proměnlivý provozní stav podání není účetním zdrojem; export obsahuje jeho neměnné artefakty a doručenky.',
+                        'reason' => 'Proměnlivý provozní stav podání není účetním zdrojem; export obsahuje jeho uložené soubory a doručenky.',
                     ],
                 ],
             ],
@@ -722,7 +730,12 @@ final class PayrollPeriodExportRepository
                     document.template_version, document.renderer_version,
                     document.file_sha256, document.size_bytes,
                     document.mime_type, document.storage_key,
-                    document.created_at,
+                    document.created_at, document.suggested_filename,
+                    (SELECT employment.code
+                       FROM payroll_employments employment
+                      WHERE employment.supplier_id = document.supplier_id
+                        AND employment.employee_id = document.employee_id
+                      ORDER BY employment.id DESC LIMIT 1) AS employee_code,
                     -- Nahrazenou pasku archiv nezahazuje (je to doklad o tom,
                     -- co se drive vydalo), ale musi se poznat - jinak ucetni
                     -- v balicku najde dve pasky jednoho cloveka za tyz mesic
@@ -821,7 +834,7 @@ final class PayrollPeriodExportRepository
             if ($value === null) {
                 if ($expectedHash !== null) {
                     throw new \UnexpectedValueException(
-                        'Snapshot exportu mezd nemá platný otisk.',
+                        'Podklad exportu mezd nemá platný otisk.',
                     );
                 }
                 $row[$field] = null;
@@ -833,7 +846,7 @@ final class PayrollPeriodExportRepository
                 || !hash_equals($expectedHash, hash('sha256', $value))
             ) {
                 throw new \UnexpectedValueException(
-                    'Snapshot exportu mezd neodpovídá uloženému otisku.',
+                    'Podklad exportu mezd neodpovídá uloženému otisku.',
                 );
             }
             $row[$field] = json_decode(

@@ -301,6 +301,48 @@ final class PayrollPeopleApiTest extends TestCase
         self::assertNull($byKey['employment']['panel']);
     }
 
+    /** Samotné EČP číslo pojištěnce nenahradí; karta to musí říct dřív než oznámení ZP. */
+    public function testListReportsMissingHealthInsuranceNumberForPersonWithEcpOnly(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            'INSERT INTO payroll_employees
+                (supplier_id, full_name, taxpayer_type, employment_type,
+                 tax_declaration_signed, tax_credit_taxpayer, child_count,
+                 monthly_gross, auto_post, is_active)
+             VALUES (?, ?, ?, ?, 0, 0, 0, NULL, 0, 1)',
+        )->execute([$this->supplierId, 'Osoba s EČP', 'employee', 'hpp']);
+        $id = (int) $pdo->lastInsertId();
+        $identifier = $pdo->prepare(
+            "INSERT INTO payroll_person_identifiers
+                (supplier_id, employee_id, identifier_type, value_ciphertext, value_hash, value_masked)
+             VALUES (?, ?, ?, 'enc:v2:pending', ?, '')",
+        );
+        $gaps = fn (): array => array_column(
+            array_column($this->json($this->action->list(
+                $this->request('GET', '/api/payroll/people', 'accountant'),
+                new Response(),
+            ))['items'], null, 'id')[$id]['data_gaps'],
+            null,
+            'key',
+        );
+
+        $identifier->execute([$this->supplierId, $id, 'ecp', random_bytes(32)]);
+        self::assertArrayNotHasKey('health_insurance_number', $gaps());
+
+        $pdo->prepare(
+            "INSERT INTO payroll_person_health_coverage_history
+                (supplier_id, employee_id, jurisdiction, insurer_code, insurer_status, effective_from)
+             VALUES (?, ?, 'czech_regime_verified', '111', 'verified', '2020-01-01')",
+        )->execute([$this->supplierId, $id]);
+        $gap = $gaps()['health_insurance_number'] ?? null;
+        self::assertSame('advisory', $gap['severity'] ?? null);
+        self::assertSame('identifiers', $gap['panel'] ?? null);
+
+        $identifier->execute([$this->supplierId, $id, 'health_insurance_number', random_bytes(32)]);
+        self::assertArrayNotHasKey('health_insurance_number', $gaps());
+    }
+
     /**
      * Zúžení dělá SERVER. Kdyby filtroval prohlížeč, hledal by jen v načtené
      * stránce a o člověku z další stránky by tvrdil, že žádné údaje nechybí.

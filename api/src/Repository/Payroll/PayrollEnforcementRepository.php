@@ -141,6 +141,17 @@ final class PayrollEnforcementRepository implements
             self::castCase(...),
             PayrollTimeValue::rows($stmt->fetchAll(PDO::FETCH_ASSOC), 'enforcement_cases'),
         );
+        $settlements = (new PayrollEnforcementPaymentRepository($this->db))->settlementForCases(
+            $supplierId,
+            array_map(static fn (array $item): int => (int) $item['id'], $items),
+        );
+        foreach ($items as $index => $item) {
+            $remaining = 0;
+            foreach ($settlements[(int) $item['id']] ?? [] as $claim) {
+                $remaining += $claim['is_active'] ? $claim['remaining_to_withhold_minor'] : 0;
+            }
+            $items[$index]['remaining_to_withhold_minor'] = $remaining;
+        }
 
         return ['items' => $items, 'total' => $total];
     }
@@ -668,7 +679,7 @@ final class PayrollEnforcementRepository implements
                 if (PayrollTimeValue::string($case['status'] ?? null, 'status') !== 'received') {
                     throw new \DomainException(
                         'Datum účinnosti jde opravit jen u případu ve stavu '
-                        . '„Přijato — čeká na ověření“. Aktivovaný případ posuňte '
+                        . '„Přijato - čeká na ověření“. Aktivovaný případ posuňte '
                         . 'standardním stavovým krokem (odklad nebo zastavení).',
                     );
                 }
@@ -831,8 +842,18 @@ final class PayrollEnforcementRepository implements
             $from = EnforcementCaseStatus::from(
                 PayrollTimeValue::string($case['status'] ?? null, 'status'),
             );
+            if ($command === EnforcementCaseCommand::MarkFinal) {
+                (new PayrollEnforcementFactsRepository($this->db))
+                    ->assertLegalPartiesReadyForWithholding(
+                        $supplierId,
+                        $caseId,
+                        PayrollTimeValue::string(
+                            $case['effective_from'] ?? null,
+                            'effective_from',
+                        ),
+                    );
+            }
             if (in_array($command, [
-                EnforcementCaseCommand::MarkFinal,
                 EnforcementCaseCommand::AuthorizeRemittance,
                 EnforcementCaseCommand::ResumeRemittance,
             ], true)) {
@@ -2232,7 +2253,7 @@ final class PayrollEnforcementRepository implements
                     )
                 ) {
                     throw new \DomainException(
-                        'Idempotency klíč už byl použit pro jiný výpočet srážek.',
+                        'Klíč požadavku už byl použit pro jiný výpočet srážek.',
                     );
                 }
                 if ($ownsTransaction) {
@@ -2442,10 +2463,26 @@ final class PayrollEnforcementRepository implements
     private function ledgerForCase(int $supplierId, int $caseId): array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT id, claim_id, month_result_id, entry_kind, amount_minor_units,
-                    actor_user_id, decision_event_id, created_at
-               FROM payroll_enforcement_ledger
-              WHERE supplier_id = ? AND case_id = ? ORDER BY id DESC'
+            'SELECT ledger.id, ledger.claim_id, ledger.month_result_id, ledger.entry_kind,
+                    ledger.amount_minor_units, ledger.actor_user_id, ledger.decision_event_id,
+                    ledger.created_at, month_result.period_start,
+                    EXISTS (
+                        SELECT 1
+                          FROM payroll_run_revisions own_revision
+                          JOIN payroll_run_revisions newer_revision
+                            ON newer_revision.supplier_id = own_revision.supplier_id
+                           AND newer_revision.run_id = own_revision.run_id
+                           AND newer_revision.revision_no > own_revision.revision_no
+                           AND newer_revision.status = "approved"
+                         WHERE own_revision.supplier_id = month_result.supplier_id
+                           AND own_revision.id = month_result.revision_id
+                    ) AS is_superseded
+               FROM payroll_enforcement_ledger ledger
+               JOIN payroll_enforcement_month_results month_result
+                 ON month_result.supplier_id = ledger.supplier_id
+                AND month_result.id = ledger.month_result_id
+              WHERE ledger.supplier_id = ? AND ledger.case_id = ?
+              ORDER BY month_result.period_start DESC, ledger.id DESC'
         );
         $stmt->execute([$supplierId, $caseId]);
         return array_map(static fn (array $row): array => self::castBooleansAndIntegers(
@@ -2454,7 +2491,7 @@ final class PayrollEnforcementRepository implements
                 'id', 'claim_id', 'month_result_id', 'amount_minor_units',
                 'actor_user_id', 'decision_event_id',
             ],
-            [],
+            ['is_superseded'],
         ), PayrollTimeValue::rows(
             $stmt->fetchAll(PDO::FETCH_ASSOC),
             'enforcement_ledger',
@@ -2557,7 +2594,7 @@ final class PayrollEnforcementRepository implements
         if ($snapshot->fetchColumn() !== false) {
             throw new PayrollEnforcementClaimMutationBlockedException(
                 'payroll_result_exists',
-                'Pohledávka už byla zmrazena ve mzdovém výsledku a musí zůstat v historii.',
+                'Pohledávka už byla uzamčena ve mzdovém výsledku a musí zůstat v historii.',
             );
         }
 
@@ -2674,7 +2711,7 @@ final class PayrollEnforcementRepository implements
          */
         if ($category->requiresMaintenanceWeight() && $weight === null) {
             throw new \InvalidArgumentException(
-                'U pohledávky výživného doplňte měsíční výši — podle ní se dělí '
+                'U pohledávky výživného doplňte měsíční výši; podle ní se dělí '
                 . 'první třetina mezi jednotlivá výživná (§ 279 odst. 2 o. s. ř.).',
             );
         }
@@ -2795,7 +2832,7 @@ final class PayrollEnforcementRepository implements
         if (PayrollTimeValue::string($case['status'] ?? null, 'status') !== 'received') {
             throw new PayrollEnforcementDeletionBlockedException(
                 'case_started',
-                'Smazat lze jen případ, který je stále ve stavu „Přijato — čeká na ověření“. '
+                'Smazat lze jen případ, který je stále ve stavu „Přijato - čeká na ověření“. '
                 . 'Tento případ už zachovejte v historii a případně jej zastavte.',
             );
         }
@@ -2927,7 +2964,7 @@ final class PayrollEnforcementRepository implements
              * srážky by bylo nesprávné vůči ostatním oprávněným.
              */
             throw new \InvalidArgumentException(
-                'Doplňte, kdy byl exekuční příkaz doručen prvnímu plátci mzdy — '
+                'Doplňte, kdy byl exekuční příkaz doručen prvnímu plátci mzdy; '
                 . 'z toho dne se odvozuje pořadí pohledávky (§ 280 odst. 3 o. s. ř.).',
             );
         }
@@ -2970,7 +3007,7 @@ final class PayrollEnforcementRepository implements
             if ($requestedDelivery === null && $storedDelivery !== null) {
                 throw new \InvalidArgumentException(
                     'Zákonná pohledávka se nesmí zůstat bez data doručení prvnímu '
-                    . 'plátci — odvozuje se z něj pořadí (§ 280 odst. 3 o. s. ř.).',
+                    . 'plátci; odvozuje se z něj pořadí (§ 280 odst. 3 o. s. ř.).',
                 );
             }
             $delivery = $requestedDelivery ?? $storedDelivery;

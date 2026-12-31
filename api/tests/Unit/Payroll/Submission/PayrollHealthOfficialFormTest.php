@@ -184,7 +184,8 @@ final class PayrollHealthOfficialFormTest extends TestCase
             '2026-08-31',
             '2026-08',
         ));
-        self::assertStringContainsString('Proč to není úřední tiskopis', $text);
+        self::assertStringNotContainsString('úřední tiskopis', $text);
+        self::assertStringNotContainsString('zmrazen', $text);
         self::assertStringContainsString('73.51/2026', (string) $decision->reason);
         self::assertStringNotContainsString('Číslo listu', $text);
     }

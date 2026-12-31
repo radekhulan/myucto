@@ -644,7 +644,7 @@ final class PayrollIncomeTaxLiabilityMaterializerTest extends TestCase
         );
 
         $this->expectException(\DomainException::class);
-        $this->expectExceptionMessage('zmrazeného vstupu');
+        $this->expectExceptionMessage('uloženého vstupu');
         try {
             $this->materializer->materialize(
                 $this->supplierId,
@@ -848,7 +848,7 @@ final class PayrollIncomeTaxLiabilityMaterializerTest extends TestCase
             'valid_from' => '2026-01-01',
             'valid_to' => null,
             'source_kind' => 'official_document',
-            'source_reference' => "synthetic:tax-office:{$code}",
+            'source_reference' => '',
             'verified_on' => '2026-06-15',
         ], $this->actorId);
     }

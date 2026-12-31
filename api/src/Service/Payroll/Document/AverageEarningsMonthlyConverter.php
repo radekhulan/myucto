@@ -73,11 +73,15 @@ final class AverageEarningsMonthlyConverter
             );
         }
 
+        // Vztah vzniklý až v rozhodném období má podmínky jen od svého vzniku.
+        // Vznikl-li po něm, platí pravděpodobný výdělek a doba sjednaná při vzniku.
+        $employmentStart = $this->revisions->employmentStartDate($supplierId, $employmentId);
+        $hoursFrom = max($decisiveFrom, $employmentStart ?? $decisiveFrom);
         $intervals = $this->weeklyHoursIntervals(
             $supplierId,
             $employmentId,
-            $decisiveFrom,
-            $decisiveTo,
+            $hoursFrom,
+            max($decisiveTo, $hoursFrom),
             $lockTerms,
         );
         $weeklyHoursMilli = AverageEarningsMonthlyMath::weightedWeeklyHoursMilli(
@@ -171,7 +175,7 @@ final class AverageEarningsMonthlyConverter
                 'Hrubý měsíční průměr nedosahuje minimálního vyměřovacího '
                     . 'základu zdravotního pojištění. Doplatek do minima '
                     . 'závisí na důvodech, které aplikace pro tento přepočet '
-                    . 'neumí doložit — potvrzení vystavte mimo aplikaci.',
+                    . 'neumí doložit; potvrzení vystavte mimo aplikaci.',
             );
         }
         $healthResult = $this->health->calculate(
@@ -375,7 +379,7 @@ final class AverageEarningsMonthlyConverter
                 'average_earnings_child_credit_not_supported',
                 'Zaměstnanec uplatňuje daňové zvýhodnění na dítě. Jeho '
                     . 'promítnutí do průměrného čistého výdělku aplikace '
-                    . 'nemá ověřené — potvrzení vystavte mimo aplikaci.',
+                    . 'nemá ověřené; potvrzení vystavte mimo aplikaci.',
             );
         }
         $credits = $incomeTax['credit_claims'] ?? [];

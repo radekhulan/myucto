@@ -150,7 +150,7 @@ final class PayslipHourlyDetail
 
     private static function sourceClaim(array $source): array
     {
-        if (($source['schema_version'] ?? null) !== 'hourly-payslip-source.v1' || !is_array($source['full_claim'] ?? null)) throw new \DomainException('Chybí zmrazený podklad hodinové pásky.');
+        if (($source['schema_version'] ?? null) !== 'hourly-payslip-source.v1' || !is_array($source['full_claim'] ?? null)) throw new \DomainException('Chybí uložený podklad hodinové pásky.');
         $claim = $source['full_claim'];
         if (($claim['ready'] ?? false) !== true || !is_string($claim['purpose'] ?? null) || ($source['purpose'] ?? null) !== $claim['purpose']) throw new \DomainException('Nárok hodinové pásky není úplný.');
         self::label($claim['purpose']);

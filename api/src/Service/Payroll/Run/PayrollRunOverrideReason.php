@@ -15,13 +15,13 @@ final class PayrollRunOverrideReason
     {
         if (!is_string($raw)) {
             throw new \InvalidArgumentException(
-                'Důvod výjimky je povinný — bez odůvodnění nelze varování odklidit.',
+                'Důvod výjimky je povinný; bez odůvodnění nelze varování odklidit.',
             );
         }
         $reason = trim(preg_replace('/\s+/u', ' ', $raw) ?? '');
         if ($reason === '') {
             throw new \InvalidArgumentException(
-                'Důvod výjimky je povinný — bez odůvodnění nelze varování odklidit.',
+                'Důvod výjimky je povinný; bez odůvodnění nelze varování odklidit.',
             );
         }
         return $reason;

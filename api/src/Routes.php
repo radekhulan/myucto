@@ -1424,6 +1424,7 @@ final class Routes
             // v bankovnictví) a náhradní dávka s jiným datem úhrady.
             $g->post('/payments/batches/{batchId:[0-9]+}/discard', [PayrollPaymentAction::class, 'discardBatch']);
             $g->post('/payments/batches/{batchId:[0-9]+}/reschedule', [PayrollPaymentAction::class, 'rescheduleBatch']);
+            $g->post('/payments/batches/{batchId:[0-9]+}/cash-payout', \MyInvoice\Action\Payroll\PayrollCashPayoutAction::class);
             // Legislativní rulesety — globální číselník (default v kódu + DB override),
             // konkrétnější cesty musí být před `/rulesets/{rulesetId}`.
             $g->get('/rulesets', [PayrollRulesetAction::class, 'list']);
@@ -1775,6 +1776,10 @@ final class Routes
                 [PayrollAnnualSettlementAction::class, 'settle'],
             );
             $g->post(
+                '/annual-settlements/{year:[0-9]{4}}/people/{employeeId:[0-9]+}/cancel',
+                [PayrollAnnualSettlementAction::class, 'cancel'],
+            );
+            $g->post(
                 '/runs/{runId:[0-9]+}/revisions/{revisionId:[0-9]+}/documents/monthly-bundle',
                 [PayrollDocumentAction::class, 'generateBundle'],
             );
@@ -1806,6 +1811,10 @@ final class Routes
             $g->post(
                 '/documents/annual-batches/{kind:payroll-sheet|advance|withholding|annual-settlement}/{year:[0-9]{4}}',
                 [PayrollAnnualDocumentBatchAction::class, 'enqueue'],
+            );
+            $g->get(
+                '/documents/annual-batches/unresolved/{year:[0-9]{4}}',
+                [PayrollAnnualDocumentBatchAction::class, 'unresolved'],
             );
             $g->get(
                 '/documents/annual-batches/{batchId:[0-9]+}',
@@ -2433,7 +2442,7 @@ final class Routes
                 '/submissions/registration/{employmentId:[0-9]+}/a1-profile/check',
                 [PayrollRegistrationAction::class, 'checkA1Profile'],
             );
-            // Opačný směr než „Vrátit návrh z kmenových dat": hodnota
+            // Opačný směr než „Vyplnit znovu podle karty": hodnota
             // z formuláře se zapíše zpátky do evidence osoby a vztahu.
             // Právo je proto `payroll.person.write`, ne `payroll.submissions`.
             $g->post(
@@ -2614,6 +2623,10 @@ final class Routes
             $g->get(
                 '/submissions/jmhz-transport/{attemptId:[0-9]+}',
                 [PayrollJmhzTransportAction::class, 'poll'],
+            );
+            $g->get(
+                '/submissions/jmhz-transport/{attemptId:[0-9]+}/protocol',
+                [PayrollJmhzTransportAction::class, 'protocol'],
             );
             $g->post(
                 '/submissions/jmhz-transport/{attemptId:[0-9]+}/close',
@@ -2965,6 +2978,8 @@ final class Routes
             $g->get('/time/leave-ledger', [PayrollAbsenceAction::class, 'leaveLedger']);
             $g->post('/time/leave-ledger', [PayrollAbsenceAction::class, 'createLeaveEntry']);
             $g->delete('/time/leave-ledger/{id:[0-9]+}', [PayrollAbsenceAction::class, 'deleteLeaveEntry']);
+            $g->get('/time/leave-carryover', [\MyInvoice\Action\Payroll\PayrollLeaveCarryoverAction::class, 'candidates']);
+            $g->post('/time/leave-carryover', [\MyInvoice\Action\Payroll\PayrollLeaveCarryoverAction::class, 'apply']);
             $g->post('/time/leave-entitlements', [PayrollAbsenceAction::class, 'createEntitlement']);
             $g->get(
                 '/time/leave-entitlement-candidates',

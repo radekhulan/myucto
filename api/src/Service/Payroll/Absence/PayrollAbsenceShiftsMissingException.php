@@ -20,8 +20,13 @@ final class PayrollAbsenceShiftsMissingException extends \InvalidArgumentExcepti
         public readonly bool $calendarMissing = false,
     ) {
         parent::__construct($calendarMissing
-            ? "Ke dni {$dateFrom} chybí platný rovnoměrný pracovní kalendář i publikovaná směna. V Docházce a směnách doplňte skutečný rozvrh vztahu a schválení zopakujte."
-            : "Pracovní vztah nemá v době {$dateFrom} až {$dateTo} žádnou publikovanou směnu. V Docházce a směnách zadejte skutečné směny nebo použijte „Rozvrhnout směny podle kalendáře“. Pokud kalendář chybí, založte ho podle sjednaného rozvrhu.");
+            ? "Ke dni " . self::czechDate($dateFrom) . " chybí platný rovnoměrný pracovní kalendář i publikovaná směna. V Docházce a směnách doplňte skutečný rozvrh vztahu a schválení zopakujte."
+            : "Pracovní vztah nemá v době " . self::czechDate($dateFrom) . " až " . self::czechDate($dateTo) . " žádnou publikovanou směnu. V Docházce a směnách zadejte skutečné směny nebo použijte „Rozvrhnout směny podle kalendáře“. Pokud kalendář chybí, založte ho podle sjednaného rozvrhu.");
+    }
+
+    private static function czechDate(string $date): string
+    {
+        return (new \DateTimeImmutable($date))->format('j. n. Y');
     }
 
     public function period(): string

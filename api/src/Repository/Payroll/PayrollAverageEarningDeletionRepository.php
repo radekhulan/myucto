@@ -28,7 +28,7 @@ final class PayrollAverageEarningDeletionRepository extends PayrollRowDeletionRe
             'approved' => [
                 'code' => 'payroll_average_approved',
                 'message' => 'Průměrný výdělek je schválený, nebo už ho nahradila novější '
-                    . 'revize. Schválený výpočet smazat nelze — pokud byl zadaný špatně, '
+                    . 'revize. Schválený výpočet smazat nelze; pokud byl zadaný špatně, '
                     . 'založte novou revizi a nechte ji schválit.',
                 'sql' => "snapshot.status IN ('approved', 'superseded')",
             ],
@@ -75,7 +75,7 @@ final class PayrollAverageEarningDeletionRepository extends PayrollRowDeletionRe
 
     protected static function notFoundMessage(): string
     {
-        return 'Snapshot průměrného výdělku nebyl nalezen.';
+        return 'Průměrný výdělek nebyl nalezen.';
     }
 
     protected static function auditAction(): string

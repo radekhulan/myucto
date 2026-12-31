@@ -218,7 +218,8 @@ final class PayrollSubmissionRepository
                     latest_submission.submission_kind,
                     latest_submission.channel AS submission_channel,
                     latest_submission.submitted_at,
-                    latest_submission.decided_at'
+                    latest_submission.decided_at,
+                    ' . self::LATEST_REJECTION_SETTLED_SQL . ' AS rejection_settled'
             . self::OVERVIEW_FROM
             . $filter
             . self::OVERVIEW_ORDER
@@ -257,6 +258,7 @@ final class PayrollSubmissionRepository
                 ),
                 'due_on' => self::string($row, 'due_on'),
                 'calendar_basis' => self::string($row, 'calendar_basis'),
+                'rejection_settled' => self::integer($row, 'rejection_settled') === 1,
                 'latest_submission' => $submissionId === null
                     ? null
                     : [
@@ -1661,7 +1663,7 @@ final class PayrollSubmissionRepository
         if ($row === false) {
             return null;
         }
-        $row = self::associativeRow($row, 'artefakt podání');
+        $row = self::associativeRow($row, 'soubor podání');
 
         return [
             'id' => self::integer($row, 'id'),
@@ -1777,7 +1779,7 @@ final class PayrollSubmissionRepository
     ): ?int
     {
         if (!in_array($artifactKind, ['outbound_xml', 'outbound_pdf'], true)) {
-            throw new \InvalidArgumentException('Druh odchozího artefaktu není podporovaný.');
+            throw new \InvalidArgumentException('Druh odchozího souboru není podporovaný.');
         }
         $statement = $this->db->pdo()->prepare(
             'SELECT id
@@ -1801,7 +1803,7 @@ final class PayrollSubmissionRepository
         $ids = $statement->fetchAll(PDO::FETCH_COLUMN);
         if (count($ids) > 1) {
             throw new \UnexpectedValueException(
-                'Podání má více artefaktů se stejnou zmrazenou volbou přílohy.',
+                'Podání má více souborů se stejnou uloženou volbou přílohy.',
             );
         }
 
@@ -1916,6 +1918,80 @@ final class PayrollSubmissionRepository
     public const CLOSED_ISDS_OUTBOX_SQL = '(candidate.dispatch_state IN ("sent", "delivered")
                     AND (candidate.acceptance_state = "rejected"
                          OR ' . self::SUPERSEDED_ARTIFACT_SQL . '))';
+
+    /**
+     * Číslo nového podání, které nastoupilo za úřadem odmítnuté: tatáž
+     * událost, u hlášení s jediným řádným podáním za období totéž období.
+     * Zrušené nové podání nic nenahrazuje.
+     *
+     * Aliasy `submission` a `obligation` musí dotaz dodat.
+     */
+    public const REPLACEMENT_SUBMISSION_SQL = '(SELECT MAX(replacement.id)
+                 FROM payroll_obligations newer
+                 JOIN payroll_submissions replacement
+                   ON replacement.supplier_id = newer.supplier_id
+                  AND replacement.environment = newer.environment
+                  AND replacement.obligation_id = newer.id
+                WHERE submission.status = "rejected"
+                  AND submission.submission_kind = "regular"
+                  AND newer.supplier_id = obligation.supplier_id
+                  AND newer.environment = obligation.environment
+                  AND newer.agenda_code = obligation.agenda_code
+                  AND newer.subject_reference = obligation.subject_reference
+                  AND newer.obligation_kind = obligation.obligation_kind
+                  AND (newer.source_event_reference = obligation.source_event_reference
+                       OR newer.regular_period_scope_on = obligation.period_start)
+                  AND replacement.id > submission.id
+                  AND replacement.submission_kind = "regular"
+                  AND replacement.status <> "cancelled_in_time")';
+
+    /**
+     * Odmítnuté podání, které už nic nedluží: nastoupilo za něj nové, nebo jde
+     * o přihlášku vztahu, který ČSSZ eviduje (na kartě je jeho ID PPV) a další
+     * odeslání by skončilo stejně. Fronta, měsíční přehled, seznam úkolů
+     * i provozní přehled se ptají tímto jedním pravidlem.
+     *
+     * Aliasy `submission` a `obligation` musí dotaz dodat.
+     */
+    public const SETTLED_REJECTION_SQL = '(submission.status = "rejected" AND ('
+        . self::REPLACEMENT_SUBMISSION_SQL . ' IS NOT NULL
+           OR (obligation.source_event_reference = CONCAT(
+                    "payroll_employment_registration:",
+                    SUBSTRING_INDEX(obligation.subject_reference, ":", -1)
+                )
+            AND EXISTS (
+                SELECT 1
+                  FROM payroll_employment_external_ids external_id
+                 WHERE external_id.supplier_id = obligation.supplier_id
+                   AND external_id.environment = obligation.environment
+                   AND external_id.employment_id
+                       = CAST(SUBSTRING_INDEX(obligation.subject_reference, ":", -1) AS UNSIGNED)
+                   AND external_id.identifier_type = "id_ppv"
+                   AND external_id.valid_to IS NULL
+            ))))';
+
+    /** Totéž nad posledním podáním povinnosti (alias `latest_submission`). */
+    public const LATEST_REJECTION_SETTLED_SQL = 'COALESCE((SELECT ' . self::SETTLED_REJECTION_SQL . '
+                 FROM payroll_submissions submission
+                WHERE submission.supplier_id = latest_submission.supplier_id
+                  AND submission.id = latest_submission.id), 0)';
+
+    public function replacementOf(int $supplierId, string $environment, int $submissionId): ?int
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT ' . self::REPLACEMENT_SUBMISSION_SQL . '
+               FROM payroll_submissions submission
+               JOIN payroll_obligations obligation
+                 ON obligation.supplier_id = submission.supplier_id
+                AND obligation.environment = submission.environment
+                AND obligation.id = submission.obligation_id
+              WHERE submission.supplier_id = ? AND submission.environment = ? AND submission.id = ?',
+        );
+        $statement->execute([$supplierId, $environment, $submissionId]);
+        $id = $statement->fetchColumn();
+
+        return $id === false || $id === null ? null : (int) $id;
+    }
 
     /** Nahradilo tenhle odchozí dokument novější znění téhož podání? */
     public function isSupersededOutboundXml(int $supplierId, string $environment, int $artifactId): bool
@@ -2104,7 +2180,7 @@ final class PayrollSubmissionRepository
         string $artifactKind,
     ): ?int {
         if (!in_array($artifactKind, ['outbound_xml', 'outbound_pdf'], true)) {
-            throw new \InvalidArgumentException('Druh odchozího artefaktu není podporovaný.');
+            throw new \InvalidArgumentException('Druh odchozího souboru není podporovaný.');
         }
         $statement = $this->db->pdo()->prepare(
             'SELECT id
@@ -2441,7 +2517,7 @@ final class PayrollSubmissionRepository
         if ($row === false) {
             return null;
         }
-        $row = self::associativeRow($row, 'artefakt podání');
+        $row = self::associativeRow($row, 'soubor podání');
 
         return [
             'id' => self::integer($row, 'id'),

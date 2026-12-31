@@ -56,3 +56,20 @@ export function joinAccountBankCode(account: string | null | undefined, bankCode
   const code = (bankCode ?? '').trim()
   return code !== '' ? `${number}/${code}` : number
 }
+
+/** Tuzemské číslo účtu, které neprojde kontrolou modulo 11. Zahraniční účet (podle IBANu) se nehodnotí. */
+export function isInvalidDomesticAccount(
+  account: string | null | undefined,
+  bankCode: string | null | undefined,
+  iban?: string | null,
+): boolean {
+  if (!/^\d{4}$/.test((bankCode ?? '').trim())) return false
+  if (iban && !/^(CZ|SK)/i.test(iban.trim())) return false
+  const match = /^(?:0*(\d{1,6})-)?0*(\d{2,10})$/.exec((account ?? '').replace(/\s+/g, ''))
+  if (!match) return false
+  const passes = (digits: string) => {
+    const weights = [1, 2, 4, 8, 5, 10, 9, 7, 3, 6]
+    return [...digits].reverse().reduce((sum, digit, index) => sum + Number(digit) * weights[index], 0) % 11 === 0
+  }
+  return !passes(match[1] ?? '0') || !passes(match[2])
+}

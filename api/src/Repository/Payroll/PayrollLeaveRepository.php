@@ -28,6 +28,17 @@ final class PayrollLeaveRepository
      */
     public const HISTORIC_TAKEN_NOTE = 'Převzaté čerpání dovolené před zahájením vedení mezd v MyÚčtu';
 
+    /** Důvod hromadného převodu zůstatku z předchozího roku; za ním následuje rok. */
+    public const PREVIOUS_YEAR_CARRYOVER_NOTE = 'Převod nevyčerpané dovolené z roku';
+
+    /**
+     * Položky, od kterých součet roku vypovídá o zůstatku ({@see self::balanceIsKnown()}).
+     * Parametr: {@see self::PREVIOUS_YEAR_CARRYOVER_NOTE} s koncovým `%`.
+     */
+    public const KNOWN_BALANCE_CONDITION = "(entry_type = 'entitlement'
+        OR (entry_type = 'adjustment' AND minutes_delta > 0)
+        OR (entry_type = 'carryover' AND reason NOT LIKE ?))";
+
     /**
      * Typy, které smí vzniknout ručně.
      *
@@ -266,7 +277,7 @@ final class PayrollLeaveRepository
         }
         if ($sourceReference === null || $sourceReference === '' || mb_strlen($sourceReference) > 200) {
             throw new \InvalidArgumentException(
-                'Převzaté čerpání dovolené vyžaduje doložení původu — odkud se přebírá'
+                'Převzaté čerpání dovolené vyžaduje doložení původu, odkud se přebírá'
                 . ' (nejvýše 200 znaků).'
             );
         }
@@ -442,7 +453,7 @@ final class PayrollLeaveRepository
         if ($weeklyMinutes === null) {
             throw new \InvalidArgumentException(
                 'Krácení dovolené vyžaduje evidovanou stanovenou týdenní pracovní dobu'
-                . ' — bez ní nelze ověřit zákonné minimum dvou týdnů.'
+                . '; bez ní nelze ověřit zákonné minimum dvou týdnů.'
             );
         }
         $floor = 2 * $weeklyMinutes;
@@ -691,7 +702,7 @@ final class PayrollLeaveRepository
             throw new \InvalidArgumentException(
                 'Ve dnech ' . (string) $absence['date_from'] . ' – '
                 . (string) $absence['date_to'] . ' nemá zaměstnanec žádnou publikovanou '
-                . 'směnu, takže není z čeho dovolenou odečíst — od roku 2021 se čerpá '
+                . 'směnu, takže není z čeho dovolenou odečíst; od roku 2021 se čerpá '
                 . 'v hodinách podle rozvrhu (§ 216 odst. 4 ZP). Rozvrhněte a publikujte '
                 . 'směny v Docházce a schválení zopakujte; nepřítomnost zůstává uložená.',
             );
@@ -748,6 +759,25 @@ final class PayrollLeaveRepository
               LIMIT 1"
         );
         $stmt->execute([$supplierId, $employmentId, $year]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /**
+     * Vypovídá součet knihy za rok o zbývající dovolené?
+     *
+     * Dokud rok nemá nárok, převzatý zůstatek ani kladnou opravu, obsahuje kniha
+     * jen čerpání a její záporný součet zůstatkem není. Převod nevyčerpané
+     * dovolené z předchozího roku nárok nového roku nestanoví.
+     */
+    public function balanceIsKnown(int $supplierId, int $employmentId, int $year): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT 1 FROM payroll_leave_ledger
+              WHERE supplier_id = ? AND employment_id = ? AND leave_year = ?
+                AND ' . self::KNOWN_BALANCE_CONDITION . ' LIMIT 1'
+        );
+        $stmt->execute([$supplierId, $employmentId, $year, self::PREVIOUS_YEAR_CARRYOVER_NOTE . '%']);
 
         return $stmt->fetchColumn() !== false;
     }

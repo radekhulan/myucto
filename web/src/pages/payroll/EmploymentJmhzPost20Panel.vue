@@ -10,7 +10,7 @@ import {
 } from '@/api/payroll'
 import { apiErrorMessage } from '@/api/errors'
 import { btnFilled, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
-import { formatPeriod } from '@/composables/useFormat'
+import { formatPeriod, formatDate } from '@/composables/useFormat'
 import { useSubmissionEnvironment } from '@/composables/useSubmissionEnvironment'
 import { jmhzBlockerLabel } from './jmhzBlockerRemediation'
 
@@ -168,7 +168,7 @@ function codeLabel(code: string): string {
           <li v-for="event in guide.registration.events" :key="event.id">
             {{ t('payroll.people.post20.registration_event', {
               action: event.action_code,
-              date: event.effective_on,
+              date: formatDate(event.effective_on),
               state: t(event.submitted ? 'payroll.people.post20.registration_submitted' : 'payroll.people.post20.registration_prepared'),
             }) }}
           </li>

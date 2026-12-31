@@ -886,6 +886,7 @@
       "payroll"
     ],
     "payroll-enforcement": [
+      "linked_documents",
       "payroll"
     ],
     "payroll-enforcement-cooperation": [

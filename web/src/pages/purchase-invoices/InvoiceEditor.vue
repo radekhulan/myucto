@@ -3163,10 +3163,10 @@ const tipDismissed = ref(false)
           class="mx-5 mt-3 flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm"
           :class="vendorHistoryWarns ? 'border-warning-300 bg-warning-50' : 'border-primary-200 bg-primary-50'">
           <span v-if="vendorHistoryWarns" class="text-neutral-800" data-test="vendor-history-warning">
-            {{ t('purchase_invoice.vendor_history.warning', { fallback: vendorHistoryFallback, account: vendorHistory.account_code, hits: vendorHistory.hits, total: vendorHistory.total }) }}
+            {{ t(`purchase_invoice.vendor_history.warning_${vendorHistory.basis ?? 'vendor'}`, { fallback: vendorHistoryFallback, account: vendorHistory.account_code, hits: vendorHistory.hits, total: vendorHistory.total }) }}
           </span>
           <span v-else class="inline-flex items-center rounded-full bg-surface px-2 py-0.5 font-medium text-primary-700"
-            :title="t('purchase_invoice.vendor_history.hint')">
+            :title="t(`purchase_invoice.vendor_history.hint_${vendorHistory.basis ?? 'vendor'}`)">
             {{ t('purchase_invoice.vendor_history.chip', { account: vendorHistory.account_code, hits: vendorHistory.hits, total: vendorHistory.total }) }}
           </span>
           <span v-if="vendorHistory.account_name" class="text-xs text-neutral-600">{{ vendorHistory.account_name }}</span>

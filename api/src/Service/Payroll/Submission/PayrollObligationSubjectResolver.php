@@ -41,6 +41,12 @@ final class PayrollObligationSubjectResolver
                 $employmentIds[] = $employmentId;
             }
         }
+        $offices = $this->repository->officeNames($supplierId, array_values(array_filter(array_map(
+            static fn (array $row): ?int => PayrollObligationSubjectFormatter::officeId(
+                (string) ($row['subject_reference'] ?? ''),
+            ),
+            $rows,
+        ))));
         $people = $this->repository->employmentPeople($supplierId, $employmentIds);
         $deletedIds = array_values(array_diff($employmentIds, array_keys($people)));
         $deleted = $this->repository->deletedEmployments($supplierId, $deletedIds);
@@ -60,8 +66,12 @@ final class PayrollObligationSubjectResolver
                 ];
                 continue;
             }
+            $office = $offices[PayrollObligationSubjectFormatter::officeId($reference) ?? 0] ?? null;
+            if ($office !== null && mb_stripos($office, 'účtárn') === false) {
+                $office = 'mzdová účtárna ' . $office;
+            }
             $result[] = [
-                'subject_label' => $person['full_name'] ?? PayrollObligationSubjectFormatter::humanSubject(
+                'subject_label' => $person['full_name'] ?? $office ?? PayrollObligationSubjectFormatter::humanSubject(
                     (string) ($row['agenda_code'] ?? ''),
                     $reference,
                 ),

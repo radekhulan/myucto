@@ -85,7 +85,7 @@ final class PayrollObligationRegularPeriodUniquenessTest extends TestCase
                 $exception->getMessage(),
             );
             self::assertStringContainsString(
-                self::PERIOD_START,
+                (new \DateTimeImmutable(self::PERIOD_START))->format('j. n. Y'),
                 $exception->getMessage(),
             );
         }

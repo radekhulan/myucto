@@ -95,7 +95,10 @@ final class CzIscoCodebook
 
     /**
      * Našeptávač: hledá podle kódu (prefix) i podle názvu (podřetězec) bez
-     * ohledu na diakritiku a velikost písmen. Vrací jen zadatelné úrovně.
+     * ohledu na diakritiku a velikost písmen. Shoda i s diakritikou má přednost
+     * („řidič" před „Řídící pracovníci"). Víc slov najde i v jiném tvaru
+     * („administrativní pracovník" → „administrativní pracovníci"). Vrací jen
+     * zadatelné úrovně.
      *
      * @return list<array{code:string,label:string,level:int,parent_code:?string,parent_label:?string}>
      * @throws \InvalidArgumentException Prázdný / příliš krátký dotaz nebo limit mimo rozsah.
@@ -117,8 +120,14 @@ final class CzIscoCodebook
         $catalog = $this->load($effectiveOn);
 
         $digits = preg_replace('/\D/', '', $query) ?? '';
+        $typed = mb_strtolower(trim($query), 'UTF-8');
+        $accented = $typed !== $needle;
+        $stems = self::stems($needle);
         $exact = [];
         $codePrefix = [];
+        $accentPrefix = [];
+        $accentAnywhere = [];
+        $words = [];
         $labelPrefix = [];
         $labelAnywhere = [];
 
@@ -131,17 +140,32 @@ final class CzIscoCodebook
                 $codePrefix[] = $entry;
                 continue;
             }
+            if ($accented) {
+                $position = mb_strpos(mb_strtolower($entry['label'], 'UTF-8'), $typed, 0, 'UTF-8');
+                if ($position === 0) {
+                    $accentPrefix[] = $entry;
+                    continue;
+                }
+                if ($position !== false) {
+                    $accentAnywhere[] = $entry;
+                    continue;
+                }
+            }
             if (str_starts_with($entry['haystack'], $needle)) {
                 $labelPrefix[] = $entry;
                 continue;
             }
             if (str_contains($entry['haystack'], $needle)) {
                 $labelAnywhere[] = $entry;
+                continue;
+            }
+            if ($stems !== [] && self::matchesStems($entry['haystack'], $stems)) {
+                $words[] = $entry;
             }
         }
 
         $result = [];
-        foreach ([$exact, $codePrefix, $labelPrefix, $labelAnywhere] as $bucket) {
+        foreach ([$exact, $codePrefix, $accentPrefix, $accentAnywhere, $labelPrefix, $labelAnywhere, $words] as $bucket) {
             foreach ($bucket as $entry) {
                 $result[] = [
                     'code' => $entry['code'],
@@ -159,6 +183,37 @@ final class CzIscoCodebook
         }
 
         return $result;
+    }
+
+    /**
+     * Začátky slov dotazu: u slov od pěti písmen bez posledního písmene, takže
+     * jednotné číslo najde množné, ve kterém klasifikace profese uvádí.
+     *
+     * @return list<string>
+     */
+    private static function stems(string $needle): array
+    {
+        $stems = [];
+        foreach (preg_split('/[^\p{L}\p{N}]+/u', $needle, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
+            $length = mb_strlen($word, 'UTF-8');
+            if ($length >= 3) {
+                $stems[] = $length >= 5 ? mb_substr($word, 0, $length - 1, 'UTF-8') : $word;
+            }
+        }
+
+        return $stems;
+    }
+
+    /** @param list<string> $stems */
+    private static function matchesStems(string $haystack, array $stems): bool
+    {
+        foreach ($stems as $stem) {
+            if (preg_match('/(?<![\p{L}\p{N}])' . preg_quote($stem, '/') . '/u', $haystack) !== 1) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** @return array{package_key:string,manifest_sha256:string,classification_version:string,effective_from:string,legal_basis:string,licence:string,licence_url:string,source_url:string,entry_count:int} */

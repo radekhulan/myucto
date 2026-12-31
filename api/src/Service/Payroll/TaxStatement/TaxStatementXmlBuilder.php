@@ -155,7 +155,7 @@ final class TaxStatementXmlBuilder
         }
         if ($statement->workplaces === []) {
             $warnings[] = 'Příloha č. 1 (počet zaměstnanců podle místa výkonu práce) '
-                . 'je prázdná — doplňte u vztahů obec místa výkonu práce.';
+                . 'je prázdná; doplňte u vztahů obec místa výkonu práce.';
         }
 
         // ── VetaG — časové rozlišení vrácených přeplatků z ročního zúčtování ─
@@ -298,7 +298,7 @@ final class TaxStatementXmlBuilder
         if ($office === '') {
             // `c_ufo_cil` je povinné a `VetaP` téhle rodiny atribut `c_ufo` NEMÁ,
             // takže chybějící kód se nedá dohnat jinde v podání.
-            $warnings[] = 'Firma nemá vyplněný finanční úřad — ve vyúčtování je '
+            $warnings[] = 'Firma nemá vyplněný finanční úřad; ve vyúčtování je '
                 . 'předvyplněný FÚ pro Prahu 1, ověřte ho.';
 
             return '451';

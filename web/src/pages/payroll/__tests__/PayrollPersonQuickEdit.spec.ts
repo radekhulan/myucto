@@ -264,6 +264,17 @@ describe('PayrollPersonQuickEdit', () => {
     })
   })
 
+  it('bez rodného čísla ukáže evidenční číslo pojištěnce místo pomlčky', async () => {
+    mocks.personProfile.mockResolvedValue({
+      ...profile(),
+      identifiers: [{ id: 55, identifier_type: 'ecp', value_masked: '••••••••57', row_version: 1 }],
+    })
+    const wrapper = await mountedReader()
+
+    expect(wrapper.get('[data-test="read-birth-number"]').text()).toBe('••••••••57')
+    expect(wrapper.text()).toContain('payroll.people.quick_edit.ecp')
+  })
+
   /* Čtecí souhrn vztahu ukazoval „40.00 h/týden · 42000 Kč" bez českého formátu. */
   it('úvazek a mzdu ve čtecím souhrnu vztahu píše v českém formátu', async () => {
     const wrapper = await mountedReader()
@@ -594,6 +605,35 @@ describe('PayrollPersonQuickEdit', () => {
       effective_to: null,
     }))
     expect(payload.profile.identity_history[1]).not.toHaveProperty('id')
+  })
+
+  it('opraví občanství a narození na místě, i ve verzi ukončené změnou jména', async () => {
+    const wrapper = mount(PayrollPersonQuickEdit, { props: { personId: 11, canWrite: true } })
+    await flushPromises()
+    await wrapper.get('[data-test="start-quick-edit"]').trigger('click')
+    await wrapper.get('[data-test="quick-birth-place"]').setValue('Olomouc')
+    wrapper.getComponent('[data-test="quick-citizenship"]').vm.$emit('update:modelValue', 'CZ')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    const corrected = mocks.savePersonQuickEdit.mock.calls[0][1].profile.identity_history
+    expect(corrected).toHaveLength(1)
+    expect(corrected[0]).toEqual(expect.objectContaining({
+      id: 51, birth_place: 'Olomouc', citizenship_country_code: 'CZ', effective_to: null,
+    }))
+    expect(corrected[0]).not.toHaveProperty('birth_surname')
+
+    await wrapper.get('[data-test="start-quick-edit"]').trigger('click')
+    await wrapper.get('[data-test="last-name"]').setValue('Nová')
+    await wrapper.get('[data-test="quick-birth-surname"]').setValue('Rodná')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    const renamed = mocks.savePersonQuickEdit.mock.calls[1][1].profile.identity_history
+    expect(renamed).toHaveLength(2)
+    expect(renamed[0].birth_surname).toBe('Rodná')
+    expect(renamed[1].birth_surname).toBe('Rodná')
+    expect(renamed[1]).not.toHaveProperty('birth_surname_source_id')
   })
 
   it('novou adresou nemění uzavřenou adresní historii', async () => {

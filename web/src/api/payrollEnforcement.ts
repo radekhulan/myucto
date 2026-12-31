@@ -157,6 +157,9 @@ export interface EnforcementLedgerEntry {
   actor_user_id: number | null
   decision_event_id: number | null
   created_at: string
+  period_start?: string
+  /** Pohyb revize mzdy, kterou nahradila pozdější schválená oprava. Do zůstatků se nepočítá. */
+  is_superseded?: boolean
 }
 
 export interface EnforcementCaseSummary {
@@ -172,6 +175,8 @@ export interface EnforcementCaseSummary {
   row_version: number
   claim_count: number
   outstanding_minor_units: number
+  /** Jen v seznamu; detail nese totéž v `settlement`. */
+  remaining_to_withhold_minor?: number
   created_at: string
   updated_at: string
 }

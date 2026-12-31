@@ -339,8 +339,7 @@ final class AiSuggestionService
         }
         $vendorId = (int) ($invoice['vendor_id'] ?? 0);
         if ($vendorId > 0 && (string) ($invoice['document_kind'] ?? 'invoice') === 'invoice') {
-            $date = $invoice['tax_date'] ?? $invoice['issue_date'] ?? null;
-            if ($this->vendorHistory->forVendor($supplierId, $vendorId, $date !== null ? (string) $date : null, (int) $invoice['id']) !== null) {
+            if ($this->vendorHistory->forInvoice($supplierId, (int) $invoice['id']) !== null) {
                 return 'vendor_history';
             }
         }
@@ -441,6 +440,22 @@ final class AiSuggestionService
         );
         $stmt->execute([$supplierId, (int) $tx['id'], $supplierId, (int) $tx['id']]);
         return $stmt->fetchColumn() !== false;
+    }
+
+    /**
+     * Důvod, proč by se na pohyb dnes AI už neptala: patří k dokladu, nebo ho řeší pravidlo.
+     * Starší návrh pak jen zdržuje.
+     */
+    public function outdatedBankReason(int $supplierId, int $txId): ?string
+    {
+        $tx = $this->bankTransaction($supplierId, $txId);
+        if ($tx === null) {
+            return null;
+        }
+        if ($this->awaitsDocument($supplierId, $tx) || $this->settlementCases->reason($supplierId, $tx) !== null) {
+            return 'awaits_document';
+        }
+        return $this->matchesActiveRule($supplierId, $tx) ? 'rule_matched' : null;
     }
 
     private function hasLiveEntry(int $supplierId, int $txId): bool

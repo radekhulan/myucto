@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   formatPayrollMinutes,
   payrollMonthCoversFund,
+  payrollTimeDifferenceMinutes,
   payrollWallTimeToIso,
 } from '@/pages/payroll/payrollTime'
 
@@ -55,5 +56,14 @@ describe('payrollTime', () => {
   it('neodešle neplatný ani neexistující lokální čas při přechodu DST', () => {
     expect(payrollWallTimeToIso('není-datum', 'Europe/Prague')).toBe('')
     expect(payrollWallTimeToIso('2026-03-29T02:30', 'Europe/Prague')).toBe('')
+  })
+
+  it('bez rozvržených směn porovná skutečnost s fondem, se směnami s plánem', () => {
+    const summary = { fund_minutes: 10_080, planned_minutes: 0, actual_minutes: 10_080, difference_minutes: 10_080 }
+    expect(payrollTimeDifferenceMinutes(summary)).toBe(0)
+    expect(payrollTimeDifferenceMinutes({ ...summary, actual_minutes: 5_280, difference_minutes: 5_280 })).toBe(-4_800)
+    expect(payrollTimeDifferenceMinutes({ ...summary, planned_minutes: 9_600, difference_minutes: 480 })).toBe(480)
+    expect(payrollTimeDifferenceMinutes({ ...summary, fund_minutes: 0 })).toBe(10_080)
+    expect(payrollTimeDifferenceMinutes({ ...summary, actual_minutes: null, difference_minutes: null })).toBeNull()
   })
 })

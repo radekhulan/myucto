@@ -743,7 +743,7 @@ final class PayrollJmhzCorrectiveSubmissionTest extends TestCase
 
     /**
      * Zúžení výsledku je jedna věc, cizí formulář druhá. Protokol, který mluví
-     * o součásti mimo zmrazené podání, je pořád tvrdá chyba — takový dokument
+     * o součásti mimo uložené podání, je pořád tvrdá chyba — takový dokument
      * k tomuhle podání nepatří, ať je podepsaný jakkoli.
      */
     public function testEffectiveFormLedgerFailsClosedForForeignFormInSignedProtocol(): void
@@ -766,7 +766,7 @@ final class PayrollJmhzCorrectiveSubmissionTest extends TestCase
         );
 
         $this->expectException(JmhzXmlException::class);
-        $this->expectExceptionMessage('mimo zmrazené podání');
+        $this->expectExceptionMessage('mimo uložené podání');
         $this->effectiveForms->resolve(
             $this->supplierId,
             self::ENVIRONMENT,

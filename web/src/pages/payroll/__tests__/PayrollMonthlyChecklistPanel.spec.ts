@@ -416,6 +416,19 @@ describe('PayrollMonthlyChecklistPanel', () => {
    * U položek, které appka poslat neumí, MUSÍ být vidět jednovětý DŮVOD —
    * ne jen prázdné tlačítko nebo obecné „nepodporováno".
    */
+  it('podání, které v tomto prostředí nejde odeslat, jen připraví a řekne proč', async () => {
+    m.monthlyChecklist.mockResolvedValue(baseResponse({
+      summary: { total: 1, send: 0, generate: 1, manual: 0, done: 0 },
+      items: [{ ...agendaDutyItem(), send_blocked: 'Schránka příjemce je jen pro ostré prostředí.' }],
+    }))
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="monthly-checklist-prepare"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="monthly-checklist-prepare-send"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Schránka příjemce je jen pro ostré prostředí.')
+  })
+
   it('u nepodporované položky ukáže konkrétní důvod, ne jen tlačítko', async () => {
     m.monthlyChecklist.mockResolvedValue(baseResponse({
       summary: { total: 1, send: 0, generate: 0, manual: 1, done: 0 },

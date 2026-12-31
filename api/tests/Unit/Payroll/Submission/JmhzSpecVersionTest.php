@@ -175,10 +175,12 @@ final class JmhzSpecVersionTest extends TestCase
         self::assertSame('1.5.0', $entry['data_version']);
         self::assertFileExists($entry['path']);
 
-        JmhzSpecPackageCatalog::requireBuildableForPeriod('2027-01-01');
+        foreach (['01', '02', '05', '08'] as $month) {
+            JmhzSpecPackageCatalog::requireBuildableForPeriod("2027-{$month}-01");
+        }
         try {
-            JmhzSpecPackageCatalog::requireBuildableForPeriod('2027-02-01');
-            self::fail('Hlášení za 02/2027 se sestavilo bez číselníků.');
+            JmhzSpecPackageCatalog::requireBuildableForPeriod('2027-09-01');
+            self::fail('Hlášení za 09/2027 se sestavilo bez číselníků.');
         } catch (JmhzXmlException $exception) {
             self::assertSame(JmhzSpecPackageCatalog::UNAVAILABLE_CODE, $exception->validationCode);
         }

@@ -170,6 +170,7 @@ export type PayrollPersonDataGapKey =
   | 'birth_date'
   | 'tax_declaration'
   | 'tax_declaration_signed_on'
+  | 'health_insurance_number'
   | 'jmhz_person_identifier'
   | 'jmhz_employment_identifier'
   | 'jmhz_activity_code'
@@ -3264,6 +3265,10 @@ export interface PayrollQuickInputRow {
    */
   overtime_wage_minor?: number | null
   overtime_premium_minor?: number | null
+  agreed_monthly_gross_minor?: number | null
+  /** Fond a sazba příplatku pro náhled ještě neuloženého přesčasu; `null` = nelze spočítat. */
+  overtime_preview?: { fund_minutes: number; premium_hourly_minor: number; rounding: string } | null
+  overtime_row_version?: number | null
   overtime_hourly_rate_minor: number | null
   overtime_average_snapshot_id: number | null
   overtime_average_snapshot_version: number | null
@@ -3289,6 +3294,8 @@ export interface PayrollQuickInputRow {
   inputs: {
     base: PayrollQuickInputRef | null
     overtime: PayrollQuickInputRef | null
+    overtime_wage?: PayrollQuickInputRef | null
+    overtime_premium?: PayrollQuickInputRef | null
     bonus: PayrollQuickInputRef | null
   }
   blockers: string[]
@@ -4096,6 +4103,8 @@ export interface PayrollSubmissionQueueItem {
   period_end: string
   /** Akce registrace ČSSZ (A1 přihláška, A2 odhláška, A3 změna, A4 oprava); jinak `null`. */
   registration_action?: string | null
+  /** Podání odešlo a rozhoduje o něm úřad; lhůta k podání už neběží. */
+  awaiting_response?: boolean
   can_withdraw: boolean
   obligation_kind: string
   obligation_status: PayrollSubmissionObligationStatus
@@ -4160,6 +4169,8 @@ export interface PayrollSubmissionQueueResponse {
   summary: {
     total: number
     ready: number
+    /** Odeslaná podání, na jejichž odpověď se čeká. */
+    waiting: number
     blocked: number
     overdue: number
   }
@@ -4347,6 +4358,8 @@ export interface PayrollMonthlyChecklistItem {
   submission_id: number | null
   /** Připravené podání, které jde odeslat frontou přímo z přehledu. */
   dispatchable: boolean
+  /** Proč podání ve zvoleném prostředí odeslat nejde, i když ho připravit lze. */
+  send_blocked?: string | null
   /** Kudy podání odejde frontou; `null` u řádků bez podání. */
   dispatch_mode: PayrollSubmissionDispatchMode | null
   /** Připravené kanály, mezi kterými účetní volí; výchozí je `dispatch_mode`. */
@@ -4399,6 +4412,8 @@ export interface PayrollMonthGuideStep {
     } | null
     hoz_open?: number | null
     hoz_waiting?: number
+    /** Nástupy bez jakéhokoli oznámení pojišťovně, ani připraveného. */
+    hoz_missing?: number
     unprepared_overdue?: number | null
     source?: 'readiness' | 'run' | null
     by_impact?: Record<'blocking' | 'approval' | 'revision' | 'anytime', number> | null
@@ -6038,6 +6053,8 @@ export interface PayrollRegistrationA1Defaults {
   workplace_city?: string | null
   position_name?: string | null
   leadership?: boolean | null
+  profession_code?: string | null
+  highest_education_code?: string | null
 }
 
 export interface PayrollRegistrationA1DefaultsResult {
@@ -6683,6 +6700,10 @@ export interface PayrollDocumentDeliverySummary {
   external_notification_at: string | null
   secure_link_sent_at: string | null
   self_downloaded_at: string | null
+  /** Stav posledního odkazu; `null`, když dokument žádný nedostal. */
+  secure_link_state?: 'queued' | 'failed' | 'sent' | 'revoked' | 'expired' | null
+  /** Odkaz čeká na další pokus, protože předchozí selhal. */
+  secure_link_retrying?: boolean
 }
 
 export interface PayrollDocument {
@@ -7218,6 +7239,7 @@ export interface PayrollAnnualSettlementResult {
 }
 
 export interface PayrollAnnualSettlementTrace {
+  total_advance_tax_minor_units?: number
   non_taxable?: {
     donation?: {
       claimed_minor_units: number
@@ -7734,6 +7756,8 @@ export interface PayrollTerminationOverview {
     start_date: string
     end_date: string
   }
+  /** Běžící exekuční případy osoby, ke kterým se po skončení vystavuje oznámení (§ 295 odst. 2 o. s. ř.). */
+  enforcement_cases?: number
   termination: PayrollTerminationRecord | null
   derived: null | {
     regzec_reason_code: string
@@ -8957,6 +8981,13 @@ export interface PayrollJmhzTransportAttempt {
   submission_kind: string | null
   submission_status: string | null
   corrects_submission_id: number | null
+  /** Agenda a předmět podání; historie slévá JMHZ, registrace i nemocenské. */
+  agenda_code?: string | null
+  subject_reference?: string | null
+  subject_label?: string | null
+  subject_employee_id?: number | null
+  /** Akce registrace ČSSZ (A1 až A4); jinak `null`. */
+  registration_action?: string | null
   /** CorrelationID přidělené branou VREP; bez něj se na výsledek nelze zeptat. */
   correlation_reference: string | null
   request_sha256: string | null
@@ -9305,6 +9336,10 @@ export interface PayrollJmhzProtocolError {
    * originál podání je u ČSSZ.
    */
   original_at_cssz?: boolean
+  /** Testovací ČSSZ chce formulář 2027 dřív než ostrá; na přihlášce není co opravovat. */
+  test_environment_form_2027?: boolean
+  /** ID PPV vztahu, který ČSSZ pro zaměstnance už eviduje a s nímž se přihláška kryje. */
+  existing_employment_id?: string | null
 }
 
 /** `status` je jméno případu výčtu na backendu, tedy PascalCase. */
@@ -10777,7 +10812,7 @@ export const payrollApi = {
     payload,
   ).then(response => response.data),
   /**
-   * Opačný směr než „Vrátit návrh z kmenových dat": hodnota z formuláře se
+   * Opačný směr než „Vyplnit znovu podle karty": hodnota z formuláře se
    * zapíše do evidence osoby a pracovního vztahu. Odpověď říká, co se zapsalo,
    * co ne a proč, a nese přepočítaný seznam rozdílů.
    */
@@ -11373,6 +11408,11 @@ export const payrollApi = {
       `/payroll/annual-settlements/${year}/people/${employeeId}/settle`,
       {},
     ).then(response => response.data),
+  cancelAnnualSettlement: (year: number, employeeId: number, outcomeId: number, reason: string) =>
+    api.post<{ tax_year: number; employee_id: number; cancelled: boolean }>(
+      `/payroll/annual-settlements/${year}/people/${employeeId}/cancel`,
+      { outcome_id: outcomeId, reason },
+    ).then(response => response.data),
   yearCloseStatus: (year: number) =>
     api.get<PayrollYearCloseStatusResponse>(`/payroll/year-close/${year}`)
       .then(response => response.data),
@@ -11638,6 +11678,10 @@ export const payrollApi = {
       },
     ).then(response => response.data.batch)
   },
+  unresolvedAnnualDocumentBatches: (year: number) =>
+    api.get<{ batches: PayrollAnnualDocumentBatch[] }>(
+      `/payroll/documents/annual-batches/unresolved/${year}`,
+    ).then(response => response.data.batches),
   annualDocumentBatch: (batchId: number) =>
     api.get<{ batch: PayrollAnnualDocumentBatch }>(
       `/payroll/documents/annual-batches/${batchId}`,
@@ -12375,6 +12419,14 @@ export const payrollApi = {
   ) => api.get<PayrollJmhzTransportPoll>(
     `/payroll/submissions/jmhz-transport/${attemptId}`,
     { params: { variable_symbol: variableSymbol, environment } },
+  ).then(response => response.data),
+  /** Uložený protokol pokusu; ČSSZ se znovu nedotazuje. */
+  jmhzTransportStoredProtocol: (
+    attemptId: number,
+    environment: PayrollJmhzTransportEnvironment,
+  ) => api.get<PayrollJmhzTransportPoll>(
+    `/payroll/submissions/jmhz-transport/${attemptId}/protocol`,
+    { params: { environment } },
   ).then(response => response.data),
   /**
    * Uzavření transakce. Podací protokol ho vyžaduje, ale až po dotažení

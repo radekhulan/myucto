@@ -127,6 +127,32 @@ final class PayrollMonthGuideTest extends TestCase
         self::assertSame('registrations', $guide['current_step']);
     }
 
+    public function testStartsWithoutHealthNoticeKeepRegistrationsOpen(): void
+    {
+        $checklist = ['summary' => ['total' => 1, 'done' => 0], 'hoz_open' => 0, 'unprepared_overdue' => 0, 'jmhz' => null];
+        $guide = PayrollMonthGuide::build(self::facts(
+            readiness: ['findings' => [self::finding('employment_health_registration_missing', 'anytime', 'people', 6)]],
+            checklist: $checklist,
+        ));
+        $step = array_column($guide['steps'], null, 'key')['registrations'];
+        self::assertSame('todo', $step['state']);
+        self::assertSame(6, $step['remaining']);
+        self::assertSame('health', $step['action']);
+        self::assertSame(6, $step['facts']['hoz_missing']);
+
+        $locked = PayrollMonthGuide::build(self::facts(
+            locked: true,
+            runs: [self::runRow('calculated', [[
+                'code' => 'employment_health_registration_missing',
+                'severity' => 'warning',
+                'remediation_path' => null,
+            ]])],
+            checklist: $checklist,
+        ));
+        $step = array_column($locked['steps'], null, 'key')['registrations'];
+        self::assertSame(1, $step['remaining']);
+    }
+
     public function testClosedRunIsDoneAndMissingAccessIsUnavailable(): void
     {
         $guide = PayrollMonthGuide::build(self::facts(locked: true, runs: [

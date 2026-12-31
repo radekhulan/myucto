@@ -67,7 +67,7 @@ final class PayrollIncomeTaxLiabilityMaterializer
             );
             if ($statutory === null) {
                 throw new \DomainException(
-                    'Revize nemá neměnný výsledek daně z příjmů.',
+                    'Revize nemá uložený výsledek daně z příjmů.',
                 );
             }
             $root = $this->object(
@@ -94,7 +94,7 @@ final class PayrollIncomeTaxLiabilityMaterializer
             ) {
                 throw new \DomainException(
                     'Daňové závazky vyžadují plně vypočtený výsledek '
-                    . 'ze stejného zmrazeného vstupu bez ruční kontroly.',
+                    . 'ze stejného uloženého vstupu bez ruční kontroly.',
                 );
             }
 
@@ -171,19 +171,6 @@ final class PayrollIncomeTaxLiabilityMaterializer
             foreach (self::KINDS as $kind => $referenceSuffix) {
                 $target = $targets[$kind] ?? null;
                 $previous = $prior[$kind];
-                if ($target !== null && $previous !== null
-                    && (
-                        $target['recipient_reference']
-                            !== $previous['recipient_reference']
-                        || $target['target_snapshot']
-                            !== $previous['target_snapshot']
-                    )
-                ) {
-                    throw new \DomainException(
-                        'Ověřený účet finančního úřadu se proti předchozímu '
-                        . 'závazku změnil. Nejprve uzavřete původní korekční řetězec.',
-                    );
-                }
                 $targetAmount = $target['amount_minor'] ?? 0;
                 $priorSigned = $previous['signed_minor'] ?? 0;
                 $delta = $this->subtract($targetAmount, $priorSigned);
@@ -200,7 +187,7 @@ final class PayrollIncomeTaxLiabilityMaterializer
                     ?? throw new \LogicException('Chybí příjemce závazku.');
                 $targetSnapshot = $target['target_snapshot']
                     ?? $previous['target_snapshot']
-                    ?? throw new \LogicException('Chybí snapshot příjemce.');
+                    ?? throw new \LogicException('Chybí podklad příjemce.');
                 $liabilityReference = "payroll-tax:{$referenceSuffix}";
                 $source = [
                     'schema_reference' =>
@@ -251,6 +238,18 @@ final class PayrollIncomeTaxLiabilityMaterializer
                     $liabilityReference,
                 );
                 if ($existing !== null) {
+                    if (PayrollLiabilityTargetChange::isOnlyChange(
+                        $existing,
+                        $kind,
+                        $direction,
+                        $dueDates[$kind],
+                        $amount,
+                        $previousId,
+                        $sourceJson,
+                    )) {
+                        $ids[] = $existing['id'];
+                        continue;
+                    }
                     $this->assertReplay(
                         $existing,
                         $kind,
@@ -306,7 +305,7 @@ final class PayrollIncomeTaxLiabilityMaterializer
         );
         if ($statutory === null) {
             throw new \DomainException(
-                'Revize nemá neměnný výsledek čisté mzdy.',
+                'Revize nemá uložený výsledek čisté mzdy.',
             );
         }
         if (($statutory['schema_version'] ?? null) !== 'payroll-net-result.v1'
@@ -319,7 +318,7 @@ final class PayrollIncomeTaxLiabilityMaterializer
         $people = $statutory['people'] ?? null;
         if (!is_array($people) || !array_is_list($people) || $people === []) {
             throw new \DomainException(
-                'Výsledek čisté mzdy neobsahuje neměnné výsledky osob.',
+                'Výsledek čisté mzdy neobsahuje uložené výsledky osob.',
             );
         }
         $total = 0;
@@ -415,7 +414,7 @@ final class PayrollIncomeTaxLiabilityMaterializer
         $people = $statutory['people'] ?? null;
         if (!is_array($people) || !array_is_list($people) || $people === []) {
             throw new \DomainException(
-                'Výsledek daně neobsahuje neměnné výsledky osob.',
+                'Výsledek daně neobsahuje uložené výsledky osob.',
             );
         }
         foreach ($people as $index => $value) {
@@ -777,13 +776,9 @@ final class PayrollIncomeTaxLiabilityMaterializer
                     'latest_id' => $row['id'],
                     'target_snapshot' => $snapshot,
                 ];
-            } elseif ($state['recipient_reference']
-                    !== $row['recipient_reference']
-                || $state['target_snapshot'] !== $snapshot
-            ) {
-                throw new \DomainException(
-                    'Řetězec daňového závazku změnil zmrazený cíl.',
-                );
+            } else {
+                $state['recipient_reference'] = $row['recipient_reference'];
+                $state['target_snapshot'] = $snapshot;
             }
             $signed = $row['direction'] === 'outgoing'
                 ? $row['amount_minor']

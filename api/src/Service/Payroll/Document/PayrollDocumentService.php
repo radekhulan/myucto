@@ -217,7 +217,7 @@ class PayrollDocumentService
                 $artifact->sourceSnapshotHash,
             )
         ) {
-            throw new \RuntimeException('Roční dokument neodpovídá zdrojovému snapshotu.');
+            throw new \RuntimeException('Roční dokument neodpovídá zdrojovému podkladu.');
         }
         $latest = $this->documents->latestForAnnualKind(
             $supplierId,
@@ -335,7 +335,7 @@ class PayrollDocumentService
             $supplierId,
             $employmentExitRevisionId,
         ) ?? throw new \RuntimeException(
-            'Výstupní dokument vyžaduje schválený snapshot ukončení vztahu.',
+            'Výstupní dokument vyžaduje schválený podklad ukončení vztahu.',
         );
         if ((int) $exitRevision['employee_id'] !== $employeeId
             || $exitRevision['purpose'] !== $artifact->kind->value
@@ -345,7 +345,7 @@ class PayrollDocumentService
             )
         ) {
             throw new \RuntimeException(
-                'Výstupní dokument neodpovídá snapshotu ukončení vztahu.',
+                'Výstupní dokument neodpovídá podkladu ukončení vztahu.',
             );
         }
         $latest = $this->documents->latestForEmploymentExitKind(
@@ -509,6 +509,19 @@ class PayrollDocumentService
         ]);
     }
 
+    /** Otisk na konci názvu nahradí osobní číslo, jméno osoby v názvu souboru být nemá. */
+    public static function bundleEntryName(string $suggestedFilename, ?string $employeeCode): ?string
+    {
+        $code = trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower((string) $employeeCode)), '-');
+        if ($code === ''
+            || preg_match('/^([a-z0-9][a-z0-9._-]*)-[0-9a-f]{12}\.([a-z0-9]+)$/D', $suggestedFilename, $match) !== 1
+        ) {
+            return null;
+        }
+
+        return $match[1] . '-' . substr($code, 0, 60) . '.' . $match[2];
+    }
+
     /** @return array<string,mixed> */
     public function generateMonthlyBundle(
         int $supplierId,
@@ -522,7 +535,15 @@ class PayrollDocumentService
         }
         $revision = $this->requireApprovedRevision($supplierId, $runId, $revisionId);
         $entries = [];
-        foreach ($this->documents->forRevision($supplierId, $revisionId) as $document) {
+        $documents = $this->documents->forRevision($supplierId, $revisionId);
+        $codes = $this->documents->employeeCodes(
+            $supplierId,
+            array_values(array_filter(array_map(
+                static fn (array $document): int => (int) ($document['employee_id'] ?? 0),
+                $documents,
+            ))),
+        );
+        foreach ($documents as $document) {
             $entries[] = new PayrollBundleEntry(
                 (int) $document['id'],
                 PayrollDocumentKind::from((string) $document['document_kind']),
@@ -535,6 +556,10 @@ class PayrollDocumentService
                 ),
                 (string) $document['file_sha256'],
                 (string) $document['mime_type'],
+                self::bundleEntryName(
+                    (string) $document['suggested_filename'],
+                    $codes[(int) ($document['employee_id'] ?? 0)] ?? null,
+                ),
             );
         }
         $artifact = $this->bundles->build(

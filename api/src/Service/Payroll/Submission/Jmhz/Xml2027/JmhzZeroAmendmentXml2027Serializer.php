@@ -430,7 +430,7 @@ final class JmhzZeroAmendmentXml2027Serializer
         if ($result === false) {
             throw new JmhzXmlException(
                 'jmhz_submission_components_unreadable',
-                'Součásti zmrazeného podání nelze načíst.',
+                'Součásti uloženého podání nelze načíst.',
             );
         }
         $nodes = [];
@@ -491,7 +491,7 @@ final class JmhzZeroAmendmentXml2027Serializer
         if (!$loaded) {
             throw new JmhzXmlException(
                 'jmhz_submission_frozen_payload_invalid',
-                'Zmrazenou datovou větu podání nelze přečíst.',
+                'Uloženou datovou větu podání nelze přečíst.',
             );
         }
         $xpath = new DOMXPath($dom);

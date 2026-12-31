@@ -123,13 +123,13 @@ final class StudentTaxCredit
             return 'Slevu na studenta lze uplatnit až od 1. 1. 2027 (§ 35bc ZDP ve znění zákona č. 180/2026 Sb.).';
         }
         if ($birthDate === null || $birthDate === '') {
-            return 'Slevu na studenta nelze zaevidovat bez data narození zaměstnance — podle něj se '
+            return 'Slevu na studenta nelze zaevidovat bez data narození zaměstnance; podle něj se '
                 . 'posuzuje věková hranice § 35bc odst. 2 ZDP.';
         }
         $latest = self::latestEffectiveTo($birthDate, $kind);
         if ($effectiveTo === null) {
             return sprintf(
-                'Nárok na slevu na studenta musí mít konec — nejpozději %s (dovršení %d let).',
+                'Nárok na slevu na studenta musí mít konec, nejpozději %s (dovršení %d let).',
                 $latest,
                 self::ageLimitYears($kind),
             );

@@ -79,7 +79,7 @@ final class PayrollRegistrationProfileCompletion
                 'Dohlášení údajů (REGZEC A3) aplikace připraví jen u běžných '
                     . 'pracovních vztahů (varianta OST). U druhu činnosti „'
                     . (string) ($a1->employment['activity_code'] ?? '')
-                    . '" se dohlašovaná pole liší — podejte ho přes portál ČSSZ.',
+                    . '" se dohlašovaná pole liší; podejte ho přes portál ČSSZ.',
             );
         }
         $full = $mode === self::FULL;

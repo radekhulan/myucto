@@ -105,4 +105,23 @@ final class PayrollObligationSubjectRepository
 
         return $deleted;
     }
+
+    /**
+     * @param list<int> $officeIds
+     * @return array<int,string> `office_id` → název účtárny
+     */
+    public function officeNames(int $supplierId, array $officeIds): array
+    {
+        $officeIds = array_values(array_unique($officeIds));
+        if ($officeIds === []) {
+            return [];
+        }
+        $statement = $this->db->pdo()->prepare(
+            'SELECT id, name FROM payroll_offices
+              WHERE supplier_id = ? AND id IN (' . implode(', ', array_fill(0, count($officeIds), '?')) . ')',
+        );
+        $statement->execute([$supplierId, ...$officeIds]);
+
+        return $statement->fetchAll(PDO::FETCH_KEY_PAIR);
+    }
 }

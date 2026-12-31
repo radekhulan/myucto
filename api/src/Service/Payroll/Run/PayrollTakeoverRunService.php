@@ -139,7 +139,7 @@ final class PayrollTakeoverRunService
             ) {
                 throw new \DomainException(
                     'Převzatý běh za tenhle měsíc už existuje. Zrcadlo se '
-                    . 'neopravuje — nejdřív ho zrušte a převezměte znovu.',
+                    . 'neopravuje; nejdřív ho zrušte a převezměte znovu.',
                 );
             }
 
@@ -241,7 +241,7 @@ final class PayrollTakeoverRunService
             }
             if (!PayrollRunKind::isTakeover($run)) {
                 throw new \DomainException(
-                    'Tenhle mzdový běh není převzatý — rušit se dá příkazem workflow.',
+                    'Tenhle mzdový běh není převzatý; tímto příkazem ho zrušit nejde.',
                 );
             }
             $this->yearClose->assertOpenForDateRange(
@@ -296,7 +296,7 @@ final class PayrollTakeoverRunService
         }
         $takeover = $this->takeovers->takeover($supplierId, $runId);
         if ($takeover === null) {
-            throw new \OutOfBoundsException('Převzatý běh nemá zmrazený výsledek.');
+            throw new \OutOfBoundsException('Převzatý běh nemá uložený výsledek.');
         }
 
         return [

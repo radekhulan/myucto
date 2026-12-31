@@ -58,6 +58,9 @@ const MIN_START_PERIOD = '2024-01'
 const state = computed(() => capabilities.value?.state ?? null)
 const currentPeriod = computed(() => capabilities.value?.periods?.first_open
   ?? startAwarePayrollPeriod(state.value?.start_period ?? null))
+// V lednu se ještě zpracovává prosinec, vyúčtovává se ale už právě skončený rok.
+const taxStatementInitialYear = computed(() =>
+  Math.max(Number(currentPeriod.value.slice(0, 4)), new Date().getFullYear()))
 const canConfigure = computed(() => auth.canWrite('payroll.settings'))
 const isEnabled = computed(() => state.value?.status !== 'disabled')
 const latestEarlierStart = computed(() => {
@@ -636,7 +639,7 @@ onMounted(load)
 
         <PayrollDimensionCostReportPanel :initial-year="Number(currentPeriod.slice(0, 4))" />
 
-        <PayrollTaxStatementPanel :initial-year="Number(currentPeriod.slice(0, 4))" />
+        <PayrollTaxStatementPanel :initial-year="taxStatementInitialYear" />
 
         <PayrollEmployeeCards :period="currentPeriod" />
       </div>

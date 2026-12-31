@@ -224,7 +224,7 @@ trait PayrollFullFlowTrait
             'valid_from' => '2026-01-01',
             'valid_to' => null,
             'source_kind' => 'official_document',
-            'source_reference' => 'synthetic:full-flow-cssz-account',
+            'source_reference' => '',
             'verified_on' => '2026-06-15',
         ], $this->actors[0]);
     }
@@ -247,7 +247,7 @@ trait PayrollFullFlowTrait
             'valid_from' => '2026-01-01',
             'valid_to' => null,
             'source_kind' => 'official_document',
-            'source_reference' => 'synthetic:full-flow-health-account',
+            'source_reference' => '',
             'verified_on' => '2026-06-15',
         ], $this->actors[0]);
     }
@@ -278,7 +278,7 @@ trait PayrollFullFlowTrait
                 'valid_from' => '2026-01-01',
                 'valid_to' => null,
                 'source_kind' => 'official_document',
-                'source_reference' => "synthetic:full-flow-tax-account:{$kind}",
+                'source_reference' => '',
                 'verified_on' => '2026-06-15',
             ], $this->actors[0]);
         }

@@ -225,7 +225,7 @@ final class JmhzReportReader
         }
 
         return [
-            'Soubor neodpovídá připnutému schématu JMHZ ' . $schema['package_key']
+            'Soubor neodpovídá předepsanému schématu JMHZ ' . $schema['package_key']
             . ' (nejspíš jde o jinou verzi datové věty)' . $this->detail($errors)
             . '. Všechny odchylky leží v částech, ze kterých import nic nepřebírá '
             . '(ELDP, přehled pojistného, souhrnná vrstva), proto se soubor převzal s varováním.',

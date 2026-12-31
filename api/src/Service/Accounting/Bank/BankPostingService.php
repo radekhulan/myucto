@@ -2804,7 +2804,7 @@ final class BankPostingService
                 'amount'              => round(abs($amount), 2),
                 'description'         => $this->entryDescription($tx),
                 'note'                => ($learned['corrected'] ? 'corrected_from:#' : 'looks_like:#') . $learned['source_tx_id'],
-                'confidence'          => 0.50,
+                'confidence'          => ($learned['repetitions'] ?? 1) >= 3 ? 0.70 : 0.50,
                 'operation_type'      => OperationType::BANK_LEARNED,
             ]);
             return ['action' => 'suggested', 'reason' => 'learned', 'suggestion_id' => $res['id']];
@@ -4406,10 +4406,11 @@ final class BankPostingService
         if ($tx === null) {
             return null;
         }
-        $cands = $this->learnedCandidates($supplierId, $tx);
-        if (count($cands) < 1) {
+        $kontace = $this->history()->suggest($supplierId, $tx);
+        if ($kontace === null) {
             return null;
         }
+        $cands = $kontace['transactions'];
         // Aktivní pravidlo tx nechytá (jinak by hint duplikoval pravidlo).
         $direction = (float) $tx['amount'] > 0 ? 'incoming' : 'outgoing';
         $matchTx = $this->matchTxArray($supplierId, $tx);
@@ -4418,14 +4419,18 @@ final class BankPostingService
                 return null;
             }
         }
-        // Jediná distinctní 2-řádková kontace shodná napříč kandidáty.
-        $kontace = $this->distinctKontace($cands);
-        if ($kontace === null) {
-            return null;
-        }
         $amounts = array_map(static fn (array $c): float => abs((float) $c['amount']), $cands);
         $amounts[] = abs((float) $tx['amount']);
-        $vs = VariableSymbolNormalizer::digits((string) ($tx['variable_symbol'] ?? ''));
+        // Symbol patří do pravidla, jen když ho nesou všechny pohyby; jinak by další platbu nechytilo.
+        $symbols = array_unique(array_map(
+            static fn (array $c): string => VariableSymbolNormalizer::digits((string) ($c['variable_symbol'] ?? '')),
+            [...$cands, $tx],
+        ));
+        $vs = count($symbols) === 1 ? reset($symbols) : '';
+        $message = $this->commonMessagePrefix($cands, $tx);
+        if (AccountNumberNormalizer::normalize((string) ($tx['counterparty_account'] ?? '')) === '' && $vs === '' && $message === null) {
+            return null;
+        }
 
         return [
             'previous_count' => count($cands),
@@ -4436,7 +4441,7 @@ final class BankPostingService
                     ? AccountNumberNormalizer::normalize((string) $tx['counterparty_account']) : null,
                 'counterparty_bank'    => $tx['counterparty_bank'] !== null ? (string) $tx['counterparty_bank'] : null,
                 'variable_symbol'      => $vs !== '' ? $vs : null,
-                'message_contains'     => $this->commonMessagePrefix($cands, $tx),
+                'message_contains'     => $message,
                 'amount_min'           => floor(min($amounts) * 0.9),
                 'amount_max'           => ceil(max($amounts) * 1.1),
                 'debit_account_code'   => $kontace['debit_account_code'],
@@ -4447,8 +4452,8 @@ final class BankPostingService
     }
 
     /**
-     * Learned kontace pro suggestion po importu (§4.3): jediná distinctní 2-řádková
-     * kontace mezi předchozími zaúčtovanými tx (mimo saldokonto).
+     * Learned kontace pro suggestion po importu (§4.3): přednost má ruční oprava, pak
+     * {@see BankPostingHistory} (mimo saldokonto).
      *
      * @param array<string,mixed> $tx
      * @return array{debit_account_code:string, credit_account_code:string, source_tx_id:int, corrected:bool}|null
@@ -4475,23 +4480,22 @@ final class BankPostingService
             }
             return $kontace + ['source_tx_id' => (int) $corrected[0]['tx_id'], 'corrected' => true];
         }
-        $cands = $this->learnedCandidates($supplierId, $tx);
-        if ($cands === []) {
-            return null;
-        }
-        $kontace = $this->distinctKontace($cands);
-        if ($kontace === null) {
-            return null;
-        }
-        // Obranná pojistka: learned s účtem na blacklistu se nevytvoří.
-        foreach ([$kontace['debit_account_code'], $kontace['credit_account_code']] as $code) {
-            foreach (self::SALDO_BLACKLIST as $prefix) {
-                if (str_starts_with($code, $prefix)) {
-                    return null;
-                }
-            }
-        }
-        return $kontace + ['source_tx_id' => (int) $cands[0]['tx_id'], 'corrected' => false];
+        $history = $this->history()->suggest($supplierId, $tx);
+        return $history === null ? null : $history + ['corrected' => false];
+    }
+
+    /** Zná historie firmy na pohyb odpověď, která má přednost před návrhem AI? */
+    public function knowsFromHistory(int $supplierId, int $txId): bool
+    {
+        $tx = $this->loadTx($txId);
+        return $tx !== null && $this->findLearnedKontace($supplierId, $tx) !== null;
+    }
+
+    private ?BankPostingHistory $postingHistory = null;
+
+    private function history(): BankPostingHistory
+    {
+        return $this->postingHistory ??= new BankPostingHistory($this->db);
     }
 
     /** @param array<string,mixed> $tx */
@@ -4709,93 +4713,6 @@ final class BankPostingService
             $out[] = $row;
         }
         return $out;
-    }
-
-    /**
-     * Kandidáti učení: zaúčtované bank tx stejného směru a protiúčtu (H2b: jen z
-     * ne-matched zdrojových tx), ≤400 dnů zpět, limit 6, VS musí sedět (má-li obě).
-     *
-     * @param array<string,mixed> $tx
-     * @return list<array<string,mixed>>
-     */
-    private function learnedCandidates(int $supplierId, array $tx): array
-    {
-        $account = $tx['counterparty_account'] !== null ? (string) $tx['counterparty_account'] : '';
-        if ($account === '') {
-            return [];
-        }
-        $direction = (float) $tx['amount'] > 0 ? 'incoming' : 'outgoing';
-        $sign = $direction === 'incoming' ? '> 0' : '< 0';
-        $stmt = $this->db->pdo()->prepare(
-            "SELECT je.id AS entry_id, bt.id AS tx_id, bt.amount, bt.counterparty_account,
-                    bt.counterparty_bank, bt.variable_symbol, bt.description
-               FROM journal_entries je
-               JOIN bank_transactions bt ON bt.id = je.source_id
-               JOIN bank_statements bs ON bs.id = bt.statement_id
-              WHERE je.supplier_id = ? AND je.source_type = 'bank' AND je.reversed_by IS NULL
-                AND bt.id <> ? AND bt.amount {$sign}
-                AND bt.match_status NOT IN ('auto_exact','auto_partial','manual')
-                AND je.posted_at >= (NOW() - INTERVAL 400 DAY)
-              ORDER BY je.posted_at DESC
-              LIMIT 6"
-        );
-        $stmt->execute([$supplierId, (int) $tx['id']]);
-        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
-
-        $txVs = VariableSymbolNormalizer::digits((string) ($tx['variable_symbol'] ?? ''));
-        $out = [];
-        foreach ($rows as $r) {
-            if (!AccountNumberNormalizer::equals($account, (string) ($r['counterparty_account'] ?? ''))) {
-                continue;
-            }
-            if ($tx['counterparty_bank'] !== null && $r['counterparty_bank'] !== null
-                && (string) $tx['counterparty_bank'] !== (string) $r['counterparty_bank']) {
-                continue;
-            }
-            $candVs = VariableSymbolNormalizer::digits((string) ($r['variable_symbol'] ?? ''));
-            if ($txVs !== '' && $candVs !== '' && $txVs !== $candVs) {
-                continue;
-            }
-            $r['lines'] = $this->journal->linesForEntry((int) $r['entry_id'], $supplierId);
-            $out[] = $r;
-        }
-        return $out;
-    }
-
-    /**
-     * Jediná distinctní 2-řádková kontace napříč kandidáty, jinak null.
-     *
-     * @param list<array<string,mixed>> $cands
-     * @return array{debit_account_code:string, credit_account_code:string}|null
-     */
-    private function distinctKontace(array $cands): ?array
-    {
-        $seen = [];
-        $result = null;
-        foreach ($cands as $c) {
-            $lines = $c['lines'] ?? [];
-            if (count($lines) !== 2) {
-                return null; // složený zápis → nedeterministické
-            }
-            $debit = null;
-            $credit = null;
-            foreach ($lines as $l) {
-                $code = $this->accountCode((int) $l['account_id']);
-                if ($l['side'] === 'debit') {
-                    $debit = $code;
-                } else {
-                    $credit = $code;
-                }
-            }
-            if ($debit === null || $credit === null) {
-                return null;
-            }
-            [$debit, $credit] = self::genericBankLeg($debit, $credit);
-            $key = $debit . '/' . $credit;
-            $seen[$key] = true;
-            $result = ['debit_account_code' => $debit, 'credit_account_code' => $credit];
-        }
-        return count($seen) === 1 ? $result : null;
     }
 
     /**

@@ -424,7 +424,7 @@ onMounted(load)
               <tr v-for="row in dpz.months" :key="row.month" class="border-b border-neutral-100">
                 <td class="px-2 py-2 text-neutral-700">
                   <span class="inline-flex flex-wrap items-center gap-1">
-                    {{ row.month }}
+                    {{ monthOptions[row.month - 1]?.label }}
                     <span
                       v-if="row.taken_over"
                       class="whitespace-nowrap rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600"

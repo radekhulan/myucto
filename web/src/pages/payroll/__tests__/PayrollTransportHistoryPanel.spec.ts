@@ -6,6 +6,7 @@ vi.mock('@/composables/useSessionAwarePolling', () => ({ useSessionAwarePolling:
 const m = vi.hoisted(() => ({
   jmhzTransportHistory: vi.fn(),
   pollJmhzTransportAttempt: vi.fn(),
+  jmhzTransportStoredProtocol: vi.fn(),
   closeJmhzTransportAttempt: vi.fn(),
   reverifyJmhzProtocol: vi.fn(),
   cancelJmhzSubmission: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock('@/api/payroll', () => ({
   payrollApi: {
     jmhzTransportHistory: m.jmhzTransportHistory,
     pollJmhzTransportAttempt: m.pollJmhzTransportAttempt,
+    jmhzTransportStoredProtocol: m.jmhzTransportStoredProtocol,
     closeJmhzTransportAttempt: m.closeJmhzTransportAttempt,
     reverifyJmhzProtocol: m.reverifyJmhzProtocol,
     cancelJmhzSubmission: m.cancelJmhzSubmission,
@@ -174,6 +176,7 @@ function protocol(overrides: Record<string, unknown> = {}) {
 
 describe('PayrollTransportHistoryPanel', () => {
   beforeEach(() => {
+    m.jmhzTransportStoredProtocol.mockReset().mockRejectedValue(new Error('bez protokolu'))
     vi.clearAllMocks()
     m.canWrite.mockReturnValue(true)
     m.testAllowed = true
@@ -263,6 +266,100 @@ describe('PayrollTransportHistoryPanel', () => {
       .map(node => node.attributes('data-test'))
     expect(numbers).toEqual(['transport-attempt-3', 'transport-attempt-2'])
     expect(wrapper.find('[data-test="transport-group-71"]').exists()).toBe(true)
+  })
+
+  function registration(overrides: Record<string, unknown> = {}) {
+    return attempt({
+      agenda_code: 'REGZEC25',
+      registration_action: 'A1',
+      subject_reference: 'payroll_employment:1',
+      subject_label: 'Jana Zkušební',
+      subject_employee_id: 501,
+      period_start: '2026-07-24',
+      period_end: '2026-08-01',
+      ...overrides,
+    })
+  }
+
+  it('přihláška ukáže jméno a den nástupu a stojí v měsíci události', async () => {
+    m.jmhzTransportHistory.mockResolvedValue({ environment: 'production', attempts: [registration()] })
+    const wrapper = mount(PayrollTransportHistoryPanel)
+    await flushPromises()
+
+    const card = wrapper.get('[data-test="transport-group-70"]')
+    expect(card.text()).toContain('payroll.submissions.queue.registration_action.A1')
+    expect(card.text()).toContain('Jana Zkušební')
+    expect(card.text()).toContain('payroll.submissions.transport.group.event_on')
+    expect(wrapper.text()).toContain('payroll.submissions.transport.imported.period 8 2026')
+    expect(wrapper.text()).not.toContain('payroll.submissions.transport.imported.period 7 2026')
+  })
+
+  it('přijaté přihlášce nenabídne storno ani opravu měsíčního hlášení', async () => {
+    m.jmhzTransportHistory.mockResolvedValue({
+      environment: 'production',
+      attempts: [
+        registration({ id: 1, submission_id: 70, status: 'completed' }),
+        attempt({ id: 2, submission_id: 71, status: 'completed' }),
+      ],
+    })
+    const wrapper = mount(PayrollTransportHistoryPanel)
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="transport-cancel-71"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="transport-correct-71"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="transport-cancel-70"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="transport-correct-70"]').exists()).toBe(false)
+  })
+
+  it('odmítnuté podání ukáže důvod rovnou z uloženého protokolu', async () => {
+    const rejected = registration({ status: 'completed', submission_status: 'rejected' })
+    m.jmhzTransportHistory.mockResolvedValue({ environment: 'test', attempts: [rejected] })
+    m.jmhzTransportStoredProtocol.mockResolvedValue({
+      attempt: rejected, acknowledgement: null, settled: true,
+      report: { status: 'Rejected', errors: [{
+        code: 999, origin: 'platform', message: 'je nutné použít REGZEC2027', control_id: null, control: null,
+        remediation: null, form_guid: null, ik_mpsv: null, id_ppv: null, test_environment_form_2027: true,
+      }] },
+    })
+    const wrapper = mount(PayrollTransportHistoryPanel)
+    await flushPromises()
+
+    expect(m.pollJmhzTransportAttempt).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-test="transport-report-1"]').text()).toContain('je nutné použít REGZEC2027')
+    expect(wrapper.find('[data-test="transport-report-test-form-1-0"]').exists()).toBe(true)
+  })
+
+  it('u překryvu s evidovaným vztahem řekne, které ID PPV zapsat', async () => {
+    const rejected = registration({ status: 'completed', submission_status: 'rejected' })
+    m.jmhzTransportHistory.mockResolvedValue({ environment: 'test', attempts: [rejected] })
+    m.jmhzTransportStoredProtocol.mockResolvedValue({
+      attempt: rejected, acknowledgement: null, settled: true,
+      report: { status: 'Rejected', errors: [{
+        code: 103901604, origin: 'platform', message: 'Období trvání PV se překrývá', control_id: null, control: null,
+        remediation: null, form_guid: null, ik_mpsv: null, id_ppv: null, existing_employment_id: '4002831095294',
+      }] },
+    })
+    const wrapper = mount(PayrollTransportHistoryPanel)
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="transport-report-existing-1-0"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="transport-report-uncatalogued-1-0"]').exists()).toBe(false)
+  })
+
+  it('odmítnutou přihlášku neschová přijatá přihláška jiného zaměstnance', async () => {
+    m.jmhzTransportHistory.mockResolvedValue({
+      environment: 'production',
+      attempts: [
+        registration({ id: 3, submission_id: 72, subject_reference: 'payroll_employment:3' }),
+        registration({ id: 2, submission_id: 71, submission_status: 'rejected', subject_reference: 'payroll_employment:2' }),
+        registration({ id: 1, submission_id: 70, submission_status: 'rejected', subject_reference: 'payroll_employment:3' }),
+      ],
+    })
+    const wrapper = mount(PayrollTransportHistoryPanel)
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="transport-group-71"]').attributes('data-zone')).toBe('current')
+    expect(wrapper.find('[data-test="transport-group-70"]').exists()).toBe(false)
   })
 
   // Ostré odeslání se ptá; dialog se teleportuje do <body>, ne do wrapperu.

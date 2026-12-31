@@ -26,6 +26,7 @@ function flagLabel(flag: string): string {
     : flag === 'overpayment' ? props.candidate.overpayment_amount
       : null
   return t(`bank.match_flag.${flag}`, {
+    n: props.candidate.invoice_ids?.length ?? 1,
     amount: rawAmount === null ? '—' : formatMoney(rawAmount, props.candidate.display.currency),
   })
 }
@@ -37,7 +38,7 @@ function flagLabel(flag: string): string {
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-1.5">
-          <span class="font-mono text-sm text-neutral-800 whitespace-nowrap">{{ candidate.display.ref || '—' }}</span>
+          <span class="font-mono text-sm text-neutral-800 break-words">{{ candidate.display.ref || '—' }}</span>
           <span v-if="candidate.recommended" data-test="match-candidate-recommended" :title="t('bank.match_v2.recommended_hint')"
             class="text-[10px] uppercase px-1.5 py-0.5 rounded font-semibold bg-success-50 text-success-700">{{ t('bank.match_v2.recommended') }}</span>
           <span v-if="candidate.display.paid" data-test="match-candidate-paid"

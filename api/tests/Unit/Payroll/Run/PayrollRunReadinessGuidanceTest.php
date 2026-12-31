@@ -71,6 +71,18 @@ final class PayrollRunReadinessGuidanceTest extends TestCase
         self::assertStringContainsString('opravnou revizi', $guidance['message']);
     }
 
+    public function testMonthlyEnforcementEvidenceLinksToTheMonthlySection(): void
+    {
+        self::assertSame(
+            '/payroll/enforcement?person=42&section=monthly',
+            PayrollRunIssueGuidance::describe('claim_register_evidence_incomplete', 42)['remediation_path'],
+        );
+        self::assertSame(
+            '/payroll/enforcement?person=42',
+            PayrollRunIssueGuidance::describe('claim:7:delivery_date_missing', 42)['remediation_path'],
+        );
+    }
+
     public function testGroupedFindingsKeepEachAffectedRelationshipAndDestination(): void
     {
         $first = new PayrollRunValidation('warning', 'time_month_missing', 'employment', 11, 'Vztah první nemá docházku.', '/payroll/time?employment=11');

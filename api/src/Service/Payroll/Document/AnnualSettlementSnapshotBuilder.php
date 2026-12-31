@@ -77,7 +77,7 @@ final class AnnualSettlementSnapshotBuilder
     ): array {
         if (!$this->db->pdo()->inTransaction()) {
             throw new \LogicException(
-                'Snapshot ročního zúčtování vyžaduje aktivní transakci.',
+                'Podklad ročního zúčtování vyžaduje aktivní transakci.',
             );
         }
         if (!$result->performed) {
@@ -375,13 +375,13 @@ final class AnnualSettlementSnapshotBuilder
     private static function object(mixed $value, string $field): array
     {
         if (!is_array($value) || array_is_list($value)) {
-            throw new \DomainException("Snapshot ročního zúčtování: {$field} není objekt.");
+            throw new \DomainException("Podklad ročního zúčtování: {$field} není objekt.");
         }
 
         $result = [];
         foreach ($value as $key => $item) {
             if (!is_string($key)) {
-                throw new \DomainException("Snapshot ročního zúčtování: {$field} má neplatný klíč.");
+                throw new \DomainException("Podklad ročního zúčtování: {$field} má neplatný klíč.");
             }
             $result[$key] = $item;
         }
@@ -608,7 +608,7 @@ final class AnnualSettlementSnapshotBuilder
     private static function stringValue(mixed $value, string $field): string
     {
         if (!is_string($value)) {
-            throw new \DomainException("Snapshot ročního zúčtování: {$field} není text.");
+            throw new \DomainException("Podklad ročního zúčtování: {$field} není text.");
         }
 
         return $value;
@@ -622,7 +622,7 @@ final class AnnualSettlementSnapshotBuilder
         if (is_string($value) && preg_match('/^[1-9][0-9]*$/D', $value) === 1) {
             return (int) $value;
         }
-        throw new \DomainException("Snapshot ročního zúčtování: {$field} není kladné celé číslo.");
+        throw new \DomainException("Podklad ročního zúčtování: {$field} není kladné celé číslo.");
     }
 
     private static function integerValue(mixed $value, string $field): int
@@ -633,7 +633,7 @@ final class AnnualSettlementSnapshotBuilder
         if (is_string($value) && preg_match('/^-?[0-9]+$/D', $value) === 1) {
             return (int) $value;
         }
-        throw new \DomainException("Snapshot ročního zúčtování: {$field} není celé číslo.");
+        throw new \DomainException("Podklad ročního zúčtování: {$field} není celé číslo.");
     }
 
     /** @return list<int> */

@@ -33,7 +33,7 @@ final class PayslipDocumentSnapshotMapper
     {
         if (($snapshot['schema_version'] ?? null) !== 'payroll-run-input.v2') {
             throw new \DomainException(
-                'Snapshot výplatní pásky vyžaduje vstup payroll-run-input.v2.',
+                'Podklad výplatní pásky vyžaduje vstup payroll-run-input.v2.',
             );
         }
         $statutory = $this->object($result['statutory'] ?? null, 'zákonný výsledek');
@@ -43,17 +43,17 @@ final class PayslipDocumentSnapshotMapper
 
         $employer = $this->object(
             $snapshot['employer'] ?? null,
-            'zmrazená identita zaměstnavatele',
+            'uložená identita zaměstnavatele',
         );
         $snapshotPeople = $this->indexPeople(
-            $this->rows($snapshot['people'] ?? null, 'zmrazené osoby'),
+            $this->rows($snapshot['people'] ?? null, 'uložené osoby'),
             true,
         );
         $people = $this->rows($result['people'] ?? null, 'výsledky osob');
         $resultPeople = $this->indexPeople($people, false);
         if (array_keys($snapshotPeople) !== array_keys($resultPeople)) {
             throw new \DomainException(
-                'Výsledek nemá právě jednu vypočtenou osobu pro každou zmrazenou osobu.',
+                'Výsledek nemá právě jednu vypočtenou osobu pro každou uloženou osobu.',
             );
         }
         foreach ($people as $person) {
@@ -128,7 +128,7 @@ final class PayslipDocumentSnapshotMapper
     ): array {
         $employee = $this->object(
             $personSnapshot['employee'] ?? null,
-            'zmrazená osoba',
+            'uložená osoba',
         );
         $employeeId = $this->positiveInt($employee, 'id');
         if ($employeeId !== $this->positiveInt($personResult, 'employee_id')) {
@@ -183,7 +183,7 @@ final class PayslipDocumentSnapshotMapper
             $personResult,
             $this->object(
                 $employer['accounting_accounts'] ?? null,
-                'zmrazené účetní předkontace zaměstnavatele',
+                'uložené účetní předkontace zaměstnavatele',
             ),
         );
         $netCash = $this->nonNegativeInt($net, 'cash_income_minor_units');
@@ -307,7 +307,7 @@ final class PayslipDocumentSnapshotMapper
 
         $accounts = $this->object(
             $employer['accounting_accounts'] ?? null,
-            'zmrazené účetní předkontace zaměstnavatele',
+            'uložené účetní předkontace zaměstnavatele',
         );
         $employerHealth = $this->nonNegativeInt(
             $health,
@@ -390,15 +390,15 @@ final class PayslipDocumentSnapshotMapper
         $snapshotEmployments = [];
         foreach ($this->rows(
             $personSnapshot['employments'] ?? null,
-            'zmrazené pracovní vztahy',
+            'uložené pracovní vztahy',
         ) as $employmentSnapshot) {
             $employment = $this->object(
                 $employmentSnapshot['employment'] ?? null,
-                'zmrazený pracovní vztah',
+                'uložený pracovní vztah',
             );
             $employmentId = $this->positiveInt($employment, 'id');
             if (isset($snapshotEmployments[$employmentId])) {
-                throw new \DomainException('Zmrazené pracovní vztahy nejsou jednoznačné.');
+                throw new \DomainException('Uložené pracovní vztahy nejsou jednoznačné.');
             }
             $snapshotEmployments[$employmentId] = $employmentSnapshot;
         }
@@ -442,7 +442,7 @@ final class PayslipDocumentSnapshotMapper
                     : $this->positiveInt($input, 'id');
                 if (isset($inputs[$inputId])) {
                     throw new \DomainException(
-                        "Zmrazené vstupy vztahu {$employmentId} nejsou jednoznačné.",
+                        "Uložené vstupy vztahu {$employmentId} nejsou jednoznačné.",
                     );
                 }
                 $inputs[$inputId] = $input;
@@ -483,7 +483,7 @@ final class PayslipDocumentSnapshotMapper
                     $inputId,
                 );
                 $incomeLines[] = new PayslipLine(
-                    $this->requiredText($component, 'name'),
+                    $this->incomeLabel($component, $input, $inputs, $relationType),
                     $sourceAmount,
                     $split->basis,
                     $split->exemptMinorUnits,
@@ -582,7 +582,7 @@ final class PayslipDocumentSnapshotMapper
         $agreements = [];
         foreach ($this->rows(
             $personSnapshot['deduction_agreements'] ?? null,
-            'zmrazené dohody o srážkách',
+            'uložené dohody o srážkách',
         ) as $agreement) {
             $id = $this->positiveInt($agreement, 'id');
             if (isset($agreements[$id])) {
@@ -595,14 +595,14 @@ final class PayslipDocumentSnapshotMapper
             $reference = $this->requiredText($deduction, 'deduction_reference');
             if (preg_match('/^agreement:([1-9][0-9]*)$/D', $reference, $match) !== 1) {
                 throw new \DomainException(
-                    "Srážka {$reference} nemá zmrazenou dohodu.",
+                    "Srážka {$reference} nemá uloženou dohodu.",
                 );
             }
             $agreementId = (int) $match[1];
             $agreement = $agreements[$agreementId] ?? null;
             if ($agreement === null) {
                 throw new \DomainException(
-                    "Srážka {$reference} nemá zmrazenou dohodu.",
+                    "Srážka {$reference} nemá uloženou dohodu.",
                 );
             }
             $amount = $this->nonNegativeInt($deduction, 'applied_minor_units');
@@ -619,7 +619,7 @@ final class PayslipDocumentSnapshotMapper
             'deducted_minor_units',
         )) {
             throw new \DomainException(
-                'Součet zmrazených srážek nesouhlasí s čistou mzdou.',
+                'Součet uložených srážek nesouhlasí s čistou mzdou.',
             );
         }
         $enforcement = $this->object(
@@ -815,7 +815,7 @@ final class PayslipDocumentSnapshotMapper
         foreach ($people as $person) {
             $employeeId = $snapshot
                 ? $this->positiveInt(
-                    $this->object($person['employee'] ?? null, 'zmrazená osoba'),
+                    $this->object($person['employee'] ?? null, 'uložená osoba'),
                     'id',
                 )
                 : $this->positiveInt($person, 'employee_id');
@@ -875,6 +875,46 @@ final class PayslipDocumentSnapshotMapper
             'currency' => $document->currency,
             'income_detail_status' => $document->incomeDetailStatus,
         ];
+    }
+
+    /**
+     * Výchozí číselník má jednu složku pro mzdu i odměnu z dohody a přesčas
+     * měsíčně placeného nese hodinová mzda. Vlastní název složky se nemění.
+     *
+     * @param array<string,mixed> $component
+     * @param array<string,mixed> $input
+     * @param array<int|string,array<string,mixed>> $inputs
+     */
+    private function incomeLabel(array $component, array $input, array $inputs, string $relationType): string
+    {
+        $name = $this->requiredText($component, 'name');
+        $code = $component['code'] ?? null;
+        if (($code === 'MZDA_MESICNI' && $name === 'Základní měsíční mzda')
+            || ($code === 'MZDA_HODINOVA' && $name === 'Základní hodinová mzda')
+        ) {
+            if ($relationType === 'dpp' || $relationType === 'dpc') {
+                return 'Odměna z dohody';
+            }
+            if ($relationType === 'statutory_body') {
+                return 'Odměna za výkon funkce';
+            }
+        }
+        $quantity = $input['quantity_milliunits'] ?? null;
+        if ($code !== 'MZDA_HODINOVA' || $name !== 'Základní hodinová mzda'
+            || $quantity === null || isset($input['hourly_calculation'])
+        ) {
+            return $name;
+        }
+        $monthlyPaid = false;
+        $overtime = false;
+        foreach ($inputs as $other) {
+            $otherCode = $other['component']['code'] ?? null;
+            $monthlyPaid = $monthlyPaid || $otherCode === 'MZDA_MESICNI';
+            $overtime = $overtime || ($otherCode === 'PRIPLATEK_PRESCAS'
+                && ($other['quantity_milliunits'] ?? null) === $quantity);
+        }
+
+        return $monthlyPaid && $overtime ? 'Mzda za práci přesčas' : $name;
     }
 
     private function relationLabel(string $relationType): string

@@ -7,6 +7,7 @@ import {
   type PayrollEmployment,
   type PayrollEmploymentTermsPayload,
   type PayrollPerson,
+  type PayrollPersonIdentityHistory,
   type PayrollPersonProfile,
   type PayrollPersonProfilePayload,
   type PayrollPersonIdentifierType,
@@ -22,6 +23,7 @@ import { useToast } from '@/composables/useToast'
 import { employmentCodeLabel, isValidPersonalNumber, personalNumberLabel, todayIso } from './employmentLifecycleUi'
 import PayrollPersonContactQuickFields from './PayrollPersonContactQuickFields.vue'
 import PayrollPersonIdentityQuickFields from './PayrollPersonIdentityQuickFields.vue'
+import PayrollPersonRegistrationQuickFields from './PayrollPersonRegistrationQuickFields.vue'
 import { addDaysIso } from '@/utils/date'
 import DateInput from '@/components/ui/DateInput.vue'
 import { usePersonCardSaveSection } from './personCardSave'
@@ -45,6 +47,12 @@ interface QuickEditForm {
   vcp: string
   foreign_tax_identifier: string
   health_insurance_number: string
+  birth_surname: string
+  birth_date: string
+  birth_place: string
+  birth_country_code: string
+  citizenship_country_code: string
+  sex: string
   street_line: string
   city: string
   postal_code: string
@@ -87,6 +95,12 @@ const form = reactive<QuickEditForm>({
   vcp: '',
   foreign_tax_identifier: '',
   health_insurance_number: '',
+  birth_surname: '',
+  birth_date: '',
+  birth_place: '',
+  birth_country_code: '',
+  citizenship_country_code: '',
+  sex: '',
   street_line: '',
   city: '',
   postal_code: '',
@@ -130,6 +144,15 @@ const currentIdentity = computed(() => {
   const rows = profile.value?.identity_history ?? []
   return rows.find(row => row.effective_to === null) ?? null
 })
+const registrationIncomplete = computed(() => {
+  const identity = currentIdentity.value
+  return !identity?.birth_surname_masked
+    || !identity.birth_date
+    || !identity.birth_place
+    || !identity.birth_country_code
+    || !identity.citizenship_country_code
+    || !identity.sex
+})
 const residenceAddress = computed(() => {
   const rows = profile.value?.addresses.filter(row => row.address_type === 'residence') ?? []
   return rows.find(row => row.effective_to === null) ?? null
@@ -144,6 +167,11 @@ function identifierValue(type: PayrollPersonIdentifierType): string {
   const masked = profile.value?.identifiers.find(row => row.identifier_type === type)
   return masked?.value_masked ?? '—'
 }
+
+const shownIdentifier = computed<'birth_number' | 'ecp'>(() => {
+  const types = profile.value?.identifiers.map(row => row.identifier_type) ?? []
+  return !types.includes('birth_number') && types.includes('ecp') ? 'ecp' : 'birth_number'
+})
 
 function contactValue(type: 'email' | 'phone'): string {
   const contact = preferredContact(type)
@@ -247,6 +275,12 @@ function hydrate(
   form.vcp = ''
   form.foreign_tax_identifier = ''
   form.health_insurance_number = ''
+  form.birth_surname = ''
+  form.birth_date = identity?.birth_date ?? ''
+  form.birth_place = identity?.birth_place ?? ''
+  form.birth_country_code = identity?.birth_country_code ?? ''
+  form.citizenship_country_code = identity?.citizenship_country_code ?? ''
+  form.sex = identity?.sex ?? ''
   form.street_line = ''
   form.city = ''
   form.postal_code = ''
@@ -333,6 +367,16 @@ function profilePayload(): PayrollPersonProfilePayload {
     && identity.last_name !== null
     && identity.effective_from < changeDate
   const createIdentityVersion = identity === null || appendIdentityVersion
+  const birthSurname = optionalText(form.birth_surname)
+  // Oprava, ne nová skutečnost: platí i pro verzi, kterou změna jména ukončuje.
+  const registrationFields = {
+    ...(birthSurname !== undefined ? { birth_surname: birthSurname } : {}),
+    birth_date: optionalText(form.birth_date) ?? null,
+    birth_place: optionalText(form.birth_place) ?? null,
+    birth_country_code: optionalText(form.birth_country_code) ?? null,
+    citizenship_country_code: optionalText(form.citizenship_country_code) ?? null,
+    sex: (optionalText(form.sex) ?? null) as PayrollPersonIdentityHistory['sex'],
+  }
 
   return {
     row_version: value.row_version,
@@ -364,6 +408,7 @@ function profilePayload(): PayrollPersonProfilePayload {
           birth_country_code: row.birth_country_code,
           citizenship_country_code: row.citizenship_country_code,
           sex: row.sex,
+          ...(row.id === identity?.id ? registrationFields : {}),
           effective_from: row.effective_from,
           effective_to: row.id === identity?.id && appendIdentityVersion
             ? previousDayIso(changeDate)
@@ -376,14 +421,10 @@ function profilePayload(): PayrollPersonProfilePayload {
           last_name: form.last_name.trim(),
           title_prefix: identity?.title_prefix ?? null,
           title_suffix: identity?.title_suffix ?? null,
-          ...(identity?.birth_surname_masked
+          ...(identity?.birth_surname_masked && birthSurname === undefined
             ? { birth_surname_source_id: identity.id }
             : {}),
-          birth_date: identity?.birth_date ?? null,
-          birth_place: identity?.birth_place ?? null,
-          birth_country_code: identity?.birth_country_code ?? null,
-          citizenship_country_code: identity?.citizenship_country_code ?? null,
-          sex: identity?.sex ?? null,
+          ...registrationFields,
           effective_from: changeDate,
           effective_to: null,
         }]
@@ -677,8 +718,8 @@ onMounted(load)
         <dd class="mt-0.5 text-sm text-neutral-900">{{ profile.full_name || '—' }}</dd>
       </div>
       <div>
-        <dt class="text-xs font-medium text-neutral-500">{{ t('payroll.people.quick_edit.birth_number') }}</dt>
-        <dd class="mt-0.5 text-sm text-neutral-900" data-test="read-birth-number">{{ identifierValue('birth_number') }}</dd>
+        <dt class="text-xs font-medium text-neutral-500">{{ t(`payroll.people.quick_edit.${shownIdentifier}`) }}</dt>
+        <dd class="mt-0.5 text-sm text-neutral-900" data-test="read-birth-number">{{ identifierValue(shownIdentifier) }}</dd>
       </div>
       <div class="sm:col-span-2 lg:col-span-1">
         <dt class="text-xs font-medium text-neutral-500">{{ t('payroll.people.quick_edit.residence') }}</dt>
@@ -734,6 +775,18 @@ onMounted(load)
         v-model:foreign-tax-identifier="form.foreign_tax_identifier"
         v-model:health-insurance-number="form.health_insurance_number"
         :identifiers="profile.identifiers"
+        :disabled="!canWrite || saving"
+      />
+
+      <PayrollPersonRegistrationQuickFields
+        v-model:birth-surname="form.birth_surname"
+        v-model:birth-date="form.birth_date"
+        v-model:birth-place="form.birth_place"
+        v-model:birth-country="form.birth_country_code"
+        v-model:citizenship="form.citizenship_country_code"
+        v-model:sex="form.sex"
+        :birth-surname-masked="currentIdentity?.birth_surname_masked ?? null"
+        :incomplete="registrationIncomplete"
         :disabled="!canWrite || saving"
       />
 

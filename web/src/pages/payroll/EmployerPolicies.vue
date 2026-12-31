@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { formatDate } from '@/composables/useFormat'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { isAxiosError } from 'axios'
 import { useI18n } from 'vue-i18n'
 import {
@@ -33,6 +33,7 @@ const toast = useToast()
 const loading = ref(true)
 const saving = ref(false)
 const editorOpen = ref(false)
+const editorSection = ref<HTMLElement | null>(null)
 const editingId = ref<number | null>(null)
 const policies = ref<PayrollEmployerPolicy[]>([])
 /** Datum, odkdy firma vede mzdy — výchozí účinnost úplně první politiky. */
@@ -372,6 +373,11 @@ function currentEffectivePolicy(): SurchargeFields | null {
   return current === undefined ? null : surchargesOf(current)
 }
 
+function openEditor() {
+  editorOpen.value = true
+  void nextTick(() => editorSection.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }))
+}
+
 function openNew() {
   editingId.value = null
   form.value = {
@@ -395,7 +401,7 @@ function openNew() {
   saveError.value = ''
   conflict.value = false
   showValidation.value = false
-  editorOpen.value = true
+  openEditor()
 }
 
 function edit(policy: PayrollEmployerPolicy) {
@@ -423,7 +429,7 @@ function edit(policy: PayrollEmployerPolicy) {
   saveError.value = ''
   conflict.value = false
   showValidation.value = false
-  editorOpen.value = true
+  openEditor()
 }
 
 async function load(): Promise<boolean> {
@@ -827,6 +833,7 @@ onMounted(async () => {
 
     <section
       v-if="editorOpen"
+      ref="editorSection"
       class="rounded-xl border border-payroll-500/30 bg-payroll-50 p-4 shadow-sm sm:p-6"
     >
       <div class="flex flex-wrap items-start justify-between gap-3">
@@ -898,6 +905,7 @@ onMounted(async () => {
             {{ t('payroll.employer.policies.payday_month') }}
           </span>
           <SearchableSelect
+            :aria-label="t('payroll.employer.policies.payday_month')"
             :model-value="form.payday_month_offset"
             :options="[
               { value: 0, label: t('payroll.employer.policies.payday_current_month') },
@@ -914,6 +922,7 @@ onMounted(async () => {
             {{ t('payroll.employer.policies.business_day_rule') }}
           </span>
           <SearchableSelect
+            :aria-label="t('payroll.employer.policies.business_day_rule')"
             :model-value="form.payday_business_day_rule"
             :options="businessDayOptions"
             :clearable="false"
@@ -927,6 +936,7 @@ onMounted(async () => {
             {{ t('payroll.employer.policies.rounding_mode') }}
           </span>
           <SearchableSelect
+            :aria-label="t('payroll.employer.policies.rounding_mode')"
             :model-value="form.balance_rounding_mode"
             :options="roundingOptions"
             :clearable="false"
@@ -940,6 +950,7 @@ onMounted(async () => {
             {{ t('payroll.employer.policies.home_office') }}
           </span>
           <SearchableSelect
+            :aria-label="t('payroll.employer.policies.home_office')"
             :model-value="form.home_office_policy"
             :options="optionalPolicyOptions"
             :clearable="false"
@@ -968,6 +979,7 @@ onMounted(async () => {
             {{ t('payroll.employer.policies.travel_expenses') }}
           </span>
           <SearchableSelect
+            :aria-label="t('payroll.employer.policies.travel_expenses')"
             :model-value="form.travel_expense_policy"
             :options="optionalPolicyOptions"
             :clearable="false"
@@ -1058,6 +1070,7 @@ onMounted(async () => {
             {{ t('payroll.employer.policies.delivery_channel') }}
           </span>
           <SearchableSelect
+            :aria-label="t('payroll.employer.policies.delivery_channel')"
             :model-value="form.delivery_channel"
             :options="deliveryOptions"
             :clearable="false"

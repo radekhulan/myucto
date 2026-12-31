@@ -10,6 +10,7 @@ use MyInvoice\Service\Payroll\Garnishment\EnforcementCaseCommand;
 use MyInvoice\Service\Payroll\Garnishment\EnforcementCaseLifecycle;
 use MyInvoice\Service\Payroll\Garnishment\EnforcementTerminationNoticeService;
 use MyInvoice\Tests\Support\EnforcementRunFixtureTrait;
+use MyInvoice\Tests\Support\HiddenOuterTransaction;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
@@ -54,9 +55,22 @@ final class PayrollEnforcementEmploymentExitFlowTest extends TestCase
         $enforcement = $this->service(PayrollEnforcementRepository::class);
 
         // Dokud poměr trvá, oznámení se nevystavuje.
-        self::assertNotNull($notices->overview($this->supplierId, $caseId)['blocked_reason']);
+        $blocked = (string) $notices->overview($this->supplierId, $caseId)['blocked_reason'];
+        self::assertStringContainsString('stále pracuje', $blocked);
+        self::assertStringNotContainsString('jiném vztahu', $blocked);
 
         $this->endEmployment('2026-06-30');
+
+        // Skončení evidované předem oznámení ještě neodemkne.
+        $setEnd = $this->db->pdo()->prepare('UPDATE payroll_employments SET end_date = ? WHERE id = ?');
+        $future = new \DateTimeImmutable('+40 days');
+        $setEnd->execute([$future->format('Y-m-d'), $this->employmentId]);
+        self::assertStringContainsString(
+            'skončí až ' . $future->format('j. n. Y'),
+            (string) $notices->overview($this->supplierId, $caseId)['blocked_reason'],
+        );
+        $setEnd->execute(['2026-06-30', $this->employmentId]);
+
         // Kontakt vystavitele mzdových dokumentů (patička oznámení).
         $this->db->pdo()->prepare(
             'INSERT INTO payroll_employer_settings
@@ -93,7 +107,12 @@ final class PayrollEnforcementEmploymentExitFlowTest extends TestCase
             self::assertStringContainsString('oznámení', $exception->getMessage());
         }
 
-        $overview = $notices->overview($this->supplierId, $caseId);
+        HiddenOuterTransaction::install($this->db);
+        try {
+            $overview = $notices->overview($this->supplierId, $caseId);
+        } finally {
+            HiddenOuterTransaction::uninstall($this->db);
+        }
         self::assertNull($overview['blocked_reason']);
         self::assertSame('2026-07-07', $overview['preview']['due_on']);
         self::assertSame('999 EX 1/26', $overview['preview']['authority']['reference']);

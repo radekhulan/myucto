@@ -142,8 +142,15 @@ final readonly class PayrollSheetDocumentData
          * @var list<array<string,int|string|null>>
          */
         public array $takenOverMonths = [],
-        /** @var array{birth_date:?string,health_insurer:?string}|array{} */
+        /** @var array{birth_date?:?string,health_insurer?:?string,nonresident?:?array{country_code:string,tax_identifier:?string}} */
         public array $employeeExtras = [],
+        /**
+         * § 38j odst. 2 písm. d): osoby a důvody uznání slev. `null` u revizí,
+         * které údaj nenesou.
+         *
+         * @var ?list<array{reason:string,person:string,identifier:string,months:string,amount_minor_units:?int}>
+         */
+        public ?array $taxReliefs = null,
     ) {
         if (preg_match('/^[a-f0-9]{64}$/D', $sourceSnapshotSha256) !== 1) {
             throw new \InvalidArgumentException('Zdrojový otisk mzdového listu není platný.');
@@ -375,7 +382,9 @@ final readonly class PayrollSheetDocumentData
             'employee_extras' => [
                 'birth_date' => $this->employeeExtras['birth_date'] ?? null,
                 'health_insurer' => $this->employeeExtras['health_insurer'] ?? null,
+                'nonresident' => $this->employeeExtras['nonresident'] ?? null,
             ],
+            'tax_reliefs' => $this->taxReliefs,
             'period_label' => $this->periodLabel(),
             'taken_over_month_numbers' => array_map(
                 static fn (array $row): int => (int) $row['month'],

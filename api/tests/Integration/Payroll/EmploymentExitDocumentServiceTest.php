@@ -424,6 +424,41 @@ final class EmploymentExitDocumentServiceTest extends TestCase
         );
     }
 
+    /** Rozhodné období je 2. čtvrtletí 2026, vztah skončil 31. 7. 2026. */
+    #[\PHPUnit\Framework\Attributes\TestWith(['2026-06-01'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['2026-07-01'])]
+    public function testAverageEarningsCoverOnlyTheDurationOfTheEmployment(string $start): void
+    {
+        $this->startEmploymentOn($start, $start);
+
+        $statement = $this->service->readiness($this->supplierId, $this->employmentId)['average_earnings_statement'];
+
+        self::assertTrue($statement['available'], 'Blokátor: ' . (string) $statement['readiness_code']);
+    }
+
+    public function testAverageEarningsStillBlockedByGapWithinTheEmployment(): void
+    {
+        $this->startEmploymentOn('2026-05-01', '2026-06-01');
+
+        $statement = $this->service->readiness($this->supplierId, $this->employmentId)['average_earnings_statement'];
+
+        self::assertFalse($statement['available']);
+        self::assertSame('weekly_hours_evidence_missing', $statement['readiness_code']);
+    }
+
+    private function startEmploymentOn(string $start, string $termsFrom): void
+    {
+        $this->insertApprovedAverageEarningSnapshot(2026, 3);
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_employments SET start_date = ?, actual_start_date = ? WHERE supplier_id = ? AND id = ?',
+        )->execute([$start, $start, $this->supplierId, $this->employmentId]);
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_employment_terms
+                SET effective_from = ?, planned_start_on = ?, actual_start_on = ?
+              WHERE supplier_id = ? AND employment_id = ?',
+        )->execute([$termsFrom, $start, $start, $this->supplierId, $this->employmentId]);
+    }
+
     public function testAverageEarningsBlockedWhenWeeklyHoursAreMissing(): void
     {
         $this->insertApprovedAverageEarningSnapshot(2026, 3);

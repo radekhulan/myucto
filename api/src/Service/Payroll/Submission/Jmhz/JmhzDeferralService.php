@@ -323,7 +323,7 @@ final readonly class JmhzDeferralService
                 if ($live !== null) {
                     throw new JmhzXmlException(
                         'jmhz_deferral_regular_frozen',
-                        'Řádné hlášení za toto období je už zmrazené, odložení se do něj'
+                        'Řádné hlášení za toto období je už uzamčené, odložení se do něj'
                             . ' nepromítne. Vztah doplňte opravným hlášením.',
                     );
                 }
@@ -505,7 +505,7 @@ final readonly class JmhzDeferralService
         if ($binding === null) {
             throw new JmhzXmlException(
                 'jmhz_deferral_regular_missing',
-                'Řádné hlášení s odloženým vztahem ještě není zmrazené. Nejdřív podejte'
+                'Řádné hlášení s odloženým vztahem ještě není uzamčené. Nejdřív podejte'
                     . ' řádné hlášení, pak vztah doplňte opravou.',
             );
         }
