@@ -113,7 +113,7 @@ final class PayrollTaxStatementTest extends TestCase
         $this->seedMonth($this->supplierId, '2025-01-01', 1, 5_000_00, 0, 300_00, '2025-02-10');
         $warns = static fn (array $statement): bool => array_filter(
             $statement['warnings'],
-            static fn (string $warning): bool => str_contains($warning, 'vyplacená v měsíci 1 mimo aplikaci'),
+            static fn (string $warning): bool => str_contains($warning, 'vyplacená v lednu mimo aplikaci'),
         ) !== [];
 
         $preview = $this->service->preview($this->supplierId, 2025);

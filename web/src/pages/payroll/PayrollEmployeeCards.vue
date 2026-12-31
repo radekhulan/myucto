@@ -10,7 +10,7 @@ import {
 } from '@/api/payroll'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import { btnOutline, ICONS } from '@/components/ui/buttonStyles'
-import { formatMoneyMinor, formatPeriodNumeric } from '@/composables/useFormat'
+import { formatMoneyMinor, formatPeriod, formatPeriodNumeric } from '@/composables/useFormat'
 import { useAuthStore } from '@/stores/auth'
 import { personalNumberLabel } from './employmentLifecycleUi'
 import { payrollInputEditable } from './payrollComponentsUi'
@@ -242,7 +242,7 @@ onBeforeUnmount(() => {
           {{ t('payroll.employee_cards.title') }}
         </h2>
         <p class="mt-1 text-sm text-neutral-500">
-          {{ t('payroll.employee_cards.subtitle', { period: props.period }) }}
+          {{ t('payroll.employee_cards.subtitle', { period: formatPeriod(props.period) }) }}
         </p>
       </div>
       <RouterLink :to="{ name: 'payroll-people' }" :class="btnOutline('primary')">
