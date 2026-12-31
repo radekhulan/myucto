@@ -149,6 +149,38 @@ final class FundingDocumentPackageTest extends TestCase
             json_decode((string) $audit->fetchColumn(), true));
     }
 
+    /** Zdroj z dimenzí (#403): originál dobropisu z dalšího roku je v balíčku, jakmile ho vypořádání promítne do částky. */
+    public function testLaterCorrectionOfADimensionSourceIsAttached(): void
+    {
+        $later = $this->c->get(AccountingPeriodRepository::class)->create($this->supplier, 2027, '2027-01-01', '2027-12-31');
+        $this->pdo->prepare("INSERT INTO dimension_types(supplier_id, code, name) VALUES (?, 'syn_akce', 'Synthetic action')")->execute([$this->supplier]);
+        $type = (int) $this->pdo->lastInsertId();
+        $this->pdo->prepare("INSERT INTO dimension_values(type_id, supplier_id, code, name) VALUES (?, ?, 'A', 'Synthetic A')")->execute([$type, $this->supplier]);
+        $value = (int) $this->pdo->lastInsertId();
+        $tag = $this->pdo->prepare("INSERT INTO journal_entry_line_dimensions(supplier_id, line_id, dimension_type_id, dimension_value_id, assignment_origin) VALUES (?, ?, ?, ?, 'explicit')");
+        [$invoice, , $cost] = $this->cost('PF-1', 1000);
+        $tag->execute([$this->supplier, $cost, $type, $value]);
+        [$note, $noteEntry, $noteLine] = $this->cost('DB-1', 400);
+        $tag->execute([$this->supplier, $noteLine, $type, $value]);
+        $this->pdo->prepare("UPDATE purchase_invoices SET document_kind = 'credit_note', parent_purchase_invoice_id = ? WHERE id = ?")->execute([$invoice, $note]);
+        $this->pdo->prepare("UPDATE journal_entry_lines SET side = IF(side = 'debit', 'credit', 'debit') WHERE entry_id = ?")->execute([$noteEntry]);
+        $this->pdo->prepare("UPDATE journal_entries SET entry_date = '2027-02-01', period_id = ? WHERE id = ?")->execute([$later, $noteEntry]);
+        $this->pdf($invoice, '%PDF-1.4 synthetic original');
+        $this->pdf($note, '%PDF-1.4 synthetic correction');
+        $source = $this->work->create($this->supplier, $this->period, ['provider_id' => $this->provider, 'kind' => 'operating_grant', 'title' => 'Synthetic grant', 'contract_ref' => 'SYN-1', 'budget_cents' => 2000000,
+            'valid_from' => '2026-01-01', 'valid_to' => '2026-12-31', 'activity_kind_ids' => [], 'account_prefixes' => [], 'legacy_source_key' => null, 'conditions' => ['action' => [['type_id' => $type, 'value_id' => $value]], 'funded' => []]], $this->actor)['source']['id'];
+        $originals = function () use ($source): array {
+            [, $sheet, , $entries] = $this->finish((int) $this->json($this->start($source))['job_id']);
+            $amounts = [];
+            foreach ([11, 12] as $row) if (in_array($sheet->getCell('C' . $row)->getValue(), ['PF-1', 'DB-1'], true)) $amounts[$sheet->getCell('C' . $row)->getValue()] = (float) $sheet->getCell('O' . $row)->getValue();
+            return [$amounts, array_values(array_filter($entries, static fn(string $content): bool => str_starts_with($content, '%PDF')))];
+        };
+        self::assertSame([['PF-1' => 1000.0], ['%PDF-1.4 synthetic original']], $originals());
+        $group = $this->work->detail($this->supplier, $this->period, $source)['groups'][0];
+        $this->work->saveSettlement($this->supplier, $this->period, $source, ['document_key' => $group['document_key'], 'account_id' => $group['account_id'], 'amount_cents' => 60000, 'later_cents' => $group['later_cents'], 'reason' => 'Synthetic', 'expected_version' => null], $this->actor);
+        self::assertSame([['PF-1' => 600.0, 'DB-1' => 0.0], ['%PDF-1.4 synthetic original', '%PDF-1.4 synthetic correction']], $originals());
+    }
+
     /** E8 a E11: dvě úhrady faktury rozdělené mezi zdroje nezdvojí její podíl; volby fungují jako v Deníku, bez práv jen částky. */
     public function testPaymentsAndAccountingDocumentOfASplitInvoice(): void
     {

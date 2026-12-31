@@ -345,7 +345,8 @@ final class CostCorrections
      * Jen čte už načtené vazby, stropy a posouzení J6 se jí netýkají.
      *
      * - `owner`: doklad skupiny (u faktury a jejích dobropisů faktura), null = zápis bez dokladu; `origin` = zdroj původního zápisu,
-     * - `linked`: skupina má původní kladný náklad, který oprava snižuje,
+     * - `linked`: původní zápisy skupiny dávají dohromady kladný náklad, který oprava snižuje; u nenavázaného dobropisu ne, ani když
+     *   má drobný kladný řádek (haléřové vyrovnání),
      * - `cap_cents`: kolik nákladu skupiny jde podle {@see limits()} nejvýš financovat,
      * - řádek: `root_*` = původní zápis, ke kterému patří (u alokace zápis jejího zdroje), `note` = dobropis,
      *   `corrects` = zápis, který řádek stornuje, `source` = zdrojový řádek alokace, `moved` = {@see moved()},
@@ -359,7 +360,7 @@ final class CostCorrections
         $until = $this->period['ends_on'];
         foreach ($this->groups as $group => $entries) {
             $lines = [];
-            $linked = false;
+            $original = 0;
             foreach ($this->groupLines($group) as $id) {
                 $line = $this->lines[$id];
                 if (!self::cost($line) || $line['cost_cents'] === 0) continue;
@@ -369,7 +370,7 @@ final class CostCorrections
                 $root = $this->entries[$this->root($source)];
                 $corrects = $this->corrected($source);
                 $note = $this->noteOf[$origin] ?? null;
-                if ($line['cost_cents'] > 0 && $corrects === null && $note === null) $linked = true;
+                if ($source === $id && $corrects === null && $note === null) $original += $line['cost_cents'];
                 $lines[] = ['line_id' => $id, 'entry_id' => $entry['id'], 'period_id' => $entry['period_id'], 'date' => $entry['entry_date'], 'source_type' => $entry['source_type'],
                     'account_id' => $line['account_id'], 'account_code' => $line['account_code'], 'cents' => $line['cost_cents'], 'root_period' => $root['period_id'], 'root_date' => $root['entry_date'],
                     'note' => $note, 'corrects' => $corrects, 'source' => $source === $id ? null : $source, 'moved' => $this->moved($id),
@@ -381,7 +382,7 @@ final class CostCorrections
             $root = $purchase ? min($entries) : (int) substr($group, 6);
             yield $group => ['owner' => $purchase ? ['type' => 'purchase_invoice', 'id' => (int) substr($group, 9)] : $this->owners[$root] ?? null,
                 'origin' => ['type' => $this->entries[$root]['source_type'], 'id' => $this->entries[$root]['source_id']], 'root' => $root,
-                'linked' => $linked, 'cap_cents' => min(array_column($this->limits($group), 'net_cents')), 'lines' => $lines];
+                'linked' => $original > 0, 'cap_cents' => min(array_column($this->limits($group), 'net_cents')), 'lines' => $lines];
         }
     }
 

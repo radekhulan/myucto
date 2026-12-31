@@ -101,6 +101,24 @@ final class FundingDimensionClaimsTest extends TestCase
     }
 
     /** A7: doklad zaúčtovaný znovu do nového zápisu si výjimku nechá. */
+    public function testExceptionOfOtherDocumentsFollowsTheirNewEntry(): void
+    {
+        // Interní doklad odkazuje na svůj zápis sám, pokladní doklad přes zdroj zápisu.
+        [$first, [$line]] = $this->post([['518', 1000, ['A']]]);
+        $document = $this->internal($first);
+        [$cash, [$cashLine]] = $this->post([['501', 500, ['A']]], '2026-06-02', ['cash', 5000001]);
+        $source = $this->grant();
+        $this->exception($source, $line, 400);
+        $this->exception($source, $cashLine, 100);
+        $this->reverse($first, '2026-07-01');
+        [$second] = $this->post([['518', 900, ['A']]], '2026-07-02');
+        $this->pdo->prepare('UPDATE internal_documents SET journal_entry_id = ? WHERE id = ?')->execute([$second, $document]);
+        $this->reverse($cash, '2026-07-01');
+        $this->post([['501', 450, ['A']]], '2026-07-02', ['cash', 5000001]);
+        self::assertSame([[1350, 500], []], [$this->sums($source), $this->reasons($source)]);
+        self::assertSame([['internal_document:' . $document, 40000], ['cash:5000001', 10000]], [[$this->group($source)['document_key'], $this->group($source)['claimed_cents']], [$this->group($source, '501')['document_key'], $this->group($source, '501')['claimed_cents']]]);
+    }
+
     public function testExceptionFollowsDocumentIntoNewEntry(): void
     {
         $source = $this->grant();
@@ -205,6 +223,117 @@ final class FundingDimensionClaimsTest extends TestCase
         $this->grant(['B', 'T']);
         $totals = $this->work->sourceTotals($this->supplier, $this->periods[2026], [$source])['sources'][0]['totals'];
         self::assertSame(300, $totals['dimension']['claimed_cents']);
+    }
+
+    /** R25: nenavázaný dobropis snižuje součet celý, i když má drobný kladný řádek (haléřové vyrovnání). */
+    public function testUnlinkedCreditNoteWithSmallPositiveLineLowersTotal(): void
+    {
+        $this->post([['518', 1000, ['A']]], '2026-06-01', ['purchase_invoice', $this->invoice()]);
+        $this->post([['518', -500, ['A']], ['549', 0.40, ['A']]], '2026-06-10', ['purchase_invoice', $this->invoice()]);
+        $source = $this->grant();
+        self::assertSame([500.4, 500.4], array_map(floatval(...), $this->sums($source)));
+        self::assertFalse($this->outcome($source)['blocked']);
+    }
+
+    /** Náklad přeúčtovaný interním dokladem na jinou akci patří nové akci, původní ho ztrácí. */
+    public function testCostMovedBetweenValuesFollowsTheDimension(): void
+    {
+        $this->post([['518', 1000, ['B']]], '2026-06-01', ['purchase_invoice', $this->invoice()]);
+        $this->internal($this->post([['518', 1000, ['A']], ['518', -1000, ['B']]], '2026-06-15')[0]);
+        [$a, $b] = [$this->grant(['A']), $this->grant(['B'])];
+        self::assertSame([[1000, 1000], [0, 0]], [$this->sums($a), $this->sums($b)]);
+        self::assertSame([true, true], [$this->outcome($a)['final'], $this->outcome($b)['final']]);
+    }
+
+    /**
+     * R38. Přeúčtování 1 000 Kč faktury s hodnotou B: hrazeno a náklady akce zdrojů, žádný není přečerpaný. Přeúčtování
+     * je samostatný interní doklad, nebo druhý zápis téže faktury; řádek bez hodnoty snižuje jen svůj doklad, proto se tam výsledek liší.
+     *
+     * @param list<array<mixed>> $move @param list<array{0:list<string>,1:list<string>,2:array{0:int,1:int},3?:array{0:int,1:int}}> $sources podmínka akce, hrazeno, očekávané náklady akce a hrazeno, případně jiné v téže faktuře
+     */
+    #[TestWith([[['518', 1000, ['A']], ['518', -1000, ['B']]], [[['A'], [], [1000, 1000]]]], 'jen nová akce')]
+    #[TestWith([[['518', 1000, ['A']], ['518', -1000, ['B']]], [[['B'], [], [0, 0]]]], 'jen původní akce')]
+    #[TestWith([[['518', 400, ['A']], ['518', -400, ['B']]], [[['A'], [], [400, 400]], [['B'], [], [600, 600]]]], 'část')]
+    #[TestWith([[['518', 1000, ['A']], ['518', -1000, ['B' => 0.6, 'A' => 0.4]]], [[['A'], [], [600, 600]], [['B'], [], [400, 400]]]], 'rozpad')]
+    #[TestWith([[['518', 1000, ['A']], ['518', -1000]], [[['A'], [], [0, 0], [1000, 1000]]]], 'bez hodnoty')]
+    #[TestWith([[['501', 1000, ['A']], ['518', -1000, ['B']]], [[['A'], [], [1000, 1000]], [['B'], [], [0, 0]]]], 'jiný účet')]
+    #[TestWith([[['518', 1000, ['B', 'S']], ['518', -1000, ['B']]], [[['B'], ['S'], [1000, 0], [1000, 1000]]]], 'chybějící středisko')]
+    #[TestWith([[['518', 1000, ['B', 'S']], ['518', -1000, ['B', 'T']]], [[['B'], ['S'], [1000, 1000]]]], 'uvnitř akce')]
+    #[TestWith([[['518', 1000, ['A', 'S']], ['518', -1000, ['A', 'T']]], [[['A'], ['S'], [0, 1000]], [['B'], [], [1000, 1000]]]], 'hrazeno jiného typu')]
+    public function testMovedCostLowersOnlySourcesItBelongsTo(array $move, array $sources): void
+    {
+        foreach ([false, true] as $own) {
+            $this->pdo->exec("UPDATE nonprofit_funding_work_sources SET status = 'cancelled' WHERE supplier_id = {$this->supplier}");
+            $this->pdo->exec("UPDATE journal_entries SET posted_at = NULL WHERE supplier_id = {$this->supplier}");
+            $invoice = $this->invoice();
+            $this->post([['518', 1000, ['B']]], '2026-06-01', ['purchase_invoice', $invoice]);
+            [$entry] = $this->post($move, '2026-06-15');
+            $own ? $this->attach($invoice, $entry) : $this->internal($entry);
+            $ids = array_map(fn(array $source): int => $this->grant($source[0], $source[1]), $sources);
+            foreach ($ids as $i => $id) {
+                self::assertSame($own ? $sources[$i][3] ?? $sources[$i][2] : $sources[$i][2], $this->sums($id), json_encode([$own, $i], JSON_THROW_ON_ERROR));
+                self::assertNotContains('overclaimed', $this->reasons($id));
+            }
+        }
+    }
+
+    /** R38 s dobropisem: přeúčtování doklad nesníží, dobropis faktury ano, a to i zdroj nové hodnoty. */
+    public function testMovedCostWithLaterCreditNote(): void
+    {
+        $invoice = $this->invoice();
+        $this->post([['518', 1000, ['B']]], '2026-06-01', ['purchase_invoice', $invoice]);
+        [$move] = $this->post([['518', 1000, ['A']], ['518', -1000, ['B']]], '2026-06-15');
+        $this->attach($invoice, $move);
+        $this->post([['518', -300]], '2026-07-01', ['purchase_invoice', $this->invoice($invoice)]);
+        [$a, $b] = [$this->grant(['A']), $this->grant(['B'])];
+        self::assertSame([[700, 700], [0, 0]], [$this->sums($a), $this->sums($b)]);
+        self::assertSame([], array_values(array_intersect(['overclaimed'], $this->reasons($a))));
+        // Storno přeúčtování v dalším roce vrátí náklad původní hodnotě, zdroj A ho má vypořádat.
+        $this->reverse($move, '2027-02-01');
+        self::assertSame(-70000, $this->group($a)['later_cents']);
+        self::assertSame([[700, 700], ['later_correction']], [$this->sums($a), array_values(array_intersect($this->reasons($a), ['later_correction', 'overclaimed']))]);
+        $this->post([['518', -200]], '2026-08-01', ['purchase_invoice', $this->invoice($invoice)]);
+        self::assertSame([[500, 500], [0, 0]], [$this->sums($a), $this->sums($b)]);
+    }
+
+    /** R31 a R38: náklad přeúčtovaný mimo zdroje nepřidá místo druhému zdroji na tentýž náklad. */
+    public function testMovedCostDoesNotHideOverclaim(): void
+    {
+        $this->value('akce', 'C');
+        [, [$line]] = $this->post([['518', 1000, ['A']], ['518', 500, ['B']], ['518', -500, ['B']], ['502', 500, ['C']], ['518', -300, ['C']]]);
+        $a = $this->grant(['A']);
+        $other = $this->grant(['C']);
+        self::assertSame([[1000, 1000], [200, 200]], [$this->sums($a), $this->sums($other)]);
+        self::assertSame([[], []], [array_intersect($this->reasons($a), ['overclaimed']), array_intersect($this->reasons($other), ['overclaimed'])]);
+        // Na účtu 502 se vejdou obě částky po 200, na celý doklad 1 200 už ne.
+        $twin = $this->grant(['C']);
+        self::assertSame([[200, 200], true], [$this->sums($twin), in_array('overclaimed', $this->reasons($twin), true)]);
+        $this->pdo->exec("UPDATE nonprofit_funding_work_sources SET status = 'cancelled' WHERE id = $twin");
+        self::assertNotContains('overclaimed', $this->reasons($a));
+        $second = $this->grant(['A', 'B']);
+        self::assertContains('overclaimed', $this->reasons($a));
+        $this->pdo->exec("UPDATE nonprofit_funding_work_sources SET status = 'cancelled' WHERE id = $second");
+        self::assertNotContains('overclaimed', $this->reasons($a));
+        $this->expectError(fn() => $this->allocate($this->plain(), $line, 100), 'funding_work_capacity_exceeded');
+    }
+
+    /** R38: středisko zadané jen textem je vyplněná hodnota, nenavázaný kód není. */
+    public function testMovedCostWithTextualCostCenter(): void
+    {
+        $center = $this->pdo->prepare('INSERT INTO cost_centers(supplier_id, code, name) VALUES (?, ?, ?)');
+        foreach (['S', 'T'] as $code) {
+            $center->execute([$this->supplier, $code, 'Synthetic ' . $code]);
+            $this->pdo->prepare('UPDATE dimension_values SET cost_center_id = ? WHERE id = ?')->execute([(int) $this->pdo->lastInsertId(), $this->values[$code]]);
+        }
+        $this->pdo->prepare("UPDATE dimension_types SET kind = 'cost_center' WHERE id = ?")->execute([$this->types['stredisko']]);
+        [, [$to, $from]] = $this->post([['518', 1000], ['518', -1000]]);
+        $text = $this->pdo->prepare('UPDATE journal_entry_lines SET cost_center = ? WHERE id = ?');
+        $text->execute(['S', $to]);
+        $text->execute(['T', $from]);
+        [$s, $t] = [$this->grant(['S']), $this->grant(['T'])];
+        self::assertSame([[1000, 1000], [-1000, -1000]], [$this->sums($s), $this->sums($t)]);
+        $text->execute(['Unknown', $from]);
+        self::assertSame([[0, 0], [0, 0]], [$this->sums($s), $this->sums($t)]);
     }
 
     /** Vratka bez faktury dá záporné hrazeno; na dotaci ale nezbývá víc, než je její rozpočet. */
@@ -388,7 +517,13 @@ final class FundingDimensionClaimsTest extends TestCase
         $before = ['claimed_cents' => 1000000, 'action_cents' => 1000000, 'eligible_cents' => 600000];
         $this->post([['518', -4000, ['A']]], '2027-03-01', ['purchase_invoice', $this->invoice($invoice)]);
         self::assertSame([$before, $before], [$state(), $closing()]);
+        // Předvyplnění vypořádání: o kolik klesne hrazeno i náklady akce, ještě než vypořádání existuje.
+        self::assertSame([-400000, -400000], [$this->group($source)['later_cents'], $this->group($source)['later_action_cents']]);
         $this->settle($source, $this->group($source), 6000);
+        $settled = $this->group($source)['settlement'];
+        $history = count($this->detail($source)['history']);
+        $this->settle($source, $this->group($source), 6000);
+        self::assertSame([$settled, $history], [$this->group($source)['settlement'], count($this->detail($source)['history'])]);
         self::assertSame([['claimed_cents' => 600000, 'action_cents' => 600000, 'eligible_cents' => 360000], $before], [$state(), $closing()]);
         $this->remove($this->group($source)['settlement']);
         self::assertSame([$before, $before], [$state(), $closing()]);
@@ -508,6 +643,82 @@ final class FundingDimensionClaimsTest extends TestCase
         $this->reverse($entry, '2026-12-31');
         $result = $this->outcome($source);
         self::assertSame([null, null, false, true, ['income_review']], [$result['return_cents'], $result['pay_cents'], $result['final'], $result['blocked'], array_column($result['reasons'], 'code')]);
+    }
+
+    /** R39: vratka zaúčtovaná v dalším roce uzavře vypořádání i po uzavření období zdroje a stav pro J6 nezmění. */
+    public function testGrantReturnFromLaterPeriod(): void
+    {
+        [, [$income]] = $this->post([['691', -60000]]);
+        $this->post([['518', 48000, ['A']]]);
+        $source = $this->grant(['A'], [], ['budget_cents' => 6000000, 'income_line_ids' => [$income]]);
+        [$entry, [$return]] = $this->post([['691', 12000]], '2027-02-10');
+        [, [$excess]] = $this->post([['691', 0.01]], '2027-02-11');
+        [, [$payment]] = $this->post([['691', -10]], '2027-02-12');
+        [, [$current]] = $this->post([['691', -5]], '2026-12-30');
+        $this->setPeriodStatus(2026, 'closed');
+        [$year, $handover] = [$this->periods[2026], fn(): array => $this->c->get(\MyInvoice\Service\Nonprofit\Funding\Work\FundingClaims::class)->handover($this->supplier, ['id' => $this->periods[2026], 'starts_on' => '2026-01-01', 'ends_on' => '2026-12-31'], [$source])['sources'][$source]];
+        $closing = $handover()['totals']['dimension']['closing'];
+        $rows = fn(bool $later, int $id): array => array_column($this->work->incomeCandidates($this->supplier, $year, $id, '', 1, $later)['rows'], 'id');
+        self::assertSame([[$return, $excess, $payment], [$current]], [$rows(true, $source), $rows(false, $source)]);
+        $add = fn(int $id, array $lines): array => $this->work->addIncomes($this->supplier, $year, $id, $lines, $this->actor);
+        $this->expectError(fn() => $add($source, [$return, $excess]), 'funding_work_capacity_exceeded', ['capacity_cents' => 1200000]);
+        $this->expectError(fn() => $add($source, [$payment]), 'funding_work_capacity_exceeded', ['capacity_cents' => 0]);
+        $this->expectError(fn() => $add($source, [$return, $current]), 'funding_work_period_closed');
+        $detail = $add($source, [$return]);
+        self::assertSame([[false, 'ok'], [true, 'ok']], array_map(static fn(array $row): array => [$row['later'], $row['state']], $detail['incomes']));
+        $result = $this->outcome($source);
+        self::assertSame([6000000, -1200000, 0, 0, true], [$detail['totals']['received_cents'], $result['later_income_cents'], $result['return_cents'], $result['pay_cents'], $result['final']]);
+        self::assertSame($closing, $handover()['totals']['dimension']['closing']);
+        self::assertSame([false, true], array_column($handover()['incomes'], 'later'));
+        self::assertNotContains($return, $rows(true, $source));
+        $this->expectError(fn() => $add($source, [$excess]), 'funding_work_capacity_exceeded', ['capacity_cents' => 0]);
+        $other = null;
+        $this->setPeriodStatus(2026, 'open');
+        [, [$otherIncome]] = $this->post([['691', -20000]]);
+        $other = $this->grant(['B'], [], ['budget_cents' => 2000000, 'income_line_ids' => [$otherIncome]]);
+        $plain = $this->plain();
+        $this->setPeriodStatus(2026, 'closed');
+        $this->expectError(fn() => $add($other, [$return]), 'funding_work_income_used');
+        self::assertSame([], $rows(true, $plain));
+        $this->expectError(fn() => $add($plain, [$excess]), 'funding_work_line_other_period');
+
+        // Zrušit jde, dokud je otevřené období, ve kterém je vratka zaúčtovaná.
+        $link = $detail['incomes'][1];
+        $remove = fn(): array => $this->work->removeIncome($this->supplier, $year, $link['id'], $link['row_version'], 'Synthetic removal', $this->actor);
+        $this->setPeriodStatus(2027, 'closed');
+        $this->expectError($remove, 'funding_work_period_closed');
+        $this->expectError(fn() => $add($other, [$excess]), 'funding_work_period_closed');
+        self::assertSame([], $rows(true, $source));
+        $this->setPeriodStatus(2027, 'open');
+        $remove();
+        self::assertSame([1200000, 0], [$this->outcome($source)['return_cents'], $this->outcome($source)['pay_cents']]);
+        $this->expectError(fn() => $this->work->removeIncome($this->supplier, $year, $detail['incomes'][0]['id'], $detail['incomes'][0]['row_version'], 'Synthetic removal', $this->actor), 'funding_work_period_closed');
+
+        // Stornovaná vratka čeká na kontrolu; převzetí uzavřeného období do J6 nebrání.
+        $add($source, [$return]);
+        $this->reverse($entry, '2027-03-01');
+        $result = $this->outcome($source);
+        self::assertSame([null, false, false, ['later_income_review']], [$result['return_cents'], $result['final'], $result['blocked'], array_column($result['reasons'], 'code')]);
+        $this->expectError(fn() => $add($source, [$excess]), 'funding_work_result_open', ['reasons' => ['later_income_review']]);
+    }
+
+    /** R39: doplatek z dalšího roku nejvýš do částky „k doplacení“. */
+    public function testGrantPaymentFromLaterPeriod(): void
+    {
+        [, [$income]] = $this->post([['691', -500]]);
+        $this->post([['518', 1000, ['A']]]);
+        $source = $this->grant(['A'], [], ['budget_cents' => 80000, 'income_line_ids' => [$income]]);
+        self::assertSame([0, 30000], [$this->outcome($source)['return_cents'], $this->outcome($source)['pay_cents']]);
+        [, [$first, $rest, $over]] = $this->post([['691', -200], ['691', -100], ['691', -0.01]], '2027-01-15');
+        $add = fn(array $lines): array => $this->work->addIncomes($this->supplier, $this->periods[2026], $source, $lines, $this->actor);
+        // Zdroj založený rovnou s doplatkem hlídá stejný strop.
+        $this->expectError(fn() => $this->grant(['B'], [], ['income_line_ids' => [$first]]), 'funding_work_capacity_exceeded', ['capacity_cents' => 0]);
+        $this->setPeriodStatus(2026, 'closed');
+        $this->expectError(fn() => $add([$first, $rest, $over]), 'funding_work_capacity_exceeded', ['capacity_cents' => 30000]);
+        $add([$first]);
+        self::assertSame(10000, $this->outcome($source)['pay_cents']);
+        $detail = $add([$rest]);
+        self::assertSame([50000, 30000, 0, 0], [$detail['totals']['received_cents'], $this->outcome($source)['later_income_cents'], $this->outcome($source)['return_cents'], $this->outcome($source)['pay_cents']]);
     }
 
     /** A19: červené storno se odečte a náklad přeúčtovaný mimo třídu 5 zmizí. */

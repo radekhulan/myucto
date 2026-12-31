@@ -57,10 +57,11 @@ final class FundingDimensionWorkTest extends TestCase
         $this->exception($grant, $line, 4000);
         $this->allocate($plain, $line, 5000);
         $allocation = $this->detail($plain)['allocations'][0];
-        $this->expectError(fn() => $this->work->updateAllocation($this->supplier, $this->periods[2026], $allocation['id'], 600001, null, $allocation['row_version'], $this->actor), 'funding_work_capacity_exceeded', ['capacity_cents' => 100000]);
+        $this->expectError(fn() => $this->work->updateAllocation($this->supplier, $this->periods[2026], $allocation['id'], 600001, null, $allocation['row_version'], $this->actor), 'funding_work_capacity_exceeded', ['capacity_cents' => 600000]);
         $this->work->updateAllocation($this->supplier, $this->periods[2026], $allocation['id'], 600000, null, $allocation['row_version'], $this->actor);
         $exception = $this->group($grant)['exception'];
-        $this->expectError(fn() => $this->exception($grant, $line, 4000.01, '', $exception['row_version']), 'funding_work_capacity_exceeded', ['capacity_cents' => 0]);
+        $this->expectError(fn() => $this->exception($grant, $line, 4000.01, '', $exception['row_version']), 'funding_work_capacity_exceeded', ['capacity_cents' => 400000, 'source_ids' => []]);
+        $this->exception($grant, $line, 4000, $exception['reason'], $exception['row_version']);
         self::assertSame([[], 400000], [$this->reasons($grant), $this->group($grant)['exception']['amount_cents']]);
         $this->expectError(fn() => $this->allocate($grant, $line, 1), 'funding_work_source_dimensions');
 
@@ -94,6 +95,52 @@ final class FundingDimensionWorkTest extends TestCase
         $this->post([['549', 100, ['A']]], '2026-06-01', ['purchase_invoice', $second]);
         $this->post([['549', -30]], '2026-07-01', ['purchase_invoice', $this->invoice($second)]);
         self::assertSame(3000, $report() - $this->outcome($source)['action_cents']);
+        $this->pdo->exec("UPDATE purchase_invoices SET parent_purchase_invoice_id = NULL WHERE parent_purchase_invoice_id = $second");
+        self::assertSame(0, $report() - $this->outcome($source)['action_cents']);
+        // Náklad mimo platnost zdroje.
+        $short = $this->grant(['A'], [], ['valid_from' => '2026-02-01']);
+        $this->post([['501', 70, ['A']]], '2026-01-15');
+        self::assertSame([0, 7000], [$report() - $this->outcome($source)['action_cents'], $report() - $this->outcome($short)['action_cents']]);
+        $this->work->cancel($this->supplier, $this->periods[2026], $short, 1, 'Synthetic', $this->actor);
+        // Ruční částka nad díl z dimenzí je i nákladem akce.
+        [, [$line]] = $this->post([['518', 100, ['A' => 0.5, 'B' => 0.5]]]);
+        $this->exception($source, $line, 80);
+        self::assertSame(-3000, $report() - $this->outcome($source)['action_cents']);
+        // Uzávěrkový zápis nečte předvaha před uzávěrkou, J6 ani Granty.
+        $this->post([['501', 25, ['A']]], '2026-12-31', ['closing', null]);
+        self::assertSame(-3000, $report() - $this->outcome($source)['action_cents']);
+    }
+
+    /** Nabídka nákladů pro zdroj s vazbami ukazuje jen částku, kterou půjde i uložit. */
+    public function testCostOfferRespectsClaimsFromDimensions(): void
+    {
+        [, [$line, $free]] = $this->post([['518', 10000, ['A']], ['501', 300]]);
+        [$grant, $plain] = [$this->grant(), $this->plain()];
+        $offer = fn(): array => array_column($this->work->costCandidates($this->supplier, $this->periods[2026], $plain, '', 1)['rows'], 'capacity_cents', 'id');
+        $capacity = fn(): int => $this->work->costLineAllocations($this->supplier, $this->periods[2026], $line)['capacity_cents'];
+        self::assertSame([[$free => 30000], 0], [$offer(), $capacity()]);
+        $this->exception($grant, $line, 4000);
+        self::assertSame([[$line => 600000, $free => 30000], 600000], [$offer(), $capacity()]);
+        $this->allocate($plain, $line, 6000);
+        self::assertSame(0, $capacity());
+    }
+
+    /** Náhled počítá výsledek dvakrát a nesmí po tu dobu zamknout účetní období. */
+    public function testPreviewDoesNotLockThePeriod(): void
+    {
+        $this->post([['518', 100, ['A']]]);
+        $source = $this->grant();
+        $locks = [];
+        $record = static function (string $sql) use (&$locks): bool {
+            if (preg_match('/accounting_periods.*(FOR UPDATE|LOCK IN SHARE MODE)/s', $sql) === 1) $locks[] = $sql;
+            return false;
+        };
+        $this->withBrokenQueries($record, function () use ($source): void {
+            $this->work->preview($this->supplier, $this->periods[2026], $source, array_diff_key($this->input(['conditions' => $this->conditions(['B'])]), ['income_line_ids' => 0]), 1, [], $this->actor);
+        });
+        self::assertSame([], $locks);
+        $this->withBrokenQueries($record, fn() => $this->grant(['B']));
+        self::assertCount(1, $locks, 'Uložení období zamyká.');
     }
 
     /** A22, A36 (R6, R36): zapnutí podmínek nahradí vazby; shodné se odeberou, odlišné se stanou ruční částkou, náhled souhlasí s uložením. */
@@ -290,11 +337,11 @@ final class FundingDimensionWorkTest extends TestCase
             return $out;
         };
         $plain = $this->plain();
-        $costs = [];
+        $costs = $moves = [];
         // Každý druh aspoň dvakrát, zbytek náhodně.
-        $kinds = [...range(0, 13), ...range(0, 13)];
-        for ($i = 0; $i < 60; ++$i) {
-            $kind = $kinds[$i] ?? mt_rand(0, 13);
+        $kinds = [...range(0, 13), ...range(0, 13), 14, 15, 14, 15];
+        for ($i = 0; $i < 64; ++$i) {
+            $kind = $kinds[$i] ?? mt_rand(0, 15);
             $invoice = $kind < 6 || $kind > 9 ? $this->invoice() : null;
             [$entry, $ids] = $this->post($lines(), $when = $date(), $invoice === null ? $pick([['manual', null], ['cash', 5000000 + $i]]) : ['purchase_invoice', $invoice]);
             $later = static fn(): string => mt_rand(0, 4) === 0 ? $date(1, 2027) : max($when, $date(6));
@@ -323,7 +370,16 @@ final class FundingDimensionWorkTest extends TestCase
                 $chain = $entry;
                 for ($step = mt_rand(2, 4); $step > 0; --$step) $chain = $this->reverse($chain, $step === 1 ? $later() : max($when, '2026-12-28'));
             }
-            else $costs[] = $ids[0];
+            elseif ($kind > 13) {
+                // Přeúčtování na jinou hodnotu nebo účet: samostatným interním dokladem, nebo druhým zápisem faktury s dobropisem.
+                $amount = mt_rand(100, 90000) / 100;
+                [$move] = $this->post([[$pick(['501', '518']), $amount, $pick($dimensions)], [$pick(['501', '518']), -$amount, $pick($dimensions)]], $when);
+                $moves[$kind === 14 ? 'internal_document:' . $this->internal($move) : 'purchase_invoice:' . $invoice] = true;
+                if ($kind === 15) {
+                    $this->pdo->prepare("INSERT INTO journal_document_postings(supplier_id, doc_type, doc_id, entry_id) VALUES (?, 'purchase_invoice', ?, ?)")->execute([$this->supplier, $invoice, $move]);
+                    $this->post($lines(-1), $later(), ['purchase_invoice', $this->invoice($invoice)]);
+                }
+            } else $costs[] = $ids[0];
         }
         $this->pdo->prepare("INSERT INTO cost_centers(supplier_id, code, name) VALUES (?, 'S', 'Synthetic S')")->execute([$this->supplier]);
         $this->pdo->prepare('UPDATE dimension_values SET cost_center_id = ? WHERE id = ?')->execute([(int) $this->pdo->lastInsertId(), $this->values['S']]);
@@ -386,7 +442,8 @@ final class FundingDimensionWorkTest extends TestCase
             foreach ($claim['lines'] as $line) $used[$line['line_id']] = ['cents' => ($used[$line['line_id']]['cents'] ?? 0) + $line['closing_assigned_cents'], 'max' => max(0, $line['signed_cents'])];
             if (!isset($claim['reasons']['overclaimed']) && $claim['closing_claimed_cents'] > 0) self::assertEqualsWithDelta($claim['closing_claimed_cents'], array_sum(array_column($claim['lines'], 'closing_assigned_cents')), 3, $claim['key']);
             self::assertLessThanOrEqual(max(0, $claim['net_cents']), $claim['closing_claimed_cents']);
-            self::assertGreaterThanOrEqual($claim['closing_claimed_cents'], $claim['net_cents'] < 0 ? 0 : $claim['closing_action_cents']);
+            // Náklady akce jsou pod hrazeným jen u záporného dílu a u dokladu, který náklad přesouvá uvnitř akce.
+            if ($claim['closing_action_cents'] >= 0 && !isset($moves[$claim['document_key']])) self::assertGreaterThanOrEqual($claim['closing_claimed_cents'], $claim['closing_action_cents']);
         }
         foreach ($used as $line => $sum) self::assertLessThanOrEqual($sum['max'], $sum['cents'], (string) $line);
     }
@@ -405,7 +462,7 @@ final class FundingDimensionWorkTest extends TestCase
         $period = ['id' => $this->periods[2026], 'starts_on' => '2026-01-01', 'ends_on' => '2026-12-31'];
         $list = $service->handover($this->supplier, $period, [$plain, $grant]);
         self::assertSame([$grant => true, $plain => false], array_replace([$grant => null, $plain => null], array_column($list['sources'], 'dimension_based', 'id')));
-        self::assertSame([['line_id' => $income, 'signed_cents' => 10000, 'date' => '2026-06-01', 'state' => 'ok', 'reason' => null]], $list['sources'][$grant]['incomes']);
+        self::assertSame([['line_id' => $income, 'signed_cents' => 10000, 'date' => '2026-06-01', 'state' => 'ok', 'reason' => null, 'later' => false]], $list['sources'][$grant]['incomes']);
         $claims = array_column(iterator_to_array($list['claims'], false), null, 'source_id');
         self::assertSame(["purchase_invoice:$invoice", 10000, 'dimension', [[$line, 10000]]], [$claims[$grant]['document_key'], $claims[$grant]['closing_claimed_cents'], $claims[$grant]['origin'],
             array_map(static fn(array $l): array => [$l['line_id'], $l['closing_assigned_cents']], $claims[$grant]['lines'])]);
@@ -556,6 +613,10 @@ final class FundingDimensionWorkTest extends TestCase
         } catch (\PDOException $e) {
             self::assertSame(1451, $e->errorInfo[1]);
         }
+        // Zrušená ruční částka zůstává v historii zdroje a účet dál drží.
+        $exception = $this->pdo->query("SELECT id, row_version FROM nonprofit_funding_work_exceptions WHERE supplier_id = {$this->supplier}")->fetch(\PDO::FETCH_ASSOC);
+        $this->remove(['id' => (int) $exception['id'], 'row_version' => (int) $exception['row_version']]);
+        self::assertContains('ruční částky zdrojů financování', $this->c->get(ChartAccountUsage::class)->usages($this->supplier, $this->accounts['518'], '518'));
     }
 
     /** Přehled, dávka i detail čtou z jednoho snímku; uložení po potvrzení náklady nepočítá. */

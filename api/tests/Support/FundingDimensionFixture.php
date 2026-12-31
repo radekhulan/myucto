@@ -193,6 +193,12 @@ trait FundingDimensionFixture
         return (int) $this->pdo->lastInsertId();
     }
 
+    /** Další zápis téže faktury. */
+    private function attach(int $invoice, int $entry): void
+    {
+        $this->pdo->prepare("INSERT INTO journal_document_postings(supplier_id, doc_type, doc_id, entry_id) VALUES (?, 'purchase_invoice', ?, ?)")->execute([$this->supplier, $invoice, $entry]);
+    }
+
     private function internal(int $entry): int
     {
         $this->pdo->prepare("INSERT INTO internal_documents (supplier_id, title, document_date, entry_date, amount, status, origin, document_no, journal_entry_id, posted_at) VALUES (?, 'Synthetic internal', '2026-06-01', '2026-06-01', 1, 'posted', 'draft', ?, ?, NOW())")

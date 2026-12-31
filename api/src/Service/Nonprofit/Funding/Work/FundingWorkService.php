@@ -189,11 +189,12 @@ final class FundingWorkService
         return ['providers' => $providers, 'providers_more' => $more, 'activities' => $activities, 'accounts' => $accounts, 'confirmed_sources' => $confirmed];
     }
 
-    public function incomeCandidates(int $supplier, int $period, int $sourceId, string $search, int $page): array
+    /** @param bool $later výnosové řádky pozdějších otevřených období (vratka nebo doplatek dotace) */
+    public function incomeCandidates(int $supplier, int $period, int $sourceId, string $search, int $page, bool $later = false): array
     {
         $source = $this->source($supplier, $period, $sourceId, false);
         if (mb_strlen($search) > 100) self::invalid('Hledaný text je příliš dlouhý.');
-        return $this->ledger->candidates($supplier, $source, $this->period($supplier, $period, false), 'income', $search, max(1, $page));
+        return $this->ledger->candidates($supplier, $source, $this->period($supplier, $period, false), 'income', $search, max(1, $page), $later);
     }
 
     public function costCandidates(int $supplier, int $period, int $sourceId, string $search, int $page): array
@@ -203,15 +204,20 @@ final class FundingWorkService
         $result = $this->ledger->candidates($supplier, $source, $this->period($supplier, $period, false), 'cost', $search, max(1, $page));
         $this->ledger->attachCreditNotes($supplier, $result['rows']);
         $uses = $this->confirmedCostUses($supplier);
-        foreach ($result['rows'] as &$row) $row['confirmed_source_key'] = $uses[$row['id']] ?? null;
+        $room = $this->dimensionRoom($supplier, $this->period($supplier, $period, false), $result['rows']);
+        foreach ($result['rows'] as &$row) {
+            $row['confirmed_source_key'] = $uses[$row['id']] ?? null;
+            $row['capacity_cents'] = min($row['capacity_cents'], $room[$row['id']] ?? $row['capacity_cents']);
+        }
         unset($row);
+        $result['rows'] = array_values(array_filter($result['rows'], static fn(array $row): bool => $row['capacity_cents'] > 0));
         return $result;
     }
 
     /** Rozpad nákladového řádku podle zdrojů (kolik z řádku nese který zdroj). */
     public function costLineAllocations(int $supplier, int $period, int $lineId): array
     {
-        $this->period($supplier, $period, false);
+        $periodRow = $this->period($supplier, $period, false);
         $q = $this->db->pdo()->prepare('SELECT ' . FundingWorkLedger::LINE_COLUMNS . ' FROM journal_entry_lines l ' . FundingWorkLedger::LINE_JOINS . ' WHERE l.supplier_id = ? AND l.id = ?');
         $q->execute([$supplier, $lineId]);
         $row = $q->fetch(PDO::FETCH_ASSOC);
@@ -223,8 +229,30 @@ final class FundingWorkService
         $q->execute([$supplier, $lineId]);
         $rows = array_map(static fn(array $r) => ['id' => (int) $r['id'], 'source_id' => (int) $r['source_id'], 'period_id' => (int) $r['period_id'], 'title' => $r['title'],
             'source_status' => $r['source_status'], 'amount_cents' => (int) $r['amount_cents'], 'note' => $r['note']], $q->fetchAll(PDO::FETCH_ASSOC));
+        $room = $this->dimensionRoom($supplier, $periodRow, [$line])[$line['id']] ?? null;
         $allocated = array_sum(array_map(static fn(array $r) => $r['source_status'] === 'active' ? $r['amount_cents'] : 0, $rows));
-        return ['line' => $line, 'allocations' => $rows, 'allocated_cents' => $allocated, 'capacity_cents' => $line['amount_cents'] - $allocated];
+        return ['line' => $line, 'allocations' => $rows, 'allocated_cents' => $allocated, 'capacity_cents' => min($line['amount_cents'] - $allocated, $room ?? PHP_INT_MAX)];
+    }
+
+    /**
+     * Volná částka řádků po nárocích zdrojů z dimenzí na jejich doklad a účet, stejně jako při uložení ({@see self::assertSharedRoom()}).
+     * Řádek, který žádný zdroj z dimenzí nečerpá, ve výsledku není.
+     *
+     * @param list<array<string,mixed>> $lines @return array<int,int> podle řádku
+     */
+    private function dimensionRoom(int $supplier, array $period, array $lines): array
+    {
+        $lines = array_filter($lines, static fn(array $line): bool => $line['period_id'] === $period['id']);
+        $dimension = $lines === [] ? null : $this->claims->dimension($supplier, $period);
+        if ($dimension === null) return [];
+        $keys = $dimension->keys(array_values(array_unique(array_column($lines, 'entry_id'))));
+        $documents = $dimension->documentsOf([], array_values(array_unique($keys)));
+        $out = [];
+        foreach ($lines as $line) {
+            $group = $documents[$keys[$line['entry_id']]]['accounts'][$line['account_id']] ?? null;
+            if (array_any($group['sources'] ?? [], static fn(array $row): bool => $row['closing_claimed_cents'] > 0)) $out[$line['id']] = max(0, $group['room_cents']);
+        }
+        return $out;
     }
 
     // ---------------------------------------------------------------- zdroj
@@ -262,7 +290,9 @@ final class FundingWorkService
         $data = $this->normalize($input, $sourceId === null);
         try {
             $this->guard->transaction(function () use ($supplier, $period, $sourceId, $data, $expectedVersion, $decisions, $actor): never {
-                $periodRow = $this->lockPeriod($supplier, $period);
+                // Náhled se vrací zpět, období proto nezamyká: výpočet by jinak po celou dobu bránil účtování.
+                $periodRow = $this->period($supplier, $period, false);
+                self::assertOpen($periodRow);
                 $totals = function (int $id) use ($supplier, $periodRow): array {
                     $source = $this->source($supplier, $periodRow['id'], $id, false);
                     return $this->claims->totals($supplier, [$id => $source], $this->dimension($supplier, $periodRow, [$source]))[$id];
@@ -289,7 +319,7 @@ final class FundingWorkService
         $id = (int) $this->db->pdo()->lastInsertId();
         $this->sources->saveConditions($supplier, $id, $data['conditions']);
         $this->history($supplier, $id, [['source_created', null, null, null, $this->sourceAudit($supplier, $data)]], null, $actor);
-        if ($incomeLines !== []) $this->attachIncomes($supplier, $this->source($supplier, $period['id'], $id, true), $incomeLines, $actor);
+        if ($incomeLines !== []) $this->attachIncomes($supplier, $period, $this->source($supplier, $period['id'], $id, true), $incomeLines, $actor);
         return $id;
     }
 
@@ -417,9 +447,9 @@ final class FundingWorkService
     {
         $lineIds = self::ids($lineIds, 'Vyberte výnosové řádky.');
         $this->guard->transaction(function () use ($supplier, $period, $sourceId, $lineIds, $actor): void {
-            $this->lockPeriod($supplier, $period);
+            $periodRow = $this->period($supplier, $period, true);
             $source = $this->writableSource($supplier, $period, $sourceId, null);
-            $this->attachIncomes($supplier, $source, $lineIds, $actor);
+            $this->attachIncomes($supplier, $periodRow, $source, $lineIds, $actor);
         });
         return $this->detail($supplier, $period, $sourceId, costs: false);
     }
@@ -428,8 +458,9 @@ final class FundingWorkService
     {
         $reason = self::reason($reason, true);
         $sourceId = $this->guard->transaction(function () use ($supplier, $period, $incomeId, $expectedVersion, $reason, $actor): int {
-            $this->lockPeriod($supplier, $period);
+            $periodRow = $this->period($supplier, $period, true);
             $income = $this->link($supplier, 'income', $incomeId, false);
+            $this->assertIncomePeriods($supplier, $periodRow, [$income['entry_date']]);
             $this->writableSource($supplier, $period, $income['source_id'], null);
             $income = $this->link($supplier, 'income', $incomeId, true);
             self::assertVersion($income, $expectedVersion);
@@ -444,8 +475,9 @@ final class FundingWorkService
     public function relinkIncome(int $supplier, int $period, int $incomeId, int $lineId, int $expectedVersion, int $actor): array
     {
         $sourceId = $this->guard->transaction(function () use ($supplier, $period, $incomeId, $lineId, $expectedVersion, $actor): int {
-            $this->lockPeriod($supplier, $period);
+            $periodRow = $this->period($supplier, $period, true);
             $income = $this->link($supplier, 'income', $incomeId, false);
+            $this->assertIncomePeriods($supplier, $periodRow, [$income['entry_date'], ...$this->ledger->datesOf($supplier, [$lineId])]);
             $source = $this->writableSource($supplier, $period, $income['source_id'], null);
             $this->ledger->lockEntries($supplier, [$income['entry_id'], ...$this->ledger->entryIdsOf($supplier, [$lineId])]);
             $income = $this->link($supplier, 'income', $incomeId, true);
@@ -457,6 +489,7 @@ final class FundingWorkService
             $this->db->pdo()->prepare('UPDATE nonprofit_funding_work_incomes SET line_id = ?, linked_line_id = ?, entry_id = ?, entry_source_type = ?, entry_source_id = ?, account_id = ?, amount_cents = ?, entry_date = ?, row_version = row_version + 1, updated_by = ?, updated_at = NOW() WHERE supplier_id = ? AND id = ?')
                 ->execute([$line['id'], $line['id'], $line['entry_id'], $line['source_type'], $line['source_id'], $line['account_id'], $line['amount_cents'], $line['date'], $actor, $supplier, $incomeId]);
             $this->history($supplier, $source['id'], [['income_relinked', $incomeId, null, self::lineAudit($income), self::lineSnapshot($line)]], null, $actor);
+            $this->assertLaterIncome($supplier, $periodRow, $source, [$line]);
             return $source['id'];
         });
         return $this->detail($supplier, $period, $sourceId, costs: false);
@@ -540,7 +573,7 @@ final class FundingWorkService
             }
             $this->db->pdo()->prepare('UPDATE nonprofit_funding_work_allocations SET amount_cents = ?, note = ?, row_version = row_version + 1, updated_by = ?, updated_at = NOW() WHERE supplier_id = ? AND id = ?')
                 ->execute([$amount, $note, $actor, $supplier, $allocationId]);
-            if (isset($line)) $this->assertSharedCapacity($supplier, $periodRow, [[$line, $amount - $allocation['amount_cents']]]);
+            if (isset($line)) $this->assertSharedCapacity($supplier, $periodRow, [[$line, $amount]]);
             $this->history($supplier, $source['id'], [['allocation_updated', null, $allocationId,
                 ['amount_cents' => $allocation['amount_cents'], 'note' => $allocation['note']], ['amount_cents' => $amount, 'note' => $note]]], null, $actor);
             return $source['id'];
@@ -595,7 +628,7 @@ final class FundingWorkService
                 row_version = row_version + 1, updated_by = ?, updated_at = NOW() WHERE supplier_id = ? AND id = ?')
                 ->execute([$line['id'], $line['id'], $line['entry_id'], $line['source_type'], $line['source_id'], $line['account_id'], $line['amount_cents'], $line['date'], $line['credit_notes'], $amount, $actor, $supplier, $allocationId]);
             // Vazba na jiný řádek dosud z nákladu nic nebrala, na témž řádku se počítá jen zvýšení.
-            $this->assertSharedCapacity($supplier, $periodRow, [[$line, $allocation['line_id'] === $lineId ? $amount - $allocation['amount_cents'] : $amount]]);
+            $this->assertSharedCapacity($supplier, $periodRow, $allocation['line_id'] === $lineId && $amount <= $allocation['amount_cents'] ? [] : [[$line, $amount]]);
             $this->history($supplier, $source['id'], [['allocation_relinked', null, $allocationId, self::lineAudit($allocation) + ['amount_cents' => $allocation['amount_cents']],
                 self::lineSnapshot($this->withDocuments($supplier, [$line])[0]) + ['amount_cents' => $amount]]], null, $actor);
             return $source['id'];
@@ -622,12 +655,13 @@ final class FundingWorkService
             [$key, $account] = $this->exceptionTarget($supplier, $period, $dimension, $input);
             [$document, $group, $row] = self::group($dimension, $sourceId, $key, $account);
             self::assertExceptionVersion($row['exception'] ?? null, $version);
+            if (isset($row['exception']) && [$row['exception']['amount_cents'], $row['exception']['reason']] === [$amount, $reason]) return;
             if (!$dimension->eligible($sourceId, $group['code'])) throw new FundingWorkException('funding_work_account_not_eligible', 'Účet ' . $group['code'] . ' nepatří mezi způsobilé účty zdroje. Má-li ho zdroj hradit, upravte účty v nastavení zdroje.', 422, ['account_code' => $group['code']]);
             $available = max(0, $group['available'][$sourceId]);
             if ($amount > $available) throw new FundingWorkException('funding_work_capacity_exceeded', 'Částka převyšuje náklad dokladu po opravách, který spadá do platnosti zdroje (' . self::money($available) . ').', 422, ['capacity_cents' => $available]);
             $id = $this->writeException($supplier, $sourceId, 'manual', $key, $account, $row['exception'] ?? null, $amount, null, $reason, $actor);
             $raised = $amount - ($row['closing_claimed_cents'] ?? 0);
-            if ($raised > 0) $this->assertSharedRoom($supplier, $periodRow, [$key => [$account => $raised]]);
+            if ($raised > 0) $this->assertSharedRoom($supplier, $periodRow, [$key => [$account => $amount]], null, $sourceId);
             $audit = fn(int $cents): array => $this->exceptionAudit($supplier, $document, $key, $account, $cents, null);
             $this->history($supplier, $sourceId, [[isset($row['exception']) ? 'exception_updated' : 'exception_created', null, null, isset($row['exception']) ? $audit($row['exception']['amount_cents']) : null, $audit($amount), $id]], $reason, $actor);
         });
@@ -655,6 +689,7 @@ final class FundingWorkService
             $existing = $row['settlement'] ?? null;
             self::assertExceptionVersion($existing, $version);
             if ($row === null || ($row['later_cents'] === 0 && $existing === null)) throw new FundingWorkException('funding_work_nothing_to_settle', 'Doklad nemá opravu zaúčtovanou po konci období.', 409);
+            if ($existing !== null && [$existing['amount_cents'], $existing['reason'], $existing['later_cents'], $row['later_cents']] === [$amount, $reason, $input['later_cents'], $input['later_cents']]) return;
             if ($row['later_cents'] !== $input['later_cents']) throw new FundingWorkException('funding_work_version_conflict', 'Pozdější opravy dokladu se mezitím změnily. Načtěte aktuální stav.', 409, ['later_cents' => $row['later_cents']]);
             $limit = max(0, $row['closing_claimed_cents']);
             if ($amount > $limit) throw new FundingWorkException('funding_work_capacity_exceeded', 'Vypořádaná částka nesmí být vyšší než nárok bez vypořádání (' . self::money($limit) . ').', 422, ['capacity_cents' => $limit]);
@@ -790,7 +825,7 @@ final class FundingWorkService
      * Nová nebo zvýšená ruční vazba se musí vejít i vedle zdrojů, které týž náklad berou z dimenzí. Volá se po zápisu, takže nárok
      * přepočítá stejný výpočet, který ho pak ukáže.
      *
-     * @param list<array{0:array<string,mixed>,1:int}> $lines řádek a o kolik se jeho čerpání zvýšilo
+     * @param list<array{0:array<string,mixed>,1:int}> $lines řádek a částka jeho nové nebo zvýšené vazby
      */
     private function assertSharedCapacity(int $supplier, array $period, array $lines): void
     {
@@ -802,8 +837,8 @@ final class FundingWorkService
         $this->assertSharedRoom($supplier, $period, $raised, $dimension);
     }
 
-    /** @param array<string,array<int,int>> $raised doklad => účet => zvýšení */
-    private function assertSharedRoom(int $supplier, array $period, array $raised, ?FundingDimensionClaims $dimension = null): void
+    /** @param array<string,array<int,int>> $raised doklad => účet => požadovaná částka, která se zvýšila; hláška z ní odvodí, kolik zadat jde @param ?int $saved ukládaný zdroj */
+    private function assertSharedRoom(int $supplier, array $period, array $raised, ?FundingDimensionClaims $dimension = null, ?int $saved = null): void
     {
         if ($raised === []) return;
         $dimension ??= $this->claims->dimension($supplier, $period);
@@ -813,16 +848,20 @@ final class FundingWorkService
             $claims = array_filter($group['sources'] ?? [], static fn(array $row): bool => $row['closing_claimed_cents'] > 0);
             if ($claims === []) continue;
             if ($group['room_cents'] >= 0 && !array_any($claims, static fn(array $row): bool => isset($row['reasons']['overclaimed']))) continue;
-            $free = max(0, $cents + min(-1, $group['room_cents']));
-            throw new FundingWorkException('funding_work_capacity_exceeded', 'Náklad už z dimenzí čerpá jiný zdroj. Volné zbývá ' . self::money($free) . '.', 422, ['capacity_cents' => $free, 'source_ids' => array_keys($claims)]);
+            // Přečerpání může být i jen v rozdělení na řádky, volné pak zbývá o tuto částku méně.
+            $over = max(1, -$group['room_cents'], ...array_map(static fn(array $row): int => $row['reasons']['overclaimed'] ?? 0, array_values($claims)));
+            $free = max(0, $cents - $over);
+            $others = array_values(array_diff(array_keys($claims), [$saved]));
+            throw new FundingWorkException('funding_work_capacity_exceeded', ($others === [] ? 'Náklad už čerpá zdroj s ručními vazbami.' : 'Náklad už z dimenzí čerpá jiný zdroj.') . ' Volné zbývá ' . self::money($free) . '.', 422, ['capacity_cents' => $free, 'source_ids' => $others]);
         }
     }
 
     // ---------------------------------------------------------------- kontroly
 
     /** @param list<int> $lineIds */
-    private function attachIncomes(int $supplier, array $source, array $lineIds, int $actor): void
+    private function attachIncomes(int $supplier, array $period, array $source, array $lineIds, int $actor): void
     {
+        $this->assertIncomePeriods($supplier, $period, $this->ledger->datesOf($supplier, $lineIds));
         $this->ledger->lockEntries($supplier, $this->ledger->entryIdsOf($supplier, $lineIds));
         $lines = $this->ledger->linesFor($supplier, $source['id'], 'income', $lineIds);
         foreach ($lineIds as $lineId) self::assertEligible($lines[$lineId] ?? throw new FundingWorkException('funding_work_line_not_found', 'Řádek deníku nebyl nalezen.', 404));
@@ -838,6 +877,43 @@ final class FundingWorkService
             ->execute($params);
         $ids = $this->activeIds($supplier, 'income', $source['id'], $lineIds);
         $this->history($supplier, $source['id'], array_map(static fn(int $lineId) => ['income_added', $ids[$lineId], null, null, self::lineSnapshot($lines[$lineId])], $lineIds), null, $actor);
+        $this->assertLaterIncome($supplier, $period, $source, $lines);
+    }
+
+    /**
+     * Výnos období zdroje jde měnit jen v otevřeném období. Vypořádání z dalšího období účetnictví zdroje nemění, stačí mu otevřené
+     * období, ve kterém je zaúčtované.
+     *
+     * @param array{id:int,starts_on:string,ends_on:string,status:string} $period @param list<string> $dates
+     */
+    private function assertIncomePeriods(int $supplier, array $period, array $dates): void
+    {
+        $later = array_values(array_unique(array_filter($dates, static fn(string $date): bool => $date > $period['ends_on'])));
+        if ($later === [] || array_any($dates, static fn(string $date): bool => $date <= $period['ends_on'])) self::assertOpen($period);
+        if ($later === []) return;
+        $q = $this->db->pdo()->prepare('SELECT status FROM accounting_periods WHERE supplier_id = ? AND (' . implode(' OR ', array_fill(0, count($later), '(starts_on <= ? AND ends_on >= ?)')) . ') ORDER BY id FOR UPDATE');
+        $q->execute([$supplier, ...array_merge(...array_map(static fn(string $date): array => [$date, $date], $later))]);
+        foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $status) self::assertOpen(['status' => $status]);
+    }
+
+    /**
+     * Vratka z dalšího období smí být nejvýš v částce „k vrácení“ a doplatek nejvýš v částce „k doplacení“. Počítá se ze stavu po
+     * zápisu: vratka nesmí udělat z přeplatku nedoplatek a naopak.
+     *
+     * @param array<string,mixed> $source @param array<array<string,mixed>> $lines
+     */
+    private function assertLaterIncome(int $supplier, array $period, array $source, array $lines): void
+    {
+        $later = array_column(array_filter($lines, static fn(array $line): bool => $line['date'] > $period['ends_on']), 'amount_cents');
+        if ($later === []) return;
+        $totals = $this->claims->totals($supplier, [$source['id'] => $source], $this->claims->dimension($supplier, $period))[$source['id']];
+        $result = $totals['dimension'];
+        if (!$result['final']) throw new FundingWorkException('funding_work_result_open', 'Výsledek zdroje není konečný. Nejdřív vyřešte důvody u zdroje, potom přiřaďte vratku nebo doplatek.', 409, ['reasons' => array_column($result['reasons'], 'code')]);
+        $before = $result['return_cents'] - $result['pay_cents'] - array_sum($later);
+        $returned = -array_sum(array_filter($later, static fn(int $cents): bool => $cents < 0));
+        $paid = array_sum(array_filter($later, static fn(int $cents): bool => $cents > 0));
+        if ($returned > max(0, $before)) throw new FundingWorkException('funding_work_capacity_exceeded', 'Vratka z dalšího období je vyšší než částka k vrácení (' . self::money(max(0, $before)) . ').', 422, ['capacity_cents' => max(0, $before)]);
+        if ($paid > max(0, -$before)) throw new FundingWorkException('funding_work_capacity_exceeded', 'Doplatek z dalšího období je vyšší než částka k doplacení (' . self::money(max(0, -$before)) . ').', 422, ['capacity_cents' => max(0, -$before)]);
     }
 
     /** Výnosový řádek smí patřit jen jednomu aktivnímu zdroji (pojistkou je i unikátní index). @param list<int> $lineIds */

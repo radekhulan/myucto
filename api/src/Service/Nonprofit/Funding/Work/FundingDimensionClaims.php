@@ -4,10 +4,12 @@ namespace MyInvoice\Service\Nonprofit\Funding\Work;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
+use MyInvoice\Repository\DimensionRepository;
 use MyInvoice\Repository\JournalEntryDocuments;
 use MyInvoice\Service\Accounting\Allocation\JointAllocationException;
 use MyInvoice\Service\Accounting\Dimension\DimensionFilter;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
+use MyInvoice\Service\Accounting\Dimension\DimensionSplitAllocation;
 use MyInvoice\Service\Accounting\Funding\CostCorrections;
 use MyInvoice\Service\Accounting\Funding\NativeCostCoverage;
 use MyInvoice\Service\Accounting\PostingException;
@@ -20,7 +22,8 @@ use PDO;
  * Skupina = doklad a účet. Doklad určuje {@see CostCorrections} (u faktury všechny její zápisy a dobropisy), nad ním
  * u ostatních zápisů jejich doklad nebo zdroj, bez dokladu původní zápis. Výpočet skupiny ({@see self::compute()}):
  * čistá částka po opravách v období, přenos záporného účtu na ostatní účty dokladu, díl z dimenzí nejvýš do čisté částky
- * a místo něj případně ruční výjimka. Oprava zaúčtovaná až po konci období částku nemění, dokud ji uživatel nevypořádá.
+ * a místo něj případně ruční výjimka. Náklad přeúčtovaný uvnitř dokladu na jinou hodnotu dimenze se bere podle hodnot ({@see self::outside()}).
+ * Oprava zaúčtovaná až po konci období částku nemění, dokud ji uživatel nevypořádá.
  *
  * Nárok se počítá dvakrát: `claimed` po vypořádání pozdějších oprav a `closing` bez něj (stav ke konci období pro J6).
  *
@@ -47,6 +50,7 @@ final class FundingDimensionClaims
         'value_unavailable' => ['blocks' => true, 'open' => true],
         'value_outside_branch' => ['blocks' => true, 'open' => true],
         'income_review' => ['blocks' => true, 'open' => true],
+        'later_income_review' => ['blocks' => false, 'open' => true],
         'exception_stale' => ['blocks' => true, 'open' => true],
         'exception_account' => ['blocks' => true, 'open' => true],
         'overclaimed' => ['blocks' => true, 'open' => true],
@@ -299,7 +303,7 @@ final class FundingDimensionClaims
     }
 
     /**
-     * Zápisy, u kterých je doloženo, že stojí samy: bez opravy, dobropisu, alokace, výjimky a vazby na řádek a jejich doklad nemá
+     * Zápisy, u kterých je doloženo, že stojí samy: bez opravy, řádku snižujícího náklady, dobropisu, alokace, výjimky a vazby na řádek a jejich doklad nemá
      * přes žádnou vazbu (zdroj zápisu, skupina zaúčtování, odpojený zápis, interní doklad) jiný zápis, ani v jiném období.
      * Co se nedoloží, dohledá se celé: chybějící vazba tak může výpočet jen zpomalit, ne zdvojit náklad.
      *
@@ -308,6 +312,8 @@ final class FundingDimensionClaims
     private function proven(array $entries): array
     {
         $entries = array_keys(array_diff_key(array_fill_keys($entries, true), $this->affected()));
+        if ($entries !== []) $entries = array_values(array_diff($entries, $this->column('SELECT DISTINCT l.entry_id FROM journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) JOIN chart_of_accounts a FORCE INDEX (PRIMARY) ON a.id = l.account_id AND ' . self::costAccount('a') . "
+            WHERE l.supplier_id = ? AND l.entry_id IN (" . self::marks($entries) . ") AND (l.side = 'credit' OR l.is_red_storno = 1)", [$this->supplier, ...$entries])));
         if ($entries === []) return [];
         // Zápis se počítá k dokladu, kterému patří, i k tomu, na který sám odkazuje.
         $sources = [];
@@ -492,8 +498,9 @@ final class FundingDimensionClaims
     // ---------------------------------------------------------------- souvislosti dokladu
 
     /**
-     * Zápisy období, u kterých nestačí jejich vlastní řádky: storna, faktury s dobropisem, společné alokace i zrušené,
-     * řádek snižující náklady, vazba zdroje bez dimenzí a doklad s výjimkou. Doklad s více zápisy pozná {@see self::proven()}.
+     * Zápisy období, u kterých nestačí jejich vlastní řádky: storna, společné alokace i zrušené, vazba zdroje bez dimenzí a doklad
+     * s výjimkou. Řádek snižující náklady, dobropis a doklad s více zápisy pozná {@see self::proven()} jen u čtených zápisů; hledat je
+     * tady by znamenalo číst řádky a faktury firmy za všechny roky.
      *
      * @return array<int,true>
      */
@@ -502,17 +509,11 @@ final class FundingDimensionClaims
         if ($this->affected !== null) return $this->affected;
         $s = $this->supplier;
         $p = $this->period['id'];
-        $cost = self::costAccount('a');
         $queries = [
             // Storna a opravy dvojic, původní zápis i oprava.
             ['SELECT id FROM journal_entries FORCE INDEX (idx_je_supplier_reversed_by) WHERE supplier_id = ? AND reversed_by IS NOT NULL AND period_id = ?', [$s, $p]],
             ['SELECT r.id FROM journal_entries o FORCE INDEX (idx_je_supplier_reversed_by) JOIN journal_entries r FORCE INDEX (PRIMARY) ON r.id = o.reversed_by AND r.period_id = ? WHERE o.supplier_id = ? AND o.reversed_by IS NOT NULL', [$p, $s]],
             ...array_map(static fn(string $column): array => ["SELECT e.id FROM journal_pair_reversals r JOIN journal_entries e FORCE INDEX (PRIMARY) ON e.id = r.{$column} AND e.period_id = ? WHERE r.supplier_id = ?", [$p, $s]], ['entry_id', 'reversal_entry_id']),
-            // Faktury s dobropisem a dobropisy, podle odkazu zápisu i podle skupiny zaúčtování. Dvojice sloupců v jednom IN by nešla po indexu.
-            ...array_map(static fn(string $column): array => ["SELECT e.id FROM purchase_invoices n JOIN journal_entries e FORCE INDEX (idx_je_supplier_source) ON e.supplier_id = n.supplier_id AND e.source_type = 'purchase_invoice' AND e.source_id = n.{$column}
-                WHERE n.supplier_id = ? AND n.document_kind = 'credit_note' AND e.period_id = ?", [$s, $p]], ['id', 'parent_purchase_invoice_id']),
-            ...array_map(static fn(string $column): array => ["SELECT e.id FROM purchase_invoices n JOIN journal_document_postings d FORCE INDEX (uq_jdp_doc_entry) ON d.supplier_id = n.supplier_id AND d.doc_type = 'purchase_invoice' AND d.doc_id = n.{$column}
-                JOIN journal_entries e FORCE INDEX (PRIMARY) ON e.id = d.entry_id WHERE n.supplier_id = ? AND n.document_kind = 'credit_note' AND e.period_id = ?", [$s, $p]], ['id', 'parent_purchase_invoice_id']),
             // Společné alokace, jejich zdroje a zrušení.
             ['SELECT e.id FROM joint_allocation_batches b JOIN journal_entries e FORCE INDEX (PRIMARY) ON e.id = b.journal_entry_id AND e.period_id = ? WHERE b.supplier_id = ?', [$p, $s]],
             ['SELECT e.id FROM joint_allocation_cancellations c JOIN journal_entries e FORCE INDEX (PRIMARY) ON e.id = c.reversal_entry_id AND e.period_id = ? WHERE c.supplier_id = ?', [$p, $s]],
@@ -521,9 +522,6 @@ final class FundingDimensionClaims
                 JOIN JSON_TABLE(b.snapshot_json, '$.plan.sources[*]' COLUMNS(line_id BIGINT UNSIGNED PATH '$.source_line_id')) j JOIN journal_entry_lines l FORCE INDEX (PRIMARY) ON l.id = j.line_id AND l.supplier_id = c.supplier_id
                 JOIN journal_entries e FORCE INDEX (PRIMARY) ON e.id = l.entry_id AND e.period_id = ? WHERE c.supplier_id = ?", [$p, $s]],
             ['SELECT e.id FROM joint_allocation_source_claims c JOIN journal_entry_lines l FORCE INDEX (PRIMARY) ON l.id = c.line_id JOIN journal_entries e FORCE INDEX (PRIMARY) ON e.id = l.entry_id AND e.period_id = ? WHERE c.supplier_id = ?', [$p, $s]],
-            // Řádek, který náklady snižuje.
-            ["SELECT e.id FROM chart_of_accounts a JOIN journal_entry_lines l FORCE INDEX (idx_jel_supplier_account) ON l.supplier_id = a.supplier_id AND l.account_id = a.id AND (l.side = 'credit' OR l.is_red_storno = 1)
-                JOIN journal_entries e FORCE INDEX (PRIMARY) ON e.id = l.entry_id AND e.period_id = ? WHERE a.supplier_id = ? AND {$cost}", [$p, $s]],
             ["SELECT x.entry_id FROM nonprofit_funding_work_allocations x JOIN nonprofit_funding_work_sources w ON w.supplier_id = x.supplier_id AND w.id = x.source_id AND w.status = 'active' AND w.period_id = ?
                 WHERE x.supplier_id = ? AND x.status = 'active'", [$p, $s]],
         ];
@@ -666,6 +664,7 @@ final class FundingDimensionClaims
             if ($own !== []) foreach ($this->stream(array_keys($own)) as $data) $shares += $data['shares'];
         }
         $shares += $this->laterShares($wanted);
+        $this->loadValues($wanted);
         foreach ($wanted as $doc) yield $this->compute($doc, $shares, $links);
     }
 
@@ -730,15 +729,12 @@ final class FundingDimensionClaims
         return $out;
     }
 
-    /** Díly pozdějších oprav pro náklady akce; potřebují je jen doklady s vypořádáním. @return array<int,array<int,int>> */
+    /** Díly oprav z dalších období: o kolik vypořádání sníží náklady akce. @return array<int,array<int,int>> */
     private function laterShares(array $docs): array
     {
         $entries = $filters = [];
-        foreach ($docs as $key => $doc) {
-            $settled = [];
-            foreach ($this->exceptions[$key] ?? [] as $account) foreach ($account['sources'] as $source => $kinds) if (isset($kinds['settlement']) && $this->sources[$source]['action'] !== null) $settled[$this->sources[$source]['action']] = true;
-            if ($settled === []) continue;
-            $filters += $settled;
+        foreach ($this->sources as $source) if ($source['action'] !== null) $filters[$source['action']] = true;
+        foreach ($docs as $doc) {
             foreach ($doc['groups'] as $group) foreach ($group['lines'] as $line) if ($line['date'] > $this->period['ends_on']) $entries[$line['entry_id']] = true;
         }
         $out = [];
@@ -797,16 +793,19 @@ final class FundingDimensionClaims
         ksort($lines);
         uksort($codes, static fn(int $a, int $b): int => [$codes[$a], $a] <=> [$codes[$b], $b]);
         $scopes = [];
-        $scope = function (?array $source) use (&$scopes, $doc, $codes): array {
+        // Pohled zdroje: jeho platnost, a nese-li doklad záporný původní řádek, i jeho filtr dané role.
+        $scope = function (?array $source, string $role = 'funded', array $union = []) use (&$scopes, $doc, $codes, $shares): array {
             $range = $source === null ? [$this->period['starts_on'], $this->period['ends_on']] : [$source['valid_from'], $source['valid_to']];
-            return $scopes[implode('|', $range)] ??= $this->scope($doc['groups'], $codes, ...$range);
+            $own = $source[$role] ?? null;
+            $filters = isset($doc['values']) ? ($own === null ? $union : [$own]) : [];
+            return $scopes[implode('|', [...$range, $own === null ? '' : 'own', ...$filters])] ??= $this->scope($doc['groups'], $codes, $range[0], $range[1], $filters === [] ? null : ['filters' => $filters, 'own' => $own, 'values' => $doc['values'], 'shares' => $shares]);
         };
         $full = $scope(null);
         $rows = [];
         foreach ($this->sources as $id => $source) {
             $own = array_map(static fn(array $account): array => $account['sources'][$id] ?? [], $exceptions);
             $rows[$id] = !empty($doc['unreadable']) ? $this->unreadableRows($source, $lines, $shares, array_filter($own))
-                : $this->sourceRows($source, $scope($source), $lines, $shares, $codes, $own);
+                : $this->sourceRows($source, $scope($source), $scope($source, 'action'), $lines, $shares, $codes, $own);
         }
         $accounts = [];
         foreach ($codes as $account => $code) {
@@ -815,7 +814,7 @@ final class FundingDimensionClaims
             $accounts[$account] = ['code' => $code, 'net_cents' => $full['net'][$account], 'room_cents' => max(0, $full['net'][$account]),
                 'available' => array_map(static fn(array $source): int => $scope($source)['net'][$account], $this->sources), 'sources' => $sources];
         }
-        if (empty($doc['unreadable'])) foreach (['claimed_cents' => 'assigned', 'closing_claimed_cents' => 'closing_assigned'] as $field => $assigned) $this->assign($accounts, $field, $assigned, $doc['groups'], $full, $scope, $lines, $shares, $links);
+        if (empty($doc['unreadable'])) foreach (['claimed_cents' => 'assigned', 'closing_claimed_cents' => 'closing_assigned'] as $field => $assigned) $this->assign($accounts, $field, $assigned, $doc['groups'], $scope, $lines, $shares, $links, isset($doc['values']));
         $dates = $entries = $related = [];
         foreach ($lines as $lineId => $line) {
             $related[$line['entry_id']] ??= ['date' => $line['date'], 'line_id' => $lineId, 'account_id' => $line['account_id'], 'later' => $line['date'] > $this->period['ends_on'], 'current' => $line['period_id'] === $this->period['id'],
@@ -838,18 +837,26 @@ final class FundingDimensionClaims
      * Stav dokladu pro zdroj s danou platností. O platnosti rozhoduje datum původního zápisu, oprava jde s ním; dobropis se počítá,
      * je-li v platnosti aspoň jeden platný zápis jeho faktury.
      *
+     * S `$view` se původní řádky rozdělí na část, která do filtrů patřit může, a část prokazatelně mimo ({@see self::outside()}). Část
+     * mimo se sečte zvlášť: záporné řádky v ní sníží jen ji, nejvýš na nulu, a strop zdroje tak nikdy nesníží. Má-li zdroj
+     * (`own`) na původních řádcích dokladu sám zápornou částku, část mimo se nepočítá vůbec a záporná částka mu zůstane.
+     *
      * @param array<string,array<string,mixed>> $groups @param array<int,string> $codes účty v pevném pořadí
-     * @return array{raw:array<int,int>,net:array<int,int>,later:array<int,int>,negative:bool,lines:array<int,true>,later_lines:array<int,true>,moved:array<int,true>}
+     * @param ?array{filters:list<int>,own:?int,values:array<int,array<int,array<int,int>>>,shares:array<int,array<int,int>>} $view
+     * @return array{raw:array<int,int>,net:array<int,int>,later:array<int,int>,negative:bool,lines:array<int,true>,later_lines:array<int,true>,moved:array<int,true>,raised:array<string,int>,split:bool} `raised` = o kolik část mimo zvedla strop skupiny
      */
-    private function scope(array $groups, array $codes, string $from, string $to): array
+    private function scope(array $groups, array $codes, string $from, string $to, ?array $view = null): array
     {
         $zero = array_map(static fn(): int => 0, $codes);
         $raw = $net = $laterRaw = $zero;
         $negative = false;
         $lines = $laterLines = $moved = [];
         $period = $this->period['id'];
-        foreach ($groups as $group) {
-            $inside = static fn(array $line): bool => $line['root_period'] === $period && $line['root_date'] >= $from && $line['root_date'] <= $to;
+        $inside = static fn(array $line): bool => $line['root_period'] === $period && $line['root_date'] >= $from && $line['root_date'] <= $to;
+        ['groups' => $change, 'net' => $fix, 'later' => $laterFix, 'raised' => $raised] = $view === null ? ['groups' => [], 'net' => $zero, 'later' => $zero, 'raised' => []] : $this->outsideChange($groups, $zero, $inside, $view);
+        foreach ($groups as $name => $group) {
+            // Skupina přeúčtování dává dohromady nulu; pro zdroj, kterému zbyla jen její kladná část, je to náklad jako každý jiný.
+            if (isset($change[$name])) $group['linked'] = array_sum(array_map(static fn(array $line): int => self::original($line) && $line['corrects'] === null ? $line['cents'] : 0, $group['lines'])) + array_sum($change[$name]) > 0;
             // Dobropis faktury s nákladem řídí faktura, dobropis bez původního nákladu jeho vlastní datum.
             $invoice = $group['linked'] && array_any($group['lines'], static fn(array $line): bool => $line['note'] === null && $line['corrects'] === null && $line['cents'] > 0 && $inside($line));
             $sums = $zero;
@@ -867,26 +874,140 @@ final class FundingDimensionClaims
                     $laterRaw[$line['account_id']] += $line['cents'];
                 }
             }
+            $sums = self::add($sums, $change[$name] ?? []);
             foreach ($sums as $account => $cents) $raw[$account] += $cents;
             $sums = FundingClaimMath::transfer($sums, !$group['linked']);
-            if (array_sum($sums) > 0) $sums = FundingClaimMath::cap($sums, $group['cap_cents']);
+            if (array_sum($sums) > 0) $sums = FundingClaimMath::cap($sums, $group['cap_cents'] + ($raised[$name] ?? 0));
             foreach ($sums as $account => $cents) $net[$account] += $cents;
         }
+        [$raw, $net, $laterRaw] = [self::add($raw, $fix), self::add($net, $fix), self::add($laterRaw, $laterFix)];
         $negative = array_sum($net) < 0;
         $net = FundingClaimMath::transfer($net, true);
         $after = $laterLines === [] ? $net : FundingClaimMath::transfer(self::add($net, $laterRaw), $negative);
         $later = $zero;
         foreach ($net as $account => $cents) $later[$account] = $after[$account] - $cents;
-        return ['raw' => $raw, 'net' => $net, 'later' => $later, 'negative' => $negative, 'lines' => $lines, 'later_lines' => $laterLines, 'moved' => $moved];
+        return ['raw' => $raw, 'net' => $net, 'later' => $later, 'negative' => $negative, 'lines' => $lines, 'later_lines' => $laterLines, 'moved' => $moved, 'raised' => $raised, 'split' => $view !== null];
+    }
+
+    /** Původní řádek dokladu nebo jeho storno, ne dobropis a ne řádek společné alokace. */
+    private static function original(array $line): bool
+    {
+        return $line['note'] === null && $line['source'] === null && !$line['moved'];
+    }
+
+    /**
+     * O kolik se změní částky dokladu, když se jeho část prokazatelně mimo filtry sečte zvlášť a nejméně na nulu.
+     *
+     * @param array<string,array<string,mixed>> $groups @param array<int,int> $zero @param \Closure(array<string,mixed>):bool $inside @param array<string,mixed> $view
+     * @return array{groups:array<string,array<int,int>>,net:array<int,int>,later:array<int,int>,raised:array<string,int>} změna skupin, dokladu, pozdějších oprav a stropů skupin
+     */
+    private function outsideChange(array $groups, array $zero, \Closure $inside, array $view): array
+    {
+        $outside = [];
+        $later = $total = $floor = $zero;
+        $own = 0;
+        foreach ($groups as $name => $group) {
+            $sums = $zero;
+            foreach ($group['lines'] as $line) {
+                if (!self::original($line) || !$inside($line)) continue;
+                if ($line['period_id'] === $this->period['id']) {
+                    $sums[$line['account_id']] += $this->outside($line, $view['filters'], $view['values'][$line['line_id']] ?? []);
+                    if ($view['own'] !== null) $own += $view['shares'][$line['line_id']][$view['own']] ?? 0;
+                } elseif ($line['date'] > $this->period['ends_on']) $later[$line['account_id']] += $this->outside($line, $view['filters'], $view['values'][$line['line_id']] ?? []);
+            }
+            if (array_filter($sums) !== []) $outside[$name] = $sums;
+        }
+        $change = $raised = [];
+        if ($own < 0) {
+            foreach ($outside as $name => $sums) $change[$name] = array_map(static fn(int $cents): int => -$cents, $sums);
+            return ['groups' => $change, 'net' => $zero, 'later' => array_map(static fn(int $cents): int => -$cents, $later), 'raised' => array_map(static fn(array $sums): int => max(0, array_sum($sums)), $change)];
+        }
+        // Nejdřív ve skupině, aby jí strop zbyl na vlastní řádky; co smí pohltit ostatní skupiny dokladu, se vrátí na úrovni dokladu.
+        foreach ($outside as $name => $sums) {
+            $kept = FundingClaimMath::transfer($sums, false);
+            $change[$name] = self::add($kept, array_map(static fn(int $cents): int => -$cents, $sums));
+            $raised[$name] = max(0, -array_sum($sums));
+            $total = self::add($total, $sums);
+            $floor = self::add($floor, $kept);
+        }
+        $kept = FundingClaimMath::transfer($total, false);
+        $after = FundingClaimMath::transfer(self::add($total, $later), false);
+        // Pozdější storno, které náklad vrátí jinam, ztrátu zdroje nesmí zakrýt.
+        if (array_sum($after) > array_sum($kept)) $after = $kept;
+        $minus = static fn(array $a, array $b): array => self::add($a, array_map(static fn(int $cents): int => -$cents, $b));
+        return ['groups' => $change, 'net' => $minus($kept, $floor), 'later' => $minus($minus($after, $kept), $later), 'raised' => $raised];
+    }
+
+    /**
+     * Část řádku prokazatelně mimo všechny filtry: aspoň jeden typ z podmínek má na řádku vyplněnou hodnotu mimo větev. U rozpadu
+     * jen příslušné díly; chybí-li hodnota u všech rozhodných typů, je mimo nula. Zaokrouhluje se jednou jako v {@see DimensionFilter}.
+     *
+     * @param list<int> $filters @param array<int,array<int,int>> $values typ => hodnota => haléře bez znaménka
+     */
+    private function outside(array $line, array $filters, array $values): int
+    {
+        $size = abs($line['cents']);
+        $branches = $types = [];
+        foreach ($filters as $filter) foreach ($this->filters[$filter]->criteria() as $criterion) {
+            $branches[$filter][$criterion->typeId] = array_flip($criterion->valueIds);
+            if (isset($values[$criterion->typeId])) $types[$criterion->typeId] = true;
+        }
+        if ($types === [] || $size === 0) return 0;
+        // Kombinace hodnot řádku přes rozhodné typy a součin jejich dílů.
+        $cells = [[[], '1']];
+        foreach (array_keys($types) as $type) {
+            $next = [];
+            foreach ($cells as [$cell, $weight]) foreach ($values[$type] as $value => $cents) $next[] = [$cell + [$type => $value], bcmul($weight, (string) $cents, 0)];
+            $cells = $next;
+        }
+        $in = '0';
+        foreach ($cells as [$cell, $weight]) {
+            $belongs = array_any($branches, static fn(array $branch): bool => array_all($branch, static fn(array $allowed, int $type): bool => !isset($cell[$type]) || isset($allowed[$cell[$type]])));
+            if ($belongs) $in = bcadd($in, $weight, 0);
+        }
+        $inside = (int) bcround(bcdiv($in, bcpow((string) $size, (string) (count($types) - 1), 0), 12), 0);
+        return ($size - $inside) * ($line['cents'] <=> 0);
+    }
+
+    /**
+     * Dokladům, které nesou záporný původní řádek, doplní `values`: řádek => typ => hodnota => haléře. Středisko zadané jen textem se
+     * počítá jako hodnota, na kterou je navázané, stejně jako ve filtru.
+     *
+     * @param array<string,array<string,mixed>> $docs
+     */
+    private function loadValues(array &$docs): void
+    {
+        $owner = [];
+        foreach ($docs as $key => $doc) {
+            $lines = array_filter(array_merge(...array_values(array_map(static fn(array $group): array => $group['lines'], $doc['groups']))), self::original(...));
+            if (!empty($doc['unreadable']) || !array_any($lines, static fn(array $line): bool => $line['cents'] < 0 && $line['corrects'] === null)) continue;
+            $docs[$key]['values'] = [];
+            foreach ($lines as $line) $owner[$line['line_id']] = $key;
+        }
+        foreach (array_chunk(array_keys($owner), self::LOOKUP) as $chunk) {
+            [$parts, $params] = DimensionSplitAllocation::linePartsSql($this->supplier, $chunk);
+            $marks = self::marks($chunk);
+            $stmt = $this->db->pdo()->prepare("SELECT p.line_id, p.type_id, p.value_id, ROUND(p.amount * 100) FROM ({$parts}) p
+                UNION ALL SELECT l.id, d.dimension_type_id, d.dimension_value_id, ROUND(l.amount * 100) FROM journal_entry_lines l FORCE INDEX (PRIMARY) JOIN journal_entry_line_dimensions d ON d.line_id = l.id
+                    WHERE l.supplier_id = ? AND l.id IN ({$marks})
+                UNION ALL SELECT l.id, c.type_id, MIN(c.id), ROUND(l.amount * 100) FROM journal_entry_lines l FORCE INDEX (PRIMARY) JOIN (" . DimensionRepository::costCenterLinksSql() . ") c ON c.supplier_id = l.supplier_id AND c.code = l.cost_center
+                    WHERE l.supplier_id = ? AND l.id IN ({$marks})
+                      AND NOT EXISTS (SELECT 1 FROM journal_entry_line_dimensions d WHERE d.line_id = l.id AND d.dimension_type_id = c.type_id)
+                      AND NOT EXISTS (SELECT 1 FROM journal_entry_line_dimension_splits d WHERE d.line_id = l.id AND d.dimension_type_id = c.type_id)
+                    GROUP BY l.id, c.type_id, l.amount");
+            $stmt->execute([...$params, $this->supplier, ...$chunk, $this->supplier, ...$chunk]);
+            foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$line, $type, $value, $cents]) $docs[$owner[$line]]['values'][(int) $line][(int) $type][(int) $value] = (int) $cents;
+        }
     }
 
     /**
      * Skupiny dokladu pro jeden zdroj; skupina, na kterou zdroj nic nemá, chybí.
      *
+     * @param array<string,mixed> $scope pohled podle „hrazeno“ @param array<string,mixed> $actionScope podle nákladů akce
      * @param array<int,array<string,array<string,mixed>>> $exceptions účet => druh => výjimka
      * @return array<int,array<string,mixed>>
      */
-    private function sourceRows(array $source, array $scope, array $lines, array $shares, array $codes, array $exceptions): array
+    private function sourceRows(array $source, array $scope, array $actionScope, array $lines, array $shares, array $codes, array $exceptions): array
     {
         $zero = array_map(static fn(): int => 0, $codes);
         $action = $funded = $laterAction = $zero;
@@ -908,14 +1029,14 @@ final class FundingDimensionClaims
                 if ($share > 0 && self::matches($codes[$lines[$line]['account_id']], $source[$prefixes])) $moved[$lines[$line]['account_id']] = max($moved[$lines[$line]['account_id']] ?? 0, $share);
             }
         }
-        $limit = static function (array $sums, array $net) use ($scope): array {
-            $sums = FundingClaimMath::transfer($sums, $scope['negative']);
+        $limit = static function (array $sums, array $net, bool $negative): array {
+            $sums = FundingClaimMath::transfer($sums, $negative);
             foreach ($sums as $account => $cents) $sums[$account] = $net[$account] < 0 ? min(0, max($net[$account], $cents)) : max(0, min($net[$account], $cents));
             return $sums;
         };
-        $settledAction = $limit(self::add($action, $laterAction), self::add($scope['net'], $scope['later']));
-        $action = $limit($action, $scope['net']);
-        $funded = $limit($funded, $scope['net']);
+        $settledAction = $limit(self::add($action, $laterAction), self::add($actionScope['net'], $actionScope['later']), $actionScope['negative']);
+        $action = $limit($action, $actionScope['net'], $actionScope['negative']);
+        $funded = $limit($funded, $scope['net'], $scope['negative']);
         $out = [];
         foreach ($codes as $account => $_) {
             $net = $scope['net'][$account];
@@ -925,15 +1046,19 @@ final class FundingDimensionClaims
             // Zúžené účty zdroje ruční částku nezruší, jen přestane platit a čeká na kontrolu.
             $ineligible = $manual !== null && !self::matches($codes[$account], $source['account_prefixes']);
             $claimed = match (true) { $manual === null => $funded[$account], $ineligible, $net < 0 && $manual['amount_cents'] === 0 => 0, default => min($manual['amount_cents'], $net) };
-            $cost = $net < 0 ? min($action[$account], $claimed) : max($action[$account], $claimed);
+            // Hrazený náklad je i nákladem akce: ruční částka a účet, který do nákladů akce jinak nepatří. Díl z dimenzí akce obsahuje
+            // vždycky, jen přeúčtování uvnitř akce ho v jednom dokladu může mít vyšší; náklady akce se tím nezvyšují.
+            $outsideAction = !self::matches($codes[$account], $source['action_account_prefixes']);
+            $covered = $claimed > 0 && ($manual !== null || $outsideAction || !$scope['split']);
+            $cost = match (true) { $covered => max($action[$account], $claimed), $claimed < 0 && $outsideAction => $claimed, default => $action[$account] };
             $settled = $settlement === null ? $claimed : min($claimed, $settlement['amount_cents']);
             $matched = $settlement !== null && $settlement['later_cents'] === $later;
-            $settledCost = $matched && $net >= 0 ? max($settled, $settledAction[$account]) : $cost;
+            $settledCost = $matched && $net >= 0 ? ($covered && $settled > 0 ? max($settled, $settledAction[$account]) : $settledAction[$account]) : $cost;
             $reasons = [];
             if ($net === 0 && ($manual !== null || $settlement !== null)) $reasons['exception_stale'] = $manual['amount_cents'] ?? $settlement['amount_cents'];
             if ($ineligible) $reasons['exception_account'] = $manual['amount_cents'];
             if ($settlement === null ? $later !== 0 && ($claimed !== 0 || $cost !== 0) : !$matched) $reasons['later_correction'] = $later;
-            if ($net < 0 && ($claimed !== 0 || $cost !== 0)) $reasons['unlinked_correction'] = $net;
+            if ($claimed < 0 || $cost < 0) $reasons['unlinked_correction'] = $claimed < 0 ? $net : $actionScope['net'][$account];
             if ($net !== $scope['raw'][$account] && (isset($touched[$account]) || $claimed !== 0)) $reasons['transferred'] = $net - $scope['raw'][$account];
             if (isset($moved[$account])) $reasons['moved_from_other_period'] = $moved[$account];
             if ($claimed === 0 && $cost === 0 && $reasons === [] && $manual === null && $settlement === null) continue;
@@ -960,10 +1085,22 @@ final class FundingDimensionClaims
      * Rozdělí nároky všech zdrojů na řádky dokladu a označí přečerpání. Nejdřív se odečtou vazby zdrojů bez dimenzí. Součet nároků
      * nesmí přesáhnout čistou částku účtu ani to, co jde na platné řádky rozdělit. Zaokrouhlení rozpadu není přečerpání: díl
      * zdroje se na řádku liší nejvýš o půl haléře, tolerance je proto haléř na každé dva zdroje s dílem téhož řádku.
+     *
+     * Nese-li doklad záporný původní řádek (`$split`), čistá částka je z pohledu zdrojů s kladným nárokem na účet; protože ten je pro
+     * každý účet jiný, hlídá se stejně i celý doklad.
      */
-    private function assign(array &$accounts, string $field, string $into, array $groups, array $full, callable $scope, array $lines, array $shares, array $links): void
+    private function assign(array &$accounts, string $field, string $into, array $groups, callable $scope, array $lines, array $shares, array $links, bool $split): void
     {
-        $caps = array_map(static fn(array $group): int => $group['cap_cents'], $groups);
+        $claimsOf = static fn(array $group): array => array_filter(array_map(static fn(array $row): int => $row[$field], $group['sources']), static fn(int $cents): bool => $cents > 0);
+        $view = function (array $ids) use ($scope): array {
+            $filters = array_values(array_unique(array_map(fn(int $id): ?int => $this->sources[$id]['funded'], $ids)));
+            sort($filters);
+            return in_array(null, $filters, true) ? $scope(null) : $scope(null, 'funded', $filters);
+        };
+        $full = $scope(null);
+        $document = $split ? $view(array_keys(array_replace([], ...array_values(array_map($claimsOf, $accounts))))) : $full;
+        $caps = [];
+        foreach ($groups as $name => $group) $caps[$name] = $group['cap_cents'] + ($document['raised'][$name] ?? 0);
         $free = $groupOf = $linked = [];
         foreach ($lines as $id => $line) {
             if (!$line['usable'] || !isset($full['lines'][$id])) continue;
@@ -973,10 +1110,14 @@ final class FundingDimensionClaims
             $caps[$line['group']] -= $link;
             $linked[$line['account_id']] = ($linked[$line['account_id']] ?? 0) + $link;
         }
+        // Kolik na celém dokladu zbývá; u dokladu bez záporného původního řádku to plyne už z účtů.
+        $rest = PHP_INT_MAX;
+        if ($split) $rest = array_sum(array_map(static fn(int $cents): int => max(0, $cents), $document['net'])) - array_sum(array_map(static fn(array $group): int => array_sum($claimsOf($group)), $accounts)) - array_sum($linked);
         foreach ($accounts as $account => &$group) {
-            $claims = array_filter(array_map(static fn(array $row): int => $row[$field], $group['sources']), static fn(int $cents): bool => $cents > 0);
+            $claims = $claimsOf($group);
             $total = array_sum($claims) + ($linked[$account] ?? 0);
-            if ($field === 'closing_claimed_cents') $group['room_cents'] = max(0, $group['net_cents']) - $total;
+            $net = max(0, ($split && $claims !== [] ? $view(array_keys($claims)) : $full)['net'][$account]);
+            if ($field === 'closing_claimed_cents') $group['room_cents'] = min($net - $total, $rest);
             if ($claims === []) continue;
             $own = [];
             $rounded = [];
@@ -993,7 +1134,7 @@ final class FundingDimensionClaims
             }
             ['assigned' => $assigned, 'unplaced' => $unplaced, 'free' => $free, 'caps' => $caps] = FundingClaimMath::distribute($claims, $own, $free, $groupOf, $caps);
             $tolerance = array_sum(array_map(static fn(int $sources): int => intdiv($sources, 2), $rounded));
-            $over = max($total - max(0, $group['net_cents']), array_sum($unplaced));
+            $over = max($total - $net, -$rest, array_sum($unplaced));
             foreach ($claims as $id => $_) {
                 $group['sources'][$id][$into] = $assigned[$id];
                 if ($over > $tolerance) $group['sources'][$id]['reasons']['overclaimed'] = max($over, $group['sources'][$id]['reasons']['overclaimed'] ?? 0);
