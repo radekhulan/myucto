@@ -77,7 +77,7 @@ const actions = computed<RowAction[]>(() => {
     <RowActionsMenu :actions="actions" :inline-count="0" labeled-trigger="splitView" compact-labeled-trigger
       :menu-label="t('common.document_work.mode')" />
     <ColumnPicker v-if="tableMode" ref="columnPicker" :ctrl="ctrl" :presets="presets" reorderable hide-trigger />
-    <ColumnPicker v-else-if="splitColumns" ref="columnPicker" :ctrl="splitColumns" reorderable hide-trigger reset-label-key="common.document_work.columns_like_table" />
+    <ColumnPicker v-else-if="splitColumns" ref="columnPicker" :ctrl="splitColumns" reorderable hide-trigger />
     <TableColorsMenu v-if="tableMode" ref="colorsMenu" :ctrl="ctrl" :colors="colors" hide-trigger />
   </div>
 </template>

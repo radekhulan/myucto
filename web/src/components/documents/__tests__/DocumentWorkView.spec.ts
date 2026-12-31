@@ -9,7 +9,7 @@ import DocumentWorkMenu from '../DocumentWorkMenu.vue'
 import type { DocumentWorkMode } from '@/composables/documentAppearancePreferences'
 import type { DocumentWorkRow } from '../documentWorkRows'
 import { useTablePrefs, type TablePrefsCtrl } from '@/composables/useTablePrefs'
-import { useDocumentWorkColumns } from '@/composables/useDocumentWorkColumns'
+import { useDocumentWorkColumns, type DocumentWorkColumns } from '@/composables/useDocumentWorkColumns'
 
 const m = vi.hoisted(() => ({ saved: vi.fn() }))
 const preferences = ref<Record<string, TablePrefs>>({})
@@ -66,19 +66,19 @@ const rows: DocumentWorkRow[] = [1, 2].map(id => ({
 }))
 let wrapper: VueWrapper
 let table: TablePrefsCtrl
-let split: TablePrefsCtrl
+let split: DocumentWorkColumns
 async function setup({ first = rows, next = [], preferred = ref<number | null>(null), location = '/records?status=open' }:
   { first?: DocumentWorkRow[]; next?: DocumentWorkRow[]; preferred?: ReturnType<typeof ref<number | null>>; location?: string } = {}) {
   const records = ref(first)
   const List = defineComponent(() => {
     const workView = ref<InstanceType<typeof DocumentWorkView>>()
-    table = useTablePrefs('records', [
+    table = useTablePrefs('invoices', [
       { key: 'number', labelKey: 'number', required: true },
       { key: 'partner', labelKey: 'partner' },
       { key: 'amount', labelKey: 'amount' },
       { key: 'note', labelKey: 'note', defaultHidden: true },
     ])
-    split = useDocumentWorkColumns('test', table)
+    split = useDocumentWorkColumns('test', table, ['partner', 'number'], 'partner')
     return () => [
       h(DocumentWorkMenu, { page: 'test', columns: table, workColumns: split, tableMode: workView.value?.mode === 'table', currentMode: workView.value?.mode, onChange: mode => workView.value?.changeMode(mode) }),
       h(DocumentWorkView, {
@@ -215,30 +215,27 @@ describe('seznam a formulář dokladů', () => {
 
   const headers = () => wrapper.findAll('[data-test="document-work-scroll"] th').map(th => th.text())
 
-  it('seznam vedle formuláře převezme sloupce tabulky, vlastní změna tabulku nemění', async () => {
-    preferences.value = { records: { hidden: ['amount'], shown: ['note'], column_order: ['note', 'number', 'partner', 'amount'] } }
+  it('výchozí je úzký výběr sloupců nezávislý na tabulce, vlastní změna tabulku nemění', async () => {
+    preferences.value = { invoices: { hidden: ['partner'], shown: ['note'], column_order: ['note', 'number', 'partner', 'amount'] } }
     await setup()
     await changeMode('split')
-    expect(headers()).toEqual(['note', 'number', 'partner'])
-    expect(wrapper.get('[data-work-row="1"]').text()).toBe('Poznámka 1')
+    expect(headers()).toEqual(['partner', 'number'])
+    expect(wrapper.get('[data-work-row="1"]').text()).toBe('Firma 1')
+    expect(wrapper.get('[data-test="document-work-scroll"] td').classes()).toContain('max-w-0')
 
-    // Bez vlastní změny se propíše i pozdější úprava tabulky.
     table.toggleColumn('amount')
     await flushPromises()
-    expect(headers()).toEqual(['note', 'number', 'partner', 'amount'])
+    expect(headers()).toEqual(['partner', 'number'])
 
-    split.toggleColumn('partner')
-    split.moveColumn('number', 'note')
+    split.toggleColumn('note')
+    split.moveColumn('number', 'partner')
     await flushPromises()
-    expect(headers()).toEqual(['number', 'note', 'amount'])
-    expect(table.isVisible('partner')).toBe(true)
-    table.toggleColumn('note')
-    await flushPromises()
-    expect(headers()).toEqual(['number', 'note', 'amount'])
+    expect(headers()).toEqual(['number', 'partner', 'note'])
+    expect(table.isVisible('partner')).toBe(false)
 
     split.resetColumns()
     await flushPromises()
-    expect(headers()).toEqual(['number', 'partner', 'amount'])
+    expect(headers()).toEqual(['partner', 'number'])
     expect(preferences.value['document-work.test']?.options?.mode).toBe('split')
   })
 

@@ -236,7 +236,7 @@ const COLUMNS: ColumnDef[] = [
   { key: 'created_by', labelKey: 'cash.col.created_by', defaultHidden: true },
 ]
 const tbl = useTablePrefs('cash_documents', COLUMNS)
-const workColumns = useDocumentWorkColumns('cash', tbl)
+const workColumns = useDocumentWorkColumns('cash', tbl, ['number', 'date', 'description', 'amount'], 'description')
 const saved = useSavedFilters('cash_documents', { getQuery: buildQuery, applyQuery: applyQueryToPage })
 const visibleColCount = computed(() => 2 + Number(summaryOpen.value) + tbl.columns.filter(c => tbl.isVisible(c.key)).length)
 

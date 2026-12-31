@@ -211,7 +211,7 @@ const preferredWorkRowId = computed(() => {
   const id = linkedTxId()
   return id !== null && filteredTransactions.value.some(tx => tx.id === id) ? id : null
 })
-const workColumns = useDocumentWorkColumns('bank-statement', txColumns)
+const workColumns = useDocumentWorkColumns('bank-statement', txColumns, ['date', 'counterparty', 'variable_symbol', 'amount'], 'counterparty')
 const workRows = computed<DocumentWorkRow[]>(() => filteredTransactions.value.map(tx => ({
   id: tx.id,
   cell: key => bankTransactionCellText(tx, key, statement.value?.currency ?? 'CZK', statusLabel, permission => auth.canRead(permission)),

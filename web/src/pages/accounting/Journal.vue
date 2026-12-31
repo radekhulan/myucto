@@ -688,7 +688,7 @@ const COLUMNS: ColumnDef[] = [
   { key: 'dimensions', labelKey: 'dimensions.title', defaultHidden: true, available: () => dims.enabled.value },
 ]
 const tbl = useTablePrefs('journal', COLUMNS)
-const workColumns = useDocumentWorkColumns('journal', tbl)
+const workColumns = useDocumentWorkColumns('journal', tbl, ['date', 'document_no', 'description', 'amount'], 'description')
 /** Údaj potřebuje tabulka nebo seznam vedle formuláře. */
 const showsColumn = (key: string) => tbl.isVisible(key) || workColumns.isVisible(key)
 const colors = useTableColors('journal')

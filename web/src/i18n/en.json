@@ -30867,7 +30867,6 @@
       "nav": "Documents in the current selection",
       "empty": "No documents match the current selection.",
       "empty_form": "Select a document or create one.",
-      "columns_like_table": "Same columns as in the table",
       "resize": "Document list width",
       "previous": "Previous document",
       "next": "Next document",

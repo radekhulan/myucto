@@ -1242,7 +1242,7 @@ const COLUMNS: ColumnDef[] = [
   { key: 'locked', labelKey: 'lock.column' },
 ]
 const tbl = useTablePrefs('invoices', COLUMNS)
-const workColumns = useDocumentWorkColumns('invoices', tbl)
+const workColumns = useDocumentWorkColumns('invoices', tbl, ['number', 'client', 'issued', 'amount'], 'client')
 /** Údaj potřebuje tabulka nebo seznam vedle formuláře. */
 const showsColumn = (key: string) => tbl.isVisible(key) || workColumns.isVisible(key)
 const colors = useTableColors('invoices')

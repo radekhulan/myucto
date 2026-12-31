@@ -4,9 +4,8 @@ import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { useRoute, useRouter, type RouteLocationRaw, type Router } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useColumnDrag } from '@/composables/useColumnDrag'
-import { documentWorkPageKey, visibleColumns } from '@/composables/useDocumentWorkColumns'
+import { documentWorkPageKey, visibleColumns, type DocumentWorkColumns } from '@/composables/useDocumentWorkColumns'
 import type { TableColorsCtrl } from '@/composables/useTableColors'
-import type { TablePrefsCtrl } from '@/composables/useTablePrefs'
 import { getPagePrefs, patchPagePrefs } from '@/composables/useUserPrefs'
 import { documentWorkId, documentWorkMode, documentWorkQuery, type DocumentWorkMode } from '@/composables/documentAppearancePreferences'
 import { documentWorkEditorKey, type DocumentWorkEditorHost } from '@/composables/useDocumentWorkEditor'
@@ -23,7 +22,7 @@ const props = defineProps<{
   page: string
   getRows: () => DocumentWorkRow[]
   /** Sloupce seznamu vedle formuláře ({@link useDocumentWorkColumns}). */
-  columns: TablePrefsCtrl
+  columns: DocumentWorkColumns
   colors?: TableColorsCtrl
   routeNames?: string[]
   newTo?: RouteLocationRaw
@@ -399,7 +398,7 @@ function onListKey(event: KeyboardEvent) {
         <div ref="list" class="min-h-0 overflow-auto overscroll-contain scrollbar-slim" data-test="document-work-scroll">
           <p v-if="loading && !rows.length" class="p-3 text-sm text-neutral-500" role="status">{{ t('common.loading') }}</p>
           <p v-else-if="!rows.length" class="p-3 text-sm text-neutral-500">{{ t('common.document_work.empty') }}</p>
-          <table v-else v-column-labels="columns" class="table-sticky-first w-max min-w-full text-xs">
+          <table v-else v-column-labels="columns" class="table-sticky-first w-full text-xs">
             <thead class="sticky top-0 z-10 bg-neutral-50 text-neutral-500">
               <tr>
                 <th v-for="column in shownColumns" :key="column.key" scope="col" class="whitespace-nowrap px-2.5 py-1.5 font-medium"
@@ -412,8 +411,8 @@ function onListKey(event: KeyboardEvent) {
               <tr v-for="row in rows" :key="row.id" class="cursor-pointer" :data-row-active="current === row.id"
                 :class="current === row.id ? 'bg-primary-50 text-primary-800' : 'hover:bg-neutral-50'"
                 @click="!navigating && !opening && select(row)">
-                <td v-for="(column, index) in shownColumns" :key="column.key" class="max-w-64 truncate whitespace-nowrap px-2.5 py-2"
-                  :class="isNumericWorkColumn(column.key) ? 'text-right tabular-nums' : ''" :title="row.cell(column.key) || undefined"
+                <td v-for="(column, index) in shownColumns" :key="column.key" class="truncate whitespace-nowrap px-2.5 py-2"
+                  :class="[column.key === columns.flexible ? 'w-full min-w-20 max-w-0' : 'max-w-48', isNumericWorkColumn(column.key) ? 'text-right tabular-nums' : '']" :title="row.cell(column.key) || undefined"
                   :data-custom-color="!!colors?.color(column.key)" :style="colors?.cellStyle(column.key)">
                   <button v-if="index === 0" type="button" class="max-w-full cursor-pointer truncate text-left font-semibold focus-visible:outline-primary-600"
                     :aria-current="current === row.id ? 'true' : undefined" :data-work-row="row.id" :aria-disabled="navigating || opening">
@@ -448,7 +447,7 @@ function onListKey(event: KeyboardEvent) {
       <section class="min-w-0" :aria-label="t('common.document_work.form')"
         :class="loadedTo ? '' : 'rounded-lg border border-neutral-200 bg-surface p-3'">
         <div v-if="rows.length || newTo" class="mb-3 flex min-w-0 flex-wrap items-center justify-end gap-2 border-b border-neutral-200 pb-3 print:hidden">
-          <ColumnPicker v-if="mode === 'split'" :ctrl="columns" reorderable reset-label-key="common.document_work.columns_like_table" />
+          <ColumnPicker v-if="mode === 'split'" :ctrl="columns" reorderable />
           <button type="button" :class="btnOutlineSm()" :aria-label="t('common.document_work.previous')"
             :title="t('common.document_work.previous')" :disabled="navigating || opening || (currentIndex <= 0 && !previousPage)"
             @click="move(-1)">

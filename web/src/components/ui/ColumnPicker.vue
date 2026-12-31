@@ -5,7 +5,7 @@ import { onClickOutside, useEventListener } from '@vueuse/core'
 import type { TablePrefsCtrl } from '@/composables/useTablePrefs'
 
 type ColumnPreset = { key: string; labelKey: string; visibleKeys: string[] | null; columnLabels?: boolean }
-const props = defineProps<{ ctrl: TablePrefsCtrl; presets?: ColumnPreset[]; reorderable?: boolean; hideTrigger?: boolean; resetLabelKey?: string }>()
+const props = defineProps<{ ctrl: TablePrefsCtrl; presets?: ColumnPreset[]; reorderable?: boolean; hideTrigger?: boolean }>()
 const { t } = useI18n()
 
 const root = ref<HTMLElement | null>(null)
@@ -141,7 +141,7 @@ function isPresetActive(preset: ColumnPreset): boolean {
             type="button"
             @click="ctrl.resetColumns()"
             class="cursor-pointer w-full text-left px-3 py-1.5 text-sm text-neutral-600 hover:bg-neutral-50 hover:text-primary-700"
-          >{{ t(resetLabelKey ?? 'common.columns_reset') }}</button>
+          >{{ t('common.columns_reset') }}</button>
         </div>
       </div>
     </transition>

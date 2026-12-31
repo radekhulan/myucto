@@ -27,7 +27,7 @@ vi.mock('@/composables/useYearOptions', () => ({ useYearOptions: () => [] }))
 vi.mock('@/composables/useListKeyboard', () => ({ useListKeyboard: () => ({ activeIndex: -1 }) }))
 vi.mock('@/composables/useUserPrefs', () => ({ ensurePrefsLoaded: vi.fn().mockResolvedValue(undefined), getPagePrefs: () => ref({}) }))
 vi.mock('@/composables/useTablePrefs', () => ({ useTablePrefs: () => ({
-  sort: ref(null), flag: () => true, isVisible: () => false,
+  columns: [], sort: ref(null), flag: () => true, isVisible: () => false,
 }) }))
 vi.mock('@/composables/useSavedFilters', () => ({
   useSavedFilters: (_page: string, opts: { getQuery: () => Record<string, string>, applyQuery: (query: Record<string, string>) => void }) => {

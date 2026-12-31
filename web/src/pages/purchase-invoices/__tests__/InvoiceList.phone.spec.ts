@@ -20,7 +20,7 @@ vi.mock('@/composables/useYearOptions', () => ({ useYearOptions: () => [] }))
 vi.mock('@/composables/useListKeyboard', () => ({ useListKeyboard: () => ({ activeIndex: -1 }) }))
 vi.mock('@/composables/useUserPrefs', () => ({ ensurePrefsLoaded: vi.fn().mockResolvedValue(undefined), getPagePrefs: () => ref({}) }))
 vi.mock('@/composables/useTablePrefs', () => ({ useTablePrefs: () => ({
-  sort: ref(null), flag: () => true, isVisible: () => false, setFlag: vi.fn(),
+  columns: [], sort: ref(null), flag: () => true, isVisible: () => false, setFlag: vi.fn(),
   toggleSort: vi.fn(), clearSort: vi.fn(), densityClass: ref(''), orderedColumns: ref([]),
 }) }))
 vi.mock('@/composables/useSavedFilters', () => ({

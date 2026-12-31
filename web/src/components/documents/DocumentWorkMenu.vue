@@ -60,7 +60,6 @@ const actions = computed<RowAction[]>(() => {
     <RowActionsMenu :actions="actions" :inline-count="0" labeled-trigger="splitView"
       :compact-labeled-trigger="compactTrigger"
       :menu-label="t('common.document_work.mode')" data-test="document-view-menu" />
-    <ColumnPicker v-if="columnsCtrl" :key="String(inSplit)" ref="columnPicker" :ctrl="columnsCtrl" reorderable hide-trigger
-      :reset-label-key="inSplit ? 'common.document_work.columns_like_table' : undefined" />
+    <ColumnPicker v-if="columnsCtrl" :key="String(inSplit)" ref="columnPicker" :ctrl="columnsCtrl" reorderable hide-trigger />
   </div>
 </template>

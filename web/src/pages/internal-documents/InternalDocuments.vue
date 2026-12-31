@@ -247,7 +247,8 @@ const WORK_COLUMNS: ColumnDef[] = [
   { key: 'amount', labelKey: 'internal_documents.amount' },
   { key: 'status', labelKey: 'internal_documents.status_label' },
 ]
-const workColumns = useDocumentWorkColumns('internal-documents', useTablePrefs('internal_documents', WORK_COLUMNS))
+const workColumns = useDocumentWorkColumns('internal-documents', useTablePrefs('internal_documents', WORK_COLUMNS),
+  ['document_no', 'document_date', 'title', 'amount'], 'title')
 function workCell(doc: InternalDocument, key: string): string {
   switch (key) {
     case 'document_no': return doc.document_no || t('internal_documents.no_number')

@@ -426,7 +426,7 @@ const { record: linkedWorkMovement, pending: workMovementLoading, refresh: refre
     : (await bankPostingApi.listUnposted({ id, per_page: 1 })).items[0] ?? null,
   () => `${supplierStore.currentSupplierId}:${props.scope}`,
 )
-const workColumns = useDocumentWorkColumns(`bank-movements-${props.scope}`, txColumns)
+const workColumns = useDocumentWorkColumns(`bank-movements-${props.scope}`, txColumns, ['date', 'counterparty', 'variable_symbol', 'amount'], 'counterparty')
 const workRows = computed<DocumentWorkRow[]>(() => items.value.map(tx => ({
   id: tx.id,
   cell: key => bankTransactionCellText(tx, key, 'CZK', statusLabel, permission => auth.canRead(permission)),

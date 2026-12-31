@@ -549,7 +549,7 @@ Sestava **Výchozí klient** zachovává na desktopu jeden řádek dokladu. Z ú
 
 #### Zobrazení
 
-V nabídce **Zobrazení** za tlačítkem **Hustota** vyberte **Tabulka s formulářem**. Koncept se otevře vedle seznamu se stejnými sloupci, jaké má tabulka.
+V nabídce **Zobrazení** za tlačítkem **Hustota** vyberte **Tabulka s formulářem**. Koncept se otevře vedle seznamu s číslem, dodavatelem, datem a částkou, další sloupce přidáte v **Zobrazení → Sloupce**.
 **Formulář** využije celou šířku a **Tabulka** vrátí plný seznam. Filtry a řazení
 zůstávají při přepnutí zachované. Klávesové ovládání a volbu **Uložit a nový**
 popisuje [přizpůsobení seznamu](14_Faktury.md#149-krok-za-krokem-prizpusobit-seznam).
