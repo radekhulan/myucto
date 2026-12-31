@@ -1326,7 +1326,7 @@ final class JournalDocumentPackageService
     }
 
     /**
-     * Chybí-li v úložišti společný podklad alokace, platí to i pro řádky, které na něj jen odkazují.
+     * Chybí-li v úložišti společný podklad alokace, platí to i pro řádky, které na něj jen odkazují; odkaz na soubor, který v balíčku není, jim nezůstane.
      *
      * @param list<array<string,mixed>> $items
      * @return list<array<string,mixed>>
@@ -1337,6 +1337,7 @@ final class JournalDocumentPackageService
         foreach ($items as $n => $item) {
             if (array_intersect_key($item['shared_in'], $missing) !== []) {
                 $items[$n]['file_missing'] = true;
+                $items[$n]['shared_in'] = array_diff_key($item['shared_in'], $missing);
             }
         }
         return $items;

@@ -368,7 +368,7 @@ final class JointAllocationDocumentListTest extends TestCase
             array_map(static fn (array $item): array => [$item['doc_kind'], self::names($item), $item['status']], $items));
     }
 
-    /** Chybí-li společný soubor v úložišti, řekne to i řádek, který na něj odkazuje; jiný společný soubor se ho netýká. */
+    /** Chybí-li společný soubor v úložišti, řekne to i druhý řádek a na první neodkazuje; jiný společný soubor se ho netýká. */
     public function testMissingAllocationFileIsReportedByEveryRow(): void
     {
         [, $a] = $this->invoice('PF-1', 600);
@@ -390,17 +390,39 @@ final class JointAllocationDocumentListTest extends TestCase
             self::assertTrue($zip->open($path));
             file_put_contents($sheet, $zip->getFromName('soupiska.xlsx'));
             $zip->close();
-            $checks = \PhpOffice\PhpSpreadsheet\IOFactory::load($sheet)->getSheetByName('Kontrolní seznam')->toArray();
+            $book = IOFactory::load($sheet);
+            $checks = $book->getSheetByName('Kontrolní seznam')->toArray();
+            $rows = $book->getSheet(0)->toArray();
         } finally {
             @unlink($sheet);
             @unlink($path);
         }
         $missing = array_filter($checks, static fn (array $check): bool => $check[0] === 'Soubor podkladu chybí v úložišti (evidence ho uvádí, na disku není)');
         self::assertSame([2], array_map('intval', array_column($missing, 1)));
+        $states = array_values(array_filter(array_merge(...$rows), static fn (mixed $cell): bool => str_starts_with((string) $cell, 'Bez originálu v evidenci')));
+        self::assertSame(array_fill(0, 2, 'Bez originálu v evidenci — část souborů chybí v úložišti'), $states);
 
         $mark = new \ReflectionMethod(JournalDocumentPackageService::class, 'withMissingShared');
-        $items = [['shared_in' => [], 'file_missing' => true, 'shared_missing' => ['b' => true]], ['shared_in' => ['a' => 1], 'file_missing' => false], ['shared_in' => ['b' => 1], 'file_missing' => false]];
-        self::assertSame([true, false, true], array_column($mark->invoke(null, $items), 'file_missing'));
+        $items = [['shared_in' => [], 'file_missing' => true, 'shared_missing' => ['b' => true]], ['shared_in' => ['a' => 1], 'file_missing' => false], ['shared_in' => ['a' => 1, 'b' => 1], 'file_missing' => false]];
+        $marked = $mark->invoke(null, $items);
+        self::assertSame([true, false, true], array_column($marked, 'file_missing'));
+        self::assertSame([[], ['a' => 1], ['a' => 1]], array_column($marked, 'shared_in'), 'Odkaz na jiný společný soubor zůstává.');
+    }
+
+    /** Ztratí-li se jen jeden ze dvou společných souborů, druhý doklad to řekne a na zbylý soubor odkazuje dál. */
+    public function testOneOfTwoAllocationFilesIsMissing(): void
+    {
+        [, $a] = $this->invoice('PF-1', 600);
+        [, $b] = $this->invoice('PF-2', 400);
+        $allocation = $this->allocate([$a, $b])['journal_entry_id'];
+        $this->file($allocation, 'klic.pdf');
+        $lost = $this->files[array_key_last($this->files)];
+        $this->file($allocation, 'rozpis.pdf');
+        self::assertTrue(unlink($lost));
+        [$rows, $files] = $this->package([]);
+        self::assertSame(['rozpis.pdf'], $files);
+        self::assertSame(['Bez originálu v evidenci — rozpis.pdf; část souborů chybí v úložišti',
+            'Bez originálu v evidenci — část souborů chybí v úložišti; společný podklad alokace je u řádku 1'], array_column($rows, 0));
     }
 
     /** Obsah originálu faktury je originál, i když jeho soubor zůstal jen u zápisu alokace. */
