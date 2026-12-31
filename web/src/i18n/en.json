@@ -5338,6 +5338,22 @@
         "none": "none",
         "confirm": "Pay using the new details"
       },
+      "cash_payout": {
+        "action": "Pay from cash register",
+        "title": "Pay wages from the cash register",
+        "hint": "Each employee gets a posted cash disbursement voucher to sign, and the payout is matched with the wage right away. Issue them on the day you hand over the money.",
+        "register": "Cash register",
+        "paid_on": "Payout date",
+        "date_error": "Enter the payout day, today at the latest.",
+        "missing_cash": "According to the records the register is short of {amount}. Post the cash withdrawal from the bank first, otherwise the register balance will be negative.",
+        "no_register": "The company has no CZK cash register yet. Create one in Cash register and then come back to the payout.",
+        "open_registers": "Open cash register",
+        "submit": "Pay {amount}",
+        "done": "No voucher was created. | {count} voucher was created and the payout is matched. | {count} vouchers were created and the payouts are matched.",
+        "skipped": "Left without a voucher: {names}. The account of their wage cannot be determined yet; post the payroll run first and repeat the payout.",
+        "load_failed": "The cash registers could not be loaded.",
+        "failed": "The wages could not be paid from the cash register."
+      },
       "batch_change": {
         "discard_title": "Discard payroll payment order",
         "reschedule_title": "Change payment date",

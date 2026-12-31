@@ -74,6 +74,7 @@ final class PayrollPaymentsApiContractTest extends TestCase
             ['POST', '/api/payroll/payments/batches/7/exports', AccessLevel::WRITE],
             ['POST', '/api/payroll/payments/batches/7/discard', AccessLevel::WRITE],
             ['POST', '/api/payroll/payments/batches/7/reschedule', AccessLevel::WRITE],
+            ['POST', '/api/payroll/payments/batches/7/cash-payout', AccessLevel::WRITE],
             ['POST', '/api/payroll/payments/exports/8/download-grants', AccessLevel::WRITE],
             ['POST', '/api/payroll/payments/exports/download', AccessLevel::WRITE],
         ] as [$method, $path, $access]) {

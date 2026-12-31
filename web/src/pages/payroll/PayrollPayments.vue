@@ -46,6 +46,7 @@ import { formatDate, formatDateTime, formatMoneyMinor as formatMoney } from '@/c
 import { usePaymentTargetChange } from '@/components/payroll/usePaymentTargetChange'
 import { payrollWorkingPeriod } from './payrollComponentsUi'
 import PayrollPaymentDateChoice from '@/components/payroll/PayrollPaymentDateChoice.vue'
+import PayrollCashPayoutDialog from '@/components/payroll/PayrollCashPayoutDialog.vue'
 import PayrollPaymentBatchChangeDialog from '@/components/payroll/PayrollPaymentBatchChangeDialog.vue'
 import {
   effectivePaymentDate,
@@ -1235,6 +1236,16 @@ function canChangeBatch(batch: PayrollPaymentBatch): boolean {
   return auth.canWrite('payroll.payments')
     && !batch.discarded
     && batch.settled_minor === 0
+}
+
+const cashPayoutBatch = ref<PayrollPaymentBatch | null>(null)
+
+function canPayFromCash(batch: PayrollPaymentBatch): boolean {
+  return auth.canWrite('payroll.payments')
+    && auth.canWrite('cash.document.write')
+    && batch.channel === 'cash'
+    && !batch.discarded
+    && batch.settled_minor < batch.declared_total_minor
 }
 
 function openBatchChange(batch: PayrollPaymentBatch, mode: 'discard' | 'reschedule'): void {
@@ -2584,6 +2595,19 @@ onMounted(load)
                           ? t('payroll.payments.batch.generating')
                           : t('payroll.payments.batch.generate_pdf_qr') }}
                       </button>
+                      <button
+                        v-if="canPayFromCash(batch)"
+                        type="button"
+                        class="whitespace-nowrap"
+                        :class="btnFilledSm('success')"
+                        data-test="batch-cash-payout"
+                        @click="cashPayoutBatch = batch"
+                      >
+                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                          <path :d="ICONS.coin" />
+                        </svg>
+                        {{ t('payroll.payments.cash_payout.action') }}
+                      </button>
                       <template v-if="canChangeBatch(batch)">
                         <button
                           type="button"
@@ -2769,6 +2793,19 @@ onMounted(load)
                 {{ generatingBatchId === batch.id && generatingFormat === 'pdf_qr'
                   ? t('payroll.payments.batch.generating')
                   : t('payroll.payments.batch.generate_pdf_qr') }}
+              </button>
+              <button
+                v-if="canPayFromCash(batch)"
+                type="button"
+                class="whitespace-nowrap"
+                :class="btnFilled('success')"
+                data-test="batch-cash-payout"
+                @click="cashPayoutBatch = batch"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path :d="ICONS.coin" />
+                </svg>
+                {{ t('payroll.payments.cash_payout.action') }}
               </button>
               <template v-if="canChangeBatch(batch)">
                 <button
@@ -3220,6 +3257,12 @@ onMounted(load)
         </section>
       </template>
     </template>
+    <PayrollCashPayoutDialog
+      v-if="cashPayoutBatch"
+      :batch="cashPayoutBatch"
+      @close="cashPayoutBatch = null"
+      @paid="load"
+    />
     <Modal
       v-if="unmatchTarget"
       :title="t('payroll.payments.settlements.unmatch')"

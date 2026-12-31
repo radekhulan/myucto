@@ -153,6 +153,13 @@ export interface PayrollPaymentBatchDiscardResult {
   replayed: boolean
 }
 
+export interface PayrollCashPayoutResult {
+  documents: { id: number; doc_number: string | null; employee_name: string; amount_minor: number }[]
+  /** Zaměstnanci bez dokladu, protože účet mzdy nejde určit. */
+  skipped: string[]
+  warnings: string[]
+}
+
 export interface PayrollPaymentBatchRescheduleResult {
   discarded_batch_id: number
   handover_state: PayrollPaymentBatchHandoverState
@@ -386,6 +393,12 @@ export const payrollPaymentsApi = {
   discardBatch: (batchId: number, payload: { confirm_bank_cancellation: boolean }) =>
     api.post<PayrollPaymentBatchDiscardResult>(
       `/payroll/payments/batches/${batchId}/discard`,
+      payload,
+    ).then(response => response.data),
+  /** Hotovostní dávka: zaúčtované výdajové doklady a jejich spárování. */
+  cashPayout: (batchId: number, payload: { register_id: number; paid_on: string }) =>
+    api.post<PayrollCashPayoutResult>(
+      `/payroll/payments/batches/${batchId}/cash-payout`,
       payload,
     ).then(response => response.data),
   /** Nové datum úhrady = zahodit dávku a sestavit ze stejných závazků novou. */

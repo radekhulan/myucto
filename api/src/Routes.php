@@ -1424,6 +1424,7 @@ final class Routes
             // v bankovnictví) a náhradní dávka s jiným datem úhrady.
             $g->post('/payments/batches/{batchId:[0-9]+}/discard', [PayrollPaymentAction::class, 'discardBatch']);
             $g->post('/payments/batches/{batchId:[0-9]+}/reschedule', [PayrollPaymentAction::class, 'rescheduleBatch']);
+            $g->post('/payments/batches/{batchId:[0-9]+}/cash-payout', \MyInvoice\Action\Payroll\PayrollCashPayoutAction::class);
             // Legislativní rulesety — globální číselník (default v kódu + DB override),
             // konkrétnější cesty musí být před `/rulesets/{rulesetId}`.
             $g->get('/rulesets', [PayrollRulesetAction::class, 'list']);

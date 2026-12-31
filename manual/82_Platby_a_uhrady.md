@@ -61,6 +61,13 @@ Kapitolu otevřete, když:
    soubor a nahrajte ho do bankovnictví.
 7. Platby autorizujte v bankovnictví podle pravidel firmy.
 
+**Mzdy v hotovosti.** Vytvořte dávku hotovostní výplaty podle kroků 3 až 5.
+Hotovost z banky nejdřív zaúčtujte do pokladny. V den výplaty klikněte na
+záložce **Mzdové příkazy** u dávky na **Vyplatit z pokladny**, vyberte
+pokladnu a datum a potvrďte. Každému zaměstnanci vznikne zaúčtovaný výdajový
+pokladní doklad k podpisu a výplata se spáruje se mzdou. Chybí-li v pokladně
+hotovost, okno ukáže kolik.
+
 **Jak poznáte, že je hotovo:** Příkaz je na záložce **Mzdové příkazy**.
 Exportovaná dávka ale teprve čeká na autorizaci v bance; zaplacená je až po
 spárování s výpisem ([§ 82.4](#824-krok-za-krokem-dolozit-uhrady)).
@@ -100,8 +107,8 @@ pravidla banky, která mají přednost před rozpoznáním odvodů.
 
 Použijte, když opravná revize snížila odvod a instituce přeplatek vrátila.
 
-1. Na záložce **Spárování úhrad** klikněte na **Potvrdit skutečně přijatou
-   vratku**.
+1. Na záložce **Spárování úhrad** najděte část **Potvrdit skutečně přijatou
+   vratku**. Zobrazí se, jen když nějaká vratka čeká.
 2. Vyberte nevyrovnaný příchozí závazek, doklad ve stejné měně (bankovní
    pohyb nebo příjmový pokladní doklad) a přijatou částku.
 3. Výslovně potvrďte, že peníze byly firmě skutečně připsány nebo přijaty

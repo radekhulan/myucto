@@ -5338,6 +5338,22 @@
         "none": "žádný",
         "confirm": "Zaplatit na nové údaje"
       },
+      "cash_payout": {
+        "action": "Vyplatit z pokladny",
+        "title": "Vyplatit mzdy z pokladny",
+        "hint": "Každému zaměstnanci vznikne zaúčtovaný výdajový pokladní doklad k podpisu a výplata se rovnou spáruje se mzdou. Vystavte je v den, kdy peníze předáváte.",
+        "register": "Pokladna",
+        "paid_on": "Datum výplaty",
+        "date_error": "Zadejte den výplaty, nejpozději dnešní.",
+        "missing_cash": "V pokladně podle evidence chybí {amount}. Nejdřív zaúčtujte výběr hotovosti z banky, jinak bude zůstatek pokladny záporný.",
+        "no_register": "Firma zatím nemá korunovou pokladnu. Založte ji v Pokladně a potom se vraťte k výplatě.",
+        "open_registers": "Otevřít pokladnu",
+        "submit": "Vyplatit {amount}",
+        "done": "Nevznikl žádný doklad. | Vznikl {count} výdajový doklad a výplata je spárovaná. | Vznikly {count} výdajové doklady a výplaty jsou spárované. | Vzniklo {count} výdajových dokladů a výplaty jsou spárované.",
+        "skipped": "Bez dokladu zůstává: {names}. Účet jejich mzdy zatím nejde určit, zaúčtujte nejdřív mzdový běh a výplatu zopakujte.",
+        "load_failed": "Pokladny se nepodařilo načíst.",
+        "failed": "Mzdy se nepodařilo vyplatit z pokladny."
+      },
       "batch_change": {
         "discard_title": "Zahodit mzdový příkaz",
         "reschedule_title": "Změnit datum úhrady",
