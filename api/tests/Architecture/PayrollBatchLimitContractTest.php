@@ -37,6 +37,9 @@ final class PayrollBatchLimitContractTest extends TestCase
         'Service/Payroll/Absence/AverageEarningBatchService.php self::MAX_LIMIT' => [
             ['pages/payroll/AbsenceManagement.vue', 'averageCandidatePageSize = ([\d_]+)'],
         ],
+        'Service/Payroll/Absence/PayrollLeaveCarryoverService.php self::MAX_BATCH' => [
+            ['pages/payroll/PayrollLeaveCarryoverCard.vue', 'CARRYOVER_CHUNK = ([\d_]+)'],
+        ],
         'Service/Payroll/Absence/ProbableEarningBulkService.php self::MAX_EMPLOYMENTS' => [
             ['pages/payroll/AbsenceManagement.vue', 'averageCandidatePageSize = ([\d_]+)'],
         ],
