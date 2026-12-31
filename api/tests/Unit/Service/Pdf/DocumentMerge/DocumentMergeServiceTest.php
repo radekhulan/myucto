@@ -394,13 +394,17 @@ final class DocumentMergeServiceTest extends TestCase
         }
         $stream = SyntheticPdf::stream($data . deflate_add($deflate, '', ZLIB_FINISH), '/Filter/FlateDecode');
 
-        // Společný obsah mnoha stran se rozbalí jen jednou.
-        $calls = 0;
-        $result = $this->merge([$this->document('0001-X', ['a.pdf' => SyntheticPdf::build(array_fill(0, 40, ''), objects: [500 => $stream], contents: '500 0 R')])],
-            alive: static function () use (&$calls): bool { $calls++; return true; });
-        self::assertNull($result['files']['0001-X/a.pdf']['reason']);
-        self::assertGreaterThan(50, $calls, 'Během rozbalování jde úlohu zrušit.');
-        self::assertLessThan(150, $calls);
+        // Společný obsah mnoha stran se rozbalí jen jednou. Ověření navíc proti stejnému PDF s krátkým obsahem patří rozbalování.
+        $calls = [];
+        foreach (['krátký' => SyntheticPdf::stream(' '), 'velký' => $stream] as $name => $contents) {
+            $calls[$name] = 0;
+            $result = $this->merge([$this->document('0001-X', ['a.pdf' => SyntheticPdf::build(array_fill(0, 40, ''), objects: [500 => $contents], contents: '500 0 R')])],
+                alive: static function () use (&$calls, $name): bool { $calls[$name]++; return true; });
+            self::assertNull($result['files']['0001-X/a.pdf']['reason']);
+            $this->clean($result);
+        }
+        self::assertGreaterThanOrEqual($calls['krátký'] + 10, $calls['velký'], 'Během rozbalování jde úlohu zrušit.');
+        self::assertLessThan(150, $calls['velký']);
 
         $six = SyntheticPdf::build([''], objects: array_fill(500, 6, $stream), contents: '[500 0 R 501 0 R 502 0 R 503 0 R 504 0 R 505 0 R]');
         self::assertSame(MergeSource::TOO_LARGE, $this->single('b.pdf', $six)['reason']);
@@ -573,24 +577,31 @@ final class DocumentMergeServiceTest extends TestCase
 
     /**
      * Doba práce nesmí růst s druhou mocninou velikosti. Porovnává se procesorový čas dvou velikostí na témže stroji:
-     * čtyřnásobek dat dá u lineární práce nejvýš čtyřnásobek času, u kvadratické až šestnáctinásobek.
+     * osminásobek dat dá u lineární práce nejvýš osminásobek času, u kvadratické až čtyřiašedesátinásobek.
      */
     public function testLargeStructuresAreReadInLinearTime(): void
     {
-        $small = self::largeStructures(50);
+        $small = self::largeStructures(25);
         $large = self::largeStructures(200);
         $this->measure($small['objekty 1.5']); // Načtení tříd a písem do měření nepatří.
+        $reference = null;
         foreach ($large as $name => $pdf) {
             // Vytížený stroj může jedno měření zkreslit, kvadratická práce neprojde žádným.
-            for ($attempt = 1, $growth = INF; $attempt <= 3 && $growth >= 6; $attempt++) {
-                [$before] = $this->measure($small[$name]);
+            for ($attempt = 1, $growth = INF; $attempt <= 3 && $growth >= 11; $attempt++) {
+                // Hodiny procesorového času mají ve Windows krok 16 ms, krátká práce se proto měří opakovaně.
+                for ($runs = 0, $before = 0.0; $before < 0.4 && $runs < 50; $runs++) {
+                    $before += $this->measure($small[$name])[0];
+                }
                 [$time, $gap, $checks] = $this->measure($pdf);
-                $growth = $time / max($before, 0.001);
+                $growth = $time * $runs / max($before, 0.001);
             }
-            self::assertLessThan(6, $growth, $name);
+            self::assertLessThan(11, $growth, $name);
+            // Jedna dlouhá hodnota se čte najednou a přerušit nejde. Úsek bez ověření se proto poměřuje s prací na celém velkém souboru.
+            $reference ??= $time;
+            self::assertLessThan(0.7, $gap / $reference, $name . ': zrušení se musí ověřovat průběžně');
             if (str_starts_with($name, 'objekty') || str_starts_with($name, 'části')) {
-                self::assertGreaterThan(20_000, $checks, $name . ': zrušení se musí ověřovat u každého objektu');
-                self::assertLessThan(0.7, $gap / $time, $name . ': zrušení se musí ověřovat průběžně');
+                // Přepis souboru ověřuje zrušení u každého z 20 000 objektů, následné čtení kopie po dvou stech.
+                self::assertGreaterThan(20_050, $checks, $name . ': zrušení se musí ověřovat při přepisu i při čtení kopie');
             }
         }
     }
@@ -634,7 +645,9 @@ final class DocumentMergeServiceTest extends TestCase
             $last = $now;
             return true;
         });
-        $time = self::cpuTime() - $started;
+        $end = self::cpuTime();
+        $time = $end - $started;
+        $gap = max($gap, $end - $last);
         self::assertNull($result['files']['0001-X/a.pdf']['reason']);
         $this->clean($result);
         return [$time, $gap, $checks];
@@ -776,6 +789,7 @@ final class DocumentMergeServiceTest extends TestCase
             return $converted->getImageBlob();
         }), null];
         // Hotový soubor: zapsat HEIC umí jen server s kodérem HEVC, aplikace ho potřebuje jen číst.
+        // photo.heic vznikl z obrázku nakresleného výše převodem v Imagicku 7 (libheif s kodérem HEVC), bez metadat.
         $heic = (string) file_get_contents(dirname(__DIR__, 4) . '/Fixtures/Imaging/photo.heic');
         yield 'heic' => [$heic, null];
         yield 'heif' => [substr_replace($heic, 'mif1', 8, 4), null];
@@ -961,7 +975,8 @@ final class DocumentMergeServiceTest extends TestCase
     private function checkDamagedImages(): void
     {
         $setting = ini_get('gd.jpeg_ignore_warning');
-        // Hotový soubor nezávisí na knihovně, která zapisuje JPEG. Systémová libgd vrátí v obou případech obrázek a vadu jen ohlásí varováním.
+        // Hotový soubor nezávisí na knihovně, která zapisuje JPEG. Systémová libgd (PHP z balíčků, i v CI) vrátí v obou případech obrázek
+        // a vadu jen ohlásí varováním; GD vestavěná v PHP soubor odmítne. Zachycení varování proto hlídá jen běh se systémovou libgd.
         $fixed = (string) file_get_contents(dirname(__DIR__, 4) . '/Fixtures/Imaging/restart-markers.jpg');
         $middle = strpos($fixed, "\xFF\x00", intdiv(strlen($fixed), 2));
         self::assertIsInt($middle);
@@ -1272,7 +1287,7 @@ final class DocumentMergeServiceTest extends TestCase
             (new \Imagick('heic:' . $path))->clear();
             return null;
         } catch (\ImagickException $e) {
-            return preg_match('/unsupported codec|no decode delegate/i', $e->getMessage()) === 1 ? $e->getMessage() : null;
+            return preg_match('/unsupported codec|no decode delegate|no decoding plugin installed|error while loading plugin/i', $e->getMessage()) === 1 ? $e->getMessage() : null;
         } finally {
             unlink($path);
         }
