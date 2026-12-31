@@ -37,6 +37,18 @@ describe('PayrollLeaveCarryoverCard', () => {
     expect(wrapper.text()).toContain('carryover.all_done')
   })
 
+  it('víc než 500 vztahů převede po dávkách, které server přijme', async () => {
+    m.list.mockResolvedValueOnce(Array.from({ length: 501 }, (_, index) => item(index + 1, 480, 'ready')))
+      .mockResolvedValueOnce([])
+    m.create.mockImplementation(async (payload: { items: unknown[] }) => payload.items.length)
+    const wrapper = mount(PayrollLeaveCarryoverCard, { props: { year: 2027, canWrite: true } })
+    await flushPromises()
+    await wrapper.get('[data-test="leave-carryover-apply"]').trigger('click')
+    await flushPromises()
+    expect(m.create.mock.calls.map(([payload]) => payload.items.length)).toEqual([500, 1])
+    expect(m.success.mock.calls[0]?.[0]).toContain('"count":501')
+  })
+
   it('bez zůstatků se nezobrazí a chybu serveru ukáže', async () => {
     m.list.mockResolvedValueOnce([])
     const wrapper = mount(PayrollLeaveCarryoverCard, { props: { year: 2027, canWrite: true } })

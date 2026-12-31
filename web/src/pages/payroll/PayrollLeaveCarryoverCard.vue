@@ -9,6 +9,9 @@ import { personalNumberLabel } from './employmentLifecycleUi'
 const props = defineProps<{ year: number, canWrite: boolean, reloadKey?: number }>()
 const emit = defineEmits<{ changed: [], openYear: [year: number] }>()
 
+/** Nejvíc vztahů v jednom požadavku (server: PayrollLeaveCarryoverService::MAX_BATCH). */
+const CARRYOVER_CHUNK = 500
+
 const { t } = useI18n()
 const toast = useToast()
 
@@ -54,11 +57,15 @@ async function apply() {
   if (chosen.length === 0) return
   saving.value = true
   error.value = ''
+  let created = 0
   try {
-    const created = await payrollAbsenceApi.createLeaveCarryover({
-      year: props.year,
-      items: chosen.map(item => ({ employment_id: item.employment_id, minutes: item.minutes })),
-    })
+    for (let index = 0; index < chosen.length; index += CARRYOVER_CHUNK) {
+      created += await payrollAbsenceApi.createLeaveCarryover({
+        year: props.year,
+        items: chosen.slice(index, index + CARRYOVER_CHUNK)
+          .map(item => ({ employment_id: item.employment_id, minutes: item.minutes })),
+      })
+    }
     toast.success(t('payroll_absence.leave.carryover.created', { count: created }, created))
     await load()
     emit('changed')
@@ -66,6 +73,7 @@ async function apply() {
     const text = message(cause)
     await load()
     error.value = text
+    if (created > 0) emit('changed')
   } finally {
     saving.value = false
   }
