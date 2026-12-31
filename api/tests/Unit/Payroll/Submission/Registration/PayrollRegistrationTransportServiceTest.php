@@ -224,7 +224,7 @@ final class PayrollRegistrationTransportServiceTest extends TestCase
             'Variabilní symbol zaměstnavatele u ČSSZ musí být v celém podání '
             . 'jediný, ale připravené podání jich obsahuje víc, nebo žádný. '
             . 'Údaj doplňte na Mzdy → Nastavení mezd → Zaměstnavatel '
-            . 'a účtárny — v tomhle formuláři se nezadává. Potom registraci '
+            . 'a účtárny; v tomhle formuláři se nezadává. Potom registraci '
             . 'připravte znovu (employer_variable_symbol).',
         );
 
@@ -258,7 +258,7 @@ final class PayrollRegistrationTransportServiceTest extends TestCase
         $this->expectExceptionMessage(
             'Variabilní symbol zaměstnavatele u ČSSZ musí mít přesně deset '
             . 'číslic, ale v připraveném podání je „12345". Údaj doplňte na '
-            . 'Mzdy → Nastavení mezd → Zaměstnavatel a účtárny — v tomhle '
+            . 'Mzdy → Nastavení mezd → Zaměstnavatel a účtárny; v tomhle '
             . 'formuláři se nezadává. Potom registraci připravte znovu '
             . '(employer_variable_symbol).',
         );
@@ -609,7 +609,7 @@ final class PayrollRegistrationTransportServiceTest extends TestCase
         $this->expectException(JmhzTransportException::class);
         $this->expectExceptionMessage(
             'Odpověď ČSSZ se dá zjistit jen u odeslání, které na ni teprve '
-            . 'čeká. Tohle odeslání už je uzavřené — jak dopadlo, najdete '
+            . 'čeká. Tohle odeslání už je uzavřené; jak dopadlo, najdete '
             . 'v historii odeslání.',
         );
 

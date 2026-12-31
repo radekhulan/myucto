@@ -229,7 +229,7 @@ final class PayrollRegzelPayloadServiceTest extends TestCase
             self::fail('Stejný idempotency klíč nesmí přijmout jiný snapshot.');
         } catch (\DomainException $exception) {
             self::assertSame(
-                'Idempotency klíč REGZEL už patří jinému přesnému obsahu.',
+                'Klíč požadavku REGZEL už patří jinému přesnému obsahu.',
                 $exception->getMessage(),
             );
         }

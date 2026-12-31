@@ -150,7 +150,7 @@ final class EldpTerminatedEmploymentSourceTest extends TestCase
             self::fail('Revize uvnitř trvání vztahu bez vztahu musí blokovat.');
         } catch (EldpValidationException $exception) {
             $blocker = $this->blocker($exception, 'eldp_employment_not_in_revision');
-            self::assertSame('Pracovní vztah není ve zmrazené revizi za únor 2025.', $blocker['message']);
+            self::assertSame('Pracovní vztah není v uložené revizi za únor 2025.', $blocker['message']);
         }
     }
 

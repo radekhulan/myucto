@@ -644,7 +644,7 @@ final class PayrollIncomeTaxLiabilityMaterializerTest extends TestCase
         );
 
         $this->expectException(\DomainException::class);
-        $this->expectExceptionMessage('zmrazeného vstupu');
+        $this->expectExceptionMessage('uloženého vstupu');
         try {
             $this->materializer->materialize(
                 $this->supplierId,

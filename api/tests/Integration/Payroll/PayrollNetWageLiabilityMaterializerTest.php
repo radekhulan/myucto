@@ -448,7 +448,7 @@ final class PayrollNetWageLiabilityMaterializerTest extends TestCase
             self::fail('Legacy revize bez snapshotu účtů musí být odmítnuta.');
         } catch (\DomainException $exception) {
             self::assertStringContainsString(
-                'zmrazené výplatní účty',
+                'uložené výplatní účty',
                 $exception->getMessage(),
             );
         }

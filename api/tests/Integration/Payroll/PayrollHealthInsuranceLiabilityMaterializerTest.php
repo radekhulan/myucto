@@ -306,7 +306,7 @@ final class PayrollHealthInsuranceLiabilityMaterializerTest extends TestCase
         )->execute([$this->supplierId]);
 
         $this->expectException(\DomainException::class);
-        $this->expectExceptionMessage('zmrazenému cíli');
+        $this->expectExceptionMessage('uloženému cíli');
         $this->batches->build(
             $this->supplierId,
             'abo',

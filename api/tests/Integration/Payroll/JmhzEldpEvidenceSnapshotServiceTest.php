@@ -408,7 +408,7 @@ final class JmhzEldpEvidenceSnapshotServiceTest extends TestCase
         $changed['confirmation_note'] = 'Jiné syntetické potvrzení téhož měsíce.';
 
         $this->expectException(\MyInvoice\Service\Payroll\Submission\Jmhz\JmhzEldpEvidenceException::class);
-        $this->expectExceptionMessage('již zmrazené');
+        $this->expectExceptionMessage('již uzamčené');
         $this->service->freeze(
             $this->supplierId,
             $this->revisionId,

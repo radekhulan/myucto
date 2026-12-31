@@ -4084,7 +4084,7 @@ final class PayrollRegistrationActionTest extends TestCase
         self::assertSame(
             'Datum nástupu u pracovního vztahu chybí, takže nejde spočítat '
             . 'lhůta pro přihlášku ani přihlášku podat. Údaj doplňte na '
-            . 'kartě pracovního vztahu — v tomhle formuláři se nezadává. '
+            . 'kartě pracovního vztahu; v tomhle formuláři se nezadává. '
             . 'Registraci potom připravte znovu (start_date).',
             $error['message'],
         );
@@ -5083,7 +5083,7 @@ final class PayrollRegistrationActionTest extends TestCase
             'message' => 'Evidence identity osoby k rozhodnému dni chybí, '
                 . 'takže registrace nemá odkud vzít jméno ani údaje '
                 . 'o narození. Údaj doplňte na kartě osoby → Identita '
-                . 'a adresy → Historie jména — v tomhle formuláři '
+                . 'a adresy → Historie jména; v tomhle formuláři '
                 . 'se nezadává.',
         ]], $profile['problems']);
 
@@ -5123,9 +5123,9 @@ final class PayrollRegistrationActionTest extends TestCase
             'field' => 'employment.actual_start_on',
             'code' => 'registration_regzec_a1_start_date_missing',
             'message' => 'Skutečné datum nástupu chybí. Registrace se '
-                . 'zmrazuje právě k tomuhle dni, takže bez data nástupu '
+                . 'uzamyká právě k tomuhle dni, takže bez data nástupu '
                 . 'kontrolu dokončit nejde. Údaj doplňte na kartě pracovního '
-                . 'vztahu — v tomhle formuláři se nezadává.',
+                . 'vztahu; v tomhle formuláři se nezadává.',
         ]], $body['problems']);
     }
 
