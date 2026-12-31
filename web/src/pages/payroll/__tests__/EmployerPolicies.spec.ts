@@ -458,8 +458,14 @@ describe('EmployerPolicies', () => {
 
   it('po Upravit posune stránku na formulář a pole výběru mají popisek', async () => {
     const scrolled: string[] = []
-    const original = Element.prototype.scrollIntoView
-    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.textContent ?? '') }
+    // Třídy happy-dom sdílí víc souborů jednoho workeru a jiný test může nechat vlastní metodu
+    // na HTMLElement.prototype, která by přepsání na Element.prototype zakryla.
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value(this: HTMLElement) { scrolled.push(this.textContent ?? '') },
+    })
     try {
       const wrapper = await mountComponent()
       const button = wrapper.findAll('button').find(item => item.text() === 'common.edit')
@@ -471,7 +477,8 @@ describe('EmployerPolicies', () => {
       expect(wrapper.get('[data-test="policy-delivery-channel"] input').attributes('aria-label'))
         .toBe('payroll.employer.policies.delivery_channel')
     } finally {
-      Element.prototype.scrollIntoView = original
+      if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original)
+      else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
     }
   })
 
