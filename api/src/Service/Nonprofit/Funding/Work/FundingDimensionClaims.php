@@ -671,6 +671,11 @@ final class FundingDimensionClaims
         foreach ($docs as $key => $doc) if (!isset($valued[$key]) && array_any($doc['lines'], fn(array $line, int $id): bool => $this->divided($doc['shares'][$id] ?? [], abs($line[2])))) $valued[$key] = true;
         $laterLines = [];
         foreach ($later === [] ? [] : $this->stream(array_keys($later)) as $data) $laterLines += $data['shares'];
+        // Souběh s ruční částkou nebo vazbou sčítá nároky všech zdrojů; zápisy, na které čtené zdroje nedosáhly, proud nevydal.
+        $checked = array_intersect_key($this->exceptions, $docs) + array_fill_keys(array_intersect_key($current, $this->links), true);
+        $missing = array_filter($current, static fn(string $key): bool => isset($checked[$key]));
+        foreach (array_intersect_key($docs, $checked) as $doc) foreach ($doc['lines'] as [$entry]) unset($missing[$entry]);
+        if ($missing !== []) foreach ($this->stream(array_keys($missing)) as $entry => $data) self::attach($docs[$missing[$entry]], $entry, $data);
         $entries = array_filter($current, static fn(string $key): bool => isset($full[$key])) + $later;
         foreach (array_chunk(array_keys($entries), self::LOOKUP) as $chunk) {
             $stmt = $this->db->pdo()->prepare("SELECT l.id, l.entry_id, l.account_id, a.account_code, ROUND(l.signed_amount * 100) * IF(l.side = 'debit', 1, -1) FROM journal_entries e FORCE INDEX (uq_je_supplier_id) JOIN journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) ON l.supplier_id = e.supplier_id AND l.entry_id = e.id
@@ -814,10 +819,13 @@ final class FundingDimensionClaims
         foreach ($codes as $account => $code) $accounts[$account] = ['code' => $code, 'net_cents' => $net[$account] ?? 0, 'room_cents' => 0, 'available' => [], 'sources' => []];
         $manualOf = [];
         foreach ($exceptions as $account => $group) foreach ($group['sources'] as $id => $manual) $manualOf[$id][$account] = $manual;
-        $unresolvedOf = [];
+        $unresolvedOf = $within = [];
         foreach ($whole || $exceptions !== [] ? $this->sources : array_intersect_key($this->sources, $parts) as $id => $source) {
             $available = array_map(static fn(): int => 0, $codes);
-            foreach ($lines as [$entry, $account, $cents]) if ($entries[$entry]['effective'] >= $source['valid_from'] && $entries[$entry]['effective'] <= $source['valid_to']) $available[$account] += $cents;
+            foreach ($lines as [$entry, $account, $cents]) if ($entries[$entry]['effective'] >= $source['valid_from'] && $entries[$entry]['effective'] <= $source['valid_to']) {
+                $available[$account] += $cents;
+                $within[$id][$account] = true;
+            }
             foreach ($available as $account => $cents) $accounts[$account]['available'][$id] = $cents;
             if (!isset($parts[$id]) && !isset($manualOf[$id])) continue;
             $own = $parts[$id] ?? [];
@@ -826,21 +834,23 @@ final class FundingDimensionClaims
             // Stornovaný skladový doklad má dát nulu; co po stornu zůstalo, se nikam nepřiřazuje.
             if ($unsettled > 0 && $own !== [] && !$unreadable) $open[array_key_first($own)] = ($open[array_key_first($own)] ?? 0) + $unsettled;
             $unresolvedOf[$id] = $total = array_sum($open);
-            if (array_any($manuals, static fn(array $manual): bool => $manual['unresolved_cents'] === $total)) $open = [];
+            // Ruční částka spor vyřídí, jen platí-li pro jeho dnešní výši a zná-li zdroj s podílem i náklady akce (podíl mohl přibýt až po ní).
+            if (array_any($manuals, static fn(array $manual): bool => $manual['unresolved_cents'] === $total && ($manual['action_cents'] !== null || !FundingClaimMath::needsAction($source)))) $open = [];
             $laterCents = $own === [] ? [] : $this->laterCents($source, $doc, $codes);
             foreach ($codes as $account => $code) {
                 $part = $own[$account] ?? ['action' => 0, 'funded' => 0, 'positive' => 0, 'earlier_action' => 0, 'earlier_funded' => 0];
                 $manual = $manuals[$account] ?? null;
                 [$claimed, $action] = $this->manual($source, $code, $part, $manual, $available[$account], $cost > 0, $moves);
                 $reasons = [];
-                if ($manual !== null && $unsettled === 0 && ($net[$account] ?? 0) === 0 && ($cost > 0 || !isset($live[$account]))) $reasons['exception_stale'] = $manual['amount_cents'];
+                $empty = $unsettled === 0 && ($net[$account] ?? 0) === 0 && ($cost > 0 || !isset($live[$account]));
+                if ($manual !== null && ($empty || !isset($within[$id][$account]))) $reasons['exception_stale'] = $manual['amount_cents'];
                 if ($manual !== null && !self::matches($code, $source['account_prefixes'])) $reasons['exception_account'] = $manual['amount_cents'];
                 if (($twice[$id][$account] ?? 0) > 0) $reasons['overclaimed'] = min($twice[$id][$account], $part['positive']);
                 if (isset($open[$account])) $reasons['unresolved_correction'] = $open[$account];
                 if (($laterCents[$account] ?? 0) !== 0) $reasons['later_correction'] = $laterCents[$account];
                 $earlier = $part['earlier_funded'] !== 0 ? $part['earlier_funded'] : $part['earlier_action'];
                 if ($earlier !== 0) $reasons['earlier_correction'] = $earlier;
-                elseif (array_sum($net) < 0 && ($claimed < 0 || $action < 0)) $reasons['unlinked_correction'] = $claimed < 0 ? $claimed : $action;
+                elseif ($cost <= 0 && array_sum($net) < 0 && ($claimed < 0 || $action < 0)) $reasons['unlinked_correction'] = $claimed < 0 ? $claimed : $action;
                 if ($unreadable && $own !== []) $reasons = ['group_unreadable' => $part['funded']];
                 if ($claimed === 0 && $action === 0 && $reasons === [] && $manual === null && $part['positive'] === 0) continue;
                 $accounts[$account]['sources'][$id] = ['net_cents' => $available[$account], 'dimension_cents' => $part['funded'], 'claimed_cents' => $claimed, 'action_cents' => $action, 'origin' => $manual === null ? 'dimension' : 'manual',
@@ -968,7 +978,7 @@ final class FundingDimensionClaims
     /** Záporný náklad dokladu na účtech, které zdroj nehradí, a jeho hodnoty podmínce neodporují (sleva zaúčtovaná jinam). @param array<int,string> $codes */
     private function elsewhere(array $source, array $doc, array $codes): int
     {
-        if (!isset($doc['values']) || $source['account_prefixes'] === []) return 0;
+        if (!isset($doc['values']) || $source['account_prefixes'] === [] || $source['funded'] === null) return 0;
         $sums = [];
         foreach ($doc['lines'] as $line => [$entry, $account, $cents]) {
             $head = $doc['entries'][$entry];

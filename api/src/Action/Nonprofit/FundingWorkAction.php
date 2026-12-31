@@ -202,8 +202,10 @@ final class FundingWorkAction
     /** Rozhodnutí o vazbách ke kontrole při zapnutí podmínek. @return array<int,string> vazba => remove | keep */
     private function decisions(array $body): array
     {
+        $links = $body['review_links'] ?? [];
+        if (!is_array($links)) throw new FundingWorkException('funding_work_invalid', 'Neplatné rozhodnutí o vazbě ke kontrole.');
         $out = [];
-        foreach (is_array($body['review_links'] ?? null) ? $body['review_links'] : [] as $item) {
+        foreach ($links as $item) {
             if (!is_array($item) || !is_int($item['allocation_id'] ?? null) || !in_array($item['decision'] ?? null, ['remove', 'keep'], true)) throw new FundingWorkException('funding_work_invalid', 'Neplatné rozhodnutí o vazbě ke kontrole.');
             $out[$item['allocation_id']] = $item['decision'];
         }

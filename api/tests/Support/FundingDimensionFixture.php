@@ -387,7 +387,12 @@ trait FundingDimensionFixture
 
     private function exception(int $source, int $line, float $amount, string $reason = 'Synthetic reason', ?int $version = null, ?float $action = null): array
     {
-        return $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line, 'amount_cents' => (int) round($amount * 100), 'action_cents' => $action === null ? null : (int) round($action * 100), 'reason' => $reason, 'expected_version' => $version], $this->actor);
+        $q = $this->pdo->prepare('SELECT entry_id FROM journal_entry_lines WHERE id = ?');
+        $q->execute([$line]);
+        $claims = $this->claims();
+        $key = array_first($claims->keys([(int) $q->fetchColumn()]));
+        $seen = $claims->documentsOf([$key])[$key]['unresolved'][$source] ?? 0;
+        return $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line, 'unresolved_cents' => $seen, 'amount_cents' => (int) round($amount * 100), 'action_cents' => $action === null ? null : (int) round($action * 100), 'reason' => $reason, 'expected_version' => $version], $this->actor);
     }
 
     /** Důvody zdroje s částkou v Kč. @return array<string,float|int> */
@@ -396,7 +401,7 @@ trait FundingDimensionFixture
         return array_map(static fn(int $cents): float|int => $cents / 100, array_column($this->outcome($source)['reasons'], 'cents', 'code'));
     }
 
-    /** Hrazeno, náklady akce a kolik zdroj na dokladech čeká k dořešení (0 = konečný výsledek). @return array{0:float|int,1:float|int,2:float|int} */
+    /** Náklady akce, hrazeno a kolik zdroj na dokladech čeká k dořešení (0 = konečný výsledek). @return array{0:float|int,1:float|int,2:float|int} */
     private function state(int $source): array
     {
         $result = $this->outcome($source);

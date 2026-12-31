@@ -191,6 +191,9 @@ final class FundingDimensionWorkTest extends TestCase
         self::assertCount(5, $this->detail($source)['allocations'], 'Náhled ani odmítnuté uložení nic nezmění.');
         $this->expectError(fn() => $update([$links[$reversed]['id'] => 'keep', $links[$credited]['id'] => 'keep']), 'funding_work_review_links');
         $decisions = [$links[$reversed]['id'] => 'remove', $links[$credited]['id'] => 'keep'];
+        $this->expectError(fn() => $update($decisions + [PHP_INT_MAX => 'remove']), 'funding_work_review_links');
+        $parse = new \ReflectionMethod(FundingWorkAction::class, 'decisions');
+        $this->expectError(fn() => $parse->invoke($this->c->get(FundingWorkAction::class), ['review_links' => 'x']), 'funding_work_invalid');
         $expected = $preview($decisions);
         $saved = $update($decisions);
         self::assertTrue($saved['costs_pending']);
@@ -407,6 +410,20 @@ final class FundingDimensionWorkTest extends TestCase
             } catch (\MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkException) {
             }
         }
+        // Ruční částky a vazby i u faktur s více zápisy, na které každý zdroj nedosáhne.
+        $q = $this->pdo->prepare("SELECT l.id, ROUND(l.amount * 40) FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN chart_of_accounts a ON a.id = l.account_id
+            WHERE e.supplier_id = ? AND e.period_id = ? AND e.source_type = 'purchase_invoice' AND a.account_code LIKE '5%' AND l.side = 'debit' ORDER BY l.id LIMIT 90");
+        $q->execute([$this->supplier, $this->periods[2026]]);
+        $manual = 0;
+        foreach ($q->fetchAll(\PDO::FETCH_NUM) as $i => [$line, $cents]) {
+            try {
+                if ($i % 3 === 0) $this->allocate($plain, (int) $line, 0.01);
+                else $this->exception($sources[$i % count($sources)], (int) $line, $cents / 100, version: null, action: $cents / 100);
+                ++$manual;
+            } catch (\MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkException) {
+            }
+        }
+        self::assertGreaterThan(8, $manual);
         $claims = $this->claims();
         // Hledání zápisů nesmí žádný vynechat: náklad by chyběl bez hlášení. Středisko jen textem a rozpad s nulovým dílem jsou v datech.
         $filters = (new \ReflectionProperty(FundingDimensionClaims::class, 'filters'))->getValue($claims);
@@ -427,6 +444,16 @@ final class FundingDimensionWorkTest extends TestCase
         foreach ([1, 2, 3] as $size) foreach (array_chunk($sources, $size) as $batch) {
             self::assertEquals(array_intersect_key($expected, array_flip($batch)), $claims->totals($batch, $index));
             foreach ($batch as $source) self::assertSame($all[$source], $index[$source]);
+        }
+        // Souhrn a stránka skupin čtou doklady různou cestou a musí dát totéž.
+        foreach ($sources as $source) {
+            $paged = ['claimed_cents' => 0, 'action_cents' => 0, 'reasons' => []];
+            foreach ($claims->page($source, $all[$source]) as $row) {
+                $paged['claimed_cents'] += $row['claimed_cents'];
+                $paged['action_cents'] += $row['action_cents'];
+                foreach ($row['reasons'] as $code => $cents) $paged['reasons'][$code] = ($paged['reasons'][$code] ?? 0) + $cents;
+            }
+            self::assertEquals(['claimed_cents' => $expected[$source]['claimed_cents'], 'action_cents' => $expected[$source]['action_cents'], 'reasons' => array_map(static fn(array $reason): int => $reason['cents'], $expected[$source]['reasons'])], $paged);
         }
         $sums = $reasons = [];
         foreach ($claims->claims($sources) as $claim) {

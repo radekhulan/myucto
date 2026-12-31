@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Nonprofit;
 
+use MyInvoice\Repository\DimensionRepository;
 use MyInvoice\Tests\Support\FundingDimensionFixture;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -299,7 +300,7 @@ final class FundingDimensionExamplesTest extends TestCase
      * Výdejka A 100, úprava téhož dokladu +20 v srpnu a storno protidokladem. Stornovaný doklad dá v témže období nulu, bez storna má úprava
      * vlastní datum, storno v dalším období je jen upozornění.
      *
-     * @param array{0:int,1:int,2:int} $state hrazeno, náklady akce, k dořešení @param array<string,int> $reasons
+     * @param array{0:int,1:int,2:int} $state náklady akce, hrazeno, k dořešení @param array<string,int> $reasons
      */
     #[DataProvider('stockCases')]
     public function testReversedStockDocumentGivesZero(bool $adjusted, ?string $reversed, string $to, array $state, array $reasons = []): void
@@ -374,6 +375,94 @@ final class FundingDimensionExamplesTest extends TestCase
         $id = (int) $this->pdo->lastInsertId();
         [$entry] = $this->post([['501', $amount, ['A']]], $date, ['stock_adjustment', $id]);
         $this->pdo->prepare('UPDATE stock_accounting_adjustments SET journal_entry_id = ? WHERE id = ?')->execute([$entry, $id]);
+    }
+
+    /** Souběh nároků s ruční částkou počítá i zápisy dokladu, na které čtený zdroj nedosáhne; detail se nesmí lišit od dávky. */
+    public function testManualAmountCountsClaimsInOtherEntriesOfTheDocument(): void
+    {
+        [$invoice, , [$line]] = $this->bill([['518', 500, ['A']], ['518', 500, ['B']]]);
+        $this->note($invoice, [['518', -200, ['B']]]);
+        [$a, $b] = [$this->grant(['A']), $this->grant(['B'])];
+        $this->exception($a, $line, 500);
+        self::assertSame([[500, 500, 0], [], [300, 300, 0], []], [$this->state($a), $this->reasons($a), $this->state($b), $this->reasons($b)]);
+
+        $this->value('akce', 'C');
+        [$other, , [$whole]] = $this->bill([['501', 1000, ['A']]]);
+        $this->attach($other, $this->post([['501', 300, ['B']], ['501', -300, ['C']]], '2026-06-15')[0]);
+        $this->exception($a, $whole, 1000);
+        self::assertSame([['overclaimed' => 300], ['overclaimed' => 300]], [$this->reasonCents($a), $this->reasonCents($b)]);
+    }
+
+    /** Totéž s vazbou zdroje bez dimenzí. */
+    public function testLinkCountsClaimsInOtherEntriesOfTheDocument(): void
+    {
+        [$invoice, , [$line, $second]] = $this->bill([['518', 500, ['A']], ['518', 500, ['B']]]);
+        $this->allocate($this->plain(), $second, 300);
+        $this->note($invoice, [['518', -200, ['B']]]);
+        [$a, $b] = [$this->grant(['A']), $this->grant(['B'])];
+        self::assertSame([['overclaimed' => 300], ['overclaimed' => 300]], [$this->reasonCents($a), $this->reasonCents($b)]);
+    }
+
+    /** Zdroj s nedostupnou hodnotou a ruční částkou nesmí shodit výpočet svůj ani ostatních zdrojů na témže dokladu. */
+    public function testManualAmountOfSourceWithUnavailableValue(): void
+    {
+        $repository = $this->c->get(DimensionRepository::class);
+        $group = $repository->createGroup('Synthetic group');
+        $repository->setSupplierGroup($this->supplier, $group);
+        $this->pdo->prepare('INSERT INTO dimension_types(supplier_group_id, code, name) VALUES (?, ?, ?)')->execute([$group, 'syn_group', 'Synthetic group type']);
+        $type = (int) $this->pdo->lastInsertId();
+        $this->pdo->prepare('INSERT INTO dimension_values(type_id, supplier_group_id, code, name) VALUES (?, ?, ?, ?)')->execute([$type, $group, 'G', 'Synthetic G']);
+        $value = (int) $this->pdo->lastInsertId();
+        [, , $lines] = $this->bill([['518', 1000, ['A']], ['549', -100, ['A']]]);
+        foreach ($lines as $line) $this->pdo->prepare("INSERT INTO journal_entry_line_dimensions(supplier_id, line_id, dimension_type_id, dimension_value_id, assignment_origin) VALUES (?, ?, ?, ?, 'explicit')")->execute([$this->supplier, $line, $type, $value]);
+        $shared = $this->plain(['conditions' => ['action' => [['type_id' => $type, 'value_id' => $value]], 'funded' => []], 'account_prefixes' => ['518']]);
+        $this->exception($shared, $lines[0], 100);
+        $a = $this->grant(['A'], [], ['account_prefixes' => ['549']]);
+        $repository->setSupplierGroup($this->supplier, null);
+        self::assertContains('value_unavailable', $this->reasons($shared));
+        self::assertNotContains('value_unavailable', $this->reasons($a));
+    }
+
+    /** U6: podíl doplněný až po ruční částce vrátí doklad k dořešení, dokud uživatel nezadá i náklady akce. */
+    public function testShareAddedAfterManualAmountNeedsActionCosts(): void
+    {
+        [$invoice, , [$line]] = $this->bill([['518', 500, ['A']], ['518', 500, ['B']]]);
+        $this->note($invoice, [['518', -200]]);
+        $source = $this->grant(['A']);
+        $this->exception($source, $line, 400);
+        self::assertSame([500, 400, 0], $this->state($source));
+        $this->pdo->prepare('UPDATE nonprofit_funding_work_sources SET max_share_percent = 60 WHERE id = ?')->execute([$source]);
+        self::assertSame(200, $this->state($source)[2]);
+        $this->exception($source, $line, 400, version: 1, action: 400);
+        self::assertSame([400, 400, 0], $this->state($source));
+    }
+
+    /** Ruční částka u dokladu k dořešení se neuloží, dokud požadavek neřekne, jakou spornou částku uživatel viděl. */
+    public function testManualAmountMustNameTheUnresolvedAmount(): void
+    {
+        [$invoice, , [$line]] = $this->bill([['518', 1000, ['A']]]);
+        $this->note($invoice, [['518', -300]]);
+        $source = $this->grant(['A']);
+        $this->expectError(fn() => $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line, 'amount_cents' => 50000, 'reason' => 'Synthetic', 'expected_version' => null], $this->actor), 'funding_work_version_conflict', ['unresolved_cents' => 30000]);
+        self::assertSame([1000, 1000, 300], $this->state($source));
+    }
+
+    /** R5: ruční částka dokladu, který vypadl z platnosti zdroje, dá nulu a čeká na zrušení. */
+    public function testManualAmountOutsideValidityIsStale(): void
+    {
+        [, , [$line]] = $this->bill([['518', 1000, ['A']]]);
+        $source = $this->grant(['A']);
+        $this->exception($source, $line, 600);
+        $this->pdo->prepare("UPDATE nonprofit_funding_work_sources SET valid_to = '2026-05-31' WHERE id = ?")->execute([$source]);
+        self::assertSame([[0, 0], ['exception_stale' => 600]], [$this->sums($source), $this->reasonCents($source)]);
+    }
+
+    /** Navázaný dobropis vyšší než faktura je k dořešení, není to snížení bez vazby. */
+    public function testLinkedCreditNoteAboveItsInvoiceIsNotUnlinked(): void
+    {
+        [$invoice] = $this->bill([['518', 500, ['A']]]);
+        $this->note($invoice, [['518', -700, ['A']]]);
+        self::assertSame(['unresolved_correction' => 200], $this->reasonCents($this->grant(['A'])));
     }
 
     /** Díl 30 Kč dostane v alokaci i v jejím zrušení akci B; řádky alokace se před zrušením měnit nesmí. */

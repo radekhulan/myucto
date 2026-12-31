@@ -23,4 +23,10 @@ final class FundingClaimMath
         $cents = min($limits);
         return ['cents' => $cents, 'share_cents' => $share, 'decided_by' => array_keys($limits, $cents, true)];
     }
+
+    /** Uznatelná částka zdroje závisí na nákladech akce. @param array<string,mixed> $source */
+    public static function needsAction(array $source): bool
+    {
+        return $source['max_share_percent'] !== null || $source['action_budget_cents'] !== null;
+    }
 }

@@ -396,6 +396,7 @@ final class FundingWorkService
         if ($open !== [] && !$preview) {
             throw new FundingWorkException('funding_work_review_links', 'Zdroj má vazby ke kontrole. Rozhodněte u každé, zda ji odebrat, nebo zachovat její částku.', 409, ['allocation_ids' => array_column($open, 'id')]);
         }
+        if (array_diff_key($decisions, array_column($links, null, 'id')) !== []) throw new FundingWorkException('funding_work_review_links', 'Vazby zdroje se mezitím změnily. Načtěte aktuální náhled.', 409, ['allocation_ids' => array_column($links, 'id')]);
         $this->db->pdo()->prepare("UPDATE nonprofit_funding_work_allocations SET status = 'removed', row_version = row_version + 1, updated_by = ?, updated_at = NOW() WHERE supplier_id = ? AND source_id = ? AND status = 'active'")->execute([$actor, $supplier, $sourceId]);
         $this->history($supplier, $sourceId, array_map(static fn(array $link): array => ['allocation_removed', null, $link['id'], self::lineAudit($link) + ['amount_cents' => $link['amount_cents']], null], $links), 'Náklady zdroje se nově berou z dimenzí.', $actor);
 
@@ -669,7 +670,7 @@ final class FundingWorkService
      * dokud se to nezmění, je to vyřízené. Zdroj s podílem musí u takového dokladu zadat i náklady akce, jinak by se podíl
      * počítal z nejisté částky.
      *
-     * @param array<string,mixed> $input document_key a account_id, nebo line_id; amount_cents, action_cents (null = vypočtené), unresolved_cents (co uživatel viděl), reason, expected_version (null = nová)
+     * @param array<string,mixed> $input document_key a account_id, nebo line_id; amount_cents, action_cents (null = vypočtené), unresolved_cents (co uživatel viděl, u dokladu k dořešení povinné), reason, expected_version (null = nová)
      */
     public function saveException(int $supplier, int $period, int $sourceId, array $input, int $actor): array
     {
@@ -687,12 +688,12 @@ final class FundingWorkService
             $existing = $row['exception'] ?? null;
             self::assertExceptionVersion($existing, $version);
             $unresolved = $document['unresolved'][$sourceId] ?? 0;
-            if ($seen !== null && $seen !== $unresolved) throw new FundingWorkException('funding_work_version_conflict', 'Doklad se mezitím změnil. Načtěte aktuální stav.', 409, ['unresolved_cents' => $unresolved]);
+            if (($seen ?? 0) !== $unresolved) throw new FundingWorkException('funding_work_version_conflict', 'Doklad se mezitím změnil. Načtěte aktuální stav.', 409, ['unresolved_cents' => $unresolved]);
             if ($existing !== null && [$existing['amount_cents'], $existing['action_cents'], $existing['unresolved_cents'], $existing['reason']] === [$amount, $action, $unresolved, $reason]) return;
             if (!$dimension->eligible($sourceId, $group['code'])) throw new FundingWorkException('funding_work_account_not_eligible', 'Účet ' . $group['code'] . ' nepatří mezi způsobilé účty zdroje. Má-li ho zdroj hradit, upravte účty v nastavení zdroje.', 422, ['account_code' => $group['code']]);
             $available = max(0, $group['available'][$sourceId]);
             if (max($amount, $action ?? 0) > $available) throw new FundingWorkException('funding_work_capacity_exceeded', 'Částka převyšuje náklad dokladu po opravách, který spadá do platnosti zdroje (' . self::money($available) . ').', 422, ['capacity_cents' => $available]);
-            if ($action === null && $unresolved > 0 && ($source['max_share_percent'] !== null || $source['action_budget_cents'] !== null)) {
+            if ($action === null && $unresolved > 0 && FundingClaimMath::needsAction($source)) {
                 throw new FundingWorkException('funding_work_action_required', 'Doklad má částku k dořešení a zdroj má podíl na nákladech akce. Zadejte i náklady akce.', 422, ['unresolved_cents' => $unresolved]);
             }
             $id = $this->writeException($supplier, $sourceId, $key, $account, $existing, $amount, $action, $unresolved, $reason, $actor);
