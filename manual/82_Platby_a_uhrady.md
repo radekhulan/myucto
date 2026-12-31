@@ -107,7 +107,7 @@ pravidla banky, která mají přednost před rozpoznáním odvodů.
 
 Použijte, když opravná revize snížila odvod a instituce přeplatek vrátila.
 
-1. Na záložce **Spárování úhrad** najděte část **Potvrdit skutečně přijatou
+1. Na záložce **Spárování úhrad** najděte část **Potvrdit přijatou
    vratku**. Zobrazí se, jen když nějaká vratka čeká.
 2. Vyberte nevyrovnaný příchozí závazek, doklad ve stejné měně (bankovní
    pohyb nebo příjmový pokladní doklad) a přijatou částku.
