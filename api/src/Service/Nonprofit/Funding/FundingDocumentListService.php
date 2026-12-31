@@ -38,6 +38,15 @@ final class FundingDocumentListService
         'activity'        => 'Druh činnosti neodpovídá zdroji',
         'overallocated'   => 'Zdroje dohromady nesou víc, než je částka řádku',
         'credit_note'     => 'K faktuře byl zaúčtován dobropis',
+        // Zdroj s náklady z dimenzí.
+        'exception_stale'         => 'Doklad už žádný náklad nenese, ruční částka zdroje čeká na zrušení',
+        'overclaimed'             => 'Zdroje dohromady nárokují víc, než je čistá částka dokladu',
+        'group_unreadable'        => 'Vazby oprav dokladu nejde přečíst, částka se nepočítá',
+        'later_correction'        => 'Doklad má opravu v pozdějším období, která není vypořádaná',
+        'unlinked_correction'     => 'Snížení nákladů bez vazby na původní doklad',
+        'transferred'             => 'Částku snižuje záporný účet téhož dokladu',
+        'moved_from_other_period' => 'Náklad přesunutý společnou alokací z jiného období',
+        'credit_included'         => 'Dobropis je už odečtený v částce své faktury',
         self::NOT_CURRENT => 'Posouzení tohoto použití už není aktuální',
     ];
 
@@ -76,7 +85,7 @@ final class FundingDocumentListService
             'remaining'       => round($totals['remaining_cents'] / 100, 2),
             'not_current'     => null,
             'basis'           => 'Pracovní evidence průběžného čerpání, nejde o potvrzené posouzení',
-            'status'          => $cancelled ? 'zdroj je zrušený' : ($totals['review_cents'] > 0 ? 'některé vazby vyžadují kontrolu' : 'vazby v pořádku'),
+            'status'          => $cancelled ? 'zdroj je zrušený' : ($totals['review_cents'] > 0 || ($totals['dimension']['blocked'] ?? false) ? 'některé vazby vyžadují kontrolu' : (($totals['dimension']['final'] ?? true) ? 'vazby v pořádku' : 'výsledek není konečný, některé doklady čekají na vypořádání opravy')),
             'separate_review' => true,
             'cancelled'       => $cancelled,
         ], $preparedBy, $maxDocuments);

@@ -64,6 +64,30 @@ final class FundingClaims
     }
 
     /**
+     * Totéž pro zdroj z dimenzí: jedna vazba za doklad a účet, součet je „hrazeno ze zdroje“. Faktura nese částku už po dobropisech;
+     * dobropis se přidá s nulou, aby jeho originál v soupisce a balíčku nechyběl. Ke kontrole je skupina, která brání převzetí do J6.
+     *
+     * @return list<array<string,mixed>> tvar {@see self::costLinks()}
+     */
+    public function dimensionCostLinks(FundingDimensionClaims $dimension, int $sourceId, int $limit): array
+    {
+        $out = [];
+        foreach ($dimension->claims([$sourceId]) as $claim) {
+            $rules = array_intersect_key(FundingDimensionClaims::REASONS, $claim['reasons']);
+            $blocking = array_key_first(array_filter($rules, static fn(array $rule): bool => $rule['blocks']));
+            if ($claim['entry_id'] === 0 || $claim['claimed_cents'] === 0 && $blocking === null) continue;
+            $own = $claim['document_type'] !== 'entry';
+            $link = ['entry_id' => $claim['entry_id'], 'line_id' => null, 'account_id' => $claim['account_id'], 'source_type' => $own ? $claim['document_type'] : null, 'source_id' => $own ? $claim['document_id'] : null,
+                'date' => $claim['date'], 'amount_cents' => $claim['claimed_cents'], 'review' => $blocking !== null, 'reason' => $blocking ?? array_key_first($rules), 'entry_label' => null, 'document_no' => null];
+            $out[] = $link;
+            $notes = array_column(array_filter($claim['lines'], static fn(array $line): bool => $line['role'] === 'credit_note' && $line['entry_id'] !== $claim['entry_id']), 'date', 'entry_id');
+            foreach ($notes as $entry => $date) $out[] = ['entry_id' => $entry, 'source_type' => null, 'source_id' => null, 'date' => $date, 'amount_cents' => 0, 'review' => false, 'reason' => 'credit_included'] + $link;
+            if (count($out) > $limit) break;
+        }
+        return $out;
+    }
+
+    /**
      * Poslední snímek navázaného řádku z historie zdroje (číslo zápisu a doklad), podle id přiřazení.
      *
      * @return array<int,array<string,mixed>>

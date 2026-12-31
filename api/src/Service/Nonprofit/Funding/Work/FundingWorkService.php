@@ -127,7 +127,9 @@ final class FundingWorkService
         return ReadOnlySnapshot::run($this->db->pdo(), function () use ($supplier, $period, $sourceId, $limit): array {
             $periodRow = $this->period($supplier, $period, false);
             $source = $this->source($supplier, $period, $sourceId, false);
-            return ['period' => $periodRow, 'source' => $source, 'totals' => $this->claims->totals($supplier, [$sourceId => $source], $this->dimension($supplier, $periodRow, [$source]), $sourceId)[$sourceId], 'links' => $this->claims->costLinks($supplier, $sourceId, $limit)];
+            $dimension = $this->dimension($supplier, $periodRow, [$source]);
+            return ['period' => $periodRow, 'source' => $source, 'totals' => $this->claims->totals($supplier, [$sourceId => $source], $dimension, $sourceId)[$sourceId],
+                'links' => $dimension === null ? $this->claims->costLinks($supplier, $sourceId, $limit) : $this->claims->dimensionCostLinks($dimension, $sourceId, $limit)];
         });
     }
 

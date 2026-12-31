@@ -15,6 +15,8 @@ use MyInvoice\Service\Accounting\Dimension\DimensionService;
 use MyInvoice\Service\Accounting\Funding\CostCorrections;
 use MyInvoice\Service\Accounting\Reports\TrialBalanceService;
 use MyInvoice\Service\Anonymization\AnonymizationPolicy;
+use MyInvoice\Service\Nonprofit\Funding\FundingDocumentListService;
+use MyInvoice\Service\Nonprofit\Funding\FundingDocumentPackageSource;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingClaims;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingDimensionClaims;
 use MyInvoice\Service\Sample\SampleDimensionPurger;
@@ -389,6 +391,46 @@ final class FundingDimensionWorkTest extends TestCase
         $this->lines($entry, [['518', 100, ['A']]]);
         self::assertSame($totals, $this->detail($grant)['totals']);
         self::assertNotSame($settled, $print()[$grant]);
+    }
+
+    /** A21: soupiska i vstup balíčku zdroje z dimenzí mají součet „hrazeno ze zdroje“, i po výjimce, dobropisu a vypořádání. */
+    public function testDocumentListAndPackageSumToClaimedCosts(): void
+    {
+        $invoice = $this->invoice();
+        [, [$line]] = $this->post([['518', 1000, ['A' => 0.6, 'B' => 0.4]], ['501', 50, ['A']]], '2026-06-01', ['purchase_invoice', $invoice]);
+        $this->post([['518', -100, ['A' => 0.6, 'B' => 0.4]]], '2026-06-20', ['purchase_invoice', $this->invoice($invoice)]);
+        [, [$manual]] = $this->post([['502', 300, ['A']]]);
+        $this->post([['549', -20, ['A']]], '2026-07-02');
+        $source = $this->grant();
+        $this->exception($source, $manual, 200);
+        $selection = ['basis' => FundingDocumentPackageSource::WORK, 'period_id' => $this->periods[2026], 'source_id' => $source];
+        $lists = fn(): array => [$this->c->get(FundingDocumentListService::class)->work($this->supplier, $this->periods[2026], $source), $this->c->get(FundingDocumentPackageSource::class)->documentList($this->supplier, $selection, null, 100)];
+        $check = function (float $amount, float $review) use ($lists, $source): array {
+            foreach ($lists() as $list) {
+                self::assertSame([$amount, $review], [$list['totals']['amount'], $list['totals']['review']]);
+                self::assertEqualsWithDelta($this->outcome($source)['claimed_cents'] / 100, $amount + $review, 0.001);
+                self::assertSame($amount + $review, $list['funding']['drawdown']);
+            }
+            return $list;
+        };
+        $list = $check(770.0, 0.0);
+        self::assertSame('vazby v pořádku', $list['funding']['status']);
+        self::assertEqualsCanonicalizing([590.0, 0.0, 200.0, -20.0], array_map(static fn(array $d): float => (float) $d['amount'], $list['documents']));
+        $note = array_values(array_filter($list['documents'], static fn(array $d): bool => (float) $d['amount'] === 0.0))[0];
+        self::assertContains('Dobropis je už odečtený v částce své faktury', $note['checks']);
+
+        // Překročený nárok se sčítá zvlášť.
+        $other = $this->grant();
+        self::assertContains('overclaimed', $this->reasons($source));
+        $list = $check(-20.0, 790.0);
+        self::assertSame('některé vazby vyžadují kontrolu', $list['funding']['status']);
+        $this->work->cancel($this->supplier, $this->periods[2026], $other, 1, 'Synthetic', $this->actor);
+
+        // Pozdější oprava: před vypořádáním beze změny, po něm nižší.
+        $this->post([['501', -50, ['A']]], '2027-02-01', ['purchase_invoice', $this->invoice($invoice)]);
+        self::assertStringContainsString('výsledek není konečný', $check(770.0, 0.0)['funding']['status']);
+        $this->settle($source, $this->group($source, '501'), 0);
+        $check(720.0, 0.0);
     }
 
     /** A32: chyba databáze při dohledání oprav projde ven a neschová se za nečitelný doklad. */
