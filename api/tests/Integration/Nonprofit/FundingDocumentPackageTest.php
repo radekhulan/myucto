@@ -38,6 +38,7 @@ use MyInvoice\Service\Nonprofit\Funding\FundingDocumentListService;
 use MyInvoice\Service\Nonprofit\Funding\FundingDocumentPackageSource;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
+use MyInvoice\Tests\Support\SyntheticPdf;
 use PDO;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
@@ -48,6 +49,7 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Slim\Psr7\Factory\ResponseFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
+use Smalot\PdfParser\Parser;
 
 /**
  * Balíček podkladů ze zdroje v Grantech (#356, práce E). Obsah soupisky zdroje testuje
@@ -174,6 +176,22 @@ final class FundingDocumentPackageTest extends TestCase
         self::assertSame(7000.0, (float) $sheet->getCell('O11')->getValue());
         self::assertSame(['soupiska.xlsx'], array_keys($entries));
         self::assertStringNotContainsString('proof-', json_encode($sheet->toArray()));
+    }
+
+    /** Sloučené PDF z Grantů má na titulní straně zdroj a u dokladu jeho podíl. */
+    public function testMergedPdfOfTheSource(): void
+    {
+        [$invoice, , $cost] = $this->cost('PF-18', 12000);
+        $this->pdf($invoice, SyntheticPdf::build(['WHOLE INVOICE']));
+        $source = $this->source('Synthetic grant A');
+        $this->allocate($source, [$cost => 700000]);
+        [, , , $entries] = $this->finish((int) $this->json($this->start($source, $this->request('POST')->withParsedBody(['merged_pdf' => true])))['job_id']);
+        $pages = array_map(static fn ($page): string => (string) preg_replace('/\s+/u', ' ', $page->getText()), (new Parser())->parseContent($entries['podklady.pdf'])->getPages());
+        self::assertCount(3, $pages);
+        self::assertStringContainsString('Synthetic grant A', $pages[0]);
+        self::assertStringContainsString('1. 1. 2026', $pages[0]);
+        self::assertStringContainsString('7 000,00 Kč', $pages[1]);
+        self::assertStringContainsString('WHOLE INVOICE', $pages[2]);
     }
 
     /** E3 a E4: úloha nese jen zdroj; změny po spuštění jsou v balíčku i v kontrolním seznamu. */

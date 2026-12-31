@@ -91,7 +91,7 @@ describe('Funding work panel (#403)', () => {
   await w.get('[data-action="document-package"]').trigger('click'); await flushPromises()
   expect(w.get('[role="dialog"]').attributes('data-title')).toBe(cs.nonprofitFunding.package)
   expect(w.get('[data-section="package-source"]').text()).toBe('Synthetic city grant')
-  const body = { include_accounting_document: true, include_payments: false }
+  const body = { include_accounting_document: true, include_payments: false, merged_pdf: false }
   await (w.getComponent({ name: 'JournalDocumentPackage' }).props('launch') as (o: typeof body) => Promise<unknown>)(body)
   expect(api.startPackage).toHaveBeenCalledWith(5, 11, 7, body)
   await w.setProps({ supplier: 6 }); await flushPromises()

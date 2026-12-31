@@ -395,7 +395,7 @@ Podrobnosti jsou v [§ 52.14.14](#521414-ostatni-pohledavky-a-zavazky).
 | Příloha se nenahraje, **Tato příloha už je u zápisu evidována** | Stejný obsah nejde k témuž zápisu nahrát dvakrát | Příloha už u zápisu je. |
 | Export hlásí překročení limitu | Export je omezený na 5 000 zápisů | Zúžte filtr (typicky **Datum od / Datum do**) a export zopakujte po částech. |
 | Soupiska dokladů hlásí **Zadejte rozsah účtů** | Soupiska počítá částky jen z účtů v rozsahu | V dialogu vyplňte **Účet od** a **Účet do** (například 5 až 5 pro náklady). |
-| Balíček podkladů hlásí překročení limitu | Balíček je omezený na 1 000 dokladů a 500 MB souborů včetně účetních dokladů a dokladů o úhradě | Zúžte filtr (typicky **Datum od / Datum do** nebo dimenzi) a připravte víc menších balíčků. |
+| Balíček podkladů hlásí překročení limitu | Balíček je omezený na 1 000 dokladů a 500 MB souborů včetně účetních dokladů a dokladů o úhradě; sloučené PDF, které se nevejde, se jen vynechá | Zúžte filtr (typicky **Datum od / Datum do** nebo dimenzi) a připravte víc menších balíčků. |
 | Stažení balíčku hlásí změnu oprávnění | Od spuštění balíčku se změnila vaše práva k fakturám, dokumentům, bance, pokladně nebo účetním dokladům | Připravte balíček znovu, aby odpovídal vašim současným přístupům. |
 | Nový balíček nejde připravit, **Uchovávat můžete nejvýš 10 balíčků** | Máte uložených 10 balíčků (včetně neúspěšných a zrušených) | Smažte v seznamu balíček, který už nepotřebujete, a spusťte přípravu znovu. |
 | V seznamu balíčků je balíček s názvem zdroje | Seznam je společný s balíčky připravenými v [Grantech](117_Granty_a_ucelove_dary.md), společný je i limit 10 balíčků | Jde o záměr. Balíček můžete stáhnout nebo smazat i odsud. |
@@ -804,6 +804,25 @@ pohyb doložte potvrzením o platbě nahraným jako samostatný dokument.
 Volba **Přidat k řádkům účetní doklad (PDF)** je ve výchozím stavu vypnutá a přidá do složky `ucetni-doklad.pdf` u přijatých faktur, pokladních a interních
 dokladů a ostatních položek.
 
+Volba **Přidat jedno sloučené PDF všech podkladů** je také ve výchozím stavu vypnutá. Přidá do balíčku `podklady.pdf` s kopiemi
+souborů pro prohlížení a tisk; složky s originály zůstávají beze změny. PDF začíná titulní stranou s kontrolním
+seznamem. Každý doklad má oddělovací stranu s údaji ze soupisky, za ní účetní doklad, originály a doklady
+o úhradě, pokud jsou v balíčku. U velkého balíčku se rozdělí na díly `podklady-1.pdf`, `podklady-2.pdf`…; ve kterém dílu doklad je,
+uvádí titulní strana prvního z nich.
+
+- Vkládají se PDF a obrázky (JPEG, PNG, GIF, WebP, BMP, TIFF, HEIC). Vyplněná pole, razítka a poznámky se na kopii vykreslí;
+  co vykreslit nejde, vypíše oddělovací strana dokladu. Upozorní i na obrázek, který není celý, a na animaci, ze které je vložený jen první snímek.
+- Velké fotky a barevné skeny v obrázkových formátech se v kopii obvykle zmenší asi na 9 milionů pixelů, což odpovídá straně A4 v 300 bodech na palec. Strany PDF se nezmenšují. Originál v balíčku zůstává v plné velikosti.
+- Elektronický podpis platí jen v původním souboru. Kopie podepsaného PDF to má uvedené na každé straně.
+- Soubor, který vložit nejde (například tabulka, PDF chráněné heslem nebo na serveru bez rozšíření Imagick sken TIFF a fotka HEIC;
+  fotka HEIC také na serveru, kde Imagick nemá dekodér HEVC, na Ubuntu například bez balíčku `libheif-plugin-libde265`),
+  má v PDF zástupnou stranu s důvodem a cestou k originálu v balíčku. Seznam je i v **Kontrolním seznamu**.
+- Stejný soubor u víc dokladů (například potvrzení společné platby) je v PDF jednou, u dalších dokladů je odkaz.
+- U faktury vystavené v MyÚčtu bez přiloženého originálu je jen oddělovací strana, případně účetní doklad.
+
+Limit velikosti platí pro balíček i s PDF. Když se PDF nevejde nebo se ho nepodaří vytvořit, balíček vznikne bez něj
+a důvod uvidíte v seznamu balíčků i v **Kontrolním seznamu**.
+
 Soupiska v balíčku má navíc sloupec **Podklady v balíčku** s odkazem na složku a sloupec
 **Stav podkladu**: originál přiložen, bez originálu v evidenci, originál nepřístupný (chybí
 oprávnění), vystavená v aplikaci (originál nepřiložen), doloženo společným souborem nebo soubor chybí v úložišti. List
@@ -949,7 +968,7 @@ aplikace stažení odmítne a balíček je potřeba připravit znovu. Hotový ba
 v okamžiku přípravy: dokument smazaný nebo skrytý později v něm zůstává, dokud balíček nesmažete.
 Hotový balíček je ke stažení 7 dní,
 pak ho noční úklid smaže; smazat ho můžete i sami ikonou koše (po potvrzení). Balíček je omezený
-na **1 000 dokladů** a **500 MB** včetně vygenerovaných účetních dokladů.
+na **1 000 dokladů** a **500 MB** včetně vygenerovaných účetních dokladů. Sloučené PDF, které se do limitu nevejde, se vynechá a balíček vznikne bez něj.
 
 #### 52.14.3.5 Rozklik na detail zápisu
 

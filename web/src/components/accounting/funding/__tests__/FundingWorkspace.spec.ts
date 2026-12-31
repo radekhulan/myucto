@@ -68,7 +68,7 @@ describe('Funding purpose workspace', () => {
   const button = w.findAll('[data-section="report"]')[1]!.get('[data-action="document-package"]'); expect(button.text()).toBe(cs.nonprofitFunding.package)
   await button.trigger('click'); await flushPromises()
   expect(w.get('[role="dialog"]').attributes('data-title')).toBe(cs.nonprofitFunding.package); expect(w.get('[data-section="package-source"]').text()).toBe('Synthetic B')
-  const body = { include_accounting_document: false, include_payments: true }
+  const body = { include_accounting_document: false, include_payments: true, merged_pdf: true }
   await (w.getComponent({ name: 'JournalDocumentPackage' }).props('launch') as (o: typeof body) => Promise<unknown>)(body)
   expect(api.startPackage).toHaveBeenCalledWith(5, 'grant-b', body)
   await w.setProps({ supplier: 6 }); await flushPromises(); expect(w.find('[data-section="package"]').exists()).toBe(false); w.unmount()

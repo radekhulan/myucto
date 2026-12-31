@@ -16,7 +16,7 @@ const props = defineProps<{
   /** Parametry výběru (filtr Deníku + rozsah účtů soupisky); null = neplatný vstup, chybu ukáže rodič. */
   buildParams?: () => Record<string, unknown> | null
   /** Spuštění bez filtru Deníku (zdroj financování); nahrazuje buildParams. */
-  launch?: (options: { include_accounting_document: boolean; include_payments: boolean }) => Promise<{ documents: number }>
+  launch?: (options: { include_accounting_document: boolean; include_payments: boolean; merged_pdf: boolean }) => Promise<{ documents: number }>
   idPrefix: string
 }>()
 
@@ -28,6 +28,8 @@ const toast = useToast()
 const includeAccountingDocument = ref(false)
 // Doklady o úhradě přidá server k přijatým dokladům a ostatním položkám, a jen ty, ke kterým má uživatel přístup.
 const includePayments = ref(false)
+// Kopie podkladů v jednom PDF pro tisk; soubory v balíčku zůstávají beze změny.
+const mergedPdf = ref(false)
 const jobs = ref<JournalDocumentPackageJob[]>([])
 const loaded = ref(false)
 const starting = ref(false)
@@ -97,6 +99,7 @@ async function loadJobs(signal?: AbortSignal) {
       const old = before.get(j.id)
       if (old && (old === 'queued' || old === 'running') && old !== j.status) {
         if (j.status === 'completed') toast.success(t('accounting.journal.document_package.done'))
+        else if (j.status === 'completed_with_warnings' && j.merged_pdf_error && !j.failed_count) toast.warning(t('accounting.journal.document_package.done_without_merged_pdf'))
         else if (j.status === 'completed_with_warnings') toast.warning(t(j.include_payments
           ? 'accounting.journal.document_package.done_with_warnings_payments' : 'accounting.journal.document_package.done_with_warnings'))
         else if (j.status === 'failed') toast.error(j.last_error || t('common.error'))
@@ -120,8 +123,8 @@ async function start() {
   starting.value = true
   try {
     const r = props.launch
-      ? await props.launch({ include_accounting_document: includeAccountingDocument.value, include_payments: includePayments.value })
-      : await accountingApi.journalDocumentPackageStart(params, includeAccountingDocument.value, includePayments.value)
+      ? await props.launch({ include_accounting_document: includeAccountingDocument.value, include_payments: includePayments.value, merged_pdf: mergedPdf.value })
+      : await accountingApi.journalDocumentPackageStart(params, includeAccountingDocument.value, includePayments.value, mergedPdf.value)
     toast.success(t('accounting.journal.document_package.started', { count: r.documents }))
     await loadJobs()
   } catch (e: any) {
@@ -197,6 +200,11 @@ onMounted(() => { void loadJobs() })
         class="mt-0.5 rounded border-neutral-300" data-test="document-package-payments" />
       <span>{{ t('accounting.journal.document_package.include_payments') }}</span>
     </label>
+    <label :for="`${idPrefix}-package-merged-pdf`" class="flex items-start gap-2 text-sm text-neutral-700 cursor-pointer">
+      <input :id="`${idPrefix}-package-merged-pdf`" v-model="mergedPdf" type="checkbox"
+        class="mt-0.5 rounded border-neutral-300" data-test="document-package-merged-pdf" />
+      <span>{{ t('accounting.journal.document_package.merged_pdf') }}</span>
+    </label>
     <div class="flex flex-wrap items-center gap-2">
       <button type="button" :class="btnOutline('primary')" class="whitespace-nowrap" :disabled="starting || anyActive"
         data-test="document-package-start" @click="start">
@@ -219,13 +227,16 @@ onMounted(() => { void loadJobs() })
               </span>
               <span class="min-w-0 text-sm text-neutral-800 break-words" data-test="document-package-selection">{{ selection(j) }}</span>
             </div>
-            <div v-if="j.include_accounting_document || j.include_payments || (isDownloadable(j) && j.result_size)"
+            <div v-if="j.include_accounting_document || j.include_payments || j.merged_pdf || (isDownloadable(j) && j.result_size)"
               class="mt-0.5 flex flex-wrap gap-x-2 text-xs text-neutral-500">
               <span v-if="j.include_accounting_document" data-test="document-package-with-ad">
                 {{ t('accounting.journal.document_package.with_accounting_document') }}
               </span>
               <span v-if="j.include_payments" data-test="document-package-with-payments">
                 {{ t('accounting.journal.document_package.with_payments') }}
+              </span>
+              <span v-if="j.merged_pdf && !j.merged_pdf_error" data-test="document-package-with-merged-pdf">
+                {{ t('accounting.journal.document_package.with_merged_pdf') }}
               </span>
               <span v-if="isDownloadable(j) && j.result_size">{{ fmtSize(j.result_size) }}</span>
             </div>
@@ -253,11 +264,15 @@ onMounted(() => { void loadJobs() })
             <div class="h-full bg-primary-500 transition-all" :style="{ width: progressPct(j) + '%' }"></div>
           </div>
           <div class="text-[11px] text-neutral-400 mt-1 font-mono">{{ j.processed }}<span v-if="j.total_items"> / {{ j.total_items }}</span></div>
+          <div v-if="j.merging_pdf" class="text-xs text-neutral-500 mt-1" data-test="document-package-merging-pdf">{{ t('accounting.journal.document_package.merging_pdf') }}</div>
         </div>
-        <div v-else-if="j.status === 'completed_with_warnings'" class="mt-1 text-xs text-warning-700">
+        <div v-else-if="j.status === 'completed_with_warnings' && (j.failed_count || !j.merged_pdf_error)" class="mt-1 text-xs text-warning-700">
           {{ t(j.include_payments ? 'accounting.journal.document_package.warnings_notice_payments' : 'accounting.journal.document_package.warnings_notice', { count: j.failed_count }) }}
         </div>
         <div v-else-if="j.status === 'failed' && j.last_error" class="mt-1 text-xs text-danger-600">{{ j.last_error }}</div>
+        <div v-if="isDownloadable(j) && j.merged_pdf_error" class="mt-1 text-xs text-warning-700" data-test="document-package-merged-pdf-error">
+          {{ j.merged_pdf_error }}
+        </div>
         <div v-if="isDownloadable(j) && j.download_error" class="mt-1 text-xs text-danger-600" data-test="document-package-download-error">
           {{ downloadErrorText(j.download_error) }}
         </div>
