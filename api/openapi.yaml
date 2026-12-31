@@ -23041,16 +23041,27 @@ paths:
         ZIP se soupiskou dokladů (stejný výběr jako GET /accounting/reports/journal/document-list,
         parametry filtru v těle), složkou originálů ke každému řádku soupisky a listem
         Kontrolní seznam. Do balíčku jdou jen soubory, ke kterým má uživatel při spuštění
-        přístup (přijaté a vydané faktury, Dokumenty v jeho viditelnosti, přílohy zápisů);
-        řádek bez přístupu zůstane se stavem bez souboru. U přijatých dokladů soupiska uvádí
-        i sloupce Úhrada a Doložení úhrady a list Úhrady s evidovanými úhradami (doklady o úhradě
-        se nepřikládají). Úhrady vyžadují čtení `purchase_invoices`, údaje pohybu (plátce, příjemce,
+        přístup (přijaté a vydané faktury, Dokumenty v jeho viditelnosti, dokumenty připojené k ostatní
+        pohledávce nebo závazku jen s `other_items`, přílohy zápisů; u řádků, které jsou samy
+        bankovním pohybem, vypořádáním nebo uzavřením platby kartou, výplatou mezd z banky, pohybem GoPay
+        či pokladním dokladem (nebo zápisem takové platby bez
+        vazby na ni), i `bank` nebo `cash`, a bez PDF výpisu z banky, jeho podpisu a dalších souborů);
+        soubor bankovního pohybu společného pro víc řádků (hromadná výplata mezd, platba kartou a její vypořádání) je jen u prvního z nich v daném balíčku,
+        ostatní mají stav „Doloženo společným souborem“ a na jeho složku odkazují; řádek bez přístupu zůstane se stavem bez souboru.
+        Dokument položky založené ze zůstatku zápisu se přiloží k řádku zápisu; kryje-li položka jen část zápisu,
+        zůstane řádek ve stavu „Bez originálu v evidenci“. U přijatých dokladů a ostatních pohledávek a závazků (i založených ze zůstatku zápisu, tam u řádku zápisu) soupiska uvádí
+        i sloupce Úhrada a Doložení úhrady a list Úhrady s evidovanými úhradami. `include_payments`
+        přidá do podsložky `uhrady/` soubory připojené k bankovnímu pohybu, pokladnímu dokladu a zápisu
+        platby (i k úhradám zálohové faktury), u pokladního dokladu vystaveného v aplikaci bez souboru
+        jeho PDF. Soubory pohybu vyžadují `bank`, pokladního dokladu `cash`, dokumenty navíc `documents`;
+        PDF výpisu z banky ani vyúčtování GoPay se nepřikládá nikdy. Bez volby balíček doklady o úhradě neobsahuje. Úhrady přijatých dokladů vyžadují čtení `purchase_invoices`,
+        úhrady ostatních položek čtení `other_items`, údaje pohybu (plátce, příjemce,
         účet, variabilní symbol, zpráva, částka pohybu) navíc `bank`, protistrana a částka pokladního
         dokladu navíc `cash`; bez práva je v buňce text „bez oprávnění“. `include_accounting_document`
         přidá Účetní doklad PDF (jen s právem tisku účetního dokladu). Výběr se ověří hned:
-        prázdný výběr 422 `empty_selection`, nad 1000 dokladů 422 `too_many_rows`, originály nad
+        prázdný výběr 422 `empty_selection`, nad 1000 dokladů 422 `too_many_rows`, originály a doklady o úhradě nad
         500 MB 422 `too_large`, pole místo jedné hodnoty v parametru filtru 422 `validation_failed`.
-        Úloha limit velikosti hlídá znovu i s vygenerovanými účetními doklady (pak skončí `failed`).
+        Úloha limit velikosti hlídá znovu i s vygenerovanými účetními a pokladními doklady (pak skončí `failed`).
         Jeden uživatel má nejvýš jednu rozpracovanou úlohu ve všech firmách (409 `already_running`,
         v jiné firmě `already_running_other_company`).
         Zápis, takže token dostane 403 `token_write_forbidden`.
@@ -23071,6 +23082,7 @@ paths:
                 dimension_value_id: { type: string, pattern: '^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,9}$', example: '12,34', description: Jedno id hodnoty dimenze nebo nejvýše 10 id oddělených čárkou (stejně jako parametr `dimension_value_id` soupisky) }
                 dimension_descendants: { type: boolean }
                 include_accounting_document: { type: boolean, default: false }
+                include_payments: { type: boolean, default: false, description: Přiložit doklady o úhradě }
       responses:
         '201':
           description: Úloha založena
@@ -23136,8 +23148,8 @@ paths:
       summary: Stáhne hotový ZIP balíčku podkladů
       description: |
         Stahuje jen ten, kdo balíček spustil. Před stažením se znovu ověří, že má uživatel
-        pořád přístupy, se kterými se balíček skládal (včetně čtení banky a pokladny kvůli údajům
-        úhrad); jinak 403 `access_changed`.
+        pořád přístupy, se kterými se balíček skládal (včetně čtení ostatních položek, banky a pokladny
+        kvůli údajům úhrad); jinak 403 `access_changed`.
       responses:
         '200':
           description: ZIP se soupiskou (s listy Kontrolní seznam a Úhrady) a originály
@@ -61470,7 +61482,7 @@ components:
         total_items: { type: [integer, "null"], description: Počet řádků soupisky }
         processed: { type: integer }
         created_count: { type: integer, description: Počet souborů v balíčku }
-        failed_count: { type: integer, description: "Řádky, u kterých se nepodařilo vytvořit Účetní doklad PDF" }
+        failed_count: { type: integer, description: "Řádky, u kterých se nepodařilo vytvořit Účetní doklad PDF nebo PDF pokladního dokladu" }
         current_step: { type: [string, "null"] }
         last_error: { type: [string, "null"] }
         cancel_requested: { type: boolean }
@@ -61482,6 +61494,7 @@ components:
         date_from: { type: [string, "null"], format: date }
         date_to: { type: [string, "null"], format: date }
         include_accounting_document: { type: boolean }
+        include_payments: { type: boolean, description: Balíček přikládá doklady o úhradě }
         line_account_from: { type: [string, "null"], description: Rozsah účtů soupisky od }
         line_account_to: { type: [string, "null"], description: Rozsah účtů soupisky do }
         other_filters:

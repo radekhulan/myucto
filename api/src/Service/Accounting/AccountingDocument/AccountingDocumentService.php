@@ -26,7 +26,7 @@ use MyInvoice\Service\Accounting\OtherItemService;
  * předkontace přes {@see DocumentJournalEntries} stejně jako sekce „Zaúčtování",
  * úhrady přijaté faktury z {@see \MyInvoice\Support\Sql\PurchaseSettledExpr} (přes
  * {@see PurchaseInvoiceRepository::find()}) a úhrady ostatní položky z
- * {@see OtherItemService::allocations()}, časové rozlišení z {@see DocumentAccruals}.
+ * {@see OtherItemRepository::paymentRowsFor()}, časové rozlišení z {@see DocumentAccruals}.
  * Nic se tu nepočítá znovu.
  */
 final class AccountingDocumentService
@@ -283,36 +283,17 @@ final class AccountingDocumentService
 
         // Stejně jako „Uhrazeno" v OtherItemRepository: jistina nestornovaných úhrad;
         // úrok a poplatek se jen připíšou k odkazu.
-        $allocations = $this->otherItemService->allocations($supplierId, $id);
-        $statementNumbers = $this->statementNumbers($supplierId, array_column($allocations, 'bank_statement_id'));
         $rows = [];
-        foreach ($allocations as $a) {
-            if ($a['reversed_on'] !== null) {
-                continue;
-            }
-            $extra = (float) $a['interest_amount'] + (float) $a['fee_amount'];
-            // Kanály jako v detailu položky (OtherItemDetail): banka, pokladna, zápočet
-            // (OtherItemOffsetService: alokace v deníku, odkaz = číslo zápisu zápočtu).
-            [$channel, $reference] = match (true) {
-                $a['bank_transaction_id'] !== null   => ['Banka', $a['bank_statement_id'] !== null
-                    ? 'výpis ' . ($statementNumbers[(int) $a['bank_statement_id']] ?? '#' . $a['bank_statement_id']) : null],
-                $a['cash_document_id'] !== null      => ['Pokladna', $this->str($a['cash_doc_number'] ?? null)],
-                $a['journal_allocation_id'] !== null => ['Zápočet', $this->str($a['offset_document_no'] ?? null)],
-                default                              => ['Úhrada', null],
-            };
-            if ($extra !== 0.0) {
-                $reference = trim(($reference ?? '') . ' + úrok a poplatky ' . number_format($extra, 2, ',', ' '));
-            }
+        foreach ($this->otherItems->paymentRowsFor([$id], $supplierId)[$id] ?? [] as $row) {
+            $extra = $row['interest'] + $row['fee'];
             $rows[] = [
-                'date'      => (string) $a['payment_on'],
-                'channel'   => $channel,
-                'reference' => $reference,
-                'amount'    => (float) $a['amount'],
+                'date'      => $row['date'],
+                'channel'   => self::OTHER_ITEM_CHANNELS[$row['channel']],
+                'reference' => $extra !== 0.0
+                    ? trim(($row['reference'] ?? '') . ' + úrok a poplatky ' . number_format($extra, 2, ',', ' '))
+                    : $row['reference'],
+                'amount'    => $row['amount'],
             ];
-        }
-        if ((float) $item['settled_outside_amount'] !== 0.0) {
-            $rows[] = ['date' => null, 'channel' => 'Mimo evidenci', 'reference' => null,
-                'amount' => (float) $item['settled_outside_amount']];
         }
 
         return [
@@ -345,6 +326,12 @@ final class AccountingDocumentService
             'origin_mismatch'     => false,
         ];
     }
+
+    /**
+     * Kanály {@see OtherItemRepository::paymentRowsFor()} jako v detailu položky (OtherItemDetail);
+     * zápočet nese číslo zápisu, kterým se zaúčtoval (OtherItemOffsetService).
+     */
+    public const OTHER_ITEM_CHANNELS = ['bank' => 'Banka', 'cash' => 'Pokladna', 'journal' => 'Zápočet', 'outside' => 'Mimo evidenci'];
 
     private const PURCHASE_CHANNELS = [
         'bank' => 'Banka', 'cash' => 'Pokladna', 'offset' => 'Zápočtová dohoda',
@@ -563,31 +550,6 @@ final class AccountingDocumentService
                 'debit'       => round($debit, 2),
                 'credit'      => round($credit, 2),
             ];
-        }
-        return $out;
-    }
-
-    /**
-     * Čísla výpisů, jak je zná banka (`statement_number`); bez něj interní id.
-     *
-     * @param list<int|null> $ids
-     * @return array<int,string>
-     */
-    private function statementNumbers(int $supplierId, array $ids): array
-    {
-        $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
-        if ($ids === []) {
-            return [];
-        }
-        $stmt = $this->db->pdo()->prepare(
-            "SELECT id, statement_number FROM bank_statements
-              WHERE supplier_id = ? AND id IN (" . implode(',', array_fill(0, count($ids), '?')) . ")
-                AND statement_number IS NOT NULL AND statement_number <> ''"
-        );
-        $stmt->execute([$supplierId, ...$ids]);
-        $out = [];
-        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
-            $out[(int) $r['id']] = (string) $r['statement_number'];
         }
         return $out;
     }

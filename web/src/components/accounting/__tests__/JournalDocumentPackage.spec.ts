@@ -35,7 +35,7 @@ function job(changes: Partial<JournalDocumentPackageJob> = {}): JournalDocumentP
     id: 7, status: 'completed', total_items: 3, processed: 3, created_count: 4, failed_count: 0,
     current_step: null, last_error: null, cancel_requested: false, result_name: 'podklady.zip', result_size: 2048,
     created_at: '2099-01-10 10:00:00', finished_at: '2099-01-10 10:01:00', expires_at: '2099-01-17 10:01:00',
-    date_from: '2099-01-01', date_to: '2099-12-31', include_accounting_document: false,
+    date_from: '2099-01-01', date_to: '2099-12-31', include_accounting_document: false, include_payments: false,
     line_account_from: '5', line_account_to: '5', other_filters: [], download_error: null, ...changes,
   }
 }
@@ -71,11 +71,28 @@ describe('JournalDocumentPackage', () => {
 
     await wrapper.find('[data-test="document-package-start"]').trigger('click')
     await flushPromises()
-    expect(m.start).toHaveBeenCalledWith(PARAMS, false)
+    expect(m.start).toHaveBeenCalledWith(PARAMS, false, false)
 
     // Rozpracovaný balíček: průběh, zrušení a nový start je zablokovaný.
     expect(wrapper.find('[data-test="document-package-cancel"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="document-package-start"]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('volba dokladů o úhradě je vypnutá, pošle se serveru a úloha ji ukáže', async () => {
+    m.jobs.mockResolvedValueOnce([]).mockResolvedValue([job({ include_payments: true })])
+    m.start.mockResolvedValue({ job_id: 8, status: 'queued', documents: 1 })
+    const wrapper = mountPackage()
+    await flushPromises()
+    const option = wrapper.find('[data-test="document-package-payments"]')
+    expect((option.element as HTMLInputElement).checked).toBe(false)
+    expect(wrapper.find('[data-test="document-package-with-payments"]').exists()).toBe(false)
+    await option.setValue(true)
+    await wrapper.find('[data-test="document-package-start"]').trigger('click')
+    await flushPromises()
+    expect(m.start).toHaveBeenCalledWith(PARAMS, false, true)
+    expect(wrapper.find('[data-test="document-package-with-payments"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="document-package-with-ad"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -87,7 +104,7 @@ describe('JournalDocumentPackage', () => {
     await wrapper.find('[data-test="document-package-accounting-document"]').setValue(true)
     await wrapper.find('[data-test="document-package-start"]').trigger('click')
     await flushPromises()
-    expect(m.start).toHaveBeenCalledWith(PARAMS, true)
+    expect(m.start).toHaveBeenCalledWith(PARAMS, true, false)
     expect(wrapper.find('[data-test="document-package-with-ad"]').exists()).toBe(true)
     wrapper.unmount()
   })
@@ -187,6 +204,18 @@ describe('JournalDocumentPackage', () => {
     await flushPromises()
     expect(m.toast.warning).toHaveBeenCalledWith('accounting.journal.document_package.done_with_warnings')
     expect(m.toast.error).toHaveBeenCalledWith('Balíček přesáhl limit.')
+    wrapper.unmount()
+  })
+
+  it.each([[false, ''], [true, '_payments']])('upozornění odpovídá volbě dokladů o úhradě (%s)', async (include_payments, suffix) => {
+    m.jobs.mockResolvedValueOnce([job({ status: 'running', include_payments })])
+      .mockResolvedValue([job({ status: 'completed_with_warnings', failed_count: 2, include_payments })])
+    const wrapper = mountPackage()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(m.toast.warning).toHaveBeenCalledWith(`accounting.journal.document_package.done_with_warnings${suffix}`)
+    expect(wrapper.text()).toContain(`accounting.journal.document_package.warnings_notice${suffix} {"count":2}`)
     wrapper.unmount()
   })
 

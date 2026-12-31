@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Accounting\Reports;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AdvanceDeductionRepository;
+use MyInvoice\Repository\OtherItemRepository;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Accounting\AccountingDocument\AccountingDocumentService;
 use MyInvoice\Service\Accounting\Card\CardSettlementService;
@@ -25,12 +26,14 @@ use MyInvoice\Support\Sql\PurchaseSettledExpr;
 use PDO;
 
 /**
- * Úhrady přijatých dokladů v balíčku podkladů (#356): sloupce „Úhrada" a „Doložení úhrady"
- * soupisky a řádky listu „Úhrady".
+ * Úhrady přijatých dokladů a ostatních pohledávek a závazků v balíčku podkladů (#356): sloupce
+ * „Úhrada" a „Doložení úhrady" soupisky a řádky listu „Úhrady".
  *
  * Částky i řádky mají jediný zdroj: součet {@see PurchaseSettledExpr::settled()} a výčet
  * {@see PurchaseInvoiceRepository::settlementRowsFor()}, stejné jako účetní doklad PDF. Údaje
  * pohybu, pokladního dokladu a dohody se k řádkům jen dočtou, nic se z nich nedopočítává.
+ * Ostatní položky mají výčet {@see OtherItemRepository::paymentRowsFor()} a stav
+ * {@see OtherItemRepository::paymentStatesFor()}: řádky jako PDF, rozsah úhrady jako jejich agenda.
  * Všechno se čte po dávkách, počet dotazů nezávisí na počtu dokladů v dávce.
  *
  * Od PDF se list záměrně liší: daňový doklad k platbě ukazuje úhrady zálohové faktury (PDF řádek
@@ -40,9 +43,12 @@ use PDO;
  */
 final class JournalDocumentPaymentsService
 {
+    public const EVIDENCE_ATTACHED = 'Přiložený doklad';
     public const EVIDENCE_SUMMARY = 'Souhrn z evidované úhrady';
     public const EVIDENCE_MISSING = 'Chybí podklad';
     public const DENIED = 'bez oprávnění';
+    /** Stavy úhrady ostatní položky od nejhoršího; řádek s více položkami ukáže první z nich. */
+    public const ITEM_STATES = ['Neuhrazeno', 'Uhrazeno částečně', 'Přeplaceno', 'Uhrazeno', 'Stornováno'];
     public const MOVEMENT_UNAVAILABLE = 'pohyb nedostupný';
 
     private const CHUNK = 500;
@@ -64,6 +70,8 @@ final class JournalDocumentPaymentsService
         private readonly Connection $db,
         private readonly PurchaseInvoiceRepository $purchaseInvoices,
         private readonly AdvanceDeductionRepository $advanceDeductions,
+        private readonly OtherItemRepository $otherItems,
+        private readonly JournalDocumentPaymentFiles $files,
     ) {}
 
     /**
@@ -71,7 +79,8 @@ final class JournalDocumentPaymentsService
      * @param array<string,mixed> $access přístupy ({@see JournalDocumentPackageService::accessFromRequest()})
      * @param string $company název firmy balíčku (strana zápočtové dohody)
      * @return array{columns:list<array{payment:string, evidence:string}>, rows:list<array<string,mixed>>}
-     *         sloupce ve stejném pořadí jako $documents; řádky listu v pořadí dokladů
+     *         sloupce ve stejném pořadí jako $documents; řádky listu v pořadí dokladů. Řádek nese i `source`
+     *         (kanál a ID zdroje úhrady, null = zdroj není nebo je nedostupný) a `document_kind` s `document_id` hrazeného dokladu
      */
     public function build(int $supplierId, array $documents, array $access, string $company): array
     {
@@ -128,13 +137,46 @@ final class JournalDocumentPaymentsService
         }
         $taxDocuments = $this->taxDocumentTotals($supplierId, $advanceIds);
         $needs = $this->advanceNeeds($supplierId, $advances, $states, $draws, $taxDocuments);
-        $details = $this->details($supplierId, $settlements, $access, $company);
+        $itemsAllowed = (bool) ($access['other_items'] ?? false);
+        $itemIds = $itemsAllowed ? array_values(array_unique(array_merge([], ...array_map(
+            static fn (array $d): array => $d['doc_kind'] === 'other_item' ? [(int) $d['doc_id']] : array_keys($d['origin_items'] ?? []), $documents)))) : [];
+        $items = $this->otherItems->paymentStatesFor($itemIds, $supplierId);
+        $itemRows = $this->otherItems->paymentRowsFor($itemIds, $supplierId);
+        $details = $this->details($supplierId, [...array_values($settlements), ...array_values($itemRows)], $access, $company);
+
+        // Zápis platby bez vazby na pohyb (převod, zrušené zaúčtování) je v soupisce samostatný zápis.
+        $entrySources = $this->files->entrySources($supplierId, array_values(array_map(static fn (array $d): int => (int) $d['doc_id'],
+            array_filter($documents, static fn (array $d): bool => $d['doc_kind'] === 'entry'))));
 
         $columns = [];
         $rows = [];
         foreach ($documents as $i => $doc) {
-            if ($doc['doc_kind'] === 'bank' || $doc['doc_kind'] === 'cash') {
+            if (JournalDocumentPaymentFiles::rightForSource($doc['doc_kind'] === 'entry' ? $entrySources[(int) $doc['doc_id']] ?? '' : (string) $doc['doc_kind']) !== null) {
                 $columns[] = ['payment' => 'Doklad je sám platbou', 'evidence' => ''];
+                continue;
+            }
+            $head = ['index' => $i + 1, 'our_no' => (string) ($doc['our_no'] ?? ''), 'document_kind' => $doc['doc_kind']];
+            if ($doc['doc_kind'] === 'other_item') {
+                $id = (int) $doc['doc_id'];
+                $item = $items[$id] ?? null;
+                $columns[] = match (true) {
+                    !$itemsAllowed => ['payment' => self::DENIED, 'evidence' => self::DENIED],
+                    $item === null => ['payment' => 'Doklad už není v evidenci', 'evidence' => ''],
+                    default        => array_diff_key(self::evaluateItem($item), ['state' => true]),
+                };
+                if ($item !== null) {
+                    array_push($rows, ...$this->itemLines($head, $id, $item, $itemRows[$id] ?? [], $details));
+                }
+                continue;
+            }
+            if (($doc['origin_items'] ?? []) !== []) {
+                $columns[] = $itemsAllowed ? self::evaluateOrigins($doc['origin_items'], $items) : ['payment' => self::DENIED, 'evidence' => self::DENIED];
+                foreach (array_intersect_key($items, $doc['origin_items']) as $id => $item) {
+                    foreach ($this->itemLines(['document_kind' => 'other_item'] + $head, $id, $item, $itemRows[$id] ?? [], $details) as $line) {
+                        array_unshift($line['notes'], 'položka ' . $item['number']);
+                        $rows[] = $line;
+                    }
+                }
                 continue;
             }
             if ($doc['doc_kind'] !== 'purchase_invoice') {
@@ -155,7 +197,6 @@ final class JournalDocumentPaymentsService
             [$payment, $evidence, $unpaid] = self::evaluate($state, $linked, $draws, $taxDocuments, $needs);
             $columns[] = ['payment' => $payment, 'evidence' => $evidence];
 
-            $head = ['index' => $i + 1, 'our_no' => (string) ($doc['our_no'] ?? '')];
             $raw = $settlements[$id] ?? [];
             $applied = array_filter($raw, static fn (array $r): bool => $r['channel'] === 'credit_note_applied');
             $own = array_filter($raw, static fn (array $r): bool => $r['channel'] !== 'credit_note_applied');
@@ -167,7 +208,7 @@ final class JournalDocumentPaymentsService
             ];
             foreach ($listed as $r) {
                 $currency = ($r['code'] ?? null) === 'credit_note_applied' ? ($state['offset_currency'] ?? $state['currency']) : $state['currency'];
-                $rows[] = $head + ['amount' => $r['amount'], 'advance_amount' => null, 'currency' => $currency]
+                $rows[] = $head + ['document_id' => $id, 'amount' => $r['amount'], 'advance_amount' => null, 'currency' => $currency]
                     + $this->line($r, $details, $state);
             }
             foreach ($linked as $advanceId => $advance) {
@@ -177,11 +218,113 @@ final class JournalDocumentPaymentsService
                 ) as $r) {
                     $line = $this->line($r, $details, $advance);
                     array_unshift($line['notes'], (self::isCorrection($advance) ? 'úhrada opravného dokladu ' : 'úhrada zálohy ') . $advance['number'] . ' (celá)');
-                    $rows[] = $head + ['amount' => null, 'advance_amount' => $r['amount'], 'currency' => $advance['currency']] + $line;
+                    $rows[] = $head + ['document_id' => $advanceId, 'amount' => null, 'advance_amount' => $r['amount'], 'currency' => $advance['currency']] + $line;
                 }
             }
         }
         return ['columns' => $columns, 'rows' => $rows];
+    }
+
+    /**
+     * Řádky listu Úhrady jedné ostatní položky.
+     *
+     * @param array<string,mixed> $head
+     * @param array<string,mixed> $item
+     * @param list<array<string,mixed>> $payments
+     * @param array<string,mixed> $details
+     * @return list<array<string,mixed>>
+     */
+    private function itemLines(array $head, int $id, array $item, array $payments, array $details): array
+    {
+        $out = [];
+        foreach ($payments as $r) {
+            $line = $this->line(['code' => $r['channel'], 'channel' => AccountingDocumentService::OTHER_ITEM_CHANNELS[$r['channel']]] + $r, $details,
+                $item + ['import_coverage' => false]);
+            if ($r['interest'] + $r['fee'] > 0.0) {
+                array_unshift($line['notes'], 'navíc úrok a poplatky ' . self::money($r['interest'] + $r['fee'], $item['currency']));
+            }
+            $out[] = $head + ['document_id' => $id, 'amount' => $r['amount'], 'advance_amount' => null, 'currency' => $item['currency']] + $line;
+        }
+        return $out;
+    }
+
+    /**
+     * Doplní řádkům soupisky, které nejsou dokladem s vlastní úhradou, ostatní položky založené ze zůstatku
+     * jejich zápisů (`origin_items`: položka → odpovídá její předpis celému zápisu?). Jeden zápis může být
+     * ve více řádcích a jeden řádek mít víc zápisů i položek.
+     *
+     * @param list<array<string,mixed>> $documents řádky soupisky
+     * @return list<array<string,mixed>>
+     */
+    public function withOriginItems(int $supplierId, array $documents): array
+    {
+        $candidates = array_filter($documents, static fn (array $d): bool => !in_array($d['doc_kind'], ['purchase_invoice', 'other_item'], true));
+        $origins = $this->otherItems->originItemsOf(array_merge([], ...array_values(array_column($candidates, 'entry_ids'))), $supplierId);
+        // Řádek, který je sám platbou (třeba přijatá půjčka zapsaná z výpisu), úhradu nemá.
+        $entrySources = $origins !== [] ? $this->files->entrySources($supplierId, array_map(static fn (array $d): int => (int) $d['doc_id'],
+            array_values(array_filter($candidates, static fn (array $d): bool => $d['doc_kind'] === 'entry')))) : [];
+        foreach ($origins !== [] ? $candidates : [] as $i => $doc) {
+            if (JournalDocumentPaymentFiles::rightForSource($doc['doc_kind'] === 'entry' ? $entrySources[(int) $doc['doc_id']] ?? '' : (string) $doc['doc_kind']) !== null) {
+                continue;
+            }
+            foreach ($documents[$i]['entry_ids'] as $entryId) {
+                foreach ($origins[$entryId] ?? [] as $item => $whole) {
+                    $documents[$i]['origin_items'][$item] = $whole && count($documents[$i]['entry_ids']) === 1;
+                }
+            }
+        }
+        return $documents;
+    }
+
+    /**
+     * Sloupce řádku zápisu, ze kterého jsou ostatní položky: stav platí pro ně, ne pro zápis. U více položek
+     * rozhoduje ta v nejhorším stavu ({@see ITEM_STATES}), částky se nesčítají.
+     *
+     * @param array<int,bool> $origins položka → odpovídá její předpis celému zápisu?
+     * @param array<int,array<string,mixed>> $items stavy položek
+     * @return array{payment:string, evidence:string}
+     */
+    private static function evaluateOrigins(array $origins, array $items): array
+    {
+        $found = array_intersect_key($items, $origins);
+        if ($found === []) {
+            return ['payment' => '', 'evidence' => ''];
+        }
+        $states = array_map(self::evaluateItem(...), $found);
+        uasort($states, static fn (array $a, array $b): int => array_search($a['state'], self::ITEM_STATES, true) <=> array_search($b['state'], self::ITEM_STATES, true));
+        $worst = array_key_first($states);
+        $label = 'položka ' . $found[$worst]['number'];
+        return ['payment' => match (true) {
+            count($found) > 1 => 'Ostatní položky ze zápisu: ' . count($found) . ', nejhorší stav: ' . $states[$worst]['state'] . ' (' . $label . '); platí pro položky, ne pro celý zápis',
+            $origins[$worst]  => $states[$worst]['payment'] . ' (' . $label . ')',
+            default           => $states[$worst]['payment'] . ' (' . $label . ' na ' . self::money($found[$worst]['amount'], $found[$worst]['currency']) . ', ne celý zápis)',
+        }, 'evidence' => $states[$worst]['evidence']];
+    }
+
+    /**
+     * Rozsah úhrady ostatní položky. Uhrazená je tehdy, když ji za uhrazenou má agenda, tedy i s úrokem
+     * a poplatkem splátek; účetní doklad PDF ukazuje jen jistinu, proto text zbytek pojmenuje.
+     *
+     * @param array<string,mixed> $item stav položky ({@see OtherItemRepository::paymentStatesFor()})
+     * @return array{payment:string, evidence:string, state:string} `state` = hodnota z {@see ITEM_STATES}
+     */
+    private static function evaluateItem(array $item): array
+    {
+        if (in_array($item['status'], ['reversed', 'cancelled'], true)) {
+            return ['payment' => 'Stornováno', 'evidence' => '', 'state' => 'Stornováno'];
+        }
+        if (!$item['open']) {
+            $state = $item['remaining'] < 0.0 ? 'Přeplaceno' : 'Uhrazeno';
+            return ['payment' => $state, 'evidence' => self::EVIDENCE_SUMMARY, 'state' => $state];
+        }
+        $charges = $item['charges_remaining'] > 0.0 ? 'nezaplacený úrok nebo poplatek ' . self::money($item['charges_remaining'], $item['currency']) : null;
+        $unpaid = $item['paid'] <= 0.0 && $item['charges_paid'] <= 0.0;
+        return ['payment' => match (true) {
+            $unpaid                   => 'Neuhrazeno',
+            $item['remaining'] <= 0.0 => 'Uhrazeno částečně (jistina uhrazená celá, ' . $charges . ')',
+            $charges !== null         => 'Uhrazeno částečně (jistina ' . self::ratio($item['paid'], $item['amount'], $item['currency']) . ', ' . $charges . ')',
+            default                   => 'Uhrazeno částečně (' . self::ratio($item['paid'], $item['amount'], $item['currency']) . ')',
+        }, 'evidence' => self::EVIDENCE_MISSING, 'state' => $unpaid ? 'Neuhrazeno' : 'Uhrazeno částečně'];
     }
 
     /**
@@ -346,7 +489,12 @@ final class JournalDocumentPaymentsService
 
     private static function ratio(float $part, float $whole, string $currency): string
     {
-        return number_format($part, 2, ',', ' ') . ' z ' . number_format($whole, 2, ',', ' ') . ' ' . $currency;
+        return number_format($part, 2, ',', ' ') . ' z ' . self::money($whole, $currency);
+    }
+
+    private static function money(float $amount, string $currency): string
+    {
+        return number_format($amount, 2, ',', ' ') . ' ' . $currency;
     }
 
     /**
@@ -1113,14 +1261,14 @@ final class JournalDocumentPaymentsService
     /**
      * Údaje zdrojů úhrad: pohyby z výpisů firmy (jiné chybí), pokladní doklady a strany dohod.
      *
-     * @param array<int,list<array<string,mixed>>> $settlements
+     * @param list<list<array<string,mixed>>> $settlements řádky úhrad po dokladech
      * @param array<string,mixed> $access
      * @return array{company:string, bank_allowed:bool, cash_allowed:bool, bank:array<int,array<string,mixed>>,
-     *               shared:array<int,true>, cash:array<int,array<string,mixed>>, offset:array<int,string>}
+     *               shared:array<string,array<int,array{count:int,payroll:bool,partial:bool}>>, cash:array<int,array<string,mixed>>, offset:array<int,string>}
      */
     private function details(int $supplierId, array $settlements, array $access, string $company): array
     {
-        $ids = ['bank' => [], 'cash' => [], 'offset' => []];
+        $ids = ['bank' => [], 'cash' => [], 'offset' => [], 'journal' => []];
         foreach ($settlements as $rows) {
             foreach ($rows as $r) {
                 if (isset($ids[$r['channel']]) && $r['source_id'] !== null) {
@@ -1130,6 +1278,9 @@ final class JournalDocumentPaymentsService
         }
         $out = ['company' => $company, 'bank_allowed' => (bool) ($access['bank'] ?? false), 'cash_allowed' => (bool) ($access['cash'] ?? false),
             'bank' => [], 'shared' => [], 'cash' => [], 'offset' => []];
+        foreach (['bank', 'cash', 'journal'] as $channel) {
+            $out['shared'][$channel] = $this->files->sharedPayments($supplierId, $channel, array_values($ids[$channel]));
+        }
         foreach (array_chunk($ids['bank'], self::CHUNK) as $chunk) {
             $in = implode(',', array_fill(0, count($chunk), '?'));
             foreach ($this->rows("SELECT bt.id, bt.amount, UPPER(COALESCE(NULLIF(bt.currency, ''), NULLIF(bs.currency, ''), 'CZK')) AS currency,
@@ -1139,9 +1290,6 @@ final class JournalDocumentPaymentsService
                                     JOIN bank_statements bs ON bs.id = bt.statement_id AND bs.supplier_id = ?
                                    WHERE bt.id IN ({$in})", [$supplierId, ...$chunk]) as $r) {
                 $out['bank'][(int) $r['id']] = $r;
-            }
-            foreach ($this->rows(self::sharedMovementsSql($in), array_merge(...array_fill(0, 4, $chunk))) as $r) {
-                $out['shared'][(int) $r['tx']] = true;
             }
         }
         foreach (array_chunk($ids['cash'], self::CHUNK) as $chunk) {
@@ -1166,31 +1314,8 @@ final class JournalDocumentPaymentsService
     }
 
     /**
-     * Pohyby, které hradí víc než jeden doklad, bez ohledu na výběr balíčku (zpráva takového
-     * pohybu může nést číslo cizího dokladu). Ostatní položka ani mzdový závazek u pohybu spárovaného
-     * s fakturou být nemůže, vylučují to spouště databáze (`trg_other_item_allocation_insert`,
-     * `trg_payroll_match_global_evidence_insert` a jejich protějšky u `payment_matches`).
-     */
-    private static function sharedMovementsSql(string $in): string
-    {
-        return "SELECT u.tx FROM (
-                    SELECT pm.bank_transaction_id AS tx, 'purchase_invoice' AS kind, pm.purchase_invoice_id AS doc_id
-                      FROM payment_matches pm WHERE pm.bank_transaction_id IN ({$in}) AND pm.purchase_invoice_id IS NOT NULL
-                    UNION
-                    SELECT pm.bank_transaction_id, 'invoice', pm.invoice_id
-                      FROM payment_matches pm WHERE pm.bank_transaction_id IN ({$in}) AND pm.invoice_id IS NOT NULL
-                    UNION
-                    SELECT ip.bank_transaction_id, 'invoice', ip.invoice_id
-                      FROM invoice_payments ip WHERE ip.bank_transaction_id IN ({$in})
-                    UNION
-                    SELECT mt.id, 'invoice', mt.matched_invoice_id
-                      FROM bank_transactions mt WHERE mt.id IN ({$in}) AND mt.matched_invoice_id IS NOT NULL
-                ) u GROUP BY u.tx HAVING COUNT(*) > 1";
-    }
-
-    /**
      * Zdrojové údaje jednoho řádku listu. Částky mají znaménko úhrady jako započtená částka:
-     * odchozí platba kladně, vratka záporně. Co zdroj nenese, zůstane prázdné; nedoplňuje se
+     * odchozí platba kladně, vratka záporně, u pohledávky opačně. Co zdroj nenese, zůstane prázdné; nedoplňuje se
      * dodavatelem z dokladu.
      *
      * @param array<string,mixed> $r řádek z paymentRows()
@@ -1202,13 +1327,27 @@ final class JournalDocumentPaymentsService
     {
         $out = ['channel' => $r['channel'], 'date' => $r['date'], 'reference' => $r['reference'], 'movement_amount' => null,
             'movement_part' => null, 'movement_currency' => null, 'payer' => null, 'payee' => null, 'account' => null,
-            'variable_symbol' => null, 'message' => null, 'notes' => []];
+            'variable_symbol' => null, 'message' => null, 'notes' => [], 'source' => null];
         $id = $r['source_id'] ?? null;
+        if ($id !== null && in_array($r['code'] ?? null, ['bank', 'cash', 'offset', 'settlement', 'journal'], true)) {
+            $out['source'] = ['channel' => $r['code'], 'id' => $id];
+        }
+        $payment = $id !== null ? $details['shared'][$r['code'] ?? ''][$id] ?? null : null;
+        $shared = ($payment['count'] ?? 0) > 1;
+        if ($shared) {
+            $out['shared'] = true;
+        } elseif ($payment !== null) {
+            $out['partial'] = true;
+        }
+        // Úhrada pohledávky přichází, závazku a přijaté faktury odchází.
+        $direction = ($document['side'] ?? null) === 'receivable' ? -1 : 1;
+        // Řádek ostatní položky nese jistinu a zvlášť úrok s poplatkem, pohyb hradí všechno.
+        $itemTotal = isset($r['interest']) ? round($r['amount'] + $r['interest'] + $r['fee'], 2) : null;
         switch ($r['code'] ?? null) {
             case 'bank':
                 $tx = $details['bank'][$id] ?? null;
                 if ($tx === null) {
-                    return ['date' => null, 'reference' => null, 'notes' => [self::MOVEMENT_UNAVAILABLE]] + $out;
+                    return ['date' => null, 'reference' => null, 'notes' => [self::MOVEMENT_UNAVAILABLE], 'source' => null] + $out;
                 }
                 if (!$r['posted']) {
                     $out['notes'][] = 'nezaúčtováno';
@@ -1221,13 +1360,22 @@ final class JournalDocumentPaymentsService
                 $ours = trim((string) $tx['card_last4']) !== '' ? 'karta •' . $tx['card_last4']
                     : self::account((string) $tx['account_number'], (string) $tx['bank_code']);
                 $other = self::text($tx['counterparty_name']);
-                $shared = isset($details['shared'][$id]);
                 if ($shared) {
                     $out['notes'][] = 'zpráva vynechána, pohyb hradí víc dokladů';
                 }
+                $sign = $direction * ($incoming ? -1 : 1);
+                $part = $itemTotal === null ? (float) $r['matched_amount'] : match (true) {
+                    $document['currency'] === (string) $tx['currency'] => $itemTotal,
+                    // Účetní hodnota jistiny (`principal_czk`) dílem pohybu není, liší se o kurzový rozdíl.
+                    $shared => null,
+                    default => abs((float) $tx['amount']),
+                };
+                if ($part === null) {
+                    $out['notes'][] = 'díl v měně pohybu evidence nenese, pohyb hradí víc dokladů';
+                }
                 return [
-                    'movement_amount'   => -(float) $tx['amount'],
-                    'movement_part'     => ($incoming ? -1 : 1) * (float) $r['matched_amount'],
+                    'movement_amount'   => $direction * -(float) $tx['amount'],
+                    'movement_part'     => $part !== null ? $sign * $part : null,
                     'movement_currency' => (string) $tx['currency'],
                     'payer'             => $incoming ? $other : $ours,
                     'payee'             => $incoming ? $ours : $other,
@@ -1246,10 +1394,10 @@ final class JournalDocumentPaymentsService
                 $incoming = $cd['doc_type'] === 'in';
                 $register = self::text($cd['register_name']);
                 $partner = self::text($cd['partner_name']);
-                $amount = ($incoming ? -1 : 1) * (float) $cd['amount'];
+                $sign = $direction * ($incoming ? -1 : 1);
                 return [
-                    'movement_amount'   => $amount,
-                    'movement_part'     => $amount,
+                    'movement_amount'   => $sign * (float) $cd['amount'],
+                    'movement_part'     => $sign * ($itemTotal ?? (float) $cd['amount']),
                     'movement_currency' => (string) $cd['currency'],
                     'payer'             => $incoming ? $partner : $register,
                     'payee'             => $incoming ? $register : $partner,

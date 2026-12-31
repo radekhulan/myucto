@@ -2956,6 +2956,7 @@ export interface JournalDocumentPackageJob {
   date_from: string | null
   date_to: string | null
   include_accounting_document: boolean
+  include_payments: boolean
   line_account_from: string | null
   line_account_to: string | null
   /** Další použité filtry Deníku (klíče), kromě období a rozsahu účtů soupisky. */
@@ -3405,10 +3406,10 @@ export const accountingApi = {
     api.get<EntityCategory>('/accounting/reports/entity-category', { params: { period_id: periodId } }).then(r => r.data),
   // Balíček podkladů k vyúčtování (#356): ZIP se soupiskou a originály dokladů z filtru Deníku.
   // Úloha na pozadí; vidí a stahuje ji jen ten, kdo ji spustil.
-  journalDocumentPackageStart: (params: Record<string, unknown>, includeAccountingDocument: boolean) =>
+  journalDocumentPackageStart: (params: Record<string, unknown>, includeAccountingDocument: boolean, includePayments: boolean) =>
     api.post<{ job_id: number; status: string; documents: number }>(
       '/accounting/reports/journal/document-package/start',
-      { ...params, include_accounting_document: includeAccountingDocument },
+      { ...params, include_accounting_document: includeAccountingDocument, include_payments: includePayments },
     ).then(r => r.data),
   journalDocumentPackageJobs: (signal?: AbortSignal) =>
     api.get<JournalDocumentPackageJob[]>('/accounting/reports/journal/document-package/jobs', { signal }).then(r => r.data),

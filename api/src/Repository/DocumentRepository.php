@@ -788,6 +788,8 @@ final class DocumentRepository
      * Odpojený podpis k dokumentu se vrací i bez vlastní vazby na entitu, aby podepsaný
      * soubor nepřišel o svůj podpis. Vrací jen údaje o souboru, bez OCR textu a souhrnů
      * (MEDIUMTEXT), a duplicity (podpis připojený i přímo) odstraní v PHP místo UNION DISTINCT.
+     * Podpisy se hledají od vazeb: téměř všechny dokumenty mají `signature_for_id` NULL a optimalizátor
+     * by jinak místo indexu četl všechny dokumenty firmy.
      *
      * @param list<int> $entityIds
      * @return list<array{id:int, entity_id:int, original_name:string, filename:string, sha256:string, size_bytes:int, signature_for_id:?int}>
@@ -809,9 +811,9 @@ final class DocumentRepository
               WHERE l.supplier_id = ? AND l.entity_type = ? AND l.entity_id IN (' . $in . ')
                 AND d.deleted_at IS NULL' . $scopeSql . '
              UNION ALL
-             SELECT ' . $columns('s') . ', l.entity_id AS linked_entity_id FROM documents s
-                JOIN documents d ON d.id = s.signature_for_id AND d.supplier_id = s.supplier_id AND d.deleted_at IS NULL
-                JOIN document_links l ON l.document_id = d.id AND l.supplier_id = d.supplier_id
+             SELECT ' . $columns('s') . ', l.entity_id AS linked_entity_id FROM document_links l
+                STRAIGHT_JOIN documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id AND d.deleted_at IS NULL
+                STRAIGHT_JOIN documents s FORCE INDEX (fk_doc_sig) ON s.signature_for_id = d.id AND s.supplier_id = d.supplier_id
               WHERE l.supplier_id = ? AND l.entity_type = ? AND l.entity_id IN (' . $in . ')
                 AND s.deleted_at IS NULL' . $scopeSql . $sigScopeSql . '
              ORDER BY linked_entity_id, created_at, id'
