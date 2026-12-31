@@ -335,6 +335,9 @@ final class Bootstrap
                 )->constructorParameter(
                     'checklistCoverage',
                     \DI\get(\MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationChecklistCoverage::class),
+                )->constructorParameter(
+                    'healthFacts',
+                    \DI\get(\MyInvoice\Repository\Payroll\PayrollHealthNotificationRepository::class),
                 ),
             \MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationChecklistCoverage::class =>
                 fn (ContainerInterface $c) => new \MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationChecklistCoverage(

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Deadline;
 
 use MyInvoice\Repository\Payroll\PayrollDeadlineOverviewRepository;
+use MyInvoice\Repository\Payroll\PayrollHealthNotificationRepository;
 use MyInvoice\Service\Payroll\AnnualSettlement\AnnualSettlementStatute;
 use MyInvoice\Repository\Payroll\PayrollRegistrationChangeProposalRepository;
 use MyInvoice\Repository\Payroll\PayrollSicknessCaseRepository;
@@ -218,6 +219,7 @@ final readonly class PayrollDeadlineOverviewService
         private ?PayrollHistoricalPeriodService $historicalPeriods = null,
         private ?HealthInsuranceSubmissionService $healthNotifications = null,
         private ?HealthBulkNotificationChecklistCoverage $checklistCoverage = null,
+        private ?PayrollHealthNotificationRepository $healthFacts = null,
     ) {}
 
     /**
@@ -1018,6 +1020,7 @@ final readonly class PayrollDeadlineOverviewService
      */
     private function withoutBulkNotifiedChecklist(int $supplierId, array $rows): array
     {
+        $rows = $this->withoutHealthItemsOfNonParticipants($supplierId, $rows);
         if ($this->checklistCoverage === null || $rows === []) {
             return $rows;
         }
@@ -1040,6 +1043,39 @@ final readonly class PayrollDeadlineOverviewService
     }
 
     /**
+     * Oznámení pojišťovně u vztahu, který zaměstnáním pro zdravotní pojištění
+     * není (dohoda pod rozhodnou částkou, vyloučená účast), povinností není.
+     * Jakmile účast doloží schválený mzdový běh, položka se do přehledu vrátí.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @return list<array<string,mixed>>
+     */
+    private function withoutHealthItemsOfNonParticipants(int $supplierId, array $rows): array
+    {
+        $isHealth = static fn (array $row): bool
+            => isset(HealthBulkNotificationChecklistCoverage::ITEM_DUTY_KINDS[(string) $row['item_key']]);
+        if ($this->healthFacts === null || array_filter($rows, $isHealth) === []) {
+            return $rows;
+        }
+        $today = $this->today();
+        $outside = [];
+        foreach ($this->healthFacts->listNotificationFacts(
+            $supplierId,
+            $today->modify('-1 year')->format('Y-m-d'),
+            $today->format('Y-m-d'),
+        ) as $fact) {
+            if (!$fact['participates']) {
+                $outside[$fact['employment_id']] = true;
+            }
+        }
+
+        return array_values(array_filter(
+            $rows,
+            static fn (array $row): bool => !$isHealth($row) || !isset($outside[(int) $row['employment_id']]),
+        ));
+    }
+
+    /**
      * Skupiny nevyřízených položek bez termínu, jen s počty; lidé se dotahují
      * stránkovaně jako u ostatních skupin. Seznam se neposílá ani u jednoho
      * člověka: hromadné odškrtnutí vede přes rozbalený seznam a jednočlenná
@@ -1054,7 +1090,7 @@ final readonly class PayrollDeadlineOverviewService
         foreach ($this->repository->checklistWithoutDeadlineCounts($supplierId) as $itemKey => $count) {
             // Počet jde z SQL; oznámení pojišťovně pokrytá hromadným oznámením
             // se odečtou nad týmž výběrem, jaký ukáže rozbalená skupina.
-            if ($this->checklistCoverage !== null
+            if (($this->checklistCoverage !== null || $this->healthFacts !== null)
                 && isset(HealthBulkNotificationChecklistCoverage::ITEM_DUTY_KINDS[(string) $itemKey])
             ) {
                 $count = count($this->undatedChecklistItems($supplierId, (string) $itemKey));
