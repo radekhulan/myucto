@@ -505,6 +505,22 @@ describe('EnforcementCases', () => {
     wrapper.unmount()
   })
 
+  it('odkaz z mzdového běhu otevře jediný případ osoby na měsíční kontrole', async () => {
+    m.routeQuery = { person: '7', period: '2026-12', section: 'monthly' }
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    const active = summary({ status: 'withhold_and_hold', evidence_complete: true })
+    m.casesPage.mockResolvedValue(page([active]))
+    m.detail.mockResolvedValue({ ...detailOf(active), claims: [verifiedClaim()] })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(m.detail).toHaveBeenCalledWith(active.id)
+    expect(wrapper.find('[data-test="enforcement-detail-panel"]').exists()).toBe(true)
+    expect(scrolled).toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('před zahájením srážek vede na doplnění chybějící strany případu', async () => {
     const received = summary({ status: 'received', evidence_complete: true })
     m.casesPage.mockResolvedValue(page([received]))

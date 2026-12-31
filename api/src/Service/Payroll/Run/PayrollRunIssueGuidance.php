@@ -152,6 +152,17 @@ final class PayrollRunIssueGuidance
             : [];
     }
 
+    /** Potvrzuje se v Měsíčních podkladech výpočtu, ne u pohledávky. */
+    private const array MONTHLY_ENFORCEMENT_ISSUES = [
+        'claim_register_evidence_incomplete',
+        'income_register_evidence_incomplete',
+        'multiple_income_payers_require_separate_calculation',
+        'multiple_payers_protected_amount_decision_missing',
+        'multiple_payers_protected_amount_decision_not_verified',
+        'protected_amount_override_without_multiple_payers',
+        'protected_amount_decision_verified_without_multiple_payers',
+    ];
+
     /** Seznam zaměstnanců zúžený na osoby jednoho nálezu běhu. */
     public static function peopleListPath(string $code, string $periodStart, string $paymentDate): string
     {
@@ -230,6 +241,9 @@ final class PayrollRunIssueGuidance
             if ($employmentId !== null) $path .= '&employment=' . $employmentId;
         } elseif (in_array($target, ['enforcement', 'insolvency', 'agreements'], true) && $employeeId !== null) {
             $path .= '?person=' . $employeeId;
+            if ($target === 'enforcement' && array_intersect(self::MONTHLY_ENFORCEMENT_ISSUES, $parts) !== []) {
+                $path .= '&section=monthly';
+            }
         } elseif (in_array($target, ['inputs', 'time'], true) && $employmentId !== null) {
             $path .= '?employment=' . $employmentId;
         }

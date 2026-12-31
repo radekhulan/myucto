@@ -76,7 +76,7 @@ export function runRemediationHref(remediationPath: string, runPeriod: string | 
   const period = (runPeriod ?? '').slice(0, 7)
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return remediationPath
   const [base, hash = ''] = remediationPath.split('#', 2) as [string, string?]
-  if ((/^\/payroll\/(runs|time|quick-inputs|insolvency|submissions)(?:\/[a-z0-9_]+)?(?:\?|$)/.test(base)
+  if ((/^\/payroll\/(runs|time|quick-inputs|enforcement|insolvency|submissions)(?:\/[a-z0-9_]+)?(?:\?|$)/.test(base)
     || base.startsWith('/payroll/components?tab=risky_savings')) && !/[?&]period=/.test(base)) {
     return `${base}${base.includes('?') ? '&' : '?'}period=${encodeURIComponent(period)}${hash ? `#${hash}` : ''}`
   }

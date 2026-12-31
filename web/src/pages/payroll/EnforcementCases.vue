@@ -1284,9 +1284,14 @@ async function openCaseFromBulk(caseId: number, employeeId: number) {
 
 onMounted(async () => {
   await load()
-  if (initialCaseId === null) return
-  const target = cases.value.find((item) => item.id === initialCaseId)
-  if (target) await selectCase(target)
+  const target = initialCaseId === null
+    ? (employeeFilter.value !== null && total.value === 1 ? cases.value[0] : undefined)
+    : cases.value.find((item) => item.id === initialCaseId)
+  if (!target) return
+  await selectCase(target)
+  if (route.query.section !== 'monthly') return
+  await nextTick()
+  monthlySection.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
 })
 </script>
 

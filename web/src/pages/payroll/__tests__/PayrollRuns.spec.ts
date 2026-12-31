@@ -755,7 +755,7 @@ describe('PayrollRuns', () => {
     expect(wrapper.text()).toContain('Jana Syntetická')
     expect(wrapper.text()).toContain('Petr Syntetický')
     expect(wrapper.get('[data-test="payroll-validation-remediation"]').attributes('href'))
-      .toBe('/payroll/enforcement')
+      .toBe('/payroll/enforcement?period=2026-08')
   })
 
   it('zachová odlišné cíle opravy každé osoby ve sloučené kontrole', async () => {
@@ -767,7 +767,7 @@ describe('PayrollRuns', () => {
     const wrapper = mount(PayrollRuns)
     await flushPromises()
     const links = wrapper.findAll('[data-test="payroll-validation-remediation"]')
-    expect(links.map(link => link.attributes('href'))).toEqual(['/payroll/enforcement?person=2', '/payroll/enforcement?person=3'])
+    expect(links.map(link => link.attributes('href'))).toEqual(['/payroll/enforcement?person=2&period=2026-08', '/payroll/enforcement?person=3&period=2026-08'])
     expect(links[0]?.text()).toContain('Jana Syntetická')
     expect(links[1]?.text()).toContain('Petr Syntetický')
   })
