@@ -9345,6 +9345,8 @@
         "foreign_permit": "Residence and work permit"
       },
       "quick_edit": {
+        "registration_title": "Birth, sex and citizenship",
+        "registration_hint": "Data for the ČSSZ registration. A correction applies to the whole current record. If citizenship changed on a specific day, add a new version in the full personal record.",
         "title": "Common employee details",
         "subtitle": "Name, contact, address and pay in one place.",
         "personal_title": "Name and identification",
@@ -11230,7 +11232,9 @@
           "draft_restored": "The unsaved profile is back in the form. It reaches the server only once you save.",
           "variant": "Variant A1-{variant} per the ČSSZ rules.",
           "missing_title": "Fill in manually from the HR file ({count})",
-          "missing_hint": "The application does not keep these, so it cannot prefill them. They do not block submission - what does is shown in red below. Fill them in as you go so the snapshot is complete.",
+          "stale_foreign": "The employee's record shows Czech citizenship, but the registration still contains a foreign national's identity document and labour market access. ČSSZ would reject it. Remove these details and save, or correct the citizenship on the record.",
+          "stale_foreign_remove": "Remove foreign national details",
+          "missing_hint": "The app does not keep these details about the person, so it cannot prefill them. Check marks the ones the registration requires in red next to the field.",
           "master_data_title": "The employee card has some details different",
           "master_data_hint": "A form in progress does not follow the card on its own. If the card is right, take the value into the form and save. If the form is right, write it to the card.",
           "diverged_pair": "{stored} in the form, {suggested} on the card",
@@ -17196,6 +17200,7 @@
       "registration_jurisdiction_direction_mismatch": "The selected filing type does not match the current direction of cross-border insurance jurisdiction. Choose the opposite of the offered events.",
       "registration_prezec_p1_guid_missing": "The termination of a pre-registration (PREZEC P2) must reference the GUID of the original accepted partial registration (P1). Load the ČSSZ protocol for the accepted P1 first; without the correct GUID ČSSZ cannot process the termination and the pre-registration stays open.",
       "registration_prezec_identifier_required": "Neither the birth number nor the insured person's registration number is filled in. The pre-start partial registration (PREZEC) cannot be filed without one of them - fill it in on the person's record, or if the employee has neither, file a full REGZEC registration instead.",
+      "registration_regzec_a1_foreign_data_invalid": "The record shows Czech citizenship, but the registration contains a foreign national's details (identity document and labour market access). Open the form and remove them, or correct the citizenship in the employee's basic details.",
       "registration_regzec_a1_foreign_insurance_missing": "The registration of an employee with activity type “N” (contract employee) must carry the foreign insurance carrier, otherwise ČSSZ will not accept it. Fill in the Foreign insurance carrier section of the registration profile (specification and country) and save it.",
       "registration_regzec_a1_profile_conflict": "Someone else saved the registration profile in the meantime. Your draft changes will be lost, but they will not overwrite someone else's work.",
       "registration_regzec_a1_source_scope_mismatch": "The start date changed on the employment record in the meantime, so the open form was pointing at a different day than the one the registration is being locked to. Draft changes will be saved to the correct day.",

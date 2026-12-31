@@ -596,6 +596,35 @@ describe('PayrollPersonQuickEdit', () => {
     expect(payload.profile.identity_history[1]).not.toHaveProperty('id')
   })
 
+  it('opraví občanství a narození na místě, i ve verzi ukončené změnou jména', async () => {
+    const wrapper = mount(PayrollPersonQuickEdit, { props: { personId: 11, canWrite: true } })
+    await flushPromises()
+    await wrapper.get('[data-test="start-quick-edit"]').trigger('click')
+    await wrapper.get('[data-test="quick-birth-place"]').setValue('Olomouc')
+    wrapper.getComponent('[data-test="quick-citizenship"]').vm.$emit('update:modelValue', 'CZ')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    const corrected = mocks.savePersonQuickEdit.mock.calls[0][1].profile.identity_history
+    expect(corrected).toHaveLength(1)
+    expect(corrected[0]).toEqual(expect.objectContaining({
+      id: 51, birth_place: 'Olomouc', citizenship_country_code: 'CZ', effective_to: null,
+    }))
+    expect(corrected[0]).not.toHaveProperty('birth_surname')
+
+    await wrapper.get('[data-test="start-quick-edit"]').trigger('click')
+    await wrapper.get('[data-test="last-name"]').setValue('Nová')
+    await wrapper.get('[data-test="quick-birth-surname"]').setValue('Rodná')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    const renamed = mocks.savePersonQuickEdit.mock.calls[1][1].profile.identity_history
+    expect(renamed).toHaveLength(2)
+    expect(renamed[0].birth_surname).toBe('Rodná')
+    expect(renamed[1].birth_surname).toBe('Rodná')
+    expect(renamed[1]).not.toHaveProperty('birth_surname_source_id')
+  })
+
   it('novou adresou nemění uzavřenou adresní historii', async () => {
     mocks.personProfile.mockResolvedValueOnce({
       ...profile(),

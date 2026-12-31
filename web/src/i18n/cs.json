@@ -9345,6 +9345,8 @@
         "foreign_permit": "Pobytové a pracovní oprávnění"
       },
       "quick_edit": {
+        "registration_title": "Narození, pohlaví a občanství",
+        "registration_hint": "Údaje pro přihlášku na ČSSZ. Oprava platí pro celý současný záznam. Pokud se občanství změnilo k určitému dni, zapište novou verzi v Úplné osobní evidenci a historii.",
         "title": "Běžné údaje zaměstnance",
         "subtitle": "Jméno, kontakt, bydliště a mzda na jednom místě.",
         "personal_title": "Jméno a identifikace",
@@ -11230,7 +11232,9 @@
           "draft_restored": "Rozpracovaný profil je zpátky ve formuláři. Na server se dostane až uložením.",
           "variant": "Varianta A1-{variant} podle pravidel ČSSZ.",
           "missing_title": "Doplňte ručně z personálního podkladu ({count})",
-          "missing_hint": "Tyhle údaje aplikace o osobě nevede, takže je neumí předvyplnit. Podání neblokují - co mu brání, je červeně níž. Vyplňujte je průběžně, ať je snímek úplný.",
+          "stale_foreign": "Zaměstnanec má na kartě české občanství, ale přihláška dál obsahuje doklad totožnosti a přístup na trh práce cizince. ČSSZ by ji odmítla. Údaje odeberte a přihlášku uložte, nebo opravte občanství na kartě.",
+          "stale_foreign_remove": "Odebrat údaje cizince",
+          "missing_hint": "Tyhle údaje aplikace o osobě nevede, takže je neumí předvyplnit. Které z nich přihláška vyžaduje, ukáže Kontrola červeně přímo u pole.",
           "master_data_title": "Karta zaměstnance má některé údaje jinak",
           "master_data_hint": "Rozpracovaný formulář se podle karty sám nemění. Je-li správně karta, údaj převezměte do formuláře a uložte. Je-li správně formulář, zapište ho do karty.",
           "diverged_pair": "ve formuláři {stored}, na kartě {suggested}",
@@ -17196,6 +17200,7 @@
       "registration_jurisdiction_direction_mismatch": "Zvolený druh podání neodpovídá aktuálnímu směru mezinárodní příslušnosti k pojištění. Vyberte opačnou z nabízených událostí.",
       "registration_prezec_p1_guid_missing": "Ukončení předregistrace (PREZEC P2) musí odkazovat na GUID původního přijatého částečného přihlášení (P1). Načtěte nejdřív protokol ČSSZ k přijaté P1; bez správného GUID ČSSZ ukončení nezpracuje a předregistrace zůstane otevřená.",
       "registration_prezec_identifier_required": "Rodné číslo ani evidenční číslo pojištěnce nejsou vyplněné. Částečné přihlášení před nástupem (PREZEC) se bez jednoho z nich podat nedá - doplňte údaj na kartě osoby, nebo pokud zaměstnanec nemá ani jedno, podejte místo toho plnou registraci REGZEC.",
+      "registration_regzec_a1_foreign_data_invalid": "Na kartě je české občanství, ale přihláška obsahuje údaje cizince (doklad totožnosti a přístup na trh práce). Otevřete formulář a údaje odeberte, nebo opravte občanství v běžných údajích zaměstnance.",
       "registration_regzec_a1_foreign_insurance_missing": "Přihlášení zaměstnance s druhem činnosti „N“ (smluvní zaměstnanec) musí nést cizozemského nositele pojištění, jinak ho ČSSZ nepřijme. V profilu registrace vyplňte oddíl Cizozemský nositel pojištění (specifikaci a stát) a uložte ho.",
       "registration_regzec_a1_profile_conflict": "Profil registrace mezitím uložil někdo jiný. Rozepsané změny se tím ztratí, ale nepřepíšou cizí práci.",
       "registration_regzec_a1_source_scope_mismatch": "Datum nástupu se mezitím na kartě pracovního vztahu změnilo, takže otevřený formulář míří na jiný den, než ke kterému se registrace uzamyká. Rozepsané změny se uloží ke správnému dni.",

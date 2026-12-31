@@ -1609,6 +1609,25 @@ describe('EmploymentRegistrationPanel', () => {
     expect(wrapper.find('[data-test="a1-election-commission-hint"]').exists()).toBe(true)
   })
 
+  it('po opravě občanství na české nabídne odebrat skryté údaje cizince', async () => {
+    const stored = {
+      ...a1Suggested(),
+      proof_identity: { type_code: 'I', number: 'EA123456', foreign_issuer: 'Nitra', country_code: 'SK' },
+    }
+    m.a1Profile.mockResolvedValue(a1View({ foreigner: false, citizenship_country_code: 'CZ', suggested: stored }))
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="registration-a1-toggle"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="a1-proof-identity-type-code"]').exists()).toBe(false)
+    await wrapper.get('[data-test="registration-a1-remove-foreign"]').trigger('click')
+    expect(wrapper.find('[data-test="registration-a1-stale-foreign"]').exists()).toBe(false)
+    await wrapper.get('[data-test="registration-a1-save"]').trigger('click')
+    await flushPromises()
+    expect(m.saveA1Profile.mock.calls[0][1]).toMatchObject({ proof_identity: null, foreign_worker: null })
+  })
+
   async function openForeignA1(startOn: string) {
     const suggested = a1Suggested()
     m.a1Profile.mockResolvedValue(a1View({

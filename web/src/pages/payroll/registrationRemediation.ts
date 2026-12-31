@@ -21,6 +21,7 @@ export const registrationRemediationCodes: Record<string, RegistrationRemediatio
   registration_prezec_start_window_invalid: { kind: 'a1_profile' },
   registration_regzec_a1_start_window_invalid: { kind: 'a1_profile' },
   registration_regzec_a1_foreign_insurance_missing: { kind: 'a1_profile' },
+  registration_regzec_a1_foreign_data_invalid: { kind: 'a1_profile' },
   registration_event_foreign_insurance_missing: { kind: 'a1_profile' },
   registration_event_birth_number_missing: { kind: 'person', panel: 'identifiers', field: 'birth_number' },
   registration_event_czech_residence_unverifiable: { kind: 'person', panel: 'addresses', field: 'permanent_address' },

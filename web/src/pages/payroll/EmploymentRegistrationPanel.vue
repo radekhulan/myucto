@@ -437,6 +437,17 @@ const a1Variant = computed(() => a1Draft.value?.variant ?? null)
 const a1IsFull = computed(() => a1Variant.value === 'OST')
 const a1IsLimited = computed(() => a1Variant.value === '10')
 const a1IsForeigner = computed(() => a1Draft.value?.foreigner === true)
+/** Občanství na kartě je české, ale profil dál nese doklad a přístup na trh práce cizince. */
+const a1StaleForeignData = computed(() => a1Draft.value !== null
+  && a1Draft.value.citizenship_country_code === 'CZ'
+  && a1Form.value !== null
+  && ((a1Form.value.proof_identity ?? null) !== null || (a1Form.value.foreign_worker ?? null) !== null))
+
+function removeA1ForeignData(): void {
+  if (a1Form.value === null) return
+  a1Form.value.proof_identity = null
+  a1Form.value.foreign_worker = null
+}
 /**
  * Odešla registrace na ČSSZ? Dokud ne, je profil rozepsaná práce: server
  * pracovní řádek při uložení přepisuje, historie žádná nevzniká, a číslo verze
@@ -2818,6 +2829,26 @@ async function copyXml(): Promise<void> {
           >
             {{ a1GapFailure }}
           </p>
+        </div>
+
+        <div
+          v-if="a1StaleForeignData"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning-300 bg-warning-50 p-3 text-xs text-warning-800"
+          data-test="registration-a1-stale-foreign"
+        >
+          <span>{{ t('payroll.people.registration.a1.stale_foreign') }}</span>
+          <button
+            v-if="canWrite"
+            type="button"
+            :class="btnOutline('warning')"
+            data-test="registration-a1-remove-foreign"
+            @click="removeA1ForeignData"
+          >
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path :d="ICONS.x" />
+            </svg>
+            {{ t('payroll.people.registration.a1.stale_foreign_remove') }}
+          </button>
         </div>
 
         <!-- Výsledek tlačítka „Kontrola". Souhrn je jen rozcestník: co brání
