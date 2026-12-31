@@ -64,6 +64,8 @@ export interface PayrollPaymentLiabilityList {
     allocated_minor: number
     settled_minor: number
   }
+  /** Čtvrtletí končí tímto měsícem a závazek zákonného pojištění ještě nevznikl. */
+  accident_insurance_pending?: boolean
   limit: number
   offset: number
 }
@@ -367,6 +369,8 @@ export const payrollPaymentsApi = {
     payment_date?: string
     /** Datum po splatnosti projde jen s výslovným potvrzením. */
     accept_late_payment?: boolean
+    /** Otisk změny účtu nebo symbolů, kterou uživatel potvrdil. */
+    confirmed_target_change?: string
   }) =>
     api.post<PayrollPaymentBatchResult>(
       '/payroll/payments/batches',
@@ -386,6 +390,7 @@ export const payrollPaymentsApi = {
     payment_date: string
     accept_late_payment: boolean
     confirm_bank_cancellation: boolean
+    confirmed_target_change?: string
   }) =>
     api.post<PayrollPaymentBatchRescheduleResult>(
       `/payroll/payments/batches/${batchId}/reschedule`,

@@ -5175,7 +5175,9 @@
       "materialized": "{count} new payment liabilities were created.",
       "materialized_replay": "All liabilities had already been prepared; no duplicate was created.",
       "materialize_failed": "Payment liabilities could not be prepared.",
-      "materialize_partial_failed": "{count} payroll runs could not be prepared; the remaining runs were processed. The reasons are listed above the list.",
+      "materialize_partial_failed": "Payments that could not be prepared: {count}. The reasons and where to fix them are listed above.",
+      "accident_insurance_pending_title": "Quarterly statutory accident insurance is missing",
+      "accident_insurance_pending_body": "The quarter ends with this month, but the liability to the insurer has not been created yet. Prepare the liabilities; if the rate or the insurer account is missing, you will see where to add it.",
       "materialize_failures": "Liabilities that could not be prepared: {count}. Fix the reasons below and run the preparation again.",
       "materialize_warnings": "Liabilities were prepared but have warnings: {count}. Check the source data below.",
       "load_failed": "Payroll payments could not be loaded.",
@@ -5223,6 +5225,7 @@
         "health_insurance": "Health insurance",
         "advance_tax": "Advance income tax",
         "withholding_tax": "Withholding tax",
+        "income_tax": "Income tax",
         "deduction": "Standard deduction",
         "enforcement": "Enforcement deduction",
         "insolvency": "Insolvency deduction",
@@ -5321,6 +5324,18 @@
         "late_body": "Social insurance may incur a penalty; tax and wages may incur late-payment interest. Use this date only if you know the payment will be late and accept it.",
         "late_confirm": "I understand and want to schedule the payment after the due date.",
         "late_confirm_required": "Confirm the late payment by ticking the box."
+      },
+      "target_change": {
+        "title": "Payment details have changed",
+        "intro": "The details of these recipients have changed since the liabilities were prepared. Check them, the payment will use the new ones.",
+        "account": "{name} ({amount}): account {current}, previously {previous}",
+        "account_unknown": "{name} ({amount}): new account {current}",
+        "same_account": "{name} ({amount}): account {current}",
+        "variable_symbol": "variable symbol {current}, previously {previous}",
+        "specific_symbol": "specific symbol {current}, previously {previous}",
+        "constant_symbol": "constant symbol {current}, previously {previous}",
+        "none": "none",
+        "confirm": "Pay using the new details"
       },
       "batch_change": {
         "discard_title": "Discard payroll payment order",

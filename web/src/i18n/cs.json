@@ -5175,7 +5175,9 @@
       "materialized": "Bylo vytvořeno {count} nových platebních závazků.",
       "materialized_replay": "Všechny závazky už byly připravené; nevznikla žádná duplicita.",
       "materialize_failed": "Platební závazky se nepodařilo připravit.",
-      "materialize_partial_failed": "{count} mzdových běhů se nepodařilo připravit, ostatní byly zpracovány. Důvody jsou vypsané nad seznamem.",
+      "materialize_partial_failed": "Nepodařilo se připravit platby: {count}. Důvody a místa opravy jsou nad seznamem.",
+      "accident_insurance_pending_title": "Chybí čtvrtletní zákonné pojištění odpovědnosti",
+      "accident_insurance_pending_body": "Tímto měsícem končí čtvrtletí, ale závazek vůči pojišťovně zatím nevznikl. Spusťte přípravu závazků; pokud chybí sazba nebo účet pojišťovny, uvidíte, kde je doplnit.",
       "materialize_failures": "Nepodařilo se připravit závazky: {count}. Opravte uvedené důvody a spusťte přípravu znovu.",
       "materialize_warnings": "Závazky jsou připravené, ale mají upozornění: {count}. Zkontrolujte podklady níže.",
       "load_failed": "Platby mezd se nepodařilo načíst.",
@@ -5223,6 +5225,7 @@
         "health_insurance": "Zdravotní pojištění",
         "advance_tax": "Záloha na daň",
         "withholding_tax": "Srážková daň",
+        "income_tax": "Daň z příjmů",
         "deduction": "Standardní srážka",
         "enforcement": "Exekuční srážka",
         "insolvency": "Insolvenční srážka",
@@ -5321,6 +5324,18 @@
         "late_body": "U pojistného hrozí penále, u daně a mzdy úrok z prodlení. Datum zadejte jen tehdy, když o pozdní platbě víte a počítáte s ní.",
         "late_confirm": "Rozumím, chci platbu zadat po splatnosti.",
         "late_confirm_required": "Platbu po splatnosti potvrďte zaškrtnutím."
+      },
+      "target_change": {
+        "title": "Platební údaje se změnily",
+        "intro": "Od přípravy závazků se změnily údaje těchto příjemců. Zkontrolujte je, platba půjde na nové.",
+        "account": "{name} ({amount}): účet {current}, dříve {previous}",
+        "account_unknown": "{name} ({amount}): nový účet {current}",
+        "same_account": "{name} ({amount}): účet {current}",
+        "variable_symbol": "variabilní symbol {current}, dříve {previous}",
+        "specific_symbol": "specifický symbol {current}, dříve {previous}",
+        "constant_symbol": "konstantní symbol {current}, dříve {previous}",
+        "none": "žádný",
+        "confirm": "Zaplatit na nové údaje"
       },
       "batch_change": {
         "discard_title": "Zahodit mzdový příkaz",

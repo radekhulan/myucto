@@ -112,6 +112,7 @@ final class PayrollPaymentApiTest extends TestCase
                 'allocated_minor' => 0,
                 'settled_minor' => 0,
             ],
+            'accident_insurance_pending' => false,
             'limit' => 50,
             'offset' => 0,
         ], $this->json($response));

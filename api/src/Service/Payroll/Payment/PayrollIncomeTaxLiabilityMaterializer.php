@@ -171,19 +171,6 @@ final class PayrollIncomeTaxLiabilityMaterializer
             foreach (self::KINDS as $kind => $referenceSuffix) {
                 $target = $targets[$kind] ?? null;
                 $previous = $prior[$kind];
-                if ($target !== null && $previous !== null
-                    && (
-                        $target['recipient_reference']
-                            !== $previous['recipient_reference']
-                        || $target['target_snapshot']
-                            !== $previous['target_snapshot']
-                    )
-                ) {
-                    throw new \DomainException(
-                        'Ověřený účet finančního úřadu se proti předchozímu '
-                        . 'závazku změnil. Nejprve uzavřete původní korekční řetězec.',
-                    );
-                }
                 $targetAmount = $target['amount_minor'] ?? 0;
                 $priorSigned = $previous['signed_minor'] ?? 0;
                 $delta = $this->subtract($targetAmount, $priorSigned);
@@ -251,6 +238,18 @@ final class PayrollIncomeTaxLiabilityMaterializer
                     $liabilityReference,
                 );
                 if ($existing !== null) {
+                    if (PayrollLiabilityTargetChange::isOnlyChange(
+                        $existing,
+                        $kind,
+                        $direction,
+                        $dueDates[$kind],
+                        $amount,
+                        $previousId,
+                        $sourceJson,
+                    )) {
+                        $ids[] = $existing['id'];
+                        continue;
+                    }
                     $this->assertReplay(
                         $existing,
                         $kind,
@@ -777,13 +776,9 @@ final class PayrollIncomeTaxLiabilityMaterializer
                     'latest_id' => $row['id'],
                     'target_snapshot' => $snapshot,
                 ];
-            } elseif ($state['recipient_reference']
-                    !== $row['recipient_reference']
-                || $state['target_snapshot'] !== $snapshot
-            ) {
-                throw new \DomainException(
-                    'Řetězec daňového závazku změnil uložený cíl.',
-                );
+            } else {
+                $state['recipient_reference'] = $row['recipient_reference'];
+                $state['target_snapshot'] = $snapshot;
             }
             $signed = $row['direction'] === 'outgoing'
                 ? $row['amount_minor']

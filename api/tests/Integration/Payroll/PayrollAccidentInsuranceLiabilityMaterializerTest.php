@@ -645,6 +645,25 @@ final class PayrollAccidentInsuranceLiabilityMaterializerTest extends TestCase
         );
     }
 
+    public function testRateStartingWithinTheQuarterCoversTheFirstEmployees(): void
+    {
+        $this->rates->insert($this->supplierId, 'KOOP', '4.20', '2026-03-01', $this->actorId);
+        $this->rates->insert($this->supplierId, 'KOOP', '9.80', '2026-04-01', $this->actorId);
+        $this->createMonth('2026-01-01', 20_000_00);
+        $this->createMonth('2026-02-01', 30_000_00);
+        $march = $this->createMonth('2026-03-01', 50_000_00);
+        self::assertTrue($this->materializer->isPending($this->supplierId, '2026-03'));
+        self::assertFalse($this->materializer->isPending($this->supplierId, '2026-02'));
+
+        $result = $this->materializer->materialize($this->supplierId, $march, $this->actorId);
+
+        self::assertSame(1, $result['created_count']);
+        $amount = $this->db->pdo()->prepare('SELECT amount_minor FROM payroll_payment_liabilities WHERE id = ?');
+        $amount->execute([$result['liability_ids'][0]]);
+        self::assertSame(420_00, (int) $amount->fetchColumn());
+        self::assertFalse($this->materializer->isPending($this->supplierId, '2026-03'));
+    }
+
     /**
      * Náklad 548 se dělí stejným klíčem jako 524: poměrem vyměřovacích základů
      * vztahů a dál podle jejich mzdových dimenzí. Vztah A (33 333,33 Kč měsíčně)

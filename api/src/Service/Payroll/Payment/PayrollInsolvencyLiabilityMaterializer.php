@@ -83,10 +83,8 @@ final class PayrollInsolvencyLiabilityMaterializer
                 $target = $targets[$reference] ?? null;
                 $previous = $prior[$reference] ?? null;
                 if ($target !== null && $previous !== null
-                    && ($target['recipient_reference']
-                            !== $previous['recipient_reference']
-                        || $target['target_snapshot']
-                            !== $previous['target_snapshot'])
+                    && $target['recipient_reference']
+                        !== $previous['recipient_reference']
                 ) {
                     throw new \DomainException(
                         'Uložený cíl oddlužení se v opravném řetězci změnil.',
@@ -141,6 +139,18 @@ final class PayrollInsolvencyLiabilityMaterializer
                     $reference,
                 );
                 if ($existing !== null) {
+                    if (PayrollLiabilityTargetChange::isOnlyChange(
+                        $existing,
+                        PayrollInsolvencyPaymentRepository::LIABILITY_KIND,
+                        $direction,
+                        (string) $snapshot['payment_due_on'],
+                        $amount,
+                        $previousId,
+                        $sourceJson,
+                    )) {
+                        $ids[] = $existing['id'];
+                        continue;
+                    }
                     $this->assertReplay(
                         $existing,
                         $direction,
@@ -268,11 +278,6 @@ final class PayrollInsolvencyLiabilityMaterializer
             )
                 || $row['institution_type'] !== 'other_recipient'
                 || $row['currency_code'] !== 'CZK'
-                || $this->integer($row, 'current_account_row_version')
-                    !== $this->integer(
-                        $row,
-                        'institution_account_row_version',
-                    )
                 || !hash_equals(
                     $this->text($row, 'current_account_hash'),
                     $accountHash,
@@ -431,12 +436,13 @@ final class PayrollInsolvencyLiabilityMaterializer
                     'target_snapshot' => $snapshot,
                 ];
             } elseif ($state[$reference]['recipient_reference']
-                    !== $row['recipient_reference']
-                || $state[$reference]['target_snapshot'] !== $snapshot
+                !== $row['recipient_reference']
             ) {
                 throw new \DomainException(
                     'Řetězec závazku oddlužení změnil uložený cíl.',
                 );
+            } else {
+                $state[$reference]['target_snapshot'] = $snapshot;
             }
             $state[$reference]['signed_minor'] = $this->add(
                 $state[$reference]['signed_minor'],

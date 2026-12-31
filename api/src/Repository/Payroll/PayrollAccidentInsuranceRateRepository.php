@@ -53,6 +53,33 @@ final class PayrollAccidentInsuranceRateRepository
         return $row === false ? null : self::row($row);
     }
 
+    /**
+     * Sazba pro čtvrtletní pojistné: účinná k jeho začátku. Firmě, která začala
+     * zaměstnávat až během čtvrtletí, první sazba platí později, a pak se
+     * použije nejstarší sazba účinná do konce čtvrtletí.
+     *
+     * @return array{id:int,institution_code:string,rate_per_mille:string,effective_from:string,created_at:string}|null
+     */
+    public function forQuarter(int $supplierId, string $quarterStart): ?array
+    {
+        $rate = $this->effectiveOn($supplierId, $quarterStart);
+        if ($rate !== null) {
+            return $rate;
+        }
+        $statement = $this->db->pdo()->prepare(
+            'SELECT id, institution_code, rate_per_mille, effective_from, created_at
+               FROM payroll_accident_insurance_rates
+              WHERE supplier_id = ? AND effective_from > ?
+                AND effective_from < DATE_ADD(?, INTERVAL 3 MONTH)
+              ORDER BY effective_from, id
+              LIMIT 1',
+        );
+        $statement->execute([$supplierId, $quarterStart, $quarterStart]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+
+        return $row === false ? null : self::row($row);
+    }
+
     public function insert(
         int $supplierId,
         string $institutionCode,

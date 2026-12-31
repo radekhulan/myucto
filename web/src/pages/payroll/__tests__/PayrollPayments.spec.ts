@@ -964,6 +964,59 @@ describe('PayrollPayments', () => {
     expect(wrapper.find('[data-layout="batch-mobile"]').exists()).toBe(true)
   })
 
+  it('announces the missing quarterly accident insurance and prepares it', async () => {
+    m.liabilities.mockResolvedValue({
+      ...liabilityList([]),
+      accident_insurance_pending: true,
+    })
+    const wrapper = mountPaymentsWithEditor()
+    await flushPromises()
+
+    await wrapper.get('[data-test="accident-insurance-materialize"]').trigger('click')
+    await flushPromises()
+    expect(m.materialize).toHaveBeenCalled()
+  })
+
+  it.each([true, false])('asks before paying to a changed account (confirmed: %s)', async confirmed => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(confirmed)
+    m.createBatch.mockRejectedValueOnce({
+      response: {
+        data: {
+          error: {
+            code: 'payment_target_changed',
+            message: 'Platební údaje se změnily.',
+            confirmation: 'c'.repeat(64),
+            changes: [{
+              recipient_name: 'Finanční úřad',
+              amount_minor: 5_752_100,
+              account_changed: true,
+              previous_account: '7704-77628031/0710',
+              account: '713-77628031/0710',
+              symbols: [],
+            }],
+          },
+        },
+      },
+    })
+    const wrapper = mountPaymentsWithEditor()
+    await flushPromises()
+    await selectFirstLiability(wrapper)
+    await createButtonOf(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(confirm.mock.calls[0][0]).toContain('713-77628031/0710')
+    expect(m.createBatch).toHaveBeenCalledTimes(confirmed ? 2 : 1)
+    if (confirmed) {
+      expect(m.createBatch).toHaveBeenLastCalledWith(expect.objectContaining({
+        confirmed_target_change: 'c'.repeat(64),
+      }))
+    } else {
+      expect(m.success).not.toHaveBeenCalled()
+    }
+    confirm.mockRestore()
+  })
+
   it('admits an idempotent replay instead of claiming a second batch was created', async () => {
     m.createBatch.mockResolvedValue({
       batch_id: 51,

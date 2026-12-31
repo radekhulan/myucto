@@ -316,6 +316,31 @@ final class PayrollSocialInsuranceLiabilityMaterializerTest extends TestCase
         ));
     }
 
+    public function testUnrelatedEmployerSettingsEditDoesNotBlockPayment(): void
+    {
+        $service = $this->service();
+        $revision = $this->createRevision(1, 'regular', null, 7_100, 24_800, 7_100);
+        $prepared = $service->materialize($this->supplierId, $revision, $this->actorId);
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_employer_settings SET row_version = row_version + 1 WHERE supplier_id = ?',
+        )->execute([$this->supplierId]);
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_offices SET row_version = row_version + 1 WHERE supplier_id = ?',
+        )->execute([$this->supplierId]);
+
+        self::assertSame(
+            ['liability_ids' => $prepared['liability_ids'], 'created_count' => 0],
+            $service->materialize($this->supplierId, $revision, $this->actorId),
+        );
+        self::assertTrue($this->batches->build(
+            $this->supplierId,
+            'abo',
+            "currency:{$this->payerCurrencyId}",
+            [['liability_id' => $prepared['liability_ids'][0], 'amount_minor' => 31_900]],
+            $this->actorId,
+        )['created']);
+    }
+
     public function testRejectsRootPersonTotalMismatch(): void
     {
         $revisionId = $this->createRevision(

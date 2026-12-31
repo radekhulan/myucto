@@ -138,19 +138,6 @@ final class PayrollHealthInsuranceLiabilityMaterializer
             foreach ($references as $reference) {
                 $target = $targets[$reference] ?? null;
                 $previous = $prior[$reference] ?? null;
-                if ($target !== null && $previous !== null
-                    && (
-                        $target['recipient_reference']
-                            !== $previous['recipient_reference']
-                        || $target['target_snapshot']
-                            !== $previous['target_snapshot']
-                    )
-                ) {
-                    throw new \DomainException(
-                        'Ověřený účet pojišťovny se proti předchozímu závazku změnil. '
-                        . 'Nejprve uzavřete původní korekční řetězec.',
-                    );
-                }
                 $targetAmount = $target['amount_minor'] ?? 0;
                 $priorSigned = $previous['signed_minor'] ?? 0;
                 $delta = $this->subtract($targetAmount, $priorSigned);
@@ -205,6 +192,18 @@ final class PayrollHealthInsuranceLiabilityMaterializer
                     $reference,
                 );
                 if ($existing !== null) {
+                    if (PayrollLiabilityTargetChange::isOnlyChange(
+                        $existing,
+                        'health_insurance',
+                        $direction,
+                        $dueOn,
+                        $amount,
+                        $previousId,
+                        $sourceJson,
+                    )) {
+                        $ids[] = $existing['id'];
+                        continue;
+                    }
                     $this->assertReplay(
                         $existing,
                         $direction,
@@ -512,13 +511,9 @@ final class PayrollHealthInsuranceLiabilityMaterializer
                     'latest_id' => $row['id'],
                     'target_snapshot' => $snapshot,
                 ];
-            } elseif ($state[$reference]['recipient_reference']
-                    !== $row['recipient_reference']
-                || $state[$reference]['target_snapshot'] !== $snapshot
-            ) {
-                throw new \DomainException(
-                    'Řetězec zdravotního závazku změnil uložený cíl.',
-                );
+            } else {
+                $state[$reference]['recipient_reference'] = $row['recipient_reference'];
+                $state[$reference]['target_snapshot'] = $snapshot;
             }
             $state[$reference]['signed_minor'] = $this->add(
                 $state[$reference]['signed_minor'],

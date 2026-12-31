@@ -43,6 +43,7 @@ import { useTablePrefs, type ColumnDef } from '@/composables/useTablePrefs'
 // Formátování je sdílené (useFormat) — místní kopie se lišily locale i tvarem
 // data od zbytku aplikace, viz komentář u `formatMoneyMinor`.
 import { formatDate, formatDateTime, formatMoneyMinor as formatMoney } from '@/composables/useFormat'
+import { usePaymentTargetChange } from '@/components/payroll/usePaymentTargetChange'
 import { payrollWorkingPeriod } from './payrollComponentsUi'
 import PayrollPaymentDateChoice from '@/components/payroll/PayrollPaymentDateChoice.vue'
 import PayrollPaymentBatchChangeDialog from '@/components/payroll/PayrollPaymentBatchChangeDialog.vue'
@@ -114,6 +115,7 @@ interface MaterializeFailure {
   remediationAction: string
   technicalDetail: string | null
 }
+const accidentInsurancePending = ref(false)
 const materializeFailures = ref<MaterializeFailure[]>([])
 const materializeWarnings = ref<MaterializeFailure[]>([])
 const creatingBatch = ref(false)
@@ -1002,6 +1004,7 @@ async function load(): Promise<void> {
       items.value = liabilityList.items
       total.value = liabilityList.total
       periodTotals.value = liabilityList.totals
+      accidentInsurancePending.value = liabilityList.accident_insurance_pending === true
       runs.value = runList
       payerOptions.value = payerList
       batches.value = batchList.items
@@ -1160,12 +1163,14 @@ async function recognizeSettlements(): Promise<void> {
   }
 }
 
+const { sendConfirmed } = usePaymentTargetChange()
+
 async function createBatch(): Promise<void> {
   if (!canCreateBatch.value || creatingBatch.value) return
   creatingBatch.value = true
   const paymentDate = requestedPaymentDate(paymentDateChoice.value, today)
   try {
-    const result = await payrollPaymentsApi.createBatch({
+    const result = await sendConfirmed(confirmation => payrollPaymentsApi.createBatch({
       export_format: exportFormat.value!,
       payer_reference: payerReference.value!,
       items: selectedItems.value.map(item => ({
@@ -1178,7 +1183,9 @@ async function createBatch(): Promise<void> {
             payment_date: paymentDate,
             accept_late_payment: selectionPaymentLate.value && latePaymentConfirmed.value,
           }),
-    })
+      ...(confirmation === undefined ? {} : { confirmed_target_change: confirmation }),
+    }))
+    if (result === null) return
     latePaymentConfirmed.value = false
     toast.success(t(
       result.replayed
@@ -1467,7 +1474,7 @@ async function materialize(): Promise<void> {
   try {
     materializeFailures.value = failures
     materializeWarnings.value = warnings
-    if (succeeded > 0) {
+    if (created > 0 || (succeeded > 0 && failures.length === 0)) {
       toast.success(t(
         created > 0
           ? 'payroll.payments.materialized'
@@ -1867,6 +1874,26 @@ onMounted(load)
         </div>
       </div>
     </header>
+
+    <section
+      v-if="accidentInsurancePending && !loading && !materializeFailures.length"
+      class="rounded-xl border border-warning-500/40 bg-warning-50 p-4 text-sm text-warning-800"
+      data-test="accident-insurance-pending"
+    >
+      <p class="font-semibold">{{ t('payroll.payments.accident_insurance_pending_title') }}</p>
+      <p class="mt-0.5 max-w-prose leading-snug">{{ t('payroll.payments.accident_insurance_pending_body') }}</p>
+      <button
+        v-if="canMaterialize"
+        type="button"
+        :class="[btnOutline('warning'), 'mt-2 whitespace-nowrap']"
+        :disabled="materializing"
+        data-test="accident-insurance-materialize"
+        @click="materialize"
+      >
+        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.coin" /></svg>
+        {{ materializing ? t('payroll.payments.materializing') : t('payroll.payments.materialize') }}
+      </button>
+    </section>
 
     <!--
       Příprava závazků padá po jednotlivých bězích, takže důvodů bývá víc.

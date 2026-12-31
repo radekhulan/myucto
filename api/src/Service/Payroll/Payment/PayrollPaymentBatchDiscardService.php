@@ -73,6 +73,7 @@ final class PayrollPaymentBatchDiscardService
         bool $acceptLatePayment,
         bool $bankCancellationConfirmed,
         ?int $actorUserId = null,
+        ?string $confirmedTargetChange = null,
     ): array {
         $this->assertIds($supplierId, $batchId, $actorUserId);
         PayrollPaymentDatePolicy::assertDate($paymentDate);
@@ -85,6 +86,7 @@ final class PayrollPaymentBatchDiscardService
             $acceptLatePayment,
             $bankCancellationConfirmed,
             $actorUserId,
+            $confirmedTargetChange,
         ): array {
             if (!$this->batches->lockSupplier($supplierId)) {
                 throw new \DomainException('Firma platební dávky nebyla nalezena.');
@@ -118,6 +120,7 @@ final class PayrollPaymentBatchDiscardService
                 $actorUserId,
                 $paymentDate,
                 $acceptLatePayment,
+                $confirmedTargetChange,
             );
 
             return [

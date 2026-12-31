@@ -111,6 +111,11 @@ function institutionCodeName(type: PayrollInstitutionType, code: string): string
   return ''
 }
 
+function codeOptionLabel(type: PayrollInstitutionType, code: string, name: string): string {
+  if (name === '') return code
+  return type === 'tax_office' ? name : `${code} - ${name}`
+}
+
 function institutionCodeOptions(
   type: PayrollInstitutionType,
 ): Array<{ value: string; label: string }> | null {
@@ -213,7 +218,7 @@ const selectedInsurerOption = computed(() => {
   const code = selectedInsurerCode.value
   if (code === null) return null
   const known = institutionCodeName(createForm.institution_type, code)
-  return { value: code, label: known === '' ? code : `${code} - ${known}` }
+  return { value: code, label: codeOptionLabel(createForm.institution_type, code, known) }
 })
 
 const editingAccount = computed(() =>
@@ -232,7 +237,7 @@ const selectedEditCodeOption = computed(() => {
   const code = selectedEditCode.value
   if (code === null) return null
   const known = institutionCodeName(editCodeType.value, code)
-  return { value: code, label: known === '' ? code : `${code} - ${known}` }
+  return { value: code, label: codeOptionLabel(editCodeType.value, code, known) }
 })
 
 const institutionAccounts = computed(() =>

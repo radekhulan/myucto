@@ -749,7 +749,8 @@ final class PayrollEnforcementLiabilityMaterializerTest extends TestCase
         );
         $this->db->pdo()->prepare(
             'UPDATE payroll_institution_accounts
-                SET row_version = row_version + 1
+                SET bank_account_hash = UNHEX(SHA2("jiny-ucet", 256)),
+                    row_version = row_version + 1
               WHERE supplier_id = ? AND id = ?',
         )->execute([$this->supplierId, $this->recipientAccountId]);
 

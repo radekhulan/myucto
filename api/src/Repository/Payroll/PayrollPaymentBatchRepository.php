@@ -431,6 +431,40 @@ final class PayrollPaymentBatchRepository
         ];
     }
 
+    /** @return list<int> */
+    public function effectiveInstitutionAccountIds(
+        int $supplierId,
+        string $institutionType,
+        string $institutionCode,
+        string $currencyCode,
+        string $effectiveOn,
+    ): array {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT account.id
+               FROM payroll_institution_accounts account
+               JOIN payroll_institutions institution
+                 ON institution.supplier_id = account.supplier_id
+                AND institution.id = account.institution_id
+              WHERE account.supplier_id = ?
+                AND institution.institution_type = ?
+                AND institution.institution_code = ?
+                AND account.currency_code = ?
+                AND account.valid_from <= ?
+                AND (account.valid_to IS NULL OR account.valid_to >= ?)
+              ORDER BY account.id',
+        );
+        $statement->execute([
+            $supplierId,
+            $institutionType,
+            $institutionCode,
+            $currencyCode,
+            $effectiveOn,
+            $effectiveOn,
+        ]);
+
+        return array_map(intval(...), $statement->fetchAll(PDO::FETCH_COLUMN));
+    }
+
     /**
      * @return array{
      *   id:int,

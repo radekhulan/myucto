@@ -738,6 +738,9 @@ final class PayrollRunPaymentCommandsTest extends TestCase
             $this->container->get(
                 PayrollRiskySavingsLiabilityMaterializer::class,
             ),
+            $this->container->get(
+                \MyInvoice\Service\Payroll\Payment\PayrollAccidentInsuranceLiabilityMaterializer::class,
+            ),
             $this->container->get(PayrollProductionGate::class),
             $this->container->get(\MyInvoice\Infrastructure\Database\Connection::class),
         );

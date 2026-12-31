@@ -20,6 +20,7 @@ use MyInvoice\Service\Payroll\Payment\PayrollHealthInsuranceLiabilityMaterialize
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentBatchBuilder;
 use MyInvoice\Service\Payroll\PayrollProductionGate;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentQueryService;
+use MyInvoice\Service\Payroll\Payment\PayrollPaymentTargetChangedException;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveData;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
@@ -286,52 +287,132 @@ final class PayrollHealthInsuranceLiabilityMaterializerTest extends TestCase
         );
     }
 
-    public function testChangedInstitutionTargetCannotEnterBatch(): void
+    public function testChangedInstitutionSymbolNeedsConfirmationInBatch(): void
     {
-        $revisionId = $this->createRevision(
-            1,
-            'regular',
-            null,
-            13_500,
-        );
-        $result = $this->materializer->materialize(
-            $this->supplierId,
-            $revisionId,
-            $this->actorId,
-        );
+        [$revisionId, $liabilityId] = $this->materializedLiability();
         $this->db->pdo()->prepare(
             'UPDATE payroll_institution_accounts
                 SET variable_symbol = "999", row_version = row_version + 1
               WHERE supplier_id = ?',
         )->execute([$this->supplierId]);
-
-        $this->expectException(\DomainException::class);
-        $this->expectExceptionMessage('uloženému cíli');
-        $this->batches->build(
-            $this->supplierId,
-            'abo',
-            "currency:{$this->payerCurrencyId}",
-            [[
-                'liability_id' => $result['liability_ids'][0],
-                'amount_minor' => 13_500,
-            ]],
-            $this->actorId,
+        self::assertSame(
+            ['liability_ids' => [$liabilityId], 'created_count' => 0],
+            $this->materializer->materialize($this->supplierId, $revisionId, $this->actorId),
         );
+
+        try {
+            $this->buildBatch($liabilityId);
+            self::fail('Změněný symbol nesmí do příkazu bez potvrzení.');
+        } catch (PayrollPaymentTargetChangedException $exception) {
+            self::assertFalse($exception->changes[0]['account_changed']);
+            self::assertSame([[
+                'kind' => 'variable_symbol',
+                'previous' => '1234567890',
+                'current' => '999',
+            ]], $exception->changes[0]['symbols']);
+        }
+
+        $batch = $this->buildBatch($liabilityId, $exception->confirmation);
+        self::assertSame('999', $this->batchInstruction($batch['batch_id'])['variable_symbol']);
     }
 
-    public function testCorrectionRejectsChangedFrozenTarget(): void
+    public function testStaleConfirmationDoesNotCoverLaterChange(): void
     {
-        $regularRevision = $this->createRevision(
-            1,
-            'regular',
-            null,
-            13_500,
+        [, $liabilityId] = $this->materializedLiability();
+        $update = $this->db->pdo()->prepare(
+            'UPDATE payroll_institution_accounts
+                SET variable_symbol = ?, row_version = row_version + 1
+              WHERE supplier_id = ?',
         );
-        $this->materializer->materialize(
-            $this->supplierId,
-            $regularRevision,
-            $this->actorId,
+        $update->execute(['999', $this->supplierId]);
+        $confirmation = '';
+        try {
+            $this->buildBatch($liabilityId);
+        } catch (PayrollPaymentTargetChangedException $exception) {
+            $confirmation = $exception->confirmation;
+        }
+        self::assertNotSame('', $confirmation);
+        $update->execute(['888', $this->supplierId]);
+
+        $this->expectException(PayrollPaymentTargetChangedException::class);
+        $this->buildBatch($liabilityId, $confirmation);
+    }
+
+    public function testEditedNoteDoesNotBlockPreparedLiability(): void
+    {
+        [$revisionId, $liabilityId] = $this->materializedLiability();
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_institution_accounts
+                SET source_reference = "poznámka", row_version = row_version + 1
+              WHERE supplier_id = ?',
+        )->execute([$this->supplierId]);
+
+        self::assertSame(
+            0,
+            $this->materializer->materialize(
+                $this->supplierId,
+                $revisionId,
+                $this->actorId,
+            )['created_count'],
         );
+        self::assertTrue($this->buildBatch($liabilityId)['created']);
+    }
+
+    public function testReplacedAccountIsUsedAfterConfirmation(): void
+    {
+        [$revisionId, $liabilityId] = $this->materializedLiability();
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_institution_accounts
+                SET valid_to = "2026-06-30", row_version = row_version + 1
+              WHERE supplier_id = ?',
+        )->execute([$this->supplierId]);
+        $this->createInstitutionAccount(
+            '111',
+            '1234567890',
+            '2468',
+            '0558',
+            '2000000018/0100',
+            '2026-07-01',
+        );
+        self::assertSame(
+            [$liabilityId],
+            $this->materializer->materialize(
+                $this->supplierId,
+                $revisionId,
+                $this->actorId,
+            )['liability_ids'],
+        );
+
+        try {
+            $this->buildBatch($liabilityId);
+            self::fail('Jiný účet nesmí do příkazu bez potvrzení.');
+        } catch (PayrollPaymentTargetChangedException $exception) {
+            self::assertTrue($exception->changes[0]['account_changed']);
+            self::assertStringContainsString('1000000005', (string) $exception->changes[0]['previous_account']);
+            self::assertStringContainsString('2000000018', $exception->changes[0]['account']);
+        }
+
+        $batch = $this->buildBatch($liabilityId, $exception->confirmation);
+        self::assertSame('2000000018', $this->batchInstruction($batch['batch_id'])['account_number']);
+    }
+
+    public function testExpiredAccountWithoutReplacementNamesTheFix(): void
+    {
+        [, $liabilityId] = $this->materializedLiability();
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_institution_accounts
+                SET valid_to = "2026-06-30", row_version = row_version + 1
+              WHERE supplier_id = ?',
+        )->execute([$this->supplierId]);
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('Nastavení mezd → Účty institucí');
+        $this->buildBatch($liabilityId);
+    }
+
+    public function testCorrectionTakesOverChangedTarget(): void
+    {
+        [$regularRevision] = $this->materializedLiability();
         $this->db->pdo()->prepare(
             'UPDATE payroll_institution_accounts
                 SET specific_symbol = "9999",
@@ -345,12 +426,42 @@ final class PayrollHealthInsuranceLiabilityMaterializerTest extends TestCase
             15_000,
         );
 
-        $this->expectException(\DomainException::class);
-        $this->expectExceptionMessage('se proti předchozímu závazku změnil');
-        $this->materializer->materialize(
+        $correction = $this->materializer->materialize(
             $this->supplierId,
             $correctionRevision,
             $this->actorId,
+        );
+        $liability = $this->liability($correction['liability_ids'][0]);
+        self::assertSame(1_500, $this->integerValue($liability, 'amount_minor'));
+        self::assertStringContainsString(
+            '"specific_symbol":"9999"',
+            $this->stringValue($liability, 'source_snapshot_json'),
+        );
+    }
+
+    /** @return array{int,int} */
+    private function materializedLiability(): array
+    {
+        $revisionId = $this->createRevision(1, 'regular', null, 13_500);
+        $result = $this->materializer->materialize(
+            $this->supplierId,
+            $revisionId,
+            $this->actorId,
+        );
+
+        return [$revisionId, $result['liability_ids'][0]];
+    }
+
+    /** @return array<string,mixed> */
+    private function buildBatch(int $liabilityId, ?string $confirmation = null): array
+    {
+        return $this->batches->build(
+            $this->supplierId,
+            'abo',
+            "currency:{$this->payerCurrencyId}",
+            [['liability_id' => $liabilityId, 'amount_minor' => 13_500]],
+            $this->actorId,
+            confirmedTargetChange: $confirmation,
         );
     }
 
@@ -809,17 +920,19 @@ final class PayrollHealthInsuranceLiabilityMaterializerTest extends TestCase
         string $variableSymbol,
         string $specificSymbol,
         string $constantSymbol,
+        string $bankAccount = '1000000005/0100',
+        string $validFrom = '2026-01-01',
     ): void {
         $this->institutionAccounts->create($this->supplierId, [
             'institution_type' => 'health_insurer',
             'institution_code' => $code,
             'institution_name' => "Syntetická pojišťovna {$code}",
-            'bank_account' => '1000000005/0100',
+            'bank_account' => $bankAccount,
             'currency_code' => 'CZK',
             'variable_symbol' => $variableSymbol,
             'specific_symbol' => $specificSymbol,
             'constant_symbol' => $constantSymbol,
-            'valid_from' => '2026-01-01',
+            'valid_from' => $validFrom,
             'valid_to' => null,
             'source_kind' => 'official_document',
             'source_reference' => '',
