@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Payroll\CzechBirthNumber;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\Net\PayrollPartnerSettlement;
 use MyInvoice\Service\Payroll\Payment\PayrollEmployeePaymentSymbol;
 use MyInvoice\Service\Payroll\PayrollApprovedPeriodFreeze;
@@ -616,8 +617,8 @@ final class PayrollPersonProfileRepository
                         . ' omyl, otevřete nejdřív ten mzdový běh k opravě'
                         . ' a řádek půjde smazat.',
                         $spec['label'],
-                        $start,
-                        $frozenThrough,
+                        PayrollOpenAgreements::czechDate($start),
+                        PayrollOpenAgreements::czechDate($frozenThrough),
                     ));
                 }
                 if ($key === 'accounts') {

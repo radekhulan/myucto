@@ -8,6 +8,7 @@ use DOMDocument;
 use MyInvoice\Service\Bank\CzechBankCodeRegistry;
 use MyInvoice\Service\Payroll\Cssz\CsszSchemaCatalog;
 use MyInvoice\Service\Payroll\CzechBirthNumber;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationCodebooks;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionCalendar;
 
@@ -1075,7 +1076,7 @@ final readonly class SicknessXmlValidator
             $this->invalid(
                 'nempri_date_in_future',
                 'Datum narození dítěte nebo ošetřované osoby ani den převedení na jinou práci nesmí '
-                . 'být pozdější než dnešek (' . $date . '). Opravte ho u případu.',
+                . 'být pozdější než dnešek (' . PayrollOpenAgreements::czechDate($date) . '). Opravte ho u případu.',
             );
         }
     }

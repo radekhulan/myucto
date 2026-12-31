@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\IncomeTax\ChildCreditClaimWindow;
 use MyInvoice\Service\Payroll\PayrollApprovedPeriodFreeze;
 use MyInvoice\Service\Payroll\PayrollDependantCreditPreview;
@@ -358,8 +359,8 @@ final class PayrollDependantRepository
                         'Nárok od %s už kryje schválená mzda (do %s), takže ho'
                         . ' nelze smazat; ukončete ho datem, nebo nejdřív'
                         . ' otevřete mzdový běh k opravě.',
-                        $from,
-                        $frozenThrough,
+                        PayrollOpenAgreements::czechDate($from),
+                        PayrollOpenAgreements::czechDate($frozenThrough),
                     ));
                 }
                 $delete = $this->db->pdo()->prepare(
@@ -800,7 +801,7 @@ final class PayrollDependantRepository
             ->format('Y-m-d');
         if ($data['effective_to'] !== null && $data['effective_to'] < $nextFrom) {
             throw new \InvalidArgumentException(
-                'Nová verze nároku musí platit nejdříve od ' . $nextFrom . '.',
+                'Nová verze nároku musí platit nejdříve od ' . PayrollOpenAgreements::czechDate($nextFrom) . '.',
             );
         }
         $previousTo = $claim['effective_to'] === null

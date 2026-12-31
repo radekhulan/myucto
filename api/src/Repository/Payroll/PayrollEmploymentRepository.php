@@ -3055,7 +3055,7 @@ final class PayrollEmploymentRepository
         if ($storedTo !== null && $movedFrom > $storedTo) {
             throw new \DomainException(sprintf(
                 'Účinnost nelze posunout za konec této verze (%s).',
-                $storedTo,
+                self::czechDate($storedTo),
             ));
         }
         if ($predecessor !== null) {
@@ -3065,7 +3065,7 @@ final class PayrollEmploymentRepository
                     'Účinnost musí zůstat pozdější než předchozí verze podmínek'
                     . ' (od %s). Opravte nejdřív ji, nebo verzi ponechte a novou'
                     . ' skutečnost zapište od data, kdy začíná platit.',
-                    $predecessorFrom,
+                    self::czechDate($predecessorFrom),
                 ));
             }
 
@@ -3077,7 +3077,7 @@ final class PayrollEmploymentRepository
         if (is_string($start) && $start !== '' && $movedFrom < $start) {
             throw new \DomainException(sprintf(
                 'První verze podmínek nemůže začít před nástupem (%s).',
-                $start,
+                self::czechDate($start),
             ));
         }
     }

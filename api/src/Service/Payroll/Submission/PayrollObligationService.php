@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Submission;
 
 use MyInvoice\Repository\Payroll\PayrollSubmissionRepository;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 use Psr\Clock\ClockInterface;
@@ -429,7 +430,7 @@ final class PayrollObligationService
         // odeslat a změny poslat opravným hlášením.
         if (in_array($live['status'], ['open', 'prepared'], true)) {
             throw new \DomainException(
-                "Za období od {$periodStart} už je připravené řádné hlášení agendy "
+                "Za období od " . PayrollOpenAgreements::czechDate($periodStart) . " už je připravené řádné hlášení agendy "
                 . "{$agendaCode} (povinnost #{$live['id']}), které ještě nebylo odesláno. "
                 . 'Druhé řádné hlášení za totéž období založit nejde. Změnila-li se mzda, '
                 . 'připravené hlášení ve frontě podání zrušte (Mzdy → Podání a hlášení, '
@@ -439,7 +440,7 @@ final class PayrollObligationService
         }
 
         throw new \DomainException(
-            "Za období od {$periodStart} už je evidované řádné hlášení agendy "
+            "Za období od " . PayrollOpenAgreements::czechDate($periodStart) . " už je evidované řádné hlášení agendy "
             . "{$agendaCode} (povinnost #{$live['id']}). Další změny za tohle "
             . 'období se posílají opravným hlášením, ne druhým řádným.',
         );

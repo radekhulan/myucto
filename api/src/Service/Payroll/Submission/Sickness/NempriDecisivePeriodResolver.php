@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Submission\Sickness;
 
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\Migration\PayrollTakeoverMonth;
 use MyInvoice\Service\Payroll\PayrollHistoricalPeriodService;
 use MyInvoice\Service\Tax\TaxConstants;
@@ -284,7 +285,7 @@ final class NempriDecisivePeriodResolver
             }
             throw new SicknessException(
                 'nempri_decisive_month_missing',
-                'Rozhodné období ' . $from . ' – ' . $to . ' musí ve větě nést všechny měsíce. '
+                'Rozhodné období ' . PayrollOpenAgreements::czechDate($from) . ' – ' . PayrollOpenAgreements::czechDate($to) . ' musí ve větě nést všechny měsíce. '
                 . implode(' ', $parts)
                 . ' Měsíce lze také zadat u případu ručně (započitatelný příjem a vyloučené dny).',
                 // Měsíc, který počítá MyÚčto, se opravuje mzdovým během, převzatý

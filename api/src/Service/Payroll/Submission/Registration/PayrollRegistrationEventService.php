@@ -12,6 +12,7 @@ use MyInvoice\Repository\Payroll\PayrollRegistrationA2EvidenceRepository;
 use MyInvoice\Repository\Payroll\PayrollRegistrationEventRepository;
 use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\Codebook\HealthInsurers;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\PayrollEmploymentJmhzEvidenceCatalog;
 use MyInvoice\Service\Payroll\CzechBirthNumber;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
@@ -1311,8 +1312,8 @@ final readonly class PayrollRegistrationEventService
         }
         throw new PayrollRegistrationXmlException(
             'registration_event_before_start',
-            $this->actionName($actionCode) . " se hlásí ke dni {$effectiveOn},"
-                . " ale zaměstnanec nastoupil až {$start}. ČSSZ přijme jen"
+            $this->actionName($actionCode) . " se hlásí ke dni " . PayrollOpenAgreements::czechDate($effectiveOn) . ","
+                . " ale zaměstnanec nastoupil až " . PayrollOpenAgreements::czechDate($start) . ". ČSSZ přijme jen"
                 . ' změnu ke dni nástupu nebo pozdějšímu, jinak podání zamítne.'
                 . ' Opravte datum ve formuláři, nebo zkontrolujte den nástupu'
                 . ' na kartě pracovního vztahu.'
@@ -1350,7 +1351,7 @@ final readonly class PayrollRegistrationEventService
         ) {
             throw new PayrollRegistrationXmlException(
                 'registration_a3_underage',
-                'Zaměstnanci je k novému datu nástupu ' . $start . ' méně než '
+                'Zaměstnanci je k novému datu nástupu ' . PayrollOpenAgreements::czechDate($start) . ' méně než '
                     . PayrollRegistrationMinimumAge::YEARS . ' let a ČSSZ takové '
                     . 'podání zamítne na vstupu. Zkontrolujte datum narození na '
                     . 'kartě osoby a datum nástupu.'
@@ -3392,7 +3393,7 @@ final readonly class PayrollRegistrationEventService
         if ($to < $from) {
             throw new \InvalidArgumentException($this->say(
                 'foreign_worker.permit_to',
-                "nesmí být dřív než začátek platnosti ({$from}).",
+                "nesmí být dřív než začátek platnosti (" . PayrollOpenAgreements::czechDate($from) . ").",
             ));
         }
         $result = [
@@ -3519,8 +3520,8 @@ final readonly class PayrollRegistrationEventService
             if ($from > $to || $from < $employmentFrom || $to > $employmentTo) {
                 throw new \InvalidArgumentException($this->note(
                     'unemployment.pension_periods[]',
-                    "({$from} až {$to}) musí ležet uvnitř trvání pracovního"
-                        . " vztahu ({$employmentFrom} až {$employmentTo})"
+                    "(" . PayrollOpenAgreements::czechDate($from) . " až " . PayrollOpenAgreements::czechDate($to) . ") musí ležet uvnitř trvání pracovního"
+                        . " vztahu (" . PayrollOpenAgreements::czechDate($employmentFrom) . " až " . PayrollOpenAgreements::czechDate($employmentTo) . ")"
                         . ' a jeho počátek nesmí být po konci. Opravte data'
                         . ' intervalu.',
                 ));

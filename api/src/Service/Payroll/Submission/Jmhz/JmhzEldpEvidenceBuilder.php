@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Submission\Jmhz;
 
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\PayrollEmploymentJmhzActivityFamily;
 use MyInvoice\Service\Payroll\Pension\PayrollPensionStatus;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
@@ -598,7 +599,7 @@ final class JmhzEldpEvidenceBuilder
             if ($splitFrom !== null && !$insured) {
                 $this->invalid(
                     'eldp_pension_age_mid_month_unsupported',
-                    "Kód ELDP se mění uprostřed měsíce (od {$splitFrom}) v měsíci mimo dobu pojištění;"
+                    "Kód ELDP se mění uprostřed měsíce (od " . PayrollOpenAgreements::czechDate($splitFrom) . ") v měsíci mimo dobu pojištění;"
                     . ' takový měsíc aplikace na dvě sekce nerozdělí.',
                 );
             }
@@ -1083,7 +1084,7 @@ final class JmhzEldpEvidenceBuilder
         ) {
             $this->invalid(
                 'jmhz_eldp_deducted_days_split_month_unsupported',
-                "Sekce {$code} od dovršení důchodového věku ({$splitFrom}) má {$deducted['total']} dnů "
+                "Sekce {$code} od dovršení důchodového věku (" . PayrollOpenAgreements::czechDate($splitFrom) . ") má {$deducted['total']} dnů "
                     . 'odečtených dob. Pro měsíc rozdělený na dvě sekce katalog kontrol výpočet dnů '
                     . 'pojištění s odečtenými dobami nestanoví; hlášení zaměstnance podejte mimo aplikaci.',
             );

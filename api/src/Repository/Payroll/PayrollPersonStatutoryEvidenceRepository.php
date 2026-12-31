@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\IncomeTax\StudentTaxCredit;
 use MyInvoice\Service\Payroll\IncomeTax\TaxCreditKind;
 use MyInvoice\Service\Payroll\IncomeTax\TaxDeclarationEffectiveMonth;
@@ -822,7 +823,7 @@ final class PayrollPersonStatutoryEvidenceRepository
                     'Záznam v evidenci „%s“ od %s spadá do období uzavřeného'
                     . ' schválenou mzdou; smazat ho nelze, jde jen ukončit.',
                     $key,
-                    $start,
+                    PayrollOpenAgreements::czechDate($start),
                 ));
             }
             $deletions[] = $id;
@@ -1062,9 +1063,9 @@ final class PayrollPersonStatutoryEvidenceRepository
                     'Evidence „%s“ musí na sebe navazovat: po %s má následující'
                     . ' záznam začít %s, ne %s.',
                     $key,
-                    $previousTo,
-                    $expected,
-                    $from,
+                    PayrollOpenAgreements::czechDate($previousTo),
+                    PayrollOpenAgreements::czechDate($expected),
+                    PayrollOpenAgreements::czechDate($from),
                 ));
             }
             $previous = $row;
@@ -1085,7 +1086,7 @@ final class PayrollPersonStatutoryEvidenceRepository
                 'Evidence „%s“ se zadává po celých měsících: začátek %s musí'
                 . ' být první den měsíce.',
                 $key,
-                $from,
+                PayrollOpenAgreements::czechDate($from),
             ));
         }
         if ($to === null) {
@@ -1099,8 +1100,8 @@ final class PayrollPersonStatutoryEvidenceRepository
                 'Evidence „%s“ se zadává po celých měsících: konec %s musí být'
                 . ' poslední den měsíce (%s).',
                 $key,
-                $to,
-                $lastDay,
+                PayrollOpenAgreements::czechDate($to),
+                PayrollOpenAgreements::czechDate($lastDay),
             ));
         }
     }

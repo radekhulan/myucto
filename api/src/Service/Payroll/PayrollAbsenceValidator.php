@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Payroll;
 use MyInvoice\Service\Payroll\Absence\AbsenceRuleset;
 use MyInvoice\Service\Payroll\Absence\PayrollObstacleKind;
 use MyInvoice\Service\Payroll\Absence\SicknessCompensationReduction;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetDomain;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetProvider;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetYearCoverage;
@@ -159,10 +160,10 @@ final class PayrollAbsenceValidator
                 'Nepřítomnost s náhradou mzdy nesmí přejít přes konec čtvrtletí; '
                 . 'průměrný výdělek se zjišťuje k prvnímu dni čtvrtletí '
                 . '(§ 354 odst. 1 ZP). Zapište ji dvakrát: %s – %s a %s – %s.',
-                $from,
-                $lastOfQuarter,
-                $boundary->format('Y-m-d'),
-                $to,
+                PayrollOpenAgreements::czechDate($from),
+                PayrollOpenAgreements::czechDate($lastOfQuarter),
+                $boundary->format('j. n. Y'),
+                PayrollOpenAgreements::czechDate($to),
             ));
         }
         /*
@@ -492,7 +493,7 @@ final class PayrollAbsenceValidator
         $expectedTo = $applicationStart->modify('-1 day')->format('Y-m-d');
         if ($from !== $expectedFrom || $to !== $expectedTo) {
             throw new \InvalidArgumentException(
-                "Rozhodné období pro {$year}/Q{$quarter} musí být {$expectedFrom} až {$expectedTo}."
+                "Rozhodné období pro {$year}/Q{$quarter} musí být " . PayrollOpenAgreements::czechDate($expectedFrom) . " až " . PayrollOpenAgreements::czechDate($expectedTo) . '.'
             );
         }
         $units = isset($body['worked_duration_units']) ? $this->nonNegativeInt($body, 'worked_duration_units') : null;

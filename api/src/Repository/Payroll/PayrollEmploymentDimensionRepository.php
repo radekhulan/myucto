@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use PDO;
 
 final class PayrollEmploymentDimensionRepository
@@ -400,8 +401,8 @@ final class PayrollEmploymentDimensionRepository
                     throw new PayrollEmploymentDimensionOverlapException(sprintf(
                         'Přiřazení platné od %s je od %s použité ve schválené mzdové revizi. '
                         . 'Rozpad zadejte od data, které schválené měsíce nezasahuje.',
-                        $rowFrom,
-                        $affectedFrom,
+                        PayrollOpenAgreements::czechDate($rowFrom),
+                        PayrollOpenAgreements::czechDate($affectedFrom),
                     ));
                 }
                 if ($rowFrom >= $validFrom) {
@@ -532,7 +533,7 @@ final class PayrollEmploymentDimensionRepository
                 }
                 if ($sum !== 0 && $sum !== self::FULL_SHARE_BP) {
                     throw new \InvalidArgumentException(
-                        "Podíly dimenzí pracovního vztahu nedávají ke dni {$day} dohromady 100 %.",
+                        "Podíly dimenzí pracovního vztahu nedávají ke dni " . PayrollOpenAgreements::czechDate($day) . " dohromady 100 %.",
                     );
                 }
             }

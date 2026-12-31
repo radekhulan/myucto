@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Submission\Sickness;
 
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
+
 /**
  * Ochranná lhůta podle § 15 zákona č. 187/2006 Sb., o nemocenském pojištění.
  *
@@ -106,8 +108,8 @@ final class SicknessProtectionPeriodPolicy
                     . 'lhůtu nemá (§ 15 zák. č. 187/2006 Sb. ji zná jen u nemocenského a peněžité '
                     . 'pomoci v mateřství), takže z tohoto vztahu nárok nevznikl a žádost se '
                     . 'nepředává. Zkontrolujte den vzniku události nebo den skončení vztahu.',
-                    $eventFrom,
-                    $end,
+                    PayrollOpenAgreements::czechDate($eventFrom),
+                    PayrollOpenAgreements::czechDate($end),
                     self::kindLabel($kind),
                 ),
             );
@@ -121,8 +123,8 @@ final class SicknessProtectionPeriodPolicy
                     'Sociální událost vznikla %s, po skončení zaměstnání %s, a z tohoto vztahu '
                     . 'ochranná lhůta neplyne: %s (§ 15 odst. 4 zák. č. 187/2006 Sb.). '
                     . 'Nárok z tohoto zaměstnání nevznikl.',
-                    $eventFrom,
-                    $end,
+                    PayrollOpenAgreements::czechDate($eventFrom),
+                    PayrollOpenAgreements::czechDate($end),
                     $exclusion,
                 ),
             );
@@ -150,9 +152,9 @@ final class SicknessProtectionPeriodPolicy
                     . 'trvala jen do %s (%d kalendářních dnů podle § 15 zák. č. 187/2006 Sb.). '
                     . 'Nárok z tohoto zaměstnání nevznikl, takže se nic nepředává. Zkontrolujte '
                     . 'den vzniku události.',
-                    $eventFrom,
-                    $end,
-                    $until,
+                    PayrollOpenAgreements::czechDate($eventFrom),
+                    PayrollOpenAgreements::czechDate($end),
+                    PayrollOpenAgreements::czechDate($until),
                     $days,
                 ),
             );

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Submission\Ozuspoj;
 
 use MyInvoice\Repository\Payroll\PayrollDiscountIntentRepository;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\SocialInsurance\SocialPartTimeDiscountAgeCondition;
 use MyInvoice\Service\Payroll\SocialInsurance\SocialPartTimeDiscountReason;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionCalendar;
@@ -204,7 +205,7 @@ final readonly class OzuspojIntentService
             }
             throw new OzuspojException(
                 'ozuspoj_import_intent_exists',
-                'K tomuto pracovnímu vztahu je od ' . $intentFrom . ' už evidovaný jiný záměr. '
+                'K tomuto pracovnímu vztahu je od ' . PayrollOpenAgreements::czechDate($intentFrom) . ' už evidovaný jiný záměr. '
                     . 'Převzetí by ho přepsalo; ověřte, který z nich ČSSZ skutečně přijala.',
             );
         }
@@ -217,7 +218,7 @@ final readonly class OzuspojIntentService
         if ($reason === null) {
             throw new OzuspojException(
                 'ozuspoj_discount_reason_missing',
-                'Pracovní vztah nemá ke dni ' . $intentFrom . ' vyplněný důvod slevy podle § 7a odst. 1. Doplňte ho v kartě vztahu a záměr převezměte znovu.',
+                'Pracovní vztah nemá ke dni ' . PayrollOpenAgreements::czechDate($intentFrom) . ' vyplněný důvod slevy podle § 7a odst. 1. Doplňte ho v kartě vztahu a záměr převezměte znovu.',
             );
         }
         $employmentStart = $this->employmentStart($context);
@@ -298,8 +299,8 @@ final readonly class OzuspojIntentService
             throw new OzuspojException(
                 'ozuspoj_import_end_without_intent',
                 $candidates === []
-                    ? 'K pracovnímu vztahu není ke dni ' . $intentTo . ' žádný přijatý záměr, který by oznámení o skončení uzavřelo. Převezměte nejdřív oznámení o zahájení.'
-                    : 'K pracovnímu vztahu je ke dni ' . $intentTo . ' víc přijatých záměrů; oznámení o skončení nejde jednoznačně přiřadit.',
+                    ? 'K pracovnímu vztahu není ke dni ' . PayrollOpenAgreements::czechDate($intentTo) . ' žádný přijatý záměr, který by oznámení o skončení uzavřelo. Převezměte nejdřív oznámení o zahájení.'
+                    : 'K pracovnímu vztahu je ke dni ' . PayrollOpenAgreements::czechDate($intentTo) . ' víc přijatých záměrů; oznámení o skončení nejde jednoznačně přiřadit.',
             );
         }
         $row = $candidates[0];

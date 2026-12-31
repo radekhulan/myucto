@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Submission\Eldp;
 
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\Migration\PayrollTakeoverMonth;
 use MyInvoice\Service\Payroll\PayrollEmploymentJmhzActivityFamily;
 use MyInvoice\Service\Payroll\Pension\PayrollPensionStatus;
@@ -2960,7 +2961,7 @@ final class EldpAnnualStatementBuilder
         if ($latestTo !== null && $preparedOn < $latestTo) {
             throw new EldpValidationException(
                 'eldp_prepared_on_before_period_end',
-                "Datum vyhotovení {$preparedOn} předchází datu „Do“ ({$latestTo}); ČSSZ "
+                "Datum vyhotovení " . PayrollOpenAgreements::czechDate($preparedOn) . " předchází datu „Do“ (" . PayrollOpenAgreements::czechDate($latestTo) . "); ČSSZ "
                     . 'takový evidenční list odmítne chybou 251. Zadejte datum vyhotovení '
                     . 'nejdříve v den „Do“.',
             );

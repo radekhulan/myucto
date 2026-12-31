@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Submission\Registration;
 
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 
 /**
@@ -427,8 +428,8 @@ final class PayrollRegistrationA1SnapshotBuilder
         if ($actualStart !== '' && $actualStart !== $effectiveOn) {
             $this->invalid(
                 'registration_regzec_a1_start_date_invalid',
-                "Skutečné datum nástupu ({$actualStart}) se liší ode dne, ke "
-                    . "kterému se registrace podává ({$effectiveOn}). Srovnejte "
+                "Skutečné datum nástupu (" . PayrollOpenAgreements::czechDate($actualStart) . ") se liší ode dne, ke "
+                    . "kterému se registrace podává (" . PayrollOpenAgreements::czechDate($effectiveOn) . "). Srovnejte "
                     . 'obojí na kartě pracovního vztahu.',
                 'employment.actual_start_on',
             );
@@ -595,9 +596,9 @@ final class PayrollRegistrationA1SnapshotBuilder
         if (PayrollRegistrationMinimumAge::isUnderage($birthDate, $start)) {
             $this->invalid(
                 'registration_regzec_a1_underage',
-                'Zaměstnanci je k datu nástupu ' . $start . ' méně než '
+                'Zaměstnanci je k datu nástupu ' . PayrollOpenAgreements::czechDate($start) . ' méně než '
                     . PayrollRegistrationMinimumAge::YEARS . ' let (narozen '
-                    . $birthDate . ') a ČSSZ takové podání zamítne na vstupu. '
+                    . PayrollOpenAgreements::czechDate($birthDate) . ') a ČSSZ takové podání zamítne na vstupu. '
                     . 'Zkontrolujte datum narození na kartě osoby a datum '
                     . 'nástupu na kartě pracovního vztahu.',
                 'employment.actual_start_on',

@@ -192,7 +192,7 @@ final class JmhzExternalCodebookCatalogTest extends TestCase
         );
 
         $this->expectException(\UnexpectedValueException::class);
-        $this->expectExceptionMessage('připnutý SHA-256');
+        $this->expectExceptionMessage('předepsaný SHA-256');
         JmhzExternalCodebookCatalog::validateManifest($manifest, true);
     }
 

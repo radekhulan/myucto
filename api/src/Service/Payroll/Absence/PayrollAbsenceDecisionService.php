@@ -9,6 +9,7 @@ use MyInvoice\Repository\Payroll\PayrollAbsenceRepository;
 use MyInvoice\Repository\Payroll\PayrollAverageEarningRepository;
 use MyInvoice\Repository\Payroll\PayrollLeaveRepository;
 use MyInvoice\Repository\Payroll\PayrollSicknessRepository;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\PayrollAbsenceValidator;
 use MyInvoice\Service\Payroll\Submission\Sickness\SicknessCaseFromAbsenceService;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
@@ -285,8 +286,8 @@ final class PayrollAbsenceDecisionService
             throw new PayrollAbsenceDecisionException('sickness_predecessor_pending', sprintf(
                 'Tahle neschopnost navazuje na část %s – %s, o které se ještě nerozhodlo. '
                 . 'Schvalte nejdřív ji: okno náhrady mzdy (§ 192 ZP) běží od začátku celé neschopnosti.',
-                $chain['pending_predecessor']['date_from'],
-                $chain['pending_predecessor']['date_to'],
+                PayrollOpenAgreements::czechDate((string) $chain['pending_predecessor']['date_from']),
+                PayrollOpenAgreements::czechDate((string) $chain['pending_predecessor']['date_to']),
             ));
         }
         $successor = $this->absences->approvedSicknessSuccessor($supplierId, $absence);
@@ -294,8 +295,8 @@ final class PayrollAbsenceDecisionService
             throw new PayrollAbsenceDecisionException('sickness_successor_approved', sprintf(
                 'Na tuto neschopnost už navazuje schválená část %s – %s, jejíž náhrada mzdy se '
                 . 'počítala bez ní. Zrušte navazující část, schvalte tuto a navazující zapište znovu.',
-                $successor['date_from'],
-                $successor['date_to'],
+                PayrollOpenAgreements::czechDate((string) $successor['date_from']),
+                PayrollOpenAgreements::czechDate((string) $successor['date_to']),
             ));
         }
 
@@ -324,7 +325,7 @@ final class PayrollAbsenceDecisionService
                 throw new \InvalidArgumentException(sprintf(
                     'Odpracovaný první den lze potvrdit jen u první části neschopnosti (od %s). '
                     . 'Tahle část na ni navazuje.',
-                    $start['date_from'],
+                    PayrollOpenAgreements::czechDate((string) $start['date_from']),
                 ));
             }
             $startEvent = $chain['chain_start_event'];
@@ -332,7 +333,7 @@ final class PayrollAbsenceDecisionService
                 throw new \InvalidArgumentException(sprintf(
                     'Navazující část neschopnosti musí mít stejný nárok na náhradu jako její první část '
                     . '(od %s), ta byla schválena %s.',
-                    $start['date_from'],
+                    PayrollOpenAgreements::czechDate((string) $start['date_from']),
                     $startEvent['insurance_eligibility_confirmed'] ? 's nárokem' : 'bez nároku',
                 ));
             }
