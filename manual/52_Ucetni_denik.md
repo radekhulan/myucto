@@ -814,7 +814,8 @@ uvádí titulní strana prvního z nich.
   co vykreslit nejde, vypíše oddělovací strana dokladu. Upozorní i na obrázek, který není celý, a na animaci, ze které je vložený jen první snímek.
 - Velké fotky a barevné skeny v obrázkových formátech se v kopii obvykle zmenší asi na 9 milionů pixelů, což odpovídá straně A4 v 300 bodech na palec. Strany PDF se nezmenšují. Originál v balíčku zůstává v plné velikosti.
 - Elektronický podpis platí jen v původním souboru. Kopie podepsaného PDF to má uvedené na každé straně.
-- Soubor, který vložit nejde (například tabulka, PDF chráněné heslem nebo na serveru bez rozšíření Imagick sken TIFF a fotka HEIC),
+- Soubor, který vložit nejde (například tabulka, PDF chráněné heslem nebo na serveru bez rozšíření Imagick sken TIFF a fotka HEIC;
+  fotka HEIC také na serveru, kde Imagick nemá dekodér HEVC, na Ubuntu například bez balíčku `libheif-plugin-libde265`),
   má v PDF zástupnou stranu s důvodem a cestou k originálu v balíčku. Seznam je i v **Kontrolním seznamu**.
 - Stejný soubor u víc dokladů (například potvrzení společné platby) je v PDF jednou, u dalších dokladů je odkaz.
 - U faktury vystavené v MyÚčtu bez přiloženého originálu je jen oddělovací strana, případně účetní doklad.

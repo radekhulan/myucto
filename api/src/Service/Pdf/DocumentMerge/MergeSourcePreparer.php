@@ -193,7 +193,7 @@ final class MergeSourcePreparer
 
     /**
      * Poškozený JPEG GD běžně načte a chybějící část nechá šedou bez hlášení. S vypnutým `gd.jpeg_ignore_warning`
-     * takový soubor odmítne, a tím se pozná.
+     * vadu ohlásí, viz {@see strictJpeg()}.
      *
      * @param \Closure():string $tempFile
      * @return array{0:\GdImage|false, 1:?bool} [obrázek, je v něm vada; null = GD ho nepřečetlo]
@@ -223,12 +223,22 @@ final class MergeSourcePreparer
         return [$image, true];
     }
 
+    /**
+     * JPEG jen bez výhrad dekodéru. GD vestavěná v PHP soubor s vadou odmítne, systémová libgd (balíčky Debianu
+     * a Ubuntu) obrázek vrátí a vadu ohlásí jen varováním PHP.
+     */
     private static function strictJpeg(string $path): \GdImage|false
     {
         $previous = ini_set('gd.jpeg_ignore_warning', '0');
+        $warned = false;
+        set_error_handler(static function () use (&$warned): bool {
+            return $warned = true;
+        });
         try {
-            return @imagecreatefromjpeg($path);
+            $image = imagecreatefromjpeg($path);
+            return $warned ? false : $image;
         } finally {
+            restore_error_handler();
             ini_set('gd.jpeg_ignore_warning', $previous === false ? '1' : $previous);
         }
     }

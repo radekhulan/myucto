@@ -571,12 +571,36 @@ final class DocumentMergeServiceTest extends TestCase
         }
     }
 
-    /** Doba práce nesmí růst s druhou mocninou velikosti. */
+    /**
+     * Doba práce nesmí růst s druhou mocninou velikosti. Porovnává se procesorový čas dvou velikostí na témže stroji:
+     * čtyřnásobek dat dá u lineární práce nejvýš čtyřnásobek času, u kvadratické až šestnáctinásobek.
+     */
     public function testLargeStructuresAreReadInLinearTime(): void
+    {
+        $small = self::largeStructures(50);
+        $large = self::largeStructures(200);
+        $this->measure($small['objekty 1.5']); // Načtení tříd a písem do měření nepatří.
+        foreach ($large as $name => $pdf) {
+            // Vytížený stroj může jedno měření zkreslit, kvadratická práce neprojde žádným.
+            for ($attempt = 1, $growth = INF; $attempt <= 3 && $growth >= 6; $attempt++) {
+                [$before] = $this->measure($small[$name]);
+                [$time, $gap, $checks] = $this->measure($pdf);
+                $growth = $time / max($before, 0.001);
+            }
+            self::assertLessThan(6, $growth, $name);
+            if (str_starts_with($name, 'objekty') || str_starts_with($name, 'části')) {
+                self::assertGreaterThan(20_000, $checks, $name . ': zrušení se musí ověřovat u každého objektu');
+                self::assertLessThan(0.7, $gap / $time, $name . ': zrušení se musí ověřovat průběžně');
+            }
+        }
+    }
+
+    /** @return array<string,string> PDF, jejichž velikost roste s počtem skupin po sto objektech */
+    private static function largeStructures(int $groups): array
     {
         $objects = [];
         $resources = '';
-        for ($group = 0; $group < 200; $group++) {
+        for ($group = 0; $group < $groups; $group++) {
             $id = 1000 + 200 * $group;
             $objects[$id] = '<<' . implode('', array_map(static fn (int $i): string => "/K{$i} " . ($id + $i) . ' 0 R', range(1, 99))) . '>>';
             $objects += array_fill($id + 1, 99, '<</A 1/B(x)>>');
@@ -590,23 +614,36 @@ final class DocumentMergeServiceTest extends TestCase
             $table .= sprintf("%d 1\n%010d 00000 n \n", $id, $offset);
         }
         $at = strpos($sections, "\nxref\n") + 1;
-        $files = ['objekty 1.5' => SyntheticPdf::build(['X'], '', $objects, compressed: true, resources: $resources),
+        return ['objekty 1.5' => SyntheticPdf::build(['X'], '', $objects, compressed: true, resources: $resources),
             'části tabulky' => substr($sections, 0, $at) . $table . "trailer\n<</Root 1 0 R>>\nstartxref\n{$at}\n%%EOF",
-            'dlouhé mezery' => SyntheticPdf::build(['X'], '', [500 => '<</A ' . str_repeat(' ', 8 * self::MB) . '1>>'], resources: '/G 500 0 R'),
-            'dlouhý řetězec' => SyntheticPdf::build(['X'], '', [500 => '<</A(' . str_repeat('x', 4 * self::MB) . ')>>'], resources: '/G 500 0 R', compressed: true)];
-        foreach ($files as $name => $pdf) {
-            $last = $started = microtime(true);
-            $gap = 0;
-            $result = $this->merge([$this->document('0001-X', ['a.pdf' => $pdf])], alive: static function () use (&$last, &$gap): bool {
-                $gap = max($gap, microtime(true) - $last);
-                $last = microtime(true);
-                return true;
-            });
-            self::assertNull($result['files']['0001-X/a.pdf']['reason'], $name);
-            self::assertLessThan(6, microtime(true) - $started, $name);
-            self::assertLessThan(3, $gap, $name . ': zrušení se musí ověřovat průběžně');
-            $this->clean($result);
-        }
+            'dlouhé mezery' => SyntheticPdf::build(['X'], '', [500 => '<</A ' . str_repeat(' ', 40_000 * $groups) . '1>>'], resources: '/G 500 0 R'),
+            'dlouhý řetězec' => SyntheticPdf::build(['X'], '', [500 => '<</A(' . str_repeat('x', 20_000 * $groups) . ')>>'], resources: '/G 500 0 R', compressed: true)];
+    }
+
+    /** @return array{0:float, 1:float, 2:int} procesorový čas sloučení, nejdelší úsek mezi ověřeními zrušení a jejich počet */
+    private function measure(string $pdf): array
+    {
+        $documents = [$this->document('0001-X', ['a.pdf' => $pdf])];
+        $last = $started = self::cpuTime();
+        $gap = 0.0;
+        $checks = 0;
+        $result = $this->merge($documents, alive: static function () use (&$last, &$gap, &$checks): bool {
+            $checks++;
+            $now = self::cpuTime();
+            $gap = max($gap, $now - $last);
+            $last = $now;
+            return true;
+        });
+        $time = self::cpuTime() - $started;
+        self::assertNull($result['files']['0001-X/a.pdf']['reason']);
+        $this->clean($result);
+        return [$time, $gap, $checks];
+    }
+
+    private static function cpuTime(): float
+    {
+        $usage = getrusage();
+        return $usage['ru_utime.tv_sec'] + $usage['ru_stime.tv_sec'] + ($usage['ru_utime.tv_usec'] + $usage['ru_stime.tv_usec']) / 1e6;
     }
 
     public function testSlowDecryptionIsRefusedInAdvance(): void
@@ -730,25 +767,32 @@ final class DocumentMergeServiceTest extends TestCase
             yield $name => [$bytes, null];
             yield $name . ' nad strop dekódování' => [$bytes, $limit];
         }
-        foreach (['tiff', 'heic', 'heif'] as $format) {
-            yield $format => [self::imagick(static function () use ($image, $format): string {
-                ob_start();
-                imagepng($image);
-                $converted = new \Imagick();
-                $converted->readImageBlob((string) ob_get_clean());
-                $converted->setImageFormat($format);
-                return $converted->getImageBlob();
-            }), null];
-        }
+        yield 'tiff' => [self::imagick(static function () use ($image): string {
+            ob_start();
+            imagepng($image);
+            $converted = new \Imagick();
+            $converted->readImageBlob((string) ob_get_clean());
+            $converted->setImageFormat('tiff');
+            return $converted->getImageBlob();
+        }), null];
+        // Hotový soubor: zapsat HEIC umí jen server s kodérem HEVC, aplikace ho potřebuje jen číst.
+        $heic = (string) file_get_contents(dirname(__DIR__, 4) . '/Fixtures/Imaging/photo.heic');
+        yield 'heic' => [$heic, null];
+        yield 'heif' => [substr_replace($heic, 'mif1', 8, 4), null];
     }
 
     #[DataProvider('images')]
     public function testPhotoBecomesPage(string $bytes, ?DocumentMergeLimits $limits): void
     {
-        if (!class_exists(\Imagick::class) && ($bytes === '' || ($limits !== null && preg_match('/^(RIFF|GIF|BM)/', $bytes) === 1))) {
+        $heic = substr($bytes, 4, 4) === 'ftyp';
+        if (!class_exists(\Imagick::class) && ($bytes === '' || $heic || ($limits !== null && preg_match('/^(RIFF|GIF|BM)/', $bytes) === 1))) {
             self::markTestSkipped('Tento obrázek převádí Imagick.');
         }
         self::assertNotSame('', $bytes, 'Imagick formát nezapsal.');
+        if ($heic && ($error = $this->heicError($bytes)) !== null) {
+            self::assertSame(MergeSource::DAMAGED, $this->single('foto', $bytes)['reason'], 'Nečitelná fotka dostane oddělovací stranu.');
+            self::markTestSkipped('Imagick na tomto serveru nemá dekodér HEVC: ' . $error);
+        }
         $this->requirePoppler();
         $result = $this->merge([$this->document('0001-X', ['foto' => $bytes])], $limits);
         self::assertNull($result['files']['0001-X/foto']['reason']);
@@ -917,6 +961,13 @@ final class DocumentMergeServiceTest extends TestCase
     private function checkDamagedImages(): void
     {
         $setting = ini_get('gd.jpeg_ignore_warning');
+        // Hotový soubor nezávisí na knihovně, která zapisuje JPEG. Systémová libgd vrátí v obou případech obrázek a vadu jen ohlásí varováním.
+        $fixed = (string) file_get_contents(dirname(__DIR__, 4) . '/Fixtures/Imaging/restart-markers.jpg');
+        $middle = strpos($fixed, "\xFF\x00", intdiv(strlen($fixed), 2));
+        self::assertIsInt($middle);
+        self::assertSame(['část obrázku, soubor je poškozený'], $this->single('a.jpg', substr_replace($fixed, "\xD9", $middle + 1, 1))['missing'], 'předčasný konec');
+        self::assertSame(['možná část obrázku, soubor není v pořádku'], $this->single('a.jpg', substr_replace($fixed, str_repeat("\0", 600), (int) strpos($fixed, "\xFF\xD3") + 2, 600))['missing'], 'vynulovaná data');
+        self::assertSame([], $this->single('a.jpg', $fixed)['missing'], 'zdravý soubor');
         $image = imagecreatetruecolor(320, 320);
         mt_srand(1);
         for ($i = 0; $i < 6400; $i++) {
@@ -1211,6 +1262,20 @@ final class DocumentMergeServiceTest extends TestCase
         self::assertCount(2, $result['parts']);
         self::assertStringContainsString('stejný soubor jako 0001-A/a.pdf, je jen tam (podklady-1.pdf)', $this->texts($result['parts'][1]['path'])[1]);
         self::assertSame([1, 2, 1], [$result['files']['0001-A/a.pdf']['part'], $result['files']['0002-B/b.pdf']['part'], $result['files']['0002-B/spolecny.pdf']['part']]);
+    }
+
+    /** Chybí-li dekodér, vrátí hlášení Imagicku. Jiná chyba čtení není vlastnost serveru a test má selhat. */
+    private function heicError(string $bytes): ?string
+    {
+        file_put_contents($path = $this->in . '/zkouska', $bytes);
+        try {
+            (new \Imagick('heic:' . $path))->clear();
+            return null;
+        } catch (\ImagickException $e) {
+            return preg_match('/unsupported codec|no decode delegate/i', $e->getMessage()) === 1 ? $e->getMessage() : null;
+        } finally {
+            unlink($path);
+        }
     }
 
     /** Vstup z Imagicku; bez něj prázdný a test se přeskočí. */
