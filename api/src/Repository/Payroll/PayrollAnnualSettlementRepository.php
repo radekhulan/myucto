@@ -485,6 +485,15 @@ final class PayrollAnnualSettlementRepository
         return ['requests' => $requests, 'outcomes' => $outcomes];
     }
 
+    private function assertNotSettled(int $supplierId, int $employeeId, int $taxYear): void
+    {
+        if ($this->findOutcome($supplierId, $employeeId, $taxYear, true) !== null) {
+            throw new \DomainException(
+                'Roční zúčtování už proběhlo. Změna podkladů by jeho výsledek nezměnila, proto se neuložila.',
+            );
+        }
+    }
+
     public function findOutcome(
         int $supplierId,
         int $employeeId,
@@ -778,6 +787,20 @@ final class PayrollAnnualSettlementRepository
         };
         if ($state === 'request_undecided') {
             $filterParams[] = sprintf('%04d-01-01', $taxYear);
+        } elseif (in_array($state, ['all', 'unsettled'], true) && $employeeIds === []) {
+            // Kdo u firmy v roce nepracoval, nemá zde co zúčtovat (§ 38ch odst. 1
+            // ZDP žádá posledního plátce toho roku). V seznamu zůstane, kdo už má
+            // zapsanou odpověď nebo nemá založený žádný vztah.
+            $conditions .= ' AND (request.id IS NOT NULL OR outcome.id IS NOT NULL OR NOT EXISTS (
+                SELECT 1 FROM payroll_employments any_employment
+                 WHERE any_employment.supplier_id = employee.supplier_id
+                   AND any_employment.employee_id = employee.id) OR EXISTS (
+                SELECT 1 FROM payroll_employments year_employment
+                 WHERE year_employment.supplier_id = employee.supplier_id
+                   AND year_employment.employee_id = employee.id
+                   AND year_employment.start_date <= ?
+                   AND (year_employment.end_date IS NULL OR year_employment.end_date >= ?)))';
+            array_push($filterParams, sprintf('%04d-12-31', $taxYear), sprintf('%04d-01-01', $taxYear));
         }
         $employeeIds = array_values(array_unique(array_filter(
             array_map('intval', $employeeIds),
@@ -1004,6 +1027,7 @@ final class PayrollAnnualSettlementRepository
                 'Přepis potvrzení od jiných plátců musí běžet v transakci.',
             );
         }
+        $this->assertNotSettled($supplierId, $employeeId, $taxYear);
 
         $delete = $pdo->prepare(
             'DELETE FROM payroll_annual_settlement_certificates
@@ -1171,6 +1195,7 @@ final class PayrollAnnualSettlementRepository
                 'Přepis ročních nároků musí běžet v transakci.',
             );
         }
+        $this->assertNotSettled($supplierId, $employeeId, $taxYear);
 
         foreach ([
             'payroll_annual_settlement_deductions',

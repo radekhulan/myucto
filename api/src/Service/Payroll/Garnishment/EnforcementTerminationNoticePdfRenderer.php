@@ -15,7 +15,7 @@ use Twig\Loader\FilesystemLoader;
 /** PDF oznámení o skončení pracovního poměru povinného (§ 295 odst. 2 o. s. ř.). */
 final class EnforcementTerminationNoticePdfRenderer
 {
-    public const VERSION = 'mz-enforcement-termination-notice-2026-v1';
+    public const VERSION = 'mz-enforcement-termination-notice-2026-v2';
 
     private const CATEGORY_LABELS = [
         'current_maintenance' => 'běžné výživné',

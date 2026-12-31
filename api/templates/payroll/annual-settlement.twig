@@ -81,7 +81,7 @@
 <h1>Výpočet daně a roční zúčtování záloh a daňového zvýhodnění</h1>
 <p class="meta">
     Zdaňovací období {{ tax_year }} · § 38ch zákona č. 586/1992 Sb., o daních z příjmů ·
-    provedeno {{ settled_on }} · uzavřených měsíců: {{ completed_months }}
+    provedeno {{ settled_on|cz_date }} · uzavřených měsíců: {{ completed_months }}
 </p>
 
 <div class="box">
@@ -296,8 +296,7 @@
 </div>
 
 <p class="meta">
-    Otisk zdrojového snapshotu: {{ source_snapshot_sha256 }} ·
-    verze šablony {{ renderer_version }}
+    Kontrolní otisk: {{ source_snapshot_sha256 }}
 </p>
 </body>
 </html>

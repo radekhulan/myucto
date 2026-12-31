@@ -216,6 +216,41 @@ final class PayrollAnnualSettlementListPaginationTest extends TestCase
         self::assertSame(0, $settled['total']);
     }
 
+    public function testWhoDidNotWorkHereInTheYearIsNotListed(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare('INSERT INTO payroll_offices (supplier_id, code, name, is_active) VALUES (?, "ROK", "Syntetická účtárna", 1)')
+            ->execute([$this->supplierId]);
+        $office = (int) $pdo->lastInsertId();
+        $ids = [];
+        foreach ([
+            'later' => [sprintf('%04d-01-04', self::YEAR + 1), null, false],
+            'before' => [sprintf('%04d-01-01', self::YEAR - 2), sprintf('%04d-12-31', self::YEAR - 1), false],
+            'lastDay' => [sprintf('%04d-12-31', self::YEAR), null, false],
+            'firstDay' => [sprintf('%04d-01-01', self::YEAR - 1), sprintf('%04d-01-01', self::YEAR), false],
+            'answered' => [sprintf('%04d-01-04', self::YEAR + 1), null, true],
+        ] as $case => [$start, $end, $requested]) {
+            $ids[$case] = $this->seedEmployee(null, $requested);
+            $pdo->prepare(
+                'INSERT INTO payroll_employments
+                    (supplier_id, employee_id, office_id, code, relation_type, status, start_date, actual_start_date, end_date, is_primary)
+                 VALUES (?, ?, ?, ?, "employment", ?, ?, ?, ?, 1)'
+            )->execute([$this->supplierId, $ids[$case], $office, $case, $end === null ? 'active' : 'ended', $start, $start, $end]);
+        }
+
+        foreach (['all', 'unsettled'] as $state) {
+            self::assertEqualsCanonicalizing(
+                [$ids['lastDay'], $ids['firstDay'], $ids['answered']],
+                $this->ids($this->repository->listForYear($this->supplierId, self::YEAR, 100, 0, '', $state)),
+                $state,
+            );
+        }
+        self::assertSame(
+            [$ids['later']],
+            $this->ids($this->repository->listForYear($this->supplierId, self::YEAR, 100, 0, '', 'all', [$ids['later']])),
+        );
+    }
+
     public function testUnknownStateIsRejected(): void
     {
         $this->expectException(\InvalidArgumentException::class);

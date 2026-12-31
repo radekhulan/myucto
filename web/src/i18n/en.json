@@ -8110,6 +8110,10 @@
       "open_person": "Open employee record"
     },
     "annual_settlement": {
+      "settle_confirm": "Perform the {year} annual settlement for {name}? {amount} will be refunded. The settlement is performed once and cannot be cancelled or recalculated in the application afterwards, so check the supporting data first.",
+      "settle_confirm_submit": "Perform settlement",
+      "locked_after_settlement": "The settlement has been performed. Certificates from other payers and annually claimed items are therefore read-only.",
+      "row_withheld_advances": "Total advances withheld",
       "unsaved_changes": "Save changes before settling. The preview will then be recalculated.",
       "title": "Annual tax settlement",
       "subtitle": "Annual settlement of tax advances and the child tax benefit under Section 38ch of the Czech Income Tax Act.",
@@ -8132,7 +8136,7 @@
         "action": "Settle all requesters",
         "running": "Settling requesters…",
         "running_hint": "A bulk settlement for this year is running; wait until it finishes.",
-        "confirm": "Perform the annual settlement for {year} for every employee who asked for it? Anyone with missing documents is skipped and you will see why.",
+        "confirm": "Perform the annual settlement for {year} for every employee who asked for it? Anyone with missing documents is skipped and you will see why. A performed settlement cannot be cancelled or recalculated in the application.",
         "queued": "Settlement queued for requesters: {count}. It runs on the server, you may close this page.",
         "enqueue_failed": "The bulk settlement could not be queued.",
         "poll_failed": "The bulk settlement progress could not be loaded.",

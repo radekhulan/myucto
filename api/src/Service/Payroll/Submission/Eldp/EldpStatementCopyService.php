@@ -32,7 +32,7 @@ use Twig\Loader\FilesystemLoader;
  */
 final class EldpStatementCopyService
 {
-    public const VERSION = 'mz-eldp-copy-2026-v1';
+    public const VERSION = 'mz-eldp-copy-2026-v2';
 
     public const VARIANT_EMPLOYEE = 'employee';
     public const VARIANT_EMPLOYER = 'employer';

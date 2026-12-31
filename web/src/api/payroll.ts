@@ -7235,6 +7235,7 @@ export interface PayrollAnnualSettlementResult {
 }
 
 export interface PayrollAnnualSettlementTrace {
+  total_advance_tax_minor_units?: number
   non_taxable?: {
     donation?: {
       claimed_minor_units: number

@@ -8110,6 +8110,10 @@
       "open_person": "Otevřít kartu zaměstnance"
     },
     "annual_settlement": {
+      "settle_confirm": "Provést {name} roční zúčtování za rok {year}? Vrátí se {amount}. Zúčtování se provádí jednou a po provedení už ho v aplikaci nelze zrušit ani přepočítat, proto si nejdřív zkontrolujte podklady.",
+      "settle_confirm_submit": "Provést zúčtování",
+      "locked_after_settlement": "Zúčtování je provedené. Potvrzení od jiných plátců a ročně uplatňované položky jsou proto jen ke čtení.",
+      "row_withheld_advances": "Úhrn sražených záloh",
       "unsaved_changes": "Před zúčtováním uložte změny. Náhled se pak přepočítá.",
       "title": "Roční zúčtování záloh",
       "subtitle": "Výpočet daně a roční zúčtování záloh a daňového zvýhodnění podle § 38ch zákona o daních z příjmů.",
@@ -8132,7 +8136,7 @@
         "action": "Provést zúčtování všem žadatelům",
         "running": "Zúčtování žadatelů běží…",
         "running_hint": "Hromadné zúčtování za tento rok právě běží, počkejte na jeho dokončení.",
-        "confirm": "Provést roční zúčtování za rok {year} všem zaměstnancům, kteří o něj požádali? U koho chybí podklady, ten se přeskočí a uvidíte proč.",
+        "confirm": "Provést roční zúčtování za rok {year} všem zaměstnancům, kteří o něj požádali? U koho chybí podklady, ten se přeskočí a uvidíte proč. Provedené zúčtování už v aplikaci nelze zrušit ani přepočítat.",
         "queued": "Zúčtování zařazeno pro žadatele: {count}. Běží na serveru, stránku můžete zavřít.",
         "enqueue_failed": "Hromadné zúčtování se nepodařilo zařadit.",
         "poll_failed": "Průběh hromadného zúčtování se nepodařilo načíst.",

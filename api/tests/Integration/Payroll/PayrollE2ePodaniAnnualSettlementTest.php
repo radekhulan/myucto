@@ -216,6 +216,17 @@ final class PayrollE2ePodaniAnnualSettlementTest extends TestCase
             'settled_on' => $settledOn,
         ], $this->actors[0]);
         self::assertTrue($stored['created']);
+        foreach ([
+            fn () => $settlements->replaceCertificates($this->supplierId, $employeeId, self::YEAR, [], $this->actors[0]),
+            fn () => $settlements->replaceAnnualClaims($this->supplierId, $employeeId, self::YEAR, [], null, $this->actors[0]),
+        ] as $change) {
+            try {
+                $change();
+                self::fail('Podklady provedeného zúčtování šly změnit.');
+            } catch (\DomainException $exception) {
+                self::assertStringContainsString('Roční zúčtování už proběhlo.', $exception->getMessage());
+            }
+        }
     }
 
     /**

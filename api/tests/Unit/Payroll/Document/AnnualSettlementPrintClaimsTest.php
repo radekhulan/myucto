@@ -139,7 +139,7 @@ final class AnnualSettlementPrintClaimsTest extends TestCase
 
         $artifact = (new AnnualSettlementPdfRenderer())->render($document);
         self::assertStringStartsWith('%PDF', $artifact->bytes);
-        self::assertSame('mz-25-annual-settlement-v3', AnnualSettlementPdfRenderer::VERSION);
+        self::assertSame('mz-25-annual-settlement-v4', AnnualSettlementPdfRenderer::VERSION);
     }
 
     public function testBaseAfterDeductionsMustMatchRoundedBase(): void
