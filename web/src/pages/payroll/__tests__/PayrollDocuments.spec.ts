@@ -1192,7 +1192,7 @@ describe('PayrollDocuments', () => {
   ])('po odeslání ukáže skutečný stav odkazu %o', async (overrides, expected) => {
     m.documentSecureLinks.mockResolvedValueOnce([{
       id: 5, document_id: 21, employee_id: 31, recipient_masked: 'te***@example.com',
-      dispatch_state: 'pending', attempt_count: 0, last_error_code: null,
+      attempt_count: 0, last_error_code: null,
       expires_at: '2026-08-08 00:00:00', sent_at: null, revoked_at: null,
       first_downloaded_at: null, last_downloaded_at: null, download_count: 0, is_live: true,
       ...overrides,

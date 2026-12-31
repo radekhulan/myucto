@@ -39,7 +39,7 @@ const base = 'http://127.0.0.1:19867'
         await confirmation.click()
         const result = content.locator('[data-test="health-prepare-bulk-result"]')
         await result.waitFor()
-        assert.match(await result.innerText(), /prošlo kontrolou podle XSD/)
+        assert.match(await result.innerText(), /prošlo ověřením podle předepsaného schématu/)
         const xmlDownload = page.waitForEvent('download')
         await content.locator('[data-test="health-prepare-bulk-download"]').click()
         const xml = await xmlDownload

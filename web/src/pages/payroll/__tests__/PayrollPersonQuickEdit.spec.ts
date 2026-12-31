@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   PayrollEmployment,
@@ -612,7 +612,8 @@ describe('PayrollPersonQuickEdit', () => {
     await flushPromises()
     await wrapper.get('[data-test="start-quick-edit"]').trigger('click')
     await wrapper.get('[data-test="quick-birth-place"]').setValue('Olomouc')
-    wrapper.getComponent('[data-test="quick-citizenship"]').vm.$emit('update:modelValue', 'CZ')
+    const citizenship = wrapper.getComponent('[data-test="quick-citizenship"]') as unknown as VueWrapper
+    citizenship.vm.$emit('update:modelValue', 'CZ')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 

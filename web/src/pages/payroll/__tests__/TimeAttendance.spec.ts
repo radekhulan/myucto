@@ -2118,8 +2118,7 @@ describe('TimeAttendance — měsíční mřížka', () => {
   it('vyplnění nezapíše hodiny před nástupem a tyto dny zamkne', async () => {
     m.routeQuery = { period: '2027-01' }
     const page = gridPage(['Nováček'])
-    page.items[0].employment.start_date = '2027-01-04'
-    page.items[0].employment.actual_start_date = '2027-01-04'
+    Object.assign(page.items[0].employment, { start_date: '2027-01-04', actual_start_date: '2027-01-04' })
     m.timeMonth.mockResolvedValue(page)
     m.absencesPage.mockResolvedValue({ absences: [], total: 0, limit: 200, offset: 0 })
     const wrapper = mount(TimeAttendance, GRID_MOUNT)

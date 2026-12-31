@@ -1016,7 +1016,7 @@ describe('PayrollQuickInputs', () => {
           replaced_minutes_by_title: { vacation: 480 },
           amount_minor: 4_009_100,
         },
-        inputs: { ...fixture().inputs, base: { id: 71, row_version: 1, status: 'approved' } },
+        inputs: { ...fixture().inputs, base: inputRef('approved') },
       })],
     }))
 
@@ -1027,7 +1027,7 @@ describe('PayrollQuickInputs', () => {
     await wrapper.get('[data-testid="quick-base-reduce-12"]').trigger('click')
     expect(wrapper.get('[data-testid="quick-base-12"]').element).toHaveProperty('value', '40091,00')
     expect(wrapper.find('[data-testid="quick-base-unreduced-12"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="quick-base-proration-12"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="quick-base-proration-12"]').exists()).toBe(true)
   })
 
   it('keeps the base explanation away when the month has no absence', async () => {
@@ -1682,7 +1682,7 @@ describe('PayrollQuickInputs', () => {
 
 
   it('náhled přesčasu před uložením i po něm odpovídá výpočtu podle § 114 odst. 1 ZP', async () => {
-    const overtime = {
+    const overtime: Partial<PayrollQuickInputRow> = {
       base_amount_minor: 2_800_000,
       bonus_amount_minor: 0,
       overtime_mode: 'hours',
