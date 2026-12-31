@@ -9,6 +9,7 @@ use MyInvoice\Repository\Payroll\PayrollAnnualDocumentRepository;
 use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\Codebook\HealthInsurers;
 use MyInvoice\Service\Payroll\Component\PayrollExemptIncomeSplit;
+use MyInvoice\Service\Payroll\IncomeTax\TaxResidence;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Run\PayrollMonthlyHolidayCompensation;
 use MyInvoice\Service\Payroll\Security\PayrollRevealPurpose;
@@ -18,7 +19,7 @@ use PDO;
 
 final class PayrollSheetSnapshotBuilder
 {
-    public const SCHEMA_VERSION = 'payroll-sheet-document.v6';
+    public const SCHEMA_VERSION = 'payroll-sheet-document.v7';
     public const PURPOSE = 'payroll_sheet';
 
     /**
@@ -65,12 +66,16 @@ final class PayrollSheetSnapshotBuilder
      * i za rok, ve kterém MyÚčto zatím nic nespočítalo a všechny měsíce jsou
      * převzaté.
      *
+     * Mapování v8 doplňuje § 38j odst. 2 písm. d) — osoby a důvody uznání slev
+     * ({@see PayrollSheetTaxReliefs}) — a u daňového nerezidenta údaje podle
+     * písm. b).
+     *
      * Verze je součástí zdrojového manifestu, takže se pro tytéž zdrojové revize
      * NENAJDE dřívější revize a doklad se vydá jako DALŠÍ revize v řetězu.
      * Existující revize ani její archivované PDF se tím nemění — což je jediná
      * přípustná cesta, protože roční revize jsou append-only a kotvené otiskem.
      */
-    public const MAPPING_VERSION = 'payroll-sheet-mapping.v7';
+    public const MAPPING_VERSION = 'payroll-sheet-mapping.v8';
 
     /**
      * Snapshoty vydané pod starším mapováním zůstávají čitelné. Nedopočítávají
@@ -83,6 +88,7 @@ final class PayrollSheetSnapshotBuilder
     private const SCHEMA_VERSION_V3 = 'payroll-sheet-document.v3';
     private const SCHEMA_VERSION_V4 = 'payroll-sheet-document.v4';
     private const SCHEMA_VERSION_V5 = 'payroll-sheet-document.v5';
+    private const SCHEMA_VERSION_V6 = 'payroll-sheet-document.v6';
 
     private const SUPPORTED_SCHEMA_VERSIONS = [
         self::SCHEMA_VERSION_V1,
@@ -90,6 +96,7 @@ final class PayrollSheetSnapshotBuilder
         self::SCHEMA_VERSION_V3,
         self::SCHEMA_VERSION_V4,
         self::SCHEMA_VERSION_V5,
+        self::SCHEMA_VERSION_V6,
         self::SCHEMA_VERSION,
     ];
 
@@ -111,6 +118,7 @@ final class PayrollSheetSnapshotBuilder
         private readonly SecretEncryption $encryption,
         private readonly PayrollCarriedOverPeriodReader $carriedOverPeriods,
         private readonly PayrollSheetTakenOverMonthsReader $takenOverMonths,
+        private readonly PayrollSheetTaxReliefs $taxReliefs,
     ) {}
 
     /**
@@ -148,9 +156,10 @@ final class PayrollSheetSnapshotBuilder
             $months = [];
             $manifestSources = [];
             $details = [];
+            $incomeTax = [];
             $employments = $this->currentEmployments($supplierId, $employeeId);
         } else {
-            [$months, $manifestSources, $employments, $details] = $this->months($sources, $employeeId);
+            [$months, $manifestSources, $employments, $details, $incomeTax] = $this->months($sources, $employeeId);
         }
         $ownMonths = array_map(static fn (PayrollSheetMonth $month): int => $month->month, $months);
         // Měsíc, který MyÚčto spočítalo, má přednost před převzatým úhrnem —
@@ -190,10 +199,18 @@ final class PayrollSheetSnapshotBuilder
             'annual-payroll-employer-v1',
             $supplierId,
         );
-        [$settlement, $settlementEvidence] = $this->annualSettlement(
+        [$settlement, $settlementEvidence, $settlementSnapshot] = $this->annualSettlement(
             $supplierId,
             $employeeId,
             $taxYear,
+        );
+        $taxReliefs = $this->taxReliefs->build(
+            $supplierId,
+            $employeeId,
+            (string) $profile['name'],
+            (string) $profile['identifier_value'],
+            $incomeTax,
+            $settlementSnapshot,
         );
         // Roční zúčtování se provádí až po posledním měsíci, takže mzdový list
         // vydaný dřív ho nést nemůže. Do manifestu proto patří — jinak by se
@@ -212,6 +229,11 @@ final class PayrollSheetSnapshotBuilder
                 'settlement' => $settlement,
                 'evidence' => $settlementEvidence,
             ])),
+            'tax_reliefs_hash' => $this->sensitiveData->keyedFingerprint(
+                CanonicalJson::encode($taxReliefs),
+                'annual-payroll-tax-reliefs-v1',
+                $supplierId,
+            ),
             'sources' => $manifestSources,
             // Otisk verze počátečního stavu: oprava převzatých čísel musí
             // vydat DALŠÍ revizi, ne vrátit původní se starými úhrny.
@@ -247,6 +269,7 @@ final class PayrollSheetSnapshotBuilder
                 $details,
             )),
             'taken_over_months' => $takenOver,
+            'tax_reliefs' => $taxReliefs,
         ];
         $snapshotJson = CanonicalJson::encode($snapshot);
         $snapshotHash = $this->snapshotFingerprint($snapshotJson, $supplierId);
@@ -313,7 +336,8 @@ final class PayrollSheetSnapshotBuilder
      *     0:list<PayrollSheetMonth>,
      *     1:list<array<string,mixed>>,
      *     2:list<array<string,mixed>>,
-     *     3:array<int,PayrollFrozenMonthFacts>
+     *     3:array<int,PayrollFrozenMonthFacts>,
+     *     4:array<int,list<array<string,mixed>>>
      * }
      */
     private function months(array $sources, int $employeeId): array
@@ -322,6 +346,7 @@ final class PayrollSheetSnapshotBuilder
         $manifest = [];
         $employments = [];
         $details = [];
+        $incomeTax = [];
         foreach ($sources as $source) {
             $inputJson = $this->text($source, 'input_snapshot_json');
             $resultJson = $this->text($source, 'result_snapshot_json');
@@ -365,10 +390,12 @@ final class PayrollSheetSnapshotBuilder
                 $employeeId,
                 $employments,
             );
-            $facts = PayrollFrozenMonthFacts::fromFrozen(
-                $this->frozenInputPerson($inputRoot, $employeeId),
-                $storedPerson,
-            );
+            $frozenPerson = $this->frozenInputPerson($inputRoot, $employeeId);
+            $taxEvidence = $frozenPerson['statutory_evidence']['income_tax'] ?? null;
+            if (is_array($taxEvidence)) {
+                $incomeTax[$monthNumber][] = $taxEvidence;
+            }
+            $facts = PayrollFrozenMonthFacts::fromFrozen($frozenPerson, $storedPerson);
             $details[$monthNumber] = isset($details[$monthNumber])
                 ? PayrollFrozenMonthFacts::merge($details[$monthNumber], $facts)
                 : $facts;
@@ -444,7 +471,7 @@ final class PayrollSheetSnapshotBuilder
                 <=> [$right['start_date'], $right['code']],
         );
         ksort($details, SORT_NUMERIC);
-        return [$result, $manifest, array_values($employments), $details];
+        return [$result, $manifest, array_values($employments), $details, $incomeTax];
     }
 
     /**
@@ -739,7 +766,7 @@ final class PayrollSheetSnapshotBuilder
             throw new \DomainException('Zaměstnanec mzdového listu neexistuje.');
         }
         $identities = $this->db->pdo()->prepare(
-            'SELECT id, full_name, birth_surname, effective_from, effective_to
+            'SELECT id, full_name, last_name, birth_surname, effective_from, effective_to
                FROM payroll_person_identity_history
               WHERE supplier_id = ? AND employee_id = ?
                 AND effective_from <= ?
@@ -756,7 +783,9 @@ final class PayrollSheetSnapshotBuilder
         $names = [];
         foreach ($identityRows as $identity) {
             foreach ([$identity['full_name'] ?? null, $identity['birth_surname'] ?? null] as $name) {
-                if (is_string($name) && trim($name) !== '') {
+                if (is_string($name) && trim($name) !== ''
+                    && trim($name) !== trim((string) ($currentIdentity['last_name'] ?? ''))
+                ) {
                     $names[trim($name)] = true;
                 }
             }
@@ -778,11 +807,6 @@ final class PayrollSheetSnapshotBuilder
         $addressRow = $address->fetch(PDO::FETCH_ASSOC);
         if (!is_array($addressRow)) {
             throw new \DomainException('Pro mzdový list chybí účinná adresa bydliště.');
-        }
-        if (($addressRow['country_code'] ?? null) !== 'CZ') {
-            throw new \DomainException(
-                'Mzdový list nerezidenta vyžaduje rozšířenou identitu dokladu a státu.',
-            );
         }
         $identifier = $this->db->pdo()->prepare(
             'SELECT id, identifier_type, value_ciphertext
@@ -828,6 +852,7 @@ final class PayrollSheetSnapshotBuilder
             : null;
 
         return [
+            'nonresident' => $this->nonresidentIdentity($supplierId, $employeeId, $from, $to),
             'name' => (string) $currentIdentity['full_name'],
             'birth_date' => is_string($employeeRow['birth_date'] ?? null)
                 ? (new \DateTimeImmutable((string) $employeeRow['birth_date']))->format('d.m.Y')
@@ -841,6 +866,53 @@ final class PayrollSheetSnapshotBuilder
                 trim((string) $addressRow['postal_code'] . ' ' . (string) $addressRow['city']),
                 (string) $addressRow['country_code'],
             ]),
+        ];
+    }
+
+    /**
+     * § 38j odst. 2 písm. b) ZDP: stát daňové rezidence a zahraniční daňové
+     * číslo. Číslo a typ dokladu totožnosti evidence nevede, na listu je pro ně
+     * místo k doplnění.
+     *
+     * @return array{country_code:string,tax_identifier:?string}|null
+     */
+    private function nonresidentIdentity(int $supplierId, int $employeeId, string $from, string $to): ?array
+    {
+        $residence = $this->db->pdo()->prepare(
+            'SELECT residence, country_code
+               FROM payroll_person_tax_residences
+              WHERE supplier_id = ? AND employee_id = ?
+                AND effective_from <= ?
+                AND (effective_to IS NULL OR effective_to >= ?)
+              ORDER BY effective_from DESC, id DESC
+              LIMIT 1'
+        );
+        $residence->execute([$supplierId, $employeeId, $to, $from]);
+        $row = $residence->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($row) || $row['residence'] !== TaxResidence::NonResident->value) {
+            return null;
+        }
+        $identifier = $this->db->pdo()->prepare(
+            'SELECT id, value_ciphertext
+               FROM payroll_person_identifiers
+              WHERE supplier_id = ? AND employee_id = ?
+                AND identifier_type = "foreign_tax_identifier"
+              LIMIT 1'
+        );
+        $identifier->execute([$supplierId, $employeeId]);
+        $identifierRow = $identifier->fetch(PDO::FETCH_ASSOC);
+
+        return [
+            'country_code' => (string) $row['country_code'],
+            'tax_identifier' => is_array($identifierRow)
+                ? $this->sensitiveData->reveal(
+                    (string) $identifierRow['value_ciphertext'],
+                    PayrollSensitiveField::PERSONAL_IDENTIFIER,
+                    $supplierId,
+                    (int) $identifierRow['id'],
+                    PayrollRevealPurpose::DOCUMENT_PAYROLL_SHEET,
+                )
+                : null,
         ];
     }
 
@@ -916,6 +988,7 @@ final class PayrollSheetSnapshotBuilder
                 self::SCHEMA_VERSION_V3,
                 self::SCHEMA_VERSION_V4,
                 self::SCHEMA_VERSION_V5,
+                self::SCHEMA_VERSION_V6,
                 self::SCHEMA_VERSION,
             ],
             true,
@@ -928,13 +1001,14 @@ final class PayrollSheetSnapshotBuilder
         // vydané revize a rozdíl v něm už není z čeho dopočítat.
         $creditDetail = in_array(
             $schemaVersion,
-            [self::SCHEMA_VERSION_V4, self::SCHEMA_VERSION_V5, self::SCHEMA_VERSION],
+            [self::SCHEMA_VERSION_V4, self::SCHEMA_VERSION_V5, self::SCHEMA_VERSION_V6, self::SCHEMA_VERSION],
             true,
         )
             ? PayrollSheetMonth::CREDIT_DETAIL_APPLIED
             : PayrollSheetMonth::CREDIT_DETAIL_CLAIMED;
-        $sinceV5 = in_array($schemaVersion, [self::SCHEMA_VERSION_V5, self::SCHEMA_VERSION], true);
-        $sinceV6 = $schemaVersion === self::SCHEMA_VERSION;
+        $sinceV6 = in_array($schemaVersion, [self::SCHEMA_VERSION_V6, self::SCHEMA_VERSION], true);
+        $sinceV5 = $sinceV6 || $schemaVersion === self::SCHEMA_VERSION_V5;
+        $sinceV7 = $schemaVersion === self::SCHEMA_VERSION;
         $employer = $this->object($snapshot['employer'] ?? null, 'employer');
         $employee = $this->object($snapshot['employee'] ?? null, 'employee');
         $months = [];
@@ -1044,7 +1118,9 @@ final class PayrollSheetSnapshotBuilder
             [
                 'birth_date' => is_string($employee['birth_date'] ?? null) ? $employee['birth_date'] : null,
                 'health_insurer' => is_string($employee['health_insurer'] ?? null) ? $employee['health_insurer'] : null,
+                'nonresident' => is_array($employee['nonresident'] ?? null) ? $employee['nonresident'] : null,
             ],
+            $sinceV7 ? $this->list($snapshot['tax_reliefs'] ?? null, 'tax_reliefs') : null,
         );
     }
 
@@ -1074,7 +1150,7 @@ final class PayrollSheetSnapshotBuilder
      * vrací se `null` a doklad to pojmenuje jako chybějící podklad, ne jako
      * „nepožádal".
      *
-     * @return array{0:?array<string,mixed>,1:?array<string,string>}
+     * @return array{0:?array<string,mixed>,1:?array<string,string>,2:?array<string,mixed>}
      */
     private function annualSettlement(
         int $supplierId,
@@ -1089,7 +1165,7 @@ final class PayrollSheetSnapshotBuilder
         );
         $evidence = $this->annualSettlementEvidence($supplierId, $employeeId, $taxYear);
         if ($revision === null) {
-            return [null, $evidence];
+            return [null, $evidence, null];
         }
 
         $snapshot = $this->decryptAnnualSnapshot(
@@ -1147,7 +1223,7 @@ final class PayrollSheetSnapshotBuilder
                 $this->integer($result, 'settlement_difference_minor_units'),
             'payable_minor_units' => $this->nonNegativeInt($result, 'payable_minor_units'),
             'outcome' => $this->text($result, 'outcome'),
-        ], $evidence];
+        ], $evidence, $snapshot];
     }
 
     /** @return ?array<string,string> */

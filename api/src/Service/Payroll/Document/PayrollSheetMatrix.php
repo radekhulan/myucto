@@ -21,6 +21,17 @@ final class PayrollSheetMatrix
 {
     private const NOT_RECORDED = 'neevidováno';
 
+    private const COMPONENT_GROUPS = [
+        'base_wage' => 'Základní mzda',
+        'bonuses' => 'Prémie a odměny',
+        'overtime_pay' => 'Přesčasy',
+        'vacation_pay' => 'Náhrada za dovolenou',
+        'compensations' => 'Ostatní náhrady mzdy',
+        'meal_allowance' => 'Stravenkový paušál',
+        'reimbursements' => 'Nezdanitelné náhrady',
+        'other' => 'Ostatní složky',
+    ];
+
     /**
      * @return list<array{title:string,rows:list<array{label:string,cells:list<string>,total:string,strong:bool}>}>
      */
@@ -57,40 +68,41 @@ final class PayrollSheetMatrix
         ], $own, $taken, true);
 
         $componentRows = [];
-        $labels = [];
-        foreach ($details as $facts) {
-            foreach ($facts->componentsByLabel() as $component) {
-                $labels[$component['label']] = true;
+        foreach (self::COMPONENT_GROUPS as $key => $label) {
+            $names = [];
+            foreach ($details as $facts) {
+                foreach ($facts->components as $component) {
+                    if ($component['group'] === $key) {
+                        $names[$component['label']] = true;
+                    }
+                }
             }
-        }
-        foreach (array_keys($labels) as $label) {
-            $componentRows[] = [
-                '  ' . $label,
-                'money',
-                static function (PayrollSheetMonth $m) use ($details, $label): ?int {
-                    if (!isset($details[$m->month])) {
-                        return null;
-                    }
-                    foreach ($details[$m->month]->componentsByLabel() as $component) {
-                        if ($component['label'] === $label) {
-                            return $component['amount_minor_units'];
+            $componentRows[] = [$label, 'money', $group($key), null];
+            // Rozpad jen tam, kde skupinu tvoří víc složek; jinak by se táž
+            // částka vypsala dvakrát.
+            foreach (count($names) > 1 ? array_keys($names) : [] as $name) {
+                $componentRows[] = [
+                    '– z toho ' . $name,
+                    'money',
+                    static function (PayrollSheetMonth $m) use ($details, $key, $name): ?int {
+                        if (!isset($details[$m->month])) {
+                            return null;
                         }
-                    }
-                    return 0;
-                },
-                null,
-            ];
+                        $sum = 0;
+                        foreach ($details[$m->month]->components as $component) {
+                            if ($component['group'] === $key && $component['label'] === $name) {
+                                $sum += $component['amount_minor_units'];
+                            }
+                        }
+
+                        return $sum;
+                    },
+                    null,
+                ];
+            }
         }
         $sections[] = self::section('Mzdové údaje – složky mezd', [
             ['Průměrný výdělek (Kč/h)', 'rate', static fn (PayrollSheetMonth $m) => $details[$m->month]->averageHourlyMinorUnits ?? null, null],
-            ['Základní mzda', 'money', $group('base_wage'), null],
-            ['Prémie a odměny', 'money', $group('bonuses'), null],
-            ['Přesčasy', 'money', $group('overtime_pay'), null],
-            ['Náhrada za dovolenou', 'money', $group('vacation_pay'), null],
-            ['Ostatní náhrady mzdy', 'money', $group('compensations'), null],
-            ['Stravenkový paušál', 'money', $group('meal_allowance'), null],
-            ['Nezdanitelné náhrady', 'money', $group('reimbursements'), null],
-            ['Ostatní složky', 'money', $group('other'), null],
             ...$componentRows,
         ], $own, $taken, true);
 

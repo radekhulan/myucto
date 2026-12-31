@@ -15,7 +15,7 @@ use Twig\Loader\FilesystemLoader;
 final class PayrollSheetPdfRenderer
 {
     /** v5: sloupce po měsících 1–12 a Celkem, časové údaje, složky mezd a převzaté měsíce. */
-    public const VERSION = 'mz-16-payroll-sheet-v5';
+    public const VERSION = 'mz-16-payroll-sheet-v6';
 
     private ?Environment $twig = null;
 
@@ -99,6 +99,10 @@ final class PayrollSheetPdfRenderer
                     'strict_variables' => true,
                 ] + TwigCache::options('payroll'),
             );
+            $this->twig->addFilter(new \Twig\TwigFilter(
+                'cz_date',
+                static fn (string $date): string => (new \DateTimeImmutable($date))->format('j. n. Y'),
+            ));
             $this->twig->addFilter(new \Twig\TwigFilter(
                 'minor_money',
                 static function (int $minorUnits): string {

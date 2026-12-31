@@ -236,6 +236,7 @@ final class PayrollSheetChildBenefitTest extends TestCase
         }
         $snapshot = [
             'schema_version' => $schemaVersion,
+            'tax_reliefs' => [],
             'tax_year' => 2026,
             'employer' => [
                 'name' => 'Zaměstnavatel s.r.o.',

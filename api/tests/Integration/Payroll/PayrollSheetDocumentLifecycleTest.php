@@ -711,41 +711,35 @@ final class PayrollSheetDocumentLifecycleTest extends TestCase
     }
 
     /**
-     * Údaje § 38j odst. 2, které doklad nenese, musí být na dokladu POJMENOVANÉ.
-     *
-     * Prázdné místo se u kontroly čte jako nula. Doklad proto musí sám říct,
-     * že písm. d) (osoby a důvody uznání slev), písm. f) bod 8 (podíl nebo opce
-     * podle § 6 odst. 3) ani věta za bodem 8 (odměna člena orgánu u nerezidenta)
-     * v něm nejsou — a proč.
+     * § 38j odst. 2 písm. d) ZDP: osoba, její rodné číslo a důvod uznání slevy
+     * musí stát přímo na mzdovém listu.
      */
-    public function testTheSheetNamesTheDataItDoesNotCarry(): void
+    public function testTheSheetCarriesPersonsAndReasonsOfTaxReliefs(): void
     {
         $sheet = $this->buildSheet();
+        $reliefs = $sheet['document']->taxReliefs;
+        self::assertIsArray($reliefs);
+        self::assertSame(
+            [
+                'Základní sleva na poplatníka (§ 35ba odst. 1 písm. a), podepsané prohlášení',
+                'Daňové zvýhodnění na první dítě (§ 35c)',
+            ],
+            array_column($reliefs, 'reason'),
+        );
+        self::assertSame(['5–6', '5–6'], array_column($reliefs, 'months'));
+        self::assertSame('Syntetické Dítě', $reliefs[1]['person']);
+        self::assertSame('nar. 5. 3. 2020', $reliefs[1]['identifier']);
+
         $html = $this->renderer->renderHtml($sheet['document']);
+        self::assertStringContainsString($reliefs[1]['person'], $html);
+        self::assertStringContainsString($reliefs[1]['identifier'], $html);
+        self::assertStringContainsString('Pracovní poměr', $html);
+        self::assertStringContainsString('1. 2. 2026', $html);
+        self::assertStringNotContainsString('2026-02-01', $html);
+        self::assertStringNotContainsString('requested', $html);
+        self::assertStringContainsString('Zaměstnanec o ně požádal.', $html);
 
-        foreach ([
-            'písm. d)',
-            '§ 35ba',
-            '§ 15',
-            'f) bod 8',
-            '§ 6 odst. 3',
-            'člena orgánu',
-            'nerezident',
-            'neznamená nulu',
-        ] as $needle) {
-            self::assertStringContainsString($needle, mb_strtolower($html), sprintf(
-                'Doklad musí pojmenovat údaj, který nenese: chybí „%s".',
-                $needle,
-            ));
-        }
-
-        // Neprovedené zúčtování se pojmenuje i s doložením podmínek § 38ch.
-        self::assertStringContainsString('neprovedlo', $html);
-        self::assertStringContainsString('žádost „requested"', $html);
-
-        // Slovo „neevidováno" stojí i ve vysvětlivce; v ŘÁDCÍCH téhle revize
-        // ale být nesmí — všechny údaje eviduje.
-        self::assertSame(1, substr_count($html, 'neevidováno'));
+        self::assertStringNotContainsString('neevidováno', $html);
         self::assertStringNotContainsString('neúplné', $html);
 
         $hydrate = new \ReflectionMethod(PayrollSheetSnapshotBuilder::class, 'hydrate');
@@ -770,6 +764,52 @@ final class PayrollSheetDocumentLifecycleTest extends TestCase
             'Stav ročního zúčtování není evidován',
             $legacyHtml,
         );
+    }
+
+    public function testAChildWithoutALinkedPersonIsNotSilentlyLeftOut(): void
+    {
+        $builder = $this->container->get(\MyInvoice\Service\Payroll\Document\PayrollSheetTaxReliefs::class);
+        $reliefs = $builder->build($this->supplierId, $this->employeeId, 'Osoba', '000101/0009', [5 => [[
+            'declaration' => ['status' => 'signed'],
+            'child_claims' => [[
+                'child_reference' => 'DITE-1',
+                'child_order' => 1,
+                'evidence_status' => 'verified',
+            ]],
+        ]]], null);
+
+        self::assertCount(2, $reliefs);
+        self::assertSame('neuvedena, nárok má jen označení „DITE-1“', $reliefs[1]['person']);
+        self::assertSame('neuvedeno', $reliefs[1]['identifier']);
+    }
+
+    public function testEveryRelationTypeHasItsName(): void
+    {
+        $snapshot = $this->decryptedSnapshot((int) $this->buildSheet()['revision']['id']);
+        $hydrate = new \ReflectionMethod(PayrollSheetSnapshotBuilder::class, 'hydrate');
+        $types = $this->db->pdo()->query('SHOW COLUMNS FROM payroll_employments LIKE "relation_type"')
+            ->fetch(PDO::FETCH_ASSOC);
+        preg_match_all("/'([a-z_]+)'/", (string) $types['Type'], $matches);
+        self::assertNotEmpty($matches[1]);
+        foreach ($matches[1] as $type) {
+            $snapshot['employments'][0]['relation_type'] = $type;
+            $html = $this->renderer->renderHtml($hydrate->invoke($this->sheets, $snapshot, str_repeat('a', 64)));
+            self::assertStringNotContainsString(">{$type}<", $html);
+        }
+    }
+
+    public function testSheetIsIssuedForANonresidentLivingAbroad(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE payroll_person_addresses SET country_code = "SK" WHERE supplier_id = ? AND employee_id = ?')
+            ->execute([$this->supplierId, $this->employeeId]);
+        $pdo->prepare('UPDATE payroll_person_tax_residences SET residence = "non-resident", country_code = "SK" WHERE supplier_id = ? AND employee_id = ?')
+            ->execute([$this->supplierId, $this->employeeId]);
+
+        $html = $this->renderer->renderHtml($this->buildSheet()['document']);
+
+        self::assertStringContainsString('Daňový nerezident, stát SK', $html);
+        self::assertStringContainsString('Typ a číslo dokladu totožnosti', $html);
     }
 
     /**
@@ -1294,13 +1334,19 @@ final class PayrollSheetDocumentLifecycleTest extends TestCase
                      "document:taxpayer-credit")'
         )->execute([$this->supplierId, $this->employeeId]);
         $pdo->prepare(
+            'INSERT INTO payroll_dependants
+                (supplier_id, employee_id, relation, full_name, birth_date, existence_from)
+             VALUES (?, ?, "child_own", "Syntetické Dítě", "2020-03-05", "2020-03-05")'
+        )->execute([$this->supplierId, $this->employeeId]);
+        $dependantId = (int) $pdo->lastInsertId();
+        $pdo->prepare(
             'INSERT INTO payroll_person_tax_child_claims
                 (supplier_id, employee_id, child_reference, child_order, ztp_p,
                  evidence_status, shared_household_confirmed,
                  other_claimant_excluded, effective_from, evidence_reference)
-             VALUES (?, ?, "DITE-1", 1, 0, "verified", 1, 1, "2026-01-01",
+             VALUES (?, ?, ?, 1, 0, "verified", 1, 1, "2026-01-01",
                      "document:child-claim")'
-        )->execute([$this->supplierId, $this->employeeId]);
+        )->execute([$this->supplierId, $this->employeeId, 'dependant-' . $dependantId]);
         $pdo->prepare(
             'INSERT INTO payroll_person_health_coverage_history
                 (supplier_id, employee_id, jurisdiction, insurer_status,
