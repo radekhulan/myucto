@@ -1625,7 +1625,8 @@ final readonly class PayrollRegistrationSubmissionService
     /**
      * Živé základní podání (P1/A1) vztahu pro kartu po načtení: bez něj karta
      * po obnovení stránky nabízela „Připravit podání" znovu, i když přihláška
-     * už čekala ve frontě nebo odešla.
+     * už čekala ve frontě nebo odešla. Po odmítnutí vrací odmítnutou přihlášku,
+     * dokud ji nenahradí nová.
      *
      * @return array{
      *   submission_id:int,agenda_code:string,status:string,created_at:string,
@@ -1639,6 +1640,10 @@ final readonly class PayrollRegistrationSubmissionService
     ): ?array {
         $this->requireContext($supplierId, $employmentId, $environment);
         $live = $this->registrations->liveBaseRegistration(
+            $supplierId,
+            $environment,
+            $employmentId,
+        ) ?? $this->registrations->rejectedBaseRegistration(
             $supplierId,
             $environment,
             $employmentId,

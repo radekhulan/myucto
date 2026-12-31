@@ -461,6 +461,47 @@ final class PayrollRegistrationSubmissionRepository
         int $employmentId,
         ?string $agendaCode = null,
     ): ?array {
+        return $this->newestBaseRegistration(
+            $supplierId,
+            $environment,
+            $employmentId,
+            false,
+            $agendaCode,
+        );
+    }
+
+    /**
+     * Odmítnutá přihláška, po které ještě nevzniklo žádné další podání. Karta
+     * vztahu z ní pozná, že zaměstnanec přihlášený není a proč.
+     *
+     * @return array{
+     *   submission_id:int,agenda_code:string,status:string,created_at:string,
+     *   submitted_at:?string,source_snapshot_hash:string,period_start:?string
+     * }|null
+     */
+    public function rejectedBaseRegistration(
+        int $supplierId,
+        string $environment,
+        int $employmentId,
+    ): ?array {
+        $closed = $this->newestBaseRegistration($supplierId, $environment, $employmentId, true);
+
+        return $closed !== null && $closed['status'] === 'rejected' ? $closed : null;
+    }
+
+    /**
+     * @return array{
+     *   submission_id:int,agenda_code:string,status:string,created_at:string,
+     *   submitted_at:?string,source_snapshot_hash:string,period_start:?string
+     * }|null
+     */
+    private function newestBaseRegistration(
+        int $supplierId,
+        string $environment,
+        int $employmentId,
+        bool $closedOnly,
+        ?string $agendaCode = null,
+    ): ?array {
         $closed = self::BASE_REGISTRATION_CLOSED_STATUSES;
         $parameters = [
             $supplierId,
@@ -495,7 +536,7 @@ final class PayrollRegistrationSubmissionRepository
                 AND part.subject_reference = ?
                 AND part.source_entity_type = \'payroll_employment\'
                 AND part.agenda_code IN (\'PREZEC26\', \'REGZEC25\')
-                AND submission.status NOT IN ('
+                AND submission.status ' . ($closedOnly ? 'IN' : 'NOT IN') . ' ('
                 . implode(',', array_fill(0, count($closed), '?')) . ')'
                 . $agendaFilter . '
               ORDER BY submission.id DESC

@@ -1499,6 +1499,14 @@ const registrationInQueue = computed(() => submission.value === null
   && currentRegistration.value !== null
   && !currentRegistration.value.sent)
 
+/** ČSSZ přihlášku odmítla a nová zatím nevznikla: zaměstnanec přihlášený není. */
+const registrationRejected = computed(() => currentRegistration.value?.status === 'rejected')
+
+const currentRegistrationKind = computed(() => {
+  if (registrationRejected.value) return 'rejected'
+  return currentRegistration.value?.sent ? 'sent' : 'ready'
+})
+
 const currentRegistrationStatus = computed(() => {
   const status = currentRegistration.value?.status ?? ''
   const key = `payroll.submissions.overview.status.${status}`
@@ -1536,6 +1544,9 @@ const deadline = computed(
 const transportAttempt = computed<PayrollJmhzTransportAttempt | null>(
   () => transport.value?.attempt ?? null,
 )
+
+const alreadySent = computed(() => transportAttempt.value !== null
+  && ['sent', 'awaiting_protocol', 'completed', 'possibly_delivered'].includes(transportAttempt.value.status))
 
 const canPoll = computed(
   () => transportAttempt.value?.status === 'awaiting_protocol',
@@ -2227,6 +2238,8 @@ async function openA1ProfileFromError(): Promise<void> {
     ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
+const resultAnchor = ref<HTMLElement | null>(null)
+
 async function run(action: 'preview' | 'prepare'): Promise<void> {
   busy.value = true
   error.value = ''
@@ -2325,6 +2338,11 @@ async function run(action: 'preview' | 'prepare'): Promise<void> {
       )
   } finally {
     busy.value = false
+  }
+  // Mezi tlačítkem a výsledkem může být otevřený dlouhý formulář přihlášky.
+  if (a1ProfileOpen.value) {
+    await nextTick()
+    resultAnchor.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
   }
 }
 
@@ -2581,14 +2599,16 @@ async function copyXml(): Promise<void> {
     <div
       v-if="currentRegistration && submission === null && selectedEventId === null"
       class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
-      :class="currentRegistration.sent
+      :class="registrationRejected
+        ? 'border-danger-500/30 bg-danger-50 text-danger-700'
+        : currentRegistration.sent
         ? 'border-success-500/30 bg-success-50 text-success-800'
         : 'border-primary-200 bg-primary-50 text-primary-800'"
       role="status"
-      :data-test="`registration-existing-${currentRegistration.sent ? 'sent' : 'ready'}`"
+      :data-test="`registration-existing-${currentRegistrationKind}`"
     >
       <span>
-        {{ t(`payroll.people.registration.filing_state.existing_${currentRegistration.sent ? 'sent' : 'ready'}`, {
+        {{ t(`payroll.people.registration.filing_state.existing_${currentRegistrationKind}`, {
           id: currentRegistration.submission_id,
           status: currentRegistrationStatus,
         }) }}
@@ -2597,7 +2617,6 @@ async function copyXml(): Promise<void> {
         v-if="currentRegistration.sent"
         :to="{ ...queueRoute, params: { tab: 'transport' }, query: {
           environment, submission: String(currentRegistration.submission_id),
-          period: currentRegistration.period_start?.slice(0, 7),
         } }"
         :class="btnOutline('neutral')"
         class="whitespace-nowrap"
@@ -5073,6 +5092,8 @@ async function copyXml(): Promise<void> {
       </div>
     </div>
 
+    <div ref="resultAnchor" class="scroll-mt-60" />
+
     <div
       v-if="deadline"
       class="mt-3 rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-xs text-neutral-700"
@@ -5129,7 +5150,9 @@ async function copyXml(): Promise<void> {
       data-test="registration-prepared"
     >
       <p class="text-sm font-medium text-success-700">
-        {{ t('payroll.people.registration.prepared', {
+        {{ t(alreadySent
+          ? 'payroll.people.registration.sent'
+          : 'payroll.people.registration.prepared', {
           agenda: agendaLabel,
         }) }}
       </p>
@@ -5138,10 +5161,9 @@ async function copyXml(): Promise<void> {
         a potvrzení od ČSSZ zatím žádné není.
       -->
       <p class="mt-1 text-xs text-success-700">
-        {{ t('payroll.people.registration.not_sent_yet') }}
-      </p>
-      <p class="mt-1 break-all font-mono text-xs text-success-700">
-        {{ submission.artifact_sha256.slice(0, 16) }}…
+        {{ t(alreadySent
+          ? 'payroll.people.registration.sent_waiting'
+          : 'payroll.people.registration.not_sent_yet') }}
       </p>
       <p
         v-if="vintageExpired"

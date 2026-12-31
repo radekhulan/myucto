@@ -831,6 +831,8 @@ describe('EmploymentRegistrationPanel', () => {
     expect(m.poll).not.toHaveBeenCalled()
     expect(wrapper.get('[data-test="registration-transport-result"]').text())
       .toContain('registration.awaiting_protocol')
+    expect(wrapper.get('[data-test="registration-prepared"]').text()).toContain('registration.sent_waiting')
+    expect(wrapper.get('[data-test="registration-prepared"]').text()).not.toContain('registration.not_sent_yet')
 
     await actions.get('button').trigger('click')
     await flushPromises()
@@ -2569,7 +2571,25 @@ describe('EmploymentRegistrationPanel', () => {
 
     expect(wrapper.get('[data-test="registration-existing-sent"]').text()).toContain('existing_sent')
     expect(JSON.parse(wrapper.get('[data-test="registration-existing-link"]').attributes('data-to')!))
-      .toMatchObject({ params: { tab: 'transport' }, query: { environment: 'production', submission: '45', period: '2026-08' } })
+      .toMatchObject({ params: { tab: 'transport' }, query: { environment: 'production', submission: '45' } })
+  })
+
+  it('odmítnutou přihlášku hlásí jako nepřihlášeného a nechá připravit novou', async () => {
+    m.current.mockResolvedValue({
+      submission_id: 45,
+      agenda_code: 'REGZEC25',
+      status: 'rejected',
+      created_at: '2027-01-05 10:00:00',
+      submitted_at: '2027-01-05 11:00:00',
+      sent: true,
+    })
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="registration-existing-rejected"]').text()).toContain('existing_rejected')
+    expect(wrapper.find('[data-test="registration-existing-sent"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="registration-existing-link"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="registration-prepare"]').exists()).toBe(true)
   })
 
   it('UI-27: náhled a příprava jsou dvě tlačítka, příprava až po náhledu', async () => {

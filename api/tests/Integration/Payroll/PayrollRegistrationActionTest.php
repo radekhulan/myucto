@@ -2166,6 +2166,24 @@ final class PayrollRegistrationActionTest extends TestCase
         self::assertSame(2, $this->countSubmissions());
     }
 
+    public function testCardShowsRejectedRegistrationUntilNewOneIsPrepared(): void
+    {
+        $rejectedId = $this->prepareBeforeStartRegzec27();
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_submissions SET status = "rejected", submitted_at = NOW(), decided_at = NOW() WHERE supplier_id = ? AND id = ?',
+        )->execute([$this->supplierId, $rejectedId]);
+
+        $current = $this->json($this->current())['submission'];
+        self::assertSame($rejectedId, $current['submission_id'] ?? null);
+        self::assertSame('rejected', $current['status']);
+
+        $prepared = $this->prepareFullRegistration();
+        self::assertSame(201, $prepared->getStatusCode(), (string) $prepared->getBody());
+        $current = $this->json($this->current())['submission'];
+        self::assertNotSame($rejectedId, $current['submission_id']);
+        self::assertSame('ready', $current['status']);
+    }
+
     public function testWithdrawalCannotBeatPreparedRegzecTransportAttempt(): void
     {
         $id = $this->prepareBeforeStartRegzec27();

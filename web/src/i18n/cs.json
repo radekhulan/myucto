@@ -11085,6 +11085,7 @@
           "prepare_needs_preview": "Nejdřív klikněte na „Zjistit, co se podá“ a zkontrolujte náhled.",
           "deadline_overdue": "Lhůta pro podání uplynula {due}. Podejte co nejdřív, podání po lhůtě může ČSSZ pokutovat.",
           "existing_ready": "Přihláška č. {id} je ve frontě ({status}). Před odesláním ji tam můžete zkontrolovat. U neodeslané A1 lze zrušit přípravu a po opravě údajů vytvořit novou přihlášku.",
+          "existing_rejected": "ČSSZ přihlášku č. {id} odmítla, zaměstnanec přihlášený není. Důvod najdete v historii přenosů. Po opravě údajů připravte novou přihlášku tady.",
           "existing_sent": "Přihláška k tomuto vztahu už odešla na ČSSZ (podání č. {id}, {status}). Změny se hlásí změnovým hlášením, chyby opravným.",
           "open_history": "Otevřít historii přenosů",
           "open_queue": "Otevřít ve frontě"
@@ -11111,13 +11112,15 @@
         },
         "prepared": "Podání „{agenda}“ je připravené k odeslání.",
         "not_sent_yet": "Zatím neodesláno. Zaměstnanec bude přihlášený až potvrzením od ČSSZ.",
+        "sent": "Podání „{agenda}“ odešlo na ČSSZ.",
+        "sent_waiting": "Zaměstnanec bude přihlášený až potvrzením od ČSSZ. Výsledek je níž.",
         "environment_label": "Prostředí",
         "environment": {
           "test": "Test",
           "production": "Produkce"
         },
         "environment_notice": {
-          "production": "Podává se do PRODUKCE ČSSZ - přihláška půjde do ostrého registru pojištěnců. Na zkoušku zvolte v poli Prostředí hodnotu Test ČSSZ.",
+          "production": "Podává se do PRODUKCE ČSSZ - přihláška půjde do ostrého registru pojištěnců. Na zkoušku zvolte v poli Prostředí hodnotu Test.",
           "test": "Podává se do TESTOVACÍHO prostředí ČSSZ - zaměstnance to nepřihlásí. Ostré podání vyžaduje přepnout prostředí na Produkci."
         },
         "missing": {
@@ -11160,7 +11163,7 @@
         "close_failed": "Přenos přihlášky se nepodařilo uzavřít.",
         "closed": "Pokus č. {id} je uzavřený.",
         "attempt": "Pokus č. {id} · {status}",
-        "awaiting_protocol": "ČSSZ potvrdila převzetí, nikoli přijetí. Výsledek si vyžádejte ručně; do té doby přenos neuzavírejte.",
+        "awaiting_protocol": "ČSSZ potvrdila převzetí, nikoli přijetí. Výsledek zjistíte tlačítkem Zjistit výsledek, většinou do několika minut.",
         "protocol": "Protokol ČSSZ: {status}; chyb: {errors}.",
         "write_required": "Odeslání, zjištění výsledku i uzavření vyžaduje oprávnění k zápisu do mzdových podání.",
         "show_xml": "Zobrazit XML",
@@ -11225,7 +11228,7 @@
           "draft_restore": "Pokračovat v rozpracovaném",
           "draft_discard": "Zahodit rozpracované",
           "draft_restored": "Rozpracovaný profil je zpátky ve formuláři. Na server se dostane až uložením.",
-          "variant": "Varianta A1-{variant} podle business matice ČSSZ.",
+          "variant": "Varianta A1-{variant} podle pravidel ČSSZ.",
           "missing_title": "Doplňte ručně z personálního podkladu ({count})",
           "missing_hint": "Tyhle údaje aplikace o osobě nevede, takže je neumí předvyplnit. Podání neblokují - co mu brání, je červeně níž. Vyplňujte je průběžně, ať je snímek úplný.",
           "master_data_title": "Karta zaměstnance má některé údaje jinak",

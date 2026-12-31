@@ -188,7 +188,7 @@ const filterMonth = ref<number | null>(initialPeriod?.month ?? null)
 const filterYears = ref<number[]>([])
 
 /** Aby se předvolení roku stalo právě jednou, ne po každém načtení. */
-const defaultYearApplied = ref(initialPeriod !== null)
+const defaultYearApplied = ref(initialPeriod !== null || Boolean(props.targetSubmission))
 
 /**
  * Předvolí rok, jakmile je z čeho vybírat, a vrátí, jestli se něco změnilo.
