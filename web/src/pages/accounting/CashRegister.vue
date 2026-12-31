@@ -27,6 +27,7 @@ import SavedFiltersMenu from '@/components/ui/SavedFiltersMenu.vue'
 import ColumnPicker from '@/components/ui/ColumnPicker.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useTablePrefs, type ColumnDef } from '@/composables/useTablePrefs'
+import { useDocumentWorkColumns } from '@/composables/useDocumentWorkColumns'
 import { useSavedFilters, savedFilterTone, type SavedFilterTone } from '@/composables/useSavedFilters'
 import type { SavedFilter } from '@/api/preferences'
 import CashRegisterManager from '@/components/cash/CashRegisterManager.vue'
@@ -235,6 +236,7 @@ const COLUMNS: ColumnDef[] = [
   { key: 'created_by', labelKey: 'cash.col.created_by', defaultHidden: true },
 ]
 const tbl = useTablePrefs('cash_documents', COLUMNS)
+const workColumns = useDocumentWorkColumns('cash', tbl)
 const saved = useSavedFilters('cash_documents', { getQuery: buildQuery, applyQuery: applyQueryToPage })
 const visibleColCount = computed(() => 2 + Number(summaryOpen.value) + tbl.columns.filter(c => tbl.isVisible(c.key)).length)
 
@@ -468,13 +470,25 @@ const workView = ref<InstanceType<typeof DocumentWorkView>>()
 const { record: linkedWorkDocument, pending: workDocumentLoading } = useDocumentWorkRecord(
   documents, cashApi.getDocument, () => supplierStore.currentSupplierId ?? 0,
 )
+function workCell(doc: CashDocument, key: string): string {
+  switch (key) {
+    case 'number': return doc.doc_number || doc.description
+    case 'date': return formatDate(doc.issue_date)
+    case 'type': return t(doc.doc_type === 'in' ? 'cash.type.in_short' : 'cash.type.out_short')
+    case 'partner': return doc.partner_name || ''
+    case 'description': return doc.description
+    case 'amount': return formatMoney(signedAmount(doc))
+    case 'link': return linkFor(doc)?.label ?? purposeLabel(doc.purpose)
+    case 'status': return t(`cash.status.${doc.status}`)
+    case 'tax_date': return doc.tax_date ? formatDate(doc.tax_date) : ''
+    case 'created_at': return formatDate(doc.created_at)
+    case 'created_by': return doc.created_by_name || ''
+    default: return ''
+  }
+}
 const workRows = computed<DocumentWorkRow[]>(() => documents.value.map(doc => ({
   id: doc.id,
-  number: doc.doc_number || doc.description,
-  partner: doc.partner_name,
-  date: formatDate(doc.issue_date),
-  amount: formatMoney(signedAmount(doc)),
-  status: t(`cash.status.${doc.status}`),
+  cell: key => workCell(doc, key),
   to: doc.status === 'draft' && auth.canWrite('cash.document.write')
     ? { name: 'accounting-cash-edit', params: { id: doc.id } }
     : undefined,
@@ -649,12 +663,12 @@ async function refreshWorkRows() {
           <ColumnPicker v-if="workTable" class="hidden md:block" :ctrl="tbl" />
           <DocumentListFilterActions :controller="documentFilters" v-model:company-open="companyFilterOpen" />
           <DensityToggle v-if="workTable" class="hidden md:block" :ctrl="tbl" />
-          <DocumentWorkMenu page="cash" :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
+          <DocumentWorkMenu page="cash" :work-columns="workColumns" :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
         </div>
         <DocumentListFilterPanel :controller="documentFilters" :fetch-insights="fetchDocumentInsights"
           :show-actions="false" v-model:company-open="companyFilterOpen" />
       </div>
-      <DocumentWorkView ref="workView" page="cash" :loading="loading || workDocumentLoading" :get-rows="() => workRows"
+      <DocumentWorkView ref="workView" page="cash" :columns="workColumns" :loading="loading || workDocumentLoading" :get-rows="() => workRows"
         :route-names="['accounting-cash-new', 'accounting-cash-edit']" :new-to="workNewCash"
         :next-page="page < totalPages ? () => changeWorkPage(1) : undefined"
         :previous-page="page > 1 ? () => changeWorkPage(-1) : undefined" @saved="refreshWorkRows" @table-mode="workTable = $event">

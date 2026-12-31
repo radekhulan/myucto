@@ -11,6 +11,7 @@ import DocumentWorkView from '@/components/documents/DocumentWorkView.vue'
 import DocumentListViewMenu from '@/components/documents/DocumentListViewMenu.vue'
 import { documentWorkQuery, withoutDocumentWorkQuery } from '@/composables/documentAppearancePreferences'
 import type { DocumentWorkRow } from '@/components/documents/documentWorkRows'
+import { vatBreakdownText } from '@/utils/vatBreakdownText'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { defineAsyncComponent, ref, computed, onMounted, watch, nextTick } from 'vue'
 import ListLoadingSpinner from '@/components/ui/ListLoadingSpinner.vue'
@@ -63,6 +64,7 @@ import { useColumnDrag } from '@/composables/useColumnDrag'
 import ColumnDragHandle from '@/components/ui/ColumnDragHandle.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import { useTablePrefs, type ColumnDef } from '@/composables/useTablePrefs'
+import { useDocumentWorkColumns } from '@/composables/useDocumentWorkColumns'
 import { useDimensions } from '@/composables/useDimensions'
 import DimensionReportFilters from '@/components/dimensions/DimensionReportFilters.vue'
 import { dimensionFilterChip, dimensionValueIdsParam, parseDimensionValueIds } from '@/utils/dimensionFilter'
@@ -420,6 +422,9 @@ const COLUMNS: ColumnDef[] = [
   { key: 'locked', labelKey: 'lock.column' },
 ]
 const tbl = useTablePrefs('purchase_invoices', COLUMNS)
+const workColumns = useDocumentWorkColumns('purchase-invoices', tbl)
+/** Údaj potřebuje tabulka nebo seznam vedle formuláře. */
+const showsColumn = (key: string) => tbl.isVisible(key) || workColumns.isVisible(key)
 const colors = useTableColors('purchase_invoices')
 const columnDrag = useColumnDrag(tbl)
 const COLUMN_PRESETS = [
@@ -436,10 +441,10 @@ function onListScroll(event: Event) {
     && !loading.value && !loadingMore.value && page.value < pages.value) void load(false)
 }
 function extraFieldValue(inv: PurchaseInvoiceListItem, key: string): string {
-  return mobileExtraFields(inv).find(field => field.key === key)?.value ?? '—'
+  return extraValues(inv)[key] ?? '—'
 }
-function mobileExtraFields(inv: PurchaseInvoiceListItem): Array<{ key: string; label: string; value: string }> {
-  const values: Record<string, string> = {
+function extraValues(inv: PurchaseInvoiceListItem): Record<string, string> {
+  return {
     vendor_dic: inv.vendor_dic || '—',
     country: inv.country || '—',
     vat_classification: inv.vat_classification_codes?.join(', ') || '—',
@@ -466,10 +471,13 @@ function mobileExtraFields(inv: PurchaseInvoiceListItem): Array<{ key: string; l
     credit_accounts: inv.credit_accounts?.join(', ') || '—',
     dimensions: inv.dimension_labels?.join(' · ') || '—',
   }
+}
+function mobileExtraFields(inv: PurchaseInvoiceListItem): Array<{ key: string; label: string; value: string }> {
+  const values = extraValues(inv)
   return tbl.orderedColumns.value.filter(c => c.defaultHidden && c.key !== 'vat_breakdown' && tbl.isVisible(c.key))
     .map(c => ({ key: c.key, label: t(c.labelKey), value: values[c.key] ?? '—' }))
 }
-watch(() => [tbl.isVisible('kh'), tbl.isVisible('vat_classification'), tbl.isVisible('vat_return_lines'), tbl.isVisible('document_tags'), tbl.isVisible('journal_notes'), tbl.isVisible('vat_breakdown'), tbl.isVisible('debit_accounts'), tbl.isVisible('credit_accounts'), tbl.isVisible('dimensions')], () => { if (groups.value.length) load() })
+watch(() => [showsColumn('kh'), showsColumn('vat_classification'), showsColumn('vat_return_lines'), showsColumn('document_tags'), showsColumn('journal_notes'), showsColumn('vat_breakdown'), showsColumn('debit_accounts'), showsColumn('credit_accounts'), showsColumn('dimensions')], () => { if (groups.value.length) load() })
 const groupByMonth = computed(() => tbl.flag('group_by_month', true))
 const listBoxes = ref<HTMLElement[]>([])
 const adaptiveRowsEnabled = computed(() => COLUMNS.some(c => c.available?.() !== false
@@ -819,13 +827,13 @@ function listParams(): PurchaseListParams {
     sort_key: tbl.sort.value?.key,
     sort_dir: tbl.sort.value?.dir,
     group_by_month: groupByMonth.value,
-    include_kh: tbl.isVisible('kh'),
-    include_vat_classification: tbl.isVisible('vat_classification') || tbl.isVisible('vat_return_lines'),
-    include_journal_notes: auth.canRead('accounting') && tbl.isVisible('journal_notes'),
-    include_document_tags: auth.canRead('documents') && tbl.isVisible('document_tags'),
-    include_vat_breakdown: tbl.isVisible('vat_breakdown'),
-    include_posting_accounts: tbl.isVisible('debit_accounts') || tbl.isVisible('credit_accounts'),
-    include_dimensions: tbl.isVisible('dimensions'),
+    include_kh: showsColumn('kh'),
+    include_vat_classification: showsColumn('vat_classification') || showsColumn('vat_return_lines'),
+    include_journal_notes: auth.canRead('accounting') && showsColumn('journal_notes'),
+    include_document_tags: auth.canRead('documents') && showsColumn('document_tags'),
+    include_vat_breakdown: showsColumn('vat_breakdown'),
+    include_posting_accounts: showsColumn('debit_accounts') || showsColumn('credit_accounts'),
+    include_dimensions: showsColumn('dimensions'),
     // Koncept bez povinné dimenze patří do kontroly vytěžení stejně jako doklad s hlášením.
     include_review: dimensions.enabled.value,
   }
@@ -1185,13 +1193,28 @@ function closeFilterPanel(event: MouseEvent, reveal = false) {
 }
 const workTable = ref(true)
 const workView = ref<InstanceType<typeof DocumentWorkView>>()
+function workCell(inv: PurchaseInvoiceListItem, key: string): string {
+  switch (key) {
+    case 'number': return inv.varsymbol || `#${inv.id}`
+    case 'vendor': return inv.vendor_company_name
+    case 'vendor_ic': return inv.vendor_ic || ''
+    case 'vendor_number': return inv.vendor_invoice_number || ''
+    case 'kind': return t(`purchase_invoice.document_kind.${inv.document_kind}`)
+    case 'issue_date': return formatDate(inv.issue_date)
+    case 'tax_date': return formatDate(inv.tax_date || inv.issue_date)
+    case 'due_date': return formatDate(inv.due_date)
+    case 'amount': return formatMoney(inv.total_with_vat, inv.currency)
+    case 'status': return t(`purchase_invoice.status.${inv.status}`)
+    case 'paid_amount': return showsPayment(inv) ? formatMoney(inv.paid_amount ?? 0, inv.currency) : ''
+    case 'remaining_amount': return showsPayment(inv) ? formatMoney(inv.remaining_amount ?? 0, inv.currency) : ''
+    case 'vat_breakdown': return vatBreakdownText(inv.vat_breakdown, inv.currency)
+    case 'locked': return inv.locked?.is_locked ? t('lock.badge') : ''
+    default: return extraFieldValue(inv, key)
+  }
+}
 const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
   id: inv.id,
-  number: inv.varsymbol || inv.vendor_invoice_number || '#' + inv.id,
-  partner: inv.vendor_company_name,
-  date: formatDate(inv.tax_date || inv.issue_date),
-  amount: formatMoney(inv.total_with_vat, inv.currency),
-  status: t(`purchase_invoice.status.${inv.status}`),
+  cell: key => workCell(inv, key),
   to: { name: auth.canWrite('purchase_invoices') && inv.status === 'draft' && !inv.locked?.is_locked ? 'purchase-invoice-edit' : 'purchase-invoice-detail', params: { id: inv.id } },
 })))
 </script>
@@ -1526,7 +1549,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
         <DocumentListFilterActions :controller="documentFilters" v-model:company-open="companyFilterOpen" />
       <template #actions>
         <SavedFiltersMenu :ctrl="saved" compact-mobile />
-        <DocumentListViewMenu page="purchase-invoices" :current-mode="workView?.mode" :table-mode="workTable" :ctrl="tbl" :colors="colors"
+        <DocumentListViewMenu page="purchase-invoices" :current-mode="workView?.mode" :table-mode="workTable" :ctrl="tbl" :colors="colors" :work-columns="workColumns"
           :presets="COLUMN_PRESETS" :group-by-month="groupByMonth" @change="workView?.changeMode($event)" @toggle-grouping="toggleGrouping" />
       </template>
       <template #below>
@@ -1536,7 +1559,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
     </FilterBar>
 
     <!-- ═══ Loading / Error / Empty / Data ═══ -->
-    <DocumentWorkView ref="workView" page="purchase-invoices" :loading="loading" :get-rows="() => workRows"
+    <DocumentWorkView ref="workView" page="purchase-invoices" :columns="workColumns" :colors="colors" :loading="loading" :get-rows="() => workRows"
       :route-names="['purchase-invoice-new', 'purchase-invoice-edit', 'purchase-invoice-detail']"
       :new-to="auth.canWrite('purchase_invoices.create') || auth.isDemo ? { name: 'purchase-invoice-new' } : undefined"
       :next-page="page < pages ? () => load(false) : undefined" @saved="refreshLoadedPages().catch(() => undefined)"

@@ -3,7 +3,10 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, s
 import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { useRoute, useRouter, type RouteLocationRaw, type Router } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { useTablePrefs } from '@/composables/useTablePrefs'
+import { useColumnDrag } from '@/composables/useColumnDrag'
+import { documentWorkPageKey, visibleColumns } from '@/composables/useDocumentWorkColumns'
+import type { TableColorsCtrl } from '@/composables/useTableColors'
+import type { TablePrefsCtrl } from '@/composables/useTablePrefs'
 import { getPagePrefs, patchPagePrefs } from '@/composables/useUserPrefs'
 import { documentWorkId, documentWorkMode, documentWorkQuery, type DocumentWorkMode } from '@/composables/documentAppearancePreferences'
 import { documentWorkEditorKey, type DocumentWorkEditorHost } from '@/composables/useDocumentWorkEditor'
@@ -11,13 +14,17 @@ import { createPaneRouter } from '@/router/createPaneRouter'
 import { registerUnsavedChanges } from '@/workspace/unsavedChanges'
 import { windowContextKey } from '@/workspace/windowContext'
 import { btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
+import ColumnDragHandle from '@/components/ui/ColumnDragHandle.vue'
 import ColumnPicker from '@/components/ui/ColumnPicker.vue'
 import DocumentWorkRoute from './DocumentWorkRoute.vue'
-import { documentWorkColumns, type DocumentWorkRow } from './documentWorkRows'
+import { isNumericWorkColumn, type DocumentWorkRow } from './documentWorkRows'
 
 const props = defineProps<{
   page: string
   getRows: () => DocumentWorkRow[]
+  /** Sloupce seznamu vedle formuláře ({@link useDocumentWorkColumns}). */
+  columns: TablePrefsCtrl
+  colors?: TableColorsCtrl
   routeNames?: string[]
   newTo?: RouteLocationRaw
   loading?: boolean
@@ -29,15 +36,15 @@ const emit = defineEmits<{ saved: [id: number]; 'table-mode': [enabled: boolean]
 const { t } = useI18n()
 const outerRoute = useRoute()
 const outerRouter = useRouter()
-const pageKey = `document-work.${props.page}`
-const prefs = useTablePrefs(pageKey, [...documentWorkColumns])
+const pageKey = documentWorkPageKey(props.page)
 const stored = getPagePrefs(pageKey)
 const fallbackMode = ref<DocumentWorkMode>()
 const workLocation = computed(() => documentWorkQuery(outerRoute.query))
 const mode = computed(() => workLocation.value.work_view ?? fallbackMode.value ?? documentWorkMode(stored.value.options?.mode))
 watch(mode, value => emit('table-mode', value === 'table'), { immediate: true })
 const rows = computed(() => mode.value === 'table' ? [] : props.getRows())
-const columns = computed(() => prefs.orderedColumns.value.filter(column => prefs.isVisible(column.key)))
+const shownColumns = computed(() => visibleColumns(props.columns))
+const columnDrag = useColumnDrag(props.columns)
 const documentRouter = shallowRef<Router>()
 const generation = ref(0)
 const current = ref<number | null>(null)
@@ -61,6 +68,50 @@ function measureWorkArea() {
   if (list.value && workLayout.value) workAreaTop.value = Math.ceil(workLayout.value.getBoundingClientRect().top)
 }
 
+const LIST_WIDTH = 'list_width'
+const LIST_DEFAULT_PERCENT = 34
+const LIST_MIN_PX = 192
+const FORM_MIN_PX = 480
+const HANDLE_PX = 16
+const LIST_STEP_PERCENT = 2
+const LIST_LARGE_STEP_PERCENT = 10
+const dragPercent = ref<number>()
+const listPercent = computed(() => {
+  const saved = Number(stored.value.options?.[LIST_WIDTH])
+  return dragPercent.value ?? (saved > 0 && saved < 100 ? saved : LIST_DEFAULT_PERCENT)
+})
+
+function clampListPercent(percent: number): number {
+  const total = workLayout.value?.getBoundingClientRect().width ?? 0
+  if (total <= 0) return percent
+  const max = Math.max(LIST_MIN_PX, total - FORM_MIN_PX - HANDLE_PX)
+  return Math.round(Math.min(max, Math.max(LIST_MIN_PX, total * percent / 100)) / total * 1000) / 10
+}
+function saveListWidth(percent: number | undefined) {
+  patchPagePrefs(pageKey, { options: { ...stored.value.options, [LIST_WIDTH]: percent ?? null } })
+}
+function onResizeStart(event: PointerEvent) {
+  if (event.button !== 0) return
+  ;(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
+  dragPercent.value = clampListPercent(listPercent.value)
+}
+function onResizeMove(event: PointerEvent) {
+  const box = dragPercent.value === undefined ? undefined : workLayout.value?.getBoundingClientRect()
+  if (box?.width) dragPercent.value = clampListPercent((event.clientX - box.left - HANDLE_PX / 2) / box.width * 100)
+}
+function onResizeEnd() {
+  if (dragPercent.value !== undefined) saveListWidth(dragPercent.value)
+  dragPercent.value = undefined
+}
+function onResizeKey(event: KeyboardEvent) {
+  const step = event.shiftKey ? LIST_LARGE_STEP_PERCENT : LIST_STEP_PERCENT
+  if (event.key === 'ArrowLeft') saveListWidth(clampListPercent(clampListPercent(listPercent.value) - step))
+  else if (event.key === 'ArrowRight') saveListWidth(clampListPercent(clampListPercent(listPercent.value) + step))
+  else if (event.key === 'Enter') saveListWidth(undefined)
+  else return
+  event.preventDefault()
+}
+
 useResizeObserver(() => workArea.value?.parentElement, measureWorkArea)
 useEventListener('resize', measureWorkArea)
 useEventListener('scroll', measureWorkArea, { passive: true })
@@ -75,9 +126,10 @@ watch([list, current], ([scrollArea, id]) => {
   if (focused !== button && focused instanceof HTMLElement && focused.matches('[data-work-row]') && scrollArea.contains(focused)) {
     button.focus({ preventScroll: true })
   }
-  const row = button.getBoundingClientRect()
+  const row = (button.closest('tr') ?? button).getBoundingClientRect()
   const bounds = scrollArea.getBoundingClientRect()
-  if (row.top < bounds.top) scrollArea.scrollTop += row.top - bounds.top
+  const top = bounds.top + (scrollArea.querySelector('thead')?.getBoundingClientRect().height ?? 0)
+  if (row.top < top) scrollArea.scrollTop += row.top - top
   else if (row.bottom > bounds.bottom) scrollArea.scrollTop += row.bottom - bounds.bottom
 }, { flush: 'post' })
 
@@ -340,25 +392,38 @@ function onListKey(event: KeyboardEvent) {
 
 <template>
   <div ref="workArea" class="document-work-view min-w-0" data-test="document-work-view"
-    :style="{ '--document-work-top': `${workAreaTop}px` }">
+    :style="{ '--document-work-top': `${workAreaTop}px`, '--document-work-list-width': `${listPercent}%` }">
     <div v-if="mode !== 'table'" ref="workLayout" class="document-work-layout" :class="{ 'document-work-layout--split': mode === 'split' }">
       <nav v-if="mode === 'split'" class="document-work-list flex min-w-0 flex-col overflow-hidden rounded-lg border border-neutral-200 bg-surface"
         :aria-label="t('common.document_work.nav')" @keydown="onListKey">
-        <div ref="list" class="min-h-0 overflow-y-auto overscroll-contain scrollbar-slim" data-test="document-work-scroll">
+        <div ref="list" class="min-h-0 overflow-auto overscroll-contain scrollbar-slim" data-test="document-work-scroll">
           <p v-if="loading && !rows.length" class="p-3 text-sm text-neutral-500" role="status">{{ t('common.loading') }}</p>
           <p v-else-if="!rows.length" class="p-3 text-sm text-neutral-500">{{ t('common.document_work.empty') }}</p>
-          <ul v-else class="divide-y divide-neutral-200">
-            <li v-for="row in rows" :key="row.id">
-              <button type="button" class="block w-full min-w-0 cursor-pointer p-2.5 text-left text-sm hover:bg-neutral-50 focus-visible:outline-primary-600"
-                :class="{ 'bg-primary-50 text-primary-800': current === row.id }"
-                :aria-current="current === row.id ? 'true' : undefined" :data-work-row="row.id"
-                :aria-disabled="navigating || opening" @click="!navigating && !opening && select(row)">
-                <span v-for="column in columns" :key="column.key" :class="column.key === 'number' ? 'block break-words font-semibold' : 'mt-0.5 mr-2 inline-block max-w-full break-words text-xs'">
-                  {{ row[column.key as keyof Omit<DocumentWorkRow, 'id' | 'to'>] || '–' }}
-                </span>
-              </button>
-            </li>
-          </ul>
+          <table v-else v-column-labels="columns" class="table-sticky-first w-max min-w-full text-xs">
+            <thead class="sticky top-0 z-10 bg-neutral-50 text-neutral-500">
+              <tr>
+                <th v-for="column in shownColumns" :key="column.key" scope="col" class="whitespace-nowrap px-2.5 py-1.5 font-medium"
+                  :class="isNumericWorkColumn(column.key) ? 'text-right' : 'text-left'" v-bind="columnDrag.headerAttrs(column.key)">
+                  <ColumnDragHandle /> {{ t(column.labelKey) }}
+                </th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-neutral-200">
+              <tr v-for="row in rows" :key="row.id" class="cursor-pointer" :data-row-active="current === row.id"
+                :class="current === row.id ? 'bg-primary-50 text-primary-800' : 'hover:bg-neutral-50'"
+                @click="!navigating && !opening && select(row)">
+                <td v-for="(column, index) in shownColumns" :key="column.key" class="max-w-64 truncate whitespace-nowrap px-2.5 py-2"
+                  :class="isNumericWorkColumn(column.key) ? 'text-right tabular-nums' : ''" :title="row.cell(column.key) || undefined"
+                  :data-custom-color="!!colors?.color(column.key)" :style="colors?.cellStyle(column.key)">
+                  <button v-if="index === 0" type="button" class="max-w-full cursor-pointer truncate text-left font-semibold focus-visible:outline-primary-600"
+                    :aria-current="current === row.id ? 'true' : undefined" :data-work-row="row.id" :aria-disabled="navigating || opening">
+                    {{ row.cell(column.key) || '–' }}
+                  </button>
+                  <template v-else>{{ row.cell(column.key) || '–' }}</template>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
         <div v-if="previousPage || nextPage" class="flex shrink-0 flex-wrap gap-1 border-t border-neutral-200 p-2"
           data-test="document-work-pagination">
@@ -372,10 +437,18 @@ function onListKey(event: KeyboardEvent) {
           </button>
         </div>
       </nav>
+      <div v-if="mode === 'split'" role="separator" tabindex="0" aria-orientation="vertical"
+        class="document-work-splitter group cursor-col-resize touch-none select-none items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-primary-500"
+        :aria-label="t('common.document_work.resize')" :title="t('common.preview_resize_hint')"
+        :aria-valuenow="Math.round(listPercent)" aria-valuemin="0" aria-valuemax="100" data-test="document-work-splitter"
+        @pointerdown="onResizeStart" @pointermove="onResizeMove" @pointerup="onResizeEnd" @pointercancel="dragPercent = undefined"
+        @keydown="onResizeKey" @dblclick="saveListWidth(undefined)">
+        <span class="h-12 w-1 rounded-full group-hover:bg-primary-500" :class="dragPercent === undefined ? 'bg-neutral-300' : 'bg-primary-500'"></span>
+      </div>
       <section class="min-w-0" :aria-label="t('common.document_work.form')"
         :class="loadedTo ? '' : 'rounded-lg border border-neutral-200 bg-surface p-3'">
         <div v-if="rows.length || newTo" class="mb-3 flex min-w-0 flex-wrap items-center justify-end gap-2 border-b border-neutral-200 pb-3 print:hidden">
-          <ColumnPicker v-if="mode === 'split'" :ctrl="prefs" />
+          <ColumnPicker v-if="mode === 'split'" :ctrl="columns" reorderable reset-label-key="common.document_work.columns_like_table" />
           <button type="button" :class="btnOutlineSm()" :aria-label="t('common.document_work.previous')"
             :title="t('common.document_work.previous')" :disabled="navigating || opening || (currentIndex <= 0 && !previousPage)"
             @click="move(-1)">
@@ -413,8 +486,14 @@ function onListKey(event: KeyboardEvent) {
 .document-work-view { container-type: inline-size; container-name: document-work; }
 .document-work-layout { display: grid; min-width: 0; gap: 1rem; }
 .document-work-list { max-block-size: max(12rem, min(45dvh, 24rem)); }
+.document-work-splitter { display: none; }
 @container document-work (min-width: 58rem) {
-  .document-work-layout--split { grid-template-columns: minmax(12rem, 24%) minmax(0, 1fr); align-items: start; }
+  .document-work-layout--split {
+    grid-template-columns: clamp(12rem, var(--document-work-list-width), calc(100% - 31rem)) 1rem minmax(0, 1fr);
+    column-gap: 0;
+    align-items: start;
+  }
+  .document-work-splitter { display: flex; align-self: stretch; }
   .document-work-list {
     --document-work-inset: 0.75rem;
     --document-work-sticky-top: calc(var(--app-header-height, 0px) + var(--instance-alert-h, 0px) + var(--document-work-inset));

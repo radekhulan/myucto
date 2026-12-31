@@ -255,8 +255,11 @@ Pravidla přeskočení a chování dávky při chybě jsou v [§ 14.11.7](#14117
    V děleném pohledu vyberete doklad vlevo. Šipky nahoru a dolů v seznamu otevřou sousední
    doklad podle stávajících filtrů a řazení. Formulář využije celou šířku, v užším okně
    se dělený pohled složí pod sebe. Rozpracované změny uložte nebo potvrďte jejich zahození.
-   **Uložit a nový** uloží formulář a otevře další prázdný doklad. Zobrazení i sloupce
-   zkráceného seznamu se ukládají do profilu.
+   **Uložit a nový** uloží formulář a otevře další prázdný doklad.
+   Seznam vedle formuláře má stejné sloupce, pořadí i barvy jako tabulka. Chcete-li v něm jiné, vyberte je
+   v **Zobrazení → Sloupce** nebo tlačítkem **Sloupce** nad formulářem, pořadí změníte přetažením záhlaví. Výběr platí
+   jen pro toto zobrazení, tabulka zůstane beze změny. **Stejné sloupce jako v tabulce** ho zruší. Šířku seznamu
+   upravíte tažením dělicí čáry, dvojklik vrátí výchozí. Vše se ukládá do profilu.
 
 Tlačítkem **Změnit vzhled** v záhlaví editoru nebo detailu přepnete mezi klasickým
 a kompaktním zobrazením. Vedle názvu tlačítka vidíte aktuální volbu. Editor a detail

@@ -22,7 +22,7 @@ vi.mock('@/composables/useListKeyboard', () => ({ useListKeyboard: () => ({ acti
 vi.mock('@/composables/useUserPrefs', () => ({ ensurePrefsLoaded: vi.fn().mockResolvedValue(undefined), getPagePrefs: () => ref({}) }))
 vi.mock('@/composables/useTablePrefs', () => ({ useTablePrefs: (_page: string, columns: Array<{ key: string; defaultHidden?: boolean }>) => {
   mocks.columns = columns
-  return { sort: ref(null), flag: () => true, isVisible: (key: string) => mocks.visible.has(key), orderedColumns: ref(columns) }
+  return { columns, sort: ref(null), flag: () => true, isVisible: (key: string) => mocks.visible.has(key), orderedColumns: ref(columns) }
 } }))
 vi.mock('@/composables/useSavedFilters', () => ({
   useSavedFilters: () => ({ applyDefaultIfAny: async () => false }),

@@ -17,7 +17,6 @@ import type { DocumentWorkRow } from '@/components/documents/documentWorkRows'
 import BankMovementWorkForm from '@/components/bank/BankMovementWorkForm.vue'
 import { bankAppearanceKey } from '@/components/bank/bankAppearance'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
-import { formatDate, formatMoney } from '@/composables/useFormat'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { computed, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -49,7 +48,8 @@ import { useBankTransactionSort } from '@/composables/useBankTransactionSort'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import ColumnDragHandle from '@/components/ui/ColumnDragHandle.vue'
-import { BANK_TRANSACTION_COLUMN_SORT, type BankTransactionColumnKey } from '@/components/bank/bankTransactionColumns'
+import { bankTransactionCellText, BANK_TRANSACTION_COLUMN_SORT, type BankTransactionColumnKey } from '@/components/bank/bankTransactionColumns'
+import { useDocumentWorkColumns } from '@/composables/useDocumentWorkColumns'
 import { useBankTransactionColumns } from '@/composables/useBankTransactionColumns'
 import BankTransactionSortSelect from '@/components/bank/BankTransactionSortSelect.vue'
 
@@ -426,13 +426,10 @@ const { record: linkedWorkMovement, pending: workMovementLoading, refresh: refre
     : (await bankPostingApi.listUnposted({ id, per_page: 1 })).items[0] ?? null,
   () => `${supplierStore.currentSupplierId}:${props.scope}`,
 )
+const workColumns = useDocumentWorkColumns(`bank-movements-${props.scope}`, txColumns)
 const workRows = computed<DocumentWorkRow[]>(() => items.value.map(tx => ({
   id: tx.id,
-  number: tx.variable_symbol || tx.description || '#' + tx.id,
-  partner: tx.counterparty_name,
-  date: formatDate(tx.posted_at),
-  amount: formatMoney(tx.amount, tx.currency || 'CZK'),
-  status: statusLabel(tx.match_status),
+  cell: key => bankTransactionCellText(tx, key, 'CZK', statusLabel, permission => auth.canRead(permission)),
 })))
 </script>
 
@@ -482,7 +479,7 @@ const workRows = computed<DocumentWorkRow[]>(() => items.value.map(tx => ({
       <DocumentListFilterActions :controller="documentFilters" v-model:company-open="companyFilterOpen" />
       <template #actions>
         <SavedFiltersMenu :ctrl="saved" compact-mobile />
-        <DocumentWorkMenu :page="`bank-movements-${scope}`" compact-trigger :appearance="appearance" :columns="txColumns" :table-mode="workTable"
+        <DocumentWorkMenu :page="`bank-movements-${scope}`" :work-columns="workColumns" compact-trigger :appearance="appearance" :columns="txColumns" :table-mode="workTable"
           :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
         <ActionBar v-if="toolbarActions.some(a => a.show)" :actions="toolbarActions" data-test="bank-more-actions" />
         <span class="hidden whitespace-nowrap text-xs text-neutral-500 md:inline">{{ t('bank.posting.count_found', { n: total }) }}</span>
@@ -492,7 +489,7 @@ const workRows = computed<DocumentWorkRow[]>(() => items.value.map(tx => ({
           :show-actions="false" v-model:company-open="companyFilterOpen" />
       </template>
     </FilterBar>
-    <DocumentWorkView ref="workView" :page="`bank-movements-${scope}`" :loading="loading || workMovementLoading" :get-rows="() => workRows"
+    <DocumentWorkView ref="workView" :page="`bank-movements-${scope}`" :columns="workColumns" :loading="loading || workMovementLoading" :get-rows="() => workRows"
       :next-page="page < totalPages ? loadMore : undefined" @table-mode="workTable = $event">
     <template #form="{ id }">
       <BankMovementWorkForm v-if="linkedWorkMovement?.id === id" :key="id" :transaction="linkedWorkMovement"

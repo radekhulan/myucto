@@ -5,6 +5,7 @@ import { createReusableTemplate } from '@vueuse/core'
 import DocumentWorkView from '@/components/documents/DocumentWorkView.vue'
 import DocumentListViewMenu from '@/components/documents/DocumentListViewMenu.vue'
 import type { DocumentWorkRow } from '@/components/documents/documentWorkRows'
+import { vatBreakdownText } from '@/utils/vatBreakdownText'
 import { documentWorkId, documentWorkQuery } from '@/composables/documentAppearancePreferences'
 import { useDocumentWorkRecord } from '@/composables/useDocumentWorkRecord'
 import { documentWorkEditorKey, type DocumentWorkEditorHost } from '@/composables/useDocumentWorkEditor'
@@ -45,6 +46,7 @@ import ColumnDragHandle from '@/components/ui/ColumnDragHandle.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useTablePrefs, type ColumnDef } from '@/composables/useTablePrefs'
+import { useDocumentWorkColumns } from '@/composables/useDocumentWorkColumns'
 import { useScrollLoadMore } from '@/composables/useScrollLoadMore'
 import { ensurePrefsLoaded } from '@/composables/useUserPrefs'
 import { useSavedFilters, savedFilterTone, type SavedFilterTone } from '@/composables/useSavedFilters'
@@ -166,14 +168,19 @@ const detailViewportStyle = computed(() => listBoxWidth.value > 48
 const total = ref(0)
 const perPage = ref(50)
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / perPage.value)))
-const workRows = computed<DocumentWorkRow[]>(() => entries.value.map(entry => ({
-  id: entry.id,
-  number: [entry.document_no || `#${entry.id}`, entry.description].filter(Boolean).join(' · '),
-  partner: entry.partner_name,
-  date: formatDate(entry.entry_date),
-  amount: formatMoney(entry.amount),
-  status: t(entry.reversed_by ? 'accounting.journal.reversed_badge' : entry.posted_at ? 'accounting.journal.posted' : 'accounting.journal.draft'),
-})))
+function workCell(entry: JournalEntry, key: string): string {
+  switch (key) {
+    case 'date': return formatDate(entry.entry_date)
+    case 'document_no': return entry.document_no || `#${entry.id}`
+    case 'description': return entry.description || ''
+    case 'source': return [sourceBadgeLabel(entry), journalSourceRefLabel(entry)].filter(Boolean).join(' ')
+    case 'amount': return formatMoney(entry.amount ?? 0)
+    case 'status': return t(entry.reversed_by ? 'accounting.journal.reversed_badge' : entry.posted_at ? 'accounting.journal.posted' : 'accounting.journal.draft')
+    case 'vat_breakdown': return vatBreakdownText(entry.vat_breakdown, entry.source_currency || 'CZK')
+    default: return extraValues(entry)[key] ?? ''
+  }
+}
+const workRows = computed<DocumentWorkRow[]>(() => entries.value.map(entry => ({ id: entry.id, cell: key => workCell(entry, key) })))
 useScrollLoadMore(loadMoreTarget, () => workTable.value && !loading.value && !loadingMore.value && page.value < totalPages.value, () => load(false))
 
 const filters = reactive({
@@ -369,11 +376,11 @@ async function load(reset = true): Promise<boolean> {
       ...requestFilters,
       sort_key: tbl.sort.value?.key,
       sort_dir: tbl.sort.value?.dir,
-      include_vat_breakdown: tbl.isVisible('vat_breakdown'),
-      include_posting_accounts: tbl.isVisible('debit_accounts') || tbl.isVisible('credit_accounts'),
-      include_dimensions: tbl.isVisible('dimensions'),
-      include_notes: tbl.isVisible('note'),
-      include_documents: tbl.isVisible('documents'),
+      include_vat_breakdown: showsColumn('vat_breakdown'),
+      include_posting_accounts: showsColumn('debit_accounts') || showsColumn('credit_accounts'),
+      include_dimensions: showsColumn('dimensions'),
+      include_notes: showsColumn('note'),
+      include_documents: showsColumn('documents'),
     })
     if (seq !== loadSeq || disposed || supplierId !== requestSupplierId()) return false
     entries.value = reset ? r.items : [...entries.value, ...r.items]
@@ -681,6 +688,9 @@ const COLUMNS: ColumnDef[] = [
   { key: 'dimensions', labelKey: 'dimensions.title', defaultHidden: true, available: () => dims.enabled.value },
 ]
 const tbl = useTablePrefs('journal', COLUMNS)
+const workColumns = useDocumentWorkColumns('journal', tbl)
+/** Údaj potřebuje tabulka nebo seznam vedle formuláře. */
+const showsColumn = (key: string) => tbl.isVisible(key) || workColumns.isVisible(key)
 const colors = useTableColors('journal')
 const columnDrag = useColumnDrag(tbl)
 const COLUMN_PRESETS = [
@@ -693,7 +703,7 @@ function onListScroll(event: Event) {
   if (el.scrollTop + el.clientHeight >= el.scrollHeight - 240
     && !loading.value && !loadingMore.value && page.value < totalPages.value) void load(false)
 }
-watch(['vat_breakdown', 'debit_accounts', 'credit_accounts', 'dimensions', 'note', 'documents'].map(key => () => tbl.isVisible(key)),
+watch(['vat_breakdown', 'debit_accounts', 'credit_accounts', 'dimensions', 'note', 'documents'].map(key => () => showsColumn(key)),
   () => { if (entries.value.length) void load() })
 function postingAccounts(entry: JournalEntry, side: 'debit' | 'credit'): string {
   return [...new Set(entry.posting_lines?.filter(line => line.side === side).map(line => line.account_code) ?? [])].join(', ') || '—'
@@ -711,8 +721,8 @@ function documentFact(entry: JournalEntry, key: DocumentFactKey): string {
   if (!value) return '—'
   return DOCUMENT_FACT_DATES.has(key) ? formatDate(value) : value
 }
-function mobileExtraFields(entry: JournalEntry): Array<{ key: string; label: string; value: string }> {
-  const values: Record<string, string> = {
+function extraValues(entry: JournalEntry): Record<string, string> {
+  return {
     ...Object.fromEntries(DOCUMENT_FACT_KEYS.map(k => [k, documentFact(entry, k)])),
     document_date: entry.document_date ? formatDate(entry.document_date) : '—',
     posted_at: entry.posted_at ? formatDate(entry.posted_at) : '—',
@@ -726,6 +736,9 @@ function mobileExtraFields(entry: JournalEntry): Array<{ key: string; label: str
     note: entry.note_preview || '—',
     documents: entry.document_count ? String(entry.document_count) : '—',
   }
+}
+function mobileExtraFields(entry: JournalEntry): Array<{ key: string; label: string; value: string }> {
+  const values = extraValues(entry)
   return tbl.orderedColumns.value.filter(c => (c.defaultHidden || isDocumentFact(c.key)) && c.key !== 'vat_breakdown' && c.key !== 'status' && tbl.isVisible(c.key))
     .map(c => ({ key: c.key, label: t(c.labelKey), value: values[c.key] ?? '—' }))
 }
@@ -1539,7 +1552,7 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
       <template #actions>
         <button @click="resetFilters" class="cursor-pointer text-xs text-neutral-500 hover:text-neutral-700">{{ t('accounting.journal.reset_filters') }}</button>
         <SavedFiltersMenu :ctrl="saved" compact-mobile />
-        <DocumentListViewMenu page="journal" :current-mode="workView?.mode" :table-mode="workTable" :ctrl="tbl" :colors="colors"
+        <DocumentListViewMenu page="journal" :current-mode="workView?.mode" :table-mode="workTable" :ctrl="tbl" :colors="colors" :work-columns="workColumns"
           :presets="COLUMN_PRESETS" @change="workView?.changeMode($event)" />
       </template>
       <template #below>
@@ -1585,7 +1598,7 @@ function entryRange(entry: JournalEntryDetail): { from: string; to: string } {
       </JournalEntryDetailPanel>
     </DefineJournalDetail>
 
-    <DocumentWorkView ref="workView" page="journal" :get-rows="() => workRows" :loading="loading || loadingMore"
+    <DocumentWorkView ref="workView" page="journal" :columns="workColumns" :colors="colors" :get-rows="() => workRows" :loading="loading || loadingMore"
       :preferred-row-id="preferredWorkEntryId" :next-page="page < totalPages ? () => load(false) : undefined"
       @table-mode="workTable = $event">
       <template #form="{ id }">

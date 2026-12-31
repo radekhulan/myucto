@@ -20,6 +20,8 @@ const props = defineProps<{
   presets?: ColumnPreset[]
   /** Seskupení po měsících; seznam bez seskupení (deník) prop nepošle a skupina Seznam chybí. */
   groupByMonth?: boolean
+  /** Sloupce seznamu vedle formuláře. */
+  workColumns?: TablePrefsCtrl
 }>()
 const emit = defineEmits<{ change: [mode: DocumentWorkMode]; 'toggle-grouping': [] }>()
 const { t } = useI18n()
@@ -27,6 +29,7 @@ const prefs = getPagePrefs(`document-work.${props.page}`)
 const mode = computed(() => props.currentMode ?? documentWorkMode(prefs.value.options?.mode))
 const columnPicker = ref<InstanceType<typeof ColumnPicker> | null>(null)
 const colorsMenu = ref<InstanceType<typeof TableColorsMenu> | null>(null)
+const splitColumns = computed(() => props.currentMode === 'split' ? props.workColumns : undefined)
 const icons = { table: 'table', split: 'splitView', form: 'doc' } as const
 // Hustota mění jen tabulku; na telefonu je seznam v kartách, volba by nic neudělala.
 const desktop = useMediaQuery('(min-width: 768px)')
@@ -61,6 +64,9 @@ const actions = computed<RowAction[]>(() => {
       { key: 'list-view-columns', label: t('common.columns'), icon: 'columns', run: () => columnPicker.value?.openPopup() },
       { key: 'list-view-colors', label: t('common.item_colors'), icon: 'colorSwatch', disabled: !props.ctrl.ready.value, run: () => colorsMenu.value?.openPopup() },
     ] satisfies RowAction[] : []),
+    ...(splitColumns.value ? [
+      { key: 'list-view-columns', label: t('common.columns'), icon: 'columns', run: () => columnPicker.value?.openPopup() },
+    ] satisfies RowAction[] : []),
     { key: 'document-view-settings', label: t('common.document_work.settings'), icon: 'settings', to: '/profile/display' },
   ]
 })
@@ -71,6 +77,7 @@ const actions = computed<RowAction[]>(() => {
     <RowActionsMenu :actions="actions" :inline-count="0" labeled-trigger="splitView" compact-labeled-trigger
       :menu-label="t('common.document_work.mode')" />
     <ColumnPicker v-if="tableMode" ref="columnPicker" :ctrl="ctrl" :presets="presets" reorderable hide-trigger />
+    <ColumnPicker v-else-if="splitColumns" ref="columnPicker" :ctrl="splitColumns" reorderable hide-trigger reset-label-key="common.document_work.columns_like_table" />
     <TableColorsMenu v-if="tableMode" ref="colorsMenu" :ctrl="ctrl" :colors="colors" hide-trigger />
   </div>
 </template>

@@ -8,6 +8,8 @@ import DocumentWorkView from '../DocumentWorkView.vue'
 import DocumentWorkMenu from '../DocumentWorkMenu.vue'
 import type { DocumentWorkMode } from '@/composables/documentAppearancePreferences'
 import type { DocumentWorkRow } from '../documentWorkRows'
+import { useTablePrefs, type TablePrefsCtrl } from '@/composables/useTablePrefs'
+import { useDocumentWorkColumns } from '@/composables/useDocumentWorkColumns'
 
 const m = vi.hoisted(() => ({ saved: vi.fn() }))
 const preferences = ref<Record<string, TablePrefs>>({})
@@ -60,19 +62,29 @@ const Editor = defineComponent(() => {
 })
 
 const rows: DocumentWorkRow[] = [1, 2].map(id => ({
-  id, number: `R${id}`, partner: `Firma ${id}`, to: { name: 'work-edit', params: { id } },
+  id, cell: key => ({ number: `R${id}`, partner: `Firma ${id}`, note: `Poznámka ${id}` })[key], to: { name: 'work-edit', params: { id } },
 }))
 let wrapper: VueWrapper
+let table: TablePrefsCtrl
+let split: TablePrefsCtrl
 async function setup({ first = rows, next = [], preferred = ref<number | null>(null), location = '/records?status=open' }:
   { first?: DocumentWorkRow[]; next?: DocumentWorkRow[]; preferred?: ReturnType<typeof ref<number | null>>; location?: string } = {}) {
   const records = ref(first)
   const List = defineComponent(() => {
     const workView = ref<InstanceType<typeof DocumentWorkView>>()
+    table = useTablePrefs('records', [
+      { key: 'number', labelKey: 'number', required: true },
+      { key: 'partner', labelKey: 'partner' },
+      { key: 'amount', labelKey: 'amount' },
+      { key: 'note', labelKey: 'note', defaultHidden: true },
+    ])
+    split = useDocumentWorkColumns('test', table)
     return () => [
-      h(DocumentWorkMenu, { page: 'test', currentMode: workView.value?.mode, onChange: mode => workView.value?.changeMode(mode) }),
+      h(DocumentWorkMenu, { page: 'test', columns: table, workColumns: split, tableMode: workView.value?.mode === 'table', currentMode: workView.value?.mode, onChange: mode => workView.value?.changeMode(mode) }),
       h(DocumentWorkView, {
         ref: workView,
         page: 'test',
+        columns: split,
         getRows: () => records.value,
         preferredRowId: preferred.value,
         routeNames: ['work-edit', 'work-new'],
@@ -91,7 +103,7 @@ async function setup({ first = rows, next = [], preferred = ref<number | null>(n
     { path: '/other', component: defineComponent(() => () => null) },
   ] })
   await router.push(location)
-  wrapper = mount(RouterView, { global: { plugins: [router], stubs: { ColumnPicker: true, WorkspaceTeleport: { template: '<slot />' } } } })
+  wrapper = mount(RouterView, { global: { plugins: [router], directives: { 'column-labels': {} }, stubs: { ColumnPicker: true, WorkspaceTeleport: { template: '<slot />' } } } })
   await flushPromises()
   return router
 }
@@ -201,14 +213,70 @@ describe('seznam a formulář dokladů', () => {
     expect((wrapper.get('[data-test="editor-value"]').element as HTMLInputElement).value).toBe('Doklad 2')
   })
 
+  const headers = () => wrapper.findAll('[data-test="document-work-scroll"] th').map(th => th.text())
+
+  it('seznam vedle formuláře převezme sloupce tabulky, vlastní změna tabulku nemění', async () => {
+    preferences.value = { records: { hidden: ['amount'], shown: ['note'], column_order: ['note', 'number', 'partner', 'amount'] } }
+    await setup()
+    await changeMode('split')
+    expect(headers()).toEqual(['note', 'number', 'partner'])
+    expect(wrapper.get('[data-work-row="1"]').text()).toBe('Poznámka 1')
+
+    // Bez vlastní změny se propíše i pozdější úprava tabulky.
+    table.toggleColumn('amount')
+    await flushPromises()
+    expect(headers()).toEqual(['note', 'number', 'partner', 'amount'])
+
+    split.toggleColumn('partner')
+    split.moveColumn('number', 'note')
+    await flushPromises()
+    expect(headers()).toEqual(['number', 'note', 'amount'])
+    expect(table.isVisible('partner')).toBe(true)
+    table.toggleColumn('note')
+    await flushPromises()
+    expect(headers()).toEqual(['number', 'note', 'amount'])
+
+    split.resetColumns()
+    await flushPromises()
+    expect(headers()).toEqual(['number', 'partner', 'amount'])
+    expect(preferences.value['document-work.test']?.options?.mode).toBe('split')
+  })
+
+  it('volbu sloupců nabídne nabídka Zobrazení v tabulce i v děleném pohledu, u samotného formuláře ne', async () => {
+    await setup()
+    for (const [mode, offered] of [['split', true], ['form', false], ['table', true]] as const) {
+      await changeMode(mode)
+      await openModes()
+      expect(wrapper.find('[data-action="list-view-columns"]').exists()).toBe(offered)
+      await openModes()
+    }
+  })
+
+  it('šířku seznamu mění klávesnice i tažení a dvojklik ji vrátí na výchozí', async () => {
+    await setup()
+    await changeMode('split')
+    const layout = wrapper.get('.document-work-layout').element
+    vi.spyOn(layout, 'getBoundingClientRect').mockReturnValue({ width: 1000, left: 0, top: 0 } as DOMRect)
+    const splitter = wrapper.get('[data-test="document-work-splitter"]')
+    const width = () => preferences.value['document-work.test']?.options?.list_width
+    await splitter.trigger('keydown', { key: 'ArrowRight' })
+    expect(width()).toBe(36)
+    await splitter.trigger('pointerdown', { button: 0, clientX: 360 })
+    await splitter.trigger('pointermove', { clientX: 900 })
+    await splitter.trigger('pointerup')
+    expect(width()).toBe(50.4)
+    await splitter.trigger('dblclick')
+    expect(width()).toBeNull()
+  })
+
   it('při výběru klávesnicí posune vnitřní seznam a ponechá stránkování mimo něj', async () => {
-    await setup({ next: [{ id: 3, number: 'R3' }] })
+    await setup({ next: [{ id: 3, cell: () => 'R3' }] })
     await changeMode('split')
     const scroller = wrapper.get<HTMLElement>('[data-test="document-work-scroll"]').element
     const first = wrapper.get<HTMLButtonElement>('[data-work-row="1"]').element
     const second = wrapper.get<HTMLButtonElement>('[data-work-row="2"]').element
     vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 250, 100))
-    vi.spyOn(second, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 80, 250, 70))
+    vi.spyOn(second.closest('tr')!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 80, 250, 70))
     const focus = vi.spyOn(second, 'focus')
 
     await wrapper.get('[data-work-row="1"]').trigger('keydown', { key: 'ArrowDown' })

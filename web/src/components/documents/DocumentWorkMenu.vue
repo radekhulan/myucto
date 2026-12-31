@@ -16,6 +16,8 @@ const props = defineProps<{
   /** Volba a pořadí sloupců tabulky; nabízí se jen v tabulkovém režimu. */
   columns?: TablePrefsCtrl
   tableMode?: boolean
+  /** Sloupce seznamu vedle formuláře. */
+  workColumns?: TablePrefsCtrl
 }>()
 const emit = defineEmits<{ change: [mode: DocumentWorkMode] }>()
 const { t } = useI18n()
@@ -23,7 +25,8 @@ const prefs = getPagePrefs(`document-work.${props.page}`)
 const mode = computed(() => props.currentMode ?? documentWorkMode(prefs.value.options?.mode))
 const icons = { table: 'table', split: 'splitView', form: 'doc' } as const
 const columnPicker = ref<InstanceType<typeof ColumnPicker> | null>(null)
-const showColumns = computed(() => !!props.columns && props.tableMode !== false)
+const inSplit = computed(() => props.currentMode === 'split')
+const columnsCtrl = computed(() => inSplit.value ? props.workColumns : props.tableMode !== false ? props.columns : undefined)
 const actions = computed<RowAction[]>(() => {
   const appearance = props.appearance
   const modeGroup = appearance ? t('common.document_work.mode') : undefined
@@ -43,7 +46,7 @@ const actions = computed<RowAction[]>(() => {
       { key: 'document-appearance-compact', label: t('common.density_compact'), icon: 'list', group: appearanceGroup,
         checked: appearance.density.value === 'compact', run: () => appearance.setDensity('compact') },
     ] satisfies RowAction[] : []),
-    ...(showColumns.value ? [
+    ...(columnsCtrl.value ? [
       { key: 'list-view-columns', label: t('common.columns'), icon: 'columns', run: () => columnPicker.value?.openPopup() },
     ] satisfies RowAction[] : []),
     { key: 'document-view-settings', label: t('common.document_work.settings'), icon: 'settings', to: '/profile/display' },
@@ -57,6 +60,7 @@ const actions = computed<RowAction[]>(() => {
     <RowActionsMenu :actions="actions" :inline-count="0" labeled-trigger="splitView"
       :compact-labeled-trigger="compactTrigger"
       :menu-label="t('common.document_work.mode')" data-test="document-view-menu" />
-    <ColumnPicker v-if="showColumns && columns" ref="columnPicker" :ctrl="columns" reorderable hide-trigger />
+    <ColumnPicker v-if="columnsCtrl" :key="String(inSplit)" ref="columnPicker" :ctrl="columnsCtrl" reorderable hide-trigger
+      :reset-label-key="inSplit ? 'common.document_work.columns_like_table' : undefined" />
   </div>
 </template>

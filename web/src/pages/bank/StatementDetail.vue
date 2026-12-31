@@ -48,7 +48,8 @@ import { useBankFilterMemory } from '@/composables/useBankFilterMemory'
 import { usePaneDom } from '@/composables/usePaneDom'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import ColumnDragHandle from '@/components/ui/ColumnDragHandle.vue'
-import { BANK_TRANSACTION_COLUMN_SORT } from '@/components/bank/bankTransactionColumns'
+import { bankTransactionCellText, BANK_TRANSACTION_COLUMN_SORT } from '@/components/bank/bankTransactionColumns'
+import { useDocumentWorkColumns } from '@/composables/useDocumentWorkColumns'
 import { useBankTransactionColumns } from '@/composables/useBankTransactionColumns'
 import BankTransactionSortSelect from '@/components/bank/BankTransactionSortSelect.vue'
 
@@ -210,13 +211,10 @@ const preferredWorkRowId = computed(() => {
   const id = linkedTxId()
   return id !== null && filteredTransactions.value.some(tx => tx.id === id) ? id : null
 })
+const workColumns = useDocumentWorkColumns('bank-statement', txColumns)
 const workRows = computed<DocumentWorkRow[]>(() => filteredTransactions.value.map(tx => ({
   id: tx.id,
-  number: tx.variable_symbol || tx.description || tx.bank_ref || `#${tx.id}`,
-  partner: tx.counterparty_name,
-  date: formatDate(tx.posted_at),
-  amount: formatMoney(tx.amount, tx.currency ?? statement.value?.currency ?? 'CZK'),
-  status: statusLabel(tx.match_status),
+  cell: key => bankTransactionCellText(tx, key, statement.value?.currency ?? 'CZK', statusLabel, permission => auth.canRead(permission)),
 })))
 // Souhrn pro měsíční avízo-výpis: disponibilní zůstatek z nejnovějšího avíza,
 // které ho neslo (Creditas/Fio/RB), + součty příjmů/výdajů měsíce — počítá backend
@@ -810,7 +808,7 @@ provide(bankAppearanceKey, densityControl)
           <!-- Mobilní karty nemají hlavičku tabulky — řazení přes výběr. -->
           <BankTransactionSortSelect v-model="txSort.selectValue.value" class="max-w-full" :class="{ 'md:hidden': workTable }" :keys="txSort.keys" />
           <template #actions>
-            <DocumentWorkMenu page="bank-statement" compact-trigger :appearance="densityControl" :columns="txColumns" :table-mode="workTable"
+            <DocumentWorkMenu page="bank-statement" :work-columns="workColumns" compact-trigger :appearance="densityControl" :columns="txColumns" :table-mode="workTable"
               :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
             <ActionBar :actions="statementActions" />
             <input ref="pdfInput" type="file" accept=".pdf,application/pdf" class="hidden" @change="onPdfSelected" />
@@ -820,7 +818,7 @@ provide(bankAppearanceKey, densityControl)
       <p v-if="!filteredTransactions.length" role="status" class="px-4 py-8 text-center text-sm text-neutral-500" data-test="statement-movements-empty">
         {{ t(statusFilter || postingFilter ? 'bank.statement_no_matching_movements' : 'bank.statement_no_movements') }}
       </p>
-      <DocumentWorkView v-show="filteredTransactions.length > 0 || !workTable" ref="workView" page="bank-statement" :get-rows="() => workRows" :loading="loading || workMovementLoading"
+      <DocumentWorkView v-show="filteredTransactions.length > 0 || !workTable" ref="workView" page="bank-statement" :columns="workColumns" :get-rows="() => workRows" :loading="loading || workMovementLoading"
         :preferred-row-id="preferredWorkRowId" :next-page="txPage < txPages ? () => load(false) : undefined"
         :class="{ 'p-2 md:p-3': !workTable }" @table-mode="workTable = $event">
         <template #form="{ id }">

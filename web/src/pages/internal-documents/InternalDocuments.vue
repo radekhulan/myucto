@@ -10,6 +10,8 @@ import { useSavedFilters } from '@/composables/useSavedFilters'
 import SavedFiltersMenu from '@/components/ui/SavedFiltersMenu.vue'
 import DocumentWorkView from '@/components/documents/DocumentWorkView.vue'
 import DocumentWorkMenu from '@/components/documents/DocumentWorkMenu.vue'
+import { useTablePrefs, type ColumnDef } from '@/composables/useTablePrefs'
+import { useDocumentWorkColumns } from '@/composables/useDocumentWorkColumns'
 import type { DocumentWorkRow } from '@/components/documents/documentWorkRows'
 import { computed, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -236,13 +238,31 @@ async function refreshWorkRows() {
 
 const workTable = ref(true)
 const workView = ref<InstanceType<typeof DocumentWorkView>>()
+const WORK_COLUMNS: ColumnDef[] = [
+  { key: 'document_no', labelKey: 'internal_documents.document_no', required: true },
+  { key: 'document_date', labelKey: 'internal_documents.document_date' },
+  { key: 'title', labelKey: 'internal_documents.item' },
+  { key: 'kind', labelKey: 'internal_documents.kind_label', defaultHidden: true },
+  { key: 'partner', labelKey: 'internal_documents.partner' },
+  { key: 'amount', labelKey: 'internal_documents.amount' },
+  { key: 'status', labelKey: 'internal_documents.status_label' },
+]
+const workColumns = useDocumentWorkColumns('internal-documents', useTablePrefs('internal_documents', WORK_COLUMNS))
+function workCell(doc: InternalDocument, key: string): string {
+  switch (key) {
+    case 'document_no': return doc.document_no || t('internal_documents.no_number')
+    case 'document_date': return formatDate(doc.document_date)
+    case 'title': return doc.title
+    case 'kind': return t(`internal_documents.kind.${doc.kind}`)
+    case 'partner': return doc.partner_name || ''
+    case 'amount': return formatMoney(doc.amount)
+    case 'status': return t(`internal_documents.status.${doc.status}`)
+    default: return ''
+  }
+}
 const workRows = computed<DocumentWorkRow[]>(() => items.value.map(doc => ({
   id: doc.id,
-  number: doc.document_no || doc.title,
-  partner: doc.partner_name,
-  date: formatDate(doc.document_date),
-  amount: formatMoney(doc.amount),
-  status: t(`internal_documents.status.${doc.status}`),
+  cell: key => workCell(doc, key),
   to: { name: doc.status === 'draft' && canWrite.value ? 'accounting-internal-document-edit' : 'accounting-internal-document-detail', params: { id: doc.id } },
 })))
 </script>
@@ -307,12 +327,12 @@ const workRows = computed<DocumentWorkRow[]>(() => items.value.map(doc => ({
       <div class="flex w-full min-w-0 flex-wrap items-center justify-end gap-2">
         <DocumentListFilterActions :controller="documentFilters" v-model:company-open="companyFilterOpen" />
         <SavedFiltersMenu :ctrl="saved" compact-mobile />
-        <DocumentWorkMenu page="internal-documents" :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
+        <DocumentWorkMenu page="internal-documents" :work-columns="workColumns" :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
       </div>
       <DocumentListFilterPanel :controller="documentFilters" :fetch-insights="fetchDocumentInsights"
         :show-actions="false" v-model:company-open="companyFilterOpen" />
     </div>
-    <DocumentWorkView ref="workView" page="internal-documents" :loading="loading" :get-rows="() => workRows"
+    <DocumentWorkView ref="workView" page="internal-documents" :columns="workColumns" :loading="loading" :get-rows="() => workRows"
       :route-names="['accounting-internal-document-new', 'accounting-internal-document-edit', 'accounting-internal-document-detail']"
       :new-to="canWrite ? { name: 'accounting-internal-document-new' } : undefined"
       :next-page="page < pages ? () => load(true) : undefined" @saved="refreshWorkRows" @table-mode="workTable = $event" />
