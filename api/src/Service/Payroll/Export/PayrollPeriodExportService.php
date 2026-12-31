@@ -459,15 +459,8 @@ final class PayrollPeriodExportService
             // v `documents/` zůstává jen to, co platí. Jinak by účetní našla
             // dvě pásky téhož člověka za tentýž měsíc a nepoznala, která je
             // ta pravá; přesně tomu má balíček předcházet.
-            $supersededDocument = (bool) ($document['superseded'] ?? false);
             $entries[] = new PayrollPeriodExportEntry(
-                sprintf(
-                    $supersededDocument
-                        ? 'documents/nahrazene/document-%012d.%s'
-                        : 'documents/document-%012d.%s',
-                    $documentId,
-                    $this->extension($mimeType),
-                ),
+                PayrollPeriodExportEntryName::document($document, $documentId, $this->extension($mimeType)),
                 $bytes,
                 $mimeType,
                 'payroll_document',
@@ -481,7 +474,6 @@ final class PayrollPeriodExportService
                 $artifact,
                 'submission_id',
             );
-            $environment = $this->stringField($artifact, 'environment');
             $artifactHash = $this->stringField(
                 $artifact,
                 'artifact_sha256',
@@ -497,9 +489,8 @@ final class PayrollPeriodExportService
                 $artifactSize,
             );
             $entries[] = new PayrollPeriodExportEntry(
-                sprintf(
-                    'submissions/%s/submission-%012d/artifact-%012d.%s',
-                    $environment,
+                PayrollPeriodExportEntryName::submissionArtifact(
+                    $artifact,
                     $submissionId,
                     $artifactId,
                     $this->extension($mimeType),
@@ -562,8 +553,8 @@ final class PayrollPeriodExportService
                 : $completedPartBytes('payment_export', $paymentExportId, $fileHash, $fileSize);
             $this->assertArchivedBytes($bytes, $fileHash, $fileSize);
             $entries[] = new PayrollPeriodExportEntry(
-                sprintf(
-                    'payments/payment-order-%012d.%s',
+                PayrollPeriodExportEntryName::payment(
+                    (string) ($paymentExport['suggested_filename'] ?? ''),
                     $paymentExportId,
                     $this->extension($mimeType),
                 ),

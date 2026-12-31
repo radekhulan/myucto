@@ -251,7 +251,7 @@ final class PayrollPeriodExportServiceTest extends TestCase
         self::assertSame(
             $pdf,
             $zip->getFromName(sprintf(
-                'documents/document-%012d.pdf',
+                'documents/document-%06d.pdf',
                 (int) $archivedDocument['id'],
             )),
         );
