@@ -6938,6 +6938,8 @@
         "payout_rule_missing": "Chybí výplatní pravidlo osoby (údaj na kartě zaměstnance, ne nastavení firmy). Potřebujete ho jen tehdy, když platby mezd připravujete v aplikaci; výpočet ani schválení běhu to nezastaví. Pravidla doplníte hromadně z karet osob tlačítkem u nálezu, jednotlivě na kartě zaměstnance v části Výplata / účty. Oprava po schválení znamená opravnou revizi a nový výpočet běhu.",
         "people_list": "Zobrazit v seznamu zaměstnanců | Zobrazit tuto osobu v seznamu zaměstnanců | Zobrazit všechny {count} osoby v seznamu zaměstnanců | Zobrazit všech {count} osob v seznamu zaměstnanců",
         "open_all": "Otevřít agendu pro všechny dotčené ({count})",
+        "collective_social": "Vyřídit přihlášky k ČSSZ hromadně",
+        "collective_health": "Vyřídit oznámení pojišťovnám hromadně",
         "fill_probable_average": "Doplnit pravděpodobný výdělek ze sazby",
         "bulk": {
           "statutory_defaults": "Doplnit výchozí zákonné údaje od {period} ({count})",

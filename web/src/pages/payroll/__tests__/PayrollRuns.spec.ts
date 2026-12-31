@@ -2349,6 +2349,52 @@ describe('PayrollRuns', () => {
     wrapper.unmount()
   })
 
+  it.each([
+    ['employment_social_registration_missing', '/payroll/submissions/registration_a1?period=2026-12'],
+    ['employment_health_registration_missing', '/payroll/submissions/health?period=2026-12'],
+  ])('nález %s řekne společnou větu jednou a vede na hromadné vyřízení', async (code, href) => {
+    const sentence = 'Chybí podání. Podejte ho v agendě.'
+    const entity = (id: number, label: string, message: string) => ({
+      entity_type: 'employment' as const, entity_id: id, label, message,
+      remediation_path: `/payroll/people?person=${id}&employment=${id}`,
+    })
+    m.runs.mockResolvedValue([])
+    m.readiness.mockReturnValue({
+      period_start: '2026-12-01',
+      payment_date: '2027-01-15',
+      office_id: null,
+      ready: true,
+      has_findings: true,
+      findings: [{
+        code,
+        severity: 'warning',
+        impact: 'approval',
+        scope: 'setup',
+        message: `Syntetická Alena: ${sentence}`,
+        remediation_path: null,
+        count: 3,
+        entity_total: 3,
+        entities: [
+          entity(1, 'Syntetická Alena', `Syntetická Alena: ${sentence}`),
+          entity(2, 'Syntetický Bořek', `Syntetický Bořek: ${sentence}`),
+          entity(3, 'Syntetický Cyril', 'Syntetický Cyril: Podání bylo odmítnuto.'),
+        ],
+        requires_override: true,
+        bulk_actions: [],
+      }],
+    } satisfies PayrollRunReadiness)
+
+    const wrapper = mount(PayrollRuns)
+    await flushPromises()
+
+    const text = wrapper.get(`[data-testid="run-readiness-${code}"]`).text()
+    expect(text.split(sentence)).toHaveLength(2)
+    expect(text).not.toContain(`Syntetická Alena: ${sentence}`)
+    expect(text).toContain('Syntetický Cyril: Podání bylo odmítnuto.')
+    expect(wrapper.get(`[data-test="run-readiness-collective-${code}"]`).attributes('href')).toBe(href)
+    wrapper.unmount()
+  })
+
   /*
    * Zaměstnanec založený až po schválení měsíce v běhu tiše chyběl: stránka
    * běhu se nezměnila a osoba zůstala bez mzdy i bez měsíčního hlášení.

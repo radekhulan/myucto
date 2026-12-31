@@ -6938,6 +6938,8 @@
         "payout_rule_missing": "The person has no payout rule (data on the employee card, not a company setting). You only need it if you prepare payroll payments in the application; calculation and approval of the run are not blocked. Add the rules in bulk from the person cards with the button at this finding, or one by one in the Payout / accounts section of the employee card. A fix after approval means a correction revision and a recalculation of the run.",
         "people_list": "Show in the employee list | Show this person in the employee list | Show all {count} people in the employee list",
         "open_all": "Open the agenda for all affected ({count})",
+        "collective_social": "Handle CSSZ registrations together",
+        "collective_health": "Handle insurer notices together",
         "fill_probable_average": "Fill in probable earnings from the rate",
         "bulk": {
           "statutory_defaults": "Fill in default statutory data from {period} ({count})",
