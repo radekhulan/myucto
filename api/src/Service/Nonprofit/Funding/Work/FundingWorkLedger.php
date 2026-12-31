@@ -135,7 +135,7 @@ final class FundingWorkLedger
      * ještě nemá a u nákladu mají volnou kapacitu.
      * @return array{rows:list<array<string,mixed>>,more:bool}
      */
-    public function candidates(int $supplier, array $source, array $period, string $kind, string $search, int $page, bool $later = false): array
+    public function candidates(int $supplier, array $source, array $period, string $kind, string $search, int $page, bool $later = false, int $limit = 50): array
     {
         // Období a rozsah dat jako konstanty: jen tak optimalizátor čte idx_je_supplier_entry_date v pořadí
         // (podmínka přes sloupce zdroje vede na idx_je_supplier_period a filesort celého období).
@@ -162,7 +162,6 @@ final class FundingWorkLedger
             $where .= ' AND (e.document_no LIKE ? OR e.description LIKE ? OR a.account_code LIKE ? OR a.name LIKE ?)';
             array_push($params, $like, $like, $like, $like);
         }
-        $limit = 50;
         $offset = max(0, $page - 1) * $limit;
         // Řazení jen podle sloupců zápisu: idx_je_supplier_entry_date (supplier_id, entry_date, id) pak čte
         // v pořadí indexu a skončí po naplnění stránky. Sloupec řádku (l.id) v ORDER BY vynutí filesort přes
@@ -191,7 +190,8 @@ final class FundingWorkLedger
     /**
      * Nabídka „Navázat znovu“: řádky se stejným účtem v témže zápisu, nebo v zápisu téhož dokladu
      * (odúčtování a nové zaúčtování dokladu, storno a nové zaúčtování převzatého dokladu nebo dokladu
-     * v měsíci s podaným DPH). Jen platné zápisy daného období. Protizápis storna se nenabízí: nese doklad
+     * v měsíci s podaným DPH). Jen platné zápisy daného období, u výnosu i pozdějších (vypořádání dotace
+     * z dalšího období). Protizápis storna se nenabízí: nese doklad
      * bez source_id (JournalEntryRepository::insertReversal), takže se s dokladem vazby nespáruje.
      * Nabízí se jen řádek, který podmínky zdroje splňuje ({@see self::problemSql()}, totéž pravidlo jako
      * kontrola při navázání), jinak by „Navázat znovu“ vedlo jen na odmítnutí.
@@ -225,7 +225,7 @@ final class FundingWorkLedger
             LEFT JOIN dimension_types t ON t.supplier_id = l.supplier_id AND t.system_key = \'activity_kind\'
             LEFT JOIN journal_entry_line_dimensions d ON d.line_id = l.id AND d.dimension_type_id = t.id
             JOIN nonprofit_funding_work_sources s ON s.supplier_id = e.supplier_id AND s.id = ?
-            WHERE e.supplier_id = ? AND e.period_id = ? AND l.account_id IN (' . self::marks($accounts) . ') AND (' . $where . ')
+            WHERE e.supplier_id = ? AND ' . ($kind === 'income' ? '(e.period_id = ? OR e.entry_date > (SELECT rp.ends_on FROM accounting_periods rp WHERE rp.id = s.period_id))' : 'e.period_id = ?') . ' AND l.account_id IN (' . self::marks($accounts) . ') AND (' . $where . ')
               AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL AND l.is_red_storno = 0 AND l.amount > 0
               AND (' . self::problemSql($kind) . ') IS NULL
             ORDER BY e.id, l.line_no, l.id LIMIT 5000');

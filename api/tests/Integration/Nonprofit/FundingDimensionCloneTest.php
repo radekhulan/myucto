@@ -72,6 +72,29 @@ final class FundingDimensionCloneTest extends TestCase
         }
     }
 
+    /** Reset se zachovanou firmou odebere zdroje i s podmínkami, výjimkami a historií a nespadne na cizích klíčích. */
+    public function testResetRemovesSources(): void
+    {
+        $config = Config::load(Bootstrap::rootDir());
+        $base = (string) $config->get('db.name');
+        self::assertStringEndsWith('_test', $base);
+        $this->server = new PDO('mysql:host=' . $config->get('db.host') . ';port=' . $config->get('db.port', 3306) . ';charset=utf8mb4', $config->get('db.user'), $config->get('db.pass', ''), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $this->database = getenv('MYINVOICE_DB_NAME');
+        $schema = $this->owned[] = CloneSandbox::acquire($this->server, $base, true);
+        $this->connect($schema);
+        [, [$line]] = $this->post([['518', 1000, ['A']]]);
+        $this->exception($this->grant(), $line, 200);
+        $this->pdo->commit();
+        $tables = ['sources', 'conditions', 'exceptions', 'history'];
+        $count = fn(string $table): int => (int) $this->pdo->query("SELECT COUNT(*) FROM nonprofit_funding_work_{$table}")->fetchColumn();
+        self::assertNotContains(0, array_map($count, $tables));
+        putenv('MYINVOICE_DB_NAME=' . $schema);
+        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(Bootstrap::rootDir() . '/api/bin/reset.php') . ' --yes --keep-users-supplier --skip-files 2>&1', $output, $code);
+        self::assertSame(0, $code, implode("\n", array_slice($output, -15)));
+        self::assertSame([0, 0, 0, 0], array_map($count, $tables));
+        self::assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM supplier WHERE id = {$this->supplier}")->fetchColumn());
+    }
+
     private function connect(string $schema): void
     {
         putenv('MYINVOICE_DB_NAME=' . $schema);

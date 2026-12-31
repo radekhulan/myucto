@@ -184,6 +184,68 @@ final class FundingWorkConcurrencyTest extends TestCase
         }
         $workB->saveException($supplier, $period, $grant, ['line_id' => $line, 'amount_cents' => 4000, 'reason' => 'Synthetic', 'expected_version' => null], $actor);
         self::assertSame(4000, $workA->detail($supplier, $period, $grant)['totals']['dimension']['claimed_cents']);
+
+        // Náhled nového zdroje počítá náklady bez zámku období, i bez sdíleného z cizího klíče: účtování mezitím nečeká.
+        $free = 0;
+        $probe = new class($pdo, function () use ($b, $period, &$free): void {
+            $b->pdo()->beginTransaction();
+            $b->pdo()->query("SELECT id FROM accounting_periods WHERE id = $period FOR UPDATE")->fetchAll();
+            $b->pdo()->rollBack();
+            ++$free;
+        }) extends PDO {
+            public function __construct(private readonly PDO $inner, private readonly \Closure $check) {}
+
+            public function prepare(string $query, array $options = []): \PDOStatement|false
+            {
+                if (str_contains($query, 'journal_entry_line_dimensions')) ($this->check)();
+                return $this->inner->prepare($query, $options);
+            }
+
+            public function query(string $query, ?int $fetchMode = null, mixed ...$args): \PDOStatement|false
+            {
+                return $fetchMode === null ? $this->inner->query($query) : $this->inner->query($query, $fetchMode, ...$args);
+            }
+
+            public function exec(string $statement): int|false
+            {
+                return $this->inner->exec($statement);
+            }
+
+            public function inTransaction(): bool
+            {
+                return $this->inner->inTransaction();
+            }
+
+            public function beginTransaction(): bool
+            {
+                return $this->inner->beginTransaction();
+            }
+
+            public function commit(): bool
+            {
+                return $this->inner->commit();
+            }
+
+            public function rollBack(): bool
+            {
+                return $this->inner->rollBack();
+            }
+
+            public function lastInsertId(?string $name = null): string|false
+            {
+                return $this->inner->lastInsertId($name);
+            }
+        };
+        $property = new \ReflectionProperty(Connection::class, 'pdo');
+        $property->setValue($a, $probe);
+        try {
+            $preview = $workA->preview($supplier, $period, null, ['title' => 'Synthetic preview', 'conditions' => ['action' => [['type_id' => $type, 'value_id' => $value]], 'funded' => []]] + $input, null, [], $actor);
+        } finally {
+            $property->setValue($a, $pdo);
+        }
+        self::assertSame(10000, $preview['after']['dimension']['closing_claimed_cents'] ?? $preview['after']['dimension']['claimed_cents']);
+        self::assertGreaterThan(0, $free);
+        self::assertFalse($pdo->inTransaction());
     }
 
     private static function service(Connection $db): FundingWorkService

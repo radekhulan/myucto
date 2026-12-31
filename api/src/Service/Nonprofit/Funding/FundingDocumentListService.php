@@ -46,6 +46,7 @@ final class FundingDocumentListService
         'group_unreadable'        => 'Vazby oprav dokladu nejde přečíst, částka se nepočítá',
         'later_correction'        => 'Doklad má opravu v pozdějším období, která není vypořádaná',
         'unlinked_correction'     => 'Snížení nákladů bez vazby na původní doklad',
+        'correction_without_value' => 'Dobropis nebo oprava bez dimenze, zdroj ji nenese',
         'transferred'             => 'Částku snižuje záporný účet téhož dokladu',
         'moved_from_other_period' => 'Náklad přesunutý společnou alokací z jiného období',
         'credit_included'         => 'Dobropis je už odečtený v částce své faktury',

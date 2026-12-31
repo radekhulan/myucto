@@ -32,6 +32,9 @@ final class FundingWorkService
 {
     private const KINDS = ['operating_grant', 'investment_grant', 'gift'];
     private const MAX_CENTS = 999999999999999;
+    /** Řádků na stránku nabídky nákladů. */
+    private const CANDIDATES = 50;
+
     private const PROBLEMS = [
         'not_posted' => ['funding_work_line_ineligible', 'Řádek není zaúčtovaný.', 422],
         'reversed' => ['funding_work_line_reversed', 'Stornovaný zápis ani storno nelze přiřadit.', 409],
@@ -201,17 +204,37 @@ final class FundingWorkService
     {
         $source = $this->source($supplier, $period, $sourceId, false);
         if (mb_strlen($search) > 100) self::invalid('Hledaný text je příliš dlouhý.');
-        $result = $this->ledger->candidates($supplier, $source, $this->period($supplier, $period, false), 'cost', $search, max(1, $page));
+        $periodRow = $this->period($supplier, $period, false);
+        $dimension = $this->claims->dimension($supplier, $periodRow);
+        $result = $dimension === null ? $this->ledger->candidates($supplier, $source, $periodRow, 'cost', $search, max(1, $page))
+            : $this->freeCandidates($supplier, $source, $periodRow, $dimension, $search, max(1, $page));
         $this->ledger->attachCreditNotes($supplier, $result['rows']);
         $uses = $this->confirmedCostUses($supplier);
-        $room = $this->dimensionRoom($supplier, $this->period($supplier, $period, false), $result['rows']);
-        foreach ($result['rows'] as &$row) {
-            $row['confirmed_source_key'] = $uses[$row['id']] ?? null;
-            $row['capacity_cents'] = min($row['capacity_cents'], $room[$row['id']] ?? $row['capacity_cents']);
-        }
+        foreach ($result['rows'] as &$row) $row['confirmed_source_key'] = $uses[$row['id']] ?? null;
         unset($row);
-        $result['rows'] = array_values(array_filter($result['rows'], static fn(array $row): bool => $row['capacity_cents'] > 0));
         return $result;
+    }
+
+    /**
+     * Nabídka vedle zdrojů z dimenzí: řádky, které už celé čerpají, se přeskočí a stránka se plní dál, aby volný řádek nezmizel za nimi.
+     *
+     * @return array{rows:list<array<string,mixed>>,more:bool}
+     */
+    private function freeCandidates(int $supplier, array $source, array $period, FundingDimensionClaims $dimension, string $search, int $page): array
+    {
+        $skip = ($page - 1) * self::CANDIDATES;
+        $rows = [];
+        for ($batch = 1; ; ++$batch) {
+            $found = $this->ledger->candidates($supplier, $source, $period, 'cost', $search, $batch, limit: 10 * self::CANDIDATES);
+            $room = $this->dimensionRoom($period, $dimension, $found['rows']);
+            foreach ($found['rows'] as $row) {
+                $row['capacity_cents'] = min($row['capacity_cents'], $room[$row['id']] ?? $row['capacity_cents']);
+                if ($row['capacity_cents'] <= 0 || --$skip >= 0) continue;
+                $rows[] = $row;
+                if (count($rows) > self::CANDIDATES) return ['rows' => array_slice($rows, 0, self::CANDIDATES), 'more' => true];
+            }
+            if (!$found['more']) return ['rows' => $rows, 'more' => false];
+        }
     }
 
     /** Rozpad nákladového řádku podle zdrojů (kolik z řádku nese který zdroj). */
@@ -229,7 +252,7 @@ final class FundingWorkService
         $q->execute([$supplier, $lineId]);
         $rows = array_map(static fn(array $r) => ['id' => (int) $r['id'], 'source_id' => (int) $r['source_id'], 'period_id' => (int) $r['period_id'], 'title' => $r['title'],
             'source_status' => $r['source_status'], 'amount_cents' => (int) $r['amount_cents'], 'note' => $r['note']], $q->fetchAll(PDO::FETCH_ASSOC));
-        $room = $this->dimensionRoom($supplier, $periodRow, [$line])[$line['id']] ?? null;
+        $room = $this->dimensionRoom($periodRow, $this->claims->dimension($supplier, $periodRow), [$line])[$line['id']] ?? null;
         $allocated = array_sum(array_map(static fn(array $r) => $r['source_status'] === 'active' ? $r['amount_cents'] : 0, $rows));
         return ['line' => $line, 'allocations' => $rows, 'allocated_cents' => $allocated, 'capacity_cents' => min($line['amount_cents'] - $allocated, $room ?? PHP_INT_MAX)];
     }
@@ -240,11 +263,10 @@ final class FundingWorkService
      *
      * @param list<array<string,mixed>> $lines @return array<int,int> podle řádku
      */
-    private function dimensionRoom(int $supplier, array $period, array $lines): array
+    private function dimensionRoom(array $period, ?FundingDimensionClaims $dimension, array $lines): array
     {
         $lines = array_filter($lines, static fn(array $line): bool => $line['period_id'] === $period['id']);
-        $dimension = $lines === [] ? null : $this->claims->dimension($supplier, $period);
-        if ($dimension === null) return [];
+        if ($dimension === null || $lines === []) return [];
         $keys = $dimension->keys(array_values(array_unique(array_column($lines, 'entry_id'))));
         $documents = $dimension->documentsOf([], array_values(array_unique($keys)));
         $out = [];
@@ -299,11 +321,20 @@ final class FundingWorkService
                 };
                 $before = $sourceId === null ? null : $totals($sourceId);
                 $links = $sourceId === null ? [] : $this->updateSource($supplier, $periodRow, $sourceId, $data, $expectedVersion, null, $actor, $decisions, true);
-                $sourceId ??= $this->insertSource($supplier, $periodRow, $data, $actor);
-                throw new FundingWorkPreview(['before' => $before, 'after' => $totals($sourceId), 'links' => $links]);
+                if ($sourceId !== null) throw new FundingWorkPreview(['before' => $before, 'after' => $totals($sourceId), 'links' => $links]);
+                // Vložený zdroj drží přes cizí klíč sdílený zámek období. Náklady se proto spočítají až po vrácení transakce, z načteného zdroje.
+                $id = $this->insertSource($supplier, $periodRow, $data, $actor);
+                $sources = [$id => $this->source($supplier, $periodRow['id'], $id, false)];
+                throw new FundingWorkPreview(['period' => $periodRow, 'sources' => $sources, 'links' => $this->claims->linkTotals($supplier, $sources)]);
             });
         } catch (FundingWorkPreview $preview) {
-            return $preview->result;
+            if ($sourceId !== null) return $preview->result;
+            ['period' => $periodRow, 'sources' => $sources, 'links' => $links] = $preview->result;
+            return ReadOnlySnapshot::run($this->db->pdo(), function () use ($supplier, $periodRow, $sources, $links): array {
+                $draft = array_filter($sources, FundingWorkSources::fromDimensions(...));
+                $dimension = $draft === [] ? null : $this->claims->dimension($supplier, $periodRow, false, $draft);
+                return ['before' => null, 'after' => array_values($this->claims->withDimensions($sources, $links, $dimension))[0], 'links' => []];
+            });
         }
     }
 

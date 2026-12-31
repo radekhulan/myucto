@@ -21,7 +21,7 @@ final class FundingConditions
     {
         $out = [];
         if (array_key_exists('conditions', $input)) {
-            $conditions = $input['conditions'] ?? [];
+            $conditions = $input['conditions'];
             if (!is_array($conditions) || array_diff(array_keys($conditions), ['action', 'funded']) !== []) self::invalid('Neplatné podmínky zdroje.');
             foreach (['action', 'funded'] as $role) {
                 $items = $conditions[$role] ?? [];

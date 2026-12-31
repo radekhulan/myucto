@@ -317,6 +317,161 @@ final class FundingDimensionClaimsTest extends TestCase
         $this->expectError(fn() => $this->allocate($this->plain(), $line, 100), 'funding_work_capacity_exceeded');
     }
 
+    /**
+     * Bod 4 pravidla: náklad přeúčtovaný samostatným dokladem berou zdroj A i zdroj, který má obě hodnoty. Hlásí se u obou a ruční nula
+     * u kteréhokoli z nich ho odstraní; druhému zůstane správná částka.
+     */
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function testOverlapOfMovedCostIsReportedAndSolvedByException(bool $narrow): void
+    {
+        $this->post([['518', 1000, ['B']]], '2026-06-01', ['purchase_invoice', $this->invoice()]);
+        [$move, [$moved]] = $this->post([['518', 1000, ['A']], ['518', -1000, ['B']]], '2026-06-15');
+        $this->internal($move);
+        [$a, $both] = [$this->grant(['A']), $this->grant(['A', 'B'])];
+        self::assertSame([[1000, 1000], [1000, 1000]], [$this->sums($a), $this->sums($both)]);
+        foreach ([$a, $both] as $source) self::assertSame([true, 100000], [$this->outcome($source)['blocked'], array_column($this->outcome($source)['reasons'], 'cents', 'code')['overclaimed']]);
+        $this->exception($narrow ? $a : $both, $moved, 0);
+        self::assertSame($narrow ? [0, 1000] : [1000, 0], [$this->sums($a)[1], $this->sums($both)[1]]);
+        foreach ([$a, $both] as $source) self::assertSame([false, true], [$this->outcome($source)['blocked'], $this->outcome($source)['final']]);
+    }
+
+    /** Ruční vazba na řádek původní faktury se s interním dokladem, který náklad přeúčtoval, nepotká: na fakturu neodkazuje. V témže dokladu se ohlásí. */
+    public function testLinkBesideMovedCost(): void
+    {
+        [, [$line]] = $this->post([['518', 1000, ['B']]], '2026-06-01', ['purchase_invoice', $this->invoice()]);
+        [$move, [$moved]] = $this->post([['518', 1000, ['A']], ['518', -1000, ['B']]], '2026-06-15');
+        $this->internal($move);
+        $a = $this->grant(['A']);
+        $this->allocate($this->plain(), $line, 1000);
+        self::assertSame([[1000, 1000], []], [$this->sums($a), $this->reasons($a)]);
+        $this->expectError(fn() => $this->allocate($this->plain(), $moved, 1000), 'funding_work_capacity_exceeded');
+    }
+
+    /** Vazba na kladný řádek přeúčtování a zdroj s oběma hodnotami berou týž náklad, i když zdroji doklad dává nulu. */
+    public function testLinkInsideMovedCostIsReported(): void
+    {
+        [$move, [$moved]] = $this->post([['518', 1000, ['A']], ['518', -1000, ['B']]]);
+        $this->internal($move);
+        $this->allocate($this->plain(), $moved, 1000);
+        $both = $this->grant(['A', 'B']);
+        self::assertSame([[0, 0], ['overclaimed']], [$this->sums($both), $this->reasons($both)]);
+    }
+
+    /** Bod 2: dobropis hodnoty A snižuje A, ať je na jakémkoli účtu a v jakémkoli pořadí účtů. */
+    #[TestWith(['501', '502'])]
+    #[TestWith(['502', '501'])]
+    public function testCreditNoteLowersItsOwnValue(string $forB, string $forA): void
+    {
+        $invoice = $this->invoice();
+        $this->post([[$forB, 100, ['B']], [$forA, 100, ['A']]], '2026-06-01', ['purchase_invoice', $invoice]);
+        $this->post([['518', -50, ['A']]], '2026-07-01', ['purchase_invoice', $this->invoice($invoice)]);
+        self::assertSame([[50, 50], [100, 100]], [$this->sums($this->grant(['A'])), $this->sums($this->grant(['B']))]);
+    }
+
+    /** Bod 3: zbytek dobropisu přejde na jiné hodnoty, nejdřív na podakci, na kterou se náklad akce přeúčtoval. */
+    public function testRestOfCreditNoteStaysInTheBranch(): void
+    {
+        $invoice = $this->invoice();
+        $this->post([['518', 1000, ['A']], ['518', 500, ['B']]], '2026-06-01', ['purchase_invoice', $invoice]);
+        $this->attach($invoice, $this->post([['518', 1000, ['A1']], ['518', -1000, ['A']]], '2026-06-15')[0]);
+        $this->post([['518', -300, ['A']]], '2026-07-01', ['purchase_invoice', $this->invoice($invoice)]);
+        [$a, $b] = [$this->grant(['A']), $this->grant(['B'])];
+        self::assertSame([[700, 700], [500, 500]], [$this->sums($a), $this->sums($b)]);
+        $this->post([['518', -900, ['A']]], '2026-08-01', ['purchase_invoice', $this->invoice($invoice)]);
+        self::assertSame([[0, 0], [300, 300]], [$this->sums($a), $this->sums($b)]);
+    }
+
+    /** Bod 3: dobropis s akcí, ale bez střediska snižuje jen náklad té akce, neschová se za jinou. */
+    public function testCreditNoteWithPartOfValuesLowersMatchingCost(): void
+    {
+        $invoice = $this->invoice();
+        $this->post([['518', 100, ['A', 'S']], ['518', 100, ['B', 'S']]], '2026-06-01', ['purchase_invoice', $invoice]);
+        $this->post([['518', -30, ['A']]], '2026-07-01', ['purchase_invoice', $this->invoice($invoice)]);
+        [$a, $b] = [$this->grant(['A', 'S']), $this->grant(['B', 'S'])];
+        self::assertSame([[70, 70], [100, 100], [], []], [$this->sums($a), $this->sums($b), $this->reasons($b), array_values(array_diff($this->reasons($a), ['transferred']))]);
+    }
+
+    /** Dobropis bez hodnoty u dokladu rozděleného mezi víc hodnot nikdo nenese: částka zůstane, výsledek je konečný a zdroj dostane upozornění. */
+    public function testCreditNoteWithoutValueIsPointedOut(): void
+    {
+        $invoice = $this->invoice();
+        $this->post([['518', 100, ['A' => 0.5, 'B' => 0.5]]], '2026-06-01', ['purchase_invoice', $invoice]);
+        $this->post([['518', -20]], '2026-07-01', ['purchase_invoice', $this->invoice($invoice)]);
+        $a = $this->grant(['A']);
+        $outcome = $this->outcome($a);
+        self::assertSame([5000, true, false, ['correction_without_value' => 2000]], [$outcome['claimed_cents'], $outcome['final'], $outcome['blocked'], array_column($outcome['reasons'], 'cents', 'code')]);
+        $all = $this->grant(['A', 'B']);
+        self::assertSame([[80, 80], false], [$this->sums($all), in_array('correction_without_value', $this->reasons($all), true)]);
+    }
+
+    /**
+     * Bod 1: interní doklad náklad jen přesouvá, zdroj omezený na účty o něj přijde nebo ho získá. Záporný řádek faktury je sleva.
+     *
+     * @param list<array{0:string,1:int,2:list<string>}> $move @param array{0:int,1:int,2:int} $expected účty 518, účty 501, bez omezení
+     */
+    #[TestWith([[['501', 1000, ['A']], ['518', -1000, ['A']]], [0, 1000, 1000]], 'celý náklad')]
+    #[TestWith([[['501', 400, ['A']], ['518', -400, ['A']]], [600, 400, 1000]], 'část')]
+    #[TestWith([[['501', 1000, ['B']], ['518', -1000, ['A']]], [0, 0, 0]], 'účet i dimenze')]
+    public function testCostMovedToAnotherAccount(array $move, array $expected): void
+    {
+        $this->post([['518', 1000, ['A']]], '2026-06-01', ['purchase_invoice', $this->invoice()]);
+        $this->internal($this->post($move, '2026-06-15')[0]);
+        $sources = array_map(fn(array $accounts): int => $this->grant(['A'], [], ['account_prefixes' => $accounts, 'action_account_prefixes' => $accounts]), [['518'], ['501'], []]);
+        self::assertSame($expected, array_map(fn(int $source): int => $this->sums($source)[1], $sources));
+        self::assertSame($expected, array_map(fn(int $source): int => $this->sums($source)[0], $sources));
+    }
+
+    public function testDiscountOnAnotherAccountLowersTheInvoice(): void
+    {
+        $this->post([['518', 1000, ['A']], ['549', -100, ['A']]], '2026-06-01', ['purchase_invoice', $this->invoice()]);
+        self::assertSame([900, 900], $this->sums($this->grant(['A'], [], ['account_prefixes' => ['518'], 'action_account_prefixes' => ['518']])));
+    }
+
+    /** Sleva faktury patří akci, i když je zaúčtovaná na podakci a na účtu, který zdroj nehradí. */
+    public function testDiscountOnAnotherAccountAndSubvalueLowersTheInvoice(): void
+    {
+        $this->post([['518', 1000, ['A1']], ['549', -100, ['A']]], '2026-06-01', ['purchase_invoice', $this->invoice()]);
+        $this->grant(['A1'], [], ['account_prefixes' => ['50']]);
+        self::assertSame([900, 900], $this->sums($this->grant(['A'], [], ['account_prefixes' => ['518'], 'action_account_prefixes' => ['518']])));
+    }
+
+    /** Dobropis faktury, která sama náklad nenese, nemá co snížit a zůstane zdroji záporný. */
+    public function testCreditNoteOfInvoiceWithoutCostStaysNegative(): void
+    {
+        $invoice = $this->invoice();
+        $this->post([['381', 100, ['A']]], '2026-06-01', ['purchase_invoice', $invoice]);
+        $this->post([['518', -100, ['A']]], '2026-07-01', ['purchase_invoice', $this->invoice($invoice)]);
+        self::assertSame([-100, -100], $this->sums($this->grant()));
+    }
+
+    /** Dobropis bez hodnoty na účtu jednoho zdroje snižuje jeho náklad: víc než čistou částku účtu nahlásit nejde. */
+    public function testCreditNoteWithoutValueLowersItsAccount(): void
+    {
+        $invoice = $this->invoice();
+        $this->post([['501', 50, ['A']], ['518', 50, ['B']]], '2026-06-01', ['purchase_invoice', $invoice]);
+        $this->post([['501', -20]], '2026-07-01', ['purchase_invoice', $this->invoice($invoice)]);
+        [$a, $b] = [$this->grant(['A']), $this->grant(['B'])];
+        self::assertSame([[30, 30], [50, 50], []], [$this->sums($a), $this->sums($b), $this->reasons($b)]);
+    }
+
+    /** Překryv se hlásí jen zdrojům, kterých se týká; třetí zdroj na témže dokladu zůstane konečný. */
+    public function testOverlapLeavesOtherSourcesAlone(): void
+    {
+        $this->internal($this->post([['518', 1000, ['A1']], ['518', -1000, ['A']], ['518', 500, ['B']]])[0]);
+        [$part, $whole, $other] = [$this->grant(['A1']), $this->grant(['A']), $this->grant(['B'])];
+        self::assertSame([true, true, false], array_map(fn(int $source): bool => in_array('overclaimed', $this->reasons($source), true), [$part, $whole, $other]));
+        self::assertSame([500, 500], $this->sums($other));
+    }
+
+    /** Hrazeno a náklady akce mají vlastní účty: přesun mezi nimi sníží jen to, čeho se týká. */
+    public function testAccountsOfActionAndSourceAreJudgedSeparately(): void
+    {
+        $this->post([['518', 1000, ['A']]], '2026-06-01', ['purchase_invoice', $this->invoice()]);
+        $this->internal($this->post([['501', 1000, ['A']], ['518', -1000, ['A']]], '2026-06-15')[0]);
+        self::assertSame([1000, 0], $this->sums($this->grant(['A'], [], ['account_prefixes' => ['518']])));
+    }
+
     /** R38: středisko zadané jen textem je vyplněná hodnota, nenavázaný kód není. */
     public function testMovedCostWithTextualCostCenter(): void
     {
@@ -583,9 +738,9 @@ final class FundingDimensionClaimsTest extends TestCase
         if (!$dimensions) $this->allocate($b, $line, 50);
         self::assertSame([], $this->reasons($a));
         $this->post([['518', -20]], '2026-07-01', ['purchase_invoice', $this->invoice($invoice)]);
-        self::assertSame([5000, ['overclaimed'], true], [$this->outcome($a)['claimed_cents'], $this->reasons($a), $this->outcome($a)['blocked']]);
+        self::assertSame([5000, ['overclaimed', 'correction_without_value'], true], [$this->outcome($a)['claimed_cents'], $this->reasons($a), $this->outcome($a)['blocked']]);
         self::assertSame(2000, $this->outcome($a)['reasons'][0]['cents']);
-        if ($dimensions) self::assertSame([5000, ['overclaimed']], [$this->outcome($b)['claimed_cents'], $this->reasons($b)]);
+        if ($dimensions) self::assertSame([5000, ['overclaimed', 'correction_without_value']], [$this->outcome($b)['claimed_cents'], $this->reasons($b)]);
         else self::assertSame(5000, $this->detail($b)['totals']['allocated_cents']);
     }
 
@@ -700,6 +855,23 @@ final class FundingDimensionClaimsTest extends TestCase
         $result = $this->outcome($source);
         self::assertSame([null, false, false, ['later_income_review']], [$result['return_cents'], $result['final'], $result['blocked'], array_column($result['reasons'], 'code')]);
         $this->expectError(fn() => $add($source, [$excess]), 'funding_work_result_open', ['reasons' => ['later_income_review']]);
+    }
+
+    /** Vratka z dalšího roku, kterou účetní přeúčtovala, dostane nabídku „Navázat znovu“ stejně jako výnos období zdroje. */
+    public function testRepostedPaymentFromLaterPeriodCanBeLinkedAgain(): void
+    {
+        [, [$income]] = $this->post([['691', -500]]);
+        $this->post([['518', 1000, ['A']]]);
+        $source = $this->grant(['A'], [], ['budget_cents' => 80000, 'income_line_ids' => [$income]]);
+        $document = ['bank', 7770001];
+        [$entry, [$payment]] = $this->post([['691', -200]], '2027-01-15', $document);
+        $this->work->addIncomes($this->supplier, $this->periods[2026], $source, [$payment], $this->actor);
+        $this->reverse($entry, '2027-02-01');
+        [, [$again]] = $this->post([['691', -200]], '2027-02-01', $document);
+        $link = array_values(array_filter($this->detail($source)['incomes'], static fn(array $row): bool => $row['state'] !== 'ok'))[0];
+        self::assertSame([$again], array_column($link['relink_candidates'], 'id'));
+        $this->work->relinkIncome($this->supplier, $this->periods[2026], $link['id'], $again, $link['row_version'], $this->actor);
+        self::assertSame([20000, true], [$this->outcome($source)['later_income_cents'], $this->outcome($source)['final']]);
     }
 
     /** R39: doplatek z dalšího roku nejvýš do částky „k doplacení“. */
