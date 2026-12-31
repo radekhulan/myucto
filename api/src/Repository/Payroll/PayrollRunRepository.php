@@ -692,10 +692,10 @@ final class PayrollRunRepository
         }
 
         foreach ([
-            ['document_count', 'payroll_run_has_documents', 'Mzdový běh má vygenerované dokumenty.'],
-            ['posting_count', 'payroll_run_has_posting', 'Mzdový běh je zaúčtovaný.'],
-            ['payment_count', 'payroll_run_has_payments', 'Mzdový běh má platební stopu.'],
-            ['submission_count', 'payroll_run_has_submissions', 'Mzdový běh je zdrojem podání.'],
+            ['document_count', 'payroll_run_has_documents', 'Běh už nejde smazat, protože má vydané dokumenty.'],
+            ['posting_count', 'payroll_run_has_posting', 'Běh už nejde smazat, protože je zaúčtovaný.'],
+            ['payment_count', 'payroll_run_has_payments', 'Běh už nejde smazat, protože z něj vznikly platby.'],
+            ['submission_count', 'payroll_run_has_submissions', 'Běh už nejde smazat, protože z něj vzniklo podání.'],
             [
                 'frozen_revision_count',
                 'payroll_run_has_revision',

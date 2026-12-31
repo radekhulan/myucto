@@ -5166,6 +5166,8 @@
       }
     },
     "payments": {
+      "payout_changed_to_bank": "The person now has a bank payout on file, but this wage was approved in cash. Change it with \"Request correction\" on the run.",
+      "payout_changed_open_run": "Open run",
       "title": "Payroll payment orders and settlement",
       "subtitle": "Create ABO or SEPA bank orders from posted payroll and match actual payments after importing a bank statement.",
       "period": "Payroll period",
@@ -6299,6 +6301,7 @@
       "reason_prompt": "Enter the reason for the change:",
       "reason_prompt_optional": "Note for the run history (optional)",
       "reason_required": "A reason is required.",
+      "request_correction_hint": "Approved wages, postings and payments stay unchanged for now. Next, adjust inputs or personal details and use \"Open correction\" to recalculate. The difference is posted and paid once the correction is approved. You can withdraw the request.",
       "cancel_correction_hint": "The whole run is cancelled. The approved revision, posting, payments and filings stay valid, but the run stays cancelled and you finish the month only with another correction. To just return to the approved revision, use “Discard correction”. Give a reason, it is recorded in the run history.",
       "discard_correction_hint": "The correction revision is discarded and the run returns to the approved revision and to the state before the correction request. The approved revision, posting, payments and filings stay unchanged. Payroll inputs entered or changed during the correction stay as they are; they reach the payroll only with another correction.",
       "correction_back": {

@@ -21,6 +21,8 @@ export interface PayrollPaymentLiability {
   liability_kind: string
   direction: 'outgoing' | 'incoming'
   recipient_kind: 'bank' | 'cash'
+  /** Mzda je schválená v hotovosti, karta osoby už má výplatu na účet. */
+  payout_changed_to_bank?: boolean
   payment_target_status: 'ready'
   payment_target_masked: string | null
   batch_eligibility: 'ready' | 'blocked'

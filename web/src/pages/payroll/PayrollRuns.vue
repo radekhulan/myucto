@@ -4217,6 +4217,13 @@ onMounted(() => { void load() })
             : t('payroll.runs.cancel_hint') }}
         </p>
         <p
+          v-if="pendingCommand.command === 'request_correction'"
+          class="text-sm text-neutral-700"
+          data-test="run-request-correction-hint"
+        >
+          {{ t('payroll.runs.request_correction_hint') }}
+        </p>
+        <p
           v-if="pendingCommand.command === 'withdraw_correction'"
           class="text-sm text-neutral-700"
           data-test="run-withdraw-hint"

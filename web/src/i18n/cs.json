@@ -5166,6 +5166,8 @@
       }
     },
     "payments": {
+      "payout_changed_to_bank": "Na kartě osoby je už výplata na účet, tato mzda se ale schválila v hotovosti. Změníte to přes „Vyžádat opravu“ na běhu.",
+      "payout_changed_open_run": "Otev\u0159\u00edt b\u011bh",
       "title": "Mzdové příkazy a úhrady",
       "subtitle": "Připravte z účtovaných mezd bankovní příkazy ABO nebo SEPA a po načtení výpisu spárujte skutečné úhrady.",
       "period": "Mzdové období",
@@ -6299,6 +6301,7 @@
       "reason_prompt": "Uveďte důvod změny:",
       "reason_prompt_optional": "Poznámka do historie běhu (nepovinná)",
       "reason_required": "Důvod je povinný.",
+      "request_correction_hint": "Schválené mzdy, zaúčtování i platby zatím zůstanou beze změny. V dalším kroku upravíte vstupy nebo údaje osob a tlačítkem „Otevřít opravu“ mzdy přepočítáte. Rozdíl se zaúčtuje a doplatí po schválení opravy. Žádost jde vzít zpět.",
       "cancel_correction_hint": "Zruší se celý běh. Schválená revize, zaúčtování, platby i podání platí dál, ale běh zůstane ve stavu Zrušeno a měsíc dokončíte až další opravou. Chcete-li se jen vrátit ke schválené revizi, použijte „Zahodit opravu“. Uveďte důvod, zapíše se do historie běhu.",
       "discard_correction_hint": "Opravná revize se zahodí a běh se vrátí na schválenou revizi a do stavu před žádostí o opravu. Schválená revize, zaúčtování, platby ani podání se nemění. Mzdové vstupy zadané nebo změněné během opravy zůstanou, jak jsou; do mzdy se dostanou až další opravou.",
       "correction_back": {

@@ -140,6 +140,25 @@ final class PayrollPaymentQueryService
                         THEN "cash"
                       ELSE "bank"
                     END AS recipient_kind,
+                    (
+                      liability.liability_kind = "net_wage"
+                      AND liability.recipient_reference LIKE "employee-cash:%"
+                      AND ' . $allocated . ' = 0
+                      AND EXISTS (
+                        SELECT 1 FROM payroll_payout_rules bank_rule
+                         WHERE bank_rule.supplier_id = liability.supplier_id
+                           AND bank_rule.employee_id = liability.employee_id
+                           AND bank_rule.is_active = 1
+                           AND bank_rule.destination_kind = "bank"
+                      )
+                      AND NOT EXISTS (
+                        SELECT 1 FROM payroll_payout_rules cash_rule
+                         WHERE cash_rule.supplier_id = liability.supplier_id
+                           AND cash_rule.employee_id = liability.employee_id
+                           AND cash_rule.is_active = 1
+                           AND cash_rule.destination_kind <> "bank"
+                      )
+                    ) AS payout_changed_to_bank,
                     COALESCE(
                       institution_account.bank_account_masked,
                       employee_account.bank_account_masked
@@ -280,6 +299,8 @@ final class PayrollPaymentQueryService
                 'liability_kind' => self::text($row, 'liability_kind'),
                 'direction' => self::text($row, 'direction'),
                 'recipient_kind' => self::text($row, 'recipient_kind'),
+                // Schválená mzda drží výplatu v hotovosti, karta osoby už účet.
+                'payout_changed_to_bank' => self::integer($row, 'payout_changed_to_bank') === 1,
                 'payment_target_status' => 'ready',
                 'payment_target_masked' => self::nullableText(
                     $row,

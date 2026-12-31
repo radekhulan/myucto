@@ -2221,6 +2221,10 @@ onMounted(load)
                     <div v-if="item.payment_target_masked" class="mt-0.5 text-xs text-neutral-500">
                       {{ item.payment_target_masked }}
                     </div>
+                    <div v-if="item.payout_changed_to_bank" class="mt-0.5 max-w-56 text-xs text-warning-700" data-test="payout-changed-to-bank">
+                      {{ t('payroll.payments.payout_changed_to_bank') }}
+                      <RouterLink :to="{ path: '/payroll/runs', query: { period } }" class="font-medium underline">{{ t('payroll.payments.payout_changed_open_run') }}</RouterLink>
+                    </div>
                     <span
                       v-if="item.recipient_kind === 'bank' && item.payment_target_status === 'ready'"
                       class="mt-1 inline-flex rounded-full bg-success-50 px-2 py-0.5 text-xs font-medium text-success-700"
@@ -2338,6 +2342,10 @@ onMounted(load)
                   {{ t(`payroll.payments.recipient.${item.recipient_kind}`) }}
                   <span v-if="item.payment_target_masked" class="block text-xs text-neutral-500">
                     {{ item.payment_target_masked }}
+                  </span>
+                  <span v-if="item.payout_changed_to_bank" class="block text-xs text-warning-700">
+                    {{ t('payroll.payments.payout_changed_to_bank') }}
+                    <RouterLink :to="{ path: '/payroll/runs', query: { period } }" class="font-medium underline">{{ t('payroll.payments.payout_changed_open_run') }}</RouterLink>
                   </span>
                   <span
                     v-if="item.recipient_kind === 'bank' && item.payment_target_status === 'ready'"

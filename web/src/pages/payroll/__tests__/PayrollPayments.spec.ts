@@ -434,6 +434,19 @@ describe('PayrollPayments', () => {
       .toContain('"count":2')
   })
 
+  it('u hotovostní mzdy řekne, že osoba už má výplatu na účet, a odkáže na běh', async () => {
+    m.routeQuery = { period: '2026-08' }
+    const base = (await m.liabilities()).items[0]
+    m.liabilities.mockResolvedValue(liabilityList([
+      { ...base, id: 901, recipient_kind: 'cash', payout_changed_to_bank: true },
+      { ...base, id: 902, recipient_kind: 'cash', payout_changed_to_bank: false },
+    ]))
+    const wrapper = mount(PayrollPayments, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="payout-changed-to-bank"]')).toHaveLength(1)
+    expect(wrapper.get('[data-test="payout-changed-to-bank"]').find('a').exists()).toBe(true)
+  })
+
   it('explains an overdue cash batch without bank instructions', async () => {
     m.routeQuery = { period: '2026-08', run: '11', focus: 'bank-order' }
     const base = (await m.liabilities()).items[0]
