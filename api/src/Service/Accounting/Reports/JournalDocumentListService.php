@@ -306,7 +306,8 @@ final class JournalDocumentListService
         if ($row['allocation_unresolved'] ?? false) {
             $checks[] = self::ALLOCATION_UNRESOLVED;
         }
-        if ($row['allocation_source_missing'] ?? false) {
+        // Druhý údaj mají jen díly zdroje: zmizel zápis bez odkazu na doklad, proto je u nich i důvod výše.
+        if (($row['allocation_source_missing'] ?? false) || ($row['allocation_origin_gone'] ?? false)) {
             $checks[] = 'Společná alokace: původní zápis dokladu už v Deníku není';
         }
         if ($row['doc_kind'] === 'entry') {

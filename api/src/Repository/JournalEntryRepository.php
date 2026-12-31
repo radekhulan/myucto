@@ -2610,7 +2610,9 @@ final class JournalEntryRepository
      * doložit nejde, zůstane samostatným zápisem a nese `allocation_unresolved`. `allocation_entry_ids`
      * a `allocation_amount` říkají, které zápisy dokladu jsou alokace a kolik z částky z nich pochází,
      * `origin_entry_ids` jsou zdrojové zápisy alokací a začátky jejich řetězů oprav (i mimo výběr) a `allocation_source_missing` říká,
-     * že zdrojový zápis mezitím z deníku zmizel. `source_entry_ids` jsou zdrojové zápisy z `origin_entry_ids` bez začátků řetězů.
+     * že zdrojový zápis mezitím z deníku zmizel. Díly nesou i `allocation_origin_gone`: zmizel zdrojový zápis, který na doklad
+     * neodkazoval (třeba ruční), takže doklad určit nejde a řádek je mezi `allocation_unresolved`.
+     * `source_entry_ids` jsou zdrojové zápisy z `origin_entry_ids` bez začátků řetězů.
      *
      * @param array{with:string, lines:string, account:string, with_params:list<int|string>, params:list<int|string>} $source
      * @return list<array<string,mixed>>
@@ -2700,7 +2702,7 @@ final class JournalEntryRepository
                                GROUP_CONCAT(DISTINCT fl.reason ORDER BY fl.reason) AS reasons, MAX(k.gone = 1 AND fl.review = 0) AS entry_missing, MAX(k.gone) AS entry_gone,
                                MAX(IF(k.gone = 1, fl.document_no, NULL)) AS snapshot_no, 0 AS mixed_sides";
             // Bez zápisu nemá skupina hlavičku, údaje dokladu přesto má.
-            [$having, $extra, $entryJoin, $tenant] = ['', ', g.review_amount, g.reasons, g.entry_missing, g.entry_gone', 'LEFT JOIN', (string) $s];
+            [$having, $extra, $entryJoin, $tenant] = ['', ', g.review_amount, g.reasons, g.entry_missing, g.entry_gone, g.allocation_origin_gone', 'LEFT JOIN', (string) $s];
             $entryIds = 'IF(k.gone = 1, NULL, k.entry_id)';
             // Číslo ze snímku, když doklad už není. Bez zápisu drží firmu bankovního pohybu jen výpis;
             // u výpisu bez firmy se pohyb raději nedohledá a zůstane uložené číslo.
@@ -2720,6 +2722,7 @@ final class JournalEntryRepository
         $allocationColumns = '0 AS allocation_unresolved, 0 AS allocation_source_missing, NULL AS allocation_entry_ids, NULL AS origin_entry_ids, NULL AS source_entry_ids, 0 AS allocation_amount';
         $correctedOutside = 'MAX(k.corrected_outside)';
         $repEntry = 'k.entry_id';
+        $originGone = '0';
         if ($joint) {
             // Zdrojový zápis po zrušení alokace může z deníku zmizet, pak doklad určí odkaz ve snímku (stejně jako
             // u dílů); ruční zápis takový odkaz nemá a zůstane bez zdroje. DISTINCT drží tabulky materializované:
@@ -2764,6 +2767,8 @@ final class JournalEntryRepository
             $fromAllocation = "SUM(IF(k.source_entry <> 0, {$lineAmount}, 0))";
             // Bez filtru dimenze se vyrovná i samotná alokace; na změně zdroje ani na zrušení mimo výběr pak nezávisí.
             $counts = $shares ? '1' : "{$fromAllocation} <> 0";
+            // Řádek plánu odpovídá a zdrojový zápis má, mezi dostupnými zdroji ale není.
+            if ($shares) $originGone = 'MAX(al.source_entry IS NOT NULL AND asrc.source_entry IS NULL)';
             $allocationColumns = "MAX(k.is_allocation = 1 AND k.source_entry = 0) AS allocation_unresolved,
                                (MAX(k.source_gone) = 1 AND {$counts}) AS allocation_source_missing, GROUP_CONCAT(DISTINCT k.origin_entries) AS origin_entry_ids,
                                GROUP_CONCAT(DISTINCT IF(k.origin_entries IS NULL, NULL, NULLIF(k.source_entry, 0))) AS source_entry_ids,
@@ -2822,7 +2827,7 @@ final class JournalEntryRepository
                        COALESCE(NULLIF(dcd.partner_ic, ''), NULLIF(dc.ic, ''), NULLIF(cd.partner_ic, ''), NULLIF(rev_cd.partner_ic, '')) AS partner_ic
                   FROM (SELECT k.doc_kind, k.doc_id,
                                {$measures},
-                               {$allocationColumns},
+                               {$allocationColumns}," . ($shares ? " {$originGone} AS allocation_origin_gone," : '') . "
                                COALESCE(MIN(CASE WHEN k.is_root THEN k.entry_id END), MIN({$repEntry})) AS rep_id,
                                MIN(k.entry_date) AS first_entry_date, {$correctedOutside} AS corrected_outside,
                                GROUP_CONCAT(DISTINCT {$entryIds} ORDER BY k.entry_id) AS entry_ids,
@@ -2860,6 +2865,7 @@ final class JournalEntryRepository
                 $r['review_amount'] = round((float) $r['review_amount'], 2);
                 $r['entry_missing'] = (bool) $r['entry_missing'];
                 $r['entry_gone'] = (bool) $r['entry_gone'];
+                $r['allocation_origin_gone'] = (bool) $r['allocation_origin_gone'];
                 $r['reasons'] = $r['reasons'] === null ? [] : explode(',', (string) $r['reasons']);
             }
             $r['document_total'] = $r['document_total'] === null ? null : round((float) $r['document_total'], 2);

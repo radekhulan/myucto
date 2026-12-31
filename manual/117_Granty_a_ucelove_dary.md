@@ -76,7 +76,7 @@ Tlačítko **Podklady k vyúčtování** vedle soupisky připraví balíček ZIP
 
 - Balíček se skládá na pozadí a doklady vybírá až ve chvíli sestavení. Změny vazeb provedené těsně po spuštění v něm proto už jsou. Datum vytvoření a stav vazeb uvádí hlavička soupisky.
 - Nese-li fakturu více zdrojů, má každý balíček částku svého zdroje a celý originál.
-- Vazby průběžného čerpání, které vyžadují kontrolu, a neaktuální použití potvrzeného zdroje shrnuje **Kontrolní seznam**. Uvádí i doklady, jejichž účetní zápis už v Deníku není: řádek v soupisce zůstává a přiloží se doklad, pokud je v evidenci.
+- Vazby průběžného čerpání, které vyžadují kontrolu, a neaktuální použití potvrzeného zdroje shrnuje **Kontrolní seznam**. Uvádí i doklady, jejichž účetní zápis už v Deníku není: řádek v soupisce zůstává a přiloží se doklad, pokud je v evidenci. Stejně uvádí i náklad ze zrušené společné alokace, jejíž původní zápis byl smazán.
 - Seznam připravených balíčků je společný s Účetním deníkem, u balíčku ze zdroje je název zdroje. Společný je i limit deseti uložených balíčků a jedné běžící přípravy.
 - Prázdný nebo zrušený zdroj balíček nemá. Když se zdroj vyprázdní nebo zruší během přípravy anebo se změní vaše oprávnění či přístup firmy ke Grantům, příprava skončí s vysvětlením v seznamu.
 - Balíček pojme nejvýše 1 000 dokladů a 500 MB souborů. Při překročení velikosti vynechte volitelné doklady. Jinak stáhněte jen soupisku, která má limit 5 000 dokladů a 20 000 přiřazených řádků, a originály přiložte zvlášť.

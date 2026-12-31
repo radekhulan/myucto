@@ -1463,7 +1463,8 @@ final class JournalDocumentPackageService
                 // Doklad může mít vedle smazaného zápisu i jiný platný. Důvod vazby `removed` nestačí,
                 // znamená jen chybějící řádek a zápis mohl po přeúčtování zůstat. U společné alokace je díl
                 // na jejím zápisu, chybět ale může původní zápis dokladu, který nese přílohy.
-                if ($list['documents'][$i]['entry_gone'] || ($list['documents'][$i]['allocation_source_missing'] ?? false)) $add('no_entry');
+                $document = $list['documents'][$i];
+                if ($document['entry_gone'] || ($document['allocation_source_missing'] ?? false) || ($document['allocation_origin_gone'] ?? false)) $add('no_entry');
             }
             if (($list['documents'][$i]['checks'] ?? []) !== []) $add('to_check');
         }

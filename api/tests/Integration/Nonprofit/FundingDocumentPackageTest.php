@@ -62,6 +62,8 @@ final class FundingDocumentPackageTest extends TestCase
     private const ALL = ['accounting' => 1, 'documents' => 1, 'purchase_invoices' => 1, 'invoices' => 1];
     private const REVIEW = 'Náklady zdroje ke kontrole (do částky K doložení se nepočítají, důvod uvádí sloupec „K ověření“)';
     private const TO_CHECK = 'Doklady k ověření ve sloupci „K ověření“ soupisky';
+    private const ORIGIN_GONE = 'Společná alokace: původní zápis dokladu už v Deníku není';
+    private const UNRESOLVED = 'Společná alokace: původní doklad nejde z uloženého plánu určit, dohledejte ho ručně';
     private const NO_ENTRY = 'Některý účetní zápis dokladu už v Deníku není (jeho přílohy přiložit nejde)';
 
     private \DI\Container $c;
@@ -453,38 +455,45 @@ final class FundingDocumentPackageTest extends TestCase
         self::assertSame([['PF-16', 140.0, [$kept], true, true]], $read());
     }
 
-    /** E4: po zrušení společné alokace jde původní zápis faktury smazat; kontrolní seznam to řekne stejně jako sloupec „K ověření“. */
+    /** E4: po zrušení společné alokace jde původní zápis faktury smazat; kontrolní seznam to řekne stejně jako sloupec „K ověření“, a jen u ní. */
     public function testDeletedSourceEntryOfACancelledAllocationIsListed(): void
     {
-        $db = $this->c->get(Connection::class);
-        [$invoice, $entry, $line] = $this->cost('PF-17', 600);
-        $catalog = $this->c->get(SystemDimensionCatalog::class)->ensureForFramework($this->supplier, '2026-01-01');
-        $this->pdo->prepare('INSERT INTO dimension_values(type_id, supplier_id, code, name) VALUES (?, ?, ?, ?)')->execute([$catalog['activity_kind']['id'], $this->supplier, 'SYN', 'Synthetic activity']);
-        $key = (int) (new JointAllocationKeyRepository($db))->create($this->supplier, 'SYN', 'Synthetic key', ['valid_from' => '2026-01-01', 'valid_to' => '2028-01-01', 'basis' => 'fixed', 'explanation' => 'Synthetic key',
-            'cells' => [['activity' => $catalog['activity']['values']['main'], 'activity_kind' => (int) $this->pdo->lastInsertId(), 'tax_regime' => $catalog['tax_regime']['values']['subject'], 'weight' => '1']]])['id'];
-        $preview = (new JointAllocationPreviewService($db))->preview($this->supplier, $key, '2026-06-30', [$line]);
-        $allocations = new JointAllocationService($db, new JointAllocationJournalAdapter($this->c->get(JournalEntryRepository::class)));
-        $batch = $allocations->apply($this->supplier, ['key_version_id' => $key, 'target_date' => '2026-06-30', 'source_line_ids' => [$line],
-            'preview_hash' => $preview['preview_hash'], 'idempotency_key' => 'synthetic-joint', 'reason' => 'Synthetic allocation']);
-        $target = $this->pdo->prepare("SELECT id FROM journal_entry_lines WHERE supplier_id = ? AND entry_id = ? AND side = 'debit'");
-        $target->execute([$this->supplier, $batch['journal_entry_id']]);
-        $source = $this->source();
-        $this->allocate($source, [(int) $target->fetchColumn() => 60000]);
-        $allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-31', 'idempotency_key' => 'synthetic-cancel', 'reason' => 'Synthetic cancellation']);
-        $missing = 'Společná alokace: původní zápis dokladu už v Deníku není';
-
+        [, , $kept] = $this->cost('PF-17', 600);
+        [$invoice, $entry, $line] = $this->cost('PF-19', 400);
+        $source = $this->jointSource([$kept, $line]);
         [, $sheet, $checks] = $this->finish((int) $this->json($this->start($source))['job_id']);
-        self::assertSame('PF-17', $sheet->getCell('C11')->getValue());
-        self::assertStringNotContainsString($missing, json_encode($sheet->toArray(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
-        self::assertSame(0, $checks[self::NO_ENTRY]);
+        self::assertSame(['PF-17', 'PF-19', null], array_map(static fn (int $r): mixed => $sheet->getCell('C' . $r)->getValue(), [11, 12, 13]));
+        self::assertSame([0, 0], [substr_count(self::text($sheet), self::ORIGIN_GONE), $checks[self::NO_ENTRY]]);
 
         // Mazání se stejnými pojistkami, jaké má Deník.
         $purged = $this->c->get(DocumentJournalPurge::class)->purge($this->supplier, 'purchase_invoice', [$invoice], ['user_id' => $this->actor], 'Synthetic deletion');
         self::assertSame([[$entry], null], [$purged['deleted'], $purged['blocked']]);
         [, $sheet, $checks] = $this->finish((int) $this->json($this->start($source))['job_id']);
-        self::assertSame(['PF-17', null], [$sheet->getCell('C11')->getValue(), $sheet->getCell('C12')->getValue()]);
-        self::assertStringContainsString($missing, json_encode($sheet->toArray(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
-        self::assertSame(1, $checks[self::NO_ENTRY]);
+        self::assertSame(['PF-17', 'PF-19', null], array_map(static fn (int $r): mixed => $sheet->getCell('C' . $r)->getValue(), [11, 12, 13]));
+        self::assertSame([1, 1], [substr_count(self::text($sheet), self::ORIGIN_GONE), $checks[self::NO_ENTRY]]);
+        self::assertSame(['2 PF-19'], self::listed($sheet, self::NO_ENTRY));
+    }
+
+    /** E4: smazaný ruční zápis na doklad neodkazoval, takže doklad určit nejde; příčinu ale soupiska i kontrolní seznam řeknou. */
+    public function testDeletedManualSourceOfACancelledAllocationIsListed(): void
+    {
+        [$entry, [$line]] = $this->post(['manual', null], [['518', 'debit', 300], ['221', 'credit', 300]]);
+        $source = $this->jointSource([$line]);
+        [, $sheet, $checks] = $this->finish((int) $this->json($this->start($source))['job_id']);
+        self::assertSame([0, 0, 0], [substr_count(self::text($sheet), self::ORIGIN_GONE), substr_count(self::text($sheet), self::UNRESOLVED), $checks[self::NO_ENTRY]]);
+
+        $this->c->get(DocumentJournalPurge::class)->purgeEntry($this->supplier, $entry, 'manual', null, ['user_id' => $this->actor], 'Synthetic deletion', false, static fn (): array => [null, null]);
+        [, $sheet, $checks] = $this->finish((int) $this->json($this->start($source))['job_id']);
+        self::assertSame([1, 1, 1], [substr_count(self::text($sheet), self::ORIGIN_GONE), substr_count(self::text($sheet), self::UNRESOLVED), $checks[self::NO_ENTRY]]);
+    }
+
+    /** E4: řádek alokace, který neodpovídá plánu, doklad určit nedovolí, původní zápis ale v Deníku je. */
+    public function testAllocationLineDifferentFromThePlanIsNotReportedAsMissingEntry(): void
+    {
+        [, , $line] = $this->cost('PF-20', 600);
+        $source = $this->jointSource([$line], fn (int $entry) => $this->pdo->prepare("UPDATE journal_entry_lines SET amount = 590 WHERE entry_id = ? AND side = 'debit'")->execute([$entry]), false);
+        [, $sheet, $checks] = $this->finish((int) $this->json($this->start($source))['job_id']);
+        self::assertSame([0, 1, 0], [substr_count(self::text($sheet), self::ORIGIN_GONE), substr_count(self::text($sheet), self::UNRESOLVED), $checks[self::NO_ENTRY]]);
     }
 
     /** E4: u potvrzeného zdroje nemá vazba důvod ke kontrole, chybějící zápis hlásí jen příznak dokladu. */
@@ -669,6 +678,48 @@ final class FundingDocumentPackageTest extends TestCase
     private function allocate(int $source, array $items): void
     {
         $this->work->allocate($this->supplier, $this->period, $source, array_map(static fn (int $line, int $cents): array => ['line_id' => $line, 'amount_cents' => $cents], array_keys($items), $items), $this->actor);
+    }
+
+    /**
+     * Zdroj, který čerpá všechny cíle společné alokace daných řádků; alokace je potom zrušená ve stejném období.
+     *
+     * @param list<int> $lines
+     * @param (callable(int):mixed)|null $change úprava zápisu alokace před navázáním
+     */
+    private function jointSource(array $lines, ?callable $change = null, bool $cancel = true): int
+    {
+        $db = $this->c->get(Connection::class);
+        $catalog = $this->c->get(SystemDimensionCatalog::class)->ensureForFramework($this->supplier, '2026-01-01');
+        $this->pdo->prepare('INSERT INTO dimension_values(type_id, supplier_id, code, name) VALUES (?, ?, ?, ?)')->execute([$catalog['activity_kind']['id'], $this->supplier, 'SYN', 'Synthetic activity']);
+        $key = (int) (new JointAllocationKeyRepository($db))->create($this->supplier, 'SYN', 'Synthetic key', ['valid_from' => '2026-01-01', 'valid_to' => '2028-01-01', 'basis' => 'fixed', 'explanation' => 'Synthetic key',
+            'cells' => [['activity' => $catalog['activity']['values']['main'], 'activity_kind' => (int) $this->pdo->lastInsertId(), 'tax_regime' => $catalog['tax_regime']['values']['subject'], 'weight' => '1']]])['id'];
+        $preview = (new JointAllocationPreviewService($db))->preview($this->supplier, $key, '2026-06-30', $lines);
+        $allocations = new JointAllocationService($db, new JointAllocationJournalAdapter($this->c->get(JournalEntryRepository::class)));
+        $batch = $allocations->apply($this->supplier, ['key_version_id' => $key, 'target_date' => '2026-06-30', 'source_line_ids' => $lines,
+            'preview_hash' => $preview['preview_hash'], 'idempotency_key' => 'synthetic-joint', 'reason' => 'Synthetic allocation']);
+        if ($change !== null) $change((int) $batch['journal_entry_id']);
+        $targets = $this->pdo->prepare("SELECT id, ROUND(amount * 100) FROM journal_entry_lines WHERE supplier_id = ? AND entry_id = ? AND side = 'debit' ORDER BY line_no");
+        $targets->execute([$this->supplier, $batch['journal_entry_id']]);
+        $source = $this->source();
+        $this->allocate($source, array_map(intval(...), $targets->fetchAll(PDO::FETCH_KEY_PAIR)));
+        if ($cancel) {
+            $allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-31', 'idempotency_key' => 'synthetic-cancel', 'reason' => 'Synthetic cancellation']);
+        }
+        return $source;
+    }
+
+    private static function text(Worksheet $sheet): string
+    {
+        return json_encode($sheet->toArray(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+    }
+
+    /** @return list<string> doklady uvedené v kontrolním seznamu u dané kontroly */
+    private static function listed(Worksheet $sheet, string $check): array
+    {
+        foreach ($sheet->getParentOrThrow()->getSheetByName('Kontrolní seznam')?->toArray() ?? [] as $row) {
+            if ($row[0] === $check) return explode(', ', (string) $row[2]);
+        }
+        self::fail('Kontrolní seznam kontrolu nemá: ' . $check);
     }
 
     /** Bankovní úhrada faktury s potvrzením v Dokumentech. */
