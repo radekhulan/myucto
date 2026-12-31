@@ -340,6 +340,51 @@ final class CostCorrections
         return array_map(static fn (mixed $allocated): bool => (bool) $allocated, $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
     }
 
+    /**
+     * Nákladové řádky všech načtených skupin pro pracovní evidenci Grantů ({@see \MyInvoice\Service\Nonprofit\Funding\Work\FundingClaims}).
+     * Jen čte už načtené vazby, stropy a posouzení J6 se jí netýkají.
+     *
+     * - `owner`: doklad skupiny (u faktury a jejích dobropisů faktura), null = zápis bez dokladu; `origin` = zdroj původního zápisu,
+     * - `linked`: skupina má původní kladný náklad, který oprava snižuje,
+     * - `cap_cents`: kolik nákladu skupiny jde podle {@see limits()} nejvýš financovat,
+     * - řádek: `root_*` = původní zápis, ke kterému patří (u alokace zápis jejího zdroje), `note` = dobropis,
+     *   `corrects` = zápis, který řádek stornuje, `source` = zdrojový řádek alokace, `moved` = {@see moved()},
+     *   `usable` = kladná částka řádku ke konci období platí a nepřevzala ji alokace.
+     *
+     * @return iterable<string,array{owner:?array{type:string,id:int},origin:array{type:string,id:?int},root:int,linked:bool,cap_cents:int,lines:list<array{line_id:int,entry_id:int,period_id:int,date:string,
+     *     source_type:string,account_id:int,account_code:string,cents:int,root_period:int,root_date:string,note:?int,corrects:?int,source:?int,moved:bool,usable:bool}>}>
+     */
+    public function costGroups(): iterable
+    {
+        $until = $this->period['ends_on'];
+        foreach ($this->groups as $group => $entries) {
+            $lines = [];
+            $linked = false;
+            foreach ($this->groupLines($group) as $id) {
+                $line = $this->lines[$id];
+                if (!self::cost($line) || $line['cost_cents'] === 0) continue;
+                $source = $this->sourceOf[$id] ?? $id;
+                $origin = $this->lines[$source]['entry_id'];
+                $entry = $this->entries[$line['entry_id']];
+                $root = $this->entries[$this->root($source)];
+                $corrects = $this->corrected($source);
+                $note = $this->noteOf[$origin] ?? null;
+                if ($line['cost_cents'] > 0 && $corrects === null && $note === null) $linked = true;
+                $lines[] = ['line_id' => $id, 'entry_id' => $entry['id'], 'period_id' => $entry['period_id'], 'date' => $entry['entry_date'], 'source_type' => $entry['source_type'],
+                    'account_id' => $line['account_id'], 'account_code' => $line['account_code'], 'cents' => $line['cost_cents'], 'root_period' => $root['period_id'], 'root_date' => $root['entry_date'],
+                    'note' => $note, 'corrects' => $corrects, 'source' => $source === $id ? null : $source, 'moved' => $this->moved($id),
+                    'usable' => $line['cost_cents'] > 0 && $entry['entry_date'] <= $until && $this->valid($source, $until) && $this->allocatedLines($id, $until) === []];
+            }
+            if ($lines === []) continue;
+            usort($lines, static fn(array $a, array $b): int => [$a['entry_id'], $a['line_id']] <=> [$b['entry_id'], $b['line_id']]);
+            $purchase = str_starts_with($group, 'purchase:');
+            $root = $purchase ? min($entries) : (int) substr($group, 6);
+            yield $group => ['owner' => $purchase ? ['type' => 'purchase_invoice', 'id' => (int) substr($group, 9)] : $this->owners[$root] ?? null,
+                'origin' => ['type' => $this->entries[$root]['source_type'], 'id' => $this->entries[$root]['source_id']], 'root' => $root,
+                'linked' => $linked, 'cap_cents' => min(array_column($this->limits($group), 'net_cents')), 'lines' => $lines];
+        }
+    }
+
     private function rootKind(int $document): ?string
     {
         if ($this->rootKinds === null) {
@@ -684,12 +729,12 @@ final class CostCorrections
     private function loadLines(array $entries): void
     {
         foreach (array_chunk($entries, self::BATCH) as $chunk) {
-            foreach ($this->rows('SELECT l.id,l.entry_id,l.pair_no,l.side,l.amount,l.is_red_storno,a.account_code
+            foreach ($this->rows('SELECT l.id,l.entry_id,l.pair_no,l.account_id,l.side,l.amount,l.is_red_storno,a.account_code
                 FROM journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
                 WHERE l.supplier_id=? AND l.entry_id IN (' . self::marks($chunk) . ') ORDER BY l.id', $chunk) as $row) {
                 $id = (int) $row['id'];
                 $this->lines[$id] = ['entry_id' => (int) $row['entry_id'], 'pair_no' => $row['pair_no'] === null ? null : (int) $row['pair_no'],
-                    'account_code' => $row['account_code'], 'cost_cents' => JournalLineAmount::signedCents($row) * ($row['side'] === 'debit' ? 1 : -1)];
+                    'account_id' => (int) $row['account_id'], 'account_code' => $row['account_code'], 'cost_cents' => JournalLineAmount::signedCents($row) * ($row['side'] === 'debit' ? 1 : -1)];
                 $this->linesOf[(int) $row['entry_id']][] = $id;
             }
         }

@@ -178,6 +178,33 @@ final class CostCorrectionOriginalsTest extends TestCase
         self::assertSame([], $this->find([]));
     }
 
+    /** #403: skupiny pro Granty nesou doklad, původní zápis, opravy obou období, strop a jen použitelné řádky. */
+    public function testCostGroupsDescribeWholeDocumentWithCorrections(): void
+    {
+        $invoice = $this->purchase('invoice');
+        $old = $this->entry(2092, 'purchase_invoice', $invoice, [['518', 'debit', 100], ['321', 'credit', 100]]);
+        $reversal = $this->posting->reverse($this->supplierId, $old, ['entry_date' => '2092-07-01']);
+        $new = $this->entry(2092, 'purchase_invoice', $invoice, [['518', 'debit', 90], ['321', 'credit', 90]]);
+        $noteId = $this->purchase('credit_note', $invoice);
+        $note = $this->entry(2092, 'purchase_invoice', $noteId, [['321', 'debit', 20], ['518', 'credit', 20]]);
+        $manual = $this->entry(2091, 'manual', null, [['501', 'debit', 50], ['321', 'credit', 50]]);
+        $late = $this->posting->reverse($this->supplierId, $manual, ['entry_date' => '2092-02-01']);
+        $loose = $this->entry(2092, 'manual', null, [['321', 'debit', 7], ['518', 'credit', 7]]);
+
+        $ids = array_map(fn (int $entry): int => (int) array_key_first($this->costLines($entry)), [$new, $late, $loose]);
+        $groups = iterator_to_array(CostCorrections::forLines($this->db, $this->supplierId, $ids, ['id' => $this->periodIds[2092], 'ends_on' => '2092-12-31'], false)->costGroups());
+        $short = static fn (array $group): array => array_map(static fn (array $l): array => [$l['entry_id'], $l['cents'], $l['corrects'], $l['note'], $l['root_date'], $l['usable']], $group['lines']);
+        self::assertEqualsCanonicalizing(["purchase:$invoice", "entry:$manual", "entry:$loose"], array_keys($groups));
+
+        $purchase = $groups["purchase:$invoice"];
+        self::assertSame([['type' => 'purchase_invoice', 'id' => $invoice], true, 7000], [$purchase['owner'], $purchase['linked'], $purchase['cap_cents']]);
+        self::assertEqualsCanonicalizing([[$old, 10000, null, null, '2092-06-01', false], [$reversal, -10000, $old, null, '2092-06-01', false],
+            [$new, 9000, null, null, '2092-06-01', true], [$note, -2000, null, $noteId, '2092-06-01', false]], $short($purchase));
+        self::assertSame([null, $manual, true, 0], [$groups["entry:$manual"]['owner'], $groups["entry:$manual"]['root'], $groups["entry:$manual"]['linked'], $groups["entry:$manual"]['cap_cents']]);
+        self::assertSame([[$manual, 5000, null, null, '2091-06-01', false], [$late, -5000, $manual, null, '2091-06-01', false]], $short($groups["entry:$manual"]));
+        self::assertSame([false, 0, -700], [$groups["entry:$loose"]['linked'], $groups["entry:$loose"]['cap_cents'], $groups["entry:$loose"]['lines'][0]['cents']]);
+    }
+
     private function find(array $ids, ?int $supplier = null): array
     {
         $corrections = CostCorrections::forLines($this->db, $supplier ?? $this->supplierId, $ids, ['id' => $this->periodIds[2092], 'ends_on' => '2092-12-31'], false);

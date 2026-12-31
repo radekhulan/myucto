@@ -332,30 +332,46 @@ final class DimensionRepository
     public function descendantIds(int $supplierId, int $valueId): array
     {
         $value = $this->findValue($supplierId, $valueId);
-        if ($value === null) {
+        return $value === null ? [] : $this->branches([$valueId => $value['type_id']])[$valueId];
+    }
+
+    /**
+     * Větve více hodnot jedním dotazem. Viditelnost hodnot pro firmu ověřuje volající.
+     *
+     * @param array<int,int> $values id hodnoty => id jejího typu
+     * @return array<int,list<int>> id hodnoty => hodnota a její podřízené
+     */
+    public function branches(array $values): array
+    {
+        if ($values === []) {
             return [];
         }
-        $stmt = $this->db->pdo()->prepare('SELECT id, parent_id FROM dimension_values WHERE type_id = ?');
-        $stmt->execute([$value['type_id']]);
+        $types = array_values(array_unique($values));
+        $stmt = $this->db->pdo()->prepare('SELECT id, parent_id FROM dimension_values WHERE type_id IN (' . implode(',', array_fill(0, count($types), '?')) . ')');
+        $stmt->execute($types);
         $children = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
             if ($r['parent_id'] !== null) {
                 $children[(int) $r['parent_id']][] = (int) $r['id'];
             }
         }
-        $out = [];
-        $queue = [$valueId];
-        while ($queue !== []) {
-            $id = array_shift($queue);
-            if (isset($out[$id])) {
-                continue;
+        $branches = [];
+        foreach (array_keys($values) as $valueId) {
+            $out = [];
+            $queue = [$valueId];
+            while ($queue !== []) {
+                $id = array_shift($queue);
+                if (isset($out[$id])) {
+                    continue;
+                }
+                $out[$id] = true;
+                foreach ($children[$id] ?? [] as $child) {
+                    $queue[] = $child;
+                }
             }
-            $out[$id] = true;
-            foreach ($children[$id] ?? [] as $child) {
-                $queue[] = $child;
-            }
+            $branches[$valueId] = array_keys($out);
         }
-        return array_keys($out);
+        return $branches;
     }
 
     /** @param array<string,mixed> $data */
