@@ -134,7 +134,7 @@ final class PayrollSubmissionInboxRepository
      *   subject_type:string,subject_reference:string,period_start:string,
      *   period_end:string,source_event_type:string,
      *   earliest_submission_on:string,due_on:string,
-     *   submission_id:?int,submission_status:?string,
+     *   submission_id:?int,submission_status:?string,rejection_settled:bool,
      *   inbox_id:?int,inbox_problem_kind:?string,
      *   inbox_escalation_level:?string,inbox_status:?string,
      *   inbox_row_version:?int,inbox_snoozed_until:?string
@@ -176,7 +176,7 @@ final class PayrollSubmissionInboxRepository
      *   subject_type:string,subject_reference:string,period_start:string,
      *   period_end:string,source_event_type:string,
      *   earliest_submission_on:string,due_on:string,
-     *   submission_id:?int,submission_status:?string,
+     *   submission_id:?int,submission_status:?string,rejection_settled:bool,
      *   inbox_id:?int,inbox_problem_kind:?string,
      *   inbox_escalation_level:?string,inbox_status:?string,
      *   inbox_row_version:?int,inbox_snoozed_until:?string
