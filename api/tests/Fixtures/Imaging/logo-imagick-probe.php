@@ -17,6 +17,8 @@ final class Imagick
     public const FILTER_LANCZOS = 1;
 
     public static array $calls = [];
+    /** Časový limit platný při dekódování. */
+    public static ?int $time = null;
     private static array $limits = [];
     private int $width = 100000;
     private int $height = 100000;
@@ -34,6 +36,7 @@ final class Imagick
         };
     }
 
+    public static function getVersion(): array { return ['versionNumber' => 0, 'versionString' => $GLOBALS['argv'][4] ?? 'ImageMagick 0.0.0-0']; }
     public static function getResourceLimit(int $type): int { return self::$limits[$type] ?? 100000000; }
     public static function setResourceLimit(int $type, int $limit): bool { self::$limits[$type] = $limit; return true; }
 
@@ -54,6 +57,7 @@ final class Imagick
     public function getImageHeight(): int { return $this->height; }
     public function readImage(string $spec): bool
     {
+        self::$time = self::getResourceLimit(self::RESOURCETYPE_TIME);
         self::$calls[] = ['read', strstr($spec, ':', true), $this->size];
         if (!str_starts_with($spec, 'rsvg:') && !str_starts_with($spec, 'msvg:')) {
             throw new RuntimeException('Render nesmí spouštět externí SVG delegát.');
@@ -105,4 +109,4 @@ try {
 } finally {
     @unlink($source);
 }
-echo json_encode(['converted' => $result, 'calls' => Imagick::$calls], JSON_THROW_ON_ERROR);
+echo json_encode(['converted' => $result, 'calls' => Imagick::$calls, 'time' => Imagick::$time], JSON_THROW_ON_ERROR);

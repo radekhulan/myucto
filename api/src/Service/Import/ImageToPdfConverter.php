@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Import;
 
 use MyInvoice\Infrastructure\Config\RuntimePaths;
+use MyInvoice\Support\Imaging\WhiteBackground;
 
 /**
  * Převod nahraného obrázku (fotka účtenky/faktury z telefonu) na PDF.
@@ -16,9 +17,10 @@ use MyInvoice\Infrastructure\Config\RuntimePaths;
  * Postup:
  *   1. JPG/PNG/WEBP/GIF/BMP → dekód přes GD; HEIC/HEIF → přes Imagick (pokud je).
  *   2. Auto-rotace dle EXIF (nakřivo nafocené účtenky).
- *   3. Downscale delší hrany na MAX_DIM (menší soubor + méně AI tokenů).
- *   4. Re-encode jako JPEG (PDF umí JPEG vložit nativně bez ztráty — DCTDecode).
- *   5. Zabalit do PDF stránky s poměrem stran obrázku (žádné bílé okraje).
+ *   3. Průhledná místa na bílý podklad (JPEG průhlednost nemá, bez podkladu by zčernala).
+ *   4. Downscale delší hrany na MAX_DIM (menší soubor + méně AI tokenů).
+ *   5. Re-encode jako JPEG (PDF umí JPEG vložit nativně bez ztráty — DCTDecode).
+ *   6. Zabalit do PDF stránky s poměrem stran obrázku (žádné bílé okraje).
  *
  * Výstup je validní PDF (začíná `%PDF`), takže projde i `%PDF` guardem v
  * {@see AnthropicClient::extractInvoice()} i magic-bytes kontrolou při archivaci.
@@ -112,6 +114,8 @@ final class ImageToPdfConverter
             // EXIF rotace jen u JPEG (jediný formát s Orientation tagem v praxi).
             if ($mime === 'image/jpeg') {
                 $img = $this->applyExifRotation($img, $bytes);
+            } else {
+                WhiteBackground::applyToGd($img);
             }
 
             $w = imagesx($img);
@@ -126,7 +130,7 @@ final class ImageToPdfConverter
                 $nw = max(1, (int) round($w * $scale));
                 $nh = max(1, (int) round($h * $scale));
                 $resized = imagecreatetruecolor($nw, $nh);
-                // Bílé pozadí (JPEG nemá alfu) — pro PNG/WEBP s průhledností.
+                // Průhledný index palety zůstává průhledný i po položení na bílou, proto bílý podklad.
                 $white = imagecolorallocate($resized, 255, 255, 255);
                 imagefilledrectangle($resized, 0, 0, $nw, $nh, $white);
                 imagecopyresampled($resized, $img, 0, 0, 0, 0, $nw, $nh, $w, $h);
@@ -227,6 +231,7 @@ final class ImageToPdfConverter
                 $im->setIteratorIndex(0);
                 $im = $im->getImage();
             }
+            WhiteBackground::applyToImagick($im);
             $im->setImageFormat('jpeg');
             $im->setImageCompressionQuality(self::JPEG_QUALITY);
             $jpeg = $im->getImageBlob();

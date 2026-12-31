@@ -492,6 +492,37 @@ final class DocumentRepository
         $stmt->execute([$thumbPath, $status, $id]);
     }
 
+    /** Přepíše název náhledu u všech dokumentů firmy se stejným obsahem, včetně koše. */
+    public function replaceThumb(int $supplierId, string $sha256, string $oldPath, string $newPath): void
+    {
+        $this->db->pdo()->prepare(
+            "UPDATE documents SET thumb_path = ?
+              WHERE supplier_id = ? AND sha256 = ? AND thumb_path = ? AND thumb_status = 'generated'"
+        )->execute([$newPath, $supplierId, $sha256, $oldPath]);
+    }
+
+    /**
+     * Používá náhled dokument firmy s jiným obsahem? Původní název nese jen začátek otisku,
+     * takže se může shodovat; rozsah přes začátek otisku drží dotaz na idx_doc_sha.
+     */
+    public function isThumbUsedByOtherContent(int $supplierId, string $sha256, string $thumbPath): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT 1 FROM documents
+              WHERE supplier_id = ? AND sha256 LIKE ? AND sha256 <> ? AND thumb_path = ? LIMIT 1'
+        );
+        $stmt->execute([$supplierId, substr($sha256, 0, 8) . '%', $sha256, $thumbPath]);
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /** Má firma dokument s tímto obsahem, včetně koše? */
+    public function hasContent(int $supplierId, string $sha256): bool
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT 1 FROM documents WHERE supplier_id = ? AND sha256 = ? LIMIT 1');
+        $stmt->execute([$supplierId, $sha256]);
+        return $stmt->fetchColumn() !== false;
+    }
+
     public function move(int $id, int $supplierId, ?int $folderId): bool
     {
         $stmt = $this->db->pdo()->prepare(

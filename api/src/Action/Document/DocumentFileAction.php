@@ -7,6 +7,7 @@ namespace MyInvoice\Action\Document;
 use MyInvoice\Http\Json;
 use MyInvoice\Repository\DocumentRepository;
 use MyInvoice\Service\Document\DocumentStorage;
+use MyInvoice\Service\Document\ThumbnailUpgrader;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Psr7\Stream;
@@ -29,6 +30,7 @@ final class DocumentFileAction
     public function __construct(
         private readonly DocumentRepository $documents,
         private readonly DocumentStorage $storage,
+        private readonly ThumbnailUpgrader $thumbnails,
     ) {}
 
     /** GET /api/documents/{id}/download */
@@ -53,7 +55,7 @@ final class DocumentFileAction
         if ($doc === null || ($doc['thumb_status'] ?? '') !== 'generated' || empty($doc['thumb_path'])) {
             return Json::error($response, 'not_found', 'Náhled není k dispozici.', 404);
         }
-        $path = DocumentStorage::thumbsDir($sid) . '/' . basename((string) $doc['thumb_path']);
+        $path = DocumentStorage::thumbsDir($sid) . '/' . $this->thumbnails->currentName($sid, $doc);
         if (!is_file($path)) {
             return Json::error($response, 'not_found', 'Náhled nenalezen.', 404);
         }

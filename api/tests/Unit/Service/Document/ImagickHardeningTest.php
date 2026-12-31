@@ -93,6 +93,60 @@ final class ImagickHardeningTest extends TestCase
         self::assertEquals($before, \Imagick::getResourceLimit(\Imagick::RESOURCETYPE_MEMORY));
     }
 
+    public function testOnlyTwoReleasesMeasureTimeFromProcessStart(): void
+    {
+        $cases = [
+            'ImageMagick 6.9.12-97 Q16 x86_64 17866 https://legacy.imagemagick.org' => false,
+            'ImageMagick 6.9.12-98 Q16 x86_64 18038 https://legacy.imagemagick.org' => true,
+            'ImageMagick 6.9.12-99 Q16 x86_64 18038 https://legacy.imagemagick.org' => false,
+            'ImageMagick 7.1.1-19 Q16-HDRI x86_64 21500 https://imagemagick.org' => false,
+            'ImageMagick 7.1.1-20 Q16-HDRI x86_64 21500 https://imagemagick.org' => true,
+            'ImageMagick 7.1.1-21 Q16-HDRI x86_64 21500 https://imagemagick.org' => false,
+            'ImageMagick 7.1.1-43 Q16-HDRI x86_64 22550 https://imagemagick.org' => false,
+            'neznámá verze' => false,
+            '' => false,
+        ];
+        foreach ($cases as $version => $expected) {
+            self::assertSame($expected, ImagickGuard::measuresTimeFromProcessStart($version), $version);
+        }
+    }
+
+    /** Výjimka pro dvě vydání nesmí vypnout časový limit jinde. */
+    public function testTimeLimitIsSetExceptInAffectedReleases(): void
+    {
+        $this->requireImagick();
+        $read = static fn (): float|int => \Imagick::getResourceLimit(\Imagick::RESOURCETYPE_TIME);
+        $affected = ImagickGuard::measuresTimeFromProcessStart(\Imagick::getVersion()['versionString']);
+        $before = $read();
+
+        self::assertEquals($affected ? $before : 7, ImagickGuard::withLimits($read, 7));
+    }
+
+    /** Dlouho běžící proces (php-fpm, cron) nesmí časový limit vyčerpat předchozími operacemi. */
+    public function testTimeLimitIsNotConsumedByProcessAge(): void
+    {
+        $this->requireImagick();
+        // ImageMagick 6 kontroluje čas jednou za 4096 přístupů k pixelům, proto řada malých operací.
+        $work = static function (): bool {
+            $im = new \Imagick();
+            $im->newImage(10, 500, 'white');
+            $im->negateImage(false);
+            return $im->clear();
+        };
+        ImagickGuard::withLimits($work);
+        sleep(6);
+
+        $errors = [];
+        for ($i = 0; $i < 100; $i++) {
+            try {
+                ImagickGuard::withLimits($work, 5);
+            } catch (\ImagickException $e) {
+                $errors[] = $e->getMessage();
+            }
+        }
+        self::assertSame([], $errors);
+    }
+
     public function testSvgSanitizerRemovesExternalReferences(): void
     {
         $svg = '<?xml version="1.0"?><?xml-stylesheet type="text/css" href="file:///etc/passwd"?>'

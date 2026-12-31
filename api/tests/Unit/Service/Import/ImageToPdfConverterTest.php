@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Unit\Service\Import;
 
 use MyInvoice\Service\Import\ImageToPdfConverter;
+use MyInvoice\Tests\Support\TransparentImages;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Smalot\PdfParser\Parser;
@@ -12,6 +13,20 @@ use Smalot\PdfParser\Parser;
 /** Převod musí zachovat geometrii vykresleného obrázku, ne jen rozměry PDF stránky. */
 final class ImageToPdfConverterTest extends TestCase
 {
+    use TransparentImages;
+
+    /** Syntetický HEIC s alfa kanálem, vyrobený z obrázku transparentImage(192, 'png') výšky 128 px. */
+    private const TRANSPARENT_HEIC = 'AAAAHGZ0eXBoZWljAAAAAG1pZjFoZWljbWlhZgAAAjFtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAADRpbG9jAAAAAERAAAIAAQAAAAACVQ'
+        . 'ABAAAAAAAAAMwAAgAAAAADIQABAAAAAAAAAKwAAAA4aWluZgAAAAAAAgAAABVpbmZlAgAAAAABAABodmMxAAAAABVpbmZlAgAAAAACAABodmMxAAAAAA5waXRtAAAAAAAB'
+        . 'AAABcGlwcnAAAAFLaXBjbwAAAHdodmNDAQNwAAAAAAAAAAAAHvAA/P34+AAADwNgAAEAGEABDAH//wNwAAADAJAAAAMAAAMAHroCQGEAAQAqQgEBA3AAAAMAkAAAAwAAAw'
+        . 'AeoBggIFlupJKa5uAhoMCAAAAMgAAAAwCEYgABAAdEAcFysCJAAAAAFGlzcGUAAAAAAAAAwAAAAIAAAAAQcGl4aQAAAAADCAgIAAAAc2h2Y0MBBAgAAAAAAAAAAAAe8AD8'
+        . '/Pj4AAAPA2AAAQAXQAEMAf//BAgAAAMAn/gAAAMAAB66AkBhAAEAJ0IBAQQIAAADAJ/4AAADAAAewGCAgWW6kkprmwIAAAMAMgAAAwACEGIAAQAHRAHBcrAiQAAAAA5waX'
+        . 'hpAAAAAAEIAAAAJ2F1eEMAAAAAdXJuOm1wZWc6aGV2YzoyMDE1OmF1eGlkOjEAAAAAHWlwbWEAAAAAAAAAAgABA4ECAwACBIQCBYYAAAAaaXJlZgAAAAAAAAAOYXV4bAAC'
+        . 'AAEAAQAAAYBtZGF0AAAAyCgBrxOA5shoU///uuOnlGGgeZNW/IZTv/p1zw/TxgUBfonwkasDI//599iH+FQ7/9aCbh2X/qn5FWbuJuuSPI/HhCted303N97e8oK3sYTINS'
+        . 'rgKzdrWbt4F2W0Scji9X8woAIWUBf4U544i4icWjCxWtXQAjmr+3BKF8ANKdLVCAETgAzEvM7gHanSYP7xx4cOwn1/2wSG58AAEInrofbZevvzDNHJN5X/um2pzNxAvUmB'
+        . '4Swv3/S9PLbm7n0mtsGrjef/g6F7AAAAqCgBrifD9Cn//91x2X9oVVv3iWtuv/5lRh2Tr9leUmR/0IODHURTfT+phcaxdwcd+K0lh0LmA9Dkgrv1bfgCo3cbOCltpDZl6c'
+        . 'KrpR6FtMbmABnGxqdzbVZ/ToERavKZgApARqDgLoD8Tb80kOq1f/mVocc5qo2IDOdJBdviLcefKHIxp/rJsmUG+Sp260iCqfuaTZRnC+1qIyDoU80Ccm/ejsZMfe9WaA==';
+
     private string $root;
     private string|false $previous;
 
@@ -63,6 +78,188 @@ final class ImageToPdfConverterTest extends TestCase
 
         $pdf = (new ImageToPdfConverter())->convert($jpeg, 'image/jpeg');
         $this->assertGeometry($pdf, 200, 320);
+    }
+
+    /** @return iterable<string, array{int, string}> */
+    public static function transparentImages(): iterable
+    {
+        foreach (['png', 'paletové png', 'webp', 'gif'] as $format) {
+            yield $format . ' nezmenšený' => [800, $format];
+            yield $format . ' na hranici' => [1600, $format];
+            yield $format . ' zmenšený' => [2000, $format];
+        }
+    }
+
+    /** JPEG v PDF nemá průhlednost: podklad musí být bílý bez ohledu na velikost obrázku. */
+    #[DataProvider('transparentImages')]
+    public function testTransparentPixelsAreOnWhiteBackground(int $width, string $format): void
+    {
+        $pdf = (new ImageToPdfConverter())->convert(self::transparentImage($width, $format), 'image/' . ($format === 'paletové png' ? 'png' : $format));
+        $this->assertGeometry($pdf, $width, 200);
+        // Pruhy zleva: průhledný, poloprůhledná červená (GIF poloprůhlednost nemá), neprůhledná modrá.
+        self::assertColor([255, 255, 255], $pdf, 1 / 6);
+        self::assertColor($format === 'gif' ? [255, 0, 0] : [255, 128, 128], $pdf, 3 / 6);
+        self::assertColor([0, 0, 255], $pdf, 5 / 6);
+    }
+
+    /** PNG bez alfa kanálu může mít jednu barvu označenou jako průhlednou. */
+    #[DataProvider('widths')]
+    public function testTransparentColorOfTruecolorPngIsOnWhiteBackground(int $width): void
+    {
+        $pdf = (new ImageToPdfConverter())->convert(self::transparentColorPng($width), 'image/png');
+        self::assertColor([255, 255, 255], $pdf, 0.25);
+        self::assertColor([0, 0, 255], $pdf, 0.75);
+    }
+
+    /** Paleta s jedinou, a to jen poloprůhlednou barvou. */
+    #[DataProvider('widths')]
+    public function testSemitransparentPaletteIsOnWhiteBackground(int $width): void
+    {
+        $image = imagecreate($width, 200);
+        imagesavealpha($image, true);
+        imagefilledrectangle($image, 0, 0, $width - 1, 199, imagecolorallocatealpha($image, 255, 0, 0, 64));
+        ob_start();
+        imagepng($image);
+        $pdf = (new ImageToPdfConverter())->convert((string) ob_get_clean(), 'image/png');
+        self::assertColor([255, 128, 128], $pdf, 0.5);
+    }
+
+    /** @return iterable<string, array{int}> */
+    public static function widths(): iterable
+    {
+        yield 'nezmenšený' => [800];
+        yield 'zmenšený' => [2000];
+    }
+
+    /** Šedé PNG s jednou průhlednou barvou načte GD jako paletu, ale bez alfy u průhledné barvy. */
+    #[DataProvider('grayscaleImages')]
+    public function testTransparentColorOfGrayscalePngIsOnWhiteBackground(int $width, int $bits): void
+    {
+        // Levá polovina průhledná, pravá neprůhledná střední šedá (u 1 bitu bílá).
+        $png = self::transparentGrayscalePng($width, $bits);
+        $pdf = (new ImageToPdfConverter())->convert($png, 'image/png');
+        self::assertColor([255, 255, 255], $pdf, 0.25);
+        $white = (1 << $bits) - 1;
+        $expected = $bits === 1 ? 255 : (int) round(255 * intdiv($white, 2) / $white);
+        self::assertColor([$expected, $expected, $expected], $pdf, 0.75);
+    }
+
+    /** @return iterable<string, array{int, int}> */
+    public static function grayscaleImages(): iterable
+    {
+        foreach ([1, 4, 8, 16] as $bits) {
+            yield "{$bits} bitů, nezmenšený" => [800, $bits];
+            yield "{$bits} bitů, zmenšený" => [2000, $bits];
+        }
+    }
+
+    /** HEIC jde přes Imagick, který by průhlednost do JPEG také uložil jako černou. */
+    public function testTransparentHeicIsOnWhiteBackground(): void
+    {
+        if (!(new ImageToPdfConverter())->isSupportedImage('image/heic')) {
+            self::markTestSkipped('Imagick bez podpory HEIC.');
+        }
+        // 192 × 128 px: třetina průhledná černá, třetina poloprůhledná červená, třetina neprůhledná modrá.
+        $heic = (string) base64_decode(self::TRANSPARENT_HEIC, true);
+        try {
+            // Imagick HEIC hlásí i bez dekodéru HEVC (libheif ho má jako samostatný modul).
+            $source = new \Imagick();
+            $source->readImageBlob($heic);
+        } catch (\ImagickException $e) {
+            self::markTestSkipped('V systému chybí dekodér HEIC: ' . $e->getMessage());
+        }
+        self::assertTrue((bool) $source->getImageAlphaChannel(), 'Vzorek musí mít průhlednost.');
+
+        $pdf = (new ImageToPdfConverter())->convert($heic, 'image/heic');
+        $this->assertGeometry($pdf, 192, 128);
+        self::assertColor([255, 255, 255], $pdf, 1 / 6);
+        self::assertColor([255, 128, 128], $pdf, 3 / 6);
+        self::assertColor([0, 0, 255], $pdf, 5 / 6);
+    }
+
+    /** Podklad se pokládá po pruzích: průhledný sloupec musí být bílý v každém řádku, i v posledním neúplném pruhu. */
+    #[DataProvider('heights')]
+    public function testEveryRowIsOnWhiteBackground(int $height): void
+    {
+        $image = imagecreatetruecolor(40, $height);
+        imagealphablending($image, false);
+        imagesavealpha($image, true);
+        imagefilledrectangle($image, 0, 0, 39, $height - 1, imagecolorallocatealpha($image, 0, 0, 0, 127));
+        ob_start();
+        imagepng($image);
+        $result = imagecreatefromstring(self::embeddedJpeg((new ImageToPdfConverter())->convert((string) ob_get_clean(), 'image/png')));
+        self::assertSame($height, imagesy($result));
+        for ($y = 0; $y < $height; $y++) {
+            self::assertSame([0xFFFFFF, 0xFFFFFF], [imagecolorat($result, 0, $y), imagecolorat($result, 39, $y)], "Řádek {$y}.");
+        }
+    }
+
+    /** @return iterable<string, array{int}> */
+    public static function heights(): iterable
+    {
+        yield 'nižší než pruh' => [10];
+        yield 'celé pruhy' => [128];
+        yield 'neúplný poslední pruh' => [150];
+    }
+
+    /** JPEG neprůhledného obrázku je stejný jako přímo z originálu. */
+    #[DataProvider('opaqueImages')]
+    public function testOpaqueImageIsEncodedUnchanged(string $format, int $width): void
+    {
+        $source = self::image($width, 200, $format === 'jpeg' ? 'jpeg' : 'png');
+        if ($format !== 'jpeg' && $format !== 'png') {
+            $image = imagecreatefromstring($source);
+            if ($format === 'palette') {
+                imagetruecolortopalette($image, false, 32);
+            }
+            ob_start();
+            match ($format) {
+                'webp' => imagewebp($image, null, 90),
+                'gif' => imagegif($image),
+                'bmp' => imagebmp($image),
+                'palette' => imagepng($image),
+            };
+            $source = (string) ob_get_clean();
+        }
+        $image = imagecreatefromstring($source);
+        if ($format === 'palette' || $format === 'gif') {
+            self::assertFalse(imageistruecolor($image));
+        }
+        if ($width > 1600) {
+            $resized = imagecreatetruecolor(1600, (int) round(200 * 1600 / $width));
+            imagecopyresampled($resized, $image, 0, 0, 0, 0, imagesx($resized), imagesy($resized), $width, 200);
+            $image = $resized;
+        }
+        ob_start();
+        imagejpeg($image, null, 72);
+        self::assertSame((string) ob_get_clean(), self::embeddedJpeg((new ImageToPdfConverter())->convert($source, 'image/' . ($format === 'palette' ? 'png' : $format))));
+    }
+
+    /** @return iterable<string, array{string, int}> */
+    public static function opaqueImages(): iterable
+    {
+        foreach (['jpeg', 'png', 'palette', 'webp', 'gif', 'bmp'] as $format) {
+            yield $format . ' nezmenšený' => [$format, 320];
+            yield $format . ' zmenšený' => [$format, 2000];
+        }
+    }
+
+    private static function embeddedJpeg(string $pdf): string
+    {
+        $images = array_values((new Parser())->parseContent($pdf)->getObjectsByType('XObject', 'Image'));
+        self::assertCount(1, $images);
+        return (string) $images[0]->getContent();
+    }
+
+    /** @param array{int, int, int} $expected barva s tolerancí na ztrátovou kompresi */
+    private static function assertColor(array $expected, string $pdf, float $position): void
+    {
+        $image = imagecreatefromstring(self::embeddedJpeg($pdf));
+        self::assertInstanceOf(\GdImage::class, $image);
+        $color = imagecolorsforindex($image, imagecolorat($image, (int) (imagesx($image) * $position), intdiv(imagesy($image), 2)));
+        foreach (['red', 'green', 'blue'] as $i => $channel) {
+            self::assertEqualsWithDelta($expected[$i], $color[$channel], 6, "Kanál {$channel} na pozici {$position}.");
+        }
     }
 
     private function assertGeometry(string $pdf, int $width, int $height): void

@@ -12,7 +12,8 @@ namespace MyInvoice\Support\Imaging;
  *   - rozměry rastru se zjišťují přes pingImage() PŘED dekódováním (strop pixelů),
  *   - withLimits() nastaví resource limity (paměť, mapa, plocha, disk, čas, šířka/výška,
  *     počet snímků) a po práci vrátí původní hodnoty: v php-fpm / Apache prefork jsou
- *     limity globální pro celý proces.
+ *     limity globální pro celý proces. Čas se neomezuje ve vydáních 6.9.12-98 a 7.1.1-20,
+ *     která ho měří od startu procesu ({@see self::measuresTimeFromProcessStart()}).
  */
 final class ImagickGuard
 {
@@ -86,9 +87,11 @@ final class ImagickGuard
 
     /**
      * Spustí $work s nastavenými resource limity Imagicku a pak vrátí původní hodnoty.
+     * V ImageMagicku 6.9.12-98 a 7.1.1-20 časový limit nenastavuje, ostatní limity ano.
      *
      * @template T
      * @param callable():T $work
+     * @param int $timeoutSeconds časový limit operace; ve vydáních 6.9.12-98 a 7.1.1-20 se nepoužije
      * @return T
      */
     public static function withLimits(callable $work, int $timeoutSeconds = self::TIMEOUT): mixed
@@ -105,6 +108,9 @@ final class ImagickGuard
             'RESOURCETYPE_HEIGHT'     => self::MAX_EDGE,
             'RESOURCETYPE_LISTLENGTH' => self::LIST_LENGTH,
         ];
+        if (self::measuresTimeFromProcessStart(\Imagick::getVersion()['versionString'])) {
+            unset($optional['RESOURCETYPE_TIME']);
+        }
         foreach ($optional as $name => $value) {
             if (defined('Imagick::' . $name)) {
                 $limits[constant('Imagick::' . $name)] = $value;
@@ -127,6 +133,19 @@ final class ImagickGuard
                 }
             }
         }
+    }
+
+    /**
+     * ImageMagick 6.9.12-98 (Ubuntu 24.04) a 7.1.1-20 počítají časový limit od načtení
+     * rozšíření imagick, ne od začátku operace. V php-fpm je to start hlavního procesu, jeho
+     * potomci hodnotu dědí. Po uplynutí limitu by operace náhodně hlásily `time limit exceeded`
+     * i u obrázku hotového za pár milisekund, proto tam čas neomezujeme.
+     *
+     * @param string $version `versionString` z Imagick::getVersion()
+     */
+    public static function measuresTimeFromProcessStart(string $version): bool
+    {
+        return preg_match('/^ImageMagick (6\.9\.12-98|7\.1\.1-20)\b/', $version) === 1;
     }
 
     /**

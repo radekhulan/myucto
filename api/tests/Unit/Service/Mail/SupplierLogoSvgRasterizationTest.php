@@ -50,7 +50,25 @@ final class SupplierLogoSvgRasterizationTest extends TestCase
         }
     }
 
-    private function probe(string $renderer, string $native): array
+    /** Verzi podvrhuje falešný Imagick, takže výsledek nezávisí na nainstalované knihovně. */
+    #[DataProvider('timeLimitVersions')]
+    public function testTimeLimitIsSkippedOnlyInAffectedReleases(?string $version, int $expected): void
+    {
+        $result = $this->probe('rsvg', '200x50', $version);
+        self::assertTrue($result['converted']);
+        self::assertSame($expected, $result['time']);
+    }
+
+    public static function timeLimitVersions(): iterable
+    {
+        $untouched = 100000000; // výchozí limit falešného Imagicku
+        yield 'neznámá verze' => [null, 30];
+        yield '7.1.1-43' => ['ImageMagick 7.1.1-43 Q16-HDRI x86_64 22550 https://imagemagick.org', 30];
+        yield '6.9.12-98' => ['ImageMagick 6.9.12-98 Q16 x86_64 18038 https://legacy.imagemagick.org', $untouched];
+        yield '7.1.1-20' => ['ImageMagick 7.1.1-20 Q16-HDRI x86_64 21500 https://imagemagick.org', $untouched];
+    }
+
+    private function probe(string $renderer, string $native, ?string $version = null): array
     {
         static $builtinDom = null;
         if ($builtinDom === null) {
@@ -64,7 +82,7 @@ final class SupplierLogoSvgRasterizationTest extends TestCase
         $output = tempnam(sys_get_temp_dir(), 'svg-probe-');
         self::assertNotFalse($output);
         try {
-            $process = proc_open([...$command, dirname(__DIR__, 3) . '/Fixtures/Imaging/logo-imagick-probe.php', $output, $renderer, $native],
+            $process = proc_open([...$command, dirname(__DIR__, 3) . '/Fixtures/Imaging/logo-imagick-probe.php', $output, $renderer, $native, ...($version === null ? [] : [$version])],
                 [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
             self::assertIsResource($process);
             $stdout = stream_get_contents($pipes[1]);
