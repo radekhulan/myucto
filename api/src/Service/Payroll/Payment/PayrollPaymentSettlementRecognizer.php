@@ -60,6 +60,19 @@ final class PayrollPaymentSettlementRecognizer
     /** Jak dlouho po splatnosti ještě platbu k závazku přiřadíme. */
     private const LATE_PAYMENT_WINDOW_DAYS = 60;
 
+    /**
+     * Variabilní symbol, se kterým odvod skutečně odchází. Sociální pojištění ho
+     * bere z mzdové účtárny (uloží se do závazku), ostatní instituce z účtu.
+     */
+    private const ORDERED_VARIABLE_SYMBOL = 'CASE
+        WHEN liability.liability_kind = "social_insurance"
+        THEN COALESCE(
+            NULLIF(JSON_VALUE(liability.source_snapshot_json, "$.variable_symbol"), ""),
+            account.variable_symbol
+        )
+        ELSE account.variable_symbol
+    END';
+
     public function __construct(
         private readonly Connection $db,
         private readonly PayrollPaymentSettlementSignalRepository $signals,
@@ -320,7 +333,7 @@ final class PayrollPaymentSettlementRecognizer
     }
 
     /**
-     * Otevřené odvody s vlastním variabilním symbolem instituce.
+     * Otevřené odvody s variabilním symbolem, pod kterým se platí.
      *
      * Závazek s živým signálem se vynechá — už o něm víme. Zaměstnanecké čisté
      * mzdy tu nejsou schválně: platba na účet zaměstnance VS nenese, takže by
@@ -334,7 +347,7 @@ final class PayrollPaymentSettlementRecognizer
             'SELECT liability.id, liability.due_on, liability.amount_minor,
                     liability.currency_code, liability.liability_kind,
                     run.period_start,
-                    account.variable_symbol,
+                    ' . self::ORDERED_VARIABLE_SYMBOL . ' AS variable_symbol,
                     COALESCE(settlement.settled_minor, 0) AS settled_minor,
                     (SELECT allocation.id
                        FROM payroll_payment_allocations allocation
@@ -402,8 +415,7 @@ final class PayrollPaymentSettlementRecognizer
                 AND settlement.liability_id = liability.id
               WHERE liability.supplier_id = ?
                 AND liability.direction = "outgoing"
-                AND account.variable_symbol IS NOT NULL
-                AND account.variable_symbol <> ""
+                AND COALESCE(' . self::ORDERED_VARIABLE_SYMBOL . ', "") <> ""
                 AND liability.amount_minor > COALESCE(settlement.settled_minor, 0)
               ORDER BY liability.due_on ASC, liability.id ASC',
         );
