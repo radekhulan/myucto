@@ -9399,6 +9399,7 @@
         "first_name": "First name",
         "last_name": "Last name",
         "birth_number": "Birth number",
+        "ecp": "Insured person registration number (EČP)",
         "street_line": "Street and number",
         "city": "City",
         "postal_code": "Postal code",
@@ -9784,7 +9785,7 @@
         "search_municipality": "Start typing a municipality name or code",
         "searching_municipality": "Searching municipalities…",
         "no_municipality": "No matching municipality",
-        "external_codebook_verified": "Municipality and country are checked against official codebooks verified through {date}.",
+        "external_codebook_verified": "Municipality and country are checked against official codebooks valid as of {date}.",
         "temporary_assignment_blocker": "For a temporary assignment, enter the user undertaking the employee is assigned to (company ID, or a foreign entity) on the employment card after saving. Without it the monthly report cannot be filed.",
         "state": {
           "unverified": "Not filled in (counts as no)",

@@ -168,8 +168,8 @@ watch(() => newEmployment.value?.relation_type, (relationType, previous) => {
   }
   if (newEmployment.value && previous !== undefined && isAgreementRelation(relationType) !== isAgreementRelation(previous)) {
     const terms = newEmployment.value.terms
-    if (isAgreementRelation(relationType) && terms.weekly_hours === '40.00') terms.weekly_hours = null
-    if (!isAgreementRelation(relationType) && !terms.weekly_hours?.trim()) terms.weekly_hours = '40.00'
+    if (isAgreementRelation(relationType) && terms.weekly_hours === '40') terms.weekly_hours = null
+    if (!isAgreementRelation(relationType) && !terms.weekly_hours?.trim()) terms.weekly_hours = '40'
   }
   if (newEmployment.value?.terms.remuneration_type === 'hourly' && !['employment', 'small_scale_employment', 'dpp', 'dpc'].includes(relationType ?? '')) {
     newEmployment.value.terms.remuneration_type = null
@@ -461,7 +461,7 @@ const employeeForm = reactive({
   fixed_term_end_on: '',
   employment_code: '',
   monthly_gross: null as number | null,
-  weekly_hours: '40.00',
+  weekly_hours: '40',
   office_id: null as number | null,
   health_insurer_code: '',
   /*
@@ -1095,7 +1095,7 @@ function resetEmployeeForm(
   employeeAgreement.value = template !== null
     ? employeeAgreementFromTemplate(template)
     : isAgreementRelation(employeeForm.relation_type) ? emptyEmployeeAgreement() : null
-  employeeForm.weekly_hours = '40.00'
+  employeeForm.weekly_hours = '40'
   employeeForm.office_id = next?.office_id ?? null
   employeeForm.health_insurer_code = ''
   employeeForm.jmhz_apz_contribution_status = 'no'
@@ -1373,7 +1373,7 @@ function employmentDraft(
       planned_start_on: start,
       actual_start_on: null,
       fixed_term_end_on: null,
-      weekly_hours: isAgreementRelation(relationType) ? null : '40.00',
+      weekly_hours: isAgreementRelation(relationType) ? null : '40',
       work_place: null,
       regular_workplace: null,
       jmhz_workplace_municipality_code: null,

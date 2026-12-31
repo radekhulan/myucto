@@ -96,6 +96,10 @@ const employerOfficeCode = ref<string | null>(null)
  */
 const TAX_OFFICE_CODES = ['ADVANCE_TAX', 'WITHHOLDING_TAX'] as const
 
+function isInternalCode(code: string): boolean {
+  return (TAX_OFFICE_CODES as readonly string[]).includes(code.toUpperCase())
+}
+
 function institutionCodeName(type: PayrollInstitutionType, code: string): string {
   if (code === '') return ''
   if (type === 'health_insurer') return healthInsurerName(code) ?? ''
@@ -785,7 +789,7 @@ onMounted(async () => {
               <tr v-for="account in institutionAccounts" :key="account.id">
                 <td v-if="tbl.isVisible('institution')" class="px-3 py-3">
                   <p class="font-medium text-neutral-900">{{ account.institution_name }}</p>
-                  <p class="font-mono text-xs text-neutral-500">{{ account.institution_code }}</p>
+                  <p v-if="!isInternalCode(account.institution_code)" class="font-mono text-xs text-neutral-500">{{ account.institution_code }}</p>
                 </td>
                 <td v-if="tbl.isVisible('account')" class="px-3 py-3">
                   <p class="font-mono text-base font-semibold text-neutral-900" data-testid="account-number">{{ accountNumber(account) }}</p>
@@ -829,7 +833,7 @@ onMounted(async () => {
             <div class="min-w-0">
               <p class="mb-1 text-xs font-medium uppercase tracking-wide text-payroll-700">{{ institutionTypeLabel(account.institution_type) }}</p>
               <h3 class="font-medium text-neutral-900">{{ account.institution_name }}</h3>
-              <p class="font-mono text-xs text-neutral-500">{{ account.institution_code }}</p>
+              <p v-if="!isInternalCode(account.institution_code)" class="font-mono text-xs text-neutral-500">{{ account.institution_code }}</p>
             </div>
             <div v-if="canWrite" class="flex items-center gap-2">
               <button type="button" :class="btnOutlineSm('neutral')" @click="startEdit(account)">

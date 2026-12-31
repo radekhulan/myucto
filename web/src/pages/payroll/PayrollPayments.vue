@@ -2315,7 +2315,7 @@ onMounted(load)
                   <h2 class="truncate font-semibold text-neutral-900">{{ recipientName(item) }}</h2>
                   <p class="mt-1 text-sm text-neutral-600">
                     {{ kindLabel(item.liability_kind) }}
-                    <template v-if="item.institution_code"> · {{ item.institution_code }}</template>
+                    <template v-if="/^\d+$/.test(item.institution_code ?? '')"> · {{ item.institution_code }}</template>
                   </p>
                 </div>
               </div>

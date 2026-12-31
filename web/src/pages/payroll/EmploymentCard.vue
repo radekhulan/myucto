@@ -739,6 +739,13 @@ const workloadPercent = computed<string>({
   },
 })
 
+const weeklyHoursInput = computed<string>({
+  get: () => (termsForm.value?.weekly_hours ?? '').replace(/\.00$/, '').replace('.', ','),
+  set: (value) => {
+    if (termsForm.value) termsForm.value.weekly_hours = value.trim().replace(',', '.') || null
+  },
+})
+
 function hydrate(employment: PayrollEmployment) {
   if (agreementTemplateApplied.value) {
     agreementTemplateApplied.value = false
@@ -2173,7 +2180,7 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
           <label :class="FIELD">
             {{ t('payroll.people.weekly_hours') }}
             <input
-              v-model="termsForm.weekly_hours"
+              v-model="weeklyHoursInput"
               inputmode="decimal"
               :disabled="!canEditTerms || busy"
               :class="[INPUT, fieldClass('weekly_hours')]" :aria-invalid="fieldInvalid('weekly_hours')"

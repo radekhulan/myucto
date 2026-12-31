@@ -9399,6 +9399,7 @@
         "first_name": "Jméno",
         "last_name": "Příjmení",
         "birth_number": "Rodné číslo",
+        "ecp": "Evidenční číslo pojištěnce (EČP)",
         "street_line": "Ulice a číslo",
         "city": "Obec",
         "postal_code": "PSČ",
@@ -9784,7 +9785,7 @@
         "search_municipality": "Začněte psát název nebo kód obce",
         "searching_municipality": "Hledám obec…",
         "no_municipality": "Žádná odpovídající obec",
-        "external_codebook_verified": "Obec a stát se ověřují podle úředních číselníků platných nejpozději k {date}.",
+        "external_codebook_verified": "Obec a stát se kontrolují podle úředních číselníků platných k {date}.",
         "temporary_assignment_blocker": "U dočasného přidělení doplňte po založení na kartě pracovního vztahu uživatele, ke kterému je zaměstnanec přidělen (IČO, nebo zahraniční osobu). Bez něj měsíční hlášení nepůjde podat.",
         "state": {
           "unverified": "Nevyplněno (bere se jako ne)",

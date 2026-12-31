@@ -264,6 +264,17 @@ describe('PayrollPersonQuickEdit', () => {
     })
   })
 
+  it('bez rodného čísla ukáže evidenční číslo pojištěnce místo pomlčky', async () => {
+    mocks.personProfile.mockResolvedValue({
+      ...profile(),
+      identifiers: [{ id: 55, identifier_type: 'ecp', value_masked: '••••••••57', row_version: 1 }],
+    })
+    const wrapper = await mountedReader()
+
+    expect(wrapper.get('[data-test="read-birth-number"]').text()).toBe('••••••••57')
+    expect(wrapper.text()).toContain('payroll.people.quick_edit.ecp')
+  })
+
   /* Čtecí souhrn vztahu ukazoval „40.00 h/týden · 42000 Kč" bez českého formátu. */
   it('úvazek a mzdu ve čtecím souhrnu vztahu píše v českém formátu', async () => {
     const wrapper = await mountedReader()

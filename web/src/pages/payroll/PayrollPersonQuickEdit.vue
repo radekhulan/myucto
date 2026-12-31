@@ -168,6 +168,11 @@ function identifierValue(type: PayrollPersonIdentifierType): string {
   return masked?.value_masked ?? '—'
 }
 
+const shownIdentifier = computed<'birth_number' | 'ecp'>(() => {
+  const types = profile.value?.identifiers.map(row => row.identifier_type) ?? []
+  return !types.includes('birth_number') && types.includes('ecp') ? 'ecp' : 'birth_number'
+})
+
 function contactValue(type: 'email' | 'phone'): string {
   const contact = preferredContact(type)
   if (contact === null) return '—'
@@ -713,8 +718,8 @@ onMounted(load)
         <dd class="mt-0.5 text-sm text-neutral-900">{{ profile.full_name || '—' }}</dd>
       </div>
       <div>
-        <dt class="text-xs font-medium text-neutral-500">{{ t('payroll.people.quick_edit.birth_number') }}</dt>
-        <dd class="mt-0.5 text-sm text-neutral-900" data-test="read-birth-number">{{ identifierValue('birth_number') }}</dd>
+        <dt class="text-xs font-medium text-neutral-500">{{ t(`payroll.people.quick_edit.${shownIdentifier}`) }}</dt>
+        <dd class="mt-0.5 text-sm text-neutral-900" data-test="read-birth-number">{{ identifierValue(shownIdentifier) }}</dd>
       </div>
       <div class="sm:col-span-2 lg:col-span-1">
         <dt class="text-xs font-medium text-neutral-500">{{ t('payroll.people.quick_edit.residence') }}</dt>

@@ -1393,7 +1393,7 @@ describe('EmploymentCard', () => {
     await wrapper.get('[data-test="terms-discard"]').trigger('click')
     expect(wrapper.find('[data-test="terms-save-bar"]').exists()).toBe(false)
     expect((wrapper.get('[data-test="terms-weekly-hours"]').element as HTMLInputElement).value)
-      .toBe('40.00')
+      .toBe('40')
   })
 
   /**

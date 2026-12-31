@@ -1323,7 +1323,7 @@ describe('PeopleList toolbar and shared employee creation', () => {
       monthly_gross: null,
       office_id: null,
       // Úvazek jde nově rovnou ze zakládacího formuláře, ne až z nové verze podmínek.
-      weekly_hours: '40.00',
+      weekly_hours: '40',
       health_insurer_code: null,
       // Tři otázky pro ČSSZ jdou rovnou ze zakládacího formuláře s předvybraným
       // „ne" — jinak by je účetní potkala až u zmrazení měsíčního hlášení.
