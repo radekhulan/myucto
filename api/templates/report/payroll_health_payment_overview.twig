@@ -13,7 +13,6 @@
     td.value { font-weight: 600; }
     tr.total td { border-top: 1px solid #333; border-bottom: 1px solid #333; font-weight: bold; }
     .notice { margin-top: 8mm; padding: 3mm; background: #f4f4f4; font-size: 8.5pt; color: #555; }
-    .reason { margin-top: 6mm; padding: 3mm; border-left: 1.2mm solid #8a5a00; background: #fdf6e6; font-size: 8.5pt; color: #4a3300; }
     .signature { height: 22mm; border: 0.5px solid #aaa; padding: 2mm; color: #777; }
     .footer { margin-top: 5mm; font-size: 8pt; color: #777; }
 </style>
@@ -21,7 +20,7 @@
 <body>
     <h1>Přehled o platbě pojistného zaměstnavatele</h1>
     <div class="sub">
-        Zdravotní pojišťovna {{ insurer_code }}{% if insurer_name %} — {{ insurer_name }}{% endif %}, období {{ month }}/{{ year }}
+        Zdravotní pojišťovna {{ insurer_code }}{% if insurer_name %}, {{ insurer_name }}{% endif %}, období {{ month }}/{{ year }}
     </div>
 
     <h2>Zaměstnavatel</h2>
@@ -53,17 +52,7 @@
         </tr>
     </table>
 
-    {% if official_form_reason %}
-    <div class="reason">
-        <strong>Proč to není úřední tiskopis:</strong> {{ official_form_reason }}
-    </div>
-    {% endif %}
-
-    <div class="notice">
-        Vytěžitelný PDF podklad vytvořený ze stejného zmrazeného výpočtu jako XML datová věta.
-        Nejde o potvrzení přijetí ani věcného zpracování pojišťovnou. Odeslání datovou schránkou
-        musí výslovně potvrdit uživatel.
-    </div>
+    <div class="notice">Údaje odpovídají souboru XML sestavenému ze stejných podkladů.</div>
     <div class="footer">Vygenerováno systémem MyÚčto.cz.</div>
 </body>
 </html>

@@ -278,6 +278,7 @@ final class PayrollE2eFixJmhzPreparationTest extends TestCase
         $open = $this->checklistRows();
         self::assertNull($open[0]['action']['prepare_blocked']);
         self::assertSame(201, $this->prepareFromChecklist()['status']);
+        self::assertSame('Syntetická účtárna', $this->checklistRows()[0]['subject']);
     }
 
     /**

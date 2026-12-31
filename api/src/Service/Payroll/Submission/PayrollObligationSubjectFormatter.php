@@ -73,6 +73,14 @@ final class PayrollObligationSubjectFormatter
         return (int) $matches[1];
     }
 
+    /** Id mzdové účtárny z `payroll_run:{runId}:office:{officeId}`. */
+    public static function officeId(string $subjectReference): ?int
+    {
+        return preg_match('/^payroll_run:[1-9][0-9]*:office:([1-9][0-9]*)$/D', $subjectReference, $matches) === 1
+            ? (int) $matches[1]
+            : null;
+    }
+
     public static function humanSubject(
         string $agendaCode,
         string $subjectReference,
