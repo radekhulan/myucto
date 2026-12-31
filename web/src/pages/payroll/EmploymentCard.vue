@@ -3317,12 +3317,13 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
       :can-read-sensitive="canReadSensitive === true"
     />
 
-    <EmploymentCalendarEditor
-      v-if="canWriteTime && ['employment', 'small_scale_employment', 'dpp', 'dpc'].includes(employment.relation_type)"
-      :employment-id="employment.id"
-      :start-date="employment.actual_start_date ?? employment.start_date"
-      :end-date="employment.end_date"
-    />
+    <div v-if="canWriteTime && ['employment', 'small_scale_employment', 'dpp', 'dpc'].includes(employment.relation_type)" class="mt-4">
+      <EmploymentCalendarEditor
+        :employment-id="employment.id"
+        :start-date="employment.actual_start_date ?? employment.start_date"
+        :end-date="employment.end_date"
+      />
+    </div>
 
     <EmploymentDimensionsPanel
       :employment-id="employment.id"

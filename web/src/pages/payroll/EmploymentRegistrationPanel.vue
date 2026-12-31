@@ -44,7 +44,7 @@ import {
 } from './registrationRemediation'
 import { usePersonCardSaveSection } from './personCardSave'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
-import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
+import { btnFilled, btnOutline, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import CzIscoPicker from '@/components/payroll/CzIscoPicker.vue'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
@@ -1401,61 +1401,70 @@ const deltaValueReady = computed(() => {
 
 const settlementNeeded = computed(() => ['4', '5'].includes(terminationReason.value))
 
-const a2Ready = computed(() => {
+const a2Missing = computed<string[]>(() => {
   if (unemploymentMode.value === 'spec_early') {
-    return /^[0-9]$/u.test(earlyTerminationReason.value)
+    return /^[0-9]$/u.test(earlyTerminationReason.value) ? [] : ['early_termination_reason']
   }
+  const missing: string[] = []
   if (['not_provided_3', 'provided'].includes(unemploymentMode.value)) {
-    const periodsReady = pensionPeriods.value.length > 0
-      && pensionPeriods.value.every(period => period.from !== '' && period.to !== '')
-    if (!/^[0-9]{1,10}$/u.test(averageNetEarnings.value) || !periodsReady) return false
+    if (!/^[0-9]{1,10}$/u.test(averageNetEarnings.value)) missing.push('average_net_earnings')
+    if (pensionPeriods.value.length === 0
+      || pensionPeriods.value.some(period => period.from === '' || period.to === '')
+    ) missing.push('pension_periods')
   }
   if (unemploymentMode.value === 'provided' && employmentType.value !== 'omit') {
-    if (!/^[0-9]{1,3}$/u.test(terminationReason.value)) return false
+    if (!/^[0-9]{1,3}$/u.test(terminationReason.value)) missing.push('termination_reason')
     if (settlementNeeded.value) {
-      if (entitlement.value === 'omit') return false
+      if (entitlement.value === 'omit') missing.push('entitlement')
       if (entitlement.value === 'yes' && !/^[0-9]{1,10}$/u.test(settlementAmount.value)) {
-        return false
+        missing.push('settlement_amount')
       }
     }
   }
-  return true
+  return missing
 })
 
-const eventCanSave = computed(() => {
-  if (!props.canWrite || eventSaving.value || busy.value || submission.value !== null
-    || effectiveOn.value === ''
-  ) return false
-  if (sourceReferenceRequired.value && sourceReference.value.trim() === '') return false
-  if (eventInteraction.value === 'termination') return a2Ready.value
-  if (isCompletion.value) return true
-  if (eventInteraction.value === 'change') return deltaValueReady.value
-  if (eventInteraction.value === 'correction') {
-    return deltaValueReady.value
-      && (!correctionNeedsAttachment.value || cancellationAttachment.value !== null)
-      && discoveredOn.value !== ''
-      && sourceSubmissionId.value !== null
-      && sourceSubmissionId.value > 0
+/** Co ještě chybí, než jde zdroj události schválit. Vypisuje se u tlačítka. */
+const eventMissing = computed<string[]>(() => {
+  const missing: string[] = []
+  const need = (ready: boolean, key: string): void => { if (!ready) missing.push(key) }
+  const interaction = eventInteraction.value
+  const hasSource = sourceSubmissionId.value !== null && sourceSubmissionId.value > 0
+  need(effectiveOn.value !== '', 'effective_on')
+  need(!sourceReferenceRequired.value || sourceReference.value.trim() !== '', 'source_reference')
+  if (interaction === 'termination') return [...missing, ...a2Missing.value]
+  if (isCompletion.value) return missing
+  if (interaction === 'change' || interaction === 'correction') need(deltaValueReady.value, 'changed_value')
+  if (interaction === 'correction') {
+    need(!correctionNeedsAttachment.value || cancellationAttachment.value !== null, 'attachment')
+    need(discoveredOn.value !== '', 'discovered_on')
+    need(hasSource, 'source_submission')
   }
-  if (eventInteraction.value === 'variable_symbol_transfer') {
-    return /^[0-9]{8,10}$/u.test(newVariableSymbol.value)
+  if (interaction === 'variable_symbol_transfer') {
+    need(/^[0-9]{8,10}$/u.test(newVariableSymbol.value), 'new_variable_symbol')
   }
-  if (eventInteraction.value === 'czech_legislation_start') {
-    return foreignName.value.trim() !== '' && /^[A-Z]{2}$/u.test(foreignCountryCode.value)
+  if (interaction === 'czech_legislation_start' || interaction === 'czech_legislation_end') {
+    need(foreignName.value.trim() !== '', 'foreign_name')
+    need(/^[A-Z]{2}$/u.test(foreignCountryCode.value), 'foreign_country')
   }
-  if (eventInteraction.value === 'czech_legislation_end') {
-    return foreignName.value.trim() !== ''
-      && /^[A-Z]{2}$/u.test(foreignCountryCode.value)
-      && foreignIdentifier.value.trim() !== ''
+  if (interaction === 'czech_legislation_end') need(foreignIdentifier.value.trim() !== '', 'foreign_identifier')
+  if (interaction === 'cancellation') {
+    need(hasSource, 'source_submission')
+    if (cancellationReason.value === 'not_started') need(notStartedConfirmed.value, 'not_started_confirmation')
+    else need(cancellationAttachment.value !== null, 'attachment')
   }
-  if (eventInteraction.value === 'cancellation') {
-    return sourceSubmissionId.value !== null
-      && sourceSubmissionId.value > 0
-      && (cancellationReason.value === 'not_started'
-        ? notStartedConfirmed.value
-        : cancellationAttachment.value !== null)
-  }
-  return true
+  return missing
+})
+
+const eventCanSave = computed(() => props.canWrite && !eventSaving.value && !busy.value
+  && submission.value === null && eventMissing.value.length === 0)
+
+const eventBlockedNote = computed(() => {
+  if (submission.value !== null) return t('payroll.people.registration.event.blocked_by_submission')
+  if (eventMissing.value.length === 0) return ''
+  return t('payroll.people.registration.event.missing', {
+    items: eventMissing.value.map(key => t(`payroll.people.registration.event.missing_item.${key}`)).join(', '),
+  })
 })
 
 /**
@@ -1546,6 +1555,46 @@ const agendaLabel = computed(() => {
 const interactionLabel = computed(() => {
   const key = submission.value?.interaction ?? preview.value?.interaction
   return key ? t(`payroll.people.registration.interaction.${key}`) : ''
+})
+
+/** U událostí A2–A8 už zaměstnanec přihlášený je, texty o přihlášení na ně neplatí. */
+const isInitialRegistration = computed(() => ['direct_full_registration', 'full_registration_after_p1', 'limited_pre_registration']
+  .includes(submission.value?.interaction ?? preview.value?.interaction ?? ''))
+const filingLabel = computed(() => {
+  if (isInitialRegistration.value || interactionLabel.value === '') return agendaLabel.value
+  return interactionLabel.value.charAt(0).toLocaleUpperCase() + interactionLabel.value.slice(1)
+})
+
+/** Výsledek z protokolu ČSSZ; `null`, dokud se na něj čeká. */
+const filingOutcome = computed<'accepted' | 'partial' | 'rejected' | null>(() => {
+  switch (transport.value?.report?.status) {
+    case 'ProcessedAndComplete':
+    case 'ContainsPassableErrors':
+      return 'accepted'
+    case 'PartiallyAccepted':
+      return 'partial'
+    case 'NotAccepted':
+    case 'Rejected':
+      return 'rejected'
+  }
+  // Po obnovení karty protokol v ruce není, stav podání z něj ale už vychází.
+  switch (transportAttempt.value?.submission_status) {
+    case 'accepted': return 'accepted'
+    case 'partially_accepted': return 'partial'
+    case 'rejected': return 'rejected'
+    default: return null
+  }
+})
+const filingFailed = computed(() => filingOutcome.value === 'rejected' || filingOutcome.value === 'partial')
+const filingTitle = computed(() => {
+  const state = filingOutcome.value ?? (alreadySent.value ? 'sent' : 'prepared')
+  return t(`payroll.people.registration.${state}`, { agenda: filingLabel.value })
+})
+const filingNote = computed(() => {
+  if (filingOutcome.value === 'accepted') return ''
+  if (filingOutcome.value !== null) return t('payroll.people.registration.rejected_note')
+  const key = alreadySent.value ? 'sent_waiting' : 'not_sent_yet'
+  return t(`payroll.people.registration.${key}${isInitialRegistration.value ? '' : '_event'}`)
 })
 
 const deadline = computed(
@@ -5049,7 +5098,8 @@ async function copyXml(): Promise<void> {
           </template>
         </div>
 
-        <div class="mt-5 flex flex-wrap justify-end gap-2">
+        <p v-if="canWrite && eventBlockedNote" :class="[BTN_DISABLED_NOTE, 'ml-auto mt-5 text-right']" data-test="registration-event-missing">{{ eventBlockedNote }}</p>
+        <div class="mt-2 flex flex-wrap justify-end gap-2">
           <button type="button" :class="btnOutline('neutral')" :disabled="eventSaving" @click="eventFormOpen = false">
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.x" /></svg>
             {{ t('common.cancel') }}
@@ -5131,7 +5181,7 @@ async function copyXml(): Promise<void> {
       data-test="registration-deadline"
     >
       <p class="font-medium text-neutral-900">
-        {{ agendaLabel }} · {{ interactionLabel }}
+        {{ isInitialRegistration ? `${agendaLabel} · ${interactionLabel}` : filingLabel }}
       </p>
       <p v-if="deadline.statutory === false" class="mt-1" data-test="registration-deadline-not-statutory">
         {{ t('payroll.people.registration.registration_window.not_statutory', {
@@ -5177,25 +5227,12 @@ async function copyXml(): Promise<void> {
 
     <div
       v-if="submission"
-      class="mt-3 rounded-lg border border-success-500/30 bg-success-50 p-3"
+      class="mt-3 rounded-lg border p-3"
+      :class="filingFailed ? 'border-danger-500/30 bg-danger-50' : 'border-success-500/30 bg-success-50'"
       data-test="registration-prepared"
     >
-      <p class="text-sm font-medium text-success-700">
-        {{ t(alreadySent
-          ? 'payroll.people.registration.sent'
-          : 'payroll.people.registration.prepared', {
-          agenda: agendaLabel,
-        }) }}
-      </p>
-      <!--
-        Záměrně NE „zaměstnanec je přihlášený": podání je připravené k odeslání
-        a potvrzení od ČSSZ zatím žádné není.
-      -->
-      <p class="mt-1 text-xs text-success-700">
-        {{ t(alreadySent
-          ? 'payroll.people.registration.sent_waiting'
-          : 'payroll.people.registration.not_sent_yet') }}
-      </p>
+      <p class="text-sm font-medium" :class="filingFailed ? 'text-danger-700' : 'text-success-700'">{{ filingTitle }}</p>
+      <p v-if="filingNote" class="mt-1 text-xs" :class="filingFailed ? 'text-danger-700' : 'text-success-700'">{{ filingNote }}</p>
       <p
         v-if="vintageExpired"
         class="mt-2 rounded-md border border-warning-300 bg-warning-50 px-2 py-1 text-xs text-warning-800"

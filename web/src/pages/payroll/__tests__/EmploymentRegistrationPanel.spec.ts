@@ -838,12 +838,48 @@ describe('EmploymentRegistrationPanel', () => {
     await flushPromises()
     expect(m.poll).toHaveBeenCalledWith(87, 'production')
     expect(m.close).not.toHaveBeenCalled()
+    const accepted = wrapper.get('[data-test="registration-prepared"]').text()
+    expect(accepted).toContain('payroll.people.registration.accepted')
+    expect(accepted).not.toContain('registration.sent_waiting')
 
     await actions.get('button').trigger('click')
     await flushPromises()
     expect(m.close).toHaveBeenCalledWith(87, 'production')
     expect(wrapper.get('[data-test="registration-transport-result"]').text())
       .toContain('registration.closed')
+  })
+
+  it('talks about the change, not about registering, and admits a rejected filing', async () => {
+    m.prepare.mockResolvedValue({ ...preparedSubmission('production'), agenda_code: 'REGZEC25', interaction: 'change' })
+    m.send.mockResolvedValue({
+      acknowledgement: { correlation_id: 'CID-2', poll_interval_seconds: 30, gateway_timestamp: null },
+      settled: false,
+      attempt: { id: 88, status: 'awaiting_protocol', closed_at: null },
+    })
+    m.poll.mockResolvedValue({
+      acknowledgement: null,
+      settled: true,
+      report: { status: 'NotAccepted', errors: [{}] },
+      attempt: { id: 88, status: 'completed', closed_at: null },
+    })
+    const wrapper = mountPanel()
+    await wrapper.get('[data-test="registration-preview"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="registration-prepare"]').trigger('click')
+    await flushPromises()
+    const box = () => wrapper.get('[data-test="registration-prepared"]')
+    expect(box().text()).toContain('registration.not_sent_yet_event')
+
+    await wrapper.get('[data-test="registration-transport-actions"] button').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="production-send-confirm-yes"]').trigger('click')
+    await flushPromises()
+    expect(box().text()).toContain('registration.sent_waiting_event')
+    await wrapper.get('[data-test="registration-transport-actions"] button').trigger('click')
+    await flushPromises()
+    expect(box().text()).toContain('payroll.people.registration.rejected')
+    expect(box().text()).toContain('payroll.people.registration.rejected_note')
+    expect(box().classes()).toContain('bg-danger-50')
   })
 
   it('does not send to production when the confirmation is cancelled', async () => {
@@ -1210,7 +1246,9 @@ describe('EmploymentRegistrationPanel', () => {
     await wrapper.get('[data-test="registration-event-source-submission-id"]').setValue('44')
 
     expect(wrapper.get('[data-test="registration-event-save"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-test="registration-event-missing"]').text()).toContain('payroll.people.registration.event.missing')
     await wrapper.get('[data-test="registration-event-not-started"]').setValue(true)
+    expect(wrapper.find('[data-test="registration-event-missing"]').exists()).toBe(false)
     await wrapper.get('[data-test="registration-event-save"]').trigger('click')
     await flushPromises()
 
