@@ -23,14 +23,10 @@ final class PayrollPaymentQueryService
 
     public const LIST_DEFAULT_LIMIT = 50;
 
-    private const BATCHABLE_LIABILITY_KINDS = [
+    /** Co umí sestavení platební dávky, to musí jít na obrazovce i vybrat. */
+    public const BATCHABLE_LIABILITY_KINDS = [
         'net_wage',
-        'health_insurance',
-        'social_insurance',
-        'advance_tax',
-        'withholding_tax',
-        'enforcement',
-        'risky_savings',
+        ...PayrollPaymentBatchBuilder::INSTITUTION_LIABILITY_KINDS,
     ];
 
     private readonly PayrollPaymentBatchQueryService $batchQueries;

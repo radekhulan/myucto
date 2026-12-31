@@ -265,6 +265,7 @@ function deadlineLabel(item: PayrollSubmissionOverviewItem): string {
   return t(
     `payroll.submissions.overview.deadline_phase.${item.deadline.phase}`,
     { count: Math.abs(item.deadline.days_to_due) },
+    Math.abs(item.deadline.days_to_due),
   )
 }
 

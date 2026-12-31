@@ -668,8 +668,9 @@ const nothingToSelectReason = computed<string | null>(() => {
       .filter((reason): reason is string => reason !== null),
   )
 
-  return reasons.size === 1
-    ? [...reasons][0]
+  if (reasons.size === 1) return [...reasons][0]
+  return items.value.some(item => item.batch_eligibility !== 'ready' && remainingMinor(item) > 0)
+    ? t('payroll.payments.batch.select_blocked_rest')
     : t('payroll.payments.batch.select_blocked_all')
 })
 

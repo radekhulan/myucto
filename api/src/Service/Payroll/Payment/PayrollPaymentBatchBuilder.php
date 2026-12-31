@@ -19,7 +19,7 @@ use Psr\Clock\ClockInterface;
 final class PayrollPaymentBatchBuilder
 {
     private const MAX_LIABILITIES = 500;
-    private const INSTITUTION_LIABILITY_KINDS = [
+    public const INSTITUTION_LIABILITY_KINDS = [
         'health_insurance',
         'social_insurance',
         'advance_tax',
@@ -27,6 +27,7 @@ final class PayrollPaymentBatchBuilder
         'enforcement',
         'insolvency',
         'risky_savings',
+        'statutory_insurance',
     ];
 
     public function __construct(
@@ -636,6 +637,7 @@ final class PayrollPaymentBatchBuilder
                 'payroll-payment-enforcement-source.v1',
                 'payroll-payment-insolvency-source.v1',
                 'payroll-payment-risky-savings-source.v1',
+                ...PayrollAccidentInsuranceLiabilityMaterializer::SOURCE_SCHEMA_REFERENCES,
             ], true)
             || ($source['recipient_reference'] ?? null)
                 !== $liability['recipient_reference']
@@ -682,12 +684,20 @@ final class PayrollPaymentBatchBuilder
                 'payroll-payment-risky-savings-source.v1',
                 'other_recipient',
             ],
+            'statutory_insurance' => [
+                PayrollAccidentInsuranceLiabilityMaterializer::SOURCE_SCHEMA_REFERENCES,
+                'statutory_insurance',
+            ],
             default => null,
         };
         if ($expectedInstitution !== null
             && (
                 $liability['employee_id'] !== null
-                || $source['schema_reference'] !== $expectedInstitution[0]
+                || !in_array(
+                    $source['schema_reference'],
+                    (array) $expectedInstitution[0],
+                    true,
+                )
                 || ($source['institution_type'] ?? null)
                     !== $expectedInstitution[1]
                 || ($source['liability_kind']
@@ -1132,6 +1142,12 @@ final class PayrollPaymentBatchBuilder
                 'reference_code' => '[A-Z0-9][A-Z0-9._-]{0,31}',
                 'institution_code' => null,
                 'message' => 'Povinne sporeni rizikova prace',
+            ],
+            'statutory_insurance' => [
+                'type' => 'statutory_insurance',
+                'reference_code' => '[A-Z0-9][A-Z0-9._-]{0,31}',
+                'institution_code' => null,
+                'message' => 'Zakonne pojisteni odpovednosti',
             ],
             default => null,
         };

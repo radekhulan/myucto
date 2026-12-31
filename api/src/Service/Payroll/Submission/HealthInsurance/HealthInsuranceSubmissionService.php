@@ -2225,7 +2225,7 @@ final readonly class HealthInsuranceSubmissionService
         throw new HealthNotificationException(
             'zp_bulk_notification_address_review_required',
             sprintf(
-                'Číslo domu nelze bezpečně oddělit u těchto osob: %s%s. U těchto adres se v PDF vytiskne celý adresní řádek do pole Ulice. Opravte adresu platnou ke dni změny v agendě Mzdy → Osoby, nebo potvrďte tisk v tomto tvaru.',
+                'Číslo domu nelze bezpečně oddělit u těchto osob: %s%s. U těchto adres se v PDF vytiskne celý adresní řádek do pole Ulice. Opravte adresu platnou ke dni změny v agendě Mzdy → Zaměstnanci, nebo potvrďte tisk v tomto tvaru.',
                 implode(', ', array_slice($names, 0, 10)),
                 count($names) > 10 ? sprintf(' a u dalších %d osob', count($names) - 10) : '',
             ),
@@ -2486,7 +2486,7 @@ final readonly class HealthInsuranceSubmissionService
             throw new HealthNotificationException(
                 'zp_change_identity_missing',
                 sprintf(
-                    'K %s chybí u zaměstnance jméno nebo příjmení platné k tomuto dni, hromadné oznámení bez nich sestavit nelze. Doplňte je na kartě osoby v Mzdy → Osoby (/payroll/people?person=%d), oddíl Identita a adresy.',
+                    'K %s chybí u zaměstnance jméno nebo příjmení platné k tomuto dni, hromadné oznámení bez nich sestavit nelze. Doplňte je na kartě osoby v Mzdy → Zaměstnanci (/payroll/people?person=%d), oddíl Identita a adresy.',
                     self::czechDate($duty->occurredOn),
                     $duty->employeeId,
                 ),
@@ -2522,7 +2522,7 @@ final readonly class HealthInsuranceSubmissionService
                     sprintf(
                         'Nástup zaměstnance %s %s dne %s se hlásí jako první přihlášení cizince (kód %s): '
                         . 'místo čísla pojištěnce jde pohlaví a datum narození. Doplňte je na kartě '
-                        . 'osoby v Mzdy → Osoby (/payroll/people?person=%d), oddíl Identita a adresy.',
+                        . 'osoby v Mzdy → Zaměstnanci (/payroll/people?person=%d), oddíl Identita a adresy.',
                         $firstName,
                         $lastName,
                         self::czechDate($duty->occurredOn),
@@ -2559,7 +2559,7 @@ final readonly class HealthInsuranceSubmissionService
             throw new HealthNotificationException(
                 $exception->errorCode,
                 sprintf(
-                    '%s %s (změna %s ke dni %s): %s Opravte údaj na kartě osoby v Mzdy → Osoby (/payroll/people?person=%d), oddíl Identita a adresy.',
+                    '%s %s (změna %s ke dni %s): %s Opravte údaj na kartě osoby v Mzdy → Zaměstnanci (/payroll/people?person=%d), oddíl Identita a adresy.',
                     $firstName,
                     $lastName,
                     $code,
@@ -2714,12 +2714,12 @@ final readonly class HealthInsuranceSubmissionService
             'zp_change_insurance_number_missing',
             $hasEcp
                 ? sprintf(
-                    '%s má v evidenci jen EČP. To je evidenční číslo ČSSZ, ne číslo pojištěnce zdravotní pojišťovny, a do hromadného oznámení se neposílá. Opište číslo pojištěnce z průkazu pojištěnce nebo z oznámení zdravotní pojišťovny na kartu osoby v Mzdy → Osoby (/payroll/people?person=%d), oddíl Identifikátory, typ „Číslo pojištěnce ZP“.',
+                    '%s má v evidenci jen EČP. To je evidenční číslo ČSSZ, ne číslo pojištěnce zdravotní pojišťovny, a do hromadného oznámení se neposílá. Opište číslo pojištěnce z průkazu pojištěnce nebo z oznámení zdravotní pojišťovny na jeho kartu v Mzdy → Zaměstnanci (/payroll/people?person=%d), Běžné údaje zaměstnance → Upravit → Další identifikátory.',
                     $personName,
                     $employeeId,
                 )
                 : sprintf(
-                    '%s nemá evidované rodné číslo ani číslo pojištěnce zdravotní pojišťovny, hromadné oznámení bez čísla pojištěnce sestavit nelze. Doplňte jedno z nich na kartě osoby v Mzdy → Osoby (/payroll/people?person=%d), oddíl Identifikátory.',
+                    '%s nemá evidované rodné číslo ani číslo pojištěnce zdravotní pojišťovny, hromadné oznámení bez čísla pojištěnce sestavit nelze. Doplňte jedno z nich na jeho kartě v Mzdy → Zaměstnanci (/payroll/people?person=%d), Běžné údaje zaměstnance → Upravit.',
                     $personName,
                     $employeeId,
                 ),

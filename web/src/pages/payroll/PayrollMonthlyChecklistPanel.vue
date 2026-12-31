@@ -316,7 +316,7 @@ function phaseLabel(item: PayrollMonthlyChecklistItem): string {
   }
   return t(`payroll.submissions.overview.deadline_phase.${item.phase}`, {
     count: Math.abs(item.days_to_due),
-  })
+  }, Math.abs(item.days_to_due))
 }
 
 /**

@@ -380,7 +380,11 @@ async function load() {
     if (preselectEmployment) {
       preselectEmployment = false
       if (canWrite.value) selectVisibleDuties('all')
-      void nextTick(() => dutiesSection.value?.scrollIntoView?.({ block: 'center' }))
+      // Co umí připravit karta nahoře jedním tlačítkem, k tomu se dolů neposouvá.
+      const handledByCard = page.items.length > 0 && page.items.every(item =>
+        item.reported_by_employer && !item.handled_by_predecessor && !item.notification_status
+        && item.change_code.documented && Boolean(item.change_code.code))
+      if (!handledByCard) void nextTick(() => dutiesSection.value?.scrollIntoView?.({ block: 'center' }))
     }
     total.value = page.total
     summary.value = page.summary

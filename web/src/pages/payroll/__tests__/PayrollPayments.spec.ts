@@ -712,6 +712,27 @@ describe('PayrollPayments', () => {
     expect(text.split('payroll.payments.preparation.unknown_kind')).toHaveLength(2)
   })
 
+  it('netvrdí, že je vše zařazené, když zbývá závazek mimo příkaz', async () => {
+    const base = {
+      id: 80, run_id: 11, revision_id: 12, revision_no: 1, employee_id: null, employee_name: null,
+      recipient_name: 'Syntetický příjemce', institution_type: null, institution_code: null,
+      liability_kind: 'social_insurance', direction: 'outgoing', recipient_kind: 'bank',
+      payment_target_status: 'ready', payment_target_masked: '••••0005/0100',
+      batch_eligibility: 'ready', batch_block_reason: null, revision_kind: 'regular',
+      due_on: '2026-08-20', currency_code: 'CZK', amount_minor: 100_000,
+      allocated_minor: 100_000, settled_minor: 0, state: 'batched', created_at: '2026-08-03 08:00:00',
+    }
+    m.liabilities.mockResolvedValue(liabilityList([
+      base,
+      { ...base, id: 81, liability_kind: 'other', batch_eligibility: 'blocked',
+        batch_block_reason: 'unsupported_liability_kind', allocated_minor: 0, state: 'open' },
+    ]))
+    const wrapper = mount(PayrollPayments)
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="nothing-to-select"]').text()).toContain('select_blocked_rest')
+  })
+
   it('materializes only the approved current revision and safely replays it', async () => {
     const wrapper = mount(PayrollPayments)
     await flushPromises()

@@ -64,7 +64,7 @@ final class PayrollAccidentInsuranceLiabilityMaterializer
      *
      * @var list<string>
      */
-    private const SOURCE_SCHEMA_REFERENCES = [
+    public const SOURCE_SCHEMA_REFERENCES = [
         self::SOURCE_SCHEMA_CAPPED,
         self::SOURCE_SCHEMA_CURRENT,
     ];

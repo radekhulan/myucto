@@ -23,6 +23,13 @@ use MyInvoice\Service\Payroll\PayrollHistoricalPeriodService;
 use MyInvoice\Service\Payroll\Report\PayrollDimensionCostReportService;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveData;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
+use MyInvoice\Service\Payroll\Payment\PayrollPaymentBatchBuilder;
+use MyInvoice\Repository\Payroll\PayrollPaymentBatchRepository;
+use MyInvoice\Service\Auth\SecretEncryption;
+use MyInvoice\Service\Payment\IbanValidator;
+use MyInvoice\Service\Payment\CzechBankAccountValidator;
+use Symfony\Component\Clock\MockClock;
+use MyInvoice\Service\Payroll\PayrollProductionGate;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -85,7 +92,7 @@ final class PayrollAccidentInsuranceLiabilityMaterializerTest extends TestCase
             'institution_type' => 'statutory_insurance',
             'institution_code' => 'KOOP',
             'institution_name' => 'Syntetická Kooperativa',
-            'bank_account' => '1000000009/0100',
+            'bank_account' => '1000000005/0100',
             'currency_code' => 'CZK',
             'variable_symbol' => '9988776655',
             'specific_symbol' => null,
@@ -180,6 +187,45 @@ final class PayrollAccidentInsuranceLiabilityMaterializerTest extends TestCase
         self::assertCount(1, $accident);
         self::assertSame(42_000, $accident[0]['amount_minor']);
         self::assertSame('2026-04-30', $accident[0]['due_on']);
+        self::assertSame('ready', $accident[0]['batch_eligibility']);
+
+        $this->db->pdo()->prepare(
+            'INSERT INTO currencies
+                (supplier_id, code, label, symbol, name_cs, name_en, decimals,
+                 is_active, is_default, account_number, bank_code)
+             VALUES (?, "CZK", "Mzdy", "Kč", "Koruna", "Koruna", 2, 1, 1, "2000000018", "0100")',
+        )->execute([$this->supplierId]);
+        $payerId = (int) $this->db->pdo()->lastInsertId();
+        $batch = (new PayrollPaymentBatchBuilder(
+            new PayrollPaymentBatchRepository($this->db),
+            $this->container->get(PayrollSensitiveData::class),
+            $this->container->get(SecretEncryption::class),
+            new IbanValidator(),
+            new CzechBankAccountValidator(),
+            new MockClock('2026-04-15 10:00:00 Europe/Prague'),
+            $this->container->get(PayrollProductionGate::class),
+        ))->build(
+            $this->supplierId,
+            'abo',
+            "currency:{$payerId}",
+            [['liability_id' => $result['liability_ids'][0], 'amount_minor' => 42_000]],
+            $this->actorId,
+        );
+        $item = $this->db->pdo()->query(
+            'SELECT item_reference, instruction_ciphertext FROM payroll_payment_items WHERE batch_id = '
+            . $batch['batch_id'],
+        )->fetch(PDO::FETCH_ASSOC);
+        $instruction = json_decode(
+            $this->container->get(SecretEncryption::class)->decryptFor(
+                (string) $item['instruction_ciphertext'],
+                "payroll-payment-item:{$this->supplierId}:{$item['item_reference']}",
+            ),
+            true,
+            flags: JSON_THROW_ON_ERROR,
+        );
+        self::assertSame('9988776655', $instruction['variable_symbol']);
+        self::assertSame('Syntetická Kooperativa', $instruction['recipient_name']);
+        self::assertSame(42_000, $instruction['amount_minor']);
     }
 
     /**
