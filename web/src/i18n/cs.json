@@ -13473,6 +13473,8 @@
         "account": "Bankovní účet",
         "bank_account": "Bankovní účet instituce",
         "bank_account_hint": "Zadejte ve tvaru předčíslí-číslo/kód banky, nebo jako IBAN. V úložišti je účet šifrovaný, v přehledu se zobrazuje celý.",
+        "payer_number_hint": "Pro oznámení a přehledy zadejte desetimístné číslo plátce, které vám pojišťovna přidělila při registraci. Obvykle je to IČO a dvě další číslice.",
+        "payer_number_short": "Není to desetimístné číslo plátce",
         "variable_symbol": "VS zaměstnavatele",
         "specific_symbol": "Specifický symbol",
         "constant_symbol": "Konstantní symbol",

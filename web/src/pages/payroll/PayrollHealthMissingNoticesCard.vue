@@ -6,6 +6,8 @@ import {
   type HealthDutyItem,
   type HealthUnresolvedEmployment,
 } from '@/api/payrollHealthNotifications'
+import { apiErrorCode } from '@/api/errors'
+import { healthOverviewRemediation, type SubmissionRemediation } from './payrollRemediation'
 import { btnFilled, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import { formatDate } from '@/composables/useFormat'
 import { appIsoDate } from '@/utils/date'
@@ -26,7 +28,7 @@ const items = ref<HealthDutyItem[]>([])
 const unresolved = ref<HealthUnresolvedEmployment[]>([])
 const loadError = ref('')
 const preparing = ref(false)
-const failures = ref<Array<{ insurer: string; message: string }>>([])
+const failures = ref<Array<{ insurer: string; message: string; fix: SubmissionRemediation | null }>>([])
 const preparedCount = ref(0)
 
 const missing = computed(() => items.value.filter(item =>
@@ -98,6 +100,7 @@ async function prepareAll() {
         failures.value.push({
           insurer: batch.name,
           message: errorMessage(exception, t('payroll.health_notifications.prepare_bulk.failed')),
+          fix: healthOverviewRemediation(apiErrorCode(exception)),
         })
       }
     }
@@ -193,7 +196,10 @@ defineExpose({ reload: load })
     </p>
 
     <ul v-if="failures.length" class="mt-3 space-y-1 text-sm text-danger-700" role="alert" data-test="health-missing-failures">
-      <li v-for="failure in failures" :key="failure.insurer">{{ failure.insurer }}: {{ failure.message }}</li>
+      <li v-for="failure in failures" :key="failure.insurer">
+        {{ failure.insurer }}: {{ failure.message }}
+        <RouterLink v-if="failure.fix" :to="failure.fix.path" class="font-medium underline">{{ t(failure.fix.actionKey) }}</RouterLink>
+      </li>
     </ul>
     <p v-if="loadError" class="mt-3 text-sm text-danger-700" role="alert">{{ loadError }}</p>
 

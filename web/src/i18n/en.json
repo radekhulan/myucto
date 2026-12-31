@@ -13473,6 +13473,8 @@
         "account": "Bank account",
         "bank_account": "Institution bank account",
         "bank_account_hint": "Enter it as prefix-number/bank code, or as an IBAN. The account is encrypted at rest and displayed in full in the list.",
+        "payer_number_hint": "For notices and overviews enter the ten-digit payer number assigned by the insurer at registration. It is usually the company ID followed by two more digits.",
+        "payer_number_short": "Not a ten-digit payer number",
         "variable_symbol": "Employer variable symbol",
         "specific_symbol": "Specific symbol",
         "constant_symbol": "Constant symbol",

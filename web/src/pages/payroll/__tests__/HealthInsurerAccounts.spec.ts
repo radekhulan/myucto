@@ -442,6 +442,24 @@ describe('HealthInsurerAccounts', () => {
     wrapper.unmount()
   })
 
+  it('editaci posune do zobrazení a upozorní na neúplné číslo plátce pojišťovny', async () => {
+    const wrapper = await mountComponent()
+    const original = HTMLElement.prototype.scrollIntoView
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    try {
+      await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
+      await flushPromises()
+      expect(scrollIntoView.mock.contexts[0]).toBe(wrapper.get('[data-testid="health-account-edit"]').element)
+      expect(wrapper.find('[data-testid="payer-number-hint"]').exists()).toBe(false)
+      await wrapper.get('[data-testid="health-edit-vs"]').setValue('12345678')
+      expect(wrapper.find('[data-testid="payer-number-hint"]').exists()).toBe(true)
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original
+      wrapper.unmount()
+    }
+  })
+
   it('při editaci posílá jen povolená pole a zachová optimistickou verzi', async () => {
     m.updateInstitutionAccount.mockResolvedValue(account({
       variable_symbol: '0000000042',

@@ -35,6 +35,7 @@ const loadFailed = ref(false)
 const saving = ref(false)
 const showCreate = ref(false)
 const createSection = ref<HTMLElement | null>(null)
+const editSection = ref<HTMLElement | null>(null)
 const showValidation = ref(false)
 const editingId = ref<number | null>(null)
 const deletingId = ref<number | null>(null)
@@ -502,6 +503,12 @@ function startEdit(account: PayrollInstitutionAccount) {
   const matched = options?.find(option => option.value === account.institution_code.toUpperCase())
   if (matched) editForm.institution_code = matched.value
   manualEditCode.value = matched === undefined
+  void nextTick(() => editSection.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }))
+}
+
+/** Bez desetimístného čísla plátce se přehled ani oznámení pojišťovně nesestaví. */
+function payerNumberIncomplete(type: PayrollInstitutionType, symbol: string | null): boolean {
+  return type === 'health_insurer' && !/^\d{10}$/.test((symbol ?? '').trim())
 }
 
 function cancelEdit() {
@@ -740,7 +747,7 @@ onMounted(async () => {
                   <p class="font-mono text-base font-semibold text-neutral-900" data-testid="account-number">{{ accountNumber(account) }}</p>
                   <p class="text-xs text-neutral-500">{{ account.currency_code }}</p>
                 </td>
-                <td v-if="tbl.isVisible('variable_symbol')" class="px-3 py-3 font-mono font-medium text-neutral-900" data-testid="account-vs">{{ account.variable_symbol || '—' }}</td>
+                <td v-if="tbl.isVisible('variable_symbol')" class="px-3 py-3 font-mono font-medium text-neutral-900" data-testid="account-vs">{{ account.variable_symbol || '—' }}<span v-if="payerNumberIncomplete(account.institution_type, account.variable_symbol)" class="block font-sans text-xs font-normal text-warning-700">{{ t('payroll.employer.health_accounts.payer_number_short') }}</span></td>
                 <td v-if="tbl.isVisible('institution_type')" class="px-3 py-3 text-neutral-700">{{ institutionTypeLabel(account.institution_type) }}</td>
                 <td v-if="tbl.isVisible('validity')" class="px-3 py-3 text-neutral-700">{{ formatDate(account.valid_from) }} – {{ account.valid_to ? formatDate(account.valid_to) : t('payroll.employer.health_accounts.open_ended') }}</td>
                 <td v-if="tbl.isVisible('verification')" class="px-3 py-3">
@@ -804,7 +811,7 @@ onMounted(async () => {
             </div>
             <div>
               <dt class="text-xs text-neutral-500">{{ t('payroll.employer.health_accounts.variable_symbol') }}</dt>
-              <dd class="font-mono font-medium text-neutral-900">{{ account.variable_symbol || '—' }}</dd>
+              <dd class="font-mono font-medium text-neutral-900">{{ account.variable_symbol || '—' }}<span v-if="payerNumberIncomplete(account.institution_type, account.variable_symbol)" class="block font-sans text-xs font-normal text-warning-700">{{ t('payroll.employer.health_accounts.payer_number_short') }}</span></dd>
             </div>
             <div>
               <dt class="text-xs text-neutral-500">{{ t('payroll.employer.health_accounts.validity') }}</dt>
@@ -891,6 +898,7 @@ onMounted(async () => {
           <label class="block">
             <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.employer.health_accounts.variable_symbol') }}</span>
             <input v-model="createForm.variable_symbol" data-testid="health-create-vs" type="text" inputmode="numeric" maxlength="10" autocomplete="off" :aria-invalid="showValidation && !symbolValid(createForm.variable_symbol, 10)" class="h-10 w-full rounded-md border border-neutral-300 bg-surface px-3 font-mono text-sm outline-none focus:border-payroll-500 focus:ring-2 focus:ring-payroll-500/20">
+            <span v-if="payerNumberIncomplete(createForm.institution_type, createForm.variable_symbol)" class="mt-1 block text-xs text-warning-700" data-testid="payer-number-hint">{{ t('payroll.employer.health_accounts.payer_number_hint') }}</span>
           </label>
           <label class="block">
             <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.employer.health_accounts.specific_symbol') }}</span>
@@ -946,7 +954,7 @@ onMounted(async () => {
         </div>
       </div>
 
-      <div v-if="editingId !== null" data-testid="health-account-edit" class="mt-5 rounded-lg border border-neutral-300 bg-neutral-50 p-4 sm:p-5">
+      <div v-if="editingId !== null" ref="editSection" data-testid="health-account-edit" class="mt-5 scroll-mt-24 rounded-lg border border-neutral-300 bg-neutral-50 p-4 sm:p-5">
         <div class="mb-4">
           <h3 class="font-semibold text-neutral-900">{{ t('payroll.employer.health_accounts.edit_title') }}</h3>
           <p class="mt-1 text-sm text-neutral-500">{{ t('payroll.employer.health_accounts.edit_hint') }}</p>
@@ -1006,6 +1014,7 @@ onMounted(async () => {
           <label class="block">
             <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.employer.health_accounts.variable_symbol') }}</span>
             <input v-model="editForm.variable_symbol" data-testid="health-edit-vs" type="text" inputmode="numeric" maxlength="10" autocomplete="off" :aria-invalid="showValidation && !symbolValid(editForm.variable_symbol, 10)" class="h-10 w-full rounded-md border border-neutral-300 bg-surface px-3 font-mono text-sm outline-none focus:border-payroll-500 focus:ring-2 focus:ring-payroll-500/20">
+            <span v-if="payerNumberIncomplete(editingAccount?.institution_type ?? 'other_recipient', editForm.variable_symbol)" class="mt-1 block text-xs text-warning-700" data-testid="payer-number-hint">{{ t('payroll.employer.health_accounts.payer_number_hint') }}</span>
           </label>
           <label class="block">
             <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.employer.health_accounts.specific_symbol') }}</span>

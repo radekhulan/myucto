@@ -44,7 +44,7 @@ function page(items: unknown[], overrides: Record<string, unknown> = {}) {
 async function render() {
   const wrapper = mount(PayrollHealthMissingNoticesCard, {
     props: { period: '2020-12', environment: 'test' },
-    global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-person="to.query.person"><slot /></a>' } } },
+    global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-person="to.query?.person" :data-to="to"><slot /></a>' } } },
   })
   await flushPromises()
   return wrapper
@@ -86,13 +86,17 @@ describe('PayrollHealthMissingNoticesCard', () => {
 
   it('chyba u jedné pojišťovny nezastaví ostatní a zůstane vypsaná', async () => {
     m.duties.mockResolvedValue(page([duty('a', '111'), duty('b', '207')]))
-    m.prepareBulk.mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce({})
+    m.prepareBulk.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { data: { error: { code: 'zp_payer_number_missing', message: 'Chybí číslo plátce.' } } },
+    }).mockResolvedValueOnce({})
     const wrapper = await render()
     await wrapper.get('[data-test="health-missing-prepare"]').trigger('click')
     await flushPromises()
 
     expect(m.prepareBulk).toHaveBeenCalledTimes(2)
     expect(wrapper.get('[data-test="health-missing-failures"]').text()).toContain('Pojišťovna 111')
+    expect(wrapper.get('[data-test="health-missing-failures"] a').attributes('data-to')).toBe('/payroll/settings?tab=institutions')
   })
 
   it('načte všechny stránky a bez práva zápisu nenabídne přípravu', async () => {
