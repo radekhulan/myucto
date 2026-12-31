@@ -47,6 +47,8 @@ final class PdfAnnotations
     private const PARENT_DEPTH = 32;
     /** Delší hodnota se na oddělovací straně stejně zkrátí. */
     private const TEXT_BYTES = 8000;
+    private const TEXT_LENGTH = 1000;
+    private const NAME_LENGTH = 200;
 
     /** @var list<array{0:int,1:list<float>}> vzhledy k nakreslení v pořadí: číslo objektu a matice */
     public private(set) array $drawings = [];
@@ -54,6 +56,8 @@ final class PdfAnnotations
     public private(set) array $values = [];
     /** @var list<string> */
     public private(set) array $missing = [];
+    /** Položky seznamu anotací včetně těch, které nic nezobrazují. */
+    public private(set) int $entries = 0;
 
     private function __construct(
         private readonly PdfParser $parser,
@@ -68,9 +72,10 @@ final class PdfAnnotations
      * @param bool $staleAppearances formulář žádá prohlížeč o překreslení polí, uložený vzhled nemusí platit
      * @param int $maxValues kolik údajů se ještě vypíše slovy
      * @param int $maxDrawings kolik vzhledů se ještě smí nakreslit
+     * @param int $maxEntries kolik anotací se ještě smí projít; tentýž seznam může mít každá strana
      * @param \Closure():void $tick
      */
-    public static function of(Page $page, int $number, PdfParser $parser, bool $staleAppearances, PdfLayers $layers, int $maxValues, int $maxDrawings, \Closure $tick): self
+    public static function of(Page $page, int $number, PdfParser $parser, bool $staleAppearances, PdfLayers $layers, int $maxValues, int $maxDrawings, int $maxEntries, \Closure $tick): self
     {
         $result = new self($parser, $number, $page->getRotation(), $staleAppearances, $layers, $maxValues);
         try {
@@ -78,6 +83,10 @@ final class PdfAnnotations
             $entries = $list instanceof PdfNull ? [] : PdfArray::ensure($list)->value;
         } catch (\Exception) {
             $entries = [new PdfArray()];
+        }
+        $result->entries = count($entries);
+        if ($result->entries > $maxEntries) {
+            throw new \OverflowException('PDF má příliš mnoho anotací.');
         }
         foreach ($entries as $entry) {
             $tick();
@@ -229,7 +238,7 @@ final class PdfAnnotations
     private function describe(string $text): void
     {
         if (count($this->values) < $this->maxValues) {
-            $this->values[] = $this->at($text);
+            $this->values[] = $this->at(mb_strlen($text) > self::TEXT_LENGTH ? mb_substr($text, 0, self::TEXT_LENGTH) . '…' : $text);
         } else {
             $this->missing[] = 'další údaje z polí a poznámek, vypsaná je jen část';
         }
@@ -269,7 +278,10 @@ final class PdfAnnotations
         for ($depth = 0; $depth < self::PARENT_DEPTH; $depth++) {
             $name = $this->text($this->get($field, 'T'));
             if ($name !== '') {
-                array_unshift($parts, $name);
+                array_unshift($parts, mb_substr($name, 0, self::NAME_LENGTH));
+                if (mb_strlen(implode('.', $parts)) > self::NAME_LENGTH) {
+                    break;
+                }
             }
             $parent = $this->get($field, 'Parent');
             if (!$parent instanceof PdfDictionary) {

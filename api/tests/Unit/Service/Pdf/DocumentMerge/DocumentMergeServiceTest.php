@@ -14,6 +14,7 @@ use MyInvoice\Service\Pdf\DocumentMerge\ImagickPdfWriter;
 use MyInvoice\Service\Pdf\DocumentMerge\MergeSource;
 use MyInvoice\Service\Pdf\DocumentMerge\MergeSourcePreparer;
 use MyInvoice\Service\Pdf\DocumentMerge\PopplerPdfConverter;
+use MyInvoice\Service\Pdf\DocumentMerge\TiffStructure;
 use MyInvoice\Service\Pdf\MpdfFontConfig;
 use MyInvoice\Tests\Support\SyntheticPdf;
 use MyInvoice\Tests\Support\SyntheticPdfEncryption;
@@ -444,6 +445,19 @@ final class DocumentMergeServiceTest extends TestCase
         $rows = static fn (string $row): string => $body . "xref\n0 1500000\n" . str_repeat($row, 1_500_000) . "trailer\n<</Root 1 0 R/Size 1500000>>\nstartxref\n" . strlen($body) . "\n%%EOF";
         yield 'klasická tabulka' => [static fn (): string => $rows("0000000009 00000 n \n"), MergeSource::TOO_LARGE];
         yield 'klasická tabulka s krátkými řádky' => [static fn (): string => $rows("9 0 n\n"), MergeSource::TOO_LARGE];
+        foreach (['Length' => '', 'Filter' => '/Length 20'] as $key => $rest) {
+            yield 'object stream s údajem ' . $key . ' v sobě samém' => [static function () use ($key, $rest): string {
+                $pdf = "%PDF-1.5\n";
+                $at = strlen($pdf);
+                $pdf .= "5 0 obj\n<</Type/ObjStm/N 1/First 4/{$key} 7 0 R{$rest}>>stream\n7 0 20              \nendstream\nendobj\n";
+                $xref = strlen($pdf);
+                return $pdf . "6 0 obj\n" . SyntheticPdf::stream(pack('CNn', 2, 5, 0) . pack('CNn', 1, $at, 0) . pack('CNn', 2, 5, 0),
+                    '/Type/XRef/Size 8/Index[1 1 5 1 7 1]/Root 1 0 R/W[1 4 2]') . "\nendobj\nstartxref\n{$xref}\n%%EOF";
+            }, MergeSource::DAMAGED];
+        }
+        yield 'jména polí se zacykleným rodičem' => [static fn (): string => SyntheticPdf::build(['X'], '/Annots[' . implode(' 0 R ', range(500, 999)) . ' 0 R]',
+            [499 => '<</Parent 499 0 R/T(' . str_repeat("\x80", 8000) . ')>>']
+                + array_fill(500, 500, '<</Type/Annot/Subtype/Widget/F 4/Rect[10 10 90 30]/FT/Tx/Ff 0/V(' . str_repeat("\x80", 8000) . ')/Parent 499 0 R>>')), null];
         yield 'komentáře' => [static fn (): string => SyntheticPdf::build(['X'], '', [500 => '<</A ' . str_repeat("%\n", 2 * self::MB) . '1>>'], resources: '/G 500 0 R'), MergeSource::TOO_LARGE];
     }
 
@@ -1418,6 +1432,62 @@ final class DocumentMergeServiceTest extends TestCase
         [$dark, $light] = $this->corner($result['parts'][0]['path'], 3, $right);
         self::assertLessThan(60, $dark);
         self::assertGreaterThan(230, $light);
+    }
+
+    public function testCutOffScanIsReported(): void
+    {
+        $this->requireImagick();
+        $scan = self::tiff([[400, 600], [404, 604], [408, 608]], static fn (\Imagick $page) => self::fax($page));
+        self::assertSame([], $this->single('cely.tif', $scan)['missing']);
+        // Imagick zapisuje data strany před její tabulku, druhá strana proto začíná za první tabulkou.
+        $first = unpack('V', $scan, 4)[1];
+        $second = unpack('V', $scan, $first + 2 + unpack('v', $scan, $first)[1] * 12)[1];
+        $file = $this->single('uriznuty.tif', substr($scan, 0, $second));
+        self::assertNull($file['reason']);
+        self::assertSame(0, $file['to'] - $file['from'], 'Zbyla jen první strana.');
+        self::assertSame(['další strany, soubor není celý'], $file['missing']);
+    }
+
+    /** Tabulka stojí před daty, uříznutá část proto patří obrazu. */
+    public function testCutOffScanDataAreReported(): void
+    {
+        $this->requireImagick();
+        $rows = str_repeat("\xFF", 100 * 200);
+        $entry = static fn (int $tag, int $value): string => pack('vvVV', $tag, 4, 1, $value);
+        $tags = [[256, 100], [257, 200], [258, 8], [259, 1], [262, 1], [273, 122], [277, 1], [278, 200], [279, strlen($rows)]];
+        $scan = "II*\0" . pack('V', 8) . pack('v', count($tags)) . implode('', array_map(static fn (array $t): string => $entry(...$t), $tags)) . pack('V', 0) . $rows;
+        self::assertSame(122, strlen($scan) - strlen($rows));
+        self::assertSame([], $this->single('cely.tif', $scan)['missing']);
+        self::assertTrue(TiffStructure::of($this->in . '/0001-X-cely.tif')->complete);
+        file_put_contents($this->in . '/uriznuty.tif', substr($scan, 0, 122 + 7000));
+        self::assertSame([[0], true], [TiffStructure::of($this->in . '/uriznuty.tif')->cut, TiffStructure::of($this->in . '/uriznuty.tif')->complete]);
+        $file = $this->single('b.tif', substr($scan, 0, 122 + 7000));
+        self::assertTrue($file['reason'] !== null || $file['missing'] === ['část strany 1, soubor není celý'], json_encode($file, JSON_UNESCAPED_UNICODE));
+        // Tabulka ukazující sama na sebe smyčku neudělá.
+        file_put_contents($this->in . '/cyklus.tif', substr_replace($scan, pack('V', 8), 118, 4));
+        self::assertFalse(TiffStructure::of($this->in . '/cyklus.tif')->complete);
+    }
+
+    public function testChainOfEmptyTablesIsNotReadByFpdi(): void
+    {
+        $pdf = SyntheticPdf::build(['X']);
+        preg_match('/startxref\s+(\d+)/', $pdf, $m);
+        $previous = (int) $m[1];
+        for ($i = 0; $i < 20_000; $i++) {
+            $at = strlen($pdf);
+            $pdf .= "xref\n0 0\ntrailer\n<</Root 1 0 R/Size 9/Prev {$previous}>>\n";
+            $previous = $at;
+        }
+        $started = self::cpuTime();
+        self::assertNotNull($this->single('a.pdf', $pdf . "startxref\n{$previous}\n%%EOF")['reason']);
+        self::assertLessThan(3.0, self::cpuTime() - $started);
+    }
+
+    public function testSharedListOfSilentAnnotationsIsLimited(): void
+    {
+        $links = implode(' ', array_fill(0, 30_000, '500 0 R'));
+        $pdf = SyntheticPdf::build(array_fill(0, 200, 'X'), '/Annots 499 0 R', [499 => "[{$links}]", 500 => '<</Subtype/Link/Rect[1 1 9 9]>>']);
+        self::assertSame(MergeSource::TOO_LARGE, $this->single('a.pdf', $pdf)['reason']);
     }
 
     public function testUnreadableScanPageIsReported(): void

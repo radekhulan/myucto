@@ -60,13 +60,25 @@ final readonly class MergeSource
     public static function copy(string $path, int $pages, bool $signed = false, int $objects = 0, array $overlays = [], array $values = [], array $missing = [], int $extraBytes = 0): self
     {
         clearstatcache(true, $path);
-        $cost = (int) filesize($path) + $extraBytes + $pages * DocumentMergeLimits::PAGE_COST + $objects * DocumentMergeLimits::OBJECT_COST;
+        $cost = (int) filesize($path) + $extraBytes + array_sum(array_map(strlen(...), $values)) + $pages * DocumentMergeLimits::PAGE_COST + $objects * DocumentMergeLimits::OBJECT_COST;
         return new self($path, $pages, $cost, $signed, null, $overlays, $values, $missing);
     }
 
     public function withMissing(string $text): self
     {
         return new self($this->path, $this->pages, $this->cost, $this->signed, $this->reason, $this->overlays, $this->values, [...$this->missing, $text]);
+    }
+
+    public function textBytes(): int
+    {
+        return array_sum(array_map(strlen(...), $this->values));
+    }
+
+    /** Kopie bez výpisu údajů, které na stranách nejsou vidět. */
+    public function withoutValues(): self
+    {
+        return new self($this->path, $this->pages, $this->cost, $this->signed, $this->reason, $this->overlays, [],
+            [...$this->missing, 'údaje z polí a poznámek, balíček jich má příliš mnoho']);
     }
 
     public static function skipped(string $reason): self

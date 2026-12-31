@@ -103,7 +103,7 @@ final class MergeSourcePreparer
     private static function scan(string $path): array
     {
         $signed = $rewrite = false;
-        $sections = $rows = 0;
+        $sections = $rows = $tables = 0;
         $file = fopen($path, 'rb');
         $carry = '';
         while ($file !== false && !feof($file)) {
@@ -112,12 +112,14 @@ final class MergeSourcePreparer
             $rewrite = $rewrite || preg_match('~/Encrypt\s*(?:<<|\d+\s+\d+\s+R)|/XRefStm\s+\d~', $bytes) === 1;
             $sections += preg_match_all('~[\r\n]\d+ \d+ *[\r\n]+(?=\d+ \d+ [nf]\s)~', $bytes);
             $rows += preg_match_all('~\d \d+ [nf]\s~', $bytes);
+            // I prázdná tabulka je článek řetězu, který FPDI prochází.
+            $tables += preg_match_all('~[\r\n\s]xref\s~', $bytes);
             $carry = substr($bytes, -self::SCAN_OVERLAP);
         }
         if ($file !== false) {
             fclose($file);
         }
-        return [$signed, $rewrite || $sections > DocumentMergeLimits::PLAIN_XREF_SECTIONS || $rows > DocumentMergeLimits::PLAIN_XREF_ROWS];
+        return [$signed, $rewrite || max($sections, $tables) > DocumentMergeLimits::PLAIN_XREF_SECTIONS || $rows > DocumentMergeLimits::PLAIN_XREF_ROWS];
     }
 
     /**

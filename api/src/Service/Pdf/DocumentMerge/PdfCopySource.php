@@ -105,7 +105,7 @@ final class PdfCopySource
         $layers = PdfLayers::of($this->parser->getCatalog(), $this->resolve(...));
         $overlays = [];
         $joined = [];
-        $drawn = 0;
+        $drawn = $entries = 0;
         $maxObjects = intdiv($maxCost, DocumentMergeLimits::OBJECT_COST);
         for ($n = 1; $n <= $count; $n++) {
             ($this->tick)();
@@ -122,8 +122,9 @@ final class PdfCopySource
             if ($this->checkContents($page, $n)) {
                 $joined[$n] = $page;
             }
-            $annotations = PdfAnnotations::of($page, $n, $this->parser, $stale, $layers, self::MAX_VALUES - count($this->values), $maxObjects - $drawn, $this->tick);
+            $annotations = PdfAnnotations::of($page, $n, $this->parser, $stale, $layers, self::MAX_VALUES - count($this->values), $maxObjects - $drawn, $maxObjects - $entries, $this->tick);
             $drawn += count($annotations->drawings);
+            $entries += $annotations->entries;
             array_push($this->values, ...$annotations->values);
             array_push($this->missing, ...$annotations->missing);
             foreach ($annotations->drawings as $drawing) {

@@ -45,6 +45,9 @@ final readonly class DocumentMergeLimits
     public const PLAIN_XREF_SECTIONS = 200;
     public const PLAIN_XREF_ROWS = 50_000;
 
+    /** Údaje z polí a poznámek všech souborů balíčku; drží se v paměti, dokud se nesloží poslední díl. */
+    public const TEXT_BYTES = 32 * 1024 * 1024;
+
     /** Paměť, která musí zůstat volná nad odhadem skládání. */
     private const MEMORY_RESERVE = 64 * 1024 * 1024;
     /** Paměť na jednotku ceny, s rezervou nad naměřených 1,25. */

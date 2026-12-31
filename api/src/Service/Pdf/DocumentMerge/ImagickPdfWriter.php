@@ -59,6 +59,7 @@ final class ImagickPdfWriter
         }
         $pages = [];
         $missing = [];
+        $structure = $coder === 'tiff' ? TiffStructure::of($source) : null;
         $reason = MergeSource::DAMAGED;
         $bytes = 0;
         foreach ($sizes as $n => $size) {
@@ -84,6 +85,12 @@ final class ImagickPdfWriter
                 return MergeSource::skipped(MergeSource::TOO_LARGE);
             }
             $pages[] = $page;
+            if (in_array($n, $structure->cut ?? [], true)) {
+                $missing[] = 'část strany ' . ($n + 1) . ', soubor není celý';
+            }
+        }
+        if ($structure !== null && !$structure->complete) {
+            $missing[] = 'další strany, soubor není celý';
         }
         if ($pages === []) {
             return MergeSource::skipped($reason);

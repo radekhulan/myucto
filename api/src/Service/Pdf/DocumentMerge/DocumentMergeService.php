@@ -132,11 +132,15 @@ final class DocumentMergeService
             return self::tempFile($directory, $temp);
         };
         $out = [];
+        $text = 0;
         foreach ($documents as $document) {
             $sources = [];
             foreach ($document['files'] as $file) {
                 $tick();
-                $sources[] = $this->preparer->prepare($file['path'], $limits, $convertSeconds, $tempFile, $tick);
+                $source = $this->preparer->prepare($file['path'], $limits, $convertSeconds, $tempFile, $tick);
+                $bytes = $source->textBytes();
+                $sources[] = $text + $bytes > DocumentMergeLimits::TEXT_BYTES ? $source->withoutValues() : $source;
+                $text = min(DocumentMergeLimits::TEXT_BYTES, $text + $bytes);
             }
             $out[] = $sources;
         }

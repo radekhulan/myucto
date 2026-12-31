@@ -811,7 +811,7 @@ o úhradě, pokud jsou v balíčku. U velkého balíčku se rozdělí na díly `
 uvádí titulní strana prvního z nich.
 
 - Vkládají se PDF a obrázky (JPEG, PNG, GIF, WebP, BMP, TIFF, HEIC). Vyplněná pole, razítka a poznámky se na kopii vykreslí;
-  co vykreslit nejde, vypíše oddělovací strana dokladu. Upozorní i na obrázek, který není celý, a na animaci, ze které je vložený jen první snímek.
+  co vykreslit nejde, vypíše oddělovací strana dokladu. Upozorní i na obrázek nebo sken, který není celý, a na animaci, ze které je vložený jen první snímek. Poškození uvnitř dat skenu TIFF poznat nejde, důležité skeny proto v kopii zkontrolujte.
 - Velké fotky a barevné skeny v obrázkových formátech se v kopii obvykle zmenší asi na 9 milionů pixelů, což odpovídá straně A4 v 300 bodech na palec. Strany PDF se nezmenšují. Originál v balíčku zůstává v plné velikosti.
 - Elektronický podpis platí jen v původním souboru. Kopie podepsaného PDF to má uvedené na každé straně.
 - Soubor, který vložit nejde (například tabulka, PDF chráněné heslem nebo na serveru bez rozšíření Imagick sken TIFF a fotka HEIC;

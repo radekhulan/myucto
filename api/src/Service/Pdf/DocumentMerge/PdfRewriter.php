@@ -50,6 +50,8 @@ final class PdfRewriter
     private ?PdfDictionary $trailer = null;
     /** @var array<int, array{0:PdfParser, 1:array<int,int>, 2:int}> obsah, pozice objektů a velikost v paměti */
     private array $objectStreams = [];
+    /** @var array<int,true> object streamy, které se právě čtou */
+    private array $opening = [];
     private ?PdfStandardDecryptor $decryptor = null;
     private bool $rc4 = false;
 
@@ -458,6 +460,21 @@ final class PdfRewriter
         if (($this->entries[$number][0] ?? 0) !== 1) {
             throw new \UnexpectedValueException('Object stream chybí.');
         }
+        if (isset($this->opening[$number])) {
+            // Délka nebo filtr proudu leží v něm samém.
+            throw new \LengthException('Object stream odkazuje sám na sebe.');
+        }
+        $this->opening[$number] = true;
+        try {
+            return $this->readObjectStream($number);
+        } finally {
+            unset($this->opening[$number]);
+        }
+    }
+
+    /** @return array{0:PdfParser, 1:array<int,int>, 2:int} */
+    private function readObjectStream(int $number): array
+    {
         [$stream, $generation] = $this->object($number);
         $stream = PdfStream::ensure($stream);
         if ($this->usesCryptFilter($stream->value)) {
