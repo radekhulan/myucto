@@ -9,8 +9,10 @@ use MyInvoice\Repository\Payroll\PayrollAnnualSettlementRepository;
 use MyInvoice\Repository\Payroll\PayrollEmployerPolicyRepository;
 use MyInvoice\Repository\Payroll\PayrollRunRepository;
 use MyInvoice\Repository\Payroll\PayrollStatutoryAccumulatorRepository;
+use MyInvoice\Service\Payroll\AnnualSettlement\AnnualTaxSettlementService;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Run\PayrollRunCommandService;
+use MyInvoice\Tests\Support\HiddenOuterTransaction;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
@@ -41,6 +43,7 @@ final class AnnualSettlementPayoutRunTest extends TestCase
     private PayrollRunCommandService $runs;
     private PayrollRunRepository $repository;
     private PayrollStatutoryAccumulatorRepository $accumulators;
+    private AnnualTaxSettlementService $settlements;
     private \MyInvoice\Service\Payroll\TaxBonus\TaxBonusRequestService $bonusRequests;
     private int $supplierId;
     private int $employeeId;
@@ -68,6 +71,7 @@ final class AnnualSettlementPayoutRunTest extends TestCase
         $this->runs = $runs;
         $this->repository = $repository;
         $this->accumulators = $accumulators;
+        $this->settlements = $container->get(AnnualTaxSettlementService::class);
         $this->bonusRequests = $container->get(\MyInvoice\Service\Payroll\TaxBonus\TaxBonusRequestService::class);
         if (!$this->db->hasTable('payroll_annual_settlement_outcomes')) {
             $this->markTestSkipped('Mzdové migrace neproběhly.');
@@ -204,6 +208,58 @@ final class AnnualSettlementPayoutRunTest extends TestCase
         $repo->bulkSetRequestStatus($this->supplierId, 2027, [$this->employeeId], 'not_requested', $this->actorId);
     }
 
+    public function testUnpaidSettlementCanBeCancelledAndPerformedAgain(): void
+    {
+        $repo = new PayrollAnnualSettlementRepository($this->db);
+        $outcomeId = $this->seedSettlementOutcome('2026-02-20');
+        $original = $repo->findOutcome($this->supplierId, $this->employeeId, 2025);
+        self::assertNotNull($original);
+
+        try {
+            $this->cancelSettlement($outcomeId + 1);
+            self::fail('Zrušit se smí jen zúčtování, které uživatel viděl.');
+        } catch (\DomainException $exception) {
+            self::assertStringContainsString('mezitím změnilo', $exception->getMessage());
+        }
+        self::assertNotNull($repo->findOutcome($this->supplierId, $this->employeeId, 2025));
+
+        $cancelled = $this->cancelSettlement($outcomeId);
+        self::assertSame(self::PAYABLE_MINOR, (int) $cancelled['payable_minor']);
+        self::assertNull($repo->findOutcome($this->supplierId, $this->employeeId, 2025));
+        self::assertSame([], $repo->payableOutcomesForPeriod($this->supplierId, 0, '2026-03-01'));
+
+        $again = $repo->insertOutcome($this->supplierId, $this->employeeId, 2025, [
+            'annual_revision_id' => (int) $original['annual_revision_id'],
+            'outcome' => 'overpayment',
+            'tax_difference_minor' => 20_000,
+            'bonus_difference_minor' => 0,
+            'settlement_difference_minor' => 20_000,
+            'payable_minor' => 20_000,
+            'payout_threshold_minor' => 5_000,
+            'settled_on' => '2026-02-21',
+        ], $this->actorId);
+        self::assertTrue($again['created']);
+        self::assertSame(
+            [$this->employeeId => 20_000],
+            $repo->payableOutcomesForPeriod($this->supplierId, 0, '2026-03-01'),
+        );
+    }
+
+    public function testSettlementInsideAPayrollRunCannotBeCancelled(): void
+    {
+        $outcomeId = $this->seedSettlementOutcome('2026-02-20');
+        $this->seedWage('2026-03-01');
+        $this->calculateRun('2026-03-01');
+
+        try {
+            $this->cancelSettlement($outcomeId);
+            self::fail('Zúčtování vyplacené ve mzdě nesmí jít zrušit.');
+        } catch (\DomainException $exception) {
+            self::assertStringContainsString('3/2026', $exception->getMessage());
+        }
+        self::assertNotNull($this->outcome($outcomeId)['payout_run_id']);
+    }
+
     public function testCancelledCalculationReturnsTheRefundToTheNextRunOnlyOnce(): void
     {
         $this->seedZeroOpenings(2027);
@@ -315,6 +371,17 @@ final class AnnualSettlementPayoutRunTest extends TestCase
         self::assertIsArray($row);
 
         return $row;
+    }
+
+    /** @return array<string,mixed> */
+    private function cancelSettlement(int $outcomeId): array
+    {
+        HiddenOuterTransaction::install($this->db);
+        try {
+            return $this->settlements->cancel($this->supplierId, $this->employeeId, 2025, $outcomeId);
+        } finally {
+            HiddenOuterTransaction::uninstall($this->db);
+        }
     }
 
     private function seedSettlementOutcome(string $settledOn): int

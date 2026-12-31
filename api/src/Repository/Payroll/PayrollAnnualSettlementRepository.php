@@ -567,6 +567,19 @@ final class PayrollAnnualSettlementRepository
         return ['outcome' => $outcome, 'created' => true];
     }
 
+    /** Uvolní rok pro nové provedení. Zmrazený doklad zůstává v archivu, další provedení na něj naváže revizí. */
+    public function deleteUnpaidOutcome(int $supplierId, int $employeeId, int $taxYear, int $outcomeId): bool
+    {
+        $statement = $this->db->pdo()->prepare(
+            'DELETE FROM payroll_annual_settlement_outcomes
+              WHERE supplier_id = ? AND employee_id = ? AND tax_year = ? AND id = ?
+                AND payout_run_id IS NULL'
+        );
+        $statement->execute([$supplierId, $employeeId, $taxYear, $outcomeId]);
+
+        return $statement->rowCount() === 1;
+    }
+
     /**
      * Co se v daném mzdovém období vyplácí (§ 38ch odst. 5, § 35d odst. 8).
      *

@@ -14,6 +14,7 @@
  *    normální odpověď a vypíše se seznam vět „co k tomu chybí".
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { promptDialog } from '@/composables/useConfirmDialog'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
 import {
@@ -1086,7 +1087,7 @@ async function saveRequest(): Promise<void> {
   }
 }
 
-/** Zúčtování se provádí jednou a nejde vzít zpět, proto se před ním ptáme. */
+/** Zúčtování se provádí jednou a vzít zpět jde jen do výplaty, proto se před ním ptáme. */
 const pendingSettle = ref<'one' | 'all' | null>(null)
 
 function confirmSettle(): void {
@@ -1126,6 +1127,41 @@ async function settle(): Promise<void> {
     toast.error(apiErrorMessage(error, t('payroll.annual_settlement.settle_failed')))
   } finally {
     settling.value = false
+  }
+}
+
+const cancelling = ref(false)
+const canCancelSettlement = computed(() => canSettle.value
+  && !!preview.value?.already_settled
+  && preview.value.already_settled.payout_run_id === null)
+
+async function cancelSettlement(): Promise<void> {
+  const outcome = preview.value?.already_settled
+  const employeeId = selectedEmployeeId.value
+  if (!outcome || employeeId === null || !canCancelSettlement.value || cancelling.value) return
+  const reason = await promptDialog({
+    title: t('payroll.annual_settlement.cancel_settlement'),
+    message: t('payroll.annual_settlement.cancel_settlement_confirm', {
+      name: selectedEmployeeName.value,
+      year: outcome.tax_year,
+    }),
+    inputLabel: t('common.reason_label'),
+    maxLength: 500,
+    confirmLabel: t('payroll.annual_settlement.cancel_settlement'),
+    variant: 'danger',
+  })
+  if (reason === null || cancelling.value) return
+  cancelling.value = true
+  try {
+    await payrollApi.cancelAnnualSettlement(outcome.tax_year, employeeId, outcome.id, reason)
+    toast.success(t('payroll.annual_settlement.cancel_settlement_done'))
+    if (selectedEmployeeId.value !== employeeId || year.value !== outcome.tax_year) return
+    await load()
+    if (selectedEmployeeId.value === employeeId) await select(employeeId)
+  } catch (error) {
+    toast.error(apiErrorMessage(error, t('payroll.annual_settlement.cancel_settlement_failed')))
+  } finally {
+    cancelling.value = false
   }
 }
 
@@ -3472,6 +3508,17 @@ onMounted(async () => {
               >
                 {{ t('payroll.annual_settlement.pending_payout_note') }}
               </p>
+              <button
+                v-if="canCancelSettlement"
+                type="button"
+                :class="`mt-3 ${btnOutline('danger')}`"
+                :disabled="cancelling"
+                data-test="annual-settlement-cancel"
+                @click="cancelSettlement"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.x" /></svg>
+                {{ t('payroll.annual_settlement.cancel_settlement') }}
+              </button>
 
               <button
                 v-if="document"

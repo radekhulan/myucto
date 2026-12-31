@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { promptDialog } from '@/composables/useConfirmDialog'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { apiErrorMessage } from '@/api/errors'
@@ -296,11 +297,14 @@ async function settle(item: PayrollSubmissionOverviewItem) {
   const latest = item.latest_submission
   if (!latest || settlingId.value !== null) return
 
-  const note = window.prompt(
-    t('payroll.submissions.overview.settle_prompt'),
-    t('payroll.submissions.overview.settle_prompt_default'),
-  )
-  if (note === null || note.trim() === '') return
+  const note = await promptDialog({
+    title: t('payroll.submissions.overview.settle_action'),
+    message: t('payroll.submissions.overview.settle_prompt'),
+    inputLabel: t('payroll.submissions.overview.settle_note'),
+    inputValue: t('payroll.submissions.overview.settle_prompt_default'),
+    confirmLabel: t('payroll.submissions.overview.settle_action'),
+  })
+  if (note === null || settlingId.value !== null) return
 
   settlingId.value = item.id
   settleError.value = ''

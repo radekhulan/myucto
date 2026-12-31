@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   saveAnnualSettlementRequest: vi.fn(),
   bulkSetAnnualSettlementRequestStatus: vi.fn(),
   settleAnnualSettlement: vi.fn(),
+  cancelAnnualSettlement: vi.fn(),
   saveAnnualSettlementCertificates: vi.fn(),
   saveAnnualSettlementAnnualClaims: vi.fn(),
   downloadDocument: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock('@/api/payroll', () => ({
     saveAnnualSettlementRequest: m.saveAnnualSettlementRequest,
     bulkSetAnnualSettlementRequestStatus: m.bulkSetAnnualSettlementRequestStatus,
     settleAnnualSettlement: m.settleAnnualSettlement,
+    cancelAnnualSettlement: m.cancelAnnualSettlement,
     saveAnnualSettlementCertificates: m.saveAnnualSettlementCertificates,
     saveAnnualSettlementAnnualClaims: m.saveAnnualSettlementAnnualClaims,
     downloadDocument: m.downloadDocument,
@@ -526,6 +528,55 @@ describe('Roční zúčtování', () => {
     expect(m.settleAnnualSettlement).toHaveBeenCalledWith(defaultYear, 7)
     expect(m.success).toHaveBeenCalledWith('payroll.annual_settlement.settled')
     expect(wrapper.find('[data-test="annual-settlement-download"]').exists()).toBe(true)
+  })
+
+  const settledOutcome = {
+    id: 31,
+    employee_id: 7,
+    tax_year: defaultYear,
+    annual_revision_id: 5,
+    outcome: 'overpayment',
+    tax_difference_minor: 373_400,
+    bonus_difference_minor: 0,
+    settlement_difference_minor: 373_400,
+    payable_minor: 373_400,
+    settled_on: '2027-01-11',
+    payout_run_id: null,
+    payout_revision_id: null,
+    payout_period_start: null,
+  }
+
+  it('provedené zúčtování před výplatou zruší s důvodem', async () => {
+    m.previewAnnualSettlement.mockResolvedValue(previewResponse({ already_settled: settledOutcome }))
+    m.cancelAnnualSettlement.mockResolvedValue({ tax_year: defaultYear, employee_id: 7, cancelled: true })
+    const prompt = vi.spyOn(window, 'prompt').mockReturnValueOnce(null).mockReturnValueOnce('  Chybné potvrzení  ')
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.find('[data-test="annual-settlement-person"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-test="annual-settlement-cancel"]').trigger('click')
+    await flushPromises()
+    expect(m.cancelAnnualSettlement).not.toHaveBeenCalled()
+
+    m.previewAnnualSettlement.mockResolvedValue(previewResponse())
+    await wrapper.get('[data-test="annual-settlement-cancel"]').trigger('click')
+    await flushPromises()
+    expect(m.cancelAnnualSettlement).toHaveBeenCalledWith(defaultYear, 7, 31, 'Chybné potvrzení')
+    expect(wrapper.find('[data-test="annual-settlement-cancel"]').exists()).toBe(false)
+    prompt.mockRestore()
+  })
+
+  it('zúčtování vyplacené ve mzdě zrušit nenabídne', async () => {
+    m.previewAnnualSettlement.mockResolvedValue(previewResponse({
+      already_settled: { ...settledOutcome, payout_run_id: 9, payout_revision_id: 9, payout_period_start: '2027-01-01' },
+    }))
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.find('[data-test="annual-settlement-person"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="annual-settlement-paid-out"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="annual-settlement-cancel"]').exists()).toBe(false)
   })
 
   it('vysvětlí nulový roční bonus příjmem pod roční hranicí', async () => {

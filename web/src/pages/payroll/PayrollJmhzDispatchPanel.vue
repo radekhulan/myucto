@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { formatDate } from '@/composables/useFormat'
 import { computed, onMounted, ref } from 'vue'
+import { promptDialog } from '@/composables/useConfirmDialog'
 import { useI18n } from 'vue-i18n'
 import { apiErrorCode, apiErrorMessage, externalJmhzSubmissionTarget } from '@/api/errors'
 import { dataBoxApi, type GatewayStart } from '@/api/dataBox'
@@ -161,11 +162,15 @@ async function abandon(preview: PayrollJmhzPvpojPreview) {
   const latest = item?.latest_submission
   if (!canWrite.value || !latest || abandoning.value !== null) return
 
-  const reason = window.prompt(
-    t('payroll.submissions.overview.jmhz_abandon_prompt'),
-    state(preview).error || '',
-  )
-  if (reason === null || reason.trim() === '') return
+  const reason = await promptDialog({
+    title: t('payroll.submissions.overview.jmhz_abandon'),
+    message: t('payroll.submissions.overview.jmhz_abandon_prompt'),
+    inputLabel: t('common.reason_label'),
+    inputValue: state(preview).error || '',
+    confirmLabel: t('payroll.submissions.overview.jmhz_abandon'),
+    variant: 'danger',
+  })
+  if (reason === null || abandoning.value !== null) return
 
   abandoning.value = key(preview)
   setState(preview, { ...state(preview), error: '' })

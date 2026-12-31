@@ -28,6 +28,7 @@
  * jestli na ni zapomněl, nebo ji aplikace neumí.
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { promptDialog } from '@/composables/useConfirmDialog'
 import { useI18n } from 'vue-i18n'
 import EnvironmentSwitch from '@/components/ui/EnvironmentSwitch.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
@@ -347,11 +348,15 @@ async function abandon(item: PayrollSubmissionQueueItem): Promise<void> {
   const suggested = item.attempt?.error_message
     ?? item.dispatch.blocked_reason
     ?? ''
-  const reason = window.prompt(
-    t('payroll.submissions.queue.abandon_prompt'),
-    suggested,
-  )
-  if (reason === null || reason.trim() === '') return
+  const reason = await promptDialog({
+    title: t('payroll.submissions.queue.abandon'),
+    message: t('payroll.submissions.queue.abandon_prompt'),
+    inputLabel: t('common.reason_label'),
+    inputValue: suggested,
+    confirmLabel: t('payroll.submissions.queue.abandon'),
+    variant: 'danger',
+  })
+  if (reason === null || abandoning.value !== null || batch.value !== null) return
 
   abandoning.value = item.submission_id
   error.value = ''
@@ -395,8 +400,14 @@ function canWithdraw(item: PayrollSubmissionQueueItem): boolean {
 async function withdraw(item: PayrollSubmissionQueueItem): Promise<void> {
   if (withdrawing.value !== null || abandoning.value !== null || batch.value !== null) return
   // Potvrzení i důvod v jednom kroku: věta říká, co účetní potvrzuje.
-  const reason = window.prompt(t('payroll.submissions.queue.withdraw_prompt'), '')
-  if (reason === null || reason.trim() === '') return
+  const reason = await promptDialog({
+    title: t('payroll.submissions.queue.withdraw'),
+    message: t('payroll.submissions.queue.withdraw_prompt'),
+    inputLabel: t('common.reason_label'),
+    confirmLabel: t('payroll.submissions.queue.withdraw'),
+    variant: 'danger',
+  })
+  if (reason === null || withdrawing.value !== null || abandoning.value !== null || batch.value !== null) return
 
   withdrawing.value = item.submission_id
   error.value = ''

@@ -643,6 +643,53 @@ final class PayrollAnnualSettlementAction
         ], $settled['created'] ? 201 : 200);
     }
 
+    /** @param array<string,string> $args */
+    public function cancel(Request $request, Response $response, array $args): Response
+    {
+        if (!RequestAuthorization::actsAsSession($request)) {
+            return Json::sessionRequired($response, 'Tento endpoint je dostupný pouze z přihlášené webové session.');
+        }
+        if (!$this->approvalGuard($request, $response, AccessLevel::WRITE, $error)) {
+            return $error;
+        }
+        $year = self::year($args);
+        $employeeId = (int) ($args['employeeId'] ?? 0);
+        $userId = $this->userId($request);
+        $body = (array) $request->getParsedBody();
+        $outcomeId = (int) ($body['outcome_id'] ?? 0);
+        $reason = is_string($body['reason'] ?? null) ? trim($body['reason']) : '';
+        if ($year === null || $employeeId <= 0 || $userId === null || $outcomeId <= 0) {
+            return self::invalid($response);
+        }
+        if ($reason === '' || mb_strlen($reason) > 500) {
+            return Json::error($response, 'validation_failed', 'Uveďte důvod zrušení, nejvýš 500 znaků.', 422);
+        }
+        $supplierId = $this->currentSupplierId($request);
+        try {
+            $outcome = $this->settlements->cancel($supplierId, $employeeId, $year, $outcomeId);
+        } catch (\DomainException $exception) {
+            return Json::error($response, 'annual_settlement_cancel_refused', $exception->getMessage(), 409);
+        }
+        $this->activity->log(
+            'payroll.annual_settlement_cancelled',
+            $userId,
+            'payroll_employee',
+            $employeeId,
+            [
+                'tax_year' => $year,
+                'reason' => $reason,
+                'settled_on' => $outcome['settled_on'],
+                'outcome' => $outcome['outcome'],
+                'payable_minor' => $outcome['payable_minor'],
+            ],
+            $this->ipMatcher->clientIpFromRequest(self::serverParams($request)),
+            $request->getHeaderLine('User-Agent'),
+            $supplierId,
+        );
+
+        return Json::ok($response, ['tax_year' => $year, 'employee_id' => $employeeId, 'cancelled' => true]);
+    }
+
     /**
      * Peněžní rozhodnutí — provedení zúčtování i zadání podkladu, ze kterého
      * vychází úhrn. Obojí pod `payroll.approve`, ne pod `payroll.documents`.

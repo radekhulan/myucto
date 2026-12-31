@@ -1776,6 +1776,10 @@ final class Routes
                 [PayrollAnnualSettlementAction::class, 'settle'],
             );
             $g->post(
+                '/annual-settlements/{year:[0-9]{4}}/people/{employeeId:[0-9]+}/cancel',
+                [PayrollAnnualSettlementAction::class, 'cancel'],
+            );
+            $g->post(
                 '/runs/{runId:[0-9]+}/revisions/{revisionId:[0-9]+}/documents/monthly-bundle',
                 [PayrollDocumentAction::class, 'generateBundle'],
             );

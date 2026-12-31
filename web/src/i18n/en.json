@@ -7625,7 +7625,7 @@
         "meal_paid_count": "Number of contributions paid",
         "meal_paid_count_hint": "If the company and statutory counts differ, enter the number of equal contributions paid for documented days or shifts that meet the statutory conditions.",
         "meal_company_entitlement": "The company threshold of {minutes} min qualifies for {count} contributions.",
-        "reverse_meals_confirm": "Reverse {count} approved meal contributions? Enter one reason for all reversals.",
+        "reverse_meals_confirm": "Reverse {count} approved meal contributions? The same reason applies to all of them.",
         "reverse_meals_reason": "Enter a reversal reason between 1 and 190 characters.",
         "reverse_meals_done": "Reversed {count} meal contributions.",
         "reverse_meals_selected": "Reverse meal contributions ({count})",
@@ -8122,9 +8122,9 @@
       "open_person": "Open employee record"
     },
     "annual_settlement": {
-      "settle_confirm": "Perform the {year} annual settlement for {name}? {amount} will be refunded. The settlement is performed once and cannot be cancelled or recalculated in the application afterwards, so check the supporting data first.",
+      "settle_confirm": "Perform the {year} annual settlement for {name}? {amount} will be refunded. Check the supporting data first. The settlement can be cancelled only until the refund becomes part of a payroll.",
       "settle_confirm_submit": "Perform settlement",
-      "locked_after_settlement": "The settlement has been performed. Certificates from other payers and annually claimed items are therefore read-only.",
+      "locked_after_settlement": "The settlement has been performed, so certificates from other payers and annually claimed items are read-only. Until the refund becomes part of a payroll, you can cancel the settlement next to its result, correct the data and perform it again.",
       "row_withheld_advances": "Total advances withheld",
       "unsaved_changes": "Save changes before settling. The preview will then be recalculated.",
       "title": "Annual tax settlement",
@@ -8506,7 +8506,11 @@
       "open_employee_card": "Open employee card",
       "settle_read_only": "Only a user allowed to approve payroll can perform the settlement.",
       "settle_unavailable": "The settlement preview did not go through. Reload it or check the employee's documents.",
-      "save_request_read_only": "Only a user allowed to write payroll documents can change these records."
+      "save_request_read_only": "Only a user allowed to write payroll documents can change these records.",
+      "cancel_settlement": "Cancel settlement",
+      "cancel_settlement_confirm": "Cancel the {year} annual settlement performed for {name}? The supporting data will be unlocked for correction; then perform the settlement again. The reason stays in the history.",
+      "cancel_settlement_done": "The annual settlement has been cancelled; you can correct the supporting data.",
+      "cancel_settlement_failed": "The annual settlement could not be cancelled."
     },
     "historical": {
       "badge": "Historical",
@@ -12626,7 +12630,7 @@
         "external_failed": "The submission could not be marked as filed outside the app.",
         "settle_action": "Mark as settled",
         "settling": "Settling…",
-        "settle_prompt": "What proves it is settled? The note stays in the submission history.",
+        "settle_prompt": "The note stays in the submission history.",
         "settle_prompt_default": "Delivered to the recipient's data box; the authority sends no result.",
         "settle_failed": "The submission could not be marked as settled.",
         "no_authority_result": "The authority sends no processing result — confirm it yourself.",
@@ -12892,7 +12896,8 @@
           "label": "Number of shifts in risk work (10580)",
           "confirm": "Confirm number of shifts",
           "failed": "The number of shifts could not be confirmed."
-        }
+        },
+        "settle_note": "What proves it is settled"
       },
       "manual_acceptance": {
         "badge": "Accepted manually",
@@ -30252,7 +30257,7 @@
     "created": "Created:",
     "last_used": "Last used:",
     "rename": "Rename",
-    "rename_prompt": "New passkey name",
+    "rename_prompt": "The name tells you which device holds the key.",
     "test": "Try it",
     "test_verified": "The passkey works, verification succeeded.",
     "test_cancelled": "The passkey is saved but not verified yet. Use the Try it button next to the key to make sure your passkey manager actually provides it.",
@@ -30951,7 +30956,8 @@
       "empty": "Address not found, try street, number and municipality",
       "error": "The address search failed. You can enter the address point code manually.",
       "clear": "Clear address point"
-    }
+    },
+    "reason_label": "Reason"
   },
   "markdown_editor": {
     "bold": "Bold",
@@ -42442,7 +42448,8 @@
         "failed": "The message could not be sent with the certificate."
       },
       "send": "Send",
-      "sendHide": "Hide sending methods"
+      "sendHide": "Hide sending methods",
+      "verifyPayrollNotSentNote": "How you verified it"
     },
     "send": {
       "title": "How to send the message",

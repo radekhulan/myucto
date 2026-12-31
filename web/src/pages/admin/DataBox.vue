@@ -15,6 +15,7 @@ import TabIcon from '@/components/ui/TabIcon.vue'
  *    vědomě, s vysvětlením, a ne přepínačem bez kontextu.
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { promptDialog } from '@/composables/useConfirmDialog'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { IsdsStoredAccess } from '@/api/isdsAccess'
@@ -1275,8 +1276,13 @@ async function resolveUncertain(row: OutboxSubmission, access?: IsdsStoredAccess
 }
 
 async function verifyPayrollNotSent(row: OutboxSubmission) {
-  const note = window.prompt(t('databox.outbox.verifyPayrollNotSentHint'))?.trim()
-  if (!note) return
+  const note = await promptDialog({
+    title: t('databox.outbox.verifyPayrollNotSent'),
+    message: t('databox.outbox.verifyPayrollNotSentHint'),
+    inputLabel: t('databox.outbox.verifyPayrollNotSentNote'),
+    confirmLabel: t('databox.outbox.verifyPayrollNotSent'),
+  })
+  if (note === null) return
   busyId.value = row.id
   try {
     await dataBoxApi.verifyPayrollNotSent(row.id, row.environment, row.row_version, note)

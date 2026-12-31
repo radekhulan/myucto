@@ -5167,7 +5167,7 @@
     },
     "payments": {
       "payout_changed_to_bank": "Na kartě osoby je už výplata na účet, tato mzda se ale schválila v hotovosti. Změníte to přes „Vyžádat opravu“ na běhu.",
-      "payout_changed_open_run": "Otev\u0159\u00edt b\u011bh",
+      "payout_changed_open_run": "Otevřít běh",
       "title": "Mzdové příkazy a úhrady",
       "subtitle": "Připravte z účtovaných mezd bankovní příkazy ABO nebo SEPA a po načtení výpisu spárujte skutečné úhrady.",
       "period": "Mzdové období",
@@ -7625,7 +7625,7 @@
         "meal_paid_count": "Počet poskytnutých příspěvků",
         "meal_paid_count_hint": "Zadejte počet stejně vysokých příspěvků za doložené dny nebo směny splňující zákonné podmínky, pokud se zákonný a firemní počet liší.",
         "meal_company_entitlement": "Dle firemní hranice {minutes} min vychází {count} příspěvků.",
-        "reverse_meals_confirm": "Stornovat {count} schválených příspěvků na stravování? Zadejte společný důvod storna.",
+        "reverse_meals_confirm": "Stornovat {count} schválených příspěvků na stravování? Důvod bude u všech stejný.",
         "reverse_meals_reason": "Důvod storna musí mít 1 až 190 znaků.",
         "reverse_meals_done": "Stornováno {count} příspěvků na stravování.",
         "reverse_meals_selected": "Stornovat příspěvky ({count})",
@@ -8122,9 +8122,9 @@
       "open_person": "Otevřít kartu zaměstnance"
     },
     "annual_settlement": {
-      "settle_confirm": "Provést {name} roční zúčtování za rok {year}? Vrátí se {amount}. Zúčtování se provádí jednou a po provedení už ho v aplikaci nelze zrušit ani přepočítat, proto si nejdřív zkontrolujte podklady.",
+      "settle_confirm": "Provést {name} roční zúčtování za rok {year}? Vrátí se {amount}. Zkontrolujte si nejdřív podklady. Zúčtování jde zrušit, jen dokud doplatek není součástí mzdy.",
       "settle_confirm_submit": "Provést zúčtování",
-      "locked_after_settlement": "Zúčtování je provedené. Potvrzení od jiných plátců a ročně uplatňované položky jsou proto jen ke čtení.",
+      "locked_after_settlement": "Zúčtování je provedené, potvrzení od jiných plátců a ročně uplatňované položky jsou proto jen ke čtení. Dokud doplatek není součástí mzdy, můžete zúčtování u výsledku zrušit, podklady opravit a provést ho znovu.",
       "row_withheld_advances": "Úhrn sražených záloh",
       "unsaved_changes": "Před zúčtováním uložte změny. Náhled se pak přepočítá.",
       "title": "Roční zúčtování záloh",
@@ -8506,7 +8506,11 @@
       "open_employee_card": "Otevřít kartu zaměstnance",
       "settle_read_only": "Provést zúčtování může jen uživatel s právem schvalovat mzdy.",
       "settle_unavailable": "Náhled zúčtování zatím neprošel. Načtěte ho znovu, nebo zkontrolujte podklady zaměstnance.",
-      "save_request_read_only": "Evidenci podkladů může měnit jen uživatel s právem zapisovat mzdové doklady."
+      "save_request_read_only": "Evidenci podkladů může měnit jen uživatel s právem zapisovat mzdové doklady.",
+      "cancel_settlement": "Zrušit zúčtování",
+      "cancel_settlement_confirm": "Zrušit {name} provedené roční zúčtování za rok {year}? Podklady se znovu odemknou k opravě a zúčtování potom proveďte znovu. Důvod zůstane v historii.",
+      "cancel_settlement_done": "Roční zúčtování je zrušené, podklady můžete opravit.",
+      "cancel_settlement_failed": "Roční zúčtování se nepodařilo zrušit."
     },
     "historical": {
       "badge": "Historické",
@@ -12626,7 +12630,7 @@
         "external_failed": "Podání se nepodařilo označit za podané mimo aplikaci.",
         "settle_action": "Označit za vyřízené",
         "settling": "Uzavírám…",
-        "settle_prompt": "Čím je vyřízení doložené? Poznámka zůstane v historii podání.",
+        "settle_prompt": "Poznámka zůstane v historii podání.",
         "settle_prompt_default": "Doručeno do datové schránky adresáta, výsledek úřad neposílá.",
         "settle_failed": "Podání se nepodařilo označit za vyřízené.",
         "no_authority_result": "Úřad výsledek zpracování neposílá - potvrďte vyřízení sami.",
@@ -12892,7 +12896,8 @@
           "label": "Počet směn při rizikové práci (10580)",
           "confirm": "Potvrdit počet směn",
           "failed": "Počet směn se nepodařilo potvrdit."
-        }
+        },
+        "settle_note": "Čím je vyřízení doložené"
       },
       "manual_acceptance": {
         "badge": "Přijato ručně",
@@ -30252,7 +30257,7 @@
     "created": "Vytvořeno:",
     "last_used": "Naposledy použito:",
     "rename": "Přejmenovat",
-    "rename_prompt": "Nový název přístupového klíče",
+    "rename_prompt": "Podle názvu poznáte, na kterém zařízení klíč máte.",
     "test": "Vyzkoušet",
     "test_verified": "Přístupový klíč funguje, ověření proběhlo v pořádku.",
     "test_cancelled": "Přístupový klíč je uložený, ale zatím neověřený. Vyzkoušejte ho tlačítkem Vyzkoušet u klíče, ať víte, že vám ho správce klíčů opravdu vydá.",
@@ -30951,7 +30956,8 @@
       "empty": "Adresa nenalezena, zkuste ulici, číslo a obec",
       "error": "Adresu se nepodařilo vyhledat. Kód adresního místa můžete zadat ručně.",
       "clear": "Zrušit adresní místo"
-    }
+    },
+    "reason_label": "Důvod"
   },
   "markdown_editor": {
     "bold": "Tučně",
@@ -42442,7 +42448,8 @@
         "failed": "Zprávu se nepodařilo odeslat certifikátem."
       },
       "send": "Odeslat",
-      "sendHide": "Skrýt způsoby odeslání"
+      "sendHide": "Skrýt způsoby odeslání",
+      "verifyPayrollNotSentNote": "Jak jste to ověřili"
     },
     "send": {
       "title": "Jak zprávu odeslat",

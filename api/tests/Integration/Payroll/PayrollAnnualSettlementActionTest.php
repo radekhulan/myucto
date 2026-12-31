@@ -518,6 +518,29 @@ final class PayrollAnnualSettlementActionTest extends TestCase
         }
     }
 
+    public function testCancelNeedsApprovalPermissionAndReason(): void
+    {
+        $args = ['year' => '2026', 'employeeId' => (string) $this->employeeId];
+        $request = $this->saveRequestFor(['outcome_id' => 1, 'reason' => 'Chybné potvrzení']);
+        self::assertSame(403, $this->action->cancel($request, new Response(), $args)->getStatusCode());
+
+        $approver = $request->withAttribute('auth.effective_role', new EffectiveRole(
+            1,
+            'Syntetická mzdová role',
+            'staff',
+            true,
+            ['payroll.documents' => AccessLevel::WRITE->value, 'payroll.approve' => AccessLevel::WRITE->value],
+        ));
+        foreach (['', '   ', str_repeat('x', 501)] as $reason) {
+            $response = $this->action->cancel(
+                $approver->withParsedBody(['outcome_id' => 1, 'reason' => $reason]),
+                new Response(),
+                $args,
+            );
+            self::assertSame(422, $response->getStatusCode());
+        }
+    }
+
     private function saveRequestFor(array $body): \Psr\Http\Message\ServerRequestInterface
     {
         return (new ServerRequestFactory())

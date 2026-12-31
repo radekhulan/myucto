@@ -11408,6 +11408,11 @@ export const payrollApi = {
       `/payroll/annual-settlements/${year}/people/${employeeId}/settle`,
       {},
     ).then(response => response.data),
+  cancelAnnualSettlement: (year: number, employeeId: number, outcomeId: number, reason: string) =>
+    api.post<{ tax_year: number; employee_id: number; cancelled: boolean }>(
+      `/payroll/annual-settlements/${year}/people/${employeeId}/cancel`,
+      { outcome_id: outcomeId, reason },
+    ).then(response => response.data),
   yearCloseStatus: (year: number) =>
     api.get<PayrollYearCloseStatusResponse>(`/payroll/year-close/${year}`)
       .then(response => response.data),
