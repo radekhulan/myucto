@@ -14,16 +14,18 @@ namespace MyInvoice\Service\Pdf\DocumentMerge;
 final class ImageStructure
 {
     private const CHUNK = 65_536;
-    private const MAX_SCANS = 1000;
+    /** Progresivní JPEG má běžně kolem deseti částí. */
+    private const MAX_SCANS = 100;
     private const MAX_CHUNKS = 100_000;
 
     /**
      * @param bool $complete obrázek má koncovou značku
      * @param int $orientation orientace podle EXIF (1–8)
      * @param bool $adobe značka programů Adobe: CMYK je uložené obráceně
+     * @param bool $endless tolik částí, že by se obrázek dekódoval neúměrně dlouho (i v prohlížeči PDF)
      * @param ?int $end kde obrázek JPEG končí; za ním může být třeba video
      */
-    private function __construct(public readonly bool $complete, public readonly int $orientation = 1, public readonly bool $adobe = false, public readonly ?int $end = null) {}
+    private function __construct(public readonly bool $complete, public readonly int $orientation = 1, public readonly bool $adobe = false, public readonly ?int $end = null, public readonly bool $endless = false) {}
 
     public static function of(string $path, string $coder): self
     {
@@ -75,12 +77,16 @@ final class ImageStructure
             if ($code === 0xE1 && $length > 0) {
                 $orientation = self::orientation((string) fread($file, $length)) ?? $orientation;
             } elseif ($code === 0xEE) {
-                $adobe = $adobe || fread($file, 5) === 'Adobe';
+                $adobe = $adobe || ($length >= 5 && fread($file, 5) === 'Adobe');
             }
             fseek($file, $next);
-            // Skutečný obrázek má nejvýš desítky částí; podvržený by jich měl miliony a úloha by na nich uvázla.
-            if ($code === 0xDA && (++$scans > self::MAX_SCANS || !self::skipScan($file))) {
-                return new self(false, $orientation, $adobe);
+            if ($code === 0xDA) {
+                if (++$scans > self::MAX_SCANS) {
+                    return new self(false, $orientation, $adobe, endless: true);
+                }
+                if (!self::skipScan($file)) {
+                    return new self(false, $orientation, $adobe);
+                }
             }
         }
     }
@@ -141,7 +147,9 @@ final class ImageStructure
         [$short, $long] = $order === 'II' ? ['v', 'V'] : ['n', 'N'];
         $read = static fn (string $format, int $offset, int $size): int => strlen($part = substr($tiff, $offset, $size)) === $size ? unpack($format, $part)[1] : 0;
         $directory = $read($long, 4, 4);
-        for ($i = 0, $count = $read($short, $directory, 2); $i < $count; $i++) {
+        // Počet položek je jen údaj ze souboru, skutečný strop je délka dat.
+        $count = min($read($short, $directory, 2), intdiv(max(0, strlen($tiff) - $directory - 2), 12));
+        for ($i = 0; $i < $count; $i++) {
             $entry = $directory + 2 + 12 * $i;
             if ($read($short, $entry, 2) === 0x0112) {
                 $value = $read($short, $entry + 8, 2);

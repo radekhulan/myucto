@@ -945,7 +945,7 @@ final class DocumentMergeServiceTest extends TestCase
         $this->requireImagick();
         $this->requirePoppler();
         $image = new \Imagick();
-        $image->newImage(300, 400, 'white');
+        $image->newImage(300, 400, 'blue');
         $image->transformImageColorspace(\Imagick::COLORSPACE_CMYK);
         $image->setImageFormat('jpeg');
         $jpeg = $image->getImageBlob();
@@ -953,18 +953,41 @@ final class DocumentMergeServiceTest extends TestCase
         $profile = "\xFF\xE2" . pack('n', 60_002) . str_repeat("\0", 60_000);
         foreach (['krátký.jpg' => $jpeg, 'dlouhý.jpg' => substr_replace($jpeg, $profile . $profile, 2, 0)] as $name => $bytes) {
             $result = $this->merge([$this->document('0001-X', [$name => $bytes])]);
-            self::assertGreaterThan(230, $this->corner($result['parts'][0]['path'], 3)[1], $name);
+            $picture = $this->picture($result['parts'][0]['path'], 3);
+            $color = imagecolorsforindex($picture, (int) imagecolorat($picture, intdiv(imagesx($picture), 2), intdiv(imagesy($picture), 2)));
+            self::assertGreaterThan($color['red'] + 60, $color['blue'], $name . json_encode($color));
+            self::assertGreaterThan($color['green'] + 60, $color['blue'], $name);
             $this->clean($result);
         }
     }
 
-    /** Podvržený obrázek s miliony částí nesmí úlohu zaseknout, protože v ní mezitím nejde nic hlásit ani zrušit. */
-    public function testImageWithEndlessScansIsQuick(): void
+    /** Podvržený obrázek nesmí úlohu zaseknout, protože v ní mezitím nejde nic hlásit ani zrušit. */
+    public function testCraftedImageDoesNotBlockTheJob(): void
     {
-        file_put_contents($this->in . '/x', "\xFF\xD8" . str_repeat("\xFF\xDA\x00\x02", 2_500_000));
-        $started = microtime(true);
-        self::assertFalse(ImageStructure::of($this->in . '/x', 'jpeg')->complete);
-        self::assertLessThan(2.0, microtime(true) - $started);
+        $exif = "Exif\0\0II*\0" . pack('V', 8) . "\xFF\xFF";
+        foreach ([
+            'části obrázku' => [str_repeat("\xFF\xDA\x00\x02", 2_500_000), true],
+            'EXIF'          => [str_repeat("\xFF\xE1" . pack('n', strlen($exif) + 2) . $exif, 40_000), false],
+            'APP14'         => [str_repeat("\xFF\xEE\x00\x02", 500_000), false],
+        ] as $name => [$body, $endless]) {
+            file_put_contents($this->in . '/x', "\xFF\xD8" . $body);
+            $started = microtime(true);
+            self::assertSame($endless, ImageStructure::of($this->in . '/x', 'jpeg')->endless, $name);
+            self::assertLessThan(3.0, microtime(true) - $started, $name);
+        }
+
+        // Platný obrázek, jehož každá další část znamená průchod celou bitmapou: nedekóduje se ani nevkládá.
+        $image = imagecreatetruecolor(300, 400);
+        imageinterlace($image, true);
+        ob_start();
+        imagejpeg($image);
+        $jpeg = (string) ob_get_clean();
+        self::assertNull($this->single('zdravy.jpg', $jpeg)['reason']);
+        $scan = substr($jpeg, (int) strrpos($jpeg, "\xFF\xDA"), -2);
+        $crafted = substr($jpeg, 0, -2) . str_repeat($scan, 200) . "\xFF\xD9";
+        foreach ([null, new DocumentMergeLimits(imagePixels: 1000)] as $limits) {
+            self::assertSame(MergeSource::TOO_LARGE, $this->single('podvrzeny.jpg', $crafted, $limits)['reason']);
+        }
     }
 
     /** Různé stavby souboru JPEG: úplnost ani konec se nesmí splést podle náhledu, výplně nebo restart značek. */
@@ -1005,8 +1028,12 @@ final class DocumentMergeServiceTest extends TestCase
             $animation->newImage(60, 60, $color, 'webp');
             $animation->setImageDelay(10);
         }
+        // Velký barevný profil leží mezi hlavičkou a značkou animace.
+        $webp = $animation->getImagesBlob();
+        $webp = substr_replace($webp, 'ICCP' . pack('V', 6000) . str_repeat("\0", 6000), 30, 0);
+        $webp = substr_replace($webp, pack('V', strlen($webp) - 8), 4, 4);
         $service = new DocumentMergeService(new MergeSourcePreparer(new PopplerPdfConverter(self::NO_POPPLER), new ImagickPdfWriter(false)));
-        $result = $service->merge(['title' => 'T'], [$this->document('0001-X', ['a.webp' => $animation->getImagesBlob()])], $this->out, 1 << 30, static fn (): bool => true);
+        $result = $service->merge(['title' => 'T'], [$this->document('0001-X', ['a.webp' => $webp])], $this->out, 1 << 30, static fn (): bool => true);
         self::assertSame(MergeSource::UNSUPPORTED_TYPE, $result['files']['0001-X/a.webp']['reason']);
     }
 

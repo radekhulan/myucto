@@ -149,6 +149,9 @@ final class MergeSourcePreparer
         }
         $pixels = $info[0] * $info[1];
         $structure = ImageStructure::of($path, $coder);
+        if ($structure->endless) {
+            return MergeSource::skipped(MergeSource::TOO_LARGE);
+        }
         $page = RasterPdfWriter::describe($path, $info, $structure);
         $free = DocumentMergeLimits::freeMemory();
         $huge = $pixels > $limits->imagePixels || ($free !== null && $pixels * self::IMAGE_BYTES_PER_PIXEL + $size * self::IMAGE_COPIES + self::IMAGE_RESERVE > $free);
@@ -181,7 +184,9 @@ final class MergeSourcePreparer
     /** Animované WebP GD nepřečte, ani když je v pořádku. */
     private static function isAnimatedWebp(string $path, string $coder): bool
     {
-        return $coder === 'webp' && str_contains((string) file_get_contents($path, false, null, 0, 4096), 'ANIM');
+        // Příznak animace je v rozšířené hlavičce VP8X.
+        $head = $coder === 'webp' ? (string) file_get_contents($path, false, null, 0, 21) : '';
+        return substr($head, 12, 4) === 'VP8X' && (ord($head[20] ?? "\0") & 0x02) !== 0;
     }
 
     /** Z animace se na stranu vejde jen první snímek. */
