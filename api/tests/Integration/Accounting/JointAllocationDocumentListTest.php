@@ -25,10 +25,12 @@ use MyInvoice\Service\Document\JournalAttachmentStorage;
 use MyInvoice\Service\Nonprofit\Funding\FundingDocumentPackageSource;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
+use MyInvoice\Tests\Support\SyntheticPdf;
 use PDO;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Smalot\PdfParser\Parser;
 
 /**
  * Soupiska dokladů u nákladu rozděleného společnou alokací (#356): řádek alokace patří dokladu svého
@@ -40,6 +42,9 @@ final class JointAllocationDocumentListTest extends TestCase
     use IsolatedSupplierTrait;
 
     private const UNRESOLVED = 'Společná alokace: původní doklad nejde z uloženého plánu určit, dohledejte ho ručně';
+    private const SHARED_PAYMENT = 'Soubor k platbě společné pro víc dokladů nebo výplat (před předáním balíčku ho zkontrolujte, může obsahovat údaje jiných osob)';
+    private const PARTIAL_PAYMENT = 'Soubor k platbě, která není spárovaná celá (potvrzení může nést i jiné platby a údaje jiných osob, před předáním balíčku ho zkontrolujte)';
+    private const ALL_OPTIONS = ['merged_pdf' => true, 'accounting_document' => ['purchase_invoice']];
     private const MISSING = 'Společná alokace: původní zápis dokladu už v Deníku není';
     private const OUTSIDE = 'Storno nebo oprava dokladu leží mimo filtr (jiné období, koncept nebo jiný filtr Deníku)';
     private const NO_DOCUMENT = 'Zápis bez dokladu v evidenci';
@@ -58,6 +63,10 @@ final class JointAllocationDocumentListTest extends TestCase
     private array $accounts = [];
     /** @var list<string> */
     private array $files = [];
+    /** @var array<string,string> skutečné PDF místo atrapy: název → text jeho strany */
+    private array $pdfs = [];
+    /** @var array<string,string> obsah posledního balíčku podle názvu */
+    private array $contents = [];
 
     protected function setUp(): void
     {
@@ -569,7 +578,157 @@ final class JointAllocationDocumentListTest extends TestCase
             [$this->package($query, ['documents'])[0][0][0], $this->package($query, ['documents'])[1]]);
     }
 
+    /**
+     * Účetní doklad, úhrady i sloučené PDF najednou u dvou faktur ze společné alokace zaplacených jedním pohybem, jehož
+     * část spárovaná není: v ZIPu má potvrzení každý doklad, ve sloučeném PDF je každý obsah jednou.
+     */
+    public function testAllOptionsForTwoAllocatedInvoicesWithOnePayment(): void
+    {
+        $batch = $this->paidAllocation([600, 500], 1300);
+        foreach (['Deník' => null, 'Granty' => $this->allocationGrant($batch, [360, 300])] as $case => $funding) {
+            [$rows] = $this->package([], [], $funding, self::ALL_OPTIONS);
+            self::assertSame(['0001-PF-1/faktura-1.pdf', '0001-PF-1/klic.pdf', '0001-PF-1/ucetni-doklad.pdf', '0001-PF-1/uhrady/potvrzeni.pdf',
+                '0002-PF-2/faktura-2.pdf', '0002-PF-2/ucetni-doklad.pdf', '0002-PF-2/uhrady/potvrzeni.pdf', 'podklady.pdf', 'soupiska.xlsx'], array_keys($this->contents), $case);
+            self::assertStringStartsWith('Originál přiložen — ', $rows[0][0], $case);
+            self::assertStringNotContainsString('společný podklad alokace', $rows[0][0], $case);
+            self::assertStringStartsWith('Originál přiložen — ', $rows[1][0], $case);
+            self::assertStringEndsWith('; společný podklad alokace je u řádku 1', $rows[1][0], $case);
+            self::assertSame([['Uhrazeno', 'Přiložený doklad'], ['Uhrazeno', 'Přiložený doklad']], array_map(static fn (array $row): array => array_slice($row, 1), $rows), $case);
+            $checks = $this->checks();
+            self::assertSame([[2, '1 PF-1, 2 PF-2'], [0, '']], [$checks[self::SHARED_PAYMENT], $checks[self::PARTIAL_PAYMENT]], $case);
+
+            $text = implode(' ', $this->pages());
+            self::assertSame([1, 1, 1, 1], array_map(static fn (string $content): int => substr_count($text, $content), ['OBSAH FAKTURA 1', 'OBSAH FAKTURA 2', 'OBSAH KLIC', 'OBSAH POTVRZENI']), $case);
+            self::assertStringContainsString('stejný soubor jako 0001-PF-1/uhrady/potvrzeni.pdf, je jen tam', str_replace('/ ', '/', $text), $case);
+            self::assertStringContainsString('společný podklad alokace je u řádku 1', $text, $case);
+        }
+    }
+
+    /** Jediná alokovaná faktura s platbou, která není spárovaná celá, patří do skupiny neúplně spárovaných plateb. */
+    public function testPartlyMatchedPaymentOfAnAllocatedInvoice(): void
+    {
+        $batch = $this->paidAllocation([600], 900);
+        foreach (['Deník' => null, 'Granty' => $this->allocationGrant($batch, [360])] as $case => $funding) {
+            $this->package([], [], $funding, self::ALL_OPTIONS);
+            $checks = $this->checks();
+            self::assertSame([[0, ''], [1, '1 PF-1']], [$checks[self::SHARED_PAYMENT], $checks[self::PARTIAL_PAYMENT]], $case);
+            self::assertSame(1, substr_count(implode(' ', $this->pages()), 'OBSAH POTVRZENI'), $case);
+        }
+    }
+
+    /** Bez práva k bance a k Dokumentům není v balíčku ani ve sloučeném PDF soubor alokace, potvrzení platby ani jejich název. */
+    public function testMergedPdfOfTheAllocationRespectsRights(): void
+    {
+        $batch = $this->paidAllocation([600, 500], 1300);
+        foreach (['Deník' => null, 'Granty' => $this->allocationGrant($batch, [360, 300])] as $case => $funding) {
+            $this->package([], ['bank', 'documents'], $funding, self::ALL_OPTIONS);
+            self::assertSame(['0001-PF-1/faktura-1.pdf', '0001-PF-1/ucetni-doklad.pdf', '0002-PF-2/faktura-2.pdf', '0002-PF-2/ucetni-doklad.pdf', 'podklady.pdf', 'soupiska.xlsx'], array_keys($this->contents), $case);
+            $text = implode(' ', $this->pages());
+            self::assertStringContainsString('OBSAH FAKTURA 2', $text, $case);
+            self::assertStringContainsString('část podkladů nepřístupná (chybí oprávnění)', $text, $case);
+            $sheets = json_encode(array_map(static fn ($sheet): array => $sheet->toArray(), $this->book()->getAllSheets()), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+            self::assertDoesNotMatchRegularExpression('/klic|KLIC|potvrzeni|POTVRZENI|společný podklad alokace/', $text . $sheets, $case);
+
+            // Samotné právo k bance skryje potvrzení, výpočet klíče z Dokumentů zůstává.
+            $this->package([], ['bank'], $funding, self::ALL_OPTIONS);
+            self::assertSame(['0001-PF-1/faktura-1.pdf', '0001-PF-1/klic.pdf', '0001-PF-1/ucetni-doklad.pdf', '0002-PF-2/faktura-2.pdf', '0002-PF-2/ucetni-doklad.pdf', 'podklady.pdf', 'soupiska.xlsx'], array_keys($this->contents), $case);
+            $text = implode(' ', $this->pages());
+            self::assertSame([1, 0, 0], [substr_count($text, 'OBSAH KLIC'), substr_count($text, 'POTVRZENI'), substr_count($text, 'potvrzeni')], $case);
+        }
+    }
+
+    /** Oddělovací strana druhého dokladu odkazuje na první jen tehdy, když soubor alokace v balíčku opravdu je. */
+    public function testMergedPdfDoesNotPointToAMissingAllocationFile(): void
+    {
+        [, $a] = $this->invoice('PF-1', 600);
+        [, $b] = $this->invoice('PF-2', 400);
+        $this->pdfs = ['klic.pdf' => 'OBSAH KLIC', 'rozpis.pdf' => 'OBSAH ROZPIS'];
+        $allocation = $this->allocate([$a, $b])['journal_entry_id'];
+        $stored = [];
+        foreach (array_keys($this->pdfs) as $name) {
+            $this->document($name, 'journal_entry', $allocation);
+            $stored[] = $this->files[array_key_last($this->files)];
+        }
+        $elsewhere = 'Soubory k dokladu jsou v balíčku u jiného dokladu';
+        $none = 'K dokladu není v balíčku žádný soubor.';
+
+        // Chybí nic, jeden soubor a nakonec oba.
+        foreach ([[1, 0, 1, 1], [1, 0, 0, 1], [0, 2, 0, 0]] as $lost => $expected) {
+            if ($lost > 0) self::assertTrue(unlink($stored[$lost - 1]));
+            $this->package([], [], null, ['merged_pdf' => true]);
+            $text = implode(' ', $this->pages());
+            self::assertSame($expected, array_map(static fn (string $needle): int => substr_count($text, $needle), [$elsewhere, $none, 'OBSAH KLIC', 'OBSAH ROZPIS']), 'Chybí souborů: ' . $lost);
+        }
+        self::assertSame([0, 2, 2, 0], array_map(static fn (string $needle): int => substr_count($text, $needle),
+            [$elsewhere, $none, 'Bez originálu v evidenci — část souborů chybí v úložišti', 'společný podklad alokace']));
+        self::assertSame(['podklady.pdf', 'soupiska.xlsx'], array_keys($this->contents));
+    }
+
     // ------------------------------------------------------------------ pomocníci
+
+    /**
+     * Faktury s originálem ze společné alokace s výpočtem klíče, uhrazené jedním pohybem s potvrzením.
+     *
+     * @param list<int> $amounts
+     * @return int zápis alokace
+     */
+    private function paidAllocation(array $amounts, float $paid): int
+    {
+        $this->pdfs = ['klic.pdf' => 'OBSAH KLIC', 'potvrzeni.pdf' => 'OBSAH POTVRZENI'];
+        $transaction = $this->transaction($paid);
+        $lines = [];
+        foreach ($amounts as $i => $amount) {
+            $n = $i + 1;
+            [$entry, $lines[], $invoice] = $this->invoice('PF-' . $n, $amount);
+            $this->pdfs["faktura-{$n}.pdf"] = 'OBSAH FAKTURA ' . $n;
+            $this->file($entry, "faktura-{$n}.pdf");
+            $this->pdo->prepare('INSERT INTO payment_matches (supplier_id, bank_transaction_id, purchase_invoice_id, amount) VALUES (?, ?, ?, ?)')->execute([$this->supplier, $transaction, $invoice, $amount]);
+        }
+        $this->document('potvrzeni.pdf', 'bank_transaction', $transaction);
+        $allocation = $this->allocate($lines)['journal_entry_id'];
+        $this->document('klic.pdf', 'journal_entry', $allocation);
+        return $allocation;
+    }
+
+    /**
+     * @param list<int> $amounts díly hlavní činnosti
+     * @return array<string,int|string> zdroj, který čerpá díly zápisu alokace
+     */
+    private function allocationGrant(int $allocation, array $amounts): array
+    {
+        $lines = [];
+        $find = $this->pdo->prepare("SELECT id FROM journal_entry_lines WHERE entry_id = ? AND side = 'debit' AND amount = ? ORDER BY line_no LIMIT 1");
+        foreach ($amounts as $amount) {
+            $find->execute([$allocation, $amount]);
+            $lines[] = ['line_id' => (int) $find->fetchColumn(), 'amount_cents' => 100 * $amount];
+        }
+        return $this->grant($lines[0]['line_id'], $lines[0]['amount_cents'], array_slice($lines, 1));
+    }
+
+    private function book(): \PhpOffice\PhpSpreadsheet\Spreadsheet
+    {
+        $tmp = tempnam(sys_get_temp_dir(), 'alokace_') . '.xlsx';
+        file_put_contents($tmp, $this->contents['soupiska.xlsx']);
+        $book = IOFactory::load($tmp);
+        @unlink($tmp);
+        return $book;
+    }
+
+    /** @return array<string,array{0:int,1:string}> kontrolní seznam: kontrola → počet a doklady */
+    private function checks(): array
+    {
+        $checks = [];
+        foreach ($this->book()->getSheetByName('Kontrolní seznam')->toArray() as $row) {
+            $checks[(string) $row[0]] = [(int) $row[1], (string) $row[2]];
+        }
+        return $checks;
+    }
+
+    /** @return list<string> text sloučeného PDF po stranách */
+    private function pages(): array
+    {
+        return array_map(static fn ($page): string => (string) preg_replace('/\s+/u', ' ', $page->getText()), (new Parser())->parseContent($this->contents['podklady.pdf'])->getPages());
+    }
 
     /**
      * Balíček celým během úlohy. Velikost ohlášená při spuštění musí odpovídat sestavení.
@@ -577,18 +736,19 @@ final class JointAllocationDocumentListTest extends TestCase
      * @param array<string,string> $query
      * @param list<string> $without odebraná práva
      * @param array<string,int|string>|null $funding zdroj z Grantů místo filtru Deníku
+     * @param array{merged_pdf?:bool, accounting_document?:list<string>} $options
      * @return array{0:list<array{0:string,1:string,2:string}>, 1:list<string>} stav podkladu, úhrada a doložení po řádcích; soubory bez složky dokladu
      */
-    private function package(array $query, array $without = [], ?array $funding = null): array
+    private function package(array $query, array $without = [], ?array $funding = null, array $options = []): array
     {
         $service = $this->c->get(JournalDocumentPackageService::class);
         $query = $funding === null ? $query + ['line_account_from' => '5', 'line_account_to' => '5'] : [];
-        $access = array_fill_keys($without, false) + array_fill_keys(['documents', 'purchase_invoices', 'other_items', 'invoices', 'bank', 'cash'], true) + ['accounting_document' => [], 'viewer' => []];
+        $access = array_fill_keys($without, false) + array_fill_keys(['documents', 'purchase_invoices', 'other_items', 'invoices', 'bank', 'cash'], true) + ['accounting_document' => $options['accounting_document'] ?? [], 'viewer' => []];
         $size = fn (bool $worker): int => $service->prepare($this->supplier, $this->user(), $query, $access, null, forWorker: $worker, withPayments: true, funding: $funding)['bytes'];
         self::assertSame($size(false), $size(true), 'Velikost při spuštění a sestavení.');
 
         $jobs = $this->c->get(ImportJobRepository::class);
-        $id = $jobs->create($this->supplier, JournalDocumentPackageService::SOURCE, ['query' => $query, 'access' => $access, 'prepared_by' => 'Synthetic accountant', 'include_payments' => true]
+        $id = $jobs->create($this->supplier, JournalDocumentPackageService::SOURCE, ['query' => $query, 'access' => $access, 'prepared_by' => 'Synthetic accountant', 'include_payments' => true, 'merged_pdf' => $options['merged_pdf'] ?? false]
             + ($funding !== null ? ['funding' => $funding] : []), $this->user());
         $service->run($id);
         $job = $jobs->find($id, $this->supplier);
@@ -597,17 +757,18 @@ final class JointAllocationDocumentListTest extends TestCase
         $this->files[] = $path;
         $zip = new \ZipArchive();
         self::assertTrue($zip->open($path) === true);
-        $files = [];
+        $files = $this->contents = [];
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $name = (string) $zip->getNameIndex($i);
-            if ($name !== 'soupiska.xlsx') $files[] = substr($name, strpos($name, '/') + 1);
+            $this->contents[$name] = (string) $zip->getFromIndex($i);
+            if (str_contains($name, '/')) $files[] = substr($name, strpos($name, '/') + 1);
         }
-        sort($files);
-        $tmp = tempnam(sys_get_temp_dir(), 'alokace_') . '.xlsx';
-        file_put_contents($tmp, (string) $zip->getFromName('soupiska.xlsx'));
         $zip->close();
-        $data = IOFactory::load($tmp)->getSheet(0)->toArray();
-        @unlink($tmp);
+        ksort($this->contents);
+        self::assertSame([...(($options['merged_pdf'] ?? false) ? ['podklady.pdf'] : []), 'soupiska.xlsx'],
+            array_values(array_filter(array_keys($this->contents), static fn (string $name): bool => !str_contains($name, '/'))), 'Mimo složky dokladů je jen soupiska a sloučené PDF.');
+        sort($files);
+        $data = $this->book()->getSheet(0)->toArray();
         $rows = [];
         $column = false;
         foreach ($data as $row) {
@@ -632,15 +793,18 @@ final class JointAllocationDocumentListTest extends TestCase
         return $this->reader;
     }
 
-    /** @return array<string,int|string> rozpracovaný zdroj s jedním řádkem deníku */
-    private function grant(int $line, int $cents): array
+    /**
+     * @param list<array{line_id:int, amount_cents:int}> $others
+     * @return array<string,int|string> rozpracovaný zdroj s řádky deníku
+     */
+    private function grant(int $line, int $cents, array $others = []): array
     {
         $this->pdo->prepare("INSERT INTO clients(supplier_id, company_name, street, city, zip, country_id, main_email, language, currency_default_id, is_customer, is_vendor)
             SELECT ?, 'Synthetic provider', 'Test', 'Test', '10000', 203, 'provider@example.test', 'cs', id, 0, 1 FROM currencies WHERE code = 'CZK' ORDER BY id LIMIT 1")->execute([$this->supplier]);
         $work = $this->c->get(FundingWorkService::class);
         $source = $work->create($this->supplier, $this->period, ['provider_id' => (int) $this->pdo->lastInsertId(), 'kind' => 'operating_grant', 'title' => 'Synthetic grant', 'contract_ref' => 'SYN-1', 'budget_cents' => 2000000,
             'valid_from' => '2026-02-01', 'valid_to' => '2026-11-30', 'activity_kind_ids' => [], 'account_prefixes' => [], 'legacy_source_key' => null], $this->actor)['source']['id'];
-        $work->allocate($this->supplier, $this->period, $source, [['line_id' => $line, 'amount_cents' => $cents]], $this->actor);
+        $work->allocate($this->supplier, $this->period, $source, [['line_id' => $line, 'amount_cents' => $cents], ...$others], $this->actor);
         return ['basis' => FundingDocumentPackageSource::WORK, 'period_id' => $this->period, 'source_id' => (int) $source];
     }
 
@@ -682,7 +846,7 @@ final class JointAllocationDocumentListTest extends TestCase
     /** @return array{0:string,1:string,2:int} otisk, jméno v úložišti a velikost */
     private function store(DocumentStorage|JournalAttachmentStorage $storage, string $name): array
     {
-        $bytes = '%PDF-1.4 ' . $name;
+        $bytes = isset($this->pdfs[$name]) ? SyntheticPdf::build([$this->pdfs[$name]]) : '%PDF-1.4 ' . $name;
         $sha = hash('sha256', $bytes);
         $filename = substr($sha, 0, 8) . '-' . $name;
         $path = $storage->pathFor($this->supplier, $sha, $filename);
