@@ -49,7 +49,7 @@ import EnforcementBulkActivationPanel from '@/components/payroll/EnforcementBulk
 import EnforcementDocumentUpload from './EnforcementDocumentUpload.vue'
 import EnforcementTerminationNoticePanel from '@/pages/payroll/EnforcementTerminationNoticePanel.vue'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
-import { formatDate, formatDateTime, formatMoneyMinor as money } from '@/composables/useFormat'
+import { formatDate, formatDateTime, formatMoneyMinor as money, formatPeriod } from '@/composables/useFormat'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import ColumnPicker from '@/components/ui/ColumnPicker.vue'
@@ -1589,7 +1589,16 @@ onMounted(async () => {
           </section>
           <section class="rounded-lg border border-neutral-200 bg-surface p-4">
             <h3 class="font-medium text-neutral-900">{{ t('payroll.enforcement.ledger') }}</h3>
-            <dl v-if="detail.ledger.length" class="mt-3 space-y-2 text-sm"><div v-for="entry in detail.ledger" :key="entry.id" class="flex flex-wrap justify-between gap-2 border-b border-neutral-100 pb-2"><dt class="text-neutral-600">{{ t(`payroll.enforcement.ledger_kind.${entry.entry_kind}`) }}</dt><dd class="font-medium text-neutral-900">{{ money(entry.amount_minor_units) }}</dd></div></dl>
+            <dl v-if="detail.ledger.length" class="mt-3 space-y-2 text-sm">
+              <div v-for="entry in detail.ledger" :key="entry.id" class="flex flex-wrap justify-between gap-2 border-b border-neutral-100 pb-2" data-test="enforcement-ledger-entry">
+                <dt class="text-neutral-600">
+                  {{ t(`payroll.enforcement.ledger_kind.${entry.entry_kind}`) }}
+                  <span v-if="entry.period_start" class="text-neutral-500">· {{ formatPeriod(entry.period_start) }}</span>
+                  <span v-if="entry.is_superseded" class="block text-xs text-neutral-500">{{ t('payroll.enforcement.ledger_superseded') }}</span>
+                </dt>
+                <dd class="font-medium" :class="entry.is_superseded ? 'text-neutral-500 line-through' : 'text-neutral-900'">{{ money(entry.amount_minor_units) }}</dd>
+              </div>
+            </dl>
             <p v-else class="mt-3 text-sm text-neutral-500">{{ t('payroll.enforcement.no_ledger') }}</p>
           </section>
         </div>

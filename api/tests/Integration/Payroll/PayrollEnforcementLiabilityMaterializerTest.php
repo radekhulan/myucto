@@ -984,6 +984,20 @@ final class PayrollEnforcementLiabilityMaterializerTest extends TestCase
         self::assertSame('incoming', $decreaseRow['direction']);
         self::assertSame(350_00, $this->integerValue($decreaseRow, 'amount_minor'));
 
+        $withheld = array_values(array_filter(
+            $this->enforcement->findCase($this->supplierId, $caseId)['ledger'],
+            static fn (array $entry): bool => $entry['entry_kind'] === 'withheld',
+        ));
+        self::assertSame(
+            [[100_00, false], [450_00, true], [300_00, true]],
+            array_map(
+                static fn (array $entry): array => [$entry['amount_minor_units'], $entry['is_superseded']],
+                $withheld,
+            ),
+            'Pohyb nahrazené revize se v historii odliší, platí jen poslední schválená.',
+        );
+        self::assertCount(1, array_unique(array_column($withheld, 'period_start')));
+
         $this->expectException(\DomainException::class);
         $this->expectExceptionMessage('Příchozí opravný závazek');
         $this->batches->build(

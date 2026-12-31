@@ -137,12 +137,27 @@ describe('EmploymentTerminationPanel', () => {
     wrapper.unmount()
   })
 
-  it('hides certificate links without document access', async () => {
+  it('leads to the enforcement notice only when a case is running', async () => {
+    m.employmentTermination.mockResolvedValue({ ...overview(), enforcement_cases: 1 })
+    const running = mountPanel()
+    await flushPromises()
+    expect(running.get('[data-test="termination-enforcement-link"]').attributes('href'))
+      .toBe('/payroll/enforcement?person=20')
+    running.unmount()
+
+    m.employmentTermination.mockResolvedValue({ ...overview(), enforcement_cases: 0 })
+    const none = mountPanel()
+    await flushPromises()
+    expect(none.find('[data-test="termination-enforcement-link"]').exists()).toBe(false)
+    none.unmount()
+  })
+
+  it('hides certificate links without document access and the pension record from April 2026', async () => {
     m.employmentTermination.mockResolvedValue(overview())
     const wrapper = mountPanel(false)
     await flushPromises()
 
-    expect(wrapper.find('[data-test="termination-eldp-link"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="termination-eldp-link"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="termination-certificates-link"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="termination-tax-certificate-link"]').exists()).toBe(false)
     wrapper.unmount()

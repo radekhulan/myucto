@@ -394,7 +394,9 @@ onMounted(() => void load())
       <div v-if="data.employment.end_date" class="mt-4 rounded-md border border-neutral-200 bg-surface p-3" data-test="termination-follow-up">
         <h5 class="text-sm font-semibold text-neutral-900">{{ t('payroll.people.termination.follow_up.title') }}</h5>
         <div class="mt-3 flex flex-wrap gap-2">
+          <!-- U vztahů skončených od 1. 4. 2026 sestaví evidenční list ČSSZ z měsíčních hlášení. -->
           <RouterLink
+            v-if="data.employment.end_date < '2026-04-01'"
             :to="`/payroll/submissions/eldp?person=${data.employment.employee_id}&employment=${employmentId}&year=${data.employment.end_date.slice(0, 4)}`"
             :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']"
             data-test="termination-eldp-link"
@@ -419,6 +421,15 @@ onMounted(() => void load())
           >
             <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.link" /></svg>
             {{ t('payroll.people.termination.follow_up.tax_certificate') }}
+          </RouterLink>
+          <RouterLink
+            v-if="data.enforcement_cases"
+            :to="`/payroll/enforcement?person=${data.employment.employee_id}`"
+            :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']"
+            data-test="termination-enforcement-link"
+          >
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.link" /></svg>
+            {{ t('payroll.people.termination.follow_up.enforcement') }}
           </RouterLink>
         </div>
       </div>

@@ -7752,6 +7752,8 @@ export interface PayrollTerminationOverview {
     start_date: string
     end_date: string
   }
+  /** Běžící exekuční případy osoby, ke kterým se po skončení vystavuje oznámení (§ 295 odst. 2 o. s. ř.). */
+  enforcement_cases?: number
   termination: PayrollTerminationRecord | null
   derived: null | {
     regzec_reason_code: string

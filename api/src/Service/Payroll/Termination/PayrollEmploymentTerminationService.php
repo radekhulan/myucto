@@ -183,6 +183,8 @@ final class PayrollEmploymentTerminationService
                 'monthly_gross_minor' => $average['monthly_gross'],
                 'monthly_net_minor' => $average['monthly_net'],
             ],
+            'enforcement_cases' => $this->terminations
+                ->activeDeductions($supplierId, (int) $employment['employee_id'])['enforcement_cases'],
             'leave_settlement' => $leave,
             'severance' => $severance,
             'death' => $death,

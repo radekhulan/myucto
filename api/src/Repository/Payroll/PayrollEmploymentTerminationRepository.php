@@ -314,7 +314,7 @@ final class PayrollEmploymentTerminationRepository
             $stmt = $this->db->pdo()->prepare(
                 'SELECT COUNT(*) FROM payroll_enforcement_cases
                   WHERE supplier_id = ? AND employee_id = ?
-                    AND status NOT IN ("paid", "stopped")'
+                    AND status NOT IN ("paid", "stopped", "ended_at_payer")'
             );
             $stmt->execute([$supplierId, $employeeId]);
             $result['enforcement_cases'] = (int) $stmt->fetchColumn();

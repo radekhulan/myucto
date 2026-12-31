@@ -2463,10 +2463,26 @@ final class PayrollEnforcementRepository implements
     private function ledgerForCase(int $supplierId, int $caseId): array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT id, claim_id, month_result_id, entry_kind, amount_minor_units,
-                    actor_user_id, decision_event_id, created_at
-               FROM payroll_enforcement_ledger
-              WHERE supplier_id = ? AND case_id = ? ORDER BY id DESC'
+            'SELECT ledger.id, ledger.claim_id, ledger.month_result_id, ledger.entry_kind,
+                    ledger.amount_minor_units, ledger.actor_user_id, ledger.decision_event_id,
+                    ledger.created_at, month_result.period_start,
+                    EXISTS (
+                        SELECT 1
+                          FROM payroll_run_revisions own_revision
+                          JOIN payroll_run_revisions newer_revision
+                            ON newer_revision.supplier_id = own_revision.supplier_id
+                           AND newer_revision.run_id = own_revision.run_id
+                           AND newer_revision.revision_no > own_revision.revision_no
+                           AND newer_revision.status = "approved"
+                         WHERE own_revision.supplier_id = month_result.supplier_id
+                           AND own_revision.id = month_result.revision_id
+                    ) AS is_superseded
+               FROM payroll_enforcement_ledger ledger
+               JOIN payroll_enforcement_month_results month_result
+                 ON month_result.supplier_id = ledger.supplier_id
+                AND month_result.id = ledger.month_result_id
+              WHERE ledger.supplier_id = ? AND ledger.case_id = ?
+              ORDER BY month_result.period_start DESC, ledger.id DESC'
         );
         $stmt->execute([$supplierId, $caseId]);
         return array_map(static fn (array $row): array => self::castBooleansAndIntegers(
@@ -2475,7 +2491,7 @@ final class PayrollEnforcementRepository implements
                 'id', 'claim_id', 'month_result_id', 'amount_minor_units',
                 'actor_user_id', 'decision_event_id',
             ],
-            [],
+            ['is_superseded'],
         ), PayrollTimeValue::rows(
             $stmt->fetchAll(PDO::FETCH_ASSOC),
             'enforcement_ledger',

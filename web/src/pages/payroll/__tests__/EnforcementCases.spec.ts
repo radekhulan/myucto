@@ -298,6 +298,28 @@ describe('EnforcementCases', () => {
     m.recipients.mockResolvedValue([])
   })
 
+  it('v pohybech srážek uvede měsíc a odliší pohyb nahrazený opravou mzdy', async () => {
+    const entry = {
+      claim_id: 51, month_result_id: 1, entry_kind: 'withheld' as const, amount_minor_units: 370_900,
+      actor_user_id: null, decision_event_id: null, created_at: '2027-01-11 10:18:32', period_start: '2027-01-01',
+    }
+    m.detail.mockResolvedValue({
+      ...detailOf(summary()),
+      ledger: [{ ...entry, id: 2, is_superseded: false }, { ...entry, id: 1, is_superseded: true }],
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    await expandFirstCase(wrapper)
+
+    const rows = wrapper.findAll('[data-test="enforcement-ledger-entry"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('2027')
+    expect(rows[0].text()).not.toContain('payroll.enforcement.ledger_superseded')
+    expect(rows[1].text()).toContain('payroll.enforcement.ledger_superseded')
+    expect(rows[1].get('dd').classes()).toContain('line-through')
+    wrapper.unmount()
+  })
+
   it('shows documented parties and the immutable claim breakdown in the case detail', async () => {
     const claim = verifiedClaim()
     m.detail.mockResolvedValue({ ...detailOf(summary()), claims: [claim] })

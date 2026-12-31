@@ -157,6 +157,9 @@ export interface EnforcementLedgerEntry {
   actor_user_id: number | null
   decision_event_id: number | null
   created_at: string
+  period_start?: string
+  /** Pohyb revize mzdy, kterou nahradila pozdější schválená oprava. Do zůstatků se nepočítá. */
+  is_superseded?: boolean
 }
 
 export interface EnforcementCaseSummary {

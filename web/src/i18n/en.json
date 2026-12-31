@@ -10737,7 +10737,8 @@
           "title": "Follow-up actions after termination",
           "eldp": "Pension insurance record (ELDP)",
           "certificates": "Employment and Labour Office certificates",
-          "tax_certificate": "Taxable income certificate"
+          "tax_certificate": "Taxable income certificate",
+          "enforcement": "Notice to the court or bailiff (within a week)"
         },
         "subtitle": "How and why the employment ended is entered only here. The A2 deregistration and the Labour Office certificate are prefilled from it, and leave settlement and severance pay are created for the last payroll run.",
         "load_failed": "The termination could not be loaded.",
@@ -14450,7 +14451,7 @@
     "enforcement": {
       "title": "Deductions and enforcement",
       "subtitle": "Controlled evidence, claim priority, withheld amounts and remittance tracking.",
-      "security_hint": "Case numbers, bank accounts and legal documents belong in secure documents. This page only uses internal identifiers and verified facts.",
+      "security_hint": "Upload orders and other papers to Documents and only link them to the case. Enter the claims here, their ranking and what you have verified in the papers.",
       "bulk": {
         "title": "Awaiting verification: {count} cases, ready to start deductions: {ready}",
         "hint": "The payroll run does not deduct for a case in the Received state. For ready cases, one confirmation verifies the claims and evidence and starts the deductions; the decision is the order from which the court or executor was recorded. For the others the missing data is listed with a link to the case.",
@@ -14691,6 +14692,7 @@
       "no_events": "No status changes yet.",
       "ledger": "Deduction movements",
       "no_ledger": "Movements are created by the payroll period calculation.",
+      "ledger_superseded": "Replaced by a payroll correction, not included in the balances.",
       "month_evidence_title": "Monthly calculation evidence",
       "month_evidence_hint": "Evidence is versioned by employee and period; incomplete verification forces manual review.",
       "month_evidence_read_only": "You can view the monthly evidence but cannot save it — write access to enforcement is missing. Ask your administrator for it.",

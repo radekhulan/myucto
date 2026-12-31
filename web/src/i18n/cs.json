@@ -10737,7 +10737,8 @@
           "title": "Navazující úkony po skončení",
           "eldp": "Evidenční list důchodového pojištění (ELDP)",
           "certificates": "Potvrzení o zaměstnání a pro Úřad práce",
-          "tax_certificate": "Potvrzení o zdanitelných příjmech"
+          "tax_certificate": "Potvrzení o zdanitelných příjmech",
+          "enforcement": "Oznámení soudu nebo exekutorovi (do týdne)"
         },
         "subtitle": "Způsob a důvod skončení se zadává jen tady. Odsud se předvyplní odhláška A2 i potvrzení pro Úřad práce a založí se proplacení dovolené a odstupné do posledního běhu.",
         "load_failed": "Skončení vztahu se nepodařilo načíst.",
@@ -14450,7 +14451,7 @@
     "enforcement": {
       "title": "Srážky a exekuce",
       "subtitle": "Řízená evidence podkladů, pořadí pohledávek, sražených částek a jejich odeslání.",
-      "security_hint": "Čísla řízení, bankovní účty a právní dokumenty patří do zabezpečených dokumentů. Tato obrazovka pracuje jen s interními identifikátory a ověřenými skutečnostmi.",
+      "security_hint": "Rozhodnutí a další listiny nahrajte do Dokumentů a k případu je jen připojte. Sem zadávejte pohledávky, jejich pořadí a co jste v listinách ověřili.",
       "bulk": {
         "title": "Čeká na ověření: {count} případů, připraveno k zahájení srážek: {ready}",
         "hint": "Případ ve stavu Přijato mzdový běh nesráží. U připravených případů jedním potvrzením ověříte pohledávky a evidenci a zahájíte srážení; rozhodnutím je usnesení, ze kterého je zapsaný soud nebo exekutor. U ostatních je uvedeno, co chybí, a proklik do případu.",
@@ -14691,6 +14692,7 @@
       "no_events": "Zatím bez změny stavu.",
       "ledger": "Pohyby srážek",
       "no_ledger": "Pohyby vzniknou po výpočtu mzdového období.",
+      "ledger_superseded": "Nahrazeno opravou mzdy, do zůstatků se nepočítá.",
       "month_evidence_title": "Měsíční podklady výpočtu",
       "month_evidence_hint": "Podklady jsou verzované po zaměstnanci a období; bez úplného ověření výpočet skončí ruční kontrolou.",
       "month_evidence_read_only": "Měsíční podklady si můžete prohlédnout, ale uložit je nejde - chybí právo zápisu do exekucí. Požádejte o něj správce.",
