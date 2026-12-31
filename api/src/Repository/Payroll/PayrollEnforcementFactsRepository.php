@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use PDO;
 
 /** MZ-14-W01/W02 — immutable legal facts kept outside the calculation aggregate. */
@@ -196,23 +197,24 @@ final class PayrollEnforcementFactsRepository
     }
 
     /**
-     * New activation is intentionally fail-closed. Legacy cases can stay as
-     * historical evidence, but nobody may attest their recipient by setting a
-     * boolean: a current authority, beneficiary and documented instruction are
-     * all required.
+     * Plátce sráží od doručení nařízení (§ 282 o. s. ř.) a sražené peníze drží,
+     * dokud neví, komu a kam je poslat. K zahájení proto stačí doložené strany
+     * případu; účet příjemce hlídá až {@see assertLegalRecipientReadyForActivation()}.
+     *
+     * @return array<string,int>
      */
-    public function assertLegalRecipientReadyForActivation(
+    public function assertLegalPartiesReadyForWithholding(
         int $supplierId,
         int $caseId,
         string $effectiveOn,
-    ): void {
+    ): array {
         $this->caseExists($supplierId, $caseId, true);
         $roles = $this->currentPartyRoles($supplierId, $caseId, $effectiveOn);
         if (!isset($roles['beneficiary'])
             || (!isset($roles['court']) && !isset($roles['executor']))) {
             throw new \InvalidArgumentException(
-                'Aktivace vyžaduje aktuální doložený soud nebo exekutora a oprávněného '
-                . 'k datu účinnosti případu ' . $effectiveOn . '. '
+                'Zahájení srážek vyžaduje doložený soud nebo exekutora a oprávněného '
+                . 'k datu účinnosti případu ' . PayrollOpenAgreements::czechDate($effectiveOn) . '. '
                 . $this->laterRevisionHint(
                     'payroll_enforcement_case_parties',
                     $supplierId,
@@ -223,6 +225,20 @@ final class PayrollEnforcementFactsRepository
                 ),
             );
         }
+
+        return $roles;
+    }
+
+    /**
+     * Odesílání příjemci: vedle stran případu i doložená instrukce k ověřenému účtu.
+     * Příjemce nejde ověřit jen zaškrtnutím.
+     */
+    public function assertLegalRecipientReadyForActivation(
+        int $supplierId,
+        int $caseId,
+        string $effectiveOn,
+    ): void {
+        $roles = $this->assertLegalPartiesReadyForWithholding($supplierId, $caseId, $effectiveOn);
         $instruction = $this->currentRecipientInstruction(
             $supplierId,
             $caseId,
@@ -230,8 +246,8 @@ final class PayrollEnforcementFactsRepository
         );
         if ($instruction === null) {
             throw new \InvalidArgumentException(
-                'Aktivace vyžaduje doloženou instrukci příjemce k ověřenému účtu '
-                . 'k datu účinnosti případu ' . $effectiveOn . '. '
+                'Odesílání příjemci vyžaduje doloženou platební instrukci k ověřenému účtu '
+                . 'k datu účinnosti případu ' . PayrollOpenAgreements::czechDate($effectiveOn) . '. '
                 . $this->laterRevisionHint(
                     'payroll_enforcement_recipient_instructions',
                     $supplierId,
@@ -299,11 +315,11 @@ final class PayrollEnforcementFactsRepository
         $stmt->execute([$supplierId, $caseId, $effectiveOn]);
         $earliest = $stmt->fetchColumn();
         if (!is_string($earliest) || $earliest === '') {
-            return 'Doplňte ' . $subject . ' s účinností nejpozději od ' . $effectiveOn . '.';
+            return 'Doplňte ' . $subject . ' s účinností nejpozději od ' . PayrollOpenAgreements::czechDate($effectiveOn) . '.';
         }
 
-        return $found . ' (' . $earliest . '). Záznamy jsou nepřepisovatelné; '
-            . 'přidejte novou revizi s účinností od ' . $effectiveOn
+        return $found . ' (' . PayrollOpenAgreements::czechDate($earliest) . '). Záznamy jsou nepřepisovatelné; '
+            . 'přidejte novou revizi s účinností od ' . PayrollOpenAgreements::czechDate($effectiveOn)
             . ', nebo opravte datum účinnosti případu.';
     }
 

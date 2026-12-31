@@ -505,6 +505,24 @@ describe('EnforcementCases', () => {
     wrapper.unmount()
   })
 
+  it('před zahájením srážek vede na doplnění chybějící strany případu', async () => {
+    const received = summary({ status: 'received', evidence_complete: true })
+    m.casesPage.mockResolvedValue(page([received]))
+    m.detail.mockResolvedValue({ ...detailOf(received), claims: [verifiedClaim()] })
+    const wrapper = mountPage()
+    await flushPromises()
+    await expandFirstCase(wrapper)
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="enforcement-next-step"]').text())
+      .toContain('payroll.enforcement.next_steps.add_parties.title')
+    await wrapper.get('[data-test="enforcement-next-step-action"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="enforcement-legal-facts"]').text())
+      .toContain('payroll.enforcement.legal_facts.party_name')
+    wrapper.unmount()
+  })
+
   it('nechá datum doručení při zakládání opravit před uložením', async () => {
     const unused = summary({ claim_count: 0, outstanding_minor_units: 0 })
     m.casesPage.mockResolvedValue(page([unused]))

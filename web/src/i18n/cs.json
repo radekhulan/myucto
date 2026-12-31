@@ -6295,7 +6295,7 @@
       "calculation_warnings_link": "Varování při výpočtu ({count})",
       "calculation_warnings_hide": "Skrýt varování při výpočtu",
       "calculation_warnings_hint": "Varování jste odsouhlasili schválením běhu. Blokující chyby se ukazují dál.",
-      "hide_warning_people": "Skrýt pro všech {count} osob | Skrýt u této osoby | Skrýt pro všech {count} osob",
+      "hide_warning_people": "Skrýt pro všech {count} osob | Skrýt u této osoby | Skrýt pro všechny {count} osoby | Skrýt pro všech {count} osob",
       "hide_warning_type": "Skrýt tento typ ve firmě",
       "hide_warning_done": "Varování je skryté. Obnovit ho můžete v Nastavení mezd → Skrytá varování.",
       "validation_scope": {
@@ -11001,7 +11001,7 @@
         }
       },
       "relations": {
-        "employment": "Pracovní poměr (mimo výkon funkce)",
+        "employment": "Pracovní poměr",
         "small_scale_employment": "Zaměstnání malého rozsahu",
         "dpp": "Dohoda o provedení práce",
         "dpc": "Dohoda o pracovní činnosti",
@@ -14406,7 +14406,7 @@
           "claims": "chybí pohledávka",
           "order_issued_on": "chybí datum vydání usnesení u pohledávky",
           "priority_date": "chybí datum pořadí pohledávky",
-          "legal_parties": "chybí doložený soud nebo exekutor, oprávněný a instrukce příjemce (Právní skutečnosti)"
+          "legal_parties": "chybí doložený soud nebo exekutor a oprávněný (Strany případu)"
         }
       },
       "load_failed": "Případy srážek se nepodařilo načíst.",
@@ -14560,6 +14560,11 @@
           "hint": "V části Ověření podkladů potvrďte úplnost listin. Příjemce lze ověřit později; do té doby se sražené peníze bezpečně deponují.",
           "action": "Ověřit podklady"
         },
+        "add_parties": {
+          "title": "Doplňte strany případu",
+          "hint": "Zapište soud nebo exekutora a oprávněného podle doručeného rozhodnutí. Účet příjemce můžete doplnit později, do té doby zůstanou sražené částky v depozitu.",
+          "action": "Přidat stranu případu"
+        },
         "start_withholding": {
           "title": "Zahajte srážení",
           "hint": "Pohledávky i podklady jsou připravené. Vyberte ověřené rozhodnutí; do povolení příjemce zůstanou částky v depozitu.",
@@ -14567,7 +14572,7 @@
         },
         "verify_recipient": {
           "title": "Ověřte příjemce a jeho účet",
-          "hint": "Srážky už probíhají, ale peníze zůstávají v depozitu. Vyberte účet z katalogu a potvrďte ověření příjemce.",
+          "hint": "Srážky už probíhají, ale peníze zůstávají v depozitu. Přidejte platební instrukci příjemce, vyberte jeho účet a potvrďte ověření.",
           "action": "Ověřit příjemce"
         },
         "authorize_remittance": {
@@ -14597,6 +14602,9 @@
       "recipient_verified": "Příjemce platby je ověřený",
       "decision_document": "Ověřené rozhodnutí v Dokumentech",
       "decision_document_search": "Hledejte podle názvu dokumentu",
+      "document_upload": "Nahrát dokument",
+      "document_upload_hint": "Rozhodnutí ještě není v Dokumentech? Nahrajte ho rovnou odsud.",
+      "document_upload_failed": "Dokument se nepodařilo nahrát. Zkuste to znovu nebo ho nahrajte v Dokumentech.",
       "transition_reason": "Důvod změny",
       "apply_transition": "Provést změnu",
       "open_decision_document": "Otevřít rozhodnutí",

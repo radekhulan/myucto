@@ -831,8 +831,18 @@ final class PayrollEnforcementRepository implements
             $from = EnforcementCaseStatus::from(
                 PayrollTimeValue::string($case['status'] ?? null, 'status'),
             );
+            if ($command === EnforcementCaseCommand::MarkFinal) {
+                (new PayrollEnforcementFactsRepository($this->db))
+                    ->assertLegalPartiesReadyForWithholding(
+                        $supplierId,
+                        $caseId,
+                        PayrollTimeValue::string(
+                            $case['effective_from'] ?? null,
+                            'effective_from',
+                        ),
+                    );
+            }
             if (in_array($command, [
-                EnforcementCaseCommand::MarkFinal,
                 EnforcementCaseCommand::AuthorizeRemittance,
                 EnforcementCaseCommand::ResumeRemittance,
             ], true)) {

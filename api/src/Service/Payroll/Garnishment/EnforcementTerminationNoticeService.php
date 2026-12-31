@@ -207,9 +207,15 @@ final class EnforcementTerminationNoticeService
         $employments = $employmentStmt->fetchAll(PDO::FETCH_ASSOC);
         foreach ($employments as $employment) {
             if ((int) $employment['running'] === 1) {
+                $anotherEnded = array_any(
+                    $employments,
+                    static fn (array $item): bool => (int) $item['running'] !== 1 && $item['end_date'] !== null,
+                );
                 throw new \DomainException(
-                    'Zaměstnanec u vás stále pracuje v jiném vztahu; srážky pokračují '
-                    . 'a oznámení podle § 295 odst. 2 o. s. ř. se nepodává.',
+                    ($anotherEnded
+                        ? 'Zaměstnanec u vás dál pracuje v jiném vztahu, '
+                        : 'Zaměstnanec u vás stále pracuje, ')
+                    . 'srážky pokračují. Oznámení podle § 295 odst. 2 o. s. ř. se vystaví až po skončení posledního vztahu.',
                 );
             }
         }

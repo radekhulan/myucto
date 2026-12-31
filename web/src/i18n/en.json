@@ -11001,7 +11001,7 @@
         }
       },
       "relations": {
-        "employment": "Employment (outside statutory office)",
+        "employment": "Employment",
         "small_scale_employment": "Small-scale employment",
         "dpp": "Agreement to perform work",
         "dpc": "Agreement to complete a job",
@@ -14406,7 +14406,7 @@
           "claims": "no claim",
           "order_issued_on": "claim order issue date missing",
           "priority_date": "claim priority date missing",
-          "legal_parties": "documented court or executor, beneficiary and recipient instruction missing (Legal facts)"
+          "legal_parties": "documented court or executor and beneficiary missing (Case parties)"
         }
       },
       "load_failed": "Deduction cases could not be loaded.",
@@ -14560,6 +14560,11 @@
           "hint": "Confirm the documents are complete in Evidence verification. The recipient may be verified later; until then withheld funds remain safely on hold.",
           "action": "Verify evidence"
         },
+        "add_parties": {
+          "title": "Add the case parties",
+          "hint": "Record the court or enforcement officer and the beneficiary from the delivered decision. The recipient account can follow later; withheld amounts stay on deposit until then.",
+          "action": "Add case party"
+        },
         "start_withholding": {
           "title": "Start withholding",
           "hint": "The claims and evidence are ready. Select a verified decision; funds remain on hold until the recipient is authorized.",
@@ -14567,7 +14572,7 @@
         },
         "verify_recipient": {
           "title": "Verify the recipient and account",
-          "hint": "Withholding is active, but funds remain on hold. Select an account from the catalogue and confirm the recipient verification.",
+          "hint": "Withholding is active, but funds remain on hold. Add the recipient payment instruction, select the account and confirm the verification.",
           "action": "Verify recipient"
         },
         "authorize_remittance": {
@@ -14597,6 +14602,9 @@
       "recipient_verified": "Payment recipient is verified",
       "decision_document": "Verified decision in Documents",
       "decision_document_search": "Search by document title",
+      "document_upload": "Upload document",
+      "document_upload_hint": "The decision is not in Documents yet? Upload it right here.",
+      "document_upload_failed": "The document could not be uploaded. Try again or upload it in Documents.",
       "transition_reason": "Reason for change",
       "apply_transition": "Apply change",
       "open_decision_document": "Open decision",

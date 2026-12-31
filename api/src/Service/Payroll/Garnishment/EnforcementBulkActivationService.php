@@ -39,7 +39,7 @@ final readonly class EnforcementBulkActivationService
     /**
      * @return list<array{
      *   case_id:int,row_version:int,employee_id:int,employee_name:string,case_key:string,
-     *   effective_from:string,claim_count:int,missing:list<string>,legal_message:?string,
+     *   effective_from:string,claim_count:int,missing:list<string>,legal_message:?string,recipient_ready:bool,
      *   decision_document_id:?int
      * }>
      */
@@ -77,9 +77,15 @@ final readonly class EnforcementBulkActivationService
                 $missing[] = 'priority_date';
             }
             $legalMessage = null;
+            $recipientReady = false;
+            $facts = new PayrollEnforcementFactsRepository($this->db);
             try {
-                (new PayrollEnforcementFactsRepository($this->db))
-                    ->assertLegalRecipientReadyForActivation($supplierId, $caseId, $effectiveFrom);
+                $facts->assertLegalPartiesReadyForWithholding($supplierId, $caseId, $effectiveFrom);
+                try {
+                    $facts->assertLegalRecipientReadyForActivation($supplierId, $caseId, $effectiveFrom);
+                    $recipientReady = true;
+                } catch (\InvalidArgumentException|\DomainException) {
+                }
             } catch (\InvalidArgumentException|\DomainException $e) {
                 $legalMessage = $e->getMessage();
                 $missing[] = 'legal_parties';
@@ -98,6 +104,7 @@ final readonly class EnforcementBulkActivationService
                 'claim_count' => (int) $case['claim_count'],
                 'missing' => $missing,
                 'legal_message' => $legalMessage,
+                'recipient_ready' => $recipientReady,
                 'decision_document_id' => $document === null ? null : $document['id'],
             ];
         }
@@ -141,7 +148,7 @@ final readonly class EnforcementBulkActivationService
             try {
                 $this->verifyClaims($supplierId, $caseId);
                 $version = $this->caseVersion($supplierId, $caseId);
-                $case = $this->repository->updateCaseEvidence($supplierId, $caseId, true, true, $version, $userId);
+                $case = $this->repository->updateCaseEvidence($supplierId, $caseId, true, $row['recipient_ready'], $version, $userId);
                 $document = $this->decisionDocument($supplierId, $caseId, $row['effective_from'])
                     ?? throw new \DomainException('Usnesení případu není dostupné.');
                 $this->repository->transition(

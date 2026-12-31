@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import EnforcementDocumentUpload from './EnforcementDocumentUpload.vue'
 import { documentsApi, type DocItem } from '@/api/documents'
 import type { PayrollInstitutionAccount } from '@/api/payroll'
 import {
@@ -31,9 +32,16 @@ const props = defineProps<{
   claims: EnforcementClaim[]
   canWrite: boolean
   canReadDocuments: boolean
+  canUploadDocuments?: boolean
   recipientAccounts: PayrollInstitutionAccount[]
 }>()
 
+const emit = defineEmits<{
+  /** Strana, bez které nejde k datu účinnosti případu zahájit srážení. */
+  'missing-party': [role: EnforcementCaseParty['party_role'] | null]
+}>()
+
+const root = ref<HTMLElement | null>(null)
 const { t } = useI18n()
 const toast = useToast()
 const loading = ref(true)
@@ -87,6 +95,18 @@ const latestParties = computed(() => partyRoles.map((role) => ({
     .filter(item => item.party_role === role && item.effective_from <= currentDate)
     .sort((left, right) => right.revision_no - left.revision_no)[0] ?? null,
 })))
+
+watch([parties, loading, loadFailed, () => props.caseEffectiveFrom], () => {
+  if (loading.value || loadFailed.value) {
+    emit('missing-party', null)
+    return
+  }
+  const known = (role: EnforcementCaseParty['party_role']) => parties.value
+    .some(item => item.party_role === role && item.effective_from <= props.caseEffectiveFrom)
+  emit('missing-party', !known('court') && !known('executor')
+    ? 'executor'
+    : known('beneficiary') ? null : 'beneficiary')
+}, { immediate: true })
 
 const recipientPartyOptions = computed(() => (['executor', 'beneficiary'] as const)
   .map((role) => [...parties.value]
@@ -281,6 +301,14 @@ function openPartyForm(role: EnforcementCaseParty['party_role'] = 'executor') {
   resetDocument()
 }
 
+async function startParty(role: EnforcementCaseParty['party_role']) {
+  openPartyForm(role)
+  await nextTick()
+  root.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+}
+
+defineExpose({ startParty })
+
 function openBreakdownForm(claim: EnforcementClaim) {
   showPartyForm.value = false
   showRecipientInstructionForm.value = false
@@ -387,7 +415,7 @@ onMounted(load)
 </script>
 
 <template>
-  <section data-test="enforcement-legal-facts" class="rounded-lg border border-neutral-200 bg-surface p-4">
+  <section ref="root" data-test="enforcement-legal-facts" class="rounded-lg border border-neutral-200 bg-surface p-4">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div class="max-w-3xl">
         <h3 class="font-medium text-neutral-900">{{ t('payroll.enforcement.legal_facts.title') }}</h3>
@@ -442,7 +470,7 @@ onMounted(load)
           <label class="text-xs font-medium text-neutral-600">{{ t('payroll.enforcement.legal_facts.effective_from') }}<DateInput v-model="party.effective_from" required class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" /></label>
           <label class="text-xs font-medium text-neutral-600 sm:col-span-2">{{ t('payroll.enforcement.legal_facts.party_name') }}<input v-model="party.party_name" required maxlength="255" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm"></label>
           <label class="text-xs font-medium text-neutral-600 sm:col-span-2">{{ t('payroll.enforcement.legal_facts.party_reference') }}<input v-model="party.party_reference" maxlength="128" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm"></label>
-          <label class="relative text-xs font-medium text-neutral-600 sm:col-span-2">{{ t('payroll.enforcement.legal_facts.source_document') }}<input v-model="documentQuery" :readonly="selectedDocument !== null" required type="search" autocomplete="off" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 pr-9 text-sm" :placeholder="t('payroll.enforcement.legal_facts.document_search')"><button v-if="selectedDocument" type="button" class="cursor-pointer absolute right-2 top-7 rounded p-1 text-neutral-400 hover:text-danger-600" :title="t('common.remove')" @click="resetDocument"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg></button><ul v-if="documentCandidates.length" class="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border border-neutral-200 bg-surface shadow-lg"><li v-for="document in documentCandidates" :key="document.id"><button type="button" class="cursor-pointer flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-payroll-50" @click="selectDocument(document)"><span class="truncate">{{ document.title }}</span><span class="shrink-0 text-xs uppercase text-neutral-400">{{ document.doc_type }}</span></button></li></ul></label>
+          <div class="sm:col-span-2"><label class="relative block text-xs font-medium text-neutral-600">{{ t('payroll.enforcement.legal_facts.source_document') }}<input v-model="documentQuery" :readonly="selectedDocument !== null" required type="search" autocomplete="off" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 pr-9 text-sm" :placeholder="t('payroll.enforcement.legal_facts.document_search')"><button v-if="selectedDocument" type="button" class="cursor-pointer absolute right-2 top-7 rounded p-1 text-neutral-400 hover:text-danger-600" :title="t('common.remove')" @click="resetDocument"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg></button><ul v-if="documentCandidates.length" class="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border border-neutral-200 bg-surface shadow-lg"><li v-for="document in documentCandidates" :key="document.id"><button type="button" class="cursor-pointer flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-payroll-50" @click="selectDocument(document)"><span class="truncate">{{ document.title }}</span><span class="shrink-0 text-xs uppercase text-neutral-400">{{ document.doc_type }}</span></button></li></ul></label><EnforcementDocumentUpload v-if="canUploadDocuments && !selectedDocument" @uploaded="selectDocument" /></div>
         </div>
         <div class="mt-4 flex flex-wrap items-center justify-end gap-2"><p v-if="partyBlockedReason" :class="[BTN_DISABLED_NOTE, 'mr-auto']" data-test="party-blocked">{{ partyBlockedReason }}</p><button type="button" :class="btnOutline('neutral')" @click="closeForms"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg>{{ t('common.cancel') }}</button><button type="submit" :class="btnFilled('primary')" :disabled="saving || !canSubmitParty" :title="disabledTitle(!canSubmitParty, partyBlockedReason)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.check" /></svg>{{ t('common.save') }}</button></div>
       </form>
@@ -490,7 +518,7 @@ onMounted(load)
           <label class="text-xs font-medium text-neutral-600">{{ t('payroll.enforcement.legal_facts.effective_from') }}<DateInput v-model="recipientInstruction.effective_from" required class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" /></label>
           <label class="text-xs font-medium text-neutral-600">{{ t('payroll.enforcement.legal_facts.recipient_party') }}<select v-model="recipientInstruction.recipient_party_id" required class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" data-test="recipient-instruction-party"><option :value="null" disabled>{{ t('payroll.enforcement.legal_facts.recipient_party_placeholder') }}</option><option v-for="partyOption in recipientPartyOptions" :key="partyOption.id" :value="partyOption.id">{{ partyOption.party_name }} · {{ t(`payroll.enforcement.legal_facts.roles.${partyOption.party_role}`) }}</option></select></label>
           <label class="text-xs font-medium text-neutral-600 sm:col-span-2">{{ t('payroll.enforcement.legal_facts.recipient_account') }}<select v-model="recipientInstruction.payment_account_id" required class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" data-test="recipient-instruction-account"><option :value="null" disabled>{{ t('payroll.enforcement.legal_facts.recipient_account_placeholder') }}</option><option v-for="account in effectiveRecipientAccounts" :key="account.id" :value="account.id">{{ recipientAccountLabel(account) }}</option></select><span v-if="effectiveRecipientAccounts.length === 0" class="mt-1 block text-xs font-normal text-warning-700">{{ t('payroll.enforcement.legal_facts.recipient_account_not_effective') }}</span></label>
-          <label class="relative text-xs font-medium text-neutral-600 sm:col-span-2">{{ t('payroll.enforcement.legal_facts.source_document') }}<input v-model="documentQuery" :readonly="selectedDocument !== null" required type="search" autocomplete="off" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 pr-9 text-sm" :placeholder="t('payroll.enforcement.legal_facts.document_search')" data-test="recipient-instruction-document"><button v-if="selectedDocument" type="button" class="cursor-pointer absolute right-2 top-7 rounded p-1 text-neutral-400 hover:text-danger-600" :title="t('common.remove')" @click="resetDocument"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg></button><ul v-if="documentCandidates.length" class="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border border-neutral-200 bg-surface shadow-lg"><li v-for="document in documentCandidates" :key="document.id"><button type="button" :data-test="`recipient-instruction-document-${document.id}`" class="cursor-pointer flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-payroll-50" @click="selectDocument(document)"><span class="truncate">{{ document.title }}</span><span class="shrink-0 text-xs uppercase text-neutral-400">{{ document.doc_type }}</span></button></li></ul></label>
+          <div class="sm:col-span-2"><label class="relative block text-xs font-medium text-neutral-600">{{ t('payroll.enforcement.legal_facts.source_document') }}<input v-model="documentQuery" :readonly="selectedDocument !== null" required type="search" autocomplete="off" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 pr-9 text-sm" :placeholder="t('payroll.enforcement.legal_facts.document_search')" data-test="recipient-instruction-document"><button v-if="selectedDocument" type="button" class="cursor-pointer absolute right-2 top-7 rounded p-1 text-neutral-400 hover:text-danger-600" :title="t('common.remove')" @click="resetDocument"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg></button><ul v-if="documentCandidates.length" class="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border border-neutral-200 bg-surface shadow-lg"><li v-for="document in documentCandidates" :key="document.id"><button type="button" :data-test="`recipient-instruction-document-${document.id}`" class="cursor-pointer flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-payroll-50" @click="selectDocument(document)"><span class="truncate">{{ document.title }}</span><span class="shrink-0 text-xs uppercase text-neutral-400">{{ document.doc_type }}</span></button></li></ul></label><EnforcementDocumentUpload v-if="canUploadDocuments && !selectedDocument" @uploaded="selectDocument" /></div>
           <label class="text-xs font-medium text-neutral-600 sm:col-span-2">{{ t('payroll.enforcement.legal_facts.change_reason') }}<textarea v-model="recipientInstruction.change_reason" rows="2" maxlength="500" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" data-test="recipient-instruction-reason" /></label>
         </div>
         <div class="mt-4 flex flex-wrap items-center justify-end gap-2"><p v-if="recipientInstructionBlockedReason" :class="[BTN_DISABLED_NOTE, 'mr-auto']" data-test="recipient-instruction-blocked">{{ recipientInstructionBlockedReason }}</p><button type="button" :class="btnOutline('neutral')" @click="closeForms"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg>{{ t('common.cancel') }}</button><button type="submit" :class="btnFilled('primary')" :disabled="saving || !canSubmitRecipientInstruction" :title="disabledTitle(!canSubmitRecipientInstruction, recipientInstructionBlockedReason)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.check" /></svg>{{ t('common.save') }}</button></div>
@@ -520,7 +548,7 @@ onMounted(load)
       <form v-if="selectedClaim" data-test="enforcement-breakdown-form" class="mt-4 rounded-md border border-primary-200 bg-primary-50 p-4" @submit.prevent="appendBreakdown">
         <div class="grid grid-cols-2 gap-3 lg:grid-cols-4"><label v-for="field in (['principal','interest','costs','maintenance'] as const)" :key="field" class="text-xs font-medium text-neutral-600">{{ t(`payroll.enforcement.legal_facts.${field}`) }}<input v-model="breakdown[field]" inputmode="decimal" :placeholder="t('payroll.enforcement.legal_facts.zero_placeholder')" :data-test="`breakdown-${field}`" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm"></label></div>
         <div class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm" :class="breakdownMatches ? 'border-success-200 bg-success-50 text-success-700' : 'border-warning-200 bg-warning-50 text-warning-700'"><span>{{ t('payroll.enforcement.legal_facts.entered_total') }}: {{ breakdownTotal === null ? '—' : money(breakdownTotal) }}</span><span>{{ t('payroll.enforcement.legal_facts.required_total') }}: {{ money(selectedClaim.outstanding_minor_units) }}</span></div>
-        <div class="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2"><label class="text-xs font-medium text-neutral-600">{{ t('payroll.enforcement.legal_facts.change_reason') }}<textarea v-model="breakdown.change_reason" maxlength="500" rows="2" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" /></label><label class="relative text-xs font-medium text-neutral-600">{{ t('payroll.enforcement.legal_facts.source_document') }}<input v-model="documentQuery" :readonly="selectedDocument !== null" required type="search" autocomplete="off" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 pr-9 text-sm" :placeholder="t('payroll.enforcement.legal_facts.document_search')"><button v-if="selectedDocument" type="button" class="cursor-pointer absolute right-2 top-7 rounded p-1 text-neutral-400 hover:text-danger-600" :title="t('common.remove')" @click="resetDocument"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg></button><ul v-if="documentCandidates.length" class="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border border-neutral-200 bg-surface shadow-lg"><li v-for="document in documentCandidates" :key="document.id"><button type="button" class="cursor-pointer flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-payroll-50" @click="selectDocument(document)"><span class="truncate">{{ document.title }}</span><span class="shrink-0 text-xs uppercase text-neutral-400">{{ document.doc_type }}</span></button></li></ul></label></div>
+        <div class="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2"><label class="text-xs font-medium text-neutral-600">{{ t('payroll.enforcement.legal_facts.change_reason') }}<textarea v-model="breakdown.change_reason" maxlength="500" rows="2" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" /></label><div><label class="relative block text-xs font-medium text-neutral-600">{{ t('payroll.enforcement.legal_facts.source_document') }}<input v-model="documentQuery" :readonly="selectedDocument !== null" required type="search" autocomplete="off" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 pr-9 text-sm" :placeholder="t('payroll.enforcement.legal_facts.document_search')"><button v-if="selectedDocument" type="button" class="cursor-pointer absolute right-2 top-7 rounded p-1 text-neutral-400 hover:text-danger-600" :title="t('common.remove')" @click="resetDocument"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg></button><ul v-if="documentCandidates.length" class="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border border-neutral-200 bg-surface shadow-lg"><li v-for="document in documentCandidates" :key="document.id"><button type="button" class="cursor-pointer flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-payroll-50" @click="selectDocument(document)"><span class="truncate">{{ document.title }}</span><span class="shrink-0 text-xs uppercase text-neutral-400">{{ document.doc_type }}</span></button></li></ul></label><EnforcementDocumentUpload v-if="canUploadDocuments && !selectedDocument" @uploaded="selectDocument" /></div></div>
         <div class="mt-4 flex flex-wrap items-center justify-end gap-2"><p v-if="breakdownBlockedReason" :class="[BTN_DISABLED_NOTE, 'mr-auto']" data-test="breakdown-blocked">{{ breakdownBlockedReason }}</p><button type="button" :class="btnOutline('neutral')" @click="closeForms"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg>{{ t('common.cancel') }}</button><button type="submit" :class="btnFilled('primary')" :disabled="saving || !canSubmitBreakdown" :title="disabledTitle(!canSubmitBreakdown, breakdownBlockedReason)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.check" /></svg>{{ t('common.save') }}</button></div>
       </form>
 

@@ -54,7 +54,9 @@ final class PayrollEnforcementEmploymentExitFlowTest extends TestCase
         $enforcement = $this->service(PayrollEnforcementRepository::class);
 
         // Dokud poměr trvá, oznámení se nevystavuje.
-        self::assertNotNull($notices->overview($this->supplierId, $caseId)['blocked_reason']);
+        $blocked = (string) $notices->overview($this->supplierId, $caseId)['blocked_reason'];
+        self::assertStringContainsString('stále pracuje', $blocked);
+        self::assertStringNotContainsString('jiném vztahu', $blocked);
 
         $this->endEmployment('2026-06-30');
         // Kontakt vystavitele mzdových dokumentů (patička oznámení).
