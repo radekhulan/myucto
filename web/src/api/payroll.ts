@@ -170,6 +170,7 @@ export type PayrollPersonDataGapKey =
   | 'birth_date'
   | 'tax_declaration'
   | 'tax_declaration_signed_on'
+  | 'health_insurance_number'
   | 'jmhz_person_identifier'
   | 'jmhz_employment_identifier'
   | 'jmhz_activity_code'

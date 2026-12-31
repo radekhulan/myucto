@@ -9050,6 +9050,7 @@
       },
       "data_gap": {
         "tax_declaration_signed_on": "taxpayer declaration signature date",
+        "health_insurance_number": "health insurance number",
         "jmhz_person_identifier": "personal identifier OIC / IK MPSV (assigned by the social security administration)",
         "jmhz_employment_identifier": "employment identifier ID PPV (assigned by the social security administration)",
         "jmhz_activity_code": "activity type for the social security administration",
@@ -9078,6 +9079,7 @@
         "citizenship": "More details → Identity → Employee registration data",
         "birth_date": "More details → Identity → Employee registration data",
         "tax_declaration": "Statutory evidence → Taxpayer declaration",
+        "health_insurance_number": "Other data → Contacts → Identifiers, type “Health insurance number”; copy it from the insurance card",
         "jmhz_person_identifier": "Employment relationships → relationship card → CSSA identifiers assigned for JMHZ",
         "jmhz_employment_identifier": "Employment relationships → relationship card → CSSA identifiers assigned for JMHZ",
         "jmhz_activity_code": "Employment relationships → relationship card, Activity type field"
@@ -9106,6 +9108,7 @@
         "citizenship": "Next step: add the citizenship.",
         "birth_date": "Next step: add the date of birth.",
         "tax_declaration": "Next step: decide the taxpayer declaration.",
+        "health_insurance_number": "Next step: add the health insurance number.",
         "jmhz_person_identifier": "Next step: add the OIC / MPSV ID assigned by the CSSA.",
         "jmhz_employment_identifier": "Next step: add the employment ID PPV assigned by the CSSA.",
         "jmhz_activity_code": "Next step: choose the activity type for the CSSA.",
@@ -9123,6 +9126,7 @@
           "citizenship": "Add citizenship",
           "birth_date": "Add date of birth",
           "tax_declaration": "Add declaration",
+          "health_insurance_number": "Add insurance number",
           "jmhz_person_identifier": "Add OIC",
           "jmhz_employment_identifier": "Add ID PPV",
           "jmhz_activity_code": "Choose activity type",

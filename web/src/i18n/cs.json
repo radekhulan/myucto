@@ -9050,6 +9050,7 @@
       },
       "data_gap": {
         "tax_declaration_signed_on": "datum podpisu prohlášení poplatníka",
+        "health_insurance_number": "číslo pojištěnce zdravotní pojišťovny",
         "jmhz_person_identifier": "OIČ / IK MPSV osoby (přiděluje ČSSZ)",
         "jmhz_employment_identifier": "ID PPV pracovního vztahu (přiděluje ČSSZ)",
         "jmhz_activity_code": "druh činnosti pro ČSSZ",
@@ -9078,6 +9079,7 @@
         "citizenship": "Další údaje → Identita → Údaje pro registraci zaměstnance",
         "birth_date": "Další údaje → Identita → Údaje pro registraci zaměstnance",
         "tax_declaration": "Zákonná evidence → Prohlášení poplatníka",
+        "health_insurance_number": "Další údaje → Kontakty → Identifikátory, typ „Číslo pojištěnce ZP“; opište ho z průkazu pojištěnce",
         "jmhz_person_identifier": "Pracovní vztahy → karta vztahu → Identifikátory přidělené ČSSZ pro JMHZ",
         "jmhz_employment_identifier": "Pracovní vztahy → karta vztahu → Identifikátory přidělené ČSSZ pro JMHZ",
         "jmhz_activity_code": "Pracovní vztahy → karta vztahu, pole Druh činnosti"
@@ -9089,7 +9091,7 @@
       "data_gap_summary": {
         "blocking_title": "Nic nechybí | Chybí 1 údaj, bez kterého měsíc neprojde | Chybí {count} údaje, bez kterých měsíc neprojde | Chybí {count} údajů, bez kterých měsíc neprojde",
         "blocking_hint": "Mzdy se spočítají i bez nich, ale nepůjde podat přihlášku ani měsíční hlášení. Kartu uložíte i tak a doplnit je můžete kdykoli.",
-        "advisory_title": "Nic nechybí | Zbývá doplnit 1 údaj | Zbývají doplnit {count} údaje | Zbývá doplnit {count} údajů",
+        "advisory_title": "Nic nechybí | Zbývá doplnit 1 údaj | Zbývá doplnit {count} údaje | Zbývá doplnit {count} údajů",
         "advisory_hint": "Kvůli těmto údajům se měsíc nezastaví, doplňte je, až bude čas. Údaje pro zákonný výpočet mzdy hlídá zvlášť oddíl Zákonná evidence.",
         "open": "Doplnit →"
       },
@@ -9106,6 +9108,7 @@
         "citizenship": "Další krok: doplňte státní občanství.",
         "birth_date": "Další krok: doplňte datum narození.",
         "tax_declaration": "Další krok: rozhodněte prohlášení poplatníka.",
+        "health_insurance_number": "Další krok: doplňte číslo pojištěnce zdravotní pojišťovny.",
         "jmhz_person_identifier": "Další krok: doplňte OIČ / IK MPSV osoby přidělené ČSSZ.",
         "jmhz_employment_identifier": "Další krok: doplňte ID PPV pracovního vztahu přidělené ČSSZ.",
         "jmhz_activity_code": "Další krok: vyberte druh činnosti pro ČSSZ.",
@@ -9123,6 +9126,7 @@
           "citizenship": "Doplnit občanství",
           "birth_date": "Doplnit datum narození",
           "tax_declaration": "Doplnit prohlášení",
+          "health_insurance_number": "Doplnit číslo pojištěnce",
           "jmhz_person_identifier": "Doplnit OIČ",
           "jmhz_employment_identifier": "Doplnit ID PPV",
           "jmhz_activity_code": "Vybrat druh činnosti",

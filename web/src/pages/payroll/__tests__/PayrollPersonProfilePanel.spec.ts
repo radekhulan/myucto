@@ -388,6 +388,27 @@ describe('PayrollPersonProfilePanel', () => {
       .toBe('payroll.people.profile.registration_identity_filled')
   })
 
+  it('odkaz na číslo pojištěnce založí vlastní řádek a nenechá přepsat EČP', async () => {
+    const value = profile()
+    value.identifiers[0]!.identifier_type = 'ecp'
+    mocks.personProfile.mockResolvedValue(value)
+    const wrapper = await mountedPanel()
+
+    await wrapper.vm.focusSection('identifiers', 'identifier.health_insurance_number')
+    await wrapper.vm.focusSection('identifiers', 'identifier.health_insurance_number')
+    const inputs = wrapper.findAll('[data-a1-field="identifier.health_insurance_number"]')
+    expect(inputs).toHaveLength(1)
+    await inputs[0]!.setValue('7505041237')
+
+    mocks.savePersonProfile.mockResolvedValue(profile())
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.savePersonProfile.mock.calls[0]![1].identifiers).toEqual(expect.arrayContaining([
+      expect.objectContaining({ identifier_type: 'health_insurance_number', value: '7505041237' }),
+      expect.not.objectContaining({ value: '7505041237' }),
+    ]))
+  })
+
   /**
    * UI-10: bez uloženého rodného příjmení se pole jmenuje „Rodné příjmení"
    * (ne „Nové rodné příjmení") a nabídne příjmení; s ním jde, dokud ho

@@ -2478,7 +2478,20 @@ final readonly class HealthInsuranceSubmissionService
             );
         }
 
-        $code = $this->changeCodeFor($supplierId, $duty, $identity);
+        try {
+            $code = $this->changeCodeFor($supplierId, $duty, $identity);
+        } catch (HealthNotificationException $exception) {
+            throw new HealthNotificationException(
+                $exception->errorCode,
+                sprintf(
+                    '%s %s: %s Karta osoby: /payroll/people?person=%d.',
+                    $firstName,
+                    $lastName,
+                    $exception->getMessage(),
+                    $duty->employeeId,
+                ),
+            );
+        }
         $firstRegistrationNumber = null;
         if ($this->codes->isFirstRegistrationCode($code)) {
             try {

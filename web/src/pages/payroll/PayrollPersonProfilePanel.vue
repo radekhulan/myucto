@@ -369,6 +369,11 @@ async function focusSection(
   if (sectionRows(section).length === 0 && props.canWrite) {
     SECTION_STARTERS[section]?.()
   }
+  // Bez vlastního řádku by kurzor skončil v poli EČP a přepsal ho.
+  if (field === 'identifier.health_insurance_number' && props.canWrite
+    && !form.identifiers.some(row => row.identifier_type === 'health_insurance_number' && !row.deleted)) {
+    addIdentifier('health_insurance_number')
+  }
   await nextTick()
   if (field !== undefined && field !== '') {
     if (revealField(fieldSelector(field))) return
@@ -1466,9 +1471,9 @@ function addContact() {
   })
 }
 
-function addIdentifier() {
+function addIdentifier(type: PayrollPersonIdentifierType = 'birth_number') {
   form.identifiers.unshift({
-    identifier_type: 'birth_number',
+    identifier_type: type,
     value_masked: '',
     value: '',
   })
@@ -1865,7 +1870,7 @@ onMounted(load)
         <section data-panel-anchor="identifiers" :class="sectionBoxClass">
           <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 class="font-semibold text-neutral-900">{{ t('payroll.people.profile.identifiers_title') }}</h3>
-            <button v-if="canWrite" type="button" :class="btnOutline('primary')" @click="addIdentifier"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.plus" /></svg>{{ t('payroll.people.profile.add_identifier') }}</button>
+            <button v-if="canWrite" type="button" :class="btnOutline('primary')" @click="addIdentifier()"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.plus" /></svg>{{ t('payroll.people.profile.add_identifier') }}</button>
           </div>
           <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
             <article v-for="(row, index) in form.identifiers" :key="row.id ?? `new-identifier-${index}`" :class="cardClass">
@@ -1886,7 +1891,7 @@ onMounted(load)
                     {{ revealed ? t('payroll.people.profile.hide') : t('payroll.people.profile.reveal') }}
                   </button>
                 </div>
-                <label v-if="canWrite" :class="[labelClass, 'sm:col-span-2']">{{ t('payroll.people.profile.new_value') }} <RequiredMark v-if="!row.id" /><input v-model="row.value" :required="!row.id" autocomplete="off" :class="inputClass" :placeholder="row.id ? t('payroll.people.profile.keep_masked') : ''" :data-a1-field="index === 0 ? 'identifier.value' : undefined"></label>
+                <label v-if="canWrite" :class="[labelClass, 'sm:col-span-2']">{{ t('payroll.people.profile.new_value') }} <RequiredMark v-if="!row.id" /><input v-model="row.value" :required="!row.id" autocomplete="off" :class="inputClass" :placeholder="row.id ? t('payroll.people.profile.keep_masked') : ''" :data-a1-field="row.identifier_type === 'health_insurance_number' ? 'identifier.health_insurance_number' : index === 0 ? 'identifier.value' : undefined"></label>
               </div>
               <div v-if="canWrite" class="mt-3 flex items-center justify-end gap-2"><span v-if="row.deleted" class="text-xs text-danger-600">{{ t('common.deleted') }}</span><button v-if="row.deleted" type="button" :class="btnOutlineSm('neutral')" @click="restoreRow(form.identifiers, index)">{{ t('common.undo') }}</button><button v-else type="button" :class="btnOutlineSm('danger')" @click="removeRow(form.identifiers, index)"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t('common.remove') }}</button></div>
             </article>

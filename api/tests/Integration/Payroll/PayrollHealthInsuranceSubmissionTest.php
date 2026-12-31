@@ -2291,6 +2291,7 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
         } catch (HealthNotificationException $e) {
             self::assertSame('zp_mv_registration_required', $e->errorCode);
             self::assertStringContainsString('ZP MV ČR', $e->getMessage());
+            self::assertStringContainsString('/payroll/people?person=' . $this->employeeId, $e->getMessage());
         }
     }
 
