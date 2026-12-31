@@ -21,6 +21,9 @@ use Psr\Clock\ClockInterface;
  *  - mimo evidenci (not_subject) → původní cesta (datum úhrady zůstává volné);
  *  - neúplný kontext nebo scénář mimo MVP → 422 bez zápisu.
  *
+ * Bez `channel` se u faktury se způsobem úhrady Platební brána (`card_online`) bere platba
+ * kartou online na dálku, která evidenci nepodléhá.
+ *
  * Zkratka `eet_context = external`: tržbu už evidoval jiný systém (e-shop s vlastní
  * EET). Úhrada jde přes {@see EetPaymentCommand::acceptExternal()}: běžný účetní zápis
  * a EET záznam `external`, který se neodesílá (žádné dvojí hlášení). API token
@@ -72,13 +75,17 @@ final class EetInvoicePaymentGate
             $context = 'remote';
         } else {
             $channel = $body['channel'] ?? null;
-            if ($channel === null || $channel === '') {
-                throw self::contextRequired('channel_missing', 'Firma eviduje tržby (EET). Uveďte, jak zákazník platil.');
-            }
             $context = $body['contact_context'] ?? 'unknown';
         }
 
         $invoice = $this->invoice($supplierId, $invoiceId);
+        if ($channel === null || $channel === '') {
+            if ($invoice['payment_method'] !== 'card_online' || !in_array($context, ['unknown', 'remote'], true)) {
+                throw self::contextRequired('channel_missing', 'Firma eviduje tržby (EET). Uveďte, jak zákazník platil.');
+            }
+            $channel = 'card_online';
+            $context = 'remote';
+        }
         $input = [
             'invoice_id' => $invoiceId,
             'amount' => $amount,
@@ -185,11 +192,11 @@ final class EetInvoicePaymentGate
         ]);
     }
 
-    /** @return array{currency:string, invoice_type:string, amount_to_pay:string, paid_total:string} */
+    /** @return array{currency:string, invoice_type:string, payment_method:string, amount_to_pay:string, paid_total:string} */
     private function invoice(int $supplierId, int $invoiceId): array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT i.invoice_type, i.amount_to_pay, i.paid_total, cur.code AS currency
+            'SELECT i.invoice_type, i.payment_method, i.amount_to_pay, i.paid_total, cur.code AS currency
                FROM invoices i JOIN currencies cur ON cur.id = i.currency_id
               WHERE i.id = ? AND i.supplier_id = ?'
         );
@@ -199,6 +206,7 @@ final class EetInvoicePaymentGate
             throw EetCommandException::notFound('Faktura nenalezena.');
         }
         return ['currency' => (string) $row['currency'], 'invoice_type' => (string) $row['invoice_type'],
+            'payment_method' => (string) $row['payment_method'],
             'amount_to_pay' => (string) ($row['amount_to_pay'] ?? '0'), 'paid_total' => (string) ($row['paid_total'] ?? '0')];
     }
 }

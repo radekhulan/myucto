@@ -47454,7 +47454,9 @@ components:
         ignoruje. Firma s aktivní evidencí musí poslat `channel` (a u bezhotovostní
         platby `contact_context`), nebo zkratku `eet_context = remote_transfer`
         (převod z domova) či `eet_context = external` (tržbu evidoval e-shop sám),
-        jinak 422 `eet_context_required`. Klientské rozhodnutí „evidovat / neevidovat"
+        jinak 422 `eet_context_required`. U faktury s `payment_method = card_online` se bez
+        `channel` bere platba kartou online na dálku, která evidenci nepodléhá.
+        Klientské rozhodnutí „evidovat / neevidovat"
         server nepřijímá, povinnost určuje sám.
 
         `eet_context = external`: úhrada se zapíše běžnou účetní cestou a MyÚčto tržbu
