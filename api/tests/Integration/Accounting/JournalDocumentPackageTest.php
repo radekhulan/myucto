@@ -3432,9 +3432,10 @@ final class JournalDocumentPackageTest extends TestCase
         }
 
         // Málo místa: hotové PDF ustoupí ještě před uložením ZIPu, který to místo potřebuje.
+        $calls = 0;
         $container = Bootstrap::buildContainer();
         $container->set(Connection::class, $this->db);
-        $container->set(JournalDocumentPackagePdf::class, new JournalDocumentPackagePdf($container->get(DocumentMergeService::class), static fn (): float => 600_000.0));
+        $container->set(JournalDocumentPackagePdf::class, new JournalDocumentPackagePdf($container->get(DocumentMergeService::class), static function () use (&$calls): float { return ++$calls === 1 ? 1e12 : 600_000.0; }));
         $jobId = $this->mergedJob(self::BANK);
         $left = null;
         $container->get(JournalDocumentPackageService::class)->run($jobId, onStep: function (string $at) use (&$left): void {
@@ -3444,10 +3445,13 @@ final class JournalDocumentPackageTest extends TestCase
         $this->files[] = (string) $this->service->resultFile((string) $job['result_path']);
         self::assertSame(['completed_with_warnings', ['merged_pdf_error' => 'Sloučené PDF se nevytvořilo: na serveru není dost místa na disku.'], []], [$job['status'], $job['report'], $left]);
 
+        self::assertSame(2, $calls);
+
         // Jiná chyba až po složení dílů.
+        $calls = 0;
         $container = Bootstrap::buildContainer();
         $container->set(Connection::class, $this->db);
-        $container->set(JournalDocumentPackagePdf::class, new JournalDocumentPackagePdf($container->get(DocumentMergeService::class), static fn (): float => throw new \Error('synteticka chyba')));
+        $container->set(JournalDocumentPackagePdf::class, new JournalDocumentPackagePdf($container->get(DocumentMergeService::class), static function () use (&$calls): float { return ++$calls === 1 ? 1e12 : throw new \Error('synteticka chyba'); }));
         $jobId = $this->mergedJob(self::BANK);
         $container->get(JournalDocumentPackageService::class)->run($jobId);
         $job = $this->jobs->find($jobId, $this->supplierId);

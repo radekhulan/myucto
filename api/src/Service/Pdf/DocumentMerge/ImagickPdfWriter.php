@@ -176,7 +176,7 @@ final class ImagickPdfWriter
             throw DocumentMergeException::failed('Dočasný soubor obrázku nelze uložit.');
         }
         $info = getimagesize($file);
-        $page = $info === false ? null : RasterPdfWriter::describe($file, $info);
+        $page = $info === false ? null : RasterPdfWriter::describe($file, $info, ImageStructure::of($file, $scan ? 'png' : 'jpeg'));
         return $page === null ? throw new \ImagickException('Převedenou stranu nejde přečíst.') : ['points' => $points] + $page;
     }
 

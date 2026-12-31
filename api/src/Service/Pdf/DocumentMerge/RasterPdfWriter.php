@@ -22,10 +22,10 @@ final class RasterPdfWriter
      * @param array<int|string,mixed> $info výsledek getimagesize()
      * @return ?array{width:int, height:int, rotate:int, image:string, data:list<array{0:string,1:int,2:int}>} podklad pro {@see save()}; null = tuto variantu formátu přímo vložit nejde
      */
-    public static function describe(string $source, array $info): ?array
+    public static function describe(string $source, array $info, ImageStructure $structure): ?array
     {
         return match ($info[2]) {
-            IMAGETYPE_JPEG => self::jpeg($source, $info),
+            IMAGETYPE_JPEG => self::jpeg($source, $info, $structure),
             IMAGETYPE_PNG  => self::png($source),
             default        => null,
         };
@@ -57,17 +57,17 @@ final class RasterPdfWriter
      * @param array<int|string,mixed> $info
      * @return ?array<string,mixed>
      */
-    private static function jpeg(string $source, array $info): ?array
+    private static function jpeg(string $source, array $info, ImageStructure $structure): ?array
     {
         $space = [1 => '/DeviceGray', 3 => '/DeviceRGB', 4 => '/DeviceCMYK'][$info['channels'] ?? 3] ?? null;
         if ($space === null || ($info['bits'] ?? 8) !== 8) {
             return null;
         }
         // Programy Adobe ukládají CMYK v JPEG obráceně.
-        $inverted = $space === '/DeviceCMYK' && str_contains((string) file_get_contents($source, false, null, 0, 65536), "Adobe\0");
-        $exif = function_exists('exif_read_data') ? @exif_read_data($source) : false;
-        $rotate = [3 => 180, 6 => 90, 8 => 270][(int) ($exif['Orientation'] ?? 0)] ?? 0;
-        return ['width' => $info[0], 'height' => $info[1], 'rotate' => $rotate, 'image' => "/ColorSpace{$space}/BitsPerComponent 8/Filter/DCTDecode"
+        $inverted = $space === '/DeviceCMYK' && $structure->adobe;
+        // Zrcadlí se uložený obraz a teprve potom se strana otočí.
+        [$rotate, $mirror] = [2 => [0, true], 3 => [180, false], 4 => [180, true], 5 => [270, true], 6 => [90, false], 7 => [90, true], 8 => [270, false]][$structure->orientation] ?? [0, false];
+        return ['width' => $info[0], 'height' => $info[1], 'rotate' => $rotate, 'mirror' => $mirror, 'image' => "/ColorSpace{$space}/BitsPerComponent 8/Filter/DCTDecode"
             . ($inverted ? '/Decode[1 0 1 0 1 0 1 0]' : ''), 'data' => [[$source, 0, (int) filesize($source)]]];
     }
 
@@ -121,7 +121,7 @@ final class RasterPdfWriter
     }
 
     /**
-     * @param list<array{width:int, height:int, rotate:int, image:string, data:list<array{0:string,1:int,2:int}>, points?:?array{0:float,1:float}}> $pages
+     * @param list<array{width:int, height:int, rotate:int, image:string, data:list<array{0:string,1:int,2:int}>, mirror?:bool, points?:?array{0:float,1:float}}> $pages
      *        `data` = části souborů [cesta, začátek, délka], `points` = velikost strany, bez ní se obrázek vejde na A4
      */
     public static function save(array $pages, string $target): void
@@ -155,7 +155,7 @@ final class RasterPdfWriter
                 [$w, $h] = [sprintf('%.2F', max(1, $w)), sprintf('%.2F', max(1, $h))];
                 $begin($number);
                 $write("<</Type/Page/Parent 2 0 R/MediaBox[0 0 {$w} {$h}]/Rotate {$page['rotate']}/Resources<</XObject<</I " . ($number + 2) . ' 0 R>>>>/Contents ' . ($number + 1) . " 0 R>>\nendobj\n");
-                $contents = "q {$w} 0 0 {$h} 0 0 cm /I Do Q";
+                $contents = ($page['mirror'] ?? false) ? "q -{$w} 0 0 {$h} {$w} 0 cm /I Do Q" : "q {$w} 0 0 {$h} 0 0 cm /I Do Q";
                 $begin($number + 1);
                 $write('<</Length ' . strlen($contents) . ">>\nstream\n{$contents}\nendstream\nendobj\n");
                 $begin($number + 2);

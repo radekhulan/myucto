@@ -867,12 +867,24 @@ final class DocumentMergeServiceTest extends TestCase
     {
         $image = imagecreatetruecolor(300, 400);
         imagefilledellipse($image, 150, 200, 200, 300, 0xFF8800);
-        foreach (['jpg' => imagejpeg(...), 'gif' => imagegif(...)] as $name => $write) {
+        $progressive = imagecreatetruecolor(300, 400);
+        imagecopy($progressive, $image, 0, 0, 0, 0, 300, 400);
+        imageinterlace($progressive, true);
+        $noise = imagecreatetruecolor(600, 600);
+        mt_srand(1);
+        for ($i = 0; $i < 360_000; $i++) {
+            imagesetpixel($noise, $i % 600, intdiv($i, 600), mt_rand(0, 0xFFFFFF));
+        }
+        foreach (['a.jpg' => [$image, imagejpeg(...)], 'b.jpg' => [$progressive, imagejpeg(...)], 'c.gif' => [$image, imagegif(...)], 'd.gif' => [$noise, imagegif(...)]] as $name => [$source, $write]) {
             ob_start();
-            $write($image);
+            $write($source);
             $bytes = (string) ob_get_clean();
-            self::assertSame(['konec obrázku, soubor není celý'], $this->single('a.' . $name, substr($bytes, 0, intdiv(strlen($bytes) * 2, 3)))['missing'], $name);
-            self::assertSame([], $this->single('b.' . $name, $bytes . 'data navic')['missing'], $name);
+            // Nad stropem pixelů se JPEG vkládá bez dekódování, i tam se ale úplnost pozná.
+            foreach (str_ends_with($name, 'jpg') ? [null, new DocumentMergeLimits(imagePixels: 1000)] : [null] as $limits) {
+                self::assertSame(['konec obrázku, soubor není celý'], $this->single($name, substr($bytes, 0, intdiv(strlen($bytes) * 2, 3)), $limits)['missing'], $name);
+                // Pohyblivá fotka má za obrázkem video, ve kterém jsou stejné dvojice bajtů náhodně.
+                self::assertSame([], $this->single($name, $bytes . "video\xFF\xD9\xFF\xDAvideo", $limits)['missing'], $name);
+            }
         }
         foreach (['png' => imagepng(...), 'webp' => imagewebp(...)] as $name => $write) {
             ob_start();
@@ -880,6 +892,77 @@ final class DocumentMergeServiceTest extends TestCase
             $bytes = (string) ob_get_clean();
             self::assertSame(MergeSource::DAMAGED, $this->single('c.' . $name, substr($bytes, 0, intdiv(strlen($bytes) * 2, 3)))['reason'], $name);
         }
+    }
+
+    /** Všechny orientace EXIF: černý roh obrázku musí skončit tam, kde ho ukáže prohlížeč. */
+    public function testPhotoOrientations(): void
+    {
+        $this->requirePoppler();
+        $image = imagecreatetruecolor(300, 200);
+        imagefilledrectangle($image, 0, 0, 299, 199, 0xFFFFFF);
+        imagefilledrectangle($image, 0, 0, 99, 66, 0x000000);
+        ob_start();
+        imagejpeg($image);
+        $jpeg = (string) ob_get_clean();
+        // orientace → [na výšku, černá vpravo, černá dole]
+        foreach ([1 => [false, false, false], 2 => [false, true, false], 3 => [false, true, true], 4 => [false, false, true],
+            5 => [true, false, false], 6 => [true, true, false], 7 => [true, true, true], 8 => [true, false, true]] as $orientation => [$portrait, $right, $bottom]) {
+            $exif = "Exif\0\0MM\0*" . pack('N', 8) . pack('n', 1) . pack('nnNnn', 0x0112, 3, 1, $orientation, 0) . pack('N', 0);
+            $result = $this->merge([$this->document('0001-X', ['foto.jpg' => substr_replace($jpeg, "\xFF\xE1" . pack('n', strlen($exif) + 2) . $exif, 2, 0)])]);
+            $picture = $this->picture($result['parts'][0]['path'], 3);
+            [$w, $h] = [imagesx($picture), imagesy($picture)];
+            self::assertSame($portrait, $h > $w, (string) $orientation);
+            foreach ([[false, false], [true, false], [false, true], [true, true]] as [$x, $y]) {
+                $dark = (imagecolorat($picture, (int) ($w * ($x ? 0.9 : 0.1)), (int) ($h * ($y ? 0.9 : 0.1))) & 255) < 100;
+                self::assertSame([$x, $y] === [$right, $bottom], $dark, "orientace {$orientation}, vpravo " . (int) $x . ', dole ' . (int) $y);
+            }
+            $this->clean($result);
+        }
+    }
+
+    /** Programy Adobe ukládají CMYK obráceně a značku o tom píší až za barevný profil, který mívá stovky KB. */
+    public function testCmykPhotoIsNotNegative(): void
+    {
+        $this->requireImagick();
+        $this->requirePoppler();
+        $image = new \Imagick();
+        $image->newImage(300, 400, 'white');
+        $image->transformImageColorspace(\Imagick::COLORSPACE_CMYK);
+        $image->setImageFormat('jpeg');
+        $jpeg = $image->getImageBlob();
+        self::assertStringContainsString("Adobe\0", substr($jpeg, 0, 200));
+        $profile = "\xFF\xE2" . pack('n', 60_002) . str_repeat("\0", 60_000);
+        foreach (['krátký.jpg' => $jpeg, 'dlouhý.jpg' => substr_replace($jpeg, $profile . $profile, 2, 0)] as $name => $bytes) {
+            $result = $this->merge([$this->document('0001-X', [$name => $bytes])]);
+            self::assertGreaterThan(230, $this->corner($result['parts'][0]['path'], 3)[1], $name);
+            $this->clean($result);
+        }
+    }
+
+    /** GD bez podpory formátu (závisí na sestavení PHP): zdravý soubor se nevydává za poškozený. */
+    public function testImageWithoutGdSupport(): void
+    {
+        $image = imagecreatetruecolor(30, 40);
+        $files = [];
+        foreach (['jpg' => imagejpeg(...), 'png' => imagepng(...), 'webp' => imagewebp(...)] as $name => $write) {
+            ob_start();
+            $write($image);
+            $files['a.' . $name] = (string) ob_get_clean();
+        }
+        $service = new DocumentMergeService(new MergeSourcePreparer(new PopplerPdfConverter(self::NO_POPPLER), new ImagickPdfWriter(false), 0));
+        $result = $service->merge(['title' => 'T'], [$this->document('0001-X', $files)], $this->out, 1 << 30, static fn (): bool => true);
+        self::assertSame([null, null, MergeSource::UNSUPPORTED_TYPE], array_column($result['files'], 'reason'));
+    }
+
+    /** Opakovaný soubor uvede díl, ve kterém opravdu je. */
+    public function testRepeatedFileNamesItsPart(): void
+    {
+        $second = $this->document('0002-B', ['b.pdf' => SyntheticPdf::build(range('A', 'X'))]);
+        $second['repeated'] = [['entry' => '0002-B/spolecny.pdf', 'first' => '0001-A/a.pdf']];
+        $result = $this->merge([$this->document('0001-A', ['a.pdf' => SyntheticPdf::build(range('A', 'X'))]), $second], new DocumentMergeLimits(partPages: 26));
+        self::assertCount(2, $result['parts']);
+        self::assertStringContainsString('stejný soubor jako 0001-A/a.pdf, je jen tam (podklady-1.pdf)', $this->texts($result['parts'][1]['path'])[1]);
+        self::assertSame([1, 2, 1], [$result['files']['0001-A/a.pdf']['part'], $result['files']['0002-B/b.pdf']['part'], $result['files']['0002-B/spolecny.pdf']['part']]);
     }
 
     /** Vstup z Imagicku; bez něj prázdný a test se přeskočí. */

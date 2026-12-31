@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Unit\Service\Accounting\Reports;
 
 use MyInvoice\Service\Accounting\Reports\JournalDocumentPackagePdf;
+use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeException;
 use MyInvoice\Service\Pdf\DocumentMerge\DocumentMergeService;
 use MyInvoice\Service\Pdf\DocumentMerge\ImagickPdfWriter;
 use MyInvoice\Service\Pdf\DocumentMerge\MergeSourcePreparer;
@@ -31,6 +32,19 @@ final class JournalDocumentPackagePdfTest extends TestCase
             'valid_from' => '2099-02-01', 'valid_to' => null, 'status' => 'vazby v pořádku']);
         self::assertStringContainsString('Účetní období 1. 1. 2099 – 31. 12. 2099', $cover);
         self::assertStringContainsString('Způsobilé náklady od 1. 2. 2099', $cover);
+    }
+
+    /** Bez místa na ZIP i PDF se skládání ani nezačne, jinak by zaplnilo disk i ostatním. */
+    public function testMergingDoesNotStartWithoutDiskSpace(): void
+    {
+        $merger = new DocumentMergeService(new MergeSourcePreparer(new PopplerPdfConverter(), new ImagickPdfWriter()));
+        $asked = 0;
+        try {
+            (new JournalDocumentPackagePdf($merger, static fn (): float => 150e6))->build([], [], [], sys_get_temp_dir(), 100_000_000, 500_000_000, static function () use (&$asked): bool { $asked++; return true; });
+            self::fail('Místo na disku nestačí.');
+        } catch (DocumentMergeException $e) {
+            self::assertSame([DocumentMergeException::NO_DISK_SPACE, 0], [$e->reason, $asked]);
+        }
     }
 
     /** @param array<string,mixed> $funding */

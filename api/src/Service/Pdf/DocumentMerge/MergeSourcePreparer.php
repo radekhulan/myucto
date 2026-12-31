@@ -17,15 +17,18 @@ final class MergeSourcePreparer
     private const IMAGE_COPIES = 2;
     /** Do této velikosti se JPEG a PNG vloží beze změny i s větším počtem pixelů. */
     private const DIRECT_BYTES = 3 * 1024 * 1024;
+    private const GD_TYPES = ['jpeg' => IMG_JPG, 'png' => IMG_PNG, 'gif' => IMG_GIF, 'webp' => IMG_WEBP, 'bmp' => IMG_BMP];
     private const IMAGE_RESERVE = 32 * 1024 * 1024;
     /** V této části souboru se hledá druhý snímek animace. */
     private const ANIMATION_SCAN = 32 * 1024 * 1024;
     private const SCAN_CHUNK = 1024 * 1024;
     private const SCAN_OVERLAP = 512;
 
+    /** @param ?int $gdTypes formáty, které umí GD ({@see imagetypes()}); test je nahrazuje */
     public function __construct(
         private readonly PopplerPdfConverter $converter,
         private readonly ImagickPdfWriter $imagick,
+        private readonly ?int $gdTypes = null,
     ) {}
 
     /**
@@ -145,46 +148,34 @@ final class MergeSourcePreparer
             return MergeSource::skipped(MergeSource::DAMAGED);
         }
         $pixels = $info[0] * $info[1];
-        $page = RasterPdfWriter::describe($path, $info);
+        $structure = ImageStructure::of($path, $coder);
+        $page = RasterPdfWriter::describe($path, $info, $structure);
         $free = DocumentMergeLimits::freeMemory();
-        if ($pixels > $limits->imagePixels || ($free !== null && $pixels * self::IMAGE_BYTES_PER_PIXEL + $size * self::IMAGE_COPIES + self::IMAGE_RESERVE > $free)) {
-            if ($page === null) {
-                $source = $viaImagick();
-                return $source->reason === null ? self::withAnimationNote($source, $path, $coder) : MergeSource::skipped(MergeSource::TOO_LARGE);
-            }
-            RasterPdfWriter::save([$page], $target);
-            return MergeSource::copy($target, 1);
-        }
+        $huge = $pixels > $limits->imagePixels || ($free !== null && $pixels * self::IMAGE_BYTES_PER_PIXEL + $size * self::IMAGE_COPIES + self::IMAGE_RESERVE > $free);
+        $gd = (($this->gdTypes ?? imagetypes()) & (self::GD_TYPES[$coder] ?? 0)) !== 0;
         // Dekódování ověří i soubor, který se vloží beze změny.
-        [$image, $damaged] = self::decode($path, $coder);
-        if ($image === null || ($page === null && $coder === 'jpeg')) {
+        $image = !$huge && $gd ? @imagecreatefromstring((string) file_get_contents($path)) : false;
+        if ($image === false && ($page === null || (!$huge && $gd))) {
             // GD nezná všechny varianty formátů (animované WebP, komprimované BMP).
-            $source = $this->imagick->isAvailable() ? $viaImagick() : MergeSource::skipped(MergeSource::DAMAGED);
-            return $source->reason === null ? self::withAnimationNote($source, $path, $coder) : $source;
+            $source = $viaImagick();
+            if ($source->reason !== null && $huge) {
+                // Obrázek nad stropem Imagicku od poškozeného odlišit nejde.
+                $source = MergeSource::skipped(MergeSource::TOO_LARGE);
+            } elseif ($source->reason === MergeSource::UNSUPPORTED_TYPE && $gd) {
+                $source = MergeSource::skipped(MergeSource::DAMAGED);
+            }
+        } else {
+            if ($image !== false && ($page === null || ($pixels > RasterPdfWriter::PIXELS && $size > self::DIRECT_BYTES))) {
+                $page = array_intersect_key($page ?? [], ['rotate' => 0, 'mirror' => false]) + RasterPdfWriter::flatten($image, $tempFile());
+            }
+            unset($image);
+            RasterPdfWriter::save([$page], $target);
+            $source = MergeSource::copy($target, 1);
         }
-        if ($page === null || ($pixels > RasterPdfWriter::PIXELS && $size > self::DIRECT_BYTES)) {
-            $page = ['rotate' => $page['rotate'] ?? 0] + RasterPdfWriter::flatten($image, $tempFile());
+        if ($source->reason !== null) {
+            return $source;
         }
-        unset($image);
-        RasterPdfWriter::save([$page], $target);
-        if ($damaged) {
-            return MergeSource::copy($target, 1, missing: ['konec obrázku, soubor není celý']);
-        }
-        return self::withAnimationNote(MergeSource::copy($target, 1), $path, $coder);
-    }
-
-    /** @return array{0:?\GdImage, 1:bool} [obrázek, null = GD ho nepřečte; soubor je useknutý] */
-    private static function decode(string $path, string $coder): array
-    {
-        $bytes = (string) file_get_contents($path);
-        $image = @imagecreatefromstring($bytes);
-        // Useknutý JPEG a GIF GD přečte bez hlášení a zbytek obrázku nechá prázdný; chybí jim ale koncová značka.
-        $cut = match ($coder) {
-            'jpeg'  => (int) strrpos($bytes, "\xFF\xD9") < (int) strrpos($bytes, "\xFF\xDA"),
-            'gif'   => !str_contains($bytes, "\x00;"),
-            default => false,
-        };
-        return [$image ?: null, $cut];
+        return self::withAnimationNote($structure->complete ? $source : $source->withMissing('konec obrázku, soubor není celý'), $path, $coder);
     }
 
     /** Z animace se na stranu vejde jen první snímek. */

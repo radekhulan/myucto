@@ -41,6 +41,10 @@ final class JournalDocumentPackagePdf
      */
     public function build(array $list, array $items, array $files, string $directory, int $packageBytes, int $maxBytes, \Closure $alive): array
     {
+        // PDF s kopiemi bude zhruba tak velké jako soubory balíčku; bez místa na obojí se ani nezačne skládat.
+        if (!$this->fits($directory, 2 * $packageBytes)) {
+            throw DocumentMergeException::noDiskSpace();
+        }
         $documents = [];
         $first = [];
         foreach ($items as $n => $item) {
@@ -71,8 +75,7 @@ final class JournalDocumentPackagePdf
         $result = $this->merger->merge(self::cover($list), $documents, $directory, max(0, $maxBytes - $packageBytes), $alive);
         // ZIP se teprve uloží: při nedostatku místa ustoupí PDF, ne celý balíček.
         try {
-            $free = ($this->freeSpace)($directory);
-            if ($free !== false && $packageBytes + array_sum(array_column($result['parts'], 'bytes')) + self::DISK_RESERVE >= $free) {
+            if (!$this->fits($directory, $packageBytes + array_sum(array_column($result['parts'], 'bytes')))) {
                 throw DocumentMergeException::noDiskSpace();
             }
         } catch (\Throwable $e) {
@@ -93,6 +96,12 @@ final class JournalDocumentPackagePdf
             ['Soubory, které nejsou ve sloučeném PDF (jsou jen ve složkách balíčku, důvod uvádí PDF)', count($skipped), JournalDocumentPackageService::cellList($skipped)],
             ['Soubory, jejichž kopie ve sloučeném PDF se od originálu liší (rozdíl uvádí PDF)', count($changed), JournalDocumentPackageService::cellList($changed)],
         ]];
+    }
+
+    private function fits(string $directory, int $bytes): bool
+    {
+        $free = ($this->freeSpace)($directory);
+        return $free === false || $bytes + self::DISK_RESERVE < $free;
     }
 
     /**
