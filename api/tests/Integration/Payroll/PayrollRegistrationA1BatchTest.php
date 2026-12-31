@@ -8,6 +8,8 @@ use MyInvoice\Action\Payroll\PayrollRegistrationA1BatchAction;
 use MyInvoice\Action\Payroll\PayrollRegistrationAction;
 use MyInvoice\Service\Payroll\PayrollPersonCreateService;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
+use MyInvoice\Service\Payroll\Submission\PayrollMonthlyChecklistService;
+use MyInvoice\Service\Payroll\Submission\PayrollSubmissionInboxService;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionQueueService;
 use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationA1BatchService;
 use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationIdentityService;
@@ -272,7 +274,6 @@ final class PayrollRegistrationA1BatchTest extends TestCase
         self::assertSame($registered, $rows[$duplicate]['warnings'][0]['employment_id']);
     }
 
-    /** Neplatné období je validační chyba, ne pád. */
     /** ČSSZ odmítla přihlášku, protože vztah už eviduje: se zapsaným ID PPV není co posílat. */
     public function testRejectedRegistrationLeavesTheQueueOnceItsIdPpvIsRecorded(): void
     {
@@ -291,11 +292,36 @@ final class PayrollRegistrationA1BatchTest extends TestCase
             array_column($queue->queue($this->supplierId, 'test', 200, 0)['items'], 'submission_id'),
         );
         self::assertContains($submissionId, $queued());
+        $checklist = $this->container->get(PayrollMonthlyChecklistService::class);
+        $period = $this->db->pdo()->query(
+            'SELECT DATE_FORMAT(obligation.period_start, "%Y-%m") FROM payroll_submissions submission
+               JOIN payroll_obligations obligation ON obligation.id = submission.obligation_id
+              WHERE submission.id = ' . $submissionId,
+        )->fetchColumn();
+        $listed = fn (): array => array_column(
+            $checklist->checklist($this->supplierId, 'test', (string) $period)['items'],
+            'subject',
+            'submission_id',
+        );
+        self::assertStringContainsString('Dovaná', (string) ($listed()[$submissionId] ?? ''));
+        $inbox = $this->container->get(PayrollSubmissionInboxService::class);
+        $openTasks = function () use ($inbox, $submissionId): int {
+            $inbox->sync($this->supplierId, 'test');
+
+            return count(array_filter(
+                $inbox->list($this->supplierId, 'test'),
+                static fn (array $item): bool => $item['submission_id'] === $submissionId && $item['status'] !== 'resolved',
+            ));
+        };
+        self::assertSame(1, $openTasks());
 
         $this->assignIdPpv($employeeId, $employmentId, '4002831000041');
         self::assertNotContains($submissionId, $queued());
+        self::assertArrayNotHasKey($submissionId, $listed());
+        self::assertSame(0, $openTasks());
     }
 
+    /** Neplatné období je validační chyba, ne pád. */
     public function testInvalidPeriodIsAValidationError(): void
     {
         $action = $this->container->get(PayrollRegistrationA1BatchAction::class);

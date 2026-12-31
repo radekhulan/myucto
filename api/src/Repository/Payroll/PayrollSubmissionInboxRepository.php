@@ -196,6 +196,7 @@ final class PayrollSubmissionInboxRepository
                     deadline.earliest_submission_on, deadline.due_on,
                     latest_submission.id AS submission_id,
                     latest_submission.status AS submission_status,
+                    ' . PayrollSubmissionRepository::LATEST_REJECTION_SETTLED_SQL . ' AS rejection_settled,
                     inbox.id AS inbox_id,
                     inbox.problem_kind AS inbox_problem_kind,
                     inbox.escalation_level AS inbox_escalation_level,
@@ -287,6 +288,7 @@ final class PayrollSubmissionInboxRepository
                     $row,
                     'submission_status',
                 ),
+                'rejection_settled' => self::integer($row, 'rejection_settled') === 1,
                 'inbox_id' => self::nullableInteger($row, 'inbox_id'),
                 'inbox_problem_kind' => self::nullableString(
                     $row,

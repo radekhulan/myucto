@@ -16,6 +16,7 @@ use MyInvoice\Service\Payroll\Submission\PayrollDeadlineAssessmentService;
 use MyInvoice\Service\Payroll\Submission\PayrollMonthlyAgendaDutyService;
 use MyInvoice\Service\Payroll\Submission\PayrollMonthlyChecklistService;
 use MyInvoice\Service\Payroll\Submission\PayrollStatutoryAgendaCatalog;
+use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationSubmissionService;
 use MyInvoice\Service\Submission\Channel\Isds\IsdsTransportAvailabilityResolver;
 use PHPUnit\Framework\TestCase;
 
@@ -238,15 +239,16 @@ final class PayrollMonthlyChecklistServiceTest extends TestCase
         self::assertSame('generate', $item['action']['kind']);
     }
 
-    public function testRegistrationChangeForRegzecIsManualWithSupportedFalseReason(): void
+    public function testRegistrationChangeForRegzecIsPreparedOnEmployeeCard(): void
     {
         $service = $this->service(deadlineItems: [
             $this->registrationChangeItem('regzec_change'),
         ]);
 
         $item = $this->onlyItem($service, 'registration_change');
-        self::assertSame('manual', $item['action']['kind']);
-        self::assertStringContainsString('kontrolní náhled', $item['action']['reason']);
+        self::assertSame('generate', $item['action']['kind']);
+        self::assertNull($item['action']['reason']);
+        self::assertStringNotContainsString('náhled', $item['document']['format']);
     }
 
     public function testHealthInsurerChangeStaysGenerateInApp(): void
@@ -418,17 +420,78 @@ final class PayrollMonthlyChecklistServiceTest extends TestCase
         );
     }
 
-    /**
-     * REGZEC nemá žádnou odesílací cestu (appka umí jen náhled) — kanál je
-     * proto „netýká se", ne „neznámo". Důvod zůstává v `action.reason`.
-     */
-    public function testRegzecChannelIsNotApplicable(): void
+    public function testRegzecChangeGoesThroughVrep(): void
     {
         $service = $this->service(deadlineItems: [$this->registrationChangeItem('regzec_change')]);
 
         $item = $this->onlyItem($service, 'registration_change');
-        self::assertFalse($item['channel']['applicable']);
+        self::assertStringContainsString('VREP', (string) $item['channel']['label']);
         self::assertTrue($item['recipient']['applicable']);
+    }
+
+    /**
+     * Každé nové znění přihlášky zakládá další povinnost k téže události.
+     * V přehledu zůstává poslední znění se skutečným kanálem a cestou
+     * k opravě; vztah s ID PPV už nic nedluží.
+     */
+    /** Schránky pojišťoven jsou jen ostré: v testu jde oznámení připravit, ne odeslat. */
+    public function testHealthAgendasAreNotOfferedForSendingInTheTestEnvironment(): void
+    {
+        $service = $this->service(
+            submissionRows: [$this->submissionRow(
+                agendaCode: HealthInsuranceSubmissionService::AGENDA_BULK_NOTIFICATION,
+                latestSubmissionStatus: 'ready',
+                subjectReference: 'health_bulk_notification:2026-07:111',
+            )],
+            agendaDuties: [$this->agendaDuty(HealthInsuranceSubmissionService::AGENDA_PAYMENT_OVERVIEW, '111')],
+        );
+
+        foreach ($service->checklist(11, 'test', self::PERIOD)['items'] as $item) {
+            self::assertFalse($item['dispatchable']);
+            self::assertStringContainsString('ostré', (string) $item['send_blocked']);
+        }
+        $production = $service->checklist(11, 'production', self::PERIOD)['items'];
+        self::assertSame([null, null], array_column($production, 'send_blocked'));
+        self::assertContains(true, array_column($production, 'dispatchable'));
+    }
+
+    public function testRegistrationShowsOnlyTheLatestVersionWithRepairPath(): void
+    {
+        $row = fn (int $id, int $employment, string $status, string $obligation = 'open', bool $settled = false): array => [
+            ...$this->submissionRow(
+                agendaCode: PayrollRegistrationSubmissionService::AGENDA_REGZEC,
+                latestSubmissionStatus: $status,
+                obligationStatus: $obligation,
+                subjectReference: 'payroll_employment:' . $employment,
+            ),
+            'id' => $id,
+            'rejection_settled' => $settled,
+            'source_event_type' => 'payroll_employment_registration',
+            'source_event_reference' => 'payroll_employment_registration:' . $employment,
+        ];
+        $service = $this->service(
+            submissionRows: [
+                $row(1, 1, 'rejected', settled: true),
+                $row(2, 1, 'cancelled_in_time', 'cancelled'),
+                $row(3, 1, 'accepted', 'fulfilled'),
+                $row(4, 2, 'rejected', settled: true),
+                $row(5, 2, 'rejected'),
+                $row(6, 3, 'rejected', settled: true),
+            ],
+            signingProfile: true,
+        );
+
+        $items = $service->checklist(11, 'production', self::PERIOD)['items'];
+        self::assertSame(
+            ['submission:5', 'submission:3'],
+            array_column($items, 'key'),
+        );
+        $rejected = array_column($items, null, 'key')['submission:5'];
+        self::assertSame('generate', $rejected['action']['kind']);
+        self::assertSame('/payroll/submissions/registration_a1', $rejected['action']['path']);
+        self::assertStringContainsString('odmítl', $rejected['action']['reason']);
+        self::assertStringContainsString('VREP', $rejected['channel']['label']);
+        self::assertNull($rejected['period']);
     }
 
     /**

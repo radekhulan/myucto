@@ -302,6 +302,9 @@ final class Bootstrap
                 )->constructorParameter(
                     'healthNotifications',
                     \DI\get(\MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthInsuranceSubmissionService::class),
+                )->constructorParameter(
+                    'subjects',
+                    \DI\get(\MyInvoice\Service\Payroll\Submission\PayrollObligationSubjectResolver::class),
                 ),
             \MyInvoice\Service\Payroll\Submission\Sickness\SicknessCaseFromAbsenceService::class =>
                 \DI\autowire()->constructorParameter(

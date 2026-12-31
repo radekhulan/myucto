@@ -184,7 +184,7 @@ final class PayrollOperationalHealthService
                     AND obligation.id = submission.obligation_id
                   WHERE submission.supplier_id = ? AND submission.environment = "production"
                     AND submission.status = "rejected"
-                    AND ' . PayrollSubmissionRepository::REPLACEMENT_SUBMISSION_SQL . ' IS NULL) AS rejected,
+                    AND NOT ' . PayrollSubmissionRepository::SETTLED_REJECTION_SQL . ') AS rejected,
                 (SELECT COUNT(*)
                    FROM payroll_submissions
                   WHERE supplier_id = ? AND environment = "production"

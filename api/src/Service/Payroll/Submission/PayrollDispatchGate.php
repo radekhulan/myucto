@@ -87,17 +87,8 @@ final class PayrollDispatchGate
         }
 
         // 4. Kanál umíme, ale ne v tomhle prostředí.
-        if ($capability->productionOnly && $environment !== 'production') {
-            return 'Datová schránka příjemce je doložená jen pro ostré'
-                . ' prostředí, takže v testovacím prostředí tohle podání'
-                . ' odeslat nejde.';
-        }
-
-        if ($capability->testEnvironmentOnly && $environment !== 'test') {
-            return 'Odeslání přes VREP je u téhle agendy zatím ověřené jen'
-                . ' v testovacím prostředí ČSSZ, takže ho aplikace do ostrého'
-                . ' prostředí neodešle. Připravené XML stáhněte a podejte ho'
-                . ' obvyklou cestou.';
+        if (($environmentReason = self::environmentReason($capability, $environment)) !== null) {
+            return $environmentReason;
         }
 
         // 5. Už se odesílalo.
@@ -138,6 +129,27 @@ final class PayrollDispatchGate
                     . ' Opravte je v jeho agendě a podání uzamkněte znovu.',
                 $blockingIssues,
             );
+        }
+
+        return null;
+    }
+
+    /** Kanál aplikace umí, ale ve zvoleném prostředí jím odeslat nejde. */
+    public static function environmentReason(
+        PayrollDispatchCapability $capability,
+        string $environment,
+    ): ?string {
+        if ($capability->productionOnly && $environment !== 'production') {
+            return 'Datová schránka příjemce je doložená jen pro ostré'
+                . ' prostředí, takže v testovacím prostředí tohle podání'
+                . ' odeslat nejde.';
+        }
+
+        if ($capability->testEnvironmentOnly && $environment !== 'test') {
+            return 'Odeslání přes VREP je u téhle agendy zatím ověřené jen'
+                . ' v testovacím prostředí ČSSZ, takže ho aplikace do ostrého'
+                . ' prostředí neodešle. Připravené XML stáhněte a podejte ho'
+                . ' obvyklou cestou.';
         }
 
         return null;

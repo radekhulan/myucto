@@ -60,7 +60,7 @@ final class PayrollDispatchGateTest extends TestCase
                 0,
             );
             self::assertNotNull($reason);
-            self::assertStringContainsString('zmrazené', (string) $reason);
+            self::assertStringContainsString('uzamčené', (string) $reason);
         }
     }
 

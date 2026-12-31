@@ -4358,6 +4358,8 @@ export interface PayrollMonthlyChecklistItem {
   submission_id: number | null
   /** Připravené podání, které jde odeslat frontou přímo z přehledu. */
   dispatchable: boolean
+  /** Proč podání ve zvoleném prostředí odeslat nejde, i když ho připravit lze. */
+  send_blocked?: string | null
   /** Kudy podání odejde frontou; `null` u řádků bez podání. */
   dispatch_mode: PayrollSubmissionDispatchMode | null
   /** Připravené kanály, mezi kterými účetní volí; výchozí je `dispatch_mode`. */

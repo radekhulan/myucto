@@ -239,7 +239,7 @@ function isDispatchable(item: PayrollMonthlyChecklistItem): boolean {
 
 /** Řádky, které „Připravit a odeslat vše" pokryje. */
 const bulkItems = computed(() => items.value.filter(item =>
-  (isPreparable(item) && !prepareBlocked(item)) || isDispatchable(item)))
+  (isPreparable(item) && !prepareBlocked(item) && !item.send_blocked) || isDispatchable(item)))
 const bulkNeedsPreparation = computed(() => bulkItems.value.some(isPreparable))
 const otherActionsCount = computed(() => {
   const bulkKeys = new Set(bulkItems.value.map(item => item.key))
@@ -1176,7 +1176,7 @@ useSessionAwarePolling(async signal => {
                   <template v-else-if="!item.done">
                     <div class="flex flex-wrap justify-end gap-2">
                       <button
-                        v-if="isPreparable(item)"
+                        v-if="isPreparable(item) && !item.send_blocked"
                         type="button"
                         :class="[btnFilledSm('primary'), 'whitespace-nowrap']"
                         :disabled="!canStartSend || prepareBlocked(item)"
@@ -1264,14 +1264,14 @@ useSessionAwarePolling(async signal => {
                       </span>
                     </div>
                     <p
-                      v-if="item.action.reason"
+                      v-if="item.action.reason || item.send_blocked"
                       class="mt-1 text-xs"
                       :class="prepareBlocked(item)
                         ? 'ml-auto max-w-md rounded-lg border border-warning-500/30 bg-warning-50 p-2 text-left text-warning-800'
                         : 'max-w-xs text-neutral-500'"
                       :data-test="prepareBlocked(item) ? 'monthly-checklist-prepare-blocked' : 'monthly-checklist-reason'"
                     >
-                      {{ item.action.reason }}
+                      {{ item.action.reason || item.send_blocked }}
                     </p>
                     <p
                       v-if="sendError[item.key]"
@@ -1389,7 +1389,7 @@ useSessionAwarePolling(async signal => {
               <template v-else>
                 <div class="flex flex-wrap gap-2">
                   <button
-                    v-if="isPreparable(item)"
+                    v-if="isPreparable(item) && !item.send_blocked"
                     type="button"
                     :class="[btnFilledSm('primary'), 'whitespace-nowrap']"
                     :disabled="!canStartSend || prepareBlocked(item)"
@@ -1452,13 +1452,13 @@ useSessionAwarePolling(async signal => {
                   </span>
                 </div>
                 <p
-                  v-if="item.action.reason"
+                  v-if="item.action.reason || item.send_blocked"
                   class="mt-1 text-xs"
                   :class="prepareBlocked(item)
                     ? 'rounded-lg border border-warning-500/30 bg-warning-50 p-2 text-warning-800'
                     : 'text-neutral-500'"
                 >
-                  {{ item.action.reason }}
+                  {{ item.action.reason || item.send_blocked }}
                 </p>
                 <p v-if="sendError[item.key]" class="mt-1 text-xs text-danger-600" role="alert">{{ sendError[item.key] }}</p>
                 <p

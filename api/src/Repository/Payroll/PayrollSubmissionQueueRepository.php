@@ -204,28 +204,7 @@ final class PayrollSubmissionQueueRepository
                 submission.status IN (' . self::QUEUED_STATUSES_SQL . ')
              OR obligation.status NOT IN ("fulfilled", "cancelled")
            )
-           -- Odmítnuté podání, za které už nastoupilo nové, nic nedluží
-           -- a jeho opakované odeslání by založilo duplicitu.
-           AND ' . PayrollSubmissionRepository::REPLACEMENT_SUBMISSION_SQL . ' IS NULL
-           -- Přihláška odmítnutá proto, že ČSSZ vztah už eviduje: se zapsaným
-           -- ID PPV je hotovo a další odeslání by skončilo stejně.
-           AND NOT (
-                submission.status = "rejected"
-            AND obligation.source_event_reference = CONCAT(
-                    "payroll_employment_registration:",
-                    SUBSTRING_INDEX(obligation.subject_reference, ":", -1)
-                )
-            AND EXISTS (
-                SELECT 1
-                  FROM payroll_employment_external_ids external_id
-                 WHERE external_id.supplier_id = obligation.supplier_id
-                   AND external_id.environment = obligation.environment
-                   AND external_id.employment_id
-                       = CAST(SUBSTRING_INDEX(obligation.subject_reference, ":", -1) AS UNSIGNED)
-                   AND external_id.identifier_type = "id_ppv"
-                   AND external_id.valid_to IS NULL
-            )
-           )';
+           AND NOT ' . PayrollSubmissionRepository::SETTLED_REJECTION_SQL;
 
     /**
      * Řazení. Výchozí je podle lhůty — fronta se čte shora dolů a co je

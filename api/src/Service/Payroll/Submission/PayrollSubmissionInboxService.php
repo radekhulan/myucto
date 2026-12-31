@@ -87,7 +87,7 @@ final class PayrollSubmissionInboxService
      *   obligation_id:int,obligation_status:string,agenda_code:string,
      *   subject_type:string,subject_reference:string,period_start:string,
      *   period_end:string,earliest_submission_on:string,due_on:string,
-     *   submission_id:?int,submission_status:?string,
+     *   submission_id:?int,submission_status:?string,rejection_settled:bool,
      *   inbox_id:?int,inbox_problem_kind:?string,
      *   inbox_escalation_level:?string,inbox_status:?string,
      *   inbox_row_version:?int,inbox_snoozed_until:?string
@@ -144,10 +144,11 @@ final class PayrollSubmissionInboxService
             $candidate['due_on'],
             $candidate['submission_status'],
         );
-        if ($handledByPredecessor) {
+        $settled = $handledByPredecessor || $candidate['rejection_settled'];
+        if ($settled) {
             $newKind = null;
         }
-        $resolving = $handledByPredecessor || in_array(
+        $resolving = $settled || in_array(
             $assessment->phase,
             self::RESOLVING_PHASES,
             true,
