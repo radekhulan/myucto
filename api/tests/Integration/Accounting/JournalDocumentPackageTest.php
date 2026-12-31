@@ -1619,7 +1619,7 @@ final class JournalDocumentPackageTest extends TestCase
             ['scope' => 'user', 'owner_user_id' => $this->otherUserId]);
 
         [$entries, $sheet, $payments, $checklist, $text] = $this->packed(self::QUERY, self::BANK);
-        self::assertSame(['0001-PF-E1/uhrady/spolecne.pdf', '0002-PF-E2/uhrady/spolecne.pdf', '0004-PF-E4/uhrady/cast.pdf', 'soupiska.xlsx'], $entries);
+        self::assertSame(['0001-PF-E1/uhrady/spolecne.pdf', '0004-PF-E4/uhrady/cast.pdf', 'soupiska.xlsx'], $entries);
         self::assertSame(['Přiložený doklad', 'Souhrn z evidované úhrady; doklad přiložen jen k části úhrad', 'Chybí podklad', 'Chybí podklad', 'Souhrn z evidované úhrady'],
             array_map(static fn (int $r): ?string => $sheet->getCell('S' . $r)->getValue(), range(9, 13)));
         self::assertSame([1, '4 PF-E4'], $checklist['Úhrada bez podkladu (doklad neuhrazený nebo úhrada v evidenci chybí či není úplná, viz sloupec „Úhrada“ soupisky)']);
@@ -1989,7 +1989,7 @@ final class JournalDocumentPackageTest extends TestCase
         [$entries, $sheet, , $checklist, $text] = $this->packed(self::QUERY, self::BANK);
         $folders = $this->foldersByNumber($sheet);
         self::assertSame(['spolecne.pdf'], $this->inPayments($entries, $folders['OZ-A']));
-        self::assertSame(['spolecne.pdf'], $this->inPayments($entries, $folders['OZ-B']));
+        self::assertSame([], $this->inPayments($entries, $folders['OZ-B']), 'Společné potvrzení je u prvního řádku.');
         self::assertSame(['Uhrazeno', 'Přiložený doklad'], $this->paymentCells($sheet, 'OZ-B'));
         self::assertSame([], $this->inPayments($entries, $folders['OZ-C']));
         self::assertSame(['Uhrazeno', 'Souhrn z evidované úhrady'], $this->paymentCells($sheet, 'OZ-C'));
@@ -2001,7 +2001,7 @@ final class JournalDocumentPackageTest extends TestCase
         self::assertSame(['Uhrazeno', 'Souhrn z evidované úhrady'], $this->paymentCells($sheet, 'OZ-E'));
     }
 
-    /** Jeden zápis může patřit k úhradám více řádků soupisky: jeho soubory dostane každý z nich. */
+    /** Jeden zápis může patřit k úhradám více řádků soupisky: soubory jsou u prvního, dokládají oba. */
     public function testEntryOffsettingTwoOtherItemsGivesItsFilesToBoth(): void
     {
         $internal = $this->internalDocument('ID-2OZ', 300.00);
@@ -2010,9 +2010,12 @@ final class JournalDocumentPackageTest extends TestCase
         }
         $this->dmsDocument('dohoda-dve.pdf', '%PDF-1.4 dohoda dve', 'internal_document', $internal['id']);
         $this->journalAttachment($internal['entry'], 'zapocet-dve.pdf', '%PDF-1.4 zapocet dve');
-        [$entries, $sheet] = $this->packed(self::QUERY, self::BANK);
+        [$entries, $sheet, $payments] = $this->packed(self::QUERY, self::BANK);
+        $folder = $this->foldersByNumber($sheet)['OZ-Z1'];
+        self::assertSame(['dohoda-dve.pdf', 'zapocet-dve.pdf'], $this->inPayments($entries, $folder));
+        self::assertSame($folder . 'uhrady/', $this->foldersByNumber($sheet)['OZ-Z2']);
+        self::assertSame("{$folder}uhrady/dohoda-dve.pdf, {$folder}uhrady/zapocet-dve.pdf", array_column(array_slice($payments->toArray(), 5), 17, 1)['OZ-Z2']);
         foreach (['OZ-Z1', 'OZ-Z2'] as $number) {
-            self::assertSame(['dohoda-dve.pdf', 'zapocet-dve.pdf'], $this->inPayments($entries, $this->foldersByNumber($sheet)[$number]), $number);
             self::assertSame(['Uhrazeno', 'Přiložený doklad'], $this->paymentCells($sheet, $number));
         }
     }
@@ -2494,6 +2497,31 @@ final class JournalDocumentPackageTest extends TestCase
     }
 
     /** Přiložený soubor platby, která hradí víc faktur nebo položek, je v kontrolním seznamu; čí jsou ostatní, seznam neříká. */
+    /** Potvrzení hromadné platby je v balíčku jednou, do limitu velikosti se počítá jednou a ostatní faktury na něj odkazují. */
+    public function testBulkInvoicePaymentConfirmationIsPackedOnce(): void
+    {
+        $amounts = [];
+        foreach (['PF-H1', 'PF-H2', 'PF-H3'] as $number) {
+            $invoice = $this->purchase($number, 'D-' . $number, 50.00);
+            $this->postPurchase($invoice, [['518', 'debit', 50.00], ['321', 'credit', 50.00]]);
+            $amounts[$invoice] = 50.00;
+        }
+        $bytes = '%PDF-1.4 ' . str_repeat('hromadna platba ', 100);
+        $this->dmsDocument('hromadna.pdf', $bytes, 'bank_transaction', $this->bankPayment($amounts));
+
+        [$entries, $sheet, $payments] = $this->packed(self::QUERY, self::BANK);
+        $stored = '0001-PF-H1/uhrady/hromadna.pdf';
+        self::assertSame([$stored, 'soupiska.xlsx'], $entries);
+        self::assertSame(['hromadna.pdf', $stored, $stored], array_map(static fn (int $r): ?string => $payments->getCell('R' . $r)->getValue(), [6, 7, 8]));
+        foreach ([6, 7, 8] as $row) {
+            self::assertSame('0001-PF-H1/uhrady/', $payments->getCell('R' . $row)->getHyperlink()->getUrl());
+        }
+        self::assertSame(['0001-PF-H1/', '0001-PF-H1/uhrady/', '0001-PF-H1/uhrady/'], array_map(static fn (int $r): ?string => $sheet->getCell('P' . $r)->getValue(), [9, 10, 11]));
+        self::assertSame(array_fill(0, 3, 'Přiložený doklad'), array_map(static fn (int $r): ?string => $sheet->getCell('S' . $r)->getValue(), [9, 10, 11]));
+        $prepared = $this->service->prepare($this->supplierId, $this->userId, self::QUERY, $this->access(self::BANK), null, withPayments: true);
+        self::assertSame(strlen($bytes), $prepared['bytes']);
+    }
+
     public function testSharedPaymentFileOfDocumentsIsInTheChecklist(): void
     {
         $group = 'Soubor k platbě společné pro víc dokladů nebo výplat (před předáním balíčku ho zkontrolujte, může obsahovat údaje jiných osob)';
@@ -2512,7 +2540,7 @@ final class JournalDocumentPackageTest extends TestCase
         $this->itemPayment([$o4 => 50.00, $oRest => 50.00]);
 
         [$entries, , , $checklist] = $this->packed(self::QUERY, self::BANK);
-        self::assertCount(4 + 2 + 1, $entries);
+        self::assertCount(4 + 1, $entries, 'Čtyři různé soubory, každý jednou, a soupiska.');
         self::assertSame(4, $checklist[$group][0]);
         preg_match_all('/(?:PF|OZ)-S\d/', $checklist[$group][1], $listed);
         sort($listed[0]);
@@ -2736,6 +2764,14 @@ final class JournalDocumentPackageTest extends TestCase
             $exec("UPDATE other_items SET currency = 'EUR' WHERE id = ?", [$euro]);
             $exec("UPDATE cash_documents SET currency_code = 'EUR', amount_foreign = ?, total_amount = 100 WHERE id = ?", [$foreign, $cash[$name]]);
         }
+        $cash['faktura celá z pokladny'] = $this->cashPayment($invoice('PF-N7'), 100.00);
+        $cash['faktura 100 ze 150'] = $this->cashPayment($invoice('PF-N8'), 150.00);
+        $cash['faktura část z pokladny'] = $this->cashPayment($invoice('PF-N9'), 40.00);
+        // Hotovost se zaokrouhluje na koruny.
+        $cash['faktura zaokrouhlená'] = $this->cashPayment($rounded = $invoice('PF-N10'), 100.00);
+        $exec('UPDATE purchase_invoices SET total_with_vat = 99.60 WHERE id = ?', [$rounded]);
+        $cash['faktura v EUR z korunové pokladny'] = $this->cashPayment($euro = $invoice('PF-N11'), 2500.00);
+        $exec('UPDATE purchase_invoices SET currency_id = ? WHERE id = ?', [$euroId, $euro]);
         // Výplata z pokladny stornovaná týmž dokladem nemá žádnou platnou úhradu.
         $cash['mzda stornovaná'] = $this->cashPayment(null, 100.00);
         $exec("UPDATE cash_documents SET doc_type = 'in' WHERE id = ?", [$cash['mzda stornovaná']]);
@@ -2761,7 +2797,7 @@ final class JournalDocumentPackageTest extends TestCase
             'jedna ze dvou stornovaná' => [1, true], 'položka 4 z 10 EUR' => [1, true], 'položky EUR a CZK' => [2, false], 'vydaná 40 ze 100' => [1, true],
             'dobropis 100 z 2500 CZK' => [1, true], 'vrácená mzda 100 z 300' => [1, true], 'položka 4 z 10, měna z výpisu' => [1, true],
         ], $found($bank, $files->sharedPayments($this->supplierId, 'bank', array_values($bank))));
-        self::assertSame(['pokladna 40 ze 100' => [1, true], 'pokladna 4 z 10 EUR' => [1, true]], $found($cash, $files->sharedPayments($this->supplierId, 'cash', array_values($cash))));
+        self::assertSame(['pokladna 40 ze 100' => [1, true], 'pokladna 4 z 10 EUR' => [1, true], 'faktura 100 ze 150' => [1, true]], $found($cash, $files->sharedPayments($this->supplierId, 'cash', array_values($cash))));
 
         // Převzatý zápis platby: částku má jeho pohyb nebo pokladní doklad, ruční zápočet žádnou.
         $entries = [];
@@ -3231,7 +3267,7 @@ final class JournalDocumentPackageTest extends TestCase
         }
 
         [$entries, $sheet] = $this->packed(self::QUERY, self::BANK);
-        self::assertSame(['0001-PF-DDKP/uhrady/zaloha-1.pdf', '0002-PF-2Z/uhrady/zaloha-1.pdf', 'soupiska.xlsx'], $entries);
+        self::assertSame(['0001-PF-DDKP/uhrady/zaloha-1.pdf', 'soupiska.xlsx'], $entries);
         self::assertSame(['Přiložený doklad', 'Souhrn z evidované úhrady; doklad přiložen jen k části úhrad'], [$sheet->getCell('S9')->getValue(), $sheet->getCell('S10')->getValue()]);
         $this->dmsDocument('zaloha-2.pdf', '%PDF-1.4 zaloha 2', 'bank_transaction', $tx[2]);
         [, $sheet] = $this->packed(self::QUERY, self::BANK);
@@ -3360,7 +3396,7 @@ final class JournalDocumentPackageTest extends TestCase
         self::assertSame('completed', $job['status'], (string) $job['last_error']);
         self::assertSame(['0001-PF-M1/puvodni-1.pdf', '0002-PF-M2/puvodni-2.pdf'], array_values(preg_grep('/puvodni/', array_keys($contents))));
         self::assertSame(SyntheticPdf::build(['ORIGINAL JEDNA', 'ORIGINAL JEDNA B']), $contents['0001-PF-M1/puvodni-1.pdf'], 'Originál zůstává beze změny.');
-        self::assertArrayHasKey('0002-PF-M2/uhrady/spolecne.pdf', $contents, 'V ZIPu má potvrzení každý doklad.');
+        self::assertSame(['0001-PF-M1/uhrady/spolecne.pdf'], array_values(preg_grep('/spolecne/', array_keys($contents))), 'Společné potvrzení je v ZIPu jednou.');
 
         $pages = $this->pages($contents['podklady.pdf']);
         $text = implode(' ', $pages);
@@ -3380,7 +3416,7 @@ final class JournalDocumentPackageTest extends TestCase
         self::assertLessThan($at('ORIGINAL DVA'), $at('SPOLECNE POTVRZENI'));
         self::assertSame([1, 3], [$at('Protistrana'), $at('ORIGINAL JEDNA')], 'Mezi oddělovací stranou a originálem je účetní doklad.');
         self::assertSame(1, substr_count($text, 'SPOLECNE POTVRZENI'));
-        self::assertStringContainsString('stejný soubor jako 0001-PF-M1/uhrady/spolecne.pdf, je jen tam', str_replace('/ ', '/', $text));
+        self::assertStringContainsString('0001-PF-M1/uhrady/spolecne.pdf – soubor společný pro víc dokladů, je jen tam', str_replace('/ ', '/', $text));
         self::assertStringContainsString('tabulka.xlsx', $text);
         $checks = $this->checklist($contents['soupiska.xlsx']);
         self::assertSame([1, '0001-PF-M1/tabulka.xlsx'], $checks['Soubory, které nejsou ve sloučeném PDF (jsou jen ve složkách balíčku, důvod uvádí PDF)']);
@@ -3470,8 +3506,8 @@ final class JournalDocumentPackageTest extends TestCase
         $text = str_replace('/ ', '/', implode(' ', $this->pages($contents['podklady.pdf'])));
         self::assertStringContainsString('ORIGINAL DVA', $text);
         self::assertStringNotContainsString('stejný soubor jako 0001-PF-M1/uhrady/spolecna.xlsx', $text);
-        self::assertStringContainsString('0002-PF-M2/uhrady/spolecna.xlsx – nevloženo', $text);
-        self::assertSame([2, '0001-PF-M1/uhrady/spolecna.xlsx, 0002-PF-M2/uhrady/spolecna.xlsx'],
+        self::assertSame(2, substr_count($text, '0001-PF-M1/uhrady/spolecna.xlsx – nevloženo'), 'U prvního i u druhého dokladu.');
+        self::assertSame([1, '0001-PF-M1/uhrady/spolecna.xlsx'],
             $this->checklist($contents['soupiska.xlsx'])['Soubory, které nejsou ve sloučeném PDF (jsou jen ve složkách balíčku, důvod uvádí PDF)']);
     }
 

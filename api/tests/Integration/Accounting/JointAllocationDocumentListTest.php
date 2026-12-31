@@ -580,7 +580,7 @@ final class JointAllocationDocumentListTest extends TestCase
 
     /**
      * Účetní doklad, úhrady i sloučené PDF najednou u dvou faktur ze společné alokace zaplacených jedním pohybem, jehož
-     * část spárovaná není: v ZIPu má potvrzení každý doklad, ve sloučeném PDF je každý obsah jednou.
+     * část spárovaná není: potvrzení je v ZIPu i ve sloučeném PDF jednou.
      */
     public function testAllOptionsForTwoAllocatedInvoicesWithOnePayment(): void
     {
@@ -588,7 +588,7 @@ final class JointAllocationDocumentListTest extends TestCase
         foreach (['Deník' => null, 'Granty' => $this->allocationGrant($batch, [360, 300])] as $case => $funding) {
             [$rows] = $this->package([], [], $funding, self::ALL_OPTIONS);
             self::assertSame(['0001-PF-1/faktura-1.pdf', '0001-PF-1/klic.pdf', '0001-PF-1/ucetni-doklad.pdf', '0001-PF-1/uhrady/potvrzeni.pdf',
-                '0002-PF-2/faktura-2.pdf', '0002-PF-2/ucetni-doklad.pdf', '0002-PF-2/uhrady/potvrzeni.pdf', 'podklady.pdf', 'soupiska.xlsx'], array_keys($this->contents), $case);
+                '0002-PF-2/faktura-2.pdf', '0002-PF-2/ucetni-doklad.pdf', 'podklady.pdf', 'soupiska.xlsx'], array_keys($this->contents), $case);
             self::assertStringStartsWith('Originál přiložen — ', $rows[0][0], $case);
             self::assertStringNotContainsString('společný podklad alokace', $rows[0][0], $case);
             self::assertStringStartsWith('Originál přiložen — ', $rows[1][0], $case);
@@ -599,7 +599,7 @@ final class JointAllocationDocumentListTest extends TestCase
 
             $text = implode(' ', $this->pages());
             self::assertSame([1, 1, 1, 1], array_map(static fn (string $content): int => substr_count($text, $content), ['OBSAH FAKTURA 1', 'OBSAH FAKTURA 2', 'OBSAH KLIC', 'OBSAH POTVRZENI']), $case);
-            self::assertStringContainsString('stejný soubor jako 0001-PF-1/uhrady/potvrzeni.pdf, je jen tam', str_replace('/ ', '/', $text), $case);
+            self::assertStringContainsString('0001-PF-1/uhrady/potvrzeni.pdf – soubor společný pro víc dokladů, je jen tam', str_replace('/ ', '/', $text), $case);
             self::assertStringContainsString('společný podklad alokace je u řádku 1', $text, $case);
         }
     }

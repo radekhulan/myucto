@@ -372,7 +372,7 @@ final class DocumentMergeService
         foreach ($segment['last'] ? $repeated : [] as $file) {
             ['source' => $source, 'part' => $part] = $placed[$file['first']];
             $html[] = '<div class="item"><span class="path">' . self::h($file['entry']) . '</span> – '
-                . self::h($source->reason !== null ? 'nevloženo: ' . MergeSource::REASONS[$source->reason] : 'stejný soubor jako ' . $file['first'] . ', je jen tam (' . $part . ')') . '</div>';
+                . self::h($source->reason !== null ? 'nevloženo: ' . MergeSource::REASONS[$source->reason] : ($file['entry'] === $file['first'] ? 'soubor společný pro víc dokladů' : 'stejný soubor jako ' . $file['first']) . ', je jen tam (' . $part . ')') . '</div>';
         }
         return $segment['last'] ? $html : [...$html, '<p><b>Další soubory dokladu jsou v dílu ' . self::h($nextPart) . '.</b></p>'];
     }

@@ -285,15 +285,16 @@ final class JournalDocumentPackageService
         // Úhrady i soubory k nim se čtou jednou, aby doložení vycházelo ze stejných řádků jako přiložené soubory.
         $payments = $forWorker || $withPayments
             ? $this->payments($supplierId, $userId, $list, $access, $withPayments, $forWorker) : null;
+        // Potvrzení společné pro víc dokladů je v balíčku jednou ({@see packPaymentFiles()}).
+        $sizes = [];
         foreach ($payments['sources'] ?? [] as $sources) {
-            $sizes = [];
             foreach ($sources as $source) {
                 foreach ($source['files'] as $file) {
                     $sizes[$file['sha256']] = (int) $file['size'];
                 }
             }
-            $bytes += array_sum($sizes);
         }
+        $bytes += array_sum($sizes);
         if ($bytes > $maxBytes) {
             if ($funding !== null) {
                 throw FundingDocumentPackageSource::tooLarge(self::megabytes($maxBytes), $withPayments || ($access['accounting_document'] ?? []) !== []);
@@ -867,6 +868,7 @@ final class JournalDocumentPackageService
             $payments = $plan['payments'];
             /** @var array<int,string> $cashPrints pokladní doklad → jeho PDF (hradí-li víc dokladů, skládá se jednou) */
             $cashPrints = [];
+            $paymentEntries = [];
 
             $relDir = 'sup-' . $supplierId;
             $absDir = $this->storageBaseDir() . DIRECTORY_SEPARATOR . $relDir;
@@ -977,7 +979,7 @@ final class JournalDocumentPackageService
                     }
                 }
                 $packedFiles[$n] ??= [];
-                foreach ($this->packPaymentFiles($zip, $supplierId, $item['folder'], $payments['sources'][$n] ?? [], $absDir, $cashPrints, $tempFiles) as $key => $packed) {
+                foreach ($this->packPaymentFiles($zip, $supplierId, $item['folder'], $payments['sources'][$n] ?? [], $absDir, $cashPrints, $tempFiles, $paymentEntries) as $key => $packed) {
                     array_push($packedFiles[$n], ...$packed['files']);
                     unset($packed['files']);
                     $payments['sources'][$n][$key] += $packed;
@@ -1023,8 +1025,9 @@ final class JournalDocumentPackageService
             $list['package'] = [
                 'rows'      => array_map(fn (array $item, array $column): array => [
                     'folder' => match (true) {
-                        $item['names'] !== [] || ($item['payment_files']['packed'] ?? false) => $item['folder'] . '/',
+                        $item['names'] !== [] || (($item['payment_files']['packed'] ?? false) && $item['payment_files']['folder'] === null) => $item['folder'] . '/',
                         $item['status'] === self::STATUS_SHARED => $items[$item['shared']['holder']]['folder'] . '/',
+                        ($item['payment_files']['folder'] ?? null) !== null => $item['payment_files']['folder'],
                         default => null,
                     },
                     'status' => $this->statusText($item, $items),
@@ -1168,15 +1171,17 @@ final class JournalDocumentPackageService
 
     /**
      * Zabalí doklady o úhradě jednoho řádku soupisky do jeho podsložky. Stejný obsah z víc zdrojů
-     * (pohyb i jeho zápis) je ve složce jednou a dokládá všechny řádky, které ho mají.
+     * (pohyb i jeho zápis) je v balíčku jednou a dokládá všechny řádky, které ho mají. Uložil-li ho už dřívější
+     * řádek soupisky, nese řádek místo názvu celou cestu k němu.
      *
      * @param array<string,array<string,mixed>> $sources zdroje úhrad ({@see JournalDocumentPaymentFiles::forRows()})
      * @param array<int,string> $cashPrints
      * @param list<string> $tempFiles
+     * @param array<string,string> $stored otisk → cesta souboru, který už v balíčku je
      * @return array<string, array{added:list<string>, files:list<array{path:string, entry:string}>, names:list<string>, proof:bool, missing:bool, print_failed:bool}>
-     *         `files` = soubory přidané do ZIPu
+     *         `files` = soubory přidané do ZIPu, u uložených dřív jejich cesta
      */
-    private function packPaymentFiles(ZipArchive $zip, int $supplierId, string $folder, array $sources, string $absDir, array &$cashPrints, array &$tempFiles): array
+    private function packPaymentFiles(ZipArchive $zip, int $supplierId, string $folder, array $sources, string $absDir, array &$cashPrints, array &$tempFiles, array &$stored = []): array
     {
         $out = [];
         $used = [];
@@ -1190,8 +1195,13 @@ final class JournalDocumentPackageService
             $out[$key] = ['added' => [], 'files' => [], 'names' => [], 'proof' => false, 'missing' => false, 'print_failed' => false];
             foreach ($source['files'] as $file) {
                 $sha = (string) $file['sha256'];
+                if (!isset($bySha[$sha]) && isset($stored[$sha]) && ($path = $this->sourcePath($supplierId, $file)) !== null) {
+                    $bySha[$sha] = $stored[$sha];
+                    $out[$key]['files'][] = ['path' => $path, 'entry' => $stored[$sha]];
+                }
                 if (!isset($bySha[$sha]) && ($path = $this->sourcePath($supplierId, $file)) !== null && ($name = $add($path, (string) $file['name'])) !== null) {
                     $bySha[$sha] = $name;
+                    $stored[$sha] = $folder . '/' . self::PAYMENTS_FOLDER . $name;
                     $out[$key]['added'][] = $path;
                     $out[$key]['files'][] = ['path' => $path, 'entry' => $folder . '/' . self::PAYMENTS_FOLDER . $name];
                 }
@@ -1261,7 +1271,7 @@ final class JournalDocumentPackageService
             $shared[$n] = ($shared[$n] ?? false) || ($names !== [] && ($row['shared'] ?? false));
             $partial[$n] = ($partial[$n] ?? false) || ($names !== [] && ($row['partial'] ?? false));
             $payments['rows'][$i]['files'] = $names !== [] ? self::cellList($names) : null;
-            $payments['rows'][$i]['files_folder'] = $items[$n]['folder'] . '/' . self::PAYMENTS_FOLDER;
+            $payments['rows'][$i]['files_folder'] = self::paymentsFolder($names) ?? $items[$n]['folder'] . '/' . self::PAYMENTS_FOLDER;
             if ($file === null) {
                 continue;
             }
@@ -1280,7 +1290,8 @@ final class JournalDocumentPackageService
         }
         foreach ($byItem as $n => $files) {
             $any = static fn (string $key): bool => array_any($files, static fn (?array $f): bool => (bool) ($f[$key] ?? false));
-            $payments['columns'][$n]['files'] = ['packed' => array_any($files, static fn (?array $f): bool => ($f['names'] ?? []) !== []),
+            $names = array_merge(...array_map(static fn (?array $f): array => $f['names'] ?? [], $files));
+            $payments['columns'][$n]['files'] = ['packed' => $names !== [], 'folder' => self::paymentsFolder($names),
                 'missing' => $any('missing'), 'denied' => $any('denied'), 'print_failed' => $any('print_failed'), 'shared' => $shared[$n], 'partial' => $partial[$n],
                 'settled' => $payments['columns'][$n]['evidence'] === JournalDocumentPaymentsService::EVIDENCE_SUMMARY];
             if (!$payments['columns'][$n]['files']['settled']) {
@@ -1295,6 +1306,16 @@ final class JournalDocumentPackageService
             };
         }
         return $payments;
+    }
+
+    /**
+     * Složka jiného řádku, když jsou všechny soubory úhrad uložené u něj; null = aspoň jeden je ve složce dokladu.
+     *
+     * @param list<string> $names názvy ve složce dokladu nebo celé cesty
+     */
+    private static function paymentsFolder(array $names): ?string
+    {
+        return $names !== [] && array_all($names, static fn (string $name): bool => str_contains($name, '/')) ? dirname($names[0]) . '/' : null;
     }
 
     /** @param list<string> $tempFiles */

@@ -877,7 +877,7 @@ MyÚčto neposuzuje, co je v něm: zda úhradu opravdu dokládá, zkontrolujte s
 vytvořené v MyÚčtu je jen výpis z evidence, a proto u něj zůstává **Souhrn z evidované úhrady**.
 
 U faktury a daňového dokladu hrazených zálohou se přiloží i doklady o úhradě zálohové faktury. Hradí-li
-jeden pohyb víc dokladů, je soubor ve složce každého z nich. List **Úhrady** má navíc sloupec **Doklad
+jeden pohyb víc dokladů, je soubor jen ve složce prvního z nich a u ostatních je uvedená jeho cesta. List **Úhrady** má navíc sloupec **Doklad
 o úhradě** s názvy souborů a odkazem na podsložku. Soubory se počítají do limitu velikosti balíčku.
 
 Úhradu nedokládá originál přijaté faktury, i když je připojený i k platbě. Nemá-li faktura nahrané PDF, je

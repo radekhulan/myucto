@@ -311,7 +311,8 @@ final class JournalDocumentPaymentFiles
      * Platba s jediným dokladem může být společná taky: `partial` říká, že součet uložených úhrad je menší než její
      * částka, a potvrzení tedy může nést i platby, které evidence nezná. Porovnává se jen ve stejné měně, bez přepočtu;
      * úhrada v jiné měně nebo bez uložené částky (`matched_invoice_id`) o zbytku nevypovídá. Platba bez jediné úhrady
-     * se nehodnotí. Zápočet částku platby nemá, převzatý zápis platby má částku svého pohybu nebo pokladního dokladu
+     * se nehodnotí. Pokladní doklad k faktuře vlastní rozpis úhrady nemá: nad její částku k úhradě o zbytku evidence
+     * neví, rozdíl pod korunu je zaokrouhlení hotovosti. Zápočet částku platby nemá, převzatý zápis platby má částku svého pohybu nebo pokladního dokladu
      * a jeho vypořádání je v korunách. Na listu Úhrady `partial` nic nemění, tam rozhoduje `count`.
      *
      * @param 'bank'|'cash'|'journal' $channel pohyb, pokladní doklad, zápis zápočtu
@@ -358,7 +359,23 @@ final class JournalDocumentPaymentFiles
                             UNION ALL
                             SELECT m.cash_document_id, 'payroll', m.liability_id, ABS(SUM(m.amount_minor)) / 100, NULL
                               FROM payroll_payment_matches m WHERE m.supplier_id = ? AND m.cash_document_id IN ({$in})
-                             GROUP BY m.cash_document_id, m.liability_id", [...$chunk, $supplierId, ...$chunk]],
+                             GROUP BY m.cash_document_id, m.liability_id
+                            UNION ALL
+                            SELECT STRAIGHT_JOIN c.id, 'purchase_invoice', c.purchase_invoice_id,
+                                   IF(COALESCE(c.amount_foreign, c.total_amount) - ABS(pi.amount_to_pay) < 1, COALESCE(c.amount_foreign, c.total_amount), ABS(pi.amount_to_pay)), pc.code
+                              FROM cash_documents c
+                              JOIN purchase_invoices pi ON pi.id = c.purchase_invoice_id AND pi.supplier_id = c.supplier_id
+                              JOIN currencies pc ON pc.id = pi.currency_id
+                             WHERE c.supplier_id = ? AND c.id IN ({$in}) AND c.status = 'posted'
+                            UNION ALL
+                            SELECT STRAIGHT_JOIN c.id, 'invoice', c.invoice_id,
+                                   IF(COALESCE(c.amount_foreign, c.total_amount) - ABS(COALESCE(ip.amount, i.amount_to_pay)) < 1, COALESCE(c.amount_foreign, c.total_amount), ABS(COALESCE(ip.amount, i.amount_to_pay))),
+                                   COALESCE(ip.currency, ic.code)
+                              FROM cash_documents c
+                              JOIN invoices i ON i.id = c.invoice_id AND i.supplier_id = c.supplier_id
+                              JOIN currencies ic ON ic.id = i.currency_id
+                              LEFT JOIN invoice_payments ip ON ip.id = c.invoice_payment_id AND ip.invoice_id = c.invoice_id
+                             WHERE c.supplier_id = ? AND c.id IN ({$in}) AND c.status = 'posted'", [...$chunk, $supplierId, ...$chunk, $supplierId, ...$chunk, $supplierId, ...$chunk]],
                 'journal' => ["SELECT ja.entry_id AS source_id, ja.doc_type AS kind, ja.doc_id, SUM(ja.amount) AS amount, 'CZK' AS currency
                               FROM journal_settlement_allocations ja FORCE INDEX (uq_jsa_line_doc)
                              WHERE ja.supplier_id = ? AND ja.entry_id IN ({$in}) AND ja.kind = 'settlement' AND ja.released_on IS NULL
