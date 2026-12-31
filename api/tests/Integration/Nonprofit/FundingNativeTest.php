@@ -117,6 +117,120 @@ final class FundingNativeTest extends TestCase
         self::assertSame('gift-sport',$detail['allocations'][0]['confirmed_source_key']);
         self::assertSame(80000,$detail['totals']['documented_cents'],'Čerpání v J6 kapacitu pracovní evidence nesnižuje (rozhodnutí 2).');
     }
+    /** #356 B10: soupiska potvrzeného zdroje čte stejná použití jako přehled a neaktuální označí. */
+    public function testDocumentListOfConfirmedSourceMatchesTheOverview():void
+    {
+        $this->enroll();$s=$this->tax->read($this->supplier,$this->period)['snapshot'];
+        $list=Bootstrap::buildContainer()->get(\MyInvoice\Service\Nonprofit\Funding\FundingDocumentListService::class);
+        self::assertSame([],$list->confirmed($this->supplier,'gift-sport')['documents'],'Zdroj bez použití má prázdnou soupisku.');
+        $this->tax->confirm($this->supplier,$this->period,$this->linked(),$s['input_hash'],'Synthetic actual use','actual-use',$this->actor,$this->receipt['id']);
+        $data=$list->confirmed($this->supplier,'gift-sport','Synthetic accountant');
+        self::assertSame(['Synthetic sporting gift','Sports for children','Synthetic donor',700.0,600.0,100.0,0.0],[$data['funding']['title'],$data['funding']['purpose'],$data['funding']['provider'],$data['funding']['budget'],$data['funding']['drawdown'],$data['funding']['remaining'],$data['funding']['not_current']]);
+        self::assertSame([[600.0,'518',['Zápis bez dokladu v evidenci']]],array_map(static fn($d)=>[$d['amount'],$d['accounts'],$d['checks']],$data['documents']));
+
+        // Nový náklad posouzení zneaktuální: částka zůstává v součtu, doklad i hlavička to řeknou.
+        $this->post('518','1.00');
+        $stale=$list->confirmed($this->supplier,'gift-sport');$source=$this->funding->read($this->supplier)['sources'][0];
+        self::assertSame($source['drawdown_cents'],(int)round($stale['totals']['amount']*100));
+        self::assertSame(600.0,$stale['funding']['not_current']);
+        self::assertContains('Posouzení tohoto použití už není aktuální',$stale['documents'][0]['checks']);
+        $sheet=function(array $data):string{$tmp=tempnam(sys_get_temp_dir(),'zdroj_').'.xlsx';file_put_contents($tmp,Bootstrap::buildContainer()->get(\MyInvoice\Service\Accounting\Reports\ReportXlsxExporter::class)->journalDocumentList($data)['bytes']);
+            $sheet=\PhpOffice\PhpSpreadsheet\IOFactory::load($tmp)->getSheet(0);unlink($tmp);self::assertSame(['K doložení (Kč)',null],$sheet->rangeToArray('O10:P10')[0]);return (string)$sheet->getCell('A6')->getValue();};
+        self::assertStringEndsWith('Z čerpání připadá na neaktuální posouzení: 600,00 Kč',$sheet($stale));
+        self::assertStringNotContainsString('neaktuální',$sheet($data));
+        $this->expectException(\MyInvoice\Service\Accounting\Reports\ReportException::class);
+        $list->confirmed($this->createIsolatedSupplier($this->pdo,$this->supplier),'gift-sport');
+    }
+    /** #356 B2 u potvrzeného zdroje: dva čerpané řádky jedné faktury jsou jeden doklad, i po smazání zápisu. */
+    public function testConfirmedUsesOfOneInvoiceAreOneDocument():void
+    {
+        $entry=(int)$this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id='.$this->expense)->fetchColumn();$second=0;
+        foreach([2=>['518','debit'],3=>['221','credit']]as$no=>[$account,$side]){
+            $this->pdo->prepare('INSERT INTO journal_entry_lines(supplier_id,entry_id,line_no,account_id,side,amount) VALUES (?,?,?,?,?,500)')->execute([$this->supplier,$entry,$no,$this->accounts[$account],$side]);
+            if($no===2)$second=(int)$this->pdo->lastInsertId();
+        }
+        $this->pdo->prepare('INSERT INTO journal_entry_line_dimensions(supplier_id,line_id,dimension_type_id,dimension_value_id,assignment_origin) SELECT supplier_id,?,dimension_type_id,dimension_value_id,assignment_origin FROM journal_entry_line_dimensions WHERE line_id=?')->execute([$second,$this->expense]);
+        $this->pdo->prepare("INSERT INTO purchase_invoices(supplier_id,vendor_id,varsymbol,vendor_invoice_number,document_kind,issue_date,tax_date,due_date,received_at,currency_id,vendor_snapshot,status,created_by,total_without_vat,total_vat,total_with_vat)
+            SELECT ?,?,'PF-J62','DOD-J62','invoice','2026-06-01','2026-06-01','2026-06-15','2026-06-01',MIN(id),'{}','received',?,1300,0,1300 FROM currencies WHERE code='CZK'")->execute([$this->supplier,$this->provider,$this->actor]);
+        $invoice=(int)$this->pdo->lastInsertId();
+        $this->pdo->prepare("UPDATE journal_entries SET source_type='purchase_invoice',source_id=? WHERE id=?")->execute([$invoice,$entry]);
+        $this->assessment['decisions']['line:'.$second]=['deductible_cents'=>50000]+$this->assessment['decisions']['line:'.$this->expense];
+        $s=$this->tax->read($this->supplier,$this->period)['snapshot'];
+        $this->receipt=$this->tax->confirm($this->supplier,$this->period,$this->assessment,$s['input_hash'],'Synthetic second line','second-line',$this->actor,$this->receipt['id']);
+        $this->enroll();$s=$this->tax->read($this->supplier,$this->period)['snapshot'];
+        $a=$this->linked(30000);$a['funding'][]=['cost_id'=>'line:'.$second,'amount_cents'=>40000]+$a['funding'][0];
+        $this->tax->confirm($this->supplier,$this->period,$a,$s['input_hash'],'Synthetic actual use','actual-use',$this->actor,$this->receipt['id']);
+        $c=Bootstrap::buildContainer();$list=$c->get(\MyInvoice\Service\Nonprofit\Funding\FundingDocumentListService::class);
+        $label=(string)$this->pdo->query("SELECT COALESCE(NULLIF(document_no,''),CONCAT('#',id)) FROM journal_entries WHERE id=$entry")->fetchColumn();
+        foreach([[$label,[$entry]],['#'.$entry,[]]]as[$expected,$ids]){
+            if($ids===[])$this->pdo->exec("DELETE FROM journal_entries WHERE id=$entry");
+            $data=$list->confirmed($this->supplier,'gift-sport');
+            self::assertSame($this->funding->read($this->supplier)['sources'][0]['drawdown_cents'],(int)round($data['totals']['amount']*100));
+            self::assertSame([['purchase_invoice',$invoice,'PF-J62',1300.0,700.0,$ids,$expected]],array_map(static fn($d)=>[$d['doc_kind'],$d['doc_id'],$d['our_no'],$d['document_total'],$d['amount'],$d['entry_ids'],$d['entry_labels']],$data['documents']));
+        }
+    }
+    /** #356 B4 a B13 u potvrzeného zdroje: odúčtovaná faktura zůstane fakturou; akce hlídá klíč, firmu i právo. */
+    public function testConfirmedDocumentListKeepsTheInvoiceOfADeletedEntry():void
+    {
+        $entry=(int)$this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id='.$this->expense)->fetchColumn();
+        $this->pdo->prepare("INSERT INTO purchase_invoices(supplier_id,vendor_id,varsymbol,vendor_invoice_number,document_kind,issue_date,tax_date,due_date,received_at,currency_id,vendor_snapshot,status,created_by,total_without_vat,total_vat,total_with_vat)
+            SELECT ?,?,'PF-J6','DOD-J6','invoice','2026-06-01','2026-06-01','2026-06-15','2026-06-01',MIN(id),'{}','received',?,500,0,500 FROM currencies WHERE code='CZK'")->execute([$this->supplier,$this->provider,$this->actor]);
+        $invoice=(int)$this->pdo->lastInsertId();
+        $this->pdo->prepare("UPDATE journal_entries SET source_type='purchase_invoice',source_id=? WHERE id=?")->execute([$invoice,$entry]);
+        $s=$this->tax->read($this->supplier,$this->period)['snapshot'];
+        $this->receipt=$this->tax->confirm($this->supplier,$this->period,$this->assessment,$s['input_hash'],'Synthetic invoice origin','invoice-origin',$this->actor,$this->receipt['id']);
+        $this->policy['purpose']=str_repeat('Synthetic long purpose ',20)."\n\n\n\nSynthetic last line";
+        $this->enroll();$s=$this->tax->read($this->supplier,$this->period)['snapshot'];
+        $this->tax->confirm($this->supplier,$this->period,$this->linked(),$s['input_hash'],'Synthetic actual use','actual-use',$this->actor,$this->receipt['id']);
+        $this->pdo->prepare('DELETE FROM journal_entries WHERE id=?')->execute([$entry]);
+        $c=Bootstrap::buildContainer();$data=$c->get(\MyInvoice\Service\Nonprofit\Funding\FundingDocumentListService::class)->confirmed($this->supplier,'gift-sport');
+        self::assertSame([['purchase_invoice',$invoice,'PF-J6',500.0,600.0,[],['Posouzení tohoto použití už není aktuální','Účetní zápis už v Deníku není','K doložení převyšuje celkovou částku dokladu']]],
+            array_map(static fn($d)=>[$d['doc_kind'],$d['doc_id'],$d['our_no'],$d['document_total'],$d['amount'],$d['entry_ids'],$d['checks']],$data['documents']));
+
+        // Daň z přenesené povinnosti smazaného zápisu nejde zjistit: doklad to řekne a jen kvůli ní převýšení nehlásí.
+        $this->pdo->prepare('UPDATE purchase_invoices SET reverse_charge=1 WHERE id=?')->execute([$invoice]);
+        $checks=$c->get(\MyInvoice\Service\Nonprofit\Funding\FundingDocumentListService::class)->confirmed($this->supplier,'gift-sport')['documents'][0]['checks'];
+        self::assertCount(3,$checks);self::assertStringStartsWith('Reverse charge: podíl DPH v částce k doložení nelze určit',$checks[2]);
+
+        $action=$c->get(\MyInvoice\Action\Nonprofit\FundingDocumentListAction::class);
+        $call=fn(array $query,int $supplier,array $permissions=['accounting'=>1])=>$action->confirmed((new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest('GET','/api/accounting/nonprofit-funding/document-list')->withQueryParams($query)
+            ->withAttribute(\MyInvoice\Middleware\SupplierScopeMiddleware::ATTR_CURRENT_ID,$supplier)->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_METHOD,'session')->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER,['id'=>$this->actor,'role'=>'staff'])
+            ->withAttribute('auth.effective_role',new \MyInvoice\Security\EffectiveRole(91,'Synthetic role','staff',true,$permissions)),(new \Slim\Psr7\Factory\ResponseFactory())->createResponse());
+        $ok=$call(['source_key'=>'gift-sport'],$this->supplier);self::assertSame(200,$ok->getStatusCode());
+        self::assertSame('attachment; filename="soupiska-dokladu-gift-sport.xlsx"',$ok->getHeaderLine('Content-Disposition'));
+        $tmp=tempnam(sys_get_temp_dir(),'zdroj_').'.xlsx';file_put_contents($tmp,(string)$ok->getBody());$sheet=\PhpOffice\PhpSpreadsheet\IOFactory::load($tmp)->getSheet(0);unlink($tmp);
+        self::assertGreaterThanOrEqual(120.0,$sheet->getRowDimension(3)->getRowHeight(),'Dlouhý účel má vyšší řádek.');
+        $audit=$this->pdo->prepare("SELECT payload FROM activity_log WHERE supplier_id=? AND action='report.accounting_export' ORDER BY id DESC LIMIT 1");$audit->execute([$this->supplier]);
+        self::assertSame(['report'=>'nonprofit_funding_document_list','basis'=>'confirmed','source_key'=>'gift-sport','format'=>'xlsx'],json_decode((string)$audit->fetchColumn(),true));
+        self::assertSame(422,$call([],$this->supplier)->getStatusCode());self::assertSame(422,$call(['source_key'=>['x']],$this->supplier)->getStatusCode());
+        self::assertSame(404,$call(['source_key'=>'gift:other'],$this->supplier)->getStatusCode());
+        self::assertSame(404,$call(['source_key'=>'gift-sport'],$this->createIsolatedSupplier($this->pdo,$this->supplier))->getStatusCode());
+        self::assertSame(403,$call(['source_key'=>'gift-sport'],$this->supplier,[])->getStatusCode());
+        self::assertSame(['The source identifier is missing.','The source was not found.'],array_map(static fn($m)=>\MyInvoice\I18n\ErrorCatalog::lookup($m,'en'),['Chybí identifikátor zdroje.','Zdroj nebyl nalezen.']));
+    }
+    /** #356 E2: balíček potvrzeného zdroje má soupisku zdroje a neaktuální použití v kontrolním seznamu. */
+    public function testDocumentPackageOfConfirmedSource():void
+    {
+        $this->enroll();$s=$this->tax->read($this->supplier,$this->period)['snapshot'];
+        $this->tax->confirm($this->supplier,$this->period,$this->linked(),$s['input_hash'],'Synthetic actual use','actual-use',$this->actor,$this->receipt['id']);
+        $this->pdo->prepare("UPDATE supplier SET accounting_mode='double_entry' WHERE id=?")->execute([$this->supplier]);
+        $c=Bootstrap::buildContainer();$service=$c->get(\MyInvoice\Service\Accounting\Reports\JournalDocumentPackageService::class);$jobs=$c->get(\MyInvoice\Repository\ImportJobRepository::class);
+        $action=new \MyInvoice\Action\Accounting\JournalDocumentPackageAction($jobs,$service,$c->get(\MyInvoice\Infrastructure\Database\Connection::class),$c->get(\MyInvoice\Service\ActivityLogger::class),$c->get(\MyInvoice\Service\IpMatcher::class),$c->get(\MyInvoice\Service\Nonprofit\Funding\FundingDocumentPackageSource::class),static function(int $id):void{});
+        $start=fn(string $key)=>$action->startFundingConfirmed((new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest('POST','/')->withParsedBody(['source_key'=>$key])
+            ->withAttribute(\MyInvoice\Middleware\SupplierScopeMiddleware::ATTR_CURRENT_ID,$this->supplier)->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_METHOD,'session')->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER,['id'=>$this->actor,'role'=>'staff'])
+            ->withAttribute('auth.effective_role',new \MyInvoice\Security\EffectiveRole(91,'Synthetic role','staff',true,['accounting'=>1])),(new \Slim\Psr7\Factory\ResponseFactory())->createResponse());
+        self::assertSame(404,$start('gift-other')->getStatusCode());
+        $started=$start('gift-sport');self::assertSame(201,$started->getStatusCode(),(string)$started->getBody());$id=(int)json_decode((string)$started->getBody(),true)['job_id'];
+        self::assertSame(['basis'=>'confirmed','source_key'=>'gift-sport','title'=>'Synthetic sporting gift'],array_slice($jobs->find($id,$this->supplier)['params']['funding'],0,3));
+        $this->post('518','1.00');$service->run($id);$job=$jobs->find($id,$this->supplier);self::assertSame('completed',$job['status'],(string)($job['last_error']??''));
+        $path=(string)$service->resultFile((string)$job['result_path']);$zip=new \ZipArchive();$tmp=tempnam(sys_get_temp_dir(),'zdroj_').'.xlsx';
+        try{self::assertTrue($zip->open($path)===true);file_put_contents($tmp,$zip->getFromName('soupiska.xlsx'));$zip->close();$book=\PhpOffice\PhpSpreadsheet\IOFactory::load($tmp);}finally{@unlink($tmp);@unlink($path);}
+        self::assertSame(600.0,(float)$book->getSheet(0)->getCell('O11')->getValue());$checks=[];
+        foreach($book->getSheetByName('Kontrolní seznam')->toArray()as$row)$checks[(string)$row[0]]=$row[1];
+        $gone=$jobs->create($this->supplier,'journal_document_package',['funding'=>['source_key'=>'gift-gone','basis'=>'confirmed','title'=>'Synthetic'],'access'=>[]],$this->actor);$service->run($gone);
+        self::assertSame(['failed','Zdroj nebyl nalezen.'],[$jobs->find($gone,$this->supplier)['status'],$jobs->find($gone,$this->supplier)['last_error']]);
+        self::assertSame(1,(int)$checks['Použití, jejichž posouzení už není aktuální']);self::assertSame(0,(int)$checks['Některý účetní zápis dokladu už v Deníku není (jeho přílohy přiložit nejde)']);
+    }
     public function testActualTaxConfirmationRejectsGrantBudgetOveruse():void
     {
         $this->enroll();$snapshot=$this->tax->read($this->supplier,$this->period)['snapshot'];
@@ -216,6 +330,10 @@ final class FundingNativeTest extends TestCase
         $this->funding->confirm($this->supplier,$this->period,'aaa-second-gift',$second,$secondPreview['input_hash'],0,'Synthetic distinct gift','second-gift',$this->actor);
         $this->pdo->prepare("INSERT INTO nonprofit_funding_work_sources(supplier_id,period_id,provider_id,kind,title,budget_cents,valid_from,valid_to,activity_kind_ids,account_prefixes,legacy_source_key,created_by) VALUES (?,?,?,'gift','Synthetic donor donor@example.test working',100,'2026-01-01','2026-12-31','[]','[]','gift-sport',?)")
             ->execute([$this->supplier,$this->period,$this->provider,$this->actor]);$workSource=(int)$this->pdo->lastInsertId();
+        // #356: doklad v historii přiřazení (ID i číslo) projde klonem beze změny, i číslo ve tvaru bankovního účtu.
+        $numbers=['2026000123','1000000005/0100'];
+        foreach($numbers as$number)$this->pdo->prepare("INSERT INTO nonprofit_funding_work_history(supplier_id,source_id,action,after_json,created_by) VALUES (?,?,'allocation_created',?,?)")
+            ->execute([$this->supplier,$workSource,json_encode(['document'=>['type'=>'purchase_invoice','id'=>123456789,'document_symbol'=>$number]]),$this->actor]);
         $this->pdo->commit();
         (new \MyInvoice\Service\Anonymization\AnonymizationService($this->cloneConfig))->run(new \MyInvoice\Service\Anonymization\AnonymizationOptions(source:$this->cloneSource,target:$this->cloneTarget,seed:'synthetic-funding-clone'),static function():void{});
         $data=$this->cloneConfig->all();$data['db']['name']=$this->cloneTarget;
@@ -225,6 +343,8 @@ final class FundingNativeTest extends TestCase
             // Odkaz pracovní evidence na potvrzený zdroj se v klonu přemapuje na nový klíč (#403).
             $q=$target->pdo()->prepare('SELECT w.legacy_source_key,(SELECT COUNT(*) FROM nonprofit_funding_revisions r WHERE r.supplier_id=w.supplier_id AND r.source_key=w.legacy_source_key) FROM nonprofit_funding_work_sources w WHERE w.id=?');
             $q->execute([$workSource]);[$legacy,$matches]=$q->fetch(PDO::FETCH_NUM);self::assertStringStartsWith('funding-',(string)$legacy);self::assertGreaterThan(0,(int)$matches);
+            $q=$target->pdo()->prepare('SELECT after_json FROM nonprofit_funding_work_history WHERE source_id=? ORDER BY id');$q->execute([$workSource]);
+            self::assertSame(array_map(static fn($number)=>['document'=>['type'=>'purchase_invoice','id'=>123456789,'document_symbol'=>$number]],$numbers),array_map(static fn($json)=>json_decode($json,true),$q->fetchAll(PDO::FETCH_COLUMN)));
             $c=Bootstrap::buildContainer();$c->set(Connection::class,$target);$report=$c->get(FundingService::class)->read($this->supplier);
             self::assertTrue($report['complete']);$original=array_values(array_filter($report['sources'],fn($r)=>$r['revision']['policy']['source_anchor']==='line:'.$this->income))[0];self::assertSame(60000,$original['drawdown_cents']);self::assertSame(10000,$original['budget_remaining_cents']);
             $all=$c->get(FundingRepository::class)->all($this->supplier);self::assertCount(3,$all);$originalRows=array_values(array_filter($all,fn($r)=>$r['policy']['source_anchor']==='line:'.$this->income));self::assertSame($originalRows[0]['record_hash'],$originalRows[1]['parent_hash']);

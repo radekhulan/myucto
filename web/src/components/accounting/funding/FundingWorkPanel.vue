@@ -18,6 +18,7 @@ import {
  type FundingWorkIncome, type FundingWorkLine, type FundingWorkOverview, type FundingWorkSourceInput, type FundingWorkState,
 } from '@/api/nonprofitFundingWork'
 import { fundingCents } from './fundingMoney'
+import FundingPackageDialog from './FundingPackageDialog.vue'
 import { errorBox, loudBadge, quietBadge } from '../membership/membershipFormat'
 
 /** Pracovní evidence čerpání (#403): zdroje období, přiřazené výnosy a náklady se stavem vazby. */
@@ -212,6 +213,13 @@ async function saveCancel() {
  if (!d || !reason.value.trim()) return
  await guarded(() => api.cancel(props.supplier, period.value, d.source.id, d.source.row_version, reason.value), t('nonprofitFunding.work.cancelled'))
 }
+/** Soupiska dokladů zdroje (XLSX, #356); stačí právo čtení. */
+async function downloadDocuments() {
+ const d = detail.value
+ if (d) await run(() => api.documentList(props.supplier, d.source.period_id, d.source.id))
+}
+/** Balíček podkladů zdroje (ZIP, #356); zdroj se drží zvlášť, aby ho změna detailu pod oknem nepřehodila. */
+const packageSource = ref<FundingWorkDetail['source'] | null>(null)
 function close() { if (!busy.value) { dialog.value = null; error.value = '' } }
 
 // ------------------------------------------------------------------ akce
@@ -222,6 +230,8 @@ const listActions = computed<ActionItem[]>(() => [
 const detailActions = computed<ActionItem[]>(() => [
  { key: 'add-costs', label: t('nonprofitFunding.work.addCosts'), icon: 'plus', tier: 'primary', variant: 'primary', show: props.canManage, disabled: busy.value || !detailEditable.value, run: () => openCandidates('costs') },
  { key: 'add-income', label: t('nonprofitFunding.work.addIncome'), icon: 'coin', variant: 'neutral', show: props.canManage, disabled: busy.value || !detailEditable.value, run: () => openCandidates('incomes') },
+ { key: 'document-list', label: t('accounting.journal.document_list'), icon: 'clipboardCheck', variant: 'neutral', disabled: busy.value, run: () => { void downloadDocuments() } },
+ { key: 'document-package', label: t('nonprofitFunding.package'), icon: 'archive', variant: 'neutral', disabled: busy.value || detail.value?.source.status === 'cancelled', disabledReason: detail.value?.source.status === 'cancelled' ? t('nonprofitFunding.packageCancelled') : undefined, run: () => { packageSource.value = detail.value?.source ?? null } },
  { key: 'edit', label: t('nonprofitFunding.edit'), icon: 'edit', variant: 'neutral', show: props.canManage, disabled: busy.value || !detailEditable.value, run: () => { void editSource() } },
  { key: 'cancel-source', label: t('nonprofitFunding.work.cancelSource'), icon: 'trash', tier: 'overflow', variant: 'danger', show: props.canManage, disabled: busy.value || !detailEditable.value || !!detail.value?.totals.allocation_count, disabledReason: detail.value?.totals.allocation_count ? t('nonprofitFunding.work.cancelBlocked') : undefined, run: () => { reason.value = ''; dialog.value = { kind: 'cancel' } } },
 ])
@@ -262,7 +272,7 @@ const dialogTitle = computed(() => {
 const kinds: FundingKind[] = ['operating_grant', 'investment_grant', 'gift']
 
 watch(period, () => { selected.value = 0; detail.value = null; overview.value = null; void loadOverview() })
-watch(() => props.supplier, () => { generation++; selected.value = 0; detail.value = null; void reload() })
+watch(() => props.supplier, () => { packageSource.value = null; generation++; selected.value = 0; detail.value = null; void reload() })
 onMounted(() => { void reload().then(() => { mounted = true }) })
 // Po návratu na stránku (KeepAlive) načíst znovu: řádky deníku mohl mezitím přeúčtovat nebo stornovat jiný doklad.
 onActivated(() => { if (mounted) void reload() })
@@ -504,5 +514,6 @@ defineExpose({ reload })
    </div>
    <DialogActions :actions="dialogActions" />
   </Modal>
+  <FundingPackageDialog v-if="packageSource" :title="packageSource.title" :launch="o => api.startPackage(supplier, packageSource!.period_id, packageSource!.id, o)" @close="packageSource = null" />
  </div>
 </template>

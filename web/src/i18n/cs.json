@@ -23968,8 +23968,11 @@
         "from": "od",
         "to": "do",
         "accounts": "účty {from}–{to}",
+        "source_work": "zdroj {title} (průběžné čerpání)",
+        "source_confirmed": "zdroj {title} (potvrzený zdroj)",
         "more_filters": "další filtry",
         "download_error": {
+          "framework_changed": "Balíček je ze zdroje v Grantech, ke kterým firma už nemá přístup. Agenda je jen pro nevýdělečné organizace a firmy účtující podle vyhlášky 504/2002 Sb.",
           "access_changed": "Od přípravy balíčku se změnila vaše oprávnění k podkladům. Připravte balíček znovu.",
           "file_unavailable": "Soubor balíčku už není k dispozici. Připravte balíček znovu.",
           "not_ready": "Balíček ještě není připravený ke stažení."
@@ -46950,6 +46953,8 @@
     "profit_no_activity": "V tomto období nejsou pro zvolený výběr žádné zaúčtované výnosy ani náklady.",
     "other_reports": "Další účetní sestavy",
     "other_reports_short": "Sestavy",
+    "documents_link": "Doklady",
+    "documents_link_hint": "Otevře Účetní deník se stejným výběrem. Soupisku i balíček dokladů tam připravíte v nabídce … → Soupiska dokladů.",
     "balance_range_adjusted": "Rozvaha zobrazuje stav k jednomu dni. Rozsah z odkazu zasahoval do více účetních období, proto je vybrané období obsahující koncové datum.",
     "trial_range_adjusted": "Obratová předvaha umí jedno účetní období. Rozsah z odkazu byl omezen na období obsahující koncové datum; upravené datumy jsou ve filtrech a URL.",
     "other_reports_hint": "Rozvaha, obratová předvaha a hlavní kniha se otevřou pro aktuální firmu, období a vybranou hodnotu dimenze. Součet skupiny firem se v těchto sestavách nepřenáší.",
@@ -49745,6 +49750,9 @@
     "issueAction": "Vydání předpisů"
   },
   "nonprofitFunding": {
+    "package": "Podklady k vyúčtování",
+    "packageCancelled": "Zdroj je zrušený, podklady k vyúčtování nemá.",
+    "packageHelp": "Balíček obsahuje doklady nákladů, které zdroj právě nese. Seznam níže je společný s balíčky z Účetního deníku.",
     "title": "Granty a účelové dary",
     "help": "Evidujte poskytovatele, účel a schválený rozpočet zdroje. Skutečné použití vychází z potvrzených vazeb financování v daňovém posouzení. Evidence sama netvoří účetní zápis.",
     "readOnly": "Máte oprávnění k prohlížení. Evidence a úpravy účelových zdrojů vyžadují oprávnění k uzavírání účetních období.",

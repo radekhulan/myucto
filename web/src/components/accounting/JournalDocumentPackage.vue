@@ -2,6 +2,7 @@
 // Balíček podkladů k vyúčtování (#356): ZIP se soupiskou, originály dokladů a kontrolním
 // seznamem. Bere stejný filtr a rozsah účtů jako soupiska v dialogu (buildParams), skládá
 // se na pozadí a seznam ukazuje jen balíčky přihlášeného uživatele v aktuální firmě.
+// Zdroj v Grantech místo filtru předá vlastní spuštění (launch); úloha i seznam jsou společné.
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { accountingApi, type JournalDocumentPackageJob } from '@/api/accounting'
@@ -13,7 +14,9 @@ import { ICONS, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 
 const props = defineProps<{
   /** Parametry výběru (filtr Deníku + rozsah účtů soupisky); null = neplatný vstup, chybu ukáže rodič. */
-  buildParams: () => Record<string, unknown> | null
+  buildParams?: () => Record<string, unknown> | null
+  /** Spuštění bez filtru Deníku (zdroj financování); nahrazuje buildParams. */
+  launch?: (options: { include_accounting_document: boolean; include_payments: boolean }) => Promise<{ documents: number }>
   idPrefix: string
 }>()
 
@@ -31,7 +34,7 @@ const starting = ref(false)
 const error = ref('')
 const pollingEnabled = ref(false)
 
-const DOWNLOAD_ERRORS = ['access_changed', 'file_unavailable', 'not_ready'] as const
+const DOWNLOAD_ERRORS = ['access_changed', 'framework_changed', 'file_unavailable', 'not_ready'] as const
 
 const anyActive = computed(() => jobs.value.some(isActive))
 
@@ -61,8 +64,13 @@ function statusClass(j: JournalDocumentPackageJob): string {
     default: return 'bg-warning-100 text-warning-700'
   }
 }
-/** Popisek výběru: období, rozsah účtů soupisky a příznak dalších filtrů (dimenze, hledání…). */
+/** Popisek výběru: zdroj financování, nebo období, rozsah účtů soupisky a příznak dalších filtrů (dimenze, hledání…). */
 function selection(j: JournalDocumentPackageJob): string {
+  if (j.funding) {
+    const source = t('accounting.journal.document_package.source_' + j.funding.basis, { title: j.funding.title })
+    return j.funding.period_from && j.funding.period_to
+      ? `${source} · ${formatDate(j.funding.period_from)} – ${formatDate(j.funding.period_to)}` : source
+  }
   let period = t('accounting.journal.document_package.whole_journal')
   if (j.date_from && j.date_to) period = `${formatDate(j.date_from)} – ${formatDate(j.date_to)}`
   else if (j.date_from) period = `${t('accounting.journal.document_package.from')} ${formatDate(j.date_from)}`
@@ -107,11 +115,13 @@ useSessionAwarePolling(signal => loadJobs(signal), 2000, pollingEnabled)
 
 async function start() {
   error.value = ''
-  const params = props.buildParams()
+  const params = props.launch ? {} : props.buildParams?.() ?? null
   if (params === null || anyActive.value) return
   starting.value = true
   try {
-    const r = await accountingApi.journalDocumentPackageStart(params, includeAccountingDocument.value, includePayments.value)
+    const r = props.launch
+      ? await props.launch({ include_accounting_document: includeAccountingDocument.value, include_payments: includePayments.value })
+      : await accountingApi.journalDocumentPackageStart(params, includeAccountingDocument.value, includePayments.value)
     toast.success(t('accounting.journal.document_package.started', { count: r.documents }))
     await loadJobs()
   } catch (e: any) {

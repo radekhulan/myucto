@@ -20,6 +20,19 @@ export function dimensionValueIdsParam(ids: readonly number[]): string | undefin
   return ids.length > 0 ? ids.join(',') : undefined
 }
 
+/**
+ * Adresa Účetního deníku se stejným obdobím a hodnotami včetně podřízených jako sestava. Deník má období
+ * v `date_from`/`date_to`, ostatní sestavy v `from`/`to`, proto má odkaz vlastní parametry.
+ */
+export function journalDimensionQuery(from: string, to: string, valueIds: readonly number[]): Record<string, string> {
+  const ids = dimensionValueIdsParam(valueIds)
+  return {
+    date_from: from,
+    date_to: to,
+    ...(ids ? { dimension_value_id: ids, dimension_descendants: '1' } : {}),
+  }
+}
+
 /** Část `useDimensions()`, ze které se skládá popisek filtru. */
 export interface DimensionFilterLabelSource {
   valueById: { value: ReadonlyMap<number, { type_id: number }> }

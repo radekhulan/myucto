@@ -16,6 +16,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useAccountingYearRange } from '@/composables/useAccountingYearRange'
 import { useDimensions } from '@/composables/useDimensions'
 import { dimensionValueLabel, dimensionValueName } from '@/utils/dimensionValueLabel'
+import { journalDimensionQuery } from '@/utils/dimensionFilter'
 import { useToast } from '@/composables/useToast'
 import { useSupplierStore } from '@/stores/supplier'
 import { formatDate, formatMoney } from '@/composables/useFormat'
@@ -140,6 +141,17 @@ const doubleEntryReports = [
   { name: 'accounting-general-ledger', labelKey: 'accounting.general_ledger.title' },
 ]
 const otherReports = computed(() => isTaxEvidence.value ? [] : doubleEntryReports)
+/**
+ * Doklady výsledovky v Deníku: jen za aktuální firmu a jen tam, kde sestava stojí na deníku.
+ * Při načítání a po chybě zůstává v paměti předchozí sestava, podle ní se odkaz řídit nesmí.
+ */
+const documentsAvailable = computed(() => tab.value === 'profit' && !loading.value && !failed.value
+  && profitReport.value?.supplier_ids.length === 1 && profitReport.value.basis !== 'cash_journal')
+/** Výběr podle odpovědné osoby Deník nezná; odkaz pak mají jen řádky hodnot. */
+const documentsLinkAvailable = computed(() => documentsAvailable.value && !(profitForm.responsibleId && !profitForm.valueId))
+function documentsLink(valueId: number | null) {
+  return { name: 'accounting-journal', query: journalDimensionQuery(from.value, to.value, valueId ? [valueId] : []) }
+}
 
 function profitParams(): DimensionProfitParams | null {
   if (!profitForm.typeId) return null
@@ -508,6 +520,10 @@ function rowLabel(row: DimensionProfitRow): string {
                                 class="text-primary-700 hover:underline cursor-pointer whitespace-nowrap" :data-test="`profit-row-report-${row.value_id}`">
                       {{ t(other.labelKey) }}
                     </RouterLink>
+                    <RouterLink v-if="documentsAvailable" :to="documentsLink(row.value_id)" :title="t('dimensions.documents_link_hint')"
+                                class="text-primary-700 hover:underline cursor-pointer whitespace-nowrap" :data-test="`profit-row-documents-${row.value_id}`">
+                      {{ t('dimensions.documents_link') }}
+                    </RouterLink>
                   </div>
                 </td>
                 <td v-if="showResponsible" class="px-4 py-2 text-neutral-600 whitespace-nowrap">{{ row.responsible_user_name ?? '' }}</td>
@@ -593,6 +609,11 @@ function rowLabel(row: DimensionProfitRow): string {
           <RouterLink v-for="other in otherReports" :key="other.name" :to="{ name: other.name, query: otherReportQuery(linkedValueId, tab === 'profit' || cashFlowForm.descendants) }" :class="btnOutline('neutral')" class="whitespace-nowrap">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chart" /></svg>
             {{ t(other.labelKey) }}
+          </RouterLink>
+          <RouterLink v-if="documentsLinkAvailable" :to="documentsLink(profitForm.valueId)" :title="t('dimensions.documents_link_hint')"
+                      :class="btnOutline('neutral')" class="whitespace-nowrap" data-test="profit-documents">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.doc" /></svg>
+            {{ t('dimensions.documents_link') }}
           </RouterLink>
         </div>
       </div>

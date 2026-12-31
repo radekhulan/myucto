@@ -25,6 +25,7 @@ use MyInvoice\Service\Export\ExportFilename;
 use MyInvoice\Service\Export\RetainedExportCleaner;
 use MyInvoice\Service\Import\PurchaseInvoicePdfArchiver;
 use MyInvoice\Service\Invoice\IssuedInvoiceOriginalPdfStore;
+use MyInvoice\Service\Nonprofit\Funding\FundingDocumentPackageSource;
 use MyInvoice\Service\Pdf\AccountingDocumentPdfRenderer;
 use MyInvoice\Service\Pdf\CashDocumentPdfRenderer;
 use MyInvoice\Support\Slugifier;
@@ -37,7 +38,8 @@ use ZipArchive;
  * originály dokladů beze změny a kontrolním seznamem. Doklady vybírá
  * {@see JournalDocumentListService} se stejnými parametry jako soupiska XLSX, takže
  * balíček obsahuje přesně řádky soupisky. Skládá se na pozadí (`import_jobs.source`
- * = {@see self::SOURCE}).
+ * = {@see self::SOURCE}). Místo filtru může úloha nést zdroj financování (parametr `funding`);
+ * jeho soupisku dodá {@see FundingDocumentPackageSource}, balení je pro oba vstupy stejné.
  *
  * Soubory se berou jen tam, kam má uživatel přístup v okamžiku spuštění: originál přijaté
  * faktury s právem na přijaté faktury, originál vydané faktury s právem na vydané faktury,
@@ -144,6 +146,7 @@ final class JournalDocumentPackageService
         private readonly CashDocumentPdfRenderer $cashDocumentPdf,
         private readonly ReportXlsxExporter $xlsx,
         private readonly ActivityLogger $logger,
+        private readonly FundingDocumentPackageSource $fundingSource,
     ) {}
 
     /**
@@ -243,6 +246,7 @@ final class JournalDocumentPackageService
      * @param array<string,mixed> $access přístupy ({@see accessFromRequest()})
      * @param ?int $userId uživatel, pro kterého se balíček skládá (viditelnost jeho soukromých dokumentů)
      * @param bool $withPayments přiložit doklady o úhradě
+     * @param array<string,mixed>|null $funding zdroj financování místo filtru Deníku ({@see FundingDocumentPackageSource})
      * @return array{list:array<string,mixed>, items:list<array<string,mixed>>, bytes:int, payments:?array<string,mixed>}
      *         `payments` úhrady soupisky a soubory k nim ({@see payments()}), null = spuštění bez dokladů o úhradě
      * @throws ReportException neplatný výběr, prázdný výběr, nad limit dokladů nebo velikosti
@@ -257,7 +261,54 @@ final class JournalDocumentPackageService
         int $maxBytes = self::MAX_BYTES,
         bool $forWorker = false,
         bool $withPayments = false,
+        ?array $funding = null,
     ): array
+    {
+        $list = $funding !== null
+            ? $this->fundingSource->documentList($supplierId, $funding, $preparedBy, $maxDocuments)
+            : $this->journalList($supplierId, $query, $preparedBy, $maxDocuments);
+        $list['documents'] = $this->payments->withOriginItems($supplierId, $list['documents']);
+        $items = $this->collect($supplierId, $userId, $list['documents'], $access, $forWorker);
+        $bytes = 0;
+        foreach ($items as $item) {
+            foreach ($item['files'] as $file) {
+                $bytes += (int) $file['size'];
+            }
+        }
+        // Úhrady i soubory k nim se čtou jednou, aby doložení vycházelo ze stejných řádků jako přiložené soubory.
+        $payments = $forWorker || $withPayments
+            ? $this->payments($supplierId, $userId, $list, $access, $withPayments, $forWorker) : null;
+        foreach ($payments['sources'] ?? [] as $sources) {
+            $sizes = [];
+            foreach ($sources as $source) {
+                foreach ($source['files'] as $file) {
+                    $sizes[$file['sha256']] = (int) $file['size'];
+                }
+            }
+            $bytes += array_sum($sizes);
+        }
+        if ($bytes > $maxBytes) {
+            if ($funding !== null) {
+                throw FundingDocumentPackageSource::tooLarge(self::megabytes($maxBytes), $withPayments || ($access['accounting_document'] ?? []) !== []);
+            }
+            throw new ReportException(
+                'too_large',
+                'Soubory vybraných dokladů mají ' . self::megabytes($bytes) . ' MB, balíček smí mít nejvýš '
+                    . self::megabytes($maxBytes) . ' MB. Zúžte filtr (období, dimenzi), nebo balíček rozdělte.',
+                422,
+            );
+        }
+        return ['list' => $list, 'items' => $items, 'bytes' => $bytes, 'payments' => $payments];
+    }
+
+    /**
+     * Soupiska z filtru Deníku.
+     *
+     * @param array<string,mixed> $query
+     * @return array<string,mixed>
+     * @throws ReportException
+     */
+    private function journalList(int $supplierId, array $query, ?string $preparedBy, int $maxDocuments): array
     {
         $selection = $this->filterParser->documentList($query, $supplierId);
         try {
@@ -282,35 +333,7 @@ final class JournalDocumentPackageService
         if ($list['documents'] === []) {
             throw new ReportException('empty_selection', 'Filtru neodpovídá žádný doklad s částkou k doložení.', 422);
         }
-        $list['documents'] = $this->payments->withOriginItems($supplierId, $list['documents']);
-        $items = $this->collect($supplierId, $userId, $list['documents'], $access, $forWorker);
-        $bytes = 0;
-        foreach ($items as $item) {
-            foreach ($item['files'] as $file) {
-                $bytes += (int) $file['size'];
-            }
-        }
-        // Úhrady i soubory k nim se čtou jednou, aby doložení vycházelo ze stejných řádků jako přiložené soubory.
-        $payments = $forWorker || $withPayments
-            ? $this->payments($supplierId, $userId, $list, $access, $withPayments, $forWorker) : null;
-        foreach ($payments['sources'] ?? [] as $sources) {
-            $sizes = [];
-            foreach ($sources as $source) {
-                foreach ($source['files'] as $file) {
-                    $sizes[$file['sha256']] = (int) $file['size'];
-                }
-            }
-            $bytes += array_sum($sizes);
-        }
-        if ($bytes > $maxBytes) {
-            throw new ReportException(
-                'too_large',
-                'Soubory vybraných dokladů mají ' . self::megabytes($bytes) . ' MB, balíček smí mít nejvýš '
-                    . self::megabytes($maxBytes) . ' MB. Zúžte filtr (období, dimenzi), nebo balíček rozdělte.',
-                422,
-            );
-        }
-        return ['list' => $list, 'items' => $items, 'bytes' => $bytes, 'payments' => $payments];
+        return $list;
     }
 
     /**
@@ -757,6 +780,8 @@ final class JournalDocumentPackageService
         $userId = (int) $job['created_by'] ?: null;
         $params = (array) ($job['params'] ?? []);
         $withPayments = (bool) ($params['include_payments'] ?? false);
+        // Starší úlohy údaj nemají, jsou z filtru Deníku.
+        $funding = is_array($params['funding'] ?? null) ? $params['funding'] : null;
         $absPath = null;
         $zip = null;
         // Účetní doklady PDF jdou do ZIPu přes dočasné soubory: ZipArchive čte obsah až při
@@ -766,8 +791,11 @@ final class JournalDocumentPackageService
         try {
             $this->jobs->updateProgress($jobId, ['current_step' => 'Výběr dokladů…']);
             try {
+                if ($funding !== null) {
+                    $this->fundingSource->assertStillAllowed($supplierId, $userId, (array) ($params['access'] ?? []));
+                }
                 $plan = $this->prepare($supplierId, $userId, (array) ($params['query'] ?? []), (array) ($params['access'] ?? []),
-                    isset($params['prepared_by']) ? (string) $params['prepared_by'] : null, self::MAX_DOCUMENTS, $maxBytes, true, $withPayments);
+                    isset($params['prepared_by']) ? (string) $params['prepared_by'] : null, self::MAX_DOCUMENTS, $maxBytes, true, $withPayments, $funding);
             } catch (ReportException $e) {
                 $this->jobs->markFailed($jobId, $e->getMessage());
                 $this->logFinished($jobId, $userId, $supplierId, 'failed', ['error' => $e->errorCode]);
@@ -784,7 +812,7 @@ final class JournalDocumentPackageService
             if (!is_dir($absDir) && !@mkdir($absDir, 0775, true) && !is_dir($absDir)) {
                 throw new \RuntimeException('Nelze vytvořit úložiště balíčků.');
             }
-            $fileName = self::zipName($list['filters']);
+            $fileName = self::zipName($list);
             // Náhodná část: id úlohy je jedinečné jen v jedné databázi, úložiště může být sdílené.
             $stored = $jobId . '-' . bin2hex(random_bytes(4)) . '-' . $fileName;
             $relPath = $relDir . '/' . $stored;
@@ -891,6 +919,9 @@ final class JournalDocumentPackageService
                     }
                 }
                 if ($bytes > $maxBytes) {
+                    if ($funding !== null) {
+                        throw FundingDocumentPackageSource::tooLarge(self::megabytes($maxBytes), true);
+                    }
                     throw new ReportException('too_large', sprintf(
                         'Balíček přesáhl %d MB i s účetními ' . ($withPayments ? 'a pokladními ' : '') . 'doklady. Zúžte filtr a připravte víc menších balíčků.',
                         self::megabytes($maxBytes)), 422);
@@ -1278,6 +1309,7 @@ final class JournalDocumentPackageService
      */
     public static function checklist(array $list, array $items, array $access, bool $withPayments = false): array
     {
+        $funding = $list['funding'] ?? null;
         $groups = [
             'missing'       => ['Doklady bez originálu v evidenci', []],
             'denied'        => ['Originál nepřístupný (chybí oprávnění k dokumentům, fakturám, ostatním položkám, bance nebo pokladně)', []],
@@ -1299,6 +1331,11 @@ final class JournalDocumentPackageService
             'no_ad'         => ['Druh dokladu bez účetního dokladu PDF (účetní doklad má jen přijatá faktura, pokladní a interní doklad a ostatní položka)', []],
             'ad_denied'     => ['Účetní doklad PDF nepřiložen (chybí oprávnění k agendě dokladu)', []],
             'ad_failed'     => ['Účetní doklad PDF se nepodařilo vytvořit', []],
+            ...($funding !== null ? [
+                'review'   => [$funding['separate_review'] ? 'Náklady zdroje ke kontrole (do částky K doložení se nepočítají, důvod uvádí sloupec „K ověření“)'
+                    : 'Použití, jejichž posouzení už není aktuální', []],
+                'no_entry' => ['Některý účetní zápis dokladu už v Deníku není (jeho přílohy přiložit nejde)', []],
+            ] : []),
             'to_check'      => ['Doklady k ověření ve sloupci „K ověření“ soupisky', []],
         ];
         $withAccountingDocument = (array) ($access['accounting_document'] ?? []) !== [];
@@ -1342,11 +1379,20 @@ final class JournalDocumentPackageService
                 }
                 if ($item['accounting_document_failed'] ?? false) $add('ad_failed');
             }
+            if ($funding !== null) {
+                if ($list['documents'][$i]['reasons'] !== []) $add('review');
+                // Doklad může mít vedle smazaného zápisu i jiný platný. Důvod vazby `removed` nestačí,
+                // znamená jen chybějící řádek a zápis mohl po přeúčtování zůstat.
+                if ($list['documents'][$i]['entry_gone']) $add('no_entry');
+            }
             if (($list['documents'][$i]['checks'] ?? []) !== []) $add('to_check');
         }
         $out = [];
         foreach ($groups as [$text, $docs]) {
             $out[] = [$text, count($docs), self::cellList($docs)];
+        }
+        if ($funding !== null) {
+            return $out;
         }
         $drafts = (int) ($list['filters']['drafts_excluded'] ?? 0);
         $out[] = ['Nezaúčtované koncepty s dimenzí filtru (v balíčku nejsou, zaúčtujte je nebo ověřte)', $drafts, ''];
@@ -1410,9 +1456,13 @@ final class JournalDocumentPackageService
         return $candidate;
     }
 
-    /** @param array<string,mixed> $filters hlavička soupisky */
-    private static function zipName(array $filters): string
+    /** @param array<string,mixed> $list soupiska */
+    private static function zipName(array $list): string
     {
+        if (isset($list['funding'])) {
+            return 'podklady-' . Slugifier::slug((string) $list['funding']['title'], '-', 'lower', self::FOLDER_NAME_MAX, 'zdroj') . '-' . date('Y-m-d') . '.zip';
+        }
+        $filters = $list['filters'];
         return 'podklady-' . ((string) ($filters['date_from'] ?? '') ?: 'vse') . '_' . ((string) ($filters['date_to'] ?? '') ?: 'vse') . '.zip';
     }
 

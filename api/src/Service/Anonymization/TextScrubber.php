@@ -39,6 +39,9 @@ final class TextScrubber
         'costcenter' => 'cost_center',
         // Členské číslo (audit oprav členské evidence) zachová tvar, ne hodnotu.
         'membernumber' => 'shape',
+        // Číslo dokladu v historii čerpání zdroje: stejně jako purchase_invoices.varsymbol. Vlastní číselné
+        // řady (interní doklad, pokladna) projdou beze změny, `symbol` mění jen už nahrazené identifikátory.
+        'documentsymbol' => 'symbol',
         'companyname' => 'party_name', 'displayname' => 'party_name', 'partnername' => 'party_name',
         'vendorname' => 'party_name', 'buyername' => 'party_name', 'customername' => 'party_name',
         'counterpartyname' => 'party_name', 'payername' => 'party_name', 'payeename' => 'party_name',

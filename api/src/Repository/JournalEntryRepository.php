@@ -2542,7 +2542,72 @@ final class JournalEntryRepository
         [$whereSql, $whereParams] = $this->buildWhere($supplierId, $filters);
         [$accountFrom, $accountTo] = AccountCodeRange::sqlBoundsFor($lineAccountFrom, $lineAccountTo);
         [$lineSource, $lineParams] = $this->documentLineSource($supplierId, $filters);
+        return $this->documentGroups($supplierId, [
+            // Jen zaúčtované zápisy, stejně jako výsledovka po dimenzi; koncept v řetězu oprav
+            // je pro soupisku mimo výběr a doklad se označí (corrected_outside).
+            'with'    => "sel AS (SELECT je.id FROM journal_entries je WHERE {$whereSql} AND je.posted_at IS NOT NULL)",
+            'lines'   => $lineSource,
+            'account' => 'JOIN chart_of_accounts ca ON ca.supplier_id = fl.supplier_id AND ca.id = fl.account_id AND ca.account_code BETWEEN ? AND ?',
+            'params'  => [...$whereParams, ...$lineParams, $accountFrom, $accountTo],
+        ], false, $limit);
+    }
 
+    /**
+     * Soupiska dokladů z předem určených dílů ({@see JournalDocumentShares}), například z vazeb
+     * zdroje financování. Doklad určuje totéž seskupení jako {@see documentSelection()}, částku
+     * ale díl, ne řádek deníku. Díly v pořádku dávají `amount`, díly ke kontrole `review_amount`
+     * a jejich důvody `reasons`. Nic se nevynechává: díl, jehož zápis už v deníku není, patří
+     * dokladu podle snímku zdroje (chybějící zápis není v `entry_ids`).
+     * `entry_gone` = v deníku chybí zápis kteréhokoli dílu, `entry_missing` = chybí zápis dílu v pořádku.
+     * Z důvodu `removed` se chybějící zápis odvodit nedá: přeúčtování může zápis nechat a vyměnit jen řádky.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function documentSelectionFromShares(int $supplierId, JournalDocumentShares $shares, int $limit): array
+    {
+        if ($shares->isEmpty()) {
+            return [];
+        }
+        $s = (int) $supplierId;
+        return $this->documentGroups($supplierId, [
+            'with'    => 'picked AS (SELECT j.* FROM ' . JournalDocumentShares::TABLE . " j),
+                sel AS (SELECT DISTINCT e.id FROM picked p JOIN journal_entries e ON e.id = p.entry_id AND e.supplier_id = {$s})",
+            'lines'   => "(SELECT p.entry_id, {$s} AS supplier_id, p.account_id, p.cents, p.review, p.reason, p.document_no FROM picked p) fl",
+            'account' => 'LEFT JOIN chart_of_accounts ca ON ca.supplier_id = fl.supplier_id AND ca.id = fl.account_id',
+            'params'  => [$shares->json()],
+        ], true, $limit);
+    }
+
+    /**
+     * Doklady, kterým patří existující zápisy, podle stejného pravidla jako soupiska dokladů. Zápis bez
+     * dokladu ve výsledku není. Slouží ke snímku dokladu: vazba interního dokladu nebo skupiny
+     * zaúčtování na zápis zaniká s jeho smazáním.
+     *
+     * @param list<int> $entryIds
+     * @return array<int,array{type:string,id:int,number:?string}> podle id zápisu
+     */
+    public function documentOwners(int $supplierId, array $entryIds): array
+    {
+        $shares = array_map(static fn(int $id): array => ['entry_id' => $id, 'account_id' => null, 'source_type' => null, 'source_id' => null,
+            'date' => null, 'amount_cents' => 0, 'review' => false, 'reason' => null], array_values(array_unique($entryIds)));
+        $owners = [];
+        foreach ($this->documentSelectionFromShares($supplierId, JournalDocumentShares::of($shares), max(1, count($shares))) as $row) {
+            if ($row['doc_kind'] === 'entry') continue;
+            foreach ($row['entry_ids'] as $id) $owners[$id] = ['type' => (string) $row['doc_kind'], 'id' => $row['doc_id'], 'number' => $row['our_no']];
+        }
+        return $owners;
+    }
+
+    /**
+     * Společné seskupení vybraných řádků deníku na prvotní doklady pro {@see documentSelection()}
+     * i {@see documentSelectionFromShares()}. Výběr dodá CTE `sel` (id zápisů), odvozenou tabulku
+     * řádků `fl` a připojení účtu `ca`; pravidla dokladu jsou jen tady.
+     *
+     * @param array{with:string, lines:string, account:string, params:list<int|string>} $source
+     * @return list<array<string,mixed>>
+     */
+    private function documentGroups(int $supplierId, array $source, bool $shares, int $limit): array
+    {
         // Kořen řetězu oprav: storno (`reversed_by`, i storno storna) a opravný zápis dvojice
         // (`journal_pair_reversals`, i jeho storno nebo další oprava) nesou jen typ zdroje,
         // doklad patří zápisu na začátku řetězu. CTE nese jen zápisy v řetězcích, ostatní
@@ -2572,9 +2637,7 @@ final class JournalEntryRepository
         // doklad, jinak zdroj zápisu. Uzavření knih (source_id = období) a otevření knih jen
         // převádějí zůstatky a vynulovaly by součet; skladové sloty uzávěrky náklady mění, zůstávají.
         $settled = "kstl.doc_type IN ('invoice', 'purchase_invoice')";
-        $keys = "SELECT je.id AS entry_id, je.entry_date,
-                        COALESCE(NULLIF(je.document_no, ''), CONCAT('#', je.id)) AS entry_label,
-                        CASE
+        $owner = "CASE
                             WHEN jdp.entry_id IS NOT NULL THEN jdp.doc_type
                             WHEN {$settled} THEN kstl.doc_type
                             WHEN root.source_type = 'manual' AND kid.id IS NOT NULL THEN 'internal_document'
@@ -2587,23 +2650,58 @@ final class JournalEntryRepository
                             WHEN root.source_type = 'manual' AND kid.id IS NOT NULL THEN kid.id
                             WHEN root.source_type <> 'manual' AND root.source_id IS NOT NULL THEN root.source_id
                             ELSE root.id
-                        END AS doc_id,
+                        END AS doc_id";
+        $ownerJoins = "LEFT JOIN journal_document_postings jdp ON jdp.supplier_id = root.supplier_id AND jdp.entry_id = root.id
+              LEFT JOIN invoice_settlements kstl ON root.source_type = 'settlement'
+                        AND kstl.supplier_id = root.supplier_id AND kstl.id = root.source_id
+              LEFT JOIN internal_documents kid ON root.source_type = 'manual'
+                        AND kid.supplier_id = root.supplier_id AND kid.journal_entry_id = root.id";
+        $keys = "SELECT je.id AS entry_id, je.entry_date,
+                        COALESCE(NULLIF(je.document_no, ''), CONCAT('#', je.id)) AS entry_label,
+                        {$owner},
                         (origin.root_id IS NULL OR origin.root_id = je.id) AS is_root,
                         (origin.root_id IS NOT NULL AND EXISTS (
                             SELECT 1 FROM doc_origins chain WHERE chain.root_id = origin.root_id AND chain.id NOT IN (SELECT id FROM sel)
-                        )) AS corrected_outside
+                        )) AS corrected_outside" . ($shares ? ', 0 AS gone' : '') . "
                    FROM sel
                    JOIN journal_entries je ON je.id = sel.id
               LEFT JOIN doc_origins origin ON origin.id = je.id
                    JOIN journal_entries root ON root.supplier_id = je.supplier_id AND root.id = COALESCE(origin.root_id, je.id)
-              LEFT JOIN journal_document_postings jdp ON jdp.supplier_id = root.supplier_id AND jdp.entry_id = root.id
-              LEFT JOIN invoice_settlements kstl ON root.source_type = 'settlement'
-                        AND kstl.supplier_id = root.supplier_id AND kstl.id = root.source_id
-              LEFT JOIN internal_documents kid ON root.source_type = 'manual'
-                        AND kid.supplier_id = root.supplier_id AND kid.journal_entry_id = root.id
+              {$ownerJoins}";
+        if ($shares) {
+            // Díl nesmí ze soupisky zmizet ani s uzavřením knih, ani se smazaným zápisem (odúčtovaný
+            // doklad); ten patří dokladu podle snímku zdroje uloženého u vazby.
+            $keys .= "
+                 UNION ALL
+                 SELECT root.id, root.entry_date, root.entry_label, {$owner}, 0, 0, 1
+                   FROM (SELECT p.entry_id AS id, {$s} AS supplier_id, MIN(p.entry_date) AS entry_date,
+                                COALESCE(MAX(p.source_type), 'manual') AS source_type, MAX(p.source_id) AS source_id,
+                                MAX(p.entry_label) AS entry_label
+                           FROM picked p WHERE NOT EXISTS (SELECT 1 FROM sel WHERE sel.id = p.entry_id)
+                          GROUP BY p.entry_id) root
+              {$ownerJoins}";
+            $measures = "SUM(IF(fl.review = 1, 0, fl.cents)) / 100 AS amount, SUM(IF(fl.review = 1, fl.cents, 0)) / 100 AS review_amount,
+                               GROUP_CONCAT(DISTINCT fl.reason ORDER BY fl.reason) AS reasons, MAX(k.gone = 1 AND fl.review = 0) AS entry_missing, MAX(k.gone) AS entry_gone,
+                               MAX(IF(k.gone = 1, fl.document_no, NULL)) AS snapshot_no, 0 AS mixed_sides";
+            // Bez zápisu nemá skupina hlavičku, údaje dokladu přesto má.
+            [$having, $extra, $entryJoin, $tenant] = ['', ', g.review_amount, g.reasons, g.entry_missing, g.entry_gone', 'LEFT JOIN', (string) $s];
+            $entryIds = 'IF(k.gone = 1, NULL, k.entry_id)';
+            // Číslo ze snímku, když doklad už není. Bez zápisu drží firmu bankovního pohybu jen výpis;
+            // u výpisu bez firmy se pohyb raději nedohledá a zůstane uložené číslo.
+            $snapshotNo = ', g.snapshot_no';
+            $bankOwner = " AND (g.entry_ids IS NOT NULL OR EXISTS (SELECT 1 FROM bank_statements dbs WHERE dbs.id = dbt.statement_id AND dbs.supplier_id = {$s}))";
+        } else {
+            $keys .= "
                   WHERE root.source_type <> 'opening' AND NOT (" . ClosingSourceId::closeBooksSql('root') . ')';
+            $measures = "SUM((CASE WHEN fl.side = 'debit' THEN fl.signed_amount ELSE -fl.signed_amount END)
+                                   * (CASE WHEN ca.account_type = 'revenue' THEN -1 ELSE 1 END)) AS amount,
+                               COUNT(DISTINCT CASE ca.account_type WHEN 'revenue' THEN 1 WHEN 'expense' THEN 2 ELSE 3 END) > 1 AS mixed_sides";
+            [$having, $extra, $entryJoin, $tenant] = ['HAVING amount <> 0 OR mixed_sides', '', 'STRAIGHT_JOIN', 'je.supplier_id'];
+            $entryIds = 'k.entry_id';
+            $snapshotNo = $bankOwner = '';
+        }
 
-        $sql = "SELECT g.doc_kind, g.doc_id, g.amount, g.first_entry_date, g.corrected_outside, g.mixed_sides, g.entry_ids, g.entry_labels, g.accounts, g.rep_id,
+        $sql = "SELECT g.doc_kind, g.doc_id, g.amount, g.first_entry_date, g.corrected_outside, g.mixed_sides, g.entry_ids, g.entry_labels, g.accounts, g.rep_id{$extra},
                        je.description,
                        -- Doklad smazaný po převzetí zůstává vlastníkem zápisů; číslo pak nese zápis.
                        COALESCE(CASE g.doc_kind
@@ -2612,7 +2710,7 @@ final class JournalEntryRepository
                            WHEN 'cash' THEN dcd.doc_number
                            WHEN 'other_item' THEN doi.document_no
                            WHEN 'internal_document' THEN did.document_no
-                       END, je.document_no) AS our_no,
+                       END, je.document_no{$snapshotNo}) AS our_no,
                        IF(g.doc_kind = 'purchase_invoice', dpi.vendor_invoice_number, NULL) AS counterparty_no,
                        -- Přenesená daňová povinnost: celkem dokladu je bez DPH, kterou si odběratel
                        -- přiznává sám (u neplátce či identifikované osoby jde do nákladu).
@@ -2651,43 +2749,45 @@ final class JournalEntryRepository
                                 bt.counterparty_name, rev_bt.counterparty_name) AS partner_name,
                        COALESCE(NULLIF(dcd.partner_ic, ''), NULLIF(dc.ic, ''), NULLIF(cd.partner_ic, ''), NULLIF(rev_cd.partner_ic, '')) AS partner_ic
                   FROM (SELECT k.doc_kind, k.doc_id,
-                               SUM((CASE WHEN fl.side = 'debit' THEN fl.signed_amount ELSE -fl.signed_amount END)
-                                   * (CASE WHEN ca.account_type = 'revenue' THEN -1 ELSE 1 END)) AS amount,
-                               COUNT(DISTINCT CASE ca.account_type WHEN 'revenue' THEN 1 WHEN 'expense' THEN 2 ELSE 3 END) > 1 AS mixed_sides,
+                               {$measures},
                                COALESCE(MIN(CASE WHEN k.is_root THEN k.entry_id END), MIN(k.entry_id)) AS rep_id,
                                MIN(k.entry_date) AS first_entry_date, MAX(k.corrected_outside) AS corrected_outside,
-                               GROUP_CONCAT(DISTINCT k.entry_id ORDER BY k.entry_id) AS entry_ids,
+                               GROUP_CONCAT(DISTINCT {$entryIds} ORDER BY k.entry_id) AS entry_ids,
                                GROUP_CONCAT(DISTINCT k.entry_label ORDER BY k.entry_label SEPARATOR ', ') AS entry_labels,
                                GROUP_CONCAT(DISTINCT ca.account_code ORDER BY ca.account_code SEPARATOR ', ') AS accounts
-                          FROM {$lineSource}
-                          JOIN chart_of_accounts ca ON ca.supplier_id = fl.supplier_id AND ca.id = fl.account_id AND ca.account_code BETWEEN ? AND ?
+                          FROM {$source['lines']}
+                          {$source['account']}
                           JOIN ({$keys}) k ON k.entry_id = fl.entry_id
                          GROUP BY k.doc_kind, k.doc_id
-                        HAVING amount <> 0 OR mixed_sides) g
+                        {$having}) g
                   -- Nejdřív skupiny dokladů, pak hlavička zápisu po primárním klíči. Bez
                   -- STRAIGHT_JOIN optimalizátor četl všechny zápisy firmy přes index období
                   -- a skupiny k nim dohledával (2 s místo desetin u 300 tis. zápisů firmy).
-                  STRAIGHT_JOIN journal_entries je ON je.id = g.rep_id AND je.supplier_id = ?
+                  {$entryJoin} journal_entries je ON je.id = g.rep_id AND je.supplier_id = ?
                   " . self::DOCUMENT_SOURCE_JOINS . "
-             LEFT JOIN invoices di ON g.doc_kind = 'invoice' AND di.id = g.doc_id AND di.supplier_id = je.supplier_id
-             LEFT JOIN purchase_invoices dpi ON g.doc_kind = 'purchase_invoice' AND dpi.id = g.doc_id AND dpi.supplier_id = je.supplier_id
-             LEFT JOIN cash_documents dcd ON g.doc_kind = 'cash' AND dcd.id = g.doc_id AND dcd.supplier_id = je.supplier_id
-             LEFT JOIN other_items doi ON g.doc_kind = 'other_item' AND doi.id = g.doc_id AND doi.supplier_id = je.supplier_id
-             LEFT JOIN internal_documents did ON g.doc_kind = 'internal_document' AND did.id = g.doc_id AND did.supplier_id = je.supplier_id
-             LEFT JOIN bank_transactions dbt ON g.doc_kind = 'bank' AND dbt.id = g.doc_id
+             LEFT JOIN invoices di ON g.doc_kind = 'invoice' AND di.id = g.doc_id AND di.supplier_id = {$tenant}
+             LEFT JOIN purchase_invoices dpi ON g.doc_kind = 'purchase_invoice' AND dpi.id = g.doc_id AND dpi.supplier_id = {$tenant}
+             LEFT JOIN cash_documents dcd ON g.doc_kind = 'cash' AND dcd.id = g.doc_id AND dcd.supplier_id = {$tenant}
+             LEFT JOIN other_items doi ON g.doc_kind = 'other_item' AND doi.id = g.doc_id AND doi.supplier_id = {$tenant}
+             LEFT JOIN internal_documents did ON g.doc_kind = 'internal_document' AND did.id = g.doc_id AND did.supplier_id = {$tenant}
+             LEFT JOIN bank_transactions dbt ON g.doc_kind = 'bank' AND dbt.id = g.doc_id{$bankOwner}
              LEFT JOIN currencies dccy ON dccy.id = COALESCE(di.currency_id, dpi.currency_id)
-             LEFT JOIN clients dc ON dc.supplier_id = je.supplier_id AND dc.id = COALESCE(di.client_id, dpi.vendor_id, doi.partner_id, did.partner_id)
+             LEFT JOIN clients dc ON dc.supplier_id = {$tenant} AND dc.id = COALESCE(di.client_id, dpi.vendor_id, doi.partner_id, did.partner_id)
                  LIMIT " . (max(1, $limit) + 1);
-        // Jen zaúčtované zápisy, stejně jako výsledovka po dimenzi; koncept v řetězu oprav
-        // je pro soupisku mimo výběr a doklad se označí (corrected_outside).
-        $sql = "WITH RECURSIVE sel AS (SELECT je.id FROM journal_entries je WHERE {$whereSql} AND je.posted_at IS NOT NULL), {$origins}
+        $sql = "WITH RECURSIVE {$source['with']}, {$origins}
                 SELECT d.* FROM ({$sql}) d ORDER BY COALESCE(d.document_date, d.first_entry_date), d.rep_id";
         $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute([...$whereParams, ...$lineParams, $accountFrom, $accountTo, $supplierId]);
-        return array_map(static function (array $r): array {
+        $stmt->execute([...$source['params'], $supplierId]);
+        return array_map(static function (array $r) use ($shares): array {
             $r['doc_id'] = (int) $r['doc_id'];
-            $r['entry_ids'] = array_map('intval', explode(',', (string) $r['entry_ids']));
+            $r['entry_ids'] = $r['entry_ids'] === null ? [] : array_map('intval', explode(',', (string) $r['entry_ids']));
             $r['amount'] = round((float) $r['amount'], 2);
+            if ($shares) {
+                $r['review_amount'] = round((float) $r['review_amount'], 2);
+                $r['entry_missing'] = (bool) $r['entry_missing'];
+                $r['entry_gone'] = (bool) $r['entry_gone'];
+                $r['reasons'] = $r['reasons'] === null ? [] : explode(',', (string) $r['reasons']);
+            }
             $r['document_total'] = $r['document_total'] === null ? null : round((float) $r['document_total'], 2);
             $r['corrected_outside'] = (bool) $r['corrected_outside'];
             $r['mixed_sides'] = (bool) $r['mixed_sides'];
@@ -2727,6 +2827,35 @@ final class JournalEntryRepository
             $selected = 'COALESCE(fl.signed_amount, 0)';
         }
 
+        return $this->reverseChargeTurnovers($supplierId, $entryIds,
+            "SUM(CASE WHEN a.account_code NOT LIKE '321%' AND a.account_code NOT LIKE '343%' AND a.account_type IN ('expense', 'asset') AND a.account_code BETWEEN ? AND ?
+                             THEN ABS({$selected}) ELSE 0 END)", $join,
+            [...AccountCodeRange::sqlBoundsFor($accountFrom, $accountTo), ...$lineParams]);
+    }
+
+    /**
+     * Totéž pro díly ({@see documentSelectionFromShares()}): vybraný náklad je součet dílů v pořádku.
+     *
+     * @param list<int> $entryIds
+     * @return array<int,array{vat:string,has_vat:int,cost_turnover:string,selected_cost:string}>
+     */
+    public function reverseChargePostingsFromShares(int $supplierId, array $entryIds, JournalDocumentShares $shares): array
+    {
+        return $this->reverseChargeTurnovers($supplierId, $entryIds, 'COALESCE(MAX(sh.amount), 0)',
+            'LEFT JOIN (SELECT p.entry_id, SUM(p.cents) / 100 AS amount FROM ' . JournalDocumentShares::TABLE . ' p
+                         WHERE p.review = 0 GROUP BY p.entry_id) sh ON sh.entry_id = l.entry_id', [$shares->json()]);
+    }
+
+    /**
+     * @param list<int> $entryIds
+     * @param list<int|string> $params parametry výrazu a připojení v pořadí v SQL
+     * @return array<int,array{vat:string,has_vat:int,cost_turnover:string,selected_cost:string}>
+     */
+    private function reverseChargeTurnovers(int $supplierId, array $entryIds, string $selectedCost, string $join, array $params): array
+    {
+        if ($entryIds === []) {
+            return [];
+        }
         $marks = implode(',', array_fill(0, count($entryIds), '?'));
         $isVat = "a.account_code LIKE '343%'";
         $isCostCandidate = "a.account_code NOT LIKE '321%' AND a.account_code NOT LIKE '343%'";
@@ -2734,14 +2863,13 @@ final class JournalEntryRepository
                     SUM(CASE WHEN {$isVat} THEN IF(l.side = 'credit', l.signed_amount, -l.signed_amount) ELSE 0 END) AS vat,
                     MAX({$isVat}) AS has_vat,
                     SUM(CASE WHEN {$isCostCandidate} THEN ABS(l.signed_amount) ELSE 0 END) AS cost_turnover,
-                    SUM(CASE WHEN {$isCostCandidate} AND a.account_type IN ('expense', 'asset') AND a.account_code BETWEEN ? AND ?
-                             THEN ABS({$selected}) ELSE 0 END) AS selected_cost
+                    {$selectedCost} AS selected_cost
               FROM journal_entry_lines l
               JOIN chart_of_accounts a ON a.supplier_id = l.supplier_id AND a.id = l.account_id
               {$join}
              WHERE l.supplier_id = ? AND l.entry_id IN ({$marks})
              GROUP BY l.entry_id");
-        $stmt->execute([...AccountCodeRange::sqlBoundsFor($accountFrom, $accountTo), ...$lineParams, $supplierId, ...$entryIds]);
+        $stmt->execute([...$params, $supplierId, ...$entryIds]);
         return $stmt->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
     }
 

@@ -23968,8 +23968,11 @@
         "from": "from",
         "to": "to",
         "accounts": "accounts {from}–{to}",
+        "source_work": "source {title} (ongoing drawdown)",
+        "source_confirmed": "source {title} (confirmed source)",
         "more_filters": "more filters",
         "download_error": {
+          "framework_changed": "The package comes from a source in Grants, which the company can no longer access. The section is only for nonprofit organisations and companies accounting under Decree 504/2002 Coll.",
           "access_changed": "Your access to the documents has changed since the package was prepared. Prepare the package again.",
           "file_unavailable": "The package file is no longer available. Prepare the package again.",
           "not_ready": "The package is not ready to download yet."
@@ -46950,6 +46953,8 @@
     "profit_no_activity": "There is no posted revenue or cost for this selection in the chosen period.",
     "other_reports": "Other accounting reports",
     "other_reports_short": "Reports",
+    "documents_link": "Documents",
+    "documents_link_hint": "Opens the accounting journal with the same selection. Prepare the document list or package there under … → Document list.",
     "balance_range_adjusted": "The balance sheet shows a position on one date. The linked range spanned multiple accounting periods, so the period containing the end date was selected.",
     "trial_range_adjusted": "The trial balance supports one accounting period. The linked range was limited to the period containing its end date; the adjusted dates appear in the filters and URL.",
     "other_reports_hint": "The balance sheet, trial balance and general ledger open for the current company, period and selected dimension value. A group-wide total does not carry over to these reports.",
@@ -53187,6 +53192,9 @@
     }
   },
   "nonprofitFunding": {
+    "package": "Settlement documents",
+    "packageCancelled": "The source is cancelled and has no settlement documents.",
+    "packageHelp": "The package contains documents for the costs currently charged to the source. The list below is shared with packages from the General journal.",
     "title": "Grants and restricted gifts",
     "help": "Record the provider, purpose and approved funding budget. Actual use comes from confirmed funding links in the tax assessment. This record does not create a journal entry.",
     "readOnly": "You have view access. Recording and editing restricted sources requires permission to close accounting periods.",

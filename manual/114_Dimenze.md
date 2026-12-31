@@ -1080,6 +1080,19 @@ režim všech období. Rozvaha a obratová předvaha pracují s jedním obdobím
 vyberou období koncového data, předvaha rozsah omezí a obě stránky na úpravu
 upozorní.
 
+Záložka **Výsledovka** má navíc odkaz **Doklady**, u každé hodnoty i pod sestavou.
+Otevře **Účetní deník** se stejným obdobím a hodnotou včetně podřízených, bez
+zvolené větve za celé období. Náklady řádku tam doložíte volbou **Soupiska
+dokladů** v nabídce **…**, viz [§ 52.14.3.4](52_Ucetni_denik.md#521434-export-pdf-xlsx).
+Deník ukazuje celé zápisy, tedy i úhrady se stejnou dimenzí; soupiska z nich
+počítá jen účty ve zvoleném rozsahu. Je-li v Deníku zapnutý **Filtr firmy**,
+výběr dál zúží. Počáteční stavy zadané nebo převzaté přímo na nákladové účty
+(převod uprostřed roku) výsledovka započte, soupiska ne, protože k nim v aplikaci
+není doklad. Odkaz chybí u součtu za více firem a u období, které začíná v roce
+vedeném v daňové evidenci. Při výběru podle odpovědné osoby je jen u jednotlivých
+hodnot v tabulce, kterou volba **Rozpad po účtech** nahrazuje; pro odkaz ji
+vypněte. Sloupce odhadu do konce roku odkaz nezahrnuje.
+
 U globálního typu lze zapnout **Sečíst všechny firmy skupiny** a potom volitelný
 **Rozpad po firmách**. Tabulka ukáže výnosy, náklady a výsledek každé přístupné
 firmy pro stejný výběr hodnot a období, nulové firmy vynechá a skončí součtem.

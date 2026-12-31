@@ -1495,6 +1495,8 @@ final class ReportXlsxExporter
     /**
      * Soupiska dokladů z filtru Deníku (#356) — výstup JournalDocumentListService::build().
      * Jeden řádek na prvotní doklad; hlavička nese filtr, datum vytvoření a stav podkladu.
+     * Soupiska zdroje financování (buildFromShares()) má místo filtru hlavičku zdroje, a sčítá-li
+     * vazby ke kontrole zvlášť, sloupec Ke kontrole. Soupiska z Deníku se tím nemění.
      *
      * @param array<string,mixed> $data
      * @return array{bytes:string, filename:string, mime:string}
@@ -1506,6 +1508,12 @@ final class ReportXlsxExporter
         $sheet->setTitle('Soupiska dokladů');
         $headers = ['Pořadí', 'Druh dokladu', 'Naše číslo', 'Číslo protistrany', 'Datum', 'Protistrana', 'IČO', 'Popis',
             'Účty', 'Zápisy deníku', 'K ověření', 'Měna', 'Celkem dokladu', 'DPH reverse charge (Kč)', 'K doložení (Kč)'];
+        $funding = isset($data['funding']) && is_array($data['funding']) ? $data['funding'] : null;
+        $review = (bool) ($funding['separate_review'] ?? false);
+        if ($review) {
+            $headers[] = 'Ke kontrole (Kč)';
+        }
+        $base = count($headers);
         // Soupiska v balíčku podkladů (JournalDocumentPackageService) má navíc odkaz na složku
         // s originály, stav podkladu a úhradu; samostatná soupiska XLSX zůstává beze změny.
         $package = isset($data['package']) && is_array($data['package']) ? $data['package'] : null;
@@ -1525,7 +1533,7 @@ final class ReportXlsxExporter
                 . (($filters['dimension_descendants'] ?? true) ? '' : ' (bez podřízených)');
         }
         $journal = (array) ($filters['journal'] ?? []);
-        $intro = [
+        $intro = $funding !== null ? $this->fundingIntro($funding, $entity) : [
             ['Soupiska dokladů', true],
             [(string) ($entity['name'] ?? '') . ' — IČO: ' . (string) ($entity['ico'] ?? ''), false],
             [$sub, false],
@@ -1547,9 +1555,16 @@ final class ReportXlsxExporter
                 $sheet->getStyle("A{$row}")->getFont()->setBold(true)->setSize(14);
             }
         }
-        $sheet->getRowDimension(6)->setRowHeight(30);
+        if ($funding !== null) {
+            // Volné texty zdroje (účel, doložení): sloučené buňce Excel výšku sám nepřizpůsobí.
+            foreach ($intro as $i => [$text, $title]) {
+                if (!$title) $sheet->getRowDimension($i + 1)->setRowHeight(min(405, 15 * array_sum(array_map(
+                    static fn(string $line): int => max(1, (int) ceil(mb_strlen($line) / 150)), explode("\n", $text)))));
+            }
+        }
+        $sheet->getRowDimension(count($intro))->setRowHeight(30);
 
-        $head = 8;
+        $head = count($intro) + 2;
         $this->headerRow($sheet, $head, $headers);
 
         $r = $head + 1;
@@ -1579,28 +1594,31 @@ final class ReportXlsxExporter
                 $sheet->setCellValue([14, $r], (float) $doc['self_assessed_vat']);
             }
             $sheet->setCellValue([15, $r], (float) $doc['amount']);
+            if ($review) {
+                $sheet->setCellValue([16, $r], (float) $doc['review_amount']);
+            }
             if ($package !== null) {
                 $row = $package['rows'][$i] ?? [];
                 $folder = $row['folder'] ?? null;
                 if (is_string($folder) && $folder !== '') {
                     // Relativní odkaz: funguje po rozbalení ZIPu, soupiska leží v jeho kořeni.
-                    $sheet->setCellValueExplicit([16, $r], $folder, DataType::TYPE_STRING);
-                    $sheet->getCell([16, $r])->getHyperlink()->setUrl($folder);
+                    $sheet->setCellValueExplicit([$base + 1, $r], $folder, DataType::TYPE_STRING);
+                    $sheet->getCell([$base + 1, $r])->getHyperlink()->setUrl($folder);
                 }
-                $sheet->setCellValueExplicit([17, $r], (string) ($row['status'] ?? ''), DataType::TYPE_STRING);
-                $sheet->setCellValueExplicit([18, $r], (string) ($row['payment'] ?? ''), DataType::TYPE_STRING);
-                $sheet->setCellValueExplicit([19, $r], (string) ($row['evidence'] ?? ''), DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit([$base + 2, $r], (string) ($row['status'] ?? ''), DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit([$base + 3, $r], (string) ($row['payment'] ?? ''), DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit([$base + 4, $r], (string) ($row['evidence'] ?? ''), DataType::TYPE_STRING);
             }
             $r++;
         }
         if (($data['documents'] ?? []) === []) {
-            $sheet->setCellValueExplicit("A{$r}", 'Filtru neodpovídá žádný doklad s částkou k doložení.', DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit("A{$r}", $funding !== null ? 'Zdroj nemá přiřazený žádný doklad.' : 'Filtru neodpovídá žádný doklad s částkou k doložení.', DataType::TYPE_STRING);
             $sheet->mergeCells("A{$r}:{$lastCol}{$r}");
             $r++;
         }
         $this->finishTable($sheet, $head, max($head, $r - 1), $cols, 13);
         if ($package !== null) {
-            $sheet->getStyle('P' . $head . ':S' . max($head, $r - 1))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
+            $sheet->getStyle([$base + 1, $head, $cols, max($head, $r - 1)])->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
         }
 
         $t = $data['totals'] ?? [];
@@ -1610,6 +1628,10 @@ final class ReportXlsxExporter
         $sheet->getStyle("A{$tr}")->getFont()->setBold(true);
         $sheet->setCellValue("O{$tr}", (float) ($t['amount'] ?? 0));
         $sheet->getStyle("O{$tr}")->getFont()->setBold(true);
+        if ($review) {
+            $sheet->setCellValue("P{$tr}", (float) ($t['review'] ?? 0));
+            $sheet->getStyle("P{$tr}")->getFont()->setBold(true);
+        }
 
         if ($package !== null) {
             $check = $ss->createSheet();
@@ -1636,6 +1658,39 @@ final class ReportXlsxExporter
 
         // Data filtru ověřila akce (IsoDate), meze období jdou z databáze.
         return $this->out($ss, 'soupiska-dokladu-' . ((string) ($filters['date_from'] ?? '') ?: 'vse') . '_' . ((string) ($filters['date_to'] ?? '') ?: 'vse') . '.xlsx');
+    }
+
+    /**
+     * Úvodní řádky soupisky zdroje financování; uvádí jen údaje, které evidence zdroje má.
+     *
+     * @param array<string,mixed> $funding hlavička z FundingDocumentListService
+     * @param array<string,mixed> $entity
+     * @return list<array{0:string, 1:bool}>
+     */
+    private function fundingIntro(array $funding, array $entity): array
+    {
+        $kc = static fn(float $value): string => number_format($value, 2, ',', ' ') . ' Kč';
+        $join = static fn(array $parts): string => implode(' · ', array_filter($parts, static fn(?string $part): bool => $part !== null));
+        $optional = static fn(string $label, ?string $value): ?string => $value === null || trim($value) === '' ? null : $label . ': ' . trim($value);
+        $range = fn(string $from, string $to): string => JournalSourceLabel::period($this->czDate($from), $this->czDate($to));
+        $review = (bool) $funding['separate_review'];
+        $notCurrent = (float) ($funding['not_current'] ?? 0);
+        return [
+            ['Soupiska dokladů zdroje', true],
+            [(string) ($entity['name'] ?? '') . ' — IČO: ' . (string) ($entity['ico'] ?? ''), false],
+            [$join(['Zdroj: ' . $funding['title'] . ' (' . $funding['kind'] . ')', $optional('Účel', $funding['purpose'])]), false],
+            [$join([$optional('Poskytovatel', $funding['provider']), $optional('IČO poskytovatele', $funding['provider_ic']),
+                $optional('Smlouva nebo rozhodnutí', $funding['contract'] ?? $funding['evidence'])]), false],
+            [$join([$funding['period_from'] === null ? null : 'Účetní období: ' . $range((string) $funding['period_from'], (string) $funding['period_to']),
+                'Způsobilé náklady: ' . $range((string) $funding['valid_from'], (string) $funding['valid_to'])]), false],
+            [$join(['Rozpočet: ' . $kc((float) $funding['budget']), 'Čerpání: ' . $kc((float) $funding['drawdown']), 'Zbývá: ' . $kc((float) $funding['remaining']),
+                $notCurrent !== 0.0 ? 'Z čerpání připadá na neaktuální posouzení: ' . $kc($notCurrent) : null]), false],
+            [$join(['Druh podkladu: ' . $funding['basis'], 'Stav: ' . $funding['status'], 'Vytvořeno: ' . (string) ($entity['prepared_at'] ?? ''),
+                $optional('Vytvořil', $entity['prepared_by'] ?? null)]), false],
+            ['Částka k doložení je díl nákladu přiřazený tomuto zdroji, celková částka dokladu zůstává celá. '
+                . ($review ? 'Vazby ke kontrole se do ní nepočítají, jejich součet je ve sloupci Ke kontrole a důvod ve sloupci K ověření.'
+                    : 'Zahrnuje i použití z posouzení, které už není aktuální; takový doklad má důvod ve sloupci K ověření.'), false],
+        ];
     }
 
     /**

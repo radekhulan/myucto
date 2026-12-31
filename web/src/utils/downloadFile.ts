@@ -57,9 +57,10 @@ export async function errorResponseData(error: any): Promise<any> {
 export async function downloadApiFile(
   url: string,
   fallbackFilename = 'export.xml',
+  headers?: Record<string, string>,
 ): Promise<Record<string, string>> {
   const requestUrl = url.startsWith('/api/') ? url.slice(4) : url
-  const response = await api.get<Blob>(requestUrl, { responseType: 'blob' })
+  const response = await api.get<Blob>(requestUrl, headers ? { responseType: 'blob', headers } : { responseType: 'blob' })
     .catch(unwrapBlobError)
   saveBlob(response.data, response.headers['content-disposition'], fallbackFilename)
 

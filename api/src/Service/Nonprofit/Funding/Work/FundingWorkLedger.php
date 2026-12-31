@@ -61,9 +61,11 @@ final class FundingWorkLedger
      */
     public static function creditNotesSql(): string
     {
-        // Od dobropisů faktury (idx_pi_parent) k jejich zápisům (idx_je_supplier_source).
-        return "IF(e.source_type = 'purchase_invoice', (SELECT COUNT(*) FROM purchase_invoices cn
-            JOIN journal_entries ce ON ce.supplier_id = e.supplier_id AND ce.source_type = 'purchase_invoice' AND ce.source_id = cn.id
+        // Od dobropisů faktury (idx_pi_parent) k jejich zápisům (idx_je_supplier_source). Pořadí i indexy
+        // jsou vynucené: bez jediného dobropisu v databázi má idx_pi_parent samé NULL, optimalizátor ho
+        // proto nepoužil a pro každou vazbu prošel celý deník (60 tis. faktur, 500 vazeb: přes 40 s).
+        return "IF(e.source_type = 'purchase_invoice', (SELECT COUNT(*) FROM purchase_invoices cn FORCE INDEX (idx_pi_parent)
+            STRAIGHT_JOIN journal_entries ce FORCE INDEX (idx_je_supplier_source) ON ce.supplier_id = e.supplier_id AND ce.source_type = 'purchase_invoice' AND ce.source_id = cn.id
             WHERE cn.parent_purchase_invoice_id = e.source_id AND cn.supplier_id = e.supplier_id AND cn.document_kind = 'credit_note'
               AND ce.posted_at IS NOT NULL AND ce.reversed_by IS NULL), 0)";
     }

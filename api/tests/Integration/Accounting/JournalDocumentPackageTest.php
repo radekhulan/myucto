@@ -121,6 +121,7 @@ final class JournalDocumentPackageTest extends TestCase
             $this->action = new JournalDocumentPackageAction(
                 $this->jobs, $this->service, $this->db,
                 $container->get(ActivityLogger::class), $container->get(IpMatcher::class),
+                $container->get(\MyInvoice\Service\Nonprofit\Funding\FundingDocumentPackageSource::class),
                 function (int $jobId): void { $this->spawned[] = $jobId; },
             );
         } catch (\Throwable $e) {
@@ -193,6 +194,9 @@ final class JournalDocumentPackageTest extends TestCase
         $standalone = $this->list->build($this->supplierId, ['date_from' => self::YEAR . '-01-01', 'date_to' => self::YEAR . '-12-31',
             'dimension' => $this->dimensions->filters($this->supplierId, [$this->valueA], true)], '5', '5');
         $sheet = $this->sheet($zip->getFromName('soupiska.xlsx'));
+        self::assertSame(['Pořadí', 'Druh dokladu', 'Naše číslo', 'Číslo protistrany', 'Datum', 'Protistrana', 'IČO', 'Popis', 'Účty', 'Zápisy deníku', 'K ověření', 'Měna',
+            'Celkem dokladu', 'DPH reverse charge (Kč)', 'K doložení (Kč)', 'Podklady v balíčku', 'Stav podkladu', 'Úhrada', 'Doložení úhrady', null], $sheet->rangeToArray('A8:T8')[0],
+            'Sloupce soupisky v balíčku a jejich pořadí.');
         $numbers = [];
         for ($r = 9; $sheet->getCell('A' . $r)->getValue() !== null && is_numeric($sheet->getCell('A' . $r)->getValue()); $r++) {
             $numbers[] = (string) $sheet->getCell('C' . $r)->getValue();
@@ -385,6 +389,7 @@ final class JournalDocumentPackageTest extends TestCase
             self::assertSame('already_running', $this->json($waiting)['error']['code'] ?? null);
             self::assertStringContainsString('jiné firmě', $this->json($waiting)['error']['message'] ?? '',
                 'Zámek může držet start v jiné firmě: hláška nesmí slibovat úlohu v seznamu této firmy.');
+            $this->assertTranslated($this->json($waiting)['error']['message'] ?? '');
         } finally {
             $other->close();
         }
@@ -415,6 +420,7 @@ final class JournalDocumentPackageTest extends TestCase
         $again = $this->start(self::QUERY);
         self::assertSame(409, $again->getStatusCode());
         self::assertSame('already_running', $this->json($again)['error']['code'] ?? null);
+        self::assertSame("Balíček podkladů už se připravuje (úloha #$jobId).", $this->json($again)['error']['message'] ?? null);
         self::assertSame(201, $this->start(self::QUERY, $this->otherUserId)->getStatusCode(), 'Jiný uživatel smí spustit vlastní balíček.');
     }
 
@@ -434,6 +440,7 @@ final class JournalDocumentPackageTest extends TestCase
         self::assertSame(409, $blocked->getStatusCode());
         $error = $this->json($blocked)['error'] ?? [];
         self::assertSame('already_running_other_company', $error['code'] ?? null);
+        $this->assertTranslated($error['message'] ?? '');
         self::assertArrayNotHasKey('existing_job_id', $error, 'Úloha z jiné firmy se v této firmě neotevře.');
         self::assertSame([$firstJob], $this->spawned);
         self::assertStringContainsString('až doběhne', $error['message'] ?? '');
@@ -444,6 +451,7 @@ final class JournalDocumentPackageTest extends TestCase
         $this->db->pdo()->prepare('UPDATE import_jobs SET cancel_requested = 1 WHERE id = ?')->execute([$firstJob]);
         $cancelling = $this->json($this->start(self::QUERY))['error'] ?? [];
         self::assertSame('already_running_other_company', $cancelling['code'] ?? null);
+        $this->assertTranslated($cancelling['message'] ?? '');
         self::assertStringContainsString('ruší', $cancelling['message'] ?? '');
 
         // Úlohy z doby limitu na firmu (běží v obou firmách): přednost má úloha aktuální firmy s odkazem
@@ -707,6 +715,9 @@ final class JournalDocumentPackageTest extends TestCase
         $response = $this->action->download($bearer, new Psr7Response(), ['id' => (string) $jobId]);
         self::assertSame(403, $response->getStatusCode());
         self::assertSame('token_viewer_limited', $this->json($response)['error']['code'] ?? null, 'Token: oprávnění se nezměnila, jen je token nemá.');
+        // Token s plným zápisem má viditelnost uživatele jako relace, takže se oprávnění opravdu změnila.
+        $system = $bearer->withAttribute(AuthMiddleware::ATTR_API_TOKEN, ['scope' => 'read_write', 'system_write' => true]);
+        self::assertSame('access_changed', $this->json($this->action->download($system, new Psr7Response(), ['id' => (string) $jobId]))['error']['code'] ?? null);
         // Přihlášený uživatel bez viditelnosti správce: oprávnění se opravdu liší.
         $session = $this->request('GET', '/', $this->userId, $this->supplierId, self::ALL)->withAttribute(AuthMiddleware::ATTR_METHOD, 'session');
         $response = $this->action->download($session, new Psr7Response(), ['id' => (string) $jobId]);
@@ -3505,6 +3516,11 @@ final class JournalDocumentPackageTest extends TestCase
         $req = $this->request('POST', '/api/accounting/reports/journal/document-package/start', $userId ?? $this->userId, $this->supplierId, $rights)
             ->withParsedBody($body);
         return $this->action->start($req, new Psr7Response());
+    }
+
+    private function assertTranslated(string $message): void
+    {
+        self::assertNotSame($message, \MyInvoice\I18n\ErrorCatalog::lookup($message, 'en'), 'Hláška má anglický překlad.');
     }
 
     /** @param array<string,int>|null $rights */
