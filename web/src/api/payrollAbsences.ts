@@ -286,6 +286,7 @@ export interface AverageEarningSuggestion {
    */
   takeover_periods?: string[]
   months: Array<{
+    before_employment?: boolean
     period_start: string
     run_id: number | null
     revision_id: number | null

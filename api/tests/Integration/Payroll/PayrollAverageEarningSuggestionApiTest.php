@@ -329,6 +329,41 @@ final class PayrollAverageEarningSuggestionApiTest extends TestCase
         self::assertNull($suggestion['worked_days']);
     }
 
+    /**
+     * Nástup uprostřed rozhodného období (§ 354 odst. 3 ZP): měsíce před
+     * vznikem zaměstnání běh mít nemůžou a skutečnému průměru nebrání.
+     */
+    public function testMonthsBeforeEmploymentStartAreNotReportedAsMissingRuns(): void
+    {
+        $this->startEmploymentOn('2026-02-01');
+        $this->insertClosedRun('2026-02-01');
+        $this->insertClosedRun('2026-03-01');
+
+        $below = $this->suggest(2026, 2);
+        // 2 × 8 = 16 odpracovaných dnů, pod minimem 21 (§ 355 odst. 1 ZP).
+        self::assertSame('probable', $below['source_kind']);
+        self::assertSame(['probable_earning_required'], $below['actual_blockers']);
+        self::assertSame([
+            'codes' => ['probable_earning_required'], 'missing_run_periods' => [],
+            'worked_days' => 16, 'minimum_worked_days' => 21,
+        ], $below['probable_reason']);
+        // 90 000 Kč za 120 hodin = 750 Kč/h.
+        self::assertSame(75_000, $below['probable_hourly_minor']);
+        self::assertTrue($below['months'][0]['before_employment']);
+    }
+
+    public function testMonthOfStartWithoutRunStillBlocksTheAverage(): void
+    {
+        $this->startEmploymentOn('2026-02-16');
+        $this->insertClosedRun('2026-03-01');
+
+        $suggestion = $this->suggest(2026, 2);
+
+        self::assertFalse($suggestion['ready']);
+        self::assertContains('run_missing', $suggestion['actual_blockers']);
+        self::assertSame(['2026-02'], $suggestion['probable_reason']['missing_run_periods']);
+    }
+
     public function testRunUnderCorrectionIsNotUsed(): void
     {
         $this->insertClosedRun('2026-01-01');

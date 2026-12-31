@@ -243,6 +243,10 @@ final class AverageEarningDerivationService
                     $months[] = ['period_start' => $periodStart] + self::monthFromTakeover($takenOver);
                     continue;
                 }
+                if (self::isBeforeEmploymentWithinDecisivePeriod($periodStart, $employmentStart, $applicationStart->format('Y-m-d'))) {
+                    $months[] = ['period_start' => $periodStart] + self::monthBeforeEmployment();
+                    continue;
+                }
             }
             $months[] = ['period_start' => $periodStart] + self::monthFromRow($run, $periodStart);
         }
@@ -636,6 +640,46 @@ final class AverageEarningDerivationService
     }
 
     /**
+     * Leží celý měsíc před vznikem zaměstnání, které vzniklo ještě v průběhu
+     * rozhodného období?
+     *
+     * Rozhodným obdobím je pak doba od vzniku zaměstnání do konce čtvrtletí
+     * (§ 354 odst. 3 ZP). Za dřívější měsíce mzdový běh existovat nemá, takže
+     * jeho absence není mezera v evidenci. Vztah, který v rozhodném období
+     * netrval vůbec, sem nepatří: ten má vlastní důvod
+     * `started_after_decisive_period`.
+     */
+    public static function isBeforeEmploymentWithinDecisivePeriod(
+        string $periodStart,
+        ?string $employmentStart,
+        string $applicationStart,
+    ): bool {
+        return $employmentStart !== null
+            && $employmentStart < $applicationStart
+            && self::monthEnd($periodStart) < $employmentStart;
+    }
+
+    /** Měsíc před vznikem zaměstnání: žádná mzda ani odpracovaná doba, žádný chybějící běh. @return array<string,mixed> */
+    public static function monthBeforeEmployment(): array
+    {
+        return [
+            'blockers' => [],
+            'run_id' => null,
+            'revision_id' => null,
+            'revision_no' => null,
+            'gross_earnings_minor' => 0,
+            'worked_minutes' => 0,
+            'worked_duration_units' => 0,
+            'worked_days' => 0,
+            'work_summary_id' => null,
+            'work_summary_sha256' => null,
+            'result_hash' => null,
+            'time_month_row_version' => null,
+            'before_employment' => true,
+        ];
+    }
+
+    /**
      * Měsíce rozhodného období, ve kterých už zaměstnání trvalo.
      *
      * @param list<array<string,mixed>> $months
@@ -973,6 +1017,7 @@ final class AverageEarningDerivationService
                     'work_summary_id' => $month['work_summary_id'] ?? null,
                     'takeover' => ($month['takeover'] ?? false) === true,
                     'blockers' => $month['blockers'],
+                    ...(($month['before_employment'] ?? false) === true ? ['before_employment' => true] : []),
                     ...(isset($month['settled_overtime_duration_delta_units'])
                         ? ['settled_overtime_duration_delta_units' => $month['settled_overtime_duration_delta_units']] : []),
                     ...(isset($month['wage_covered_holiday_duration_units'])
