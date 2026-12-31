@@ -401,6 +401,12 @@ export interface LeaveEntitlementCandidate {
   ready: boolean
   blockers: string[]
   input_version: string
+  /** Nárok, který z podkladů vychází; null, dokud ho spočítat nejde. */
+  entitlement_minutes?: number | null
+  /** Nárok už zapsaný v knize dovolené. */
+  existing?: { minutes: number, mode: 'manual' | 'automatic', through: string | null } | null
+  /** Nesplněné podmínky vzniku práva na dovolenou (§ 213 ZP). */
+  conditions?: { worked_minutes: number, required_minutes: number, days: number, required_days: number } | null
   /** Nárok roku určil předchozí program; zůstatek přišel převodem a znovu se nepočítá. */
   takeover?: { minutes: number, effective_date: string, reason: string } | null
   /** Jiné schválené absence, o jejichž započtení musí rozhodnout účetní. */
@@ -482,6 +488,20 @@ export interface CompensationRecalculationResult {
   }>
   manual: CompensationRecalculationItem[]
   refreshed_runs: Array<{ id: number, status: string, row_version: number }>
+}
+
+export interface LeaveEntitlementBatchResult {
+  entitlements: unknown[]
+  /** Po posouzení absencí se ukázalo, že podmínky § 213 ZP splněné nejsou. */
+  skipped: Array<{ employment_id: number, employee_name: string }>
+}
+
+export interface LeaveCarryoverCandidate {
+  employment_id: number
+  employee_name: string
+  employment_code: string
+  minutes: number
+  state: 'ready' | 'done' | 'entitlement_missing' | 'overdrawn'
 }
 
 export const payrollAbsenceApi = {
@@ -621,6 +641,8 @@ export const payrollAbsenceApi = {
     api.get<{
       entries: LeaveEntry[]
       balance_minutes: number
+      /** Bez stanoveného nároku nebo převzatého zůstatku je součet jen čerpání. */
+      balance_known?: boolean
       payroll_start_period: string | null
     }>('/payroll/time/leave-ledger', {
       params: { employment_id: employmentId, year },
@@ -628,6 +650,11 @@ export const payrollAbsenceApi = {
   createLeaveEntry: (payload: Record<string, unknown>) =>
     api.post<{ entry: LeaveEntry }>('/payroll/time/leave-ledger', payload)
       .then(response => response.data.entry),
+  leaveCarryover: (year: number) =>
+    api.get<{ items: LeaveCarryoverCandidate[] }>('/payroll/time/leave-carryover', { params: { year } })
+      .then(response => response.data.items),
+  createLeaveCarryover: (payload: { year: number, items: Array<{ employment_id: number, minutes: number }> }) =>
+    api.post<{ created: number }>('/payroll/time/leave-carryover', payload).then(response => response.data.created),
   createEntitlement: (payload: Record<string, unknown>) =>
     api.post('/payroll/time/leave-entitlements', payload).then(response => response.data.entitlement),
   leaveEntitlementCandidates: (
@@ -643,8 +670,8 @@ export const payrollAbsenceApi = {
     items: Array<{ employment_id: number, input_version: string }>
     /** Hromadné posouzení jiných absencí: druh => započítat / nezapočítat. */
     absence_decisions?: Record<string, LeaveAbsenceDecision>
-  }) => api.post<{ entitlements: unknown[] }>('/payroll/time/leave-entitlements/bulk', payload)
-    .then(response => response.data.entitlements),
+  }) => api.post<LeaveEntitlementBatchResult>('/payroll/time/leave-entitlements/bulk', payload)
+    .then(response => response.data),
   averageCandidates: (
     year: number,
     quarter: number,

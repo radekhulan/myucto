@@ -415,12 +415,35 @@ final class PayrollEmploymentTerminationRepository
         $stmt = $this->db->pdo()->prepare(
             'SELECT 1 FROM payroll_leave_ledger
               WHERE supplier_id = ? AND employment_id = ? AND leave_year = ?
-                AND entry_type IN ("entitlement", "carryover")
+                AND (entry_type = "entitlement"
+                     OR (entry_type = "carryover" AND reason NOT LIKE ?))
               LIMIT 1'
         );
-        $stmt->execute([$supplierId, $employmentId, $year]);
+        $stmt->execute([
+            $supplierId, $employmentId, $year,
+            PayrollLeaveRepository::PREVIOUS_YEAR_CARRYOVER_NOTE . '%',
+        ]);
 
         return $stmt->fetchColumn() !== false;
+    }
+
+    /** Den, ke kterému automat spočítal platný nárok roku; null u ručního nebo chybějícího výpočtu. */
+    public function automaticEntitlementThrough(int $supplierId, int $employmentId, int $year): ?string
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT calculation_mode, calculation_trace
+               FROM payroll_leave_entitlement_snapshots
+              WHERE supplier_id = ? AND employment_id = ? AND leave_year = ?
+              ORDER BY revision_no DESC LIMIT 1'
+        );
+        $stmt->execute([$supplierId, $employmentId, $year]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($row) || $row['calculation_mode'] !== 'automatic') {
+            return null;
+        }
+        $through = json_decode((string) $row['calculation_trace'], true)['through'] ?? null;
+
+        return is_string($through) ? $through : null;
     }
 
     /** Položka knihy dovolené, kterou zapsalo vyrovnání při skončení. */

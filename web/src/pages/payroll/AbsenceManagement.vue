@@ -3,6 +3,7 @@ import TabIcon from '@/components/ui/TabIcon.vue'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatPayrollDuration, parsePayrollDuration } from './payrollDuration'
+import PayrollLeaveCarryoverCard from './PayrollLeaveCarryoverCard.vue'
 import { personalNumberLabel } from './employmentLifecycleUi'
 import { useRoute, type RouteLocationRaw } from 'vue-router'
 import PayrollJmhzReturnBar from './PayrollJmhzReturnBar.vue'
@@ -124,6 +125,8 @@ const currentAbsencePage = computed(() => Math.floor(absenceOffset.value / absen
 const averages = ref<AverageSnapshot[]>([])
 const leaveEntries = ref<LeaveEntry[]>([])
 const leaveBalance = ref(0)
+const leaveBalanceKnown = ref(true)
+const leaveCarryoverReload = ref(0)
 const leaveCandidates = ref<LeaveEntitlementCandidate[]>([])
 const leaveCandidateTotal = ref(0)
 const leaveCandidateOffset = ref(0)
@@ -180,6 +183,24 @@ function isLeaveCandidateSelectable(candidate: LeaveEntitlementCandidate): boole
   if (candidate.ready) return true
   return onlyAssessmentMissing(candidate)
     && assessmentTypes(candidate).every(type => absenceDecisions.value[type] !== undefined)
+}
+
+/** Nárok je zapsaný a z dnešních podkladů vychází stejně, nebo ho účetní stanovila ručně. */
+function leaveCandidateSettled(candidate: LeaveEntitlementCandidate): boolean {
+  return !candidate.ready && candidate.blockers.length === 1
+    && candidate.blockers[0] === 'entitlement_already_exists'
+}
+
+function leaveConditionsNotMet(candidate: LeaveEntitlementCandidate): boolean {
+  return candidate.blockers.length === 1 && candidate.blockers[0] === 'leave_conditions_not_met'
+}
+
+function leaveExistingText(candidate: LeaveEntitlementCandidate): string {
+  const existing = candidate.existing
+  if (!existing) return ''
+  return existing.mode === 'automatic' && existing.through
+    ? t('payroll_absence.leave.existing_automatic', { hours: minutes(existing.minutes), date: formatDate(existing.through) })
+    : t('payroll_absence.leave.existing_manual', { hours: minutes(existing.minutes) })
 }
 
 const leaveAssessmentGroups = computed(() => {
@@ -915,6 +936,7 @@ async function loadData() {
     averages.value = averageData
     leaveEntries.value = leaveData?.entries ?? []
     leaveBalance.value = leaveData?.balance_minutes ?? 0
+    leaveBalanceKnown.value = leaveData?.balance_known ?? true
     payrollStartPeriod.value = leaveData?.payroll_start_period ?? null
     if (entryForm.entry_type === 'taken' && payrollStartPeriod.value === null) {
       entryForm.entry_type = 'adjustment'
@@ -1511,7 +1533,7 @@ async function createAutomaticEntitlements() {
   saving.value = true
   leaveCandidateError.value = ''
   try {
-    await payrollAbsenceApi.createAutomaticEntitlements({
+    const result = await payrollAbsenceApi.createAutomaticEntitlements({
       year: leaveYear.value,
       through: leaveThrough.value,
       items: selectedReadyCandidates.value.map(candidate => ({
@@ -1524,10 +1546,18 @@ async function createAutomaticEntitlements() {
           .map(type => [type, absenceDecisions.value[type]]),
       ),
     })
-    toast.success(t('payroll_absence.leave.automatic_created', {
-      count: selectedReadyCandidates.value.length,
-    }))
+    if (result.entitlements.length > 0) {
+      toast.success(t('payroll_absence.leave.automatic_created', {
+        count: result.entitlements.length,
+      }, result.entitlements.length))
+    }
+    if (result.skipped.length > 0) {
+      toast.warning(t('payroll_absence.leave.automatic_skipped', {
+        names: result.skipped.map(item => item.employee_name).join(', '),
+      }))
+    }
     selectedLeaveCandidates.value = []
+    leaveCarryoverReload.value++
     await Promise.all([loadLeaveCandidates(), loadData()])
   } catch (error: any) {
     leaveCandidateError.value = exactError(error, 'payroll_absence.messages.save_failed')
@@ -1722,6 +1752,7 @@ watch(selectedEmploymentId, employmentId => {
   averages.value = []
   leaveEntries.value = []
   leaveBalance.value = 0
+  leaveBalanceKnown.value = true
 }, { flush: 'sync' })
 watch(selectedEmploymentId, () => {
   absenceForm.average_snapshot_id = null
@@ -2808,17 +2839,6 @@ onMounted(loadView)
       </section>
     </template>
 
-    <template v-else-if="tab === 'leave' && allEmployees">
-      <EmptyState
-        boxed
-        icon="user"
-        accent="accent"
-        data-test="leave-person-required"
-        :title="t('payroll_absence.person_required.title')"
-        :message="t('payroll_absence.person_required.leave')"
-      />
-    </template>
-
     <template v-else-if="tab === 'averages'">
       <section v-if="canWrite" class="@container rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm sm:p-6">
         <h2 class="text-lg font-semibold text-neutral-900">{{ t('payroll_absence.averages.new') }}</h2>
@@ -2990,10 +3010,26 @@ onMounted(loadView)
     <template v-else>
       <section class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm sm:p-6">
         <div class="flex flex-wrap items-end justify-between gap-4">
-          <div><h2 class="text-lg font-semibold text-neutral-900">{{ t('payroll_absence.leave.balance') }}</h2><p class="mt-1 text-3xl font-semibold text-payroll-600">{{ minutes(leaveBalance) }}</p></div>
+          <div v-if="allEmployees" class="max-w-3xl" data-test="leave-person-required">
+            <h2 class="text-lg font-semibold text-neutral-900">{{ t('payroll_absence.leave.company_title') }}</h2>
+            <p class="mt-1 text-sm text-neutral-500">{{ t('payroll_absence.person_required.leave') }}</p>
+          </div>
+          <div v-else-if="leaveBalanceKnown"><h2 class="text-lg font-semibold text-neutral-900">{{ t('payroll_absence.leave.balance') }}</h2><p class="mt-1 text-3xl font-semibold text-payroll-600" data-test="leave-balance">{{ minutes(leaveBalance) }}</p></div>
+          <div v-else class="max-w-3xl" data-test="leave-balance-unknown">
+            <h2 class="text-lg font-semibold text-neutral-900">{{ t('payroll_absence.leave.balance') }}</h2>
+            <p class="mt-1 text-xl font-semibold text-neutral-700">{{ t('payroll_absence.leave.balance_unknown', { year: leaveYear }) }}</p>
+            <p class="mt-1 text-sm text-neutral-500">{{ t('payroll_absence.leave.balance_unknown_hint') }}</p>
+          </div>
           <label><span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.leave.year') }}</span><input v-model.number="leaveYear" data-test="leave-year" :min="minimumFormYear" :max="maximumFormYear" type="number" :class="[fieldClass, 'w-32']"></label>
         </div>
       </section>
+      <PayrollLeaveCarryoverCard
+        :year="leaveYear"
+        :can-write="canWrite"
+        :reload-key="leaveCarryoverReload"
+        @changed="loadData"
+        @open-year="leaveYear = $event"
+      />
       <section class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm sm:p-6" data-test="automatic-leave-entitlements">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -3030,7 +3066,7 @@ onMounted(loadView)
               <div class="min-w-0 text-sm">
                 <p class="font-medium text-neutral-900">
                   {{ t(`payroll_absence.types.${group.type}`) }}
-                  <span class="font-normal text-neutral-500">· {{ t('payroll_absence.leave.assessment.count', { people: group.people, absences: group.absences }) }}</span>
+                  <span class="font-normal text-neutral-500">· {{ t('payroll_absence.leave.assessment.count_people', { count: group.people }, group.people) }}, {{ t('payroll_absence.leave.assessment.count_absences', { count: group.absences }, group.absences) }}</span>
                 </p>
                 <p class="mt-1 max-w-2xl text-xs text-neutral-600">{{ assessmentHint(group.type) }}</p>
               </div>
@@ -3090,6 +3126,19 @@ onMounted(loadView)
                   hours: minutes(candidate.weekly_minutes ?? 0),
                   weeks: candidate.entitlement_weeks,
                   worked: minutes(candidate.worked_equivalent_minutes),
+                }, candidate.entitlement_weeks ?? 0) }}
+                <template v-if="candidate.entitlement_minutes != null"> · {{ t('payroll_absence.leave.calculated_entitlement', { hours: minutes(candidate.entitlement_minutes) }) }}</template>
+                <span v-if="candidate.existing" class="block text-warning-700">{{ leaveExistingText(candidate) }}</span>
+              </span>
+              <span v-else-if="leaveCandidateSettled(candidate) && candidate.existing" class="mt-1 block text-xs text-neutral-500">
+                {{ leaveExistingText(candidate) }}
+              </span>
+              <span v-else-if="leaveConditionsNotMet(candidate) && candidate.conditions" class="mt-1 block text-xs text-neutral-600">
+                {{ t('payroll_absence.leave.conditions_not_met', {
+                  worked: minutes(candidate.conditions.worked_minutes),
+                  required: minutes(candidate.conditions.required_minutes),
+                  days: candidate.conditions.days,
+                  requiredDays: candidate.conditions.required_days,
                 }) }}
               </span>
               <span v-else class="mt-1 block text-xs text-warning-700">
@@ -3125,7 +3174,19 @@ onMounted(loadView)
               v-else-if="isLeaveCandidateSelectable(candidate)"
               class="whitespace-nowrap rounded-full bg-success-50 px-2 py-1 text-xs font-medium text-success-700"
             >
-              {{ t('payroll_absence.leave.ready') }}
+              {{ t(candidate.existing ? 'payroll_absence.leave.recalculate' : 'payroll_absence.leave.ready') }}
+            </span>
+            <span
+              v-else-if="leaveCandidateSettled(candidate)"
+              class="whitespace-nowrap rounded-full bg-success-50 px-2 py-1 text-xs font-medium text-success-700"
+            >
+              {{ t('payroll_absence.averages.bulk_settled') }}
+            </span>
+            <span
+              v-else-if="leaveConditionsNotMet(candidate)"
+              class="whitespace-nowrap rounded-full bg-neutral-100 px-2 py-1 text-xs font-medium text-neutral-700"
+            >
+              {{ t('payroll_absence.leave.no_entitlement') }}
             </span>
             <button
               v-else-if="candidate.blockers.includes('absence_legal_assessment_required')"
@@ -3151,7 +3212,7 @@ onMounted(loadView)
         </div>
         <PaginationBar class="mt-4" :page="leaveCandidatePage" :per-page="leaveCandidatePageSize" :total="leaveCandidateTotal" @update:page="goToLeaveCandidatePage" />
       </section>
-      <details v-if="canWrite" class="group rounded-xl border border-neutral-200 bg-surface shadow-sm">
+      <details v-if="canWrite && !allEmployees" class="group rounded-xl border border-neutral-200 bg-surface shadow-sm">
         <summary class="flex cursor-pointer list-none items-center gap-2 p-4 sm:p-6">
           <svg class="h-4 w-4 text-neutral-500 transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6" /></svg>
           <span><strong class="text-neutral-900">{{ t('payroll_absence.leave.manual_tools') }}</strong><span class="ml-2 text-sm text-neutral-500">{{ t('payroll_absence.leave.manual_tools_hint') }}</span></span>
@@ -3202,7 +3263,7 @@ onMounted(loadView)
         </section>
         </div>
       </details>
-      <section>
+      <section v-if="!allEmployees">
         <h2 class="mb-3 text-lg font-semibold text-neutral-900">{{ t('payroll_absence.leave.ledger') }}</h2>
         <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           <article v-for="entry in leaveEntries" :key="entry.id" class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm">

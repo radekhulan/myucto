@@ -2974,6 +2974,8 @@ final class Routes
             $g->get('/time/leave-ledger', [PayrollAbsenceAction::class, 'leaveLedger']);
             $g->post('/time/leave-ledger', [PayrollAbsenceAction::class, 'createLeaveEntry']);
             $g->delete('/time/leave-ledger/{id:[0-9]+}', [PayrollAbsenceAction::class, 'deleteLeaveEntry']);
+            $g->get('/time/leave-carryover', [\MyInvoice\Action\Payroll\PayrollLeaveCarryoverAction::class, 'candidates']);
+            $g->post('/time/leave-carryover', [\MyInvoice\Action\Payroll\PayrollLeaveCarryoverAction::class, 'apply']);
             $g->post('/time/leave-entitlements', [PayrollAbsenceAction::class, 'createEntitlement']);
             $g->get(
                 '/time/leave-entitlement-candidates',

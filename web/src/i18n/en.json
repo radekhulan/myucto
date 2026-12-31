@@ -10880,7 +10880,8 @@
           "death_no_entitled_survivor": "No close person from the shared household is recorded. The wage claims then become part of the estate — pay out only under the probate decision.",
           "death_tax_assessment_missing": "The tax assessment of the payout to survivors is missing. Record it below before paying out.",
           "death_enforcement_active": "The employee has {count} active enforcement or insolvency cases. After death, end them and inform the payer, court or administrator in Enforcement and insolvency.",
-          "death_deduction_agreements_active": "The employee has {count} active deduction agreements. The employer's claims end with death (Section 328(2) Labour Code) — end them in Deduction agreements."
+          "death_deduction_agreements_active": "The employee has {count} active deduction agreements. The employer's claims end with death (Section 328(2) Labour Code) — end them in Deduction agreements.",
+          "leave_entitlement_stale": "Leave entitlement is calculated as of {through}, but the employment ends on {end}. Recalculate it in the leave ledger so the whole entitlement is settled."
         },
         "a2_prefill": "Prefill from termination",
         "a2_prefill_hint": "Fills in the termination date and reason, net average and severance from the Termination record. Check the pension insurance periods.",
@@ -41025,7 +41026,7 @@
     "person_required": {
       "title": "Pick an employee",
       "averages": "Average earnings are calculated from the decisive period of a single employment, so there is nothing to show company-wide. Pick an employee above.",
-      "leave": "The leave ledger tracks the entitlement and balance of a single employment, so there is nothing to show company-wide. Pick an employee above."
+      "leave": "Pick an employee above to see the balance and leave history. Below you can calculate entitlements and carry over unused leave for the whole company at once."
     },
     "bulk": {
       "title": "Bulk absence approval",
@@ -41351,8 +41352,8 @@
       "automatic_empty": "There are no employment relationships for this year.",
       "select_ready": "Select ready on this page",
       "calculate_selected": "Calculate selected ({count})",
-      "automatic_created": "Entitlement was posted for {count} employment relationships.",
-      "automatic_summary": "Week {hours} · allowance {weeks} weeks · qualifying {worked}",
+      "automatic_created": "Entitlement was posted for {count} employment relationships. | Entitlement was posted for {count} employment relationship. | Entitlement was posted for {count} employment relationships. | Entitlement was posted for {count} employment relationships.",
+      "automatic_summary": "Week {hours} · allowance {weeks} weeks · qualifying {worked} | Week {hours} · allowance {weeks} week · qualifying {worked} | Week {hours} · allowance {weeks} weeks · qualifying {worked} | Week {hours} · allowance {weeks} weeks · qualifying {worked}",
       "ready": "Ready",
       "needs_attention": "Complete",
       "open_assessment": "Go to the absence assessment",
@@ -41363,7 +41364,6 @@
       "assessment": {
         "title": "Assessment of other absences (§ 216(2) and § 348(1) of the Labour Code)",
         "intro": "The relationships below have an approved absence other than leave in this year. Only some absences count as worked time for the leave entitlement. Decide once per absence type; the decision applies to all relationships on the page and is recorded in the entitlement rationale.",
-        "count": "{people} relationships, {absences} absences",
         "include": "Count",
         "exclude": "Do not count",
         "decided_include": "count",
@@ -41376,7 +41376,9 @@
           "parental": "Parental leave counts within the shared limit of 20 times the weekly working time per year, so usually Count. Only the period during which the mother could take maternity leave counts without the limit; calculate it manually.",
           "unpaid_leave": "Leave for important personal reasons of the employee (§ 199) counts within the shared limit of 20 times the weekly working time per year. Leave without such a reason is not work, choose Do not count.",
           "other": "Assess under § 216(2) and § 348(1) of the Labour Code whether the time counts as work for leave purposes."
-        }
+        },
+        "count_people": "{count} relationships | {count} relationship | {count} relationships | {count} relationships",
+        "count_absences": "{count} absences | {count} absence | {count} absences | {count} absences"
       },
       "manual_tools": "Manual calculation and adjustments",
       "manual_tools_hint": "Use only for exceptions that cannot be derived safely from stored evidence.",
@@ -41391,7 +41393,8 @@
         "absence_legal_assessment_required": "Another approved absence requires manual assessment of qualifying time",
         "absence_time_month_missing": "An absence overlaps an unapproved attendance month",
         "worked_equivalent_time_missing": "Approved qualifying time is missing",
-        "entitlement_already_exists": "An entitlement already exists for this year; automation will not overwrite it"
+        "entitlement_already_exists": "The entitlement for this year is already posted",
+        "leave_conditions_not_met": "Conditions for leave entitlement are not met (Section 213 of the Labour Code)"
       },
       "entitlement": "Entitlement calculation",
       "weekly_minutes": "Weekly working time (hours)",
@@ -41424,7 +41427,31 @@
         "reversal": "Reversal"
       },
       "overdraw_question": "The leave balance is {balance} h:mm and you are taking {requested} h:mm. Grant leave beyond the entitlement?",
-      "overdraw_confirm": "Grant beyond entitlement"
+      "overdraw_confirm": "Grant beyond entitlement",
+      "company_title": "Company-wide leave",
+      "balance_unknown": "The {year} entitlement is not determined yet",
+      "balance_unknown_hint": "The balance appears once the entitlement is calculated from approved attendance (below). Leave may be taken in advance if the employee can be expected to meet the conditions by the end of the year (Section 217(2) of the Labour Code).",
+      "carryover": {
+        "title": "Carry over unused leave from {from} to {to}",
+        "hint": "The {from} balance is posted to the {to} leave ledger effective 1 January. Check it and confirm the transfer.",
+        "all_done": "All {from} balances have been carried over.",
+        "apply": "Carry over selected ({count})",
+        "created": "Leave carried over for {count} employment relationships. | Leave carried over for {count} employment relationship. | Leave carried over for {count} employment relationships. | Leave carried over for {count} employment relationships.",
+        "open_year": "Open {from}",
+        "state": {
+          "ready": "To carry over: {hours} h",
+          "done": "Carried over: {hours} h",
+          "entitlement_missing": "No entitlement is determined for {from}; {hours} h were taken. Calculate the entitlement first.",
+          "overdrawn": "In {from}, {hours} h more than the entitlement were taken. Overdrawn leave is not carried over."
+        }
+      },
+      "automatic_skipped": "No entitlement arose because the conditions of Section 213 of the Labour Code are not met: {names}.",
+      "conditions_not_met": "No entitlement to leave: {worked} h credited of the required {required} h (four times the weekly hours), employment lasting {days} of the required {requiredDays} days (Section 213 of the Labour Code).",
+      "calculated_entitlement": "entitlement {hours} h",
+      "recalculate": "To recalculate",
+      "no_entitlement": "No entitlement",
+      "existing_automatic": "Posted entitlement {hours} h, calculated as of {date}",
+      "existing_manual": "Posted entitlement {hours} h, set manually"
     },
     "validation": {
       "number": "Enter a valid number within the permitted range.",

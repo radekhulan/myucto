@@ -228,7 +228,7 @@ describe('AbsenceManagement', () => {
     m.leaveEntitlementCandidates.mockResolvedValue({
       items: [], total: 0, limit: 25, offset: 0,
     })
-    m.createAutomaticEntitlements.mockResolvedValue([])
+    m.createAutomaticEntitlements.mockResolvedValue({ entitlements: [{}], skipped: [] })
     m.averageCandidates.mockResolvedValue({
       items: [], total: 0, limit: 25, offset: 0,
     })
@@ -1832,6 +1832,9 @@ describe('AbsenceManagement', () => {
       await wrapper.get('[data-test="tab-leave"]').trigger('click')
       expect(wrapper.find('[data-test="leave-person-required"]').exists()).toBe(true)
       expect(wrapper.text()).toContain('payroll_absence.person_required.leave')
+      // Výpočet nároku a převod zůstatků platí pro celou firmu, osoba k nim není potřeba.
+      expect(wrapper.find('[data-test="automatic-leave-entitlements"]').exists()).toBe(true)
+      expect(wrapper.find('[data-test="leave-entry-form"]').exists()).toBe(false)
       wrapper.unmount()
     })
 

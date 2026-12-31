@@ -400,6 +400,27 @@ final class PayrollEmploymentTerminationServiceTest extends TestCase
         self::assertSame(0, $this->leave->balance($this->supplierId, $this->employmentId, 2026));
     }
 
+    /** Nárok spočítaný v průběhu roku nezahrnuje dobu do skončení (§ 213, § 222 ZP). */
+    public function testEntitlementCalculatedBeforeTheEndIsReported(): void
+    {
+        $this->averageFor($this->employmentId);
+        $record = fn (string $through): array => $this->leave->recordEntitlement(
+            $this->supplierId, $this->employmentId, 2026, 'employment', 4, 120, 48_000, 'Syntetický výpočet',
+            new \MyInvoice\Service\Payroll\Absence\LeaveEntitlementResult(2_400, 20, 3_720, 'supported', ['through' => $through]),
+            $this->userId, 'automatic', random_bytes(32),
+        );
+        $record('2026-05-31');
+        $this->service->save($this->supplierId, $this->employmentId, ['termination_method' => 'employee_notice'], $this->userId);
+        $stale = fn (): array => array_values(array_filter(
+            $this->service->overview($this->supplierId, $this->employmentId)['leave_settlement']['issues'],
+            static fn (array $issue): bool => $issue['code'] === 'leave_entitlement_stale',
+        ));
+        self::assertSame([['through' => '2026-05-31', 'end' => '2026-07-31']], array_column($stale(), 'params'));
+
+        $record('2026-07-31');
+        self::assertSame([], $stale());
+    }
+
     public function testLeaveCarriedOverFromPreviousYearIsPaidOutOnTermination(): void
     {
         $this->averageFor($this->employmentId);

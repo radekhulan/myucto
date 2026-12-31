@@ -695,6 +695,7 @@ final class PayrollAbsenceAction
             // uživatel neměl kde spočítaný nárok najít, natož ho smazat.
             'entitlements' => $this->leave->entitlements($supplierId, $employmentId, $year),
             'balance_minutes' => $this->leave->balance($supplierId, $employmentId, $year),
+            'balance_known' => $this->leave->balanceIsKnown($supplierId, $employmentId, $year),
             // Hranice, před kterou smí vzniknout ručně zapsané čerpání. Bez ní
             // by formulář nabízel typ, který server odmítne, a uživatel by se
             // o omezení dozvěděl až z chyby.
@@ -823,7 +824,7 @@ final class PayrollAbsenceAction
             if (!is_array($decisions) || ($decisions !== [] && array_is_list($decisions))) {
                 throw new \InvalidArgumentException('Posouzení absencí musí být mapa druh absence => započítat / nezapočítat.');
             }
-            $entitlements = $this->automaticLeaveEntitlements->calculateBatch(
+            $result = $this->automaticLeaveEntitlements->calculateBatch(
                 $this->currentSupplierId($request),
                 $year,
                 $through,
@@ -843,7 +844,7 @@ final class PayrollAbsenceAction
             return Json::error($response, 'validation_failed', $exception->getMessage(), 422);
         }
 
-        return Json::ok($response, ['entitlements' => $entitlements], 201);
+        return Json::ok($response, $result, 201);
     }
 
     /**

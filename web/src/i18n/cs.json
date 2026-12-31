@@ -10880,7 +10880,8 @@
           "death_no_entitled_survivor": "Není zapsaná žádná osoba blízká ze společné domácnosti. Mzdová práva se pak stávají předmětem dědictví - vyplácejte až podle rozhodnutí o dědictví.",
           "death_tax_assessment_missing": "Chybí daňové posouzení výplaty pozůstalým. Zapište ho níže, než výplatu provedete.",
           "death_enforcement_active": "Zaměstnanec má {count} živé exekuce nebo insolvence. Po úmrtí je ukončete a informujte plátce, soud nebo správce v Exekuce a insolvence.",
-          "death_deduction_agreements_active": "Zaměstnanec má {count} aktivní dohody o srážkách. Pohledávky zaměstnavatele smrtí zanikají (§ 328 odst. 2 ZP) - ukončete je v Dohody o srážkách."
+          "death_deduction_agreements_active": "Zaměstnanec má {count} aktivní dohody o srážkách. Pohledávky zaměstnavatele smrtí zanikají (§ 328 odst. 2 ZP) - ukončete je v Dohody o srážkách.",
+          "leave_entitlement_stale": "Nárok na dovolenou je spočítaný k {through}, vztah končí {end}. Přepočítejte ho v knize dovolené, ať se vypořádá celý."
         },
         "a2_prefill": "Předvyplnit ze skončení vztahu",
         "a2_prefill_hint": "Doplní den a důvod skončení, čistý průměr a odstupné ze záznamu Skončení vztahu. Doby důchodového pojištění zkontrolujte.",
@@ -41025,7 +41026,7 @@
     "person_required": {
       "title": "Vyberte zaměstnance",
       "averages": "Průměrný výdělek se počítá z rozhodného období jednoho pracovního vztahu, takže za celou firmu ho zobrazit nelze. Vyberte nahoře konkrétního zaměstnance.",
-      "leave": "Kniha dovolené vede nárok a zůstatek jednoho pracovního vztahu, takže za celou firmu ji zobrazit nelze. Vyberte nahoře konkrétního zaměstnance."
+      "leave": "Zůstatek a historii dovolené zobrazíte po výběru zaměstnance nahoře. Níže spočítáte nárok a převedete nevyčerpanou dovolenou pro celou firmu najednou."
     },
     "bulk": {
       "title": "Hromadné schválení nepřítomností",
@@ -41351,8 +41352,8 @@
       "automatic_empty": "Pro tento rok nejsou žádné pracovní vztahy.",
       "select_ready": "Vybrat připravené na stránce",
       "calculate_selected": "Spočítat vybrané ({count})",
-      "automatic_created": "Nárok byl zapsán u {count} pracovních vztahů.",
-      "automatic_summary": "Týden {hours} · výměra {weeks} týdnů · započteno {worked}",
+      "automatic_created": "Nárok byl zapsán u {count} pracovních vztahů. | Nárok byl zapsán u {count} pracovního vztahu. | Nárok byl zapsán u {count} pracovních vztahů. | Nárok byl zapsán u {count} pracovních vztahů.",
+      "automatic_summary": "Týden {hours} · výměra {weeks} týdnů · započteno {worked} | Týden {hours} · výměra {weeks} týden · započteno {worked} | Týden {hours} · výměra {weeks} týdny · započteno {worked} | Týden {hours} · výměra {weeks} týdnů · započteno {worked}",
       "ready": "Připraveno",
       "needs_attention": "Doplnit",
       "open_assessment": "Přejít na posouzení absencí",
@@ -41363,7 +41364,6 @@
       "assessment": {
         "title": "Posouzení jiných absencí (§ 216 odst. 2 a § 348 odst. 1 ZP)",
         "intro": "U vztahů níže je v roce schválená absence jiná než dovolená. Pro nárok na dovolenou se jako odpracovaná doba počítají jen některé. Rozhodněte jednou za každý druh absence; rozhodnutí platí pro všechny vztahy na stránce a zapíše se do zdůvodnění nároku.",
-        "count": "{people} vztahů, {absences} absencí",
         "include": "Započítat",
         "exclude": "Nezapočítat",
         "decided_include": "započítat",
@@ -41376,7 +41376,9 @@
           "parental": "Rodičovská dovolená se započítá do společného limitu 20násobku týdenní pracovní doby za rok, obvykle tedy Započítat. Bez limitu se počítá jen doba, po kterou by matka mohla čerpat mateřskou; tu spočítejte ručně.",
           "unpaid_leave": "Volno z důležitých osobních důvodů zaměstnance (§ 199) se započítá do společného limitu 20násobku týdenní pracovní doby za rok. Volno bez takového důvodu výkonem práce není, zvolte Nezapočítat.",
           "other": "Posuďte podle § 216 odst. 2 a § 348 odst. 1 zákoníku práce, jestli se doba pro dovolenou považuje za výkon práce."
-        }
+        },
+        "count_people": "{count} vztahů | {count} vztah | {count} vztahy | {count} vztahů",
+        "count_absences": "{count} absencí | {count} absence | {count} absence | {count} absencí"
       },
       "manual_tools": "Ruční výpočet a opravy",
       "manual_tools_hint": "Použijte jen pro výjimky, které nelze bezpečně odvodit z uložených podkladů.",
@@ -41391,7 +41393,8 @@
         "absence_legal_assessment_required": "Jiná schválená absence vyžaduje ruční posouzení započitatelné doby",
         "absence_time_month_missing": "Absence zasahuje do neschváleného měsíce docházky",
         "worked_equivalent_time_missing": "Chybí schválená započitatelná doba",
-        "entitlement_already_exists": "Nárok pro tento rok již existuje; automat jej nepřepíše"
+        "entitlement_already_exists": "Nárok pro tento rok je už zapsaný",
+        "leave_conditions_not_met": "Podmínky vzniku práva na dovolenou nejsou splněné (§ 213 zákoníku práce)"
       },
       "entitlement": "Výpočet nároku",
       "weekly_minutes": "Týdenní pracovní doba (hodiny)",
@@ -41424,7 +41427,31 @@
         "reversal": "Reverze"
       },
       "overdraw_question": "Zůstatek dovolené je {balance} h:mm, čerpáte {requested} h:mm. Poskytnout dovolenou nad rámec nároku?",
-      "overdraw_confirm": "Poskytnout nad rámec nároku"
+      "overdraw_confirm": "Poskytnout nad rámec nároku",
+      "company_title": "Dovolená celé firmy",
+      "balance_unknown": "Nárok na rok {year} zatím není stanovený",
+      "balance_unknown_hint": "Zůstatek se zobrazí po výpočtu nároku ze schválené docházky (níže). Dovolenou je možné čerpat i předem, lze-li předpokládat, že zaměstnanec podmínky splní do konce roku (§ 217 odst. 2 zákoníku práce).",
+      "carryover": {
+        "title": "Převod nevyčerpané dovolené z roku {from} do roku {to}",
+        "hint": "Zůstatek roku {from} se zapíše do knihy dovolené roku {to} s účinností k 1. lednu. Zkontrolujte ho a převod potvrďte.",
+        "all_done": "Všechny zůstatky roku {from} jsou převedené.",
+        "apply": "Převést vybrané ({count})",
+        "created": "Dovolená převedena u {count} pracovních vztahů. | Dovolená převedena u {count} pracovního vztahu. | Dovolená převedena u {count} pracovních vztahů. | Dovolená převedena u {count} pracovních vztahů.",
+        "open_year": "Otevřít rok {from}",
+        "state": {
+          "ready": "K převodu {hours} h",
+          "done": "Převedeno {hours} h",
+          "entitlement_missing": "Za rok {from} není stanovený nárok, vyčerpáno je {hours} h. Nejdřív nárok spočítejte.",
+          "overdrawn": "V roce {from} bylo vyčerpáno o {hours} h víc, než byl nárok. Přečerpání se nepřevádí."
+        }
+      },
+      "automatic_skipped": "Nárok nevznikl, protože nejsou splněné podmínky § 213 zákoníku práce: {names}.",
+      "conditions_not_met": "Právo na dovolenou nevzniklo: započteno {worked} h z potřebných {required} h (čtyřnásobek týdenní doby), vztah trvá {days} dnů z potřebných {requiredDays} (§ 213 zákoníku práce).",
+      "calculated_entitlement": "nárok {hours} h",
+      "recalculate": "K přepočtu",
+      "no_entitlement": "Bez nároku",
+      "existing_automatic": "Zapsaný nárok {hours} h, spočítaný k {date}",
+      "existing_manual": "Zapsaný nárok {hours} h, stanovený ručně"
     },
     "validation": {
       "number": "Zadejte platné číslo v povoleném rozsahu.",

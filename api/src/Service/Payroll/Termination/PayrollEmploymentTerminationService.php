@@ -741,6 +741,13 @@ final class PayrollEmploymentTerminationService
 
             return $result;
         }
+        $through = $this->terminations->automaticEntitlementThrough($supplierId, $employmentId, $year);
+        if ($through !== null && $through < (string) $employment['end_date']) {
+            $issues[] = self::issue('leave_entitlement_stale', 'warning', [
+                'through' => $through,
+                'end' => (string) $employment['end_date'],
+            ]);
+        }
         $previous = $this->leave->balance($supplierId, $employmentId, $year - 1);
         if ($previous > 0 && !$this->hasCarryover($supplierId, $employmentId, $year)) {
             $issues[] = self::issue('leave_previous_year_balance', 'warning', [

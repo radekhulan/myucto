@@ -28,6 +28,17 @@ final class PayrollLeaveRepository
      */
     public const HISTORIC_TAKEN_NOTE = 'Převzaté čerpání dovolené před zahájením vedení mezd v MyÚčtu';
 
+    /** Důvod hromadného převodu zůstatku z předchozího roku; za ním následuje rok. */
+    public const PREVIOUS_YEAR_CARRYOVER_NOTE = 'Převod nevyčerpané dovolené z roku';
+
+    /**
+     * Položky, od kterých součet roku vypovídá o zůstatku ({@see self::balanceIsKnown()}).
+     * Parametr: {@see self::PREVIOUS_YEAR_CARRYOVER_NOTE} s koncovým `%`.
+     */
+    public const KNOWN_BALANCE_CONDITION = "(entry_type = 'entitlement'
+        OR (entry_type = 'adjustment' AND minutes_delta > 0)
+        OR (entry_type = 'carryover' AND reason NOT LIKE ?))";
+
     /**
      * Typy, které smí vzniknout ručně.
      *
@@ -748,6 +759,25 @@ final class PayrollLeaveRepository
               LIMIT 1"
         );
         $stmt->execute([$supplierId, $employmentId, $year]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /**
+     * Vypovídá součet knihy za rok o zbývající dovolené?
+     *
+     * Dokud rok nemá nárok, převzatý zůstatek ani kladnou opravu, obsahuje kniha
+     * jen čerpání a její záporný součet zůstatkem není. Převod nevyčerpané
+     * dovolené z předchozího roku nárok nového roku nestanoví.
+     */
+    public function balanceIsKnown(int $supplierId, int $employmentId, int $year): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT 1 FROM payroll_leave_ledger
+              WHERE supplier_id = ? AND employment_id = ? AND leave_year = ?
+                AND ' . self::KNOWN_BALANCE_CONDITION . ' LIMIT 1'
+        );
+        $stmt->execute([$supplierId, $employmentId, $year, self::PREVIOUS_YEAR_CARRYOVER_NOTE . '%']);
 
         return $stmt->fetchColumn() !== false;
     }

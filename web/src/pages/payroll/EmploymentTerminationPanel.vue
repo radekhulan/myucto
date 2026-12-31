@@ -332,7 +332,8 @@ function issueText(issue: PayrollTerminationIssue): string {
   for (const [key, value] of Object.entries(issue.params)) {
     params[key] = typeof value === 'number' && key.endsWith('_minor')
       ? formatMoneyMinor(value)
-      : key === 'minutes' && typeof value === 'number' ? hours(value) : value
+      : key === 'minutes' && typeof value === 'number' ? hours(value)
+        : typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? formatDate(value) : value
   }
   return t(`payroll.people.termination.issues.${issue.code}`, params)
 }
@@ -349,6 +350,7 @@ function issueLink(issue: PayrollTerminationIssue): { to: string, label: string 
       }
     case 'leave_entitlement_missing':
     case 'leave_previous_year_balance':
+    case 'leave_entitlement_stale':
       return { to: `/payroll/absences?employment=${employmentId}&tab=leave`, label: t('payroll.people.termination.links.leave') }
     case 'death_enforcement_active':
       return { to: '/payroll/enforcement', label: t('payroll.people.termination.links.enforcement') }
