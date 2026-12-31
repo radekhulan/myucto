@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Payroll\Document;
 use Mpdf\Mpdf;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Config\RuntimePaths;
+use MyInvoice\Service\Payroll\PayrollPeriodLabel;
 use MyInvoice\Service\Pdf\MpdfFontConfig;
 use MyInvoice\Service\Pdf\TwigCache;
 use Twig\Environment;
@@ -41,9 +42,11 @@ final class PayslipPdfRenderer
      * v6 (hodinová v7): srážková daň nebo záloha ze samostatného základu
      * a nepeněžní plnění snižují už čistou mzdu, ne až výplatu, takže čistá
      * na pásce je táž jako v běhu a na mzdovém listu.
+     *
+     * v8 (hodinová v9): období se tiskne slovy.
      */
-    public const VERSION = 'mz-16-payslip-v6';
-    public const HOURLY_VERSION = 'mz-16-payslip-v7';
+    public const VERSION = 'mz-16-payslip-v8';
+    public const HOURLY_VERSION = 'mz-16-payslip-v9';
 
     public static function versionFor(PayslipDocumentData $data): string
     {
@@ -73,7 +76,7 @@ final class PayslipPdfRenderer
             'autoPageBreak' => true,
             ...MpdfFontConfig::options(),
         ]);
-        $mpdf->SetTitle('Výplatní páska ' . $data->period);
+        $mpdf->SetTitle('Výplatní páska ' . PayrollPeriodLabel::inWords($data->period));
         $mpdf->SetSubject('Výplatní páska, revize ' . $data->revisionLabel());
         $mpdf->SetKeywords('mzdy, výplatní páska, ' . self::versionFor($data));
         $mpdf->SetCreator('MyÚčto.cz');
@@ -95,7 +98,7 @@ final class PayslipPdfRenderer
 
     public static function footerHtml(PayslipDocumentData $data): string
     {
-        $footerPeriod = htmlspecialchars($data->period, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $footerPeriod = htmlspecialchars(PayrollPeriodLabel::inWords($data->period), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $footerRevision = htmlspecialchars($data->revisionLabel(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
         return '<table style="width:100%; border-collapse:collapse; border-top:0.3pt solid #DEC8D4;'

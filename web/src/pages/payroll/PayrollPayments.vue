@@ -2091,11 +2091,13 @@ onMounted(load)
           <RouterLink to="/bank?tab=accounts" class="font-medium underline" data-test="batch-no-payer-link">{{ t('payroll.payments.batch.no_payer_link') }}</RouterLink>
         </p>
         <template #footer>
-          <button type="button" :class="btnOutline('neutral')" :disabled="creatingBatch" @click="batchEditorOpen = false">{{ t('common.close') }}</button>
-          <button type="button" :class="btnFilled('primary')" :disabled="!canCreateBatch || creatingBatch" data-test="create-payroll-payment-batch" @click="createBatch">
-            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.plus" /></svg>
-            {{ t(creatingBatch ? 'payroll.payments.batch.creating' : 'payroll.payments.batch.create') }}
-          </button>
+          <div class="flex flex-wrap justify-end gap-2">
+            <button type="button" :class="btnOutline('neutral')" :disabled="creatingBatch" @click="batchEditorOpen = false">{{ t('common.close') }}</button>
+            <button type="button" :class="btnFilled('primary')" :disabled="!canCreateBatch || creatingBatch" data-test="create-payroll-payment-batch" @click="createBatch">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.plus" /></svg>
+              {{ t(creatingBatch ? 'payroll.payments.batch.creating' : 'payroll.payments.batch.create') }}
+            </button>
+          </div>
         </template>
       </Modal>
 

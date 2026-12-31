@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Document;
 
 use MyInvoice\Service\Payroll\IncomeTax\SeparateTaxBaseRegime;
+use MyInvoice\Service\Payroll\PayrollPeriodLabel;
 
 final readonly class PayslipDocumentData
 {
@@ -412,6 +413,7 @@ final readonly class PayslipDocumentData
                 'display_name' => $this->employeeDisplayName,
             ],
             'period' => $this->period,
+            'period_label' => PayrollPeriodLabel::inWords($this->period),
             'employment_label' => $this->employmentLabel,
             'income_lines' => array_map(
                 static fn (PayslipLine $line): array => $line->toTemplateData(),

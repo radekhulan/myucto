@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Unit\Payroll\Document;
 
 use MyInvoice\Service\Payroll\Document\PayslipDocumentSnapshotMapper;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class PayslipDocumentSnapshotMapperTest extends TestCase
@@ -88,6 +89,56 @@ final class PayslipDocumentSnapshotMapperTest extends TestCase
      * srážkovou daní, ale zálohou (zák. č. 360/2025 Sb.) — páska ji tak musí
      * pojmenovat. Rok 2026 zůstává „Srážková daň".
      */
+    /** @return iterable<string,array{string,array<string,mixed>,string}> */
+    public static function defaultComponentLabels(): iterable
+    {
+        yield 'dohoda o provedení práce' => ['dpp', [], 'Odměna z dohody'];
+        yield 'jednatel' => ['statutory_body', [], 'Odměna za výkon funkce'];
+        yield 'pracovní poměr' => ['employment', [], 'Základní měsíční mzda'];
+        yield 'vlastní název' => ['dpp', ['name' => 'Honorář'], 'Honorář'];
+    }
+
+    /** @param array<string,mixed> $component */
+    #[DataProvider('defaultComponentLabels')]
+    public function testDefaultWageNameFollowsTheRelation(string $relation, array $component, string $label): void
+    {
+        $input = $this->inputSnapshot();
+        $employment = &$input['people'][0]['employments'][0];
+        $employment['employment']['relation_type'] = $relation;
+        $employment['inputs'][0]['component'] = [
+            ...$employment['inputs'][0]['component'],
+            'name' => 'Základní měsíční mzda',
+            ...$component,
+        ];
+        unset($employment);
+
+        $document = (new PayslipDocumentSnapshotMapper())
+            ->attach($input, $this->calculatedResult())['people'][0]['payslip_document'];
+        self::assertSame($label, $document['income_lines'][0]['label']);
+    }
+
+    public function testOvertimeOfMonthlyPaidPersonIsNotCalledBaseWage(): void
+    {
+        $input = $this->inputSnapshot();
+        $employment = &$input['people'][0]['employments'][0];
+        $base = $employment['inputs'][1]['component'];
+        $employment['inputs'][1]['quantity_milliunits'] = 4000;
+        $employment['inputs'][1]['component'] = [
+            ...$base, 'code' => 'MZDA_HODINOVA', 'name' => 'Základní hodinová mzda',
+        ];
+        $label = fn (array $snapshot): string => (new PayslipDocumentSnapshotMapper())
+            ->attach($snapshot, $this->calculatedResult())['people'][0]['payslip_document']['income_lines'][1]['label'];
+        self::assertSame('Základní hodinová mzda', $label($input));
+
+        $employment['inputs'][] = [
+            'id' => 1003,
+            'amount_minor' => 0,
+            'quantity_milliunits' => 4000,
+            'component' => [...$base, 'code' => 'PRIPLATEK_PRESCAS', 'name' => 'Příplatek za přesčas'],
+        ];
+        self::assertSame('Mzda za práci přesčas', $label($input));
+    }
+
     public function testSeparateBaseTaxIsLabelledByTheRegime(): void
     {
         $labels = [];

@@ -8002,7 +8002,7 @@
       "size": "Velikost",
       "actions": "Akce",
       "company": "Firma",
-      "integrity_hint": "Každé PDF i ZIP je kontrolováno pomocí SHA-256. Stahování používá krátkodobé jednorázové oprávnění.",
+      "integrity_hint": "Soubory jsou chráněné proti pozdější změně. Odkaz ke stažení platí jen krátce.",
       "superseded": {
         "badge": "Nahrazeno novější verzí",
         "hide_hint": "Odklidit nahrazenou verzi ze seznamu (soubor zůstane v evidenci)",

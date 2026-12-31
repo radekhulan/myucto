@@ -483,7 +483,7 @@ final class PayslipDocumentSnapshotMapper
                     $inputId,
                 );
                 $incomeLines[] = new PayslipLine(
-                    $this->requiredText($component, 'name'),
+                    $this->incomeLabel($component, $input, $inputs, $relationType),
                     $sourceAmount,
                     $split->basis,
                     $split->exemptMinorUnits,
@@ -875,6 +875,46 @@ final class PayslipDocumentSnapshotMapper
             'currency' => $document->currency,
             'income_detail_status' => $document->incomeDetailStatus,
         ];
+    }
+
+    /**
+     * Výchozí číselník má jednu složku pro mzdu i odměnu z dohody a přesčas
+     * měsíčně placeného nese hodinová mzda. Vlastní název složky se nemění.
+     *
+     * @param array<string,mixed> $component
+     * @param array<string,mixed> $input
+     * @param array<int|string,array<string,mixed>> $inputs
+     */
+    private function incomeLabel(array $component, array $input, array $inputs, string $relationType): string
+    {
+        $name = $this->requiredText($component, 'name');
+        $code = $component['code'] ?? null;
+        if (($code === 'MZDA_MESICNI' && $name === 'Základní měsíční mzda')
+            || ($code === 'MZDA_HODINOVA' && $name === 'Základní hodinová mzda')
+        ) {
+            if ($relationType === 'dpp' || $relationType === 'dpc') {
+                return 'Odměna z dohody';
+            }
+            if ($relationType === 'statutory_body') {
+                return 'Odměna za výkon funkce';
+            }
+        }
+        $quantity = $input['quantity_milliunits'] ?? null;
+        if ($code !== 'MZDA_HODINOVA' || $name !== 'Základní hodinová mzda'
+            || $quantity === null || isset($input['hourly_calculation'])
+        ) {
+            return $name;
+        }
+        $monthlyPaid = false;
+        $overtime = false;
+        foreach ($inputs as $other) {
+            $otherCode = $other['component']['code'] ?? null;
+            $monthlyPaid = $monthlyPaid || $otherCode === 'MZDA_MESICNI';
+            $overtime = $overtime || ($otherCode === 'PRIPLATEK_PRESCAS'
+                && ($other['quantity_milliunits'] ?? null) === $quantity);
+        }
+
+        return $monthlyPaid && $overtime ? 'Mzda za práci přesčas' : $name;
     }
 
     private function relationLabel(string $relationType): string

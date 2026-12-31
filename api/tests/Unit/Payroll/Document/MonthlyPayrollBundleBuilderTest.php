@@ -7,6 +7,7 @@ namespace MyInvoice\Tests\Unit\Payroll\Document;
 use MyInvoice\Service\Payroll\Document\MonthlyPayrollBundleBuilder;
 use MyInvoice\Service\Payroll\Document\PayrollBundleEntry;
 use MyInvoice\Service\Payroll\Document\PayrollDocumentKind;
+use MyInvoice\Service\Payroll\Document\PayrollDocumentService;
 use PHPUnit\Framework\TestCase;
 use ZipArchive;
 
@@ -134,5 +135,32 @@ final class MonthlyPayrollBundleBuilderTest extends TestCase
         self::assertIsString($zip->getFromName('manifest.json'));
         $zip->close();
         unlink($tmp);
+    }
+
+    public function testEntriesCarryPersonalNumberAndStayUnique(): void
+    {
+        $name = PayrollDocumentService::bundleEntryName('vyplatni-paska-2026-12-e9943bf57767.pdf', 'ZAM/7');
+        self::assertSame('vyplatni-paska-2026-12-zam-7.pdf', $name);
+        self::assertNull(PayrollDocumentService::bundleEntryName('vyplatni-paska-2026-12-e9943bf57767.pdf', null));
+
+        $entry = static fn (int $id): PayrollBundleEntry => new PayrollBundleEntry(
+            $id,
+            PayrollDocumentKind::Payslip,
+            "%PDF-1.4 {$id}",
+            hash('sha256', "%PDF-1.4 {$id}"),
+            'application/pdf',
+            $name,
+        );
+        $artifact = (new MonthlyPayrollBundleBuilder())->build(
+            '2026-12',
+            'revision-1',
+            str_repeat('a', 64),
+            [$entry(5), $entry(6)],
+        );
+
+        self::assertSame(
+            ['vyplatni-paska-2026-12-zam-7.pdf', 'vyplatni-paska-2026-12-zam-7-6.pdf'],
+            array_column($artifact->manifest['entries'], 'entry_name'),
+        );
     }
 }

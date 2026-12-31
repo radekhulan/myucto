@@ -10,7 +10,7 @@ use ZipArchive;
 
 final class MonthlyPayrollBundleBuilder
 {
-    public const VERSION = 'mz-16-monthly-bundle-v1';
+    public const VERSION = 'mz-16-monthly-bundle-v2';
 
     /** @param list<PayrollBundleEntry> $entries */
     public function build(
@@ -25,17 +25,16 @@ final class MonthlyPayrollBundleBuilder
         usort($entries, static fn (PayrollBundleEntry $a, PayrollBundleEntry $b): int
             => $a->documentId <=> $b->documentId);
 
+        $names = self::entryNames($entries);
         $manifestEntries = [];
         foreach ($entries as $index => $entry) {
             if (!hash_equals($entry->fileSha256, hash('sha256', $entry->bytes))) {
                 throw new \RuntimeException('Payroll bundle source document integrity check failed.');
             }
-            $extension = $entry->mimeType === 'application/pdf' ? 'pdf' : 'bin';
-            $name = sprintf('document-%06d.%s', $index + 1, $extension);
             $manifestEntries[] = [
                 'document_id' => $entry->documentId,
                 'kind' => $entry->kind->value,
-                'entry_name' => $name,
+                'entry_name' => $names[$index],
                 'file_sha256' => $entry->fileSha256,
                 'size_bytes' => strlen($entry->bytes),
                 'mime_type' => $entry->mimeType,
@@ -64,11 +63,7 @@ final class MonthlyPayrollBundleBuilder
             }
             $opened = true;
             foreach ($entries as $index => $entry) {
-                $extension = $entry->mimeType === 'application/pdf' ? 'pdf' : 'bin';
-                if (!$zip->addFromString(
-                    sprintf('document-%06d.%s', $index + 1, $extension),
-                    $entry->bytes,
-                )) {
+                if (!$zip->addFromString($names[$index], $entry->bytes)) {
                     throw new \RuntimeException('Payroll bundle document could not be added.');
                 }
             }
@@ -79,7 +74,7 @@ final class MonthlyPayrollBundleBuilder
                 throw new \RuntimeException('Payroll bundle could not be finalized.');
             }
             $opened = false;
-            $this->verifyArchive($tmpPath, $entries, $manifestJson);
+            $this->verifyArchive($tmpPath, $entries, $names, $manifestJson);
             $bytes = file_get_contents($tmpPath);
             if (!is_string($bytes)) {
                 throw new \RuntimeException('Payroll bundle could not be read.');
@@ -105,10 +100,35 @@ final class MonthlyPayrollBundleBuilder
         );
     }
 
-    /** @param list<PayrollBundleEntry> $entries */
+    /**
+     * @param list<PayrollBundleEntry> $entries
+     * @return list<string>
+     */
+    private static function entryNames(array $entries): array
+    {
+        $names = [];
+        $used = [];
+        foreach ($entries as $index => $entry) {
+            $extension = $entry->mimeType === 'application/pdf' ? 'pdf' : 'bin';
+            $name = $entry->entryName ?? sprintf('document-%06d.%s', $index + 1, $extension);
+            if (isset($used[$name])) {
+                $name = sprintf('%s-%d.%s', pathinfo($name, PATHINFO_FILENAME), $entry->documentId, $extension);
+            }
+            $used[$name] = true;
+            $names[] = $name;
+        }
+
+        return $names;
+    }
+
+    /**
+     * @param list<PayrollBundleEntry> $entries
+     * @param list<string> $names
+     */
     private function verifyArchive(
         string $path,
         array $entries,
+        array $names,
         string $manifestJson,
     ): void {
         $zip = new ZipArchive();
@@ -120,10 +140,7 @@ final class MonthlyPayrollBundleBuilder
                 throw new \RuntimeException('Payroll bundle contains an unexpected number of files.');
             }
             foreach ($entries as $index => $entry) {
-                $extension = $entry->mimeType === 'application/pdf' ? 'pdf' : 'bin';
-                $bytes = $zip->getFromName(
-                    sprintf('document-%06d.%s', $index + 1, $extension),
-                );
+                $bytes = $zip->getFromName($names[$index]);
                 if (!is_string($bytes) || !hash_equals($entry->fileSha256, hash('sha256', $bytes))) {
                     throw new \RuntimeException('Payroll bundle document verification failed.');
                 }

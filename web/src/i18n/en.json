@@ -8002,7 +8002,7 @@
       "size": "Size",
       "actions": "Actions",
       "company": "Company",
-      "integrity_hint": "Every PDF and ZIP is verified using SHA-256. Downloads use a short-lived one-time grant.",
+      "integrity_hint": "Files are protected against later changes. Download links expire quickly.",
       "superseded": {
         "badge": "Superseded by a newer version",
         "hide_hint": "Clear the superseded version from the list (the file stays on record)",
