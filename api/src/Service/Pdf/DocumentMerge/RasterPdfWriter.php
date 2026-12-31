@@ -71,7 +71,7 @@ final class RasterPdfWriter
     private static function jpeg(string $source, array $info, ImageStructure $structure): ?array
     {
         $space = [1 => '/DeviceGray', 3 => '/DeviceRGB', 4 => '/DeviceCMYK'][$info['channels'] ?? 3] ?? null;
-        if ($space === null || ($info['bits'] ?? 8) !== 8) {
+        if ($space === null || ($info['bits'] ?? 8) !== 8 || !$structure->standard) {
             return null;
         }
         // Programy Adobe ukládají CMYK v JPEG obráceně.

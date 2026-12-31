@@ -895,6 +895,86 @@ final class DocumentMergeServiceTest extends TestCase
         }
     }
 
+    /**
+     * Značka, která do obrazových dat nepatří: dekodéry po ní část obrázku tiše vynechají, a to i u obrázku,
+     * který se jinak načte. Na oddělovací straně o tom musí být poznámka, u zdravého obrázku naopak ne.
+     */
+    public function testDamagedImageDataIsReported(): void
+    {
+        // BypassFinals nahrazuje čtení souborů a GD přes ně vady nehlásí; aplikace čte soubory přímo.
+        $wrapped = stream_get_meta_data(fopen(__FILE__, 'rb'))['wrapper_type'] !== 'plainfile';
+        stream_wrapper_restore('file');
+        try {
+            $this->checkDamagedImages();
+        } finally {
+            if ($wrapped) {
+                stream_wrapper_unregister('file');
+                stream_wrapper_register('file', \DG\BypassFinals\MutatingWrapper::class);
+            }
+        }
+    }
+
+    private function checkDamagedImages(): void
+    {
+        $setting = ini_get('gd.jpeg_ignore_warning');
+        $image = imagecreatetruecolor(320, 320);
+        mt_srand(1);
+        for ($i = 0; $i < 6400; $i++) {
+            imagefilledrectangle($image, $x = $i % 80 * 4, $y = intdiv($i, 80) * 4, $x + 3, $y + 3, mt_rand(0, 0xFFFFFF));
+        }
+        ob_start();
+        imagejpeg($image, null, 90);
+        $plain = (string) ob_get_clean();
+        imageinterlace($image, true);
+        ob_start();
+        imagejpeg($image, null, 90);
+        $progressive = (string) ob_get_clean();
+        foreach (['obyčejný' => $plain, 'restart značky' => (string) file_get_contents(dirname(__DIR__, 4) . '/Fixtures/Imaging/restart-markers.jpg'), 'progresivní' => $progressive] as $kind => $jpeg) {
+            $scan = (int) strpos($jpeg, "\xFF\xDA");
+            preg_match_all('/\xFF[\x00\xD0-\xD7]/', substr($jpeg, $scan), $marks, PREG_OFFSET_CAPTURE);
+            // Mezi bajtem FF a jeho doplňkem by vložená značka nebyla vadou navíc, ale jinou vadou.
+            $positions = array_map(static fn (int $n): int => $scan + $marks[0][intdiv(count($marks[0]) * $n, 6)][1], range(1, 5));
+            foreach ([null, new DocumentMergeLimits(imagePixels: 1000)] as $limits) {
+                self::assertSame([null, []], array_values(array_intersect_key($this->single('a.jpg', $jpeg, $limits), ['reason' => 0, 'missing' => 0])), $kind);
+                foreach ($positions as $position) {
+                    foreach (["\x02", "\xC4", "\xC5", "\xD8", "\xD9", "\xDA", "\xDC", "\xE0", "\xFE"] as $code) {
+                        foreach (['místo' => substr_replace($jpeg, $code, $position + 1, 1), 'navíc' => substr_replace($jpeg, "\xFF" . $code, $position, 0)] as $change => $bytes) {
+                            $file = $this->single('a.jpg', $bytes, $limits);
+                            $label = "{$kind}, FF " . bin2hex($code) . " {$change} @{$position}, " . ($limits === null ? 'dekódovaný' : 'nad stropem');
+                            if ($file['reason'] === MergeSource::DAMAGED) {
+                                // Který dekodér soubor odmítne, záleží na jeho verzi. Bez dekódování kopie vznikne vždy.
+                                self::assertNull($limits, $label);
+                                continue;
+                            }
+                            self::assertNull($file['reason'], $label);
+                            self::assertContains($file['missing'], [['část obrázku, soubor je poškozený'], ['konec obrázku, soubor není celý']], $label);
+                        }
+                    }
+                }
+            }
+            // Vadu bez porušené značky pozná jen dekodér.
+            $zeros = substr_replace($jpeg, str_repeat("\0", 600), $positions[2] + 2, 600);
+            self::assertSame(['možná část obrázku, soubor není v pořádku'], $this->single('a.jpg', $zeros)['missing'], $kind);
+            if ($kind === 'restart značky') {
+                self::assertSame(['část obrázku, soubor je poškozený'], $this->single('a.jpg', substr_replace($jpeg, "\0", (int) strrpos($jpeg, "\xFF\xD2") + 1, 1), new DocumentMergeLimits(imagePixels: 1000))['missing']);
+            }
+        }
+        // Zdravé soubory s odchylkou, kterou dekodér buď nehlásí, nebo obrázku nic neubrala.
+        $zero = substr_replace($plain, "\0\0\0", (int) strpos($plain, "\xFF\xDA") + 11, 3);
+        self::assertNotSame($plain, $zero);
+        // Náhled v EXIF píše stejný program, má tedy stejnou odchylku.
+        $small = substr($zero, 0, 2) . substr($zero, 20);
+        $thumbnail = substr($small, 0, (int) strpos($small, "\xFF\xDA") + 14) . "a\xFF\xD9";
+        $exif = "Exif\0\0II*\0" . pack('V', 8) . "\0\0" . pack('V', 0) . $thumbnail;
+        $withThumbnail = substr_replace($zero, "\xFF\xE1" . pack('n', strlen($exif) + 2) . $exif, 2, 0);
+        foreach (['nuly v hlavičce dat' => $zero, 'nuly i v náhledu' => $withThumbnail, 'výplň před koncem' => substr_replace($plain, "\0\0\0", -2, 0), 'text za koncem' => $plain . "popis\r\n\xFF\xD9"] as $name => $bytes) {
+            self::assertSame([], $this->single('a.jpg', $bytes)['missing'], $name);
+        }
+        $middle = intdiv(strlen($zero), 2);
+        self::assertSame(['možná část obrázku, soubor není v pořádku'], $this->single('a.jpg', substr_replace($zero, str_repeat("\0", 600), $middle, 600))['missing']);
+        self::assertSame($setting, ini_get('gd.jpeg_ignore_warning'), 'Nastavení GD se musí vrátit.');
+    }
+
     /** Všechny orientace EXIF: černý roh obrázku musí skončit tam, kde ho ukáže prohlížeč. */
     public function testPhotoOrientations(): void
     {
@@ -968,6 +1048,29 @@ final class DocumentMergeServiceTest extends TestCase
         $this->clean($result);
     }
 
+    /** Aritmetickou kompresi PDF nezná: prohlížeče by ukázaly prázdnou stranu, proto se obrázek převede. */
+    public function testArithmeticJpegIsConverted(): void
+    {
+        $this->requirePoppler();
+        $jpeg = (string) file_get_contents(dirname(__DIR__, 4) . '/Fixtures/Imaging/arithmetic.jpg');
+        self::assertStringContainsString("\xFF\xC9", $jpeg);
+        $result = $this->merge([$this->document('0001-X', ['a.jpg' => $jpeg])]);
+        $file = $result['files']['0001-X/a.jpg'];
+        // Vady v této kompresi dekodér nehlásí, pozná je stavba souboru.
+        $cut = $this->single('a.jpg', substr_replace($jpeg, "\xFF\xD9", intdiv(strlen($jpeg), 2), 0));
+        if ($file['reason'] === null) {
+            self::assertSame([[], ['část obrázku, soubor je poškozený']], [$file['missing'], $cut['missing']]);
+            self::assertStringNotContainsString(substr($jpeg, -200), (string) file_get_contents($result['parts'][0]['path']));
+            [$dark, $light] = $this->corner($result['parts'][0]['path'], 3);
+            self::assertGreaterThan(100, $light - $dark);
+        } else {
+            // Sestavení bez aritmetického dekodéru.
+            self::assertSame(MergeSource::DAMAGED, $file['reason']);
+        }
+        $this->clean($result);
+        self::assertSame(MergeSource::TOO_LARGE, $this->single('a.jpg', $jpeg, new DocumentMergeLimits(imagePixels: 1000), imagick: false)['reason']);
+    }
+
     /** Podvržený obrázek nesmí úlohu zaseknout, protože v ní mezitím nejde nic hlásit ani zrušit. */
     public function testCraftedImageDoesNotBlockTheJob(): void
     {
@@ -976,7 +1079,8 @@ final class DocumentMergeServiceTest extends TestCase
             'části obrázku' => [str_repeat("\xFF\xDA\x00\x02", 2_500_000), true],
             'skryté části'  => ["\xFF\xDA\x00\x02a\xFF\x02\xFF\xFF" . str_repeat("\xFF\xDA\x00\x02", 200), true],
             'EXIF'          => [str_repeat("\xFF\xE1" . pack('n', strlen($exif) + 2) . $exif, 40_000), false],
-            'APP14'         => [str_repeat("\xFF\xEE\x00\x02", 500_000), false],
+            'APP14'         => [str_repeat("\xFF\xEE\x00\x02", 90_000), false],
+            'segmenty'      => [str_repeat("\xFF\xE0\x00\x02", 10_000_000), true],
         ] as $name => [$body, $endless]) {
             file_put_contents($this->in . '/x', "\xFF\xD8" . $body);
             $started = microtime(true);
@@ -1001,24 +1105,61 @@ final class DocumentMergeServiceTest extends TestCase
     /** Různé stavby souboru JPEG: úplnost ani konec se nesmí splést podle náhledu, výplně nebo restart značek. */
     public function testJpegStructure(): void
     {
-        $frame = "\xFF\xC0\x00\x03\x08\xFF\xDA\x00\x02";
+        $scan = "\xFF\xDA\x00\x08\x01\x01\x00\x00\x3F\x00";
+        $frame = "\xFF\xC0\x00\x03\x08" . $scan;
         $thumbnail = "\xFF\xE1" . pack('n', 14) . "Exif\0\0\xFF\xD8\xFF\xD9\0\0";
+        $restarts = "\xFF\xDD\x00\x04\x00\x05";
+        // název => [soubor bez začátku, má konec, poškozená data]
         foreach ([
-            'náhled'         => [$thumbnail . $frame . "data\xFF\xD9", true],
-            'useknutý náhled' => [$thumbnail . $frame . 'data', false],
-            'výplň'          => ["\xFF\xFF\xFF\xE0\x00\x02" . $frame . "data\xFF\xFF\xD9", true],
-            'restart značky' => [$frame . "da\xFF\xD0ta\xFF\xD7a\xFF\x00b\xFF\xD9", true],
-            'neplatná značka v datech' => [$frame . "da\xFF\x02\xFF\xFFta\xFF\xD9", true],
-            'bez konce'      => [$frame . "da\xFF\x00ta\xFF", false],
-            'délka 0'        => ["\xFF\xE0\x00\x00" . $frame . "\xFF\xD9", false],
-            'délka za konec' => ["\xFF\xE0\xFF\xFF" . $frame . "\xFF\xD9", false],
-            'půl hlavičky'   => ["\xFF\xE0\x00", false],
-            'značka na hranici bloku' => [$frame . str_repeat('a', 65_535) . "\xFF\xD9", true],
-        ] as $name => [$body, $complete]) {
+            'náhled'          => [$thumbnail . $frame . "data\xFF\xD9", true, false],
+            'useknutý náhled' => [$thumbnail . $frame . 'data', false, false],
+            'výplň'           => ["\xFF\xFF\xFF\xE0\x00\x02" . $frame . "data\xFF\xFF\xD9", true, false],
+            'restart značky'  => [$restarts . $frame . "a\xFF\xD0b\xFF\xD1c\xFF\xD2d\xFF\xD3e\xFF\xD4f\xFF\xD5g\xFF\xD6h\xFF\xD7i\xFF\xD0a\xFF\x00b\xFF\xD9", true, false],
+            'více částí'      => [$restarts . $frame . "a\xFF\xD0b\xFF\xC4\x00\x02\xFF\xFE\x00\x02{$scan}c\xFF\xD0d\xFF\xD9", true, false],
+            'restart značky mimo pořadí' => [$restarts . $frame . "a\xFF\xD0b\xFF\xD2c\xFF\xD9", true, true],
+            'neohlášená restart značka' => [$frame . "da\xFF\xD0ta\xFF\xD9", true, true],
+            'zrušené restart značky' => [$restarts . "\xFF\xDD\x00\x04\x00\x00" . $frame . "da\xFF\xD0ta\xFF\xD9", true, true],
+            'neplatná značka v datech' => [$frame . "da\xFF\x02\xFF\xFFta\xFF\xD9", true, true],
+            'neplatná značka na hranici bloku' => [$frame . str_repeat('a', 65_535) . "\xFF\x02b\xFF\xD9", true, true],
+            'cizí hlavička v datech' => [$frame . "da\xFF\xC5\x00\x02ta\xFF\xD9", true, true],
+            'neplatná další část' => [$frame . "da\xFF\xDA\x00\x04tatata\xFF\xD9", true, true],
+            'krátká data za hlavičkou' => [$frame . "da\xFF\xFE\x00\x04tatata\xFF\xD9", true, true],
+            'cizí hlavička až ke značce' => [$frame . "da\xFF\xC5\x00\x04ta\xFF\xD9", true, true],
+            'data za hlavičkou' => [$frame . "da\xFF\xFE\x00\x04tata\xFF\x00ta\xFF\xD9", true, true],
+            'bez konce'       => [$frame . "da\xFF\x00ta\xFF", false, false],
+            'délka 0'         => ["\xFF\xE0\x00\x00" . $frame . "\xFF\xD9", false, false],
+            'délka za konec'  => ["\xFF\xE0\xFF\xFF" . $frame . "\xFF\xD9", false, false],
+            'půl hlavičky'    => ["\xFF\xE0\x00", false, false],
+            'značka na hranici bloku' => [$frame . str_repeat('a', 65_535) . "\xFF\xD9", true, false],
+        ] as $name => [$body, $complete, $damaged]) {
             $bytes = "\xFF\xD8" . $body;
             file_put_contents($this->in . '/x', $bytes . 'video');
             $structure = ImageStructure::of($this->in . '/x', 'jpeg');
-            self::assertSame([$complete, $complete ? strlen($bytes) : null], [$structure->complete, $structure->end], $name);
+            self::assertSame([$complete, $complete ? strlen($bytes) : null, $damaged], [$structure->complete, $structure->end, $structure->damaged], $name);
+        }
+        // Za koncem: video, druhá fotka a výplň jsou v pořádku, pokračování obrazových dat ne.
+        $table = "\xFF\xC4\x00\x13\x10" . str_repeat("\0", 16);
+        foreach ([
+            'nic' => ['', false], 'výplň' => [str_repeat("\0", 70_000), false], 'zdvojený konec' => ["\xFF\xD9", false], 'text' => ['data bez značky', false],
+            'video' => ["\0\0\0\x18ftypmp42\xFF\0\xFF\x7F\xFF\xD9", false], 'značka ve videu' => ["\0\0\0\x18ftypmp42\xFF\xD9 další data", false],
+            'tabulka ve videu' => ["ftyp\xFF\xC4\x00\x02", false], 'část ve videu' => ["ftyp\xFF\xDA\x7F\x02", false],
+            'druhá fotka' => ["\0\0\xFF\xD8" . $frame . "a\xFF\0\xFF\xD9", false],
+            'data' => ["a\xFF\0b\xFF\xD0c\xFF\xD9", true], 'data bez FF 00' => ["a\xFF\xD9", true], 'dlouhá data' => [str_repeat('b', 65_535) . "\xFF\xD9", true],
+            'další část' => ['a' . $scan . "c\xFF\xD9", true], 'další úseky' => ['a' . $restarts . $scan . "c\xFF\xD9", true], 'aritmetická tabulka' => ['a' . "\xFF\xCC\x00\x04\x00\x10" . $scan . "c\xFF\xD9", true], 'další tabulka' => ['a' . $table . $scan . "c\xFF\xD9", true],
+        ] as $name => [$rest, $damaged]) {
+            file_put_contents($this->in . '/x', "\xFF\xD8" . $frame . "data\xFF\xD9" . $rest);
+            $structure = ImageStructure::of($this->in . '/x', 'jpeg');
+            self::assertSame([true, $damaged], [$structure->complete, $structure->damaged], $name);
+        }
+        // Počet restart značek: 40×24 bodů, barva 2×1, úsek po dvou jednotkách.
+        $size = "\xFF\xDD\x00\x04\x00\x02\xFF\xC0\x00\x11\x08\x00\x18\x00\x28\x03\x01\x21\0\x02\x11\0\x03\x11\0";
+        $all = "\xFF\xDA\x00\x0C\x03\x01\0\x02\0\x03\0\0\x3F\0";
+        foreach (['barva 9 jednotek' => [$all, 4], 'jas 15 bloků' => [$scan, 7], 'odstín 9 bloků' => [str_replace("\x01\x01", "\x01\x02", $scan), 4]] as $name => [$header, $expected]) {
+            foreach ([-1, 0, 1] as $extra) {
+                $body = 'a' . implode('', array_map(static fn (int $i): string => "\xFF" . chr(0xD0 + $i) . 'a', range(0, $expected + $extra - 1)));
+                file_put_contents($this->in . '/x', "\xFF\xD8" . $size . $header . $body . "\xFF\xD9");
+                self::assertSame($extra !== 0, ImageStructure::of($this->in . '/x', 'jpeg')->damaged, "{$name} {$extra}");
+            }
         }
         // Poškozený EXIF: orientace mimo rozsah a adresář za koncem.
         foreach ([pack('N', 8) . pack('n', 1) . pack('nnNnn', 0x0112, 3, 1, 9, 0), pack('N', 5000), pack('N', 8) . "\xFF\xFF"] as $exif) {
@@ -1395,10 +1536,10 @@ final class DocumentMergeServiceTest extends TestCase
     }
 
     /** @return array{reason:?string, signed:bool, part:int, from:int, to:int} */
-    private function single(string $name, string $bytes, ?DocumentMergeLimits $limits = null, ?string $poppler = self::NO_POPPLER): array
+    private function single(string $name, string $bytes, ?DocumentMergeLimits $limits = null, ?string $poppler = self::NO_POPPLER, ?bool $imagick = null): array
     {
         $before = $this->leftovers();
-        $result = $this->merge([$this->document('0001-X', [$name => $bytes])], $limits, poppler: $poppler);
+        $result = $this->merge([$this->document('0001-X', [$name => $bytes])], $limits, poppler: $poppler, imagick: $imagick);
         $this->clean($result, $before);
         return $result['files']['0001-X/' . $name];
     }

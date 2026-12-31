@@ -157,7 +157,11 @@ final class MergeSourcePreparer
         $huge = $pixels > $limits->imagePixels || ($free !== null && $pixels * self::IMAGE_BYTES_PER_PIXEL + $size * self::IMAGE_COPIES + self::IMAGE_RESERVE > $free);
         $gd = (($this->gdTypes ?? imagetypes()) & (self::GD_TYPES[$coder] ?? 0)) !== 0;
         // Dekódování ověří i soubor, který se vloží beze změny.
-        $image = !$huge && $gd ? @imagecreatefromstring((string) file_get_contents($path)) : false;
+        [$image, $damaged] = !$huge && $gd ? self::decode($path, $coder, $tempFile) : [false, null];
+        if ($damaged === null || !$structure->standard) {
+            // Bez dekodéru rozhodne stavba souboru, u aritmetické komprese také: vady v ní dekodér nehlásí.
+            $damaged = $damaged || $structure->damaged;
+        }
         if ($image === false && ($page === null || (!$huge && $gd))) {
             // GD nezná všechny varianty formátů (animované WebP, komprimované BMP).
             $source = $viaImagick();
@@ -178,7 +182,55 @@ final class MergeSourcePreparer
         if ($source->reason !== null) {
             return $source;
         }
-        return self::withAnimationNote($structure->complete ? $source : $source->withMissing('konec obrázku, soubor není celý'), $path, $coder);
+        if (!$structure->complete) {
+            $source = $source->withMissing('konec obrázku, soubor není celý');
+        } elseif ($damaged) {
+            // Dekodér hlásí i odchylku od normy, která obrázku neubrala nic; jistá je ztráta až podle stavby.
+            $source = $source->withMissing($structure->damaged ? 'část obrázku, soubor je poškozený' : 'možná část obrázku, soubor není v pořádku');
+        }
+        return self::withAnimationNote($source, $path, $coder);
+    }
+
+    /**
+     * Poškozený JPEG GD běžně načte a chybějící část nechá šedou bez hlášení. S vypnutým `gd.jpeg_ignore_warning`
+     * takový soubor odmítne, a tím se pozná.
+     *
+     * @param \Closure():string $tempFile
+     * @return array{0:\GdImage|false, 1:?bool} [obrázek, je v něm vada; null = GD ho nepřečetlo]
+     */
+    private static function decode(string $path, string $coder, \Closure $tempFile): array
+    {
+        $image = $coder === 'jpeg' ? self::strictJpeg($path) : false;
+        if ($image !== false) {
+            return [$image, false];
+        }
+        $bytes = (string) file_get_contents($path);
+        $image = @imagecreatefromstring($bytes);
+        if ($image === false || $coder !== 'jpeg') {
+            return [$image, $image === false ? null : false];
+        }
+        // Některé programy nechávají v hlavičce dat (i u náhledu v EXIF) nuly místo rozsahu 0–63. Dekodér je hlásí, obrázek je ale celý.
+        $fixed = preg_replace('/(\xFF\xDA\x00(?:\x08\x01.{2}|\x0C\x03.{6}|\x0E\x04.{8}))\x00\x00\x00/s', "\$1\x00\x3F\x00", $bytes, -1, $count);
+        unset($bytes);
+        if ($count > 0) {
+            $copy = $tempFile();
+            if (@file_put_contents($copy, $fixed) !== strlen($fixed)) {
+                throw DocumentMergeException::failed('Dočasný soubor obrázku nelze uložit.');
+            }
+            unset($fixed);
+            return [$image, self::strictJpeg($copy) === false];
+        }
+        return [$image, true];
+    }
+
+    private static function strictJpeg(string $path): \GdImage|false
+    {
+        $previous = ini_set('gd.jpeg_ignore_warning', '0');
+        try {
+            return @imagecreatefromjpeg($path);
+        } finally {
+            ini_set('gd.jpeg_ignore_warning', $previous === false ? '1' : $previous);
+        }
     }
 
     /** Animované WebP GD nepřečte, ani když je v pořádku. */
