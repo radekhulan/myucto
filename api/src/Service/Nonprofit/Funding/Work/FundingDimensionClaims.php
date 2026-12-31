@@ -220,6 +220,12 @@ final class FundingDimensionClaims
         return self::matches($code, $this->sources[$source]['account_prefixes']);
     }
 
+    /** Účet patří mezi účty nákladů akce zdroje. */
+    public function inAction(int $source, string $code): bool
+    {
+        return self::matches($code, $this->sources[$source]['action_account_prefixes']);
+    }
+
     // ---------------------------------------------------------------- čtení období
 
     /**
@@ -781,16 +787,12 @@ final class FundingDimensionClaims
         // Součty: účet => čistá částka; zdroj => účet => díly.
         $net = $linked = $rounded = $live = $parts = $twice = $order = [];
         $cost = 0;
-        $moves = false;
         foreach ($lines as $line => [$entry, $account, $cents]) {
             $head = $entries[$entry];
             $net[$account] = ($net[$account] ?? 0) + $cents;
             $linked[$account] = ($linked[$account] ?? 0) + ($this->links[$entry][$line] ?? 0);
             if ($head['corrects'] === null && $head['credit_note'] === null) $cost += $cents;
-            if ($head['live']) {
-                $live[$account] = true;
-                $moves = $moves || $cents > 0;
-            }
+            if ($head['live']) $live[$account] = true;
             $on = [];
             foreach ($shares[$line] ?? [] as $filter => $share) if ($share !== 0) foreach ($this->use[$filter] ?? [] as $role => $sources) foreach ($sources as $id) {
                 if (!$this->covers($id, $role, $codes[$account], $head['effective'])) continue;
@@ -835,12 +837,13 @@ final class FundingDimensionClaims
             if ($unsettled > 0 && $own !== [] && !$unreadable) $open[array_key_first($own)] = ($open[array_key_first($own)] ?? 0) + $unsettled;
             $unresolvedOf[$id] = $total = array_sum($open);
             // Ruční částka spor vyřídí, jen platí-li pro jeho dnešní výši a zná-li zdroj s podílem i náklady akce (podíl mohl přibýt až po ní).
-            if (array_any($manuals, static fn(array $manual): bool => $manual['unresolved_cents'] === $total && ($manual['action_cents'] !== null || !FundingClaimMath::needsAction($source)))) $open = [];
+            $shared = FundingClaimMath::needsAction($source) && array_any($codes, fn(string $code): bool => $this->inAction($id, $code));
+            if (array_any($manuals, static fn(array $manual): bool => $manual['unresolved_cents'] === $total && ($manual['action_cents'] !== null || !$shared))) $open = [];
             $laterCents = $own === [] ? [] : $this->laterCents($source, $doc, $codes);
             foreach ($codes as $account => $code) {
                 $part = $own[$account] ?? ['action' => 0, 'funded' => 0, 'positive' => 0, 'earlier_action' => 0, 'earlier_funded' => 0];
                 $manual = $manuals[$account] ?? null;
-                [$claimed, $action] = $this->manual($source, $code, $part, $manual, $available[$account], $cost > 0, $moves);
+                [$claimed, $action] = $this->manual($source, $code, $part, $manual, $available[$account], $cost > 0, array_sum($net) === 0);
                 $reasons = [];
                 $empty = $unsettled === 0 && ($net[$account] ?? 0) === 0 && ($cost > 0 || !isset($live[$account]));
                 if ($manual !== null && ($empty || !isset($within[$id][$account]))) $reasons['exception_stale'] = $manual['amount_cents'];
@@ -989,18 +992,17 @@ final class FundingDimensionClaims
     }
 
     /**
-     * Hrazeno a náklady akce skupiny. Ruční částka nahradí díl „hrazeno“, nejvýš do čisté částky účtu. U dokladu, který náklad jen přesouvá, nula
-     * vyřadí jen kladné díly: záporné ubývají dál, jinak by přesunutý náklad zůstal i v původním dokladu.
-     * Náklady akce u ruční částky zadá uživatel, jinak platí vypočtený díl, nejméně hrazeno.
+     * Hrazeno a náklady akce skupiny. Náklady akce jsou jen na účtech akce; ruční částka je na nich zvýší nejméně na hrazenou, jinde jen
+     * když je uživatel vyplní. Ruční částka nahradí díl „hrazeno“, nejvýš do čisté částky účtu. Nula podle součtu nákladů dokladu: nákladový
+     * doklad i samostatné snížení vyřadí celé, u přesunu (součet nula) jen kladné díly. Záporné tam ubývají dál, jinak by přesunutý
+     * náklad zůstal i v původním dokladu.
      *
-     * @param array<string,int> $part @param ?array<string,mixed> $manual @param bool $costs nákladový doklad @param bool $moves doklad s platným kladným řádkem
+     * @param array<string,int> $part @param ?array<string,mixed> $manual @param bool $costs nákladový doklad @param bool $moves náklady celého dokladu dají nulu
      * @return array{0:int,1:int}
      */
     private function manual(array $source, string $code, array $part, ?array $manual, int $net, bool $costs, bool $moves): array
     {
-        $outside = !self::matches($code, $source['action_account_prefixes']);
-        // Náklad hrazený z účtu, který do nákladů akce nepatří, je i tak nákladem akce.
-        if ($manual === null) return [$part['funded'], $outside ? $part['funded'] : $part['action']];
+        if ($manual === null) return [$part['funded'], $part['action']];
         $limit = max(0, $net);
         $claimed = match (true) {
             !self::matches($code, $source['account_prefixes']) => 0,
@@ -1009,6 +1011,7 @@ final class FundingDimensionClaims
         };
         $action = match (true) {
             $manual['action_cents'] !== null => max($claimed, min($manual['action_cents'], $limit)),
+            !self::matches($code, $source['action_account_prefixes']) => $part['action'],
             $costs => min(max($part['action'], $claimed), $limit),
             $claimed > 0 => max($part['action'], $claimed),
             default => $part['action'],

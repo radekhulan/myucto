@@ -372,12 +372,18 @@ final class FundingDimensionWorkTest extends TestCase
             foreach ([['A'], ['A1'], ['B'], ['A', 'S'], ['B', 'T']] as $values) {
                 $filter = $this->c->get(DimensionService::class)->filters($this->supplier, array_map(fn(string $code): int => $this->values[$code], $values));
                 $rows = $this->c->get(TrialBalanceService::class)->build($this->supplier, $period, null, null, true, false, $filter)['rows'];
-                $expected = array_sum(array_map(static fn(array $row): int => str_starts_with($row['account_code'], '5') ? (int) round(($row['turnover_md'] - $row['turnover_d']) * 100) : 0, $rows));
+                $sum = static fn(array $prefixes): int => array_sum(array_map(static fn(array $row): int => array_any($prefixes, static fn(string $prefix): bool => str_starts_with($row['account_code'], $prefix)) ? (int) round(($row['turnover_md'] - $row['turnover_d']) * 100) : 0, $rows));
+                $expected = $sum(['5']);
                 $source = $this->work->create($this->supplier, $period, $this->input(['valid_from' => "$year-01-01", 'valid_to' => "$year-12-31", 'conditions' => $this->conditions($values)]), $this->actor)['source']['id'];
                 $totals = $this->work->detail($this->supplier, $period, $source)['totals']['dimension'];
                 self::assertNotSame(0, $expected);
                 // Rozpad na dvou osách zaokrouhluje předvaha i nároky po řádcích stejně.
                 self::assertSame([$expected, $expected], [$totals['action_cents'], $totals['claimed_cents']], $year . ' ' . implode('+', $values));
+                // Účty akce užší než způsobilé: hrazený náklad mimo ně akci nezvýší.
+                $narrow = array_slice(['501', '502', '518', '549'], mt_rand(0, 2), mt_rand(1, 2));
+                $source = $this->work->create($this->supplier, $period, $this->input(['valid_from' => "$year-01-01", 'valid_to' => "$year-12-31", 'conditions' => $this->conditions($values), 'action_account_prefixes' => $narrow]), $this->actor)['source']['id'];
+                $totals = $this->work->detail($this->supplier, $period, $source)['totals']['dimension'];
+                self::assertSame([$sum($narrow), $expected], [$totals['action_cents'], $totals['claimed_cents']], $year . ' ' . implode('+', $values) . ' ' . implode(',', $narrow));
                 if (count($values) === 1) {
                     $row = array_values(array_filter($profit['rows'], fn(array $row): bool => ($row['value_id'] ?? null) === $this->values[$values[0]]))[0];
                     self::assertSame(-$expected, (int) round($row['total']['result'] * 100), "Výsledovka $year $values[0]");
@@ -400,7 +406,7 @@ final class FundingDimensionWorkTest extends TestCase
         $sources = [];
         $conditions = $overlap ? [[['A'], []], [['A'], ['A1']], [['B'], ['T']], [['A', 'S'], []], [['A', 'B'], []]] : [[['A'], ['S']], [['A'], ['T']], [['B'], ['S']], [['B'], ['T']]];
         foreach ($conditions as $i => [$action, $funded]) {
-            $sources[] = $this->grant($action, $funded, ['valid_from' => $i === 2 ? '2026-04-10' : '2026-01-01', 'valid_to' => $i === 3 ? '2026-08-20' : '2026-12-31', 'action_account_prefixes' => $i === 1 ? ['518'] : [], 'account_prefixes' => match ($i) { 0 => ['50', '518'], 3 => ['501', '549'], default => [] }]);
+            $sources[] = $this->grant($action, $funded, ['valid_from' => $i === 2 ? '2026-04-10' : '2026-01-01', 'valid_to' => $i === 3 ? '2026-08-20' : '2026-12-31', 'action_account_prefixes' => $i === 1 ? ['518'] : array_slice(['501', '502', '518', '549'], mt_rand(0, 3), mt_rand(0, 3)), 'account_prefixes' => match ($i) { 0 => ['50', '518'], 3 => ['501', '549'], default => [] }]);
         }
         foreach (array_slice($costs, 6, 4) as $line) {
             $q = $this->pdo->prepare('SELECT ROUND(amount * 40) FROM journal_entry_lines WHERE id = ?');

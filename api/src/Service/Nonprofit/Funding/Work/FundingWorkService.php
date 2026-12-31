@@ -693,7 +693,7 @@ final class FundingWorkService
             if (!$dimension->eligible($sourceId, $group['code'])) throw new FundingWorkException('funding_work_account_not_eligible', 'Účet ' . $group['code'] . ' nepatří mezi způsobilé účty zdroje. Má-li ho zdroj hradit, upravte účty v nastavení zdroje.', 422, ['account_code' => $group['code']]);
             $available = max(0, $group['available'][$sourceId]);
             if (max($amount, $action ?? 0) > $available) throw new FundingWorkException('funding_work_capacity_exceeded', 'Částka převyšuje náklad dokladu po opravách, který spadá do platnosti zdroje (' . self::money($available) . ').', 422, ['capacity_cents' => $available]);
-            if ($action === null && $unresolved > 0 && FundingClaimMath::needsAction($source)) {
+            if ($action === null && $unresolved > 0 && FundingClaimMath::needsAction($source) && $dimension->inAction($sourceId, $group['code'])) {
                 throw new FundingWorkException('funding_work_action_required', 'Doklad má částku k dořešení a zdroj má podíl na nákladech akce. Zadejte i náklady akce.', 422, ['unresolved_cents' => $unresolved]);
             }
             $id = $this->writeException($supplier, $sourceId, $key, $account, $existing, $amount, $action, $unresolved, $reason, $actor);

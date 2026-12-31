@@ -465,6 +465,65 @@ final class FundingDimensionExamplesTest extends TestCase
         self::assertSame(['unresolved_correction' => 200], $this->reasonCents($this->grant(['A'])));
     }
 
+    /** Náklady akce jsou jen na účtech akce: hrazený náklad jinde je nezvýší, ruční částka jen s vyplněnými náklady akce. */
+    public function testActionCostsAreOnlyOnActionAccounts(): void
+    {
+        [, , [, $line]] = $this->bill([['518', 1000, ['A']], ['501', 500, ['A']]]);
+        $source = $this->grant(['A'], [], ['action_account_prefixes' => ['518'], 'max_share_percent' => '60']);
+        $eligible = fn(): int => $this->outcome($source)['eligible_cents'];
+        self::assertSame([[1000, 1500, 0], 60000], [$this->state($source), $eligible()]);
+        $this->exception($source, $line, 300);
+        self::assertSame([[1000, 1300, 0], 60000], [$this->state($source), $eligible()]);
+        $this->exception($source, $line, 300, version: 1, action: 300);
+        self::assertSame([[1300, 1300, 0], 78000], [$this->state($source), $eligible()]);
+    }
+
+    /** U6 na účtu mimo účty akce: spor vyřídí ruční částka na účtu akce, a nemá-li doklad žádný, není na co se ptát. */
+    public function testDisputeOnAccountOutsideTheAction(): void
+    {
+        $outside = ['action_account_prefixes' => ['518'], 'max_share_percent' => '60'];
+        [$invoice, , [$first, $second]] = $this->bill([['518', 1000, ['A']], ['501', 500, ['A']]]);
+        $this->note($invoice, [['501', -200]]);
+        $source = $this->grant(['A'], [], $outside);
+        $this->exception($source, $second, 300);
+        self::assertSame([1000, 1300, 200], $this->state($source));
+        $this->exception($source, $first, 1000, action: 1000);
+        self::assertSame([1000, 1300, 0], $this->state($source));
+
+        [$other, , [$line]] = $this->bill([['501', 500, ['B']]]);
+        $this->note($other, [['501', -200]]);
+        $only = $this->grant(['B'], [], $outside);
+        $this->exception($only, $line, 300);
+        self::assertSame([0, 300, 0], $this->state($only));
+    }
+
+    /** U5: co udělá ruční nula, rozhoduje součet nákladů celého dokladu. */
+    public function testManualZeroFollowsTheTotalOfTheDocument(): void
+    {
+        $this->value('akce', 'C');
+        // Kladný původní náklad: nahradí celý díl.
+        [$invoice, , [$line]] = $this->bill([['518', 1000, ['A']]]);
+        $this->note($invoice, [['518', -300, ['A']]]);
+        $a = $this->grant(['A']);
+        $this->exception($a, $line, 0);
+        self::assertSame(0, $this->state($a)[1]);
+        // Součet nula: přesun z B na C. Nula vyřadí jen kladný díl, úbytek zůstane.
+        $this->bill([['518', 1000, ['B']]]);
+        [$move, [$to, $from]] = $this->post([['518', 400, ['C']], ['518', -400, ['B']]]);
+        $this->internal($move);
+        [$b, $c] = [$this->grant(['B']), $this->grant(['C'])];
+        $this->exception($c, $to, 0);
+        $this->exception($b, $from, 0);
+        self::assertSame([0, 600], [$this->state($c)[1], $this->state($b)[1]]);
+        // Záporný součet, i když má doklad i kladný řádek: z hrazeného se vyřadí, náklady akce sníží dál.
+        $this->value('akce', 'D');
+        [, , [$negative]] = $this->bill([['518', -300, ['D']], ['518', 100, ['D']]]);
+        $d = $this->grant(['D']);
+        self::assertSame([-200, -200], $this->sums($d));
+        $this->exception($d, $negative, 0);
+        self::assertSame([-200, 0], $this->sums($d));
+    }
+
     /** Díl 30 Kč dostane v alokaci i v jejím zrušení akci B; řádky alokace se před zrušením měnit nesmí. */
     private function movePart(int $batch): void
     {
