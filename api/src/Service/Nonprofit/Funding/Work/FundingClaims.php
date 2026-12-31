@@ -64,25 +64,52 @@ final class FundingClaims
     }
 
     /**
-     * Totéž pro zdroj z dimenzí: jedna vazba za doklad a účet, součet je „hrazeno ze zdroje“. Faktura nese částku už po dobropisech;
-     * dobropis se přidá s nulou, aby jeho originál v soupisce a balíčku nechyběl. Ke kontrole je skupina, která brání převzetí do J6.
+     * Totéž pro zdroj z dimenzí: jedna vazba za doklad a účet, součet je „hrazeno ze zdroje“. Částku nese platný zápis dokladu už po
+     * opravách. Ostatní zápisy dokladu (dobropis, storno, po vypořádání i oprava z dalšího období) se přidají s nulou, aby soupiska
+     * nehlásila chybějící opravu a originály v balíčku nechyběly. Ke kontrole je skupina, která brání převzetí do J6.
      *
      * @return list<array<string,mixed>> tvar {@see self::costLinks()}
      */
-    public function dimensionCostLinks(FundingDimensionClaims $dimension, int $sourceId, int $limit): array
+    public function dimensionCostLinks(int $supplier, FundingDimensionClaims $dimension, int $sourceId, int $limit): array
     {
-        $out = [];
+        $out = $zeros = [];
         foreach ($dimension->claims([$sourceId]) as $claim) {
             $rules = array_intersect_key(FundingDimensionClaims::REASONS, $claim['reasons']);
             $blocking = array_key_first(array_filter($rules, static fn(array $rule): bool => $rule['blocks']));
             if ($claim['entry_id'] === 0 || $claim['claimed_cents'] === 0 && $blocking === null) continue;
             $own = $claim['document_type'] !== 'entry';
-            $link = ['entry_id' => $claim['entry_id'], 'line_id' => null, 'account_id' => $claim['account_id'], 'source_type' => $own ? $claim['document_type'] : null, 'source_id' => $own ? $claim['document_id'] : null,
-                'date' => $claim['date'], 'amount_cents' => $claim['claimed_cents'], 'review' => $blocking !== null, 'reason' => $blocking ?? array_key_first($rules), 'entry_label' => null, 'document_no' => null];
+            $entries = $claim['document_entries'];
+            $corrected = array_flip(array_filter(array_column($entries, 'corrects')));
+            $standing = array_filter($entries, static fn(array $entry, int $id): bool => $entry['current'] && !$entry['credit_note'] && !$entry['allocation'] && $entry['corrects'] === null && !isset($corrected[$id]), ARRAY_FILTER_USE_BOTH);
+            $lines = array_column($claim['lines'], 'line_id', 'entry_id');
+            $main = array_key_first(array_intersect_key($standing, $lines)) ?? $claim['entry_id'];
+            $link = ['entry_id' => $main, 'line_id' => $lines[$main] ?? null, 'account_id' => $claim['account_id'], 'source_type' => $own ? $claim['document_type'] : null, 'source_id' => $own ? $claim['document_id'] : null,
+                'date' => $entries[$main]['date'] ?? $claim['date'], 'amount_cents' => $claim['claimed_cents'], 'review' => $blocking !== null, 'reason' => $blocking ?? array_key_first($rules), 'entry_label' => null, 'document_no' => null];
             $out[] = $link;
-            $notes = array_column(array_filter($claim['lines'], static fn(array $line): bool => $line['role'] === 'credit_note' && $line['entry_id'] !== $claim['entry_id']), 'date', 'entry_id');
-            foreach ($notes as $entry => $date) $out[] = ['entry_id' => $entry, 'source_type' => null, 'source_id' => null, 'date' => $date, 'amount_cents' => 0, 'review' => false, 'reason' => 'credit_included'] + $link;
-            if (count($out) > $limit) break;
+            $settled = $claim['settlement'] !== null && !isset($claim['reasons']['later_correction']);
+            foreach ($entries as $id => $entry) {
+                if ($id === $main || isset($standing[$id]) || !($entry['current'] || $entry['later'] && $settled)) continue;
+                for ($root = $id, $step = 0; $step < 64 && ($entries[$root]['corrects'] ?? null) !== null; ++$step) $root = $entries[$root]['corrects'];
+                $zeros[$id] = ['root' => $root, 'entry_id' => $id, 'line_id' => $entry['line_id'], 'account_id' => $entry['account_id'], 'source_type' => null, 'source_id' => null, 'date' => $entry['date'], 'amount_cents' => 0, 'review' => false,
+                    'reason' => match (true) { $entry['later'] => 'later_settled', $entry['credit_note'] => 'credit_included', default => null }] + $link;
+            }
+            if (count($out) + count($zeros) > $limit) break;
+        }
+        // Zápis odpojený od dokladu (oprava pod měkkým zámkem) už v Deníku k dokladu nepatří, v soupisce by byl zápisem bez dokladu.
+        $detached = $this->detached($supplier, array_column($zeros, 'root'));
+        foreach ($zeros as $id => $zero) if (!isset($detached[$zero['root']])) $out[] = array_diff_key($zero, ['root' => true]);
+        return $out;
+    }
+
+    /** Zápisy druhu, který vždy odkazuje na doklad, ale odkaz ani skupinu zaúčtování už nemají. @param list<int> $entries @return array<int,true> */
+    private function detached(int $supplier, array $entries): array
+    {
+        $out = [];
+        foreach (array_chunk(array_values(array_unique($entries)), 1000) as $chunk) {
+            $q = $this->db->pdo()->prepare("SELECT e.id FROM journal_entries e WHERE e.supplier_id = ? AND e.id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ") AND e.source_id IS NULL AND e.source_type IN ('invoice', 'purchase_invoice')
+                AND NOT EXISTS (SELECT 1 FROM journal_document_postings d WHERE d.supplier_id = e.supplier_id AND d.entry_id = e.id)");
+            $q->execute([$supplier, ...$chunk]);
+            foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $id) $out[(int) $id] = true;
         }
         return $out;
     }
@@ -240,7 +267,7 @@ final class FundingClaims
         $hash = static fn(mixed $data): string => hash('sha256', json_encode($data, JSON_THROW_ON_ERROR), true);
         $parts = [];
         foreach ($claims as $claim) {
-            unset($claim['allocation']);
+            unset($claim['allocation'], $claim['document_entries']);
             foreach (['exception', 'settlement'] as $manual) if (isset($claim[$manual])) $claim[$manual] = [$claim[$manual]['amount_cents'], $claim[$manual]['later_cents']];
             $parts[$claim['source_id']][] = $claim['key'] . $hash(['classes' => array_intersect_key(FundingDimensionClaims::REASONS, $claim['reasons'])] + $claim);
         }
@@ -323,7 +350,7 @@ final class FundingClaims
         $rules = array_intersect_key(FundingDimensionClaims::REASONS, $reasons);
         $final = !in_array(true, array_column($rules, 'open'), true);
         $difference = $totals['received_cents'] - $current['eligible_cents'];
-        return array_replace($totals, ['allocated_cents' => $current['claimed_cents'], 'documented_cents' => $current['claimed_cents'], 'remaining_cents' => max(0, $source['budget_cents'] - $current['claimed_cents']),
+        return array_replace($totals, ['allocated_cents' => $current['claimed_cents'], 'documented_cents' => $current['claimed_cents'], 'remaining_cents' => min($source['budget_cents'], max(0, $source['budget_cents'] - $current['claimed_cents'])),
             'allocation_count' => $computed['group_count'], 'dimension' => $current + [
                 'exceeded_cents' => max(0, $current['claimed_cents'] - $source['budget_cents']),
                 'return_cents' => $final ? max(0, $difference) : null, 'pay_cents' => $final ? max(0, -$difference) : null,

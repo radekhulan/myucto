@@ -40,6 +40,8 @@ final class FundingDocumentListService
         'credit_note'     => 'K faktuře byl zaúčtován dobropis',
         // Zdroj s náklady z dimenzí.
         'exception_stale'         => 'Doklad už žádný náklad nenese, ruční částka zdroje čeká na zrušení',
+        'exception_account'       => 'Účet s ruční částkou nepatří mezi způsobilé účty zdroje; upravte nastavení zdroje, nebo ruční částku zrušte',
+        'counted_twice'           => 'Zápis dokladu se našel dvakrát, částka zdroje proto není spolehlivá',
         'overclaimed'             => 'Zdroje dohromady nárokují víc, než je čistá částka dokladu',
         'group_unreadable'        => 'Vazby oprav dokladu nejde přečíst, částka se nepočítá',
         'later_correction'        => 'Doklad má opravu v pozdějším období, která není vypořádaná',
@@ -47,6 +49,7 @@ final class FundingDocumentListService
         'transferred'             => 'Částku snižuje záporný účet téhož dokladu',
         'moved_from_other_period' => 'Náklad přesunutý společnou alokací z jiného období',
         'credit_included'         => 'Dobropis je už odečtený v částce své faktury',
+        'later_settled'           => 'Oprava z dalšího období, částku faktury snižuje její vypořádání',
         self::NOT_CURRENT => 'Posouzení tohoto použití už není aktuální',
     ];
 

@@ -57,11 +57,13 @@ CREATE TABLE IF NOT EXISTS nonprofit_funding_work_exceptions (
     UNIQUE KEY uq_nfwe_tenant (supplier_id, id),
     UNIQUE KEY uq_nfwe_active (supplier_id, source_id, kind, doc_type, doc_id, account_id, active_flag),
     KEY idx_nfwe_source (supplier_id, source_id, status),
+    KEY idx_nfwe_account (supplier_id, account_id),
     KEY idx_nfwe_document (supplier_id, doc_type, doc_id, status),
     CONSTRAINT chk_nfwe_later CHECK ((kind = 'settlement') = (later_cents IS NOT NULL)),
     CONSTRAINT chk_nfwe_reason CHECK (reason IS NOT NULL OR (kind = 'manual' AND amount_cents > 0)),
     CONSTRAINT fk_nfwe_supplier FOREIGN KEY (supplier_id) REFERENCES supplier(id) ON DELETE CASCADE,
     CONSTRAINT fk_nfwe_source FOREIGN KEY (supplier_id, source_id) REFERENCES nonprofit_funding_work_sources(supplier_id, id) ON DELETE RESTRICT,
+    CONSTRAINT fk_nfwe_account FOREIGN KEY (supplier_id, account_id) REFERENCES chart_of_accounts(supplier_id, id) ON DELETE RESTRICT,
     CONSTRAINT fk_nfwe_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT,
     CONSTRAINT fk_nfwe_updated_by FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -2,14 +2,8 @@
 declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Nonprofit;
 
-use MyInvoice\Infrastructure\Database\Connection;
-use MyInvoice\Repository\JointAllocationKeyRepository;
-use MyInvoice\Repository\JournalEntryRepository;
-use MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter;
-use MyInvoice\Service\Accounting\Allocation\JointAllocationPreviewService;
-use MyInvoice\Service\Accounting\Allocation\JointAllocationService;
-use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingClaimMath;
+use MyInvoice\Service\Nonprofit\Funding\Work\FundingDimensionClaims;
 use MyInvoice\Tests\Support\FundingDimensionFixture;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -118,6 +112,108 @@ final class FundingDimensionClaimsTest extends TestCase
         self::assertSame([9000, 4000], $this->sums($source));
         self::assertSame([], $this->reasons($source));
         self::assertSame(['original', 'reversal', 'reposted'], array_column($this->group($source)['lines'], 'role'));
+    }
+
+    /** R29: oprava pod měkkým zámkem původní zápis stornuje, odpojí od dokladu a doklad zaúčtuje znovu; náklad se počítá jednou. */
+    #[TestWith(['2026-06-20'])]
+    #[TestWith(['2027-01-15'])]
+    public function testDetachedEntryIsCountedOnce(string $reversed): void
+    {
+        $invoice = $this->invoice();
+        [$old] = $this->post([['518', 10000, ['A']]], '2026-06-01', ['purchase_invoice', $invoice]);
+        $this->reverse($old, $reversed);
+        $this->detach($old);
+        $this->post([['518', 10000, ['A']]], '2026-06-21', ['purchase_invoice', $invoice]);
+        $source = $this->grant();
+        $expected = $reversed < '2027' ? 10000 : 20000;
+        self::assertSame([$expected, $expected], $this->sums($source));
+        self::assertCount(1, $this->detail($source)['groups']);
+        self::assertSame($reversed < '2027' ? [] : ['later_correction'], $this->reasons($source));
+    }
+
+    /** R29: náklad, jehož společná alokace je zrušená až v dalším období, se počítá jednou. */
+    #[TestWith(['2026-11-30'])]
+    #[TestWith(['2027-02-10'])]
+    public function testCancelledAllocationIsCountedOnce(string $cancelled): void
+    {
+        $source = $this->grant();
+        [, [$line]] = $this->post([['518', 1000, ['A']]], '2026-05-01', ['purchase_invoice', $this->invoice()]);
+        $this->unshare($this->share([$line], '2026-06-30'), $cancelled);
+        self::assertSame([1000, 1000], $this->sums($source));
+        self::assertCount(1, $this->detail($source)['groups']);
+    }
+
+    /** R29: kdyby se zápis přece dostal do obou cest, zdroj se zablokuje; dvojí součet neprojde tiše. */
+    public function testEntryCountedTwiceBlocksTheSource(): void
+    {
+        $source = $this->grant();
+        [$entry, [$line]] = $this->post([['518', 1000, ['A']]], '2026-05-01', ['purchase_invoice', $this->invoice()]);
+        $this->share([$line], '2026-06-30');
+        $claims = $this->claims();
+        $property = new \ReflectionProperty(FundingDimensionClaims::class, 'affected');
+        $property->setValue($claims, array_diff_key((new \ReflectionMethod(FundingDimensionClaims::class, 'affected'))->invoke($claims), [$entry => true]));
+        $totals = $claims->totals([$source])[$source];
+        self::assertArrayHasKey('counted_twice', $totals['reasons']);
+        self::assertSame(['blocks' => true, 'open' => true], FundingDimensionClaims::REASONS['counted_twice']);
+        self::assertNotSame([], array_filter(iterator_to_array($claims->claims([$source]), false), static fn(array $claim): bool => isset($claim['reasons']['counted_twice'])));
+        self::assertSame([], $this->reasons($source));
+    }
+
+    /** R5: ruční částku jde dát jen na způsobilý účet; po zúžení účtů zdroje přestane platit a čeká na kontrolu. */
+    public function testManualAmountNeedsAnEligibleAccount(): void
+    {
+        [, [$service, $energy]] = $this->post([['518', 1000, ['A']], ['502', 500, ['A']]]);
+        $source = $this->grant(['A'], [], ['account_prefixes' => ['518']]);
+        $this->expectError(fn() => $this->exception($source, $energy, 100), 'funding_work_account_not_eligible', ['account_code' => '502']);
+        self::assertSame(100000, $this->outcome($source)['claimed_cents']);
+        $this->exception($source, $service, 400);
+        self::assertSame(40000, $this->outcome($source)['claimed_cents']);
+        $this->work->update($this->supplier, $this->periods[2026], $source, $this->input(['conditions' => $this->conditions(['A']), 'account_prefixes' => ['50']]), $this->detail($source)['source']['row_version'], '', $this->actor);
+        $result = $this->outcome($source);
+        self::assertSame([50000, false, true], [$result['claimed_cents'], $result['final'], $result['blocked']]);
+        self::assertSame(['exception_account'], $this->reasons($source));
+        $this->remove($this->group($source)['exception']);
+        self::assertSame([], $this->reasons($source));
+    }
+
+    /** Dva doklady přesunuté jednou alokací z loňska mají stejný zápis i účet, na stránce se nesmí zaměnit. */
+    public function testDocumentsOfOneAllocationStayApart(): void
+    {
+        $lines = [];
+        foreach ([300, 200] as $amount) $lines[] = $this->post([['518', $amount, ['A']]], '2026-05-01', ['purchase_invoice', $this->invoice()])[1][0];
+        $next = $this->work->create($this->supplier, $this->periods[2027], $this->input(['conditions' => $this->conditions(['A']), 'valid_from' => '2027-01-01', 'valid_to' => '2027-12-31']), $this->actor)['source']['id'];
+        $this->share($lines, '2027-02-01');
+        $groups = $this->work->detail($this->supplier, $this->periods[2027], $next)['groups'];
+        self::assertCount(2, $groups);
+        self::assertCount(2, array_unique(array_column($groups, 'document_key')));
+    }
+
+    /** Čísla řádků jsou parametry dotazu; dlouhé zápisy se středisky nesmí přerůst jeho mez 65 535 parametrů. */
+    public function testLongEntriesFitTheParameterLimit(): void
+    {
+        foreach (['S', 'T'] as $code) {
+            $this->pdo->prepare("INSERT INTO cost_centers(supplier_id, code, name) VALUES (?, ?, ?)")->execute([$this->supplier, $code, 'Synthetic ' . $code]);
+            $this->pdo->prepare('UPDATE dimension_values SET cost_center_id = ? WHERE id = ?')->execute([(int) $this->pdo->lastInsertId(), $this->values[$code]]);
+        }
+        $this->pdo->prepare("UPDATE dimension_types SET kind = 'cost_center' WHERE id = ?")->execute([$this->types['stredisko']]);
+        for ($i = 0; $i < 3; ++$i) {
+            [$entry] = $this->post([['518', 1, ['A', 'S']]], '2026-06-01', ['purchase_invoice', $this->invoice()]);
+            $this->pdo->prepare("INSERT INTO journal_entry_lines(supplier_id, entry_id, line_no, account_id, side, amount, is_red_storno) SELECT ?, ?, 10 + seq, ?, 'debit', 1, 0 FROM seq_1_to_23000")->execute([$this->supplier, $entry, $this->accounts['501']]);
+        }
+        $source = $this->grant(['A', 'S']);
+        // Díl cizího zdroje se dočítá jen k vybraným zápisům, tedy podle čísel jejich řádků.
+        $this->grant(['B', 'T']);
+        $totals = $this->work->sourceTotals($this->supplier, $this->periods[2026], [$source])['sources'][0]['totals'];
+        self::assertSame(300, $totals['dimension']['claimed_cents']);
+    }
+
+    /** Vratka bez faktury dá záporné hrazeno; na dotaci ale nezbývá víc, než je její rozpočet. */
+    public function testRemainingNeverExceedsTheBudget(): void
+    {
+        $this->post([['518', -50, ['A']]]);
+        $source = $this->grant(['A'], [], ['budget_cents' => 10000]);
+        $totals = $this->detail($source)['totals'];
+        self::assertSame([-5000, 10000], [$totals['dimension']['claimed_cents'], $totals['remaining_cents']]);
     }
 
     /** A8 a A9: výjimka platí nejvýš do čisté částky, nula náklad vyřadí a výjimka jde i mimo podmínku akce. */
@@ -386,35 +482,12 @@ final class FundingDimensionClaimsTest extends TestCase
         // Náklad roku 2026 přesunutý alokací v roce 2027 patří jen roku 2026.
         [, [$moved]] = $this->post([['501', 300, ['A']]], '2026-05-01', ['purchase_invoice', $this->invoice()]);
         $next = $this->work->create($this->supplier, $this->periods[2027], $this->input(['conditions' => $this->conditions(['A']), 'valid_from' => '2027-01-01', 'valid_to' => '2027-12-31']), $this->actor)['source']['id'];
-        $this->share([$moved], '2027-02-01', true);
+        $this->share([$moved], '2027-02-01');
         $detail = $this->work->detail($this->supplier, $this->periods[2027], $next);
         self::assertSame(0, $detail['totals']['dimension']['claimed_cents']);
         self::assertSame([['moved_from_other_period', 'upozorneni', false]], array_map(static fn(array $r): array => [$r['code'], $r['class'], $r['open']], $detail['totals']['dimension']['reasons']));
         self::assertTrue($detail['totals']['dimension']['final']);
     }
-
-    /** Společná alokace 3 : 2; cíle dostanou hodnotu A. */
-    private function share(array $lines, string $date, bool $again = false): void
-    {
-        $db = $this->c->get(Connection::class);
-        $catalog = $this->c->get(SystemDimensionCatalog::class)->ensureForFramework($this->supplier, '2026-01-01');
-        if (!$again) {
-            $this->pdo->prepare('INSERT INTO dimension_values(type_id, supplier_id, code, name) VALUES (?, ?, ?, ?)')->execute([$catalog['activity_kind']['id'], $this->supplier, 'SYN', 'Synthetic activity']);
-            $axes = ['activity_kind' => (int) $this->pdo->lastInsertId(), 'tax_regime' => $catalog['tax_regime']['values']['subject']];
-            $this->key = (new JointAllocationKeyRepository($db))->create($this->supplier, 'SYN', 'Synthetic key', ['valid_from' => '2026-01-01', 'valid_to' => '2028-01-01', 'basis' => 'fixed', 'explanation' => 'Synthetic key', 'cells' => [
-                ['activity' => $catalog['activity']['values']['main'], 'weight' => '3'] + $axes, ['activity' => $catalog['activity']['values']['economic'], 'weight' => '2'] + $axes]])['id'];
-        }
-        $preview = (new JointAllocationPreviewService($db))->preview($this->supplier, $this->key, $date, $lines);
-        $batch = (new JointAllocationService($db, new JointAllocationJournalAdapter($this->c->get(JournalEntryRepository::class))))->apply($this->supplier, ['key_version_id' => $this->key, 'target_date' => $date,
-            'source_line_ids' => $lines, 'preview_hash' => $preview['preview_hash'], 'idempotency_key' => 'synthetic-' . $date, 'reason' => 'Synthetic allocation']);
-        $q = $this->pdo->prepare('SELECT l.id FROM journal_entry_lines l JOIN joint_allocation_batches b ON b.journal_entry_id = l.entry_id WHERE b.id = ?');
-        $q->execute([$batch['id']]);
-        foreach ($q->fetchAll(\PDO::FETCH_COLUMN) as $id) {
-            $this->pdo->prepare("INSERT IGNORE INTO journal_entry_line_dimensions(supplier_id, line_id, dimension_type_id, dimension_value_id, assignment_origin) VALUES (?, ?, ?, ?, 'explicit')")->execute([$this->supplier, $id, $this->types['akce'], $this->values['A']]);
-        }
-    }
-
-    private int $key;
 
     /** A16 (R10a, R10b): výnos ke kontrole výsledek otevře, přiřazená vratka sníží zaúčtovaný výnos. */
     public function testIncomeUnderReviewHidesResultAndReturnLowersIncome(): void

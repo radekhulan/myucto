@@ -172,7 +172,8 @@ final class DimensionFilter
     }
 
     /**
-     * {@see manyLineSource()} jen nad vybranými řádky firmy.
+     * {@see manyLineSource()} jen nad vybranými řádky firmy. Rozpady dostanou čísla řádků jako parametry dotazu, proto nejvýš
+     * desítky tisíc řádků najednou (dotaz smí mít 65 535 parametrů).
      *
      * @param array<int,self> $filters
      * @param non-empty-list<int> $lineIds
@@ -180,7 +181,7 @@ final class DimensionFilter
      */
     public static function manyLineSourceOf(array $filters, int $supplierId, string $alias, array $lineIds): array
     {
-        return self::composeMany($filters, $supplierId, $alias, '', 'fl.id IN (' . implode(',', array_fill(0, count($lineIds), '?')) . ')', $lineIds,
+        return self::composeMany($filters, $supplierId, $alias, '', "fl.id IN (SELECT w.id FROM JSON_TABLE(?, '$[*]' COLUMNS(id BIGINT UNSIGNED PATH '$')) w)", [json_encode($lineIds, JSON_THROW_ON_ERROR)],
             static fn (): array => DimensionSplitAllocation::linePartsSql($supplierId, $lineIds));
     }
 

@@ -1576,8 +1576,8 @@
                 "uq_account_definition_date": "UNIQUE BTREE (supplier_id, account_id, effective_from)"
             },
             "foreign_keys": {
-                "accounting_account_definition_history_ibfk_1": "(supplier_id, account_id) -> chart_of_accounts (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_account_definition_history_ibfk_2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, account_id) -> chart_of_accounts (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`is_active` in (0,1)",
@@ -1919,8 +1919,8 @@
                 "uq_framework_conversion_line": "UNIQUE BTREE (supplier_id, opening_line_id)"
             },
             "foreign_keys": {
-                "accounting_framework_conversion_cells_ibfk_1": "(supplier_id, conversion_id) -> accounting_framework_conversions (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_framework_conversion_cells_ibfk_2": "(opening_line_id) -> journal_entry_lines (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, conversion_id) -> accounting_framework_conversions (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(opening_line_id) -> journal_entry_lines (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "source_json": "json_valid(`source_json`)",
@@ -1944,8 +1944,8 @@
                 "created_by": "BTREE (created_by)"
             },
             "foreign_keys": {
-                "accounting_framework_conversion_commands_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_framework_conversion_commands_ibfk_2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "response_json": "json_valid(`response_json`)"
@@ -1974,9 +1974,9 @@
                 "uq_conversion_result_decision": "UNIQUE BTREE (supplier_id, conversion_id)"
             },
             "foreign_keys": {
-                "accounting_framework_conversion_decisions_ibfk_1": "(supplier_id, conversion_id) -> accounting_framework_conversions (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_framework_conversion_decisions_ibfk_2": "(journal_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_framework_conversion_decisions_ibfk_3": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, conversion_id) -> accounting_framework_conversions (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(journal_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "receipt_json": "json_valid(`receipt_json`)",
@@ -2019,13 +2019,13 @@
                 "uq_framework_conversion_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "accounting_framework_conversions_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_framework_conversions_ibfk_2": "(source_period_id) -> accounting_periods (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_framework_conversions_ibfk_3": "(target_period_id) -> accounting_periods (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_framework_conversions_ibfk_4": "(source_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_framework_conversions_ibfk_5": "(opening_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_framework_conversions_ibfk_6": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_framework_conversions_ibfk_7": "(cancelled_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(source_period_id) -> accounting_periods (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(target_period_id) -> accounting_periods (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "4": "(source_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "5": "(opening_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "6": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "7": "(cancelled_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`source_period_id` <> `target_period_id`",
@@ -2210,9 +2210,9 @@
                 "supplier_id_2": "BTREE (supplier_id, event_id)"
             },
             "foreign_keys": {
-                "accounting_securities_debt_claims_ibfk_1": "(supplier_id, lot_id) -> accounting_securities_debt_lots (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_securities_debt_claims_ibfk_2": "(supplier_id, event_id) -> accounting_securities_debt_events (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_securities_debt_claims_ibfk_3": "(line_id) -> journal_entry_lines (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, lot_id) -> accounting_securities_debt_lots (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, event_id) -> accounting_securities_debt_events (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(line_id) -> journal_entry_lines (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_2": "`amount_cents` > 0",
@@ -2236,8 +2236,8 @@
                 "created_by": "BTREE (created_by)"
             },
             "foreign_keys": {
-                "accounting_securities_debt_commands_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_securities_debt_commands_ibfk_2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "response_json": "json_valid(`response_json`)"
@@ -2269,9 +2269,9 @@
                 "uq_securities_debt_reversal": "UNIQUE BTREE (supplier_id, reversal_of)"
             },
             "foreign_keys": {
-                "accounting_securities_debt_events_ibfk_1": "(supplier_id, lot_id) -> accounting_securities_debt_lots (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_securities_debt_events_ibfk_2": "(supplier_id, reversal_of) -> accounting_securities_debt_events (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_securities_debt_events_ibfk_3": "(journal_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, lot_id) -> accounting_securities_debt_lots (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, reversal_of) -> accounting_securities_debt_events (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(journal_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "chk_securities_debt_event_operation": "`operation` in ('accrual','amortisation','valuation','coupon_receipt','principal_redemption','sale','reverse')",
@@ -2300,9 +2300,9 @@
                 "period_id": "BTREE (period_id)"
             },
             "foreign_keys": {
-                "accounting_securities_debt_fx_carries_ibfk_1": "(supplier_id, lot_id) -> accounting_securities_debt_lots (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_securities_debt_fx_carries_ibfk_2": "(period_id) -> accounting_periods (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_securities_debt_fx_carries_ibfk_3": "(journal_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, lot_id) -> accounting_securities_debt_lots (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(period_id) -> accounting_periods (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(journal_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`slot` in ('saldo','reversal')",
@@ -2331,8 +2331,8 @@
                 "uq_securities_debt_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "accounting_securities_debt_lots_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "accounting_securities_debt_lots_ibfk_2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`acquired_on` < `maturity_on`",
@@ -4665,7 +4665,7 @@
                 "uq_catalog_import_profile_name": "UNIQUE BTREE (supplier_id, name)"
             },
             "foreign_keys": {
-                "catalog_import_profiles_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": {
                 "config_json": "json_valid(`config_json`)"
@@ -4692,7 +4692,7 @@
                 "uq_catalog_import_storage": "UNIQUE BTREE (storage_key)"
             },
             "foreign_keys": {
-                "catalog_import_sources_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": []
         },
@@ -6996,7 +6996,7 @@
                 "uq_external_entity_connection_lookup": "UNIQUE BTREE (supplier_id, connection_id, entity_type, external_id)"
             },
             "foreign_keys": {
-                "external_entity_map_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
                 "fk_external_entity_connection": "(supplier_id, connection_id) -> integration_connections (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": []
@@ -10199,8 +10199,8 @@
                 "uq_ncc_token": "UNIQUE BTREE (supplier_id, idempotency_key)"
             },
             "foreign_keys": {
-                "nonprofit_capital_commands_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_capital_commands_ibfk_2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "request_json": "json_valid(`request_json`)"
@@ -10240,14 +10240,14 @@
                 "uq_nce_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "nonprofit_capital_events_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_capital_events_ibfk_2": "(supplier_id, source_id) -> nonprofit_capital_sources (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_capital_events_ibfk_3": "(supplier_id, command_id) -> nonprofit_capital_commands (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_capital_events_ibfk_4": "(supplier_id, source_id, previous_id) -> nonprofit_capital_events (supplier_id, source_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_capital_events_ibfk_5": "(supplier_id, source_id, original_id) -> nonprofit_capital_events (supplier_id, source_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_capital_events_ibfk_6": "(supplier_id, entry_id) -> journal_entries (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_capital_events_ibfk_7": "(supplier_id, depreciation_id) -> depreciation_entries (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_capital_events_ibfk_8": "(supplier_id, cost_line_id) -> journal_entry_lines (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, source_id) -> nonprofit_capital_sources (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(supplier_id, command_id) -> nonprofit_capital_commands (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "4": "(supplier_id, source_id, previous_id) -> nonprofit_capital_events (supplier_id, source_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "5": "(supplier_id, source_id, original_id) -> nonprofit_capital_events (supplier_id, source_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "6": "(supplier_id, entry_id) -> journal_entries (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "7": "(supplier_id, depreciation_id) -> depreciation_entries (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "8": "(supplier_id, cost_line_id) -> journal_entry_lines (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`amount_cents` > 0",
@@ -10283,11 +10283,11 @@
                 "uq_ncs_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "nonprofit_capital_sources_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_capital_sources_ibfk_2": "(supplier_id, command_id) -> nonprofit_capital_commands (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_capital_sources_ibfk_3": "(supplier_id, source_line_id) -> journal_entry_lines (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_capital_sources_ibfk_4": "(supplier_id, asset_id) -> assets (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_capital_sources_ibfk_5": "(supplier_id, provider_id) -> clients (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, command_id) -> nonprofit_capital_commands (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(supplier_id, source_line_id) -> journal_entry_lines (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "4": "(supplier_id, asset_id) -> assets (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "5": "(supplier_id, provider_id) -> clients (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`amount_cents` > 0",
@@ -10483,12 +10483,14 @@
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "fk_nfwe_created_by": "BTREE (created_by)",
                 "fk_nfwe_updated_by": "BTREE (updated_by)",
+                "idx_nfwe_account": "BTREE (supplier_id, account_id)",
                 "idx_nfwe_document": "BTREE (supplier_id, doc_type, doc_id, status)",
                 "idx_nfwe_source": "BTREE (supplier_id, source_id, status)",
                 "uq_nfwe_active": "UNIQUE BTREE (supplier_id, source_id, kind, doc_type, doc_id, account_id, active_flag)",
                 "uq_nfwe_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
+                "fk_nfwe_account": "(supplier_id, account_id) -> chart_of_accounts (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
                 "fk_nfwe_created_by": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
                 "fk_nfwe_source": "(supplier_id, source_id) -> nonprofit_funding_work_sources (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
                 "fk_nfwe_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
@@ -10662,10 +10664,10 @@
                 "uq_nlp_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "nonprofit_legal_profiles_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_legal_profiles_ibfk_2": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_legal_profiles_ibfk_3": "(supplier_id, period_id, previous_id) -> nonprofit_legal_profiles (supplier_id, period_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_legal_profiles_ibfk_4": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(supplier_id, period_id, previous_id) -> nonprofit_legal_profiles (supplier_id, period_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "4": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`revision_no` > 0",
@@ -10711,12 +10713,12 @@
                 "uq_nmr_voids": "UNIQUE BTREE (supplier_id, member_id, voids_revision_id)"
             },
             "foreign_keys": {
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, member_id) -> nonprofit_members (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(supplier_id, member_id, previous_id) -> nonprofit_member_revisions (supplier_id, member_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "4": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
                 "fk_nmr_erasure": "(supplier_id, erasure_item_id) -> nonprofit_membership_erasure_items (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "fk_nmr_voids": "(supplier_id, member_id, voids_revision_id) -> nonprofit_member_revisions (supplier_id, member_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_member_revisions_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_member_revisions_ibfk_2": "(supplier_id, member_id) -> nonprofit_members (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_member_revisions_ibfk_3": "(supplier_id, member_id, previous_id) -> nonprofit_member_revisions (supplier_id, member_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_member_revisions_ibfk_4": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "fk_nmr_voids": "(supplier_id, member_id, voids_revision_id) -> nonprofit_member_revisions (supplier_id, member_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`revision_no` > 0",
@@ -10745,9 +10747,9 @@
                 "uq_nm_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "nonprofit_members_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_members_ibfk_2": "(supplier_id, client_id) -> clients (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_members_ibfk_3": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, client_id) -> clients (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": []
         },
@@ -10777,9 +10779,9 @@
                 "supplier_id_2": "BTREE (supplier_id, operation_id)"
             },
             "foreign_keys": {
-                "nonprofit_membership_batch_members_ibfk_1": "(supplier_id, batch_id) -> nonprofit_membership_batches (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
-                "nonprofit_membership_batch_members_ibfk_2": "(supplier_id, member_id) -> nonprofit_members (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_batch_members_ibfk_3": "(supplier_id, operation_id) -> nonprofit_membership_charge_operations (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, batch_id) -> nonprofit_membership_batches (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "2": "(supplier_id, member_id) -> nonprofit_members (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(supplier_id, operation_id) -> nonprofit_membership_charge_operations (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": []
         },
@@ -10826,9 +10828,9 @@
                 "uq_nmb_uid": "UNIQUE BTREE (batch_uid)"
             },
             "foreign_keys": {
-                "nonprofit_membership_batches_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_batches_ibfk_2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_batches_ibfk_3": "(confirmed_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(confirmed_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "selection_json": "json_valid(`selection_json`)",
@@ -10865,10 +10867,10 @@
                 "uq_nmcc_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "fk_nmcc_head": "(supplier_id, id, head_operation_id) -> nonprofit_membership_charge_operations (supplier_id, case_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_cases_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_cases_ibfk_2": "(supplier_id, member_id) -> nonprofit_members (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_cases_ibfk_3": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, member_id) -> nonprofit_members (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "fk_nmcc_head": "(supplier_id, id, head_operation_id) -> nonprofit_membership_charge_operations (supplier_id, case_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`period_from` <= `period_to`",
@@ -10904,12 +10906,12 @@
                 "uq_nmclaim_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "nonprofit_membership_charge_claims_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_claims_ibfk_2": "(supplier_id, case_id) -> nonprofit_membership_charge_cases (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_claims_ibfk_3": "(supplier_id, operation_id) -> nonprofit_membership_charge_operations (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_claims_ibfk_4": "(supplier_id, original_claim_id) -> nonprofit_membership_charge_claims (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_claims_ibfk_5": "(supplier_id, member_id) -> nonprofit_members (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_claims_ibfk_6": "(supplier_id, client_id) -> clients (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, case_id) -> nonprofit_membership_charge_cases (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(supplier_id, operation_id) -> nonprofit_membership_charge_operations (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "4": "(supplier_id, original_claim_id) -> nonprofit_membership_charge_claims (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "5": "(supplier_id, member_id) -> nonprofit_members (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "6": "(supplier_id, client_id) -> clients (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`amount_cents` > 0",
@@ -10941,10 +10943,10 @@
                 "uq_nmcmd_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
                 "fk_nmcmd_erasure": "(supplier_id, erasure_item_id) -> nonprofit_membership_erasure_items (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "fk_nmcmd_rate": "(supplier_id, rate_id) -> nonprofit_membership_rates (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_commands_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_commands_ibfk_2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "fk_nmcmd_rate": "(supplier_id, rate_id) -> nonprofit_membership_rates (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "request_json": "json_valid(`request_json`)"
@@ -11003,21 +11005,21 @@
                 "uq_nmop_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "fk_nmop_erasure": "(supplier_id, erasure_item_id) -> nonprofit_membership_erasure_items (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_operations_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_operations_ibfk_10": "(supplier_id, revenue_account_id) -> chart_of_accounts (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_operations_ibfk_11": "(supplier_id, journal_entry_id) -> journal_entries (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_operations_ibfk_12": "(supplier_id, receivable_line_id) -> journal_entry_lines (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_operations_ibfk_13": "(supplier_id, revenue_line_id) -> journal_entry_lines (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_operations_ibfk_14": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_operations_ibfk_2": "(supplier_id, case_id) -> nonprofit_membership_charge_cases (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_operations_ibfk_3": "(supplier_id, command_id) -> nonprofit_membership_charge_commands (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_operations_ibfk_4": "(supplier_id, case_id, previous_operation_id) -> nonprofit_membership_charge_operations (supplier_id, case_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_operations_ibfk_5": "(supplier_id, case_id, original_operation_id) -> nonprofit_membership_charge_operations (supplier_id, case_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_operations_ibfk_6": "(supplier_id, member_revision_id) -> nonprofit_member_revisions (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_operations_ibfk_7": "(supplier_id, legal_profile_id) -> nonprofit_legal_profiles (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_operations_ibfk_8": "(supplier_id, accounting_period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_membership_charge_operations_ibfk_9": "(supplier_id, receivable_account_id) -> chart_of_accounts (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "10": "(supplier_id, revenue_account_id) -> chart_of_accounts (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "11": "(supplier_id, journal_entry_id) -> journal_entries (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "12": "(supplier_id, receivable_line_id) -> journal_entry_lines (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "13": "(supplier_id, revenue_line_id) -> journal_entry_lines (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "14": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, case_id) -> nonprofit_membership_charge_cases (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(supplier_id, command_id) -> nonprofit_membership_charge_commands (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "4": "(supplier_id, case_id, previous_operation_id) -> nonprofit_membership_charge_operations (supplier_id, case_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "5": "(supplier_id, case_id, original_operation_id) -> nonprofit_membership_charge_operations (supplier_id, case_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "6": "(supplier_id, member_revision_id) -> nonprofit_member_revisions (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "7": "(supplier_id, legal_profile_id) -> nonprofit_legal_profiles (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "8": "(supplier_id, accounting_period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "9": "(supplier_id, receivable_account_id) -> chart_of_accounts (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "fk_nmop_erasure": "(supplier_id, erasure_item_id) -> nonprofit_membership_erasure_items (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`amount_cents` > 0",
@@ -11238,7 +11240,7 @@
                 "ix_ntafm_member": "BTREE (supplier_id, member_id, assessment_id)"
             },
             "foreign_keys": {
-                "nonprofit_tax_assessment_funding_members_ibfk_1": "(supplier_id, assessment_id, anchor) -> nonprofit_tax_assessment_funding_usage (supplier_id, assessment_id, anchor) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, assessment_id, anchor) -> nonprofit_tax_assessment_funding_usage (supplier_id, assessment_id, anchor) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": []
         },
@@ -11260,7 +11262,7 @@
                 "PRIMARY": "UNIQUE BTREE (supplier_id, assessment_id, anchor)"
             },
             "foreign_keys": {
-                "nonprofit_tax_assessment_funding_usage_ibfk_1": "(supplier_id, assessment_id) -> nonprofit_tax_assessments (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, assessment_id) -> nonprofit_tax_assessments (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": []
         },
@@ -11280,7 +11282,7 @@
                 "ix_ntage_origin": "BTREE (supplier_id, origin_line_id, assessment_id)"
             },
             "foreign_keys": {
-                "nonprofit_tax_assessment_gift_elections_ibfk_1": "(supplier_id, assessment_id) -> nonprofit_tax_assessments (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, assessment_id) -> nonprofit_tax_assessments (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": []
         },
@@ -11390,7 +11392,7 @@
                 "uq_ntcc_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "nonprofit_tax_calculation_chunks_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`chunk_kind` in ('decision','result','coverage','usage')",
@@ -11414,8 +11416,8 @@
                 "ix_ntcmc_chunk": "BTREE (supplier_id, chunk_id)"
             },
             "foreign_keys": {
-                "nonprofit_tax_calculation_manifest_chunks_ibfk_1": "(supplier_id, manifest_id) -> nonprofit_tax_calculation_manifests (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_calculation_manifest_chunks_ibfk_2": "(supplier_id, chunk_id) -> nonprofit_tax_calculation_chunks (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, manifest_id) -> nonprofit_tax_calculation_manifests (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, chunk_id) -> nonprofit_tax_calculation_chunks (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": []
         },
@@ -11445,8 +11447,8 @@
                 "uq_ntcm_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "nonprofit_tax_calculation_manifests_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_calculation_manifests_ibfk_2": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`chunk_kind` in ('decision','result','coverage','usage')",
@@ -11471,8 +11473,8 @@
                 "ix_ntda_period_record": "BTREE (supplier_id, period_record_id)"
             },
             "foreign_keys": {
-                "fk_ntda_period_record": "(supplier_id, period_record_id) -> nonprofit_tax_period_records (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_draft_activities_ibfk_1": "(supplier_id, draft_id) -> nonprofit_tax_drafts (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "1": "(supplier_id, draft_id) -> nonprofit_tax_drafts (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_ntda_period_record": "(supplier_id, period_record_id) -> nonprofit_tax_period_records (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "payload_json": "json_valid(`payload_json`)"
@@ -11522,8 +11524,8 @@
                 "ix_ntdd_period_record": "BTREE (supplier_id, period_record_id)"
             },
             "foreign_keys": {
-                "fk_ntdd_period_record": "(supplier_id, period_record_id) -> nonprofit_tax_period_records (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_draft_decisions_ibfk_1": "(supplier_id, draft_id) -> nonprofit_tax_drafts (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "1": "(supplier_id, draft_id) -> nonprofit_tax_drafts (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_ntdd_period_record": "(supplier_id, period_record_id) -> nonprofit_tax_period_records (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "payload_json": "json_valid(`payload_json`)"
@@ -11548,8 +11550,8 @@
                 "ix_ntdfl_period_record": "BTREE (supplier_id, period_record_id)"
             },
             "foreign_keys": {
-                "fk_ntdfl_period_record": "(supplier_id, period_record_id) -> nonprofit_tax_period_records (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_draft_funding_links_ibfk_1": "(supplier_id, draft_id) -> nonprofit_tax_drafts (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "1": "(supplier_id, draft_id) -> nonprofit_tax_drafts (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_ntdfl_period_record": "(supplier_id, period_record_id) -> nonprofit_tax_period_records (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "payload_json": "json_valid(`payload_json`)"
@@ -11571,7 +11573,7 @@
                 "ix_ntdfm_member": "BTREE (supplier_id, draft_id, member_id)"
             },
             "foreign_keys": {
-                "nonprofit_tax_draft_funding_members_ibfk_1": "(supplier_id, draft_id, pool_kind, anchor) -> nonprofit_tax_draft_funding_pools (supplier_id, draft_id, pool_kind, anchor) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "1": "(supplier_id, draft_id, pool_kind, anchor) -> nonprofit_tax_draft_funding_pools (supplier_id, draft_id, pool_kind, anchor) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": []
         },
@@ -11593,8 +11595,8 @@
                 "ix_ntdfp_period_record": "BTREE (supplier_id, period_record_id)"
             },
             "foreign_keys": {
-                "fk_ntdfp_period_record": "(supplier_id, period_record_id) -> nonprofit_tax_period_records (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_draft_funding_pools_ibfk_1": "(supplier_id, draft_id) -> nonprofit_tax_drafts (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "1": "(supplier_id, draft_id) -> nonprofit_tax_drafts (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_ntdfp_period_record": "(supplier_id, period_record_id) -> nonprofit_tax_period_records (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`pool_kind` in ('revenue','expense')",
@@ -11625,10 +11627,10 @@
                 "uq_ntd_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "fk_ntd_source_manifest": "(supplier_id, source_manifest_id) -> nonprofit_tax_snapshot_manifests (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_drafts_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
-                "nonprofit_tax_drafts_ibfk_2": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
-                "nonprofit_tax_drafts_ibfk_3": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "2": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "3": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_ntd_source_manifest": "(supplier_id, source_manifest_id) -> nonprofit_tax_snapshot_manifests (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`revision_no` > 0",
@@ -11725,8 +11727,8 @@
                 "uq_ntsc_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "nonprofit_tax_saving_commands_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_saving_commands_ibfk_2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "request_json": "json_valid(`request_json`)"
@@ -11748,8 +11750,8 @@
                 "supplier_id": "BTREE (supplier_id, source_id, event_id)"
             },
             "foreign_keys": {
-                "nonprofit_tax_saving_cost_bindings_ibfk_1": "(supplier_id, source_id, event_id) -> nonprofit_tax_saving_events (supplier_id, source_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_saving_cost_bindings_ibfk_2": "(supplier_id, cost_line_id) -> journal_entry_lines (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, source_id, event_id) -> nonprofit_tax_saving_events (supplier_id, source_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, cost_line_id) -> journal_entry_lines (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": []
         },
@@ -11785,12 +11787,12 @@
                 "uq_ntse_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "nonprofit_tax_saving_events_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_saving_events_ibfk_2": "(supplier_id, source_id) -> nonprofit_tax_saving_sources (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_saving_events_ibfk_3": "(supplier_id, command_id) -> nonprofit_tax_saving_commands (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_saving_events_ibfk_4": "(supplier_id, source_id, previous_id) -> nonprofit_tax_saving_events (supplier_id, source_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_saving_events_ibfk_5": "(supplier_id, source_id, original_id) -> nonprofit_tax_saving_events (supplier_id, source_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_saving_events_ibfk_6": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, source_id) -> nonprofit_tax_saving_sources (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(supplier_id, command_id) -> nonprofit_tax_saving_commands (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "4": "(supplier_id, source_id, previous_id) -> nonprofit_tax_saving_events (supplier_id, source_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "5": "(supplier_id, source_id, original_id) -> nonprofit_tax_saving_events (supplier_id, source_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "6": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "chk_ntse_operation": "`operation` = 'use' and `original_id` is null and `period_id` is not null and `cost_line_id` is not null and `amount_cents` > 0 or `operation` = 'reverse_use' and `original_id` is not null and `period_id` is not null and `cost_line_id` is not null and `amount_cents` > 0 or `operation` in ('void','restore') and `original_id` is null and `period_id` is null and `cost_line_id` is null and `amount_cents` = 0",
@@ -11824,11 +11826,11 @@
                 "uq_ntss_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "nonprofit_tax_saving_sources_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_saving_sources_ibfk_2": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_saving_sources_ibfk_3": "(supplier_id, snapshot_id) -> income_tax_return_snapshots (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_saving_sources_ibfk_4": "(supplier_id, legal_profile_id) -> nonprofit_legal_profiles (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_saving_sources_ibfk_5": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(supplier_id, snapshot_id) -> income_tax_return_snapshots (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "4": "(supplier_id, legal_profile_id) -> nonprofit_legal_profiles (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "5": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`reduction_kc` > 0",
@@ -11856,7 +11858,7 @@
                 "uq_ntsc_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "nonprofit_tax_snapshot_chunks_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`row_count` <= 500",
@@ -11881,8 +11883,8 @@
                 "ix_ntsmc_chunk": "BTREE (supplier_id, chunk_id)"
             },
             "foreign_keys": {
-                "nonprofit_tax_snapshot_manifest_chunks_ibfk_1": "(supplier_id, manifest_id) -> nonprofit_tax_snapshot_manifests (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_snapshot_manifest_chunks_ibfk_2": "(supplier_id, chunk_id) -> nonprofit_tax_snapshot_chunks (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, manifest_id) -> nonprofit_tax_snapshot_manifests (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, chunk_id) -> nonprofit_tax_snapshot_chunks (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": []
         },
@@ -11913,8 +11915,8 @@
                 "uq_ntsm_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "nonprofit_tax_snapshot_manifests_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_snapshot_manifests_ibfk_2": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "header_json": "json_valid(`header_json`)"
@@ -11940,7 +11942,7 @@
                 "uq_ntsec_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "nonprofit_tax_source_evidence_chunks_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`evidence_kind` in ('funding_reference','funding_history')",
@@ -11964,8 +11966,8 @@
                 "ix_ntsemc_chunk": "BTREE (supplier_id, chunk_id)"
             },
             "foreign_keys": {
-                "nonprofit_tax_source_evidence_manifest_chunks_ibfk_1": "(supplier_id, manifest_id) -> nonprofit_tax_source_evidence_manifests (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_source_evidence_manifest_chunks_ibfk_2": "(supplier_id, chunk_id) -> nonprofit_tax_source_evidence_chunks (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, manifest_id) -> nonprofit_tax_source_evidence_manifests (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, chunk_id) -> nonprofit_tax_source_evidence_chunks (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": []
         },
@@ -11993,8 +11995,8 @@
                 "uq_ntsem_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "nonprofit_tax_source_evidence_manifests_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "nonprofit_tax_source_evidence_manifests_ibfk_2": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`evidence_kind` in ('funding_reference','funding_history')",
@@ -21691,7 +21693,7 @@
                 "employment_id": "bigint(20) unsigned NOT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "input_hash": "char(64) NOT NULL",
-                "input_json": "longtext /*M!100301 COMPRESSED*/ NOT NULL DEFAULT ''",
+                "input_json": "longtext /*M!100301 COMPRESSED*/ NOT NULL",
                 "period_start": "date NOT NULL",
                 "result_hash": "char(64) NULL DEFAULT NULL",
                 "result_json": "longtext /*M!100301 COMPRESSED*/ NULL DEFAULT NULL",
@@ -21839,7 +21841,7 @@
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "idempotency_key_hash": "binary(32) NOT NULL",
                 "input_snapshot_hash": "char(64) NOT NULL",
-                "input_snapshot_json": "longtext /*M!100301 COMPRESSED*/ NOT NULL DEFAULT ''",
+                "input_snapshot_json": "longtext /*M!100301 COMPRESSED*/ NOT NULL",
                 "previous_revision_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "result_snapshot_hash": "char(64) NULL DEFAULT NULL",
                 "result_snapshot_json": "longtext /*M!100301 COMPRESSED*/ NULL DEFAULT NULL",
@@ -22508,9 +22510,9 @@
                 "employee_id": "bigint(20) unsigned NOT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "input_snapshot_hash": "char(64) NOT NULL",
-                "input_snapshot_json": "longtext /*M!100301 COMPRESSED*/ NOT NULL DEFAULT ''",
+                "input_snapshot_json": "longtext /*M!100301 COMPRESSED*/ NOT NULL",
                 "result_snapshot_hash": "char(64) NOT NULL",
-                "result_snapshot_json": "longtext /*M!100301 COMPRESSED*/ NOT NULL DEFAULT ''",
+                "result_snapshot_json": "longtext /*M!100301 COMPRESSED*/ NOT NULL",
                 "result_status": "enum('calculated','manual_review','error') NOT NULL",
                 "revision_id": "bigint(20) unsigned NOT NULL",
                 "statutory_result_id": "bigint(20) unsigned NOT NULL",
@@ -22545,10 +22547,10 @@
                 "employment_id": "bigint(20) unsigned NOT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "input_snapshot_hash": "char(64) NOT NULL",
-                "input_snapshot_json": "longtext /*M!100301 COMPRESSED*/ NOT NULL DEFAULT ''",
+                "input_snapshot_json": "longtext /*M!100301 COMPRESSED*/ NOT NULL",
                 "person_result_id": "bigint(20) unsigned NOT NULL",
                 "result_snapshot_hash": "char(64) NOT NULL",
-                "result_snapshot_json": "longtext /*M!100301 COMPRESSED*/ NOT NULL DEFAULT ''",
+                "result_snapshot_json": "longtext /*M!100301 COMPRESSED*/ NOT NULL",
                 "result_status": "enum('calculated','manual_review','error') NOT NULL",
                 "revision_id": "bigint(20) unsigned NOT NULL",
                 "statutory_result_id": "bigint(20) unsigned NOT NULL",
@@ -22583,10 +22585,10 @@
                 "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "input_snapshot_hash": "char(64) NOT NULL",
-                "input_snapshot_json": "longtext /*M!100301 COMPRESSED*/ NOT NULL DEFAULT ''",
+                "input_snapshot_json": "longtext /*M!100301 COMPRESSED*/ NOT NULL",
                 "result_set_hash": "char(64) NOT NULL",
                 "result_snapshot_hash": "char(64) NOT NULL",
-                "result_snapshot_json": "longtext /*M!100301 COMPRESSED*/ NOT NULL DEFAULT ''",
+                "result_snapshot_json": "longtext /*M!100301 COMPRESSED*/ NOT NULL",
                 "result_status": "enum('calculated','manual_review','error') NOT NULL",
                 "revision_id": "bigint(20) unsigned NOT NULL",
                 "ruleset_hash": "char(64) NOT NULL",
@@ -24693,7 +24695,7 @@
                 "uq_procurement_budget": "UNIQUE BTREE (supplier_id, period, dimension_id)"
             },
             "foreign_keys": {
-                "procurement_budgets_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": []
         },
@@ -24717,7 +24719,7 @@
                 "idx_procurement_history": "BTREE (supplier_id, document_id, id)"
             },
             "foreign_keys": {
-                "procurement_changes_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": {
                 "snapshot": "json_valid(`snapshot`)"
@@ -24766,7 +24768,7 @@
                 "uq_procurement_stock": "UNIQUE BTREE (supplier_id, purchase_order_id)"
             },
             "foreign_keys": {
-                "procurement_documents_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": []
         },
@@ -24802,7 +24804,7 @@
                 "uq_procurement_line": "UNIQUE BTREE (supplier_id, document_id, line_no)"
             },
             "foreign_keys": {
-                "procurement_lines_ibfk_1": "(supplier_id, document_id) -> procurement_documents (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "1": "(supplier_id, document_id) -> procurement_documents (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": {
                 "dimension_ids": "json_valid(`dimension_ids`)"
@@ -24829,7 +24831,7 @@
                 "PRIMARY": "UNIQUE BTREE (supplier_id)"
             },
             "foreign_keys": {
-                "procurement_settings_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": []
         },
@@ -24863,9 +24865,9 @@
                 "warehouse_id": "BTREE (warehouse_id)"
             },
             "foreign_keys": {
-                "product_assemblies_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
-                "product_assemblies_ibfk_2": "(stock_item_id) -> stock_items (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "product_assemblies_ibfk_3": "(warehouse_id) -> warehouses (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "2": "(stock_item_id) -> stock_items (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(warehouse_id) -> warehouses (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "components_json": "json_valid(`components_json`)",
@@ -24963,7 +24965,7 @@
                 "uq_product_set_revision": "UNIQUE BTREE (supplier_id, stock_item_id, row_version)"
             },
             "foreign_keys": {
-                "product_set_revisions_ibfk_1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": {
                 "definition_json": "json_valid(`definition_json`)"
@@ -24986,8 +24988,8 @@
                 "idx_product_sets_supplier": "BTREE (supplier_id, stock_item_id)"
             },
             "foreign_keys": {
-                "product_sets_ibfk_1": "(stock_item_id) -> stock_items (id) ON UPDATE RESTRICT ON DELETE CASCADE",
-                "product_sets_ibfk_2": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+                "1": "(stock_item_id) -> stock_items (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "2": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": {
                 "definition_json": "json_valid(`definition_json`)"
@@ -25321,7 +25323,7 @@
                 "ix_funding_claim_source": "BTREE (supplier_id, source_kind, source_id, claim_role)"
             },
             "foreign_keys": {
-                "property_funding_claims_ibfk_1": "(supplier_id, operation_id) -> property_funding_operations (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, operation_id) -> property_funding_operations (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`amount_cents` > 0"
@@ -25350,8 +25352,8 @@
                 "uq_funding_effect_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "property_funding_effects_ibfk_1": "(supplier_id, operation_id) -> property_funding_operations (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_funding_effects_ibfk_2": "(supplier_id, unit_id) -> property_objects (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, operation_id) -> property_funding_operations (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, unit_id) -> property_objects (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`amount_cents` <> 0",
@@ -25371,7 +25373,7 @@
                 "PRIMARY": "UNIQUE BTREE (supplier_id, house_id)"
             },
             "foreign_keys": {
-                "property_funding_heads_ibfk_1": "(supplier_id, house_id) -> property_objects (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, house_id) -> property_objects (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": []
         },
@@ -25410,10 +25412,10 @@
                 "uq_funding_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "property_funding_operations_ibfk_1": "(supplier_id, house_id) -> property_objects (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_funding_operations_ibfk_2": "(supplier_id, reversal_of) -> property_funding_operations (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_funding_operations_ibfk_3": "(journal_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_funding_operations_ibfk_4": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, house_id) -> property_objects (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, reversal_of) -> property_funding_operations (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(journal_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "4": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`kind` in ('draw','income','transfer','payout','reverse')",
@@ -25929,9 +25931,9 @@
                 "uq_lifecycle_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "property_service_lifecycle_cases_ibfk_1": "(supplier_id, unit_id) -> property_objects (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_lifecycle_cases_ibfk_2": "(supplier_id, service_id) -> property_objects (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_lifecycle_cases_ibfk_3": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, unit_id) -> property_objects (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, service_id) -> property_objects (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`period_from` <= `period_to`",
@@ -25955,8 +25957,8 @@
                 "supplier_id": "BTREE (supplier_id, event_id)"
             },
             "foreign_keys": {
-                "property_service_lifecycle_claims_ibfk_1": "(supplier_id, event_id) -> property_service_lifecycle_events (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_lifecycle_claims_ibfk_2": "(line_id) -> journal_entry_lines (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, event_id) -> property_service_lifecycle_events (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(line_id) -> journal_entry_lines (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": []
         },
@@ -25979,8 +25981,8 @@
                 "supplier_id": "BTREE (supplier_id, case_id)"
             },
             "foreign_keys": {
-                "property_service_lifecycle_commands_ibfk_1": "(supplier_id, case_id) -> property_service_lifecycle_cases (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_lifecycle_commands_ibfk_2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, case_id) -> property_service_lifecycle_cases (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "response_json": "json_valid(`response_json`)"
@@ -26009,8 +26011,8 @@
                 "uq_lifecycle_event_key": "UNIQUE BTREE (supplier_id, case_id, event_key)"
             },
             "foreign_keys": {
-                "property_service_lifecycle_events_ibfk_1": "(supplier_id, case_id) -> property_service_lifecycle_cases (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_lifecycle_events_ibfk_2": "(journal_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, case_id) -> property_service_lifecycle_cases (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(journal_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "receipt_json": "`receipt_json` is null or json_valid(`receipt_json`)",
@@ -26080,12 +26082,12 @@
                 "uq_service_application_token": "UNIQUE BTREE (supplier_id, idempotency_key)"
             },
             "foreign_keys": {
-                "fk_service_application_request": "(supplier_id, request_id) -> property_service_settlement_requests (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlement_applications_ibfk_1": "(supplier_id, document_id) -> property_service_settlements (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlement_applications_ibfk_2": "(supplier_id, reversal_of) -> property_service_settlement_applications (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlement_applications_ibfk_3": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlement_applications_ibfk_4": "(supplier_id, journal_entry_id) -> journal_entries (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlement_applications_ibfk_5": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, document_id) -> property_service_settlements (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, reversal_of) -> property_service_settlement_applications (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(supplier_id, period_id) -> accounting_periods (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "4": "(supplier_id, journal_entry_id) -> journal_entries (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "5": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "fk_service_application_request": "(supplier_id, request_id) -> property_service_settlement_requests (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "receipt_json": "json_valid(`receipt_json`)"
@@ -26157,11 +26159,11 @@
                 "uq_service_effect_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {
-                "property_service_settlement_effects_ibfk_1": "(supplier_id, application_id) -> property_service_settlement_applications (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlement_effects_ibfk_2": "(supplier_id, debt_id) -> unit_payment_debts (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlement_effects_ibfk_3": "(supplier_id, charge_line_id) -> unit_charge_lines (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlement_effects_ibfk_4": "(supplier_id, opening_component_id) -> property_opening_components (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlement_effects_ibfk_5": "(supplier_id, allocation_id) -> unit_payment_allocations (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, application_id) -> property_service_settlement_applications (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, debt_id) -> unit_payment_debts (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(supplier_id, charge_line_id) -> unit_charge_lines (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "4": "(supplier_id, opening_component_id) -> property_opening_components (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "5": "(supplier_id, allocation_id) -> unit_payment_allocations (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`amount_cents` > 0 and `kind` in ('advance_applied','claim_reduction','allocation_relief','opening_paid_credit','new_claim')",
@@ -26184,8 +26186,8 @@
                 "supplier_id": "BTREE (supplier_id, application_id)"
             },
             "foreign_keys": {
-                "property_service_settlement_heads_ibfk_1": "(supplier_id, document_id) -> property_service_settlements (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlement_heads_ibfk_2": "(supplier_id, application_id) -> property_service_settlement_applications (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, document_id) -> property_service_settlements (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, application_id) -> property_service_settlement_applications (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": []
         },
@@ -26244,11 +26246,11 @@
                 "supplier_id_4": "BTREE (supplier_id, debt_id)"
             },
             "foreign_keys": {
-                "property_service_settlement_origins_ibfk_1": "(supplier_id, document_id) -> property_service_settlements (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlement_origins_ibfk_2": "(supplier_id, charge_line_id) -> unit_charge_lines (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlement_origins_ibfk_3": "(supplier_id, opening_component_id) -> property_opening_components (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlement_origins_ibfk_4": "(supplier_id, opening_advance_component_id) -> property_opening_components (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlement_origins_ibfk_5": "(supplier_id, debt_id) -> unit_payment_debts (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, document_id) -> property_service_settlements (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, charge_line_id) -> unit_charge_lines (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(supplier_id, opening_component_id) -> property_opening_components (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "4": "(supplier_id, opening_advance_component_id) -> property_opening_components (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "5": "(supplier_id, debt_id) -> unit_payment_debts (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`charge_line_id` is not null and `opening_component_id` is null and `opening_advance_component_id` is null and `debt_id` is not null or `charge_line_id` is null and `opening_component_id` is not null and `opening_advance_component_id` is not null"
@@ -26281,9 +26283,9 @@
                 "uq_service_request_token": "UNIQUE BTREE (supplier_id, idempotency_key)"
             },
             "foreign_keys": {
-                "property_service_settlement_requests_ibfk_1": "(supplier_id, document_id) -> property_service_settlements (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlement_requests_ibfk_2": "(supplier_id, reversal_of) -> property_service_settlement_applications (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlement_requests_ibfk_3": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, document_id) -> property_service_settlements (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, reversal_of) -> property_service_settlement_applications (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "preview_json": "json_valid(`preview_json`)",
@@ -26323,11 +26325,11 @@
                 "uq_service_settlement_token": "UNIQUE BTREE (supplier_id, idempotency_key)"
             },
             "foreign_keys": {
-                "fk_service_settlement_cost": "(cost_line_id) -> journal_entry_lines (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlements_ibfk_1": "(supplier_id, unit_id) -> property_objects (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlements_ibfk_2": "(supplier_id, service_id) -> property_objects (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlements_ibfk_3": "(supplier_id, previous_id) -> property_service_settlements (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
-                "property_service_settlements_ibfk_4": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+                "1": "(supplier_id, unit_id) -> property_objects (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "2": "(supplier_id, service_id) -> property_objects (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "3": "(supplier_id, previous_id) -> property_service_settlements (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "4": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "fk_service_settlement_cost": "(cost_line_id) -> journal_entry_lines (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
                 "CONSTRAINT_1": "`revision_no` > 0",

@@ -6,6 +6,12 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
+use MyInvoice\Repository\JointAllocationKeyRepository;
+use MyInvoice\Repository\JournalEntryRepository;
+use MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter;
+use MyInvoice\Service\Accounting\Allocation\JointAllocationPreviewService;
+use MyInvoice\Service\Accounting\Allocation\JointAllocationService;
+use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingClaims;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingDimensionClaims;
@@ -36,6 +42,8 @@ trait FundingDimensionFixture
     private array $types = [];
     /** @var array<string,int> hodnota podle kódu */
     private array $values = [];
+    /** Klíč společné alokace. */
+    private int $key;
 
     private function openFixture(): void
     {
@@ -98,6 +106,59 @@ trait FundingDimensionFixture
         $db = $this->c->get(Connection::class);
         $property = new \ReflectionProperty(Connection::class, 'pdo');
         $property->setValue($db, $broken);
+        try {
+            $work();
+        } finally {
+            $property->setValue($db, $this->pdo);
+        }
+    }
+
+    /** Spojení, které snímek čtení jen zapisuje do `$log`; dotaz mimo snímek zapíše jako „mimo snímek“. */
+    private function withSnapshotLog(\ArrayObject $log, callable $work): void
+    {
+        $logged = new class($this->pdo, $log) extends \PDO {
+            private bool $open = false;
+
+            public function __construct(private readonly \PDO $inner, private readonly \ArrayObject $log) {}
+
+            public function prepare(string $query, array $options = []): \PDOStatement|false
+            {
+                if (!$this->open) $this->log[] = 'mimo snímek';
+                return $this->inner->prepare($query, $options);
+            }
+
+            public function query(string $query, ?int $fetchMode = null, mixed ...$args): \PDOStatement|false
+            {
+                if (!$this->open) $this->log[] = 'mimo snímek';
+                return $fetchMode === null ? $this->inner->query($query) : $this->inner->query($query, $fetchMode, ...$args);
+            }
+
+            public function exec(string $statement): int|false
+            {
+                $this->log[] = $statement;
+                if (str_starts_with($statement, 'START')) $this->open = true;
+                return 0;
+            }
+
+            public function inTransaction(): bool
+            {
+                return $this->open;
+            }
+
+            public function commit(): bool
+            {
+                $this->open = false;
+                return true;
+            }
+
+            public function rollBack(): bool
+            {
+                return $this->commit();
+            }
+        };
+        $db = $this->c->get(Connection::class);
+        $property = new \ReflectionProperty(Connection::class, 'pdo');
+        $property->setValue($db, $logged);
         try {
             $work();
         } finally {
@@ -196,6 +257,43 @@ trait FundingDimensionFixture
         return $this->c->get(PostingService::class)->reverse($this->supplier, $entry, ['entry_date' => $date, 'user_id' => $this->actor, 'posted_by' => $this->actor]);
     }
 
+    /** Společná alokace 3 : 2; cíle dostanou hodnotu A. @param list<int> $lines @return int dávka */
+    private function share(array $lines, string $date): int
+    {
+        $db = $this->c->get(Connection::class);
+        $catalog = $this->c->get(SystemDimensionCatalog::class)->ensureForFramework($this->supplier, '2026-01-01');
+        if (!isset($this->key)) {
+            $this->pdo->prepare('INSERT INTO dimension_values(type_id, supplier_id, code, name) VALUES (?, ?, ?, ?)')->execute([$catalog['activity_kind']['id'], $this->supplier, 'SYN', 'Synthetic activity']);
+            $axes = ['activity_kind' => (int) $this->pdo->lastInsertId(), 'tax_regime' => $catalog['tax_regime']['values']['subject']];
+            $this->key = (new JointAllocationKeyRepository($db))->create($this->supplier, 'SYN', 'Synthetic key', ['valid_from' => '2026-01-01', 'valid_to' => '2028-01-01', 'basis' => 'fixed', 'explanation' => 'Synthetic key', 'cells' => [
+                ['activity' => $catalog['activity']['values']['main'], 'weight' => '3'] + $axes, ['activity' => $catalog['activity']['values']['economic'], 'weight' => '2'] + $axes]])['id'];
+        }
+        $preview = (new JointAllocationPreviewService($db))->preview($this->supplier, $this->key, $date, $lines);
+        $batch = (new JointAllocationService($db, new JointAllocationJournalAdapter($this->c->get(JournalEntryRepository::class))))->apply($this->supplier, ['key_version_id' => $this->key, 'target_date' => $date,
+            'source_line_ids' => $lines, 'preview_hash' => $preview['preview_hash'], 'idempotency_key' => 'synthetic-' . bin2hex(random_bytes(6)), 'reason' => 'Synthetic allocation']);
+        $q = $this->pdo->prepare('SELECT l.id FROM journal_entry_lines l JOIN joint_allocation_batches b ON b.journal_entry_id = l.entry_id WHERE b.id = ?');
+        $q->execute([$batch['id']]);
+        foreach ($q->fetchAll(\PDO::FETCH_COLUMN) as $id) {
+            $this->pdo->prepare("INSERT IGNORE INTO journal_entry_line_dimensions(supplier_id, line_id, dimension_type_id, dimension_value_id, assignment_origin) VALUES (?, ?, ?, ?, 'explicit')")->execute([$this->supplier, $id, $this->types['akce'], $this->values['A']]);
+        }        return (int) $batch['id'];
+    }
+
+    /** Zrušení alokace; do dalšího období ho dnes aplikace nepustí, starší data ho tam ale mít mohou. */
+    private function unshare(int $batch, string $date): void
+    {
+        $within = min($date, '2026-12-31');
+        (new JointAllocationService($this->c->get(Connection::class), new JointAllocationJournalAdapter($this->c->get(JournalEntryRepository::class))))->cancel($this->supplier, ['batch_id' => $batch, 'target_date' => $within, 'reason' => 'Synthetic cancellation', 'idempotency_key' => 'cancel-' . $batch]);
+        if ($within === $date) return;
+        $this->pdo->prepare('UPDATE journal_entries e JOIN joint_allocation_cancellations c ON c.reversal_entry_id = e.id SET e.entry_date = ?, e.period_id = ? WHERE c.batch_id = ?')->execute([$date, $this->periods[(int) substr($date, 0, 4)], $batch]);
+        $this->pdo->prepare('UPDATE joint_allocation_cancellations SET target_date = ? WHERE batch_id = ?')->execute([$date, $batch]);
+    }
+
+    /** Zápis odpojený od dokladu, jak ho nechá oprava pod měkkým zámkem. */
+    private function detach(int $entry): void
+    {
+        $this->pdo->prepare('UPDATE journal_entries SET source_id = NULL WHERE id = ?')->execute([$entry]);
+    }
+
     private function setPeriodStatus(int $year, string $status): void
     {
         $this->pdo->prepare('UPDATE accounting_periods SET status = ? WHERE id = ?')->execute([$status, $this->periods[$year]]);
@@ -250,7 +348,7 @@ trait FundingDimensionFixture
                 ksort($rows);
                 return $rows;
             };
-            self::assertSame($sort($detail['groups']), $sort(array_map(static fn(array $row): array => array_diff_key($row, ['source_id' => 0]), $claims)));
+            self::assertSame($sort($detail['groups']), $sort(array_map(static fn(array $row): array => array_diff_key($row, ['source_id' => 0, 'document_entries' => 0]), $claims)));
         }
         return $totals['dimension'];
     }

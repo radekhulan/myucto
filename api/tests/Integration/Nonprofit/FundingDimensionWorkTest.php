@@ -10,6 +10,7 @@ use MyInvoice\Repository\DimensionRepository;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Security\RoutePermissionMap;
 use MyInvoice\Service\Accounting\AccountingPeriodDeletion;
+use MyInvoice\Service\Accounting\ChartAccountUsage;
 use MyInvoice\Service\Accounting\Dimension\DimensionException;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
 use MyInvoice\Service\Accounting\Funding\CostCorrections;
@@ -290,9 +291,11 @@ final class FundingDimensionWorkTest extends TestCase
         };
         $plain = $this->plain();
         $costs = [];
-        for ($i = 0; $i < 45; ++$i) {
-            $kind = mt_rand(0, 9);
-            $invoice = $kind < 6 ? $this->invoice() : null;
+        // Každý druh aspoň dvakrát, zbytek náhodně.
+        $kinds = [...range(0, 13), ...range(0, 13)];
+        for ($i = 0; $i < 60; ++$i) {
+            $kind = $kinds[$i] ?? mt_rand(0, 13);
+            $invoice = $kind < 6 || $kind > 9 ? $this->invoice() : null;
             [$entry, $ids] = $this->post($lines(), $when = $date(), $invoice === null ? $pick([['manual', null], ['cash', 5000000 + $i]]) : ['purchase_invoice', $invoice]);
             $later = static fn(): string => mt_rand(0, 4) === 0 ? $date(1, 2027) : max($when, $date(6));
             if ($kind === 0) $this->post($lines(-1), $later(), ['purchase_invoice', $this->invoice($invoice)]);
@@ -305,6 +308,21 @@ final class FundingDimensionWorkTest extends TestCase
             } elseif ($kind === 6) $this->post($lines(-1), $date(), $pick([['manual', null], ['purchase_invoice', $this->invoice()]]));
             elseif ($kind === 7) $this->internal($entry);
             elseif ($kind === 8) $this->reverse($entry, $later());
+            elseif ($kind === 10) {
+                // Oprava pod měkkým zámkem: storno, odpojení a nové zaúčtování.
+                $this->reverse($entry, $later());
+                $this->detach($entry);
+                $this->post($lines(), '2026-12-29', ['purchase_invoice', $invoice]);
+            } elseif ($kind === 11) {
+                // Společná alokace, většinou zrušená, v témže nebo v dalším období.
+                [, [$shared]] = $this->post([['518', mt_rand(1000, 90000) / 100, $pick([['A'], ['A', 'S'], ['B', 'T']])]], $when, ['purchase_invoice', $this->invoice()]);
+                $batch = $this->share([$shared], '2026-12-30');
+                if ($i !== 11) $this->unshare($batch, $i === 25 || mt_rand(0, 1) ? '2027-01-20' : '2026-12-31');
+            } elseif ($kind === 12) $this->post([['501', -mt_rand(1, 5000) / 100, $pick($dimensions)]], $later(), ['purchase_invoice', $this->invoice($invoice)]);
+            elseif ($kind === 13) {
+                $chain = $entry;
+                for ($step = mt_rand(2, 4); $step > 0; --$step) $chain = $this->reverse($chain, $step === 1 ? $later() : max($when, '2026-12-28'));
+            }
             else $costs[] = $ids[0];
         }
         $this->pdo->prepare("INSERT INTO cost_centers(supplier_id, code, name) VALUES (?, 'S', 'Synthetic S')")->execute([$this->supplier]);
@@ -457,6 +475,105 @@ final class FundingDimensionWorkTest extends TestCase
         $check(720.0, 0.0);
     }
 
+    /** A21, R29: v soupisce, balíčku i seznamu pro J6 je doklad jednou, i po odpojení zápisu, dobropisu na jiném účtu, zrušené alokaci a vypořádání. */
+    public function testDocumentListKeepsWholeDocuments(): void
+    {
+        $source = $this->grant();
+        $selection = ['basis' => FundingDocumentPackageSource::WORK, 'period_id' => $this->periods[2026], 'source_id' => $source];
+        $period = ['id' => $this->periods[2026], 'starts_on' => '2026-01-01', 'ends_on' => '2026-12-31'];
+        $check = function (array $expected, int $outside = 0) use ($source, $selection, $period): array {
+            foreach ([$this->c->get(FundingDocumentListService::class)->work($this->supplier, $this->periods[2026], $source), $this->c->get(FundingDocumentPackageSource::class)->documentList($this->supplier, $selection, null, 100)] as $list) {
+                self::assertEqualsCanonicalizing($expected, array_map(static fn(array $d): float => (float) $d['amount'], $list['documents']));
+                self::assertCount($outside, array_filter($list['documents'], static fn(array $d): bool => in_array('Doklad má storno nebo opravu, která není mezi vazbami zdroje', $d['checks'], true)));
+            }
+            $claims = array_column(iterator_to_array($this->c->get(FundingClaims::class)->handover($this->supplier, $period, [$source])['claims'], false), 'claimed_cents');
+            self::assertEquals(array_sum($expected), array_sum($claims) / 100);
+            return $list;
+        };
+        // Doklad po opravě pod měkkým zámkem.
+        $invoice = $this->invoice();
+        [$old] = $this->post([['518', 1000, ['A']]], '2026-06-01', ['purchase_invoice', $invoice]);
+        $this->reverse($old, '2026-06-20');
+        $this->detach($old);
+        $this->post([['518', 900, ['A']]], '2026-06-21', ['purchase_invoice', $invoice]);
+        $list = $check([900.0]);
+        self::assertSame(['purchase_invoice', $invoice], [$list['documents'][0]['doc_kind'], (int) $list['documents'][0]['doc_id']]);
+        // Dobropis na jiném nákladovém účtu snižuje fakturu a v soupisce je s nulou.
+        $second = $this->invoice();
+        $this->post([['518', 500, ['A']]], '2026-06-02', ['purchase_invoice', $second]);
+        $this->post([['501', -100, ['A']]], '2026-06-25', ['purchase_invoice', $this->invoice($second)]);
+        $check([900.0, 400.0, 0.0]);
+        // Alokace zrušená až v dalším období.
+        [, [$line]] = $this->post([['518', 70, ['A']]], '2026-05-01', ['purchase_invoice', $this->invoice()]);
+        $this->unshare($this->share([$line], '2026-06-30'), '2027-02-10');
+        // Zrušení v dalším období částku nemění, soupiska na něj ale upozorní.
+        $list = $check([900.0, 400.0, 0.0, 70.0], 1);
+        // Pozdější oprava se v soupisce objeví, až ji vypořádání do částky promítne.
+        $before = count($list['documents']);
+        $this->post([['502', -30, ['A']]], '2027-02-01', ['purchase_invoice', $later = $this->invoice($invoice)]);
+        self::assertCount($before, $check([900.0, 400.0, 0.0, 70.0], 1)['documents']);
+        foreach ($this->detail($source)['groups'] as $group) if (isset($group['reasons']['later_correction'])) $this->settle($source, $group, ($group['closing_claimed_cents'] + $group['later_cents']) / 100);
+        $list = $check([870.0, 400.0, 0.0, 70.0, 0.0], 1);
+        $note = array_values(array_filter($list['documents'], static fn(array $d): bool => $d['doc_kind'] === 'purchase_invoice' && (int) $d['doc_id'] === $later))[0];
+        self::assertContains('Oprava z dalšího období, částku faktury snižuje její vypořádání', $note['checks']);
+    }
+
+    /** Zapnutí podmínek uvolní všechny vazby zdroje: historie se vejde do meze parametrů a počet dotazů neroste s počtem dokladů. */
+    public function testConversionOfManyLinksIsBatched(): void
+    {
+        $queries = [];
+        foreach (['A' => 10, 'B' => 100] as $value => $size) {
+            $source = $this->plain();
+            for ($i = 0; $i < $size; ++$i) {
+                [, [$line]] = $this->post([['518', 10, [$value]]], '2026-06-01', ['purchase_invoice', $this->invoice()]);
+                $this->allocate($source, $line, 5);
+            }
+            $count = fn(): int => array_sum(array_column($this->pdo->query("SHOW SESSION STATUS WHERE Variable_name IN ('Com_select', 'Com_insert', 'Com_update')")->fetchAll(\PDO::FETCH_ASSOC), 'Value'));
+            $before = $count();
+            $this->work->update($this->supplier, $this->periods[2026], $source, $this->input(['conditions' => $this->conditions([$value])]), 1, 'Synthetic', $this->actor);
+            $queries[] = $count() - $before;
+            self::assertSame($size * 500, $this->outcome($source)['claimed_cents']);
+            foreach ($this->pdo->query("SELECT id, row_version FROM nonprofit_funding_work_exceptions WHERE source_id = $source")->fetchAll(\PDO::FETCH_ASSOC) as $row) $this->remove(array_map(intval(...), $row));
+            $this->work->cancel($this->supplier, $this->periods[2026], $source, 2, 'Synthetic', $this->actor);
+        }
+        self::assertLessThanOrEqual($queries[0], $queries[1]);
+        $events = array_fill(0, 7000, ['source_updated', null, null, null, null]);
+        (new \ReflectionMethod(FundingWorkService::class, 'history'))->invoke($this->work, $this->supplier, $source, $events, null, $this->actor);
+        self::assertGreaterThanOrEqual(7000, (int) $this->pdo->query("SELECT COUNT(*) FROM nonprofit_funding_work_history WHERE source_id = $source")->fetchColumn());
+    }
+
+    /** Účet s ruční částkou je používaný: osnova ho nenabídne ke smazání a databáze smazání nepustí. */
+    public function testAccountWithManualAmountIsInUse(): void
+    {
+        [$entry, [$line]] = $this->post([['518', 100, ['A']]]);
+        $source = $this->grant();
+        $this->exception($source, $line, 40);
+        $this->pdo->prepare('DELETE FROM journal_entry_lines WHERE entry_id = ?')->execute([$entry]);
+        self::assertContains('ruční částky zdrojů financování', $this->c->get(ChartAccountUsage::class)->usages($this->supplier, $this->accounts['518'], '518'));
+        try {
+            $this->pdo->prepare('DELETE FROM chart_of_accounts WHERE id = ?')->execute([$this->accounts['518']]);
+            self::fail('Účet s ruční částkou nejde smazat.');
+        } catch (\PDOException $e) {
+            self::assertSame(1451, $e->errorInfo[1]);
+        }
+    }
+
+    /** Přehled, dávka i detail čtou z jednoho snímku; uložení po potvrzení náklady nepočítá. */
+    public function testReadsUseOneSnapshot(): void
+    {
+        $this->post([['518', 100, ['A']]]);
+        $source = $this->grant();
+        $log = new \ArrayObject();
+        $this->withSnapshotLog($log, function () use ($source): void {
+            $this->work->overview($this->supplier, $this->periods[2026]);
+            $this->work->sourceTotals($this->supplier, $this->periods[2026], [$source]);
+            $this->detail($source);
+            $this->work->costLinks($this->supplier, $this->periods[2026], $source, 10);
+        });
+        self::assertSame(array_fill(0, 4, 'START TRANSACTION READ ONLY'), array_values(array_filter($log->getArrayCopy(), static fn(string $sql): bool => str_starts_with($sql, 'START'))));
+        self::assertNotContains('mimo snímek', $log->getArrayCopy());
+    }
+
     /** A32: chyba databáze při dohledání oprav projde ven a neschová se za nečitelný doklad. */
     public function testDatabaseErrorIsNotReportedAsUnreadableDocument(): void
     {
@@ -519,7 +636,7 @@ final class FundingDimensionWorkTest extends TestCase
 
     /**
      * A28 (R17): počet dotazů nezávisí na počtu zdrojů. Smí růst jen s počtem dávek dohledávaných dokladů (po 500 dokladech),
-     * tady jedna; typy dimenzí se čtou jedním dotazem. 1 zdroj a 50 zdrojů s 50 různými podmínkami tak dají stejné číslo.
+     * tady jedna; typy dimenzí se čtou jedním dotazem. 2 zdroje a 50 zdrojů s 50 různými podmínkami tak dají stejné číslo.
      */
     public function testNumberOfQueriesDoesNotDependOnNumberOfSources(): void
     {
@@ -535,6 +652,8 @@ final class FundingDimensionWorkTest extends TestCase
             return (int) $this->pdo->query("SHOW SESSION STATUS LIKE 'Com_select'")->fetch(\PDO::FETCH_NUM)[1] - $before;
         };
         $first = $this->grant(['Q0'], ['S']);
+        // Druhý zdroj má doklad bez opravy, aby se i na začátku ověřovaly doklady rychlé cesty.
+        $this->grant(['Q49'], ['T']);
         $reads = [
             'přehled' => fn() => $this->work->overview($this->supplier, $this->periods[2026]),
             'dávka' => fn() => $this->work->sourceTotals($this->supplier, $this->periods[2026], [$first]),
@@ -542,13 +661,9 @@ final class FundingDimensionWorkTest extends TestCase
             'seznam pro J6' => fn() => iterator_to_array($this->claims()->claims([$first]), false),
         ];
         foreach ($reads as $read) $read();
-        $one = array_map($count, $reads);
-        for ($i = 1; $i < 50; ++$i) $this->grant(['Q' . $i], [['S'], ['T'], []][$i % 3]);
+        $two = array_map($count, $reads);
+        for ($i = 1; $i < 49; ++$i) $this->grant(['Q' . $i], [['S'], ['T'], []][$i % 3]);
         $many = array_map($count, $reads);
-        self::assertSame($one['přehled'], $many['přehled']);
-        self::assertSame($one['seznam pro J6'], $many['seznam pro J6']);
-        // Detail a dávka navíc čtou díly ostatních zdrojů na svých zápisech: řádky zápisů a jejich díly, po 5 000 zápisech.
-        self::assertSame($one['detail'] + 2, $many['detail']);
-        self::assertSame($one['dávka'] + 2, $many['dávka']);
+        self::assertSame($two, $many);
     }
 }
