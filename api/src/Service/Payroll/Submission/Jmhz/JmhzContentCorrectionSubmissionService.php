@@ -854,7 +854,7 @@ final readonly class JmhzContentCorrectionSubmissionService
         if (!$report->submittable()) {
             $findings = array_map(
                 static fn (JmhzControlFinding $finding): string
-                    => "kontrola {$finding->controlId} — {$finding->message}",
+                    => "kontrola {$finding->controlId}: {$finding->message}",
                 [...$report->blocking(), ...$report->coverageGaps()],
             );
             throw new JmhzXmlException(

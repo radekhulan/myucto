@@ -428,7 +428,7 @@ final class XmlzamCooperationFlowTest extends TestCase
         $caseId = $this->caseWithClaim($employeeId);
 
         $this->expectException(\DomainException::class);
-        $this->expectExceptionMessage('snapshot požadavku XMLZAM nelze bezpečně ověřit');
+        $this->expectExceptionMessage('podklad požadavku XMLZAM nelze bezpečně ověřit');
         $this->flow->preview($this->supplierId, 'test', $forgedRequestId, $caseId, ['2026-07']);
     }
 

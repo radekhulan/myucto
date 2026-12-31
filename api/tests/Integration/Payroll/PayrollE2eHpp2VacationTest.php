@@ -168,8 +168,8 @@ final class PayrollE2eHpp2VacationTest extends TestCase
         $whole = $this->requestAbsence($person['employment_id'], 'vacation', '2026-03-30', '2026-04-02', (int) $first['id']);
         self::assertSame(422, $whole->getStatusCode(), (string) $whole->getBody());
         $message = (string) ($this->json($whole)['error']['message'] ?? $this->json($whole)['message'] ?? '');
-        self::assertStringContainsString('2026-03-30 – 2026-03-31', $message, $message);
-        self::assertStringContainsString('2026-04-01 – 2026-04-02', $message, $message);
+        self::assertStringContainsString('30. 3. 2026 – 31. 3. 2026', $message, $message);
+        self::assertStringContainsString('1. 4. 2026 – 2. 4. 2026', $message, $message);
 
         $this->createApprovedAbsence($person['employment_id'], 'vacation', '2026-03-30', '2026-03-31', (int) $first['id']);
         self::assertSame(4_000_000, $this->materializeWage($person, '2026-03'));

@@ -2901,8 +2901,8 @@ final class EldpAnnualStatementBuilder
         bool $withoutAnySource,
     ): string {
         if (!$hasTakeover) {
-            return "Chybí schválená mzdová revize za {$label} — "
-                . 'bez ní nelze doložit dobu pojištění ani vyměřovací základ.';
+            return "Chybí schválená mzdová revize za {$label};"
+                . ' bez ní nelze doložit dobu pojištění ani vyměřovací základ.';
         }
         if ($withoutAnySource) {
             return "Za {$label} není ani schválená mzdová revize, ani převzatý mzdový měsíc; "

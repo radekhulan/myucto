@@ -1182,7 +1182,7 @@ final readonly class JmhzSubmissionBridgeService
     ): string {
         $parts = array_map(
             static fn (JmhzControlFinding $finding): string
-                => "kontrola {$finding->controlId} — {$finding->message}",
+                => "kontrola {$finding->controlId}: {$finding->message}",
             [...$report->blocking(), ...$report->coverageGaps()],
         );
 
