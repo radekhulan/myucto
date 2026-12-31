@@ -403,7 +403,8 @@ final class DocumentMergeServiceTest extends TestCase
             self::assertNull($result['files']['0001-X/a.pdf']['reason']);
             $this->clean($result);
         }
-        self::assertGreaterThanOrEqual($calls['krátký'] + 10, $calls['velký'], 'Během rozbalování jde úlohu zrušit.');
+        // Kolikrát se zrušení ověří, závisí i na velikosti dávek knihovny zlib; bez ověřování při rozbalování je rozdíl nulový.
+        self::assertGreaterThanOrEqual($calls['krátký'] + 5, $calls['velký'], 'Během rozbalování jde úlohu zrušit.');
         self::assertLessThan(150, $calls['velký']);
 
         $six = SyntheticPdf::build([''], objects: array_fill(500, 6, $stream), contents: '[500 0 R 501 0 R 502 0 R 503 0 R 504 0 R 505 0 R]');
@@ -981,7 +982,11 @@ final class DocumentMergeServiceTest extends TestCase
         $middle = strpos($fixed, "\xFF\x00", intdiv(strlen($fixed), 2));
         self::assertIsInt($middle);
         self::assertSame(['část obrázku, soubor je poškozený'], $this->single('a.jpg', substr_replace($fixed, "\xD9", $middle + 1, 1))['missing'], 'předčasný konec');
-        self::assertSame(['možná část obrázku, soubor není v pořádku'], $this->single('a.jpg', substr_replace($fixed, str_repeat("\0", 600), (int) strpos($fixed, "\xFF\xD3") + 2, 600))['missing'], 'vynulovaná data');
+        $zeroed = substr_replace($fixed, str_repeat("\0", 600), (int) strpos($fixed, "\xFF\xD3") + 2, 600);
+        self::assertSame(['možná část obrázku, soubor není v pořádku'], $this->single('a.jpg', $zeroed)['missing'], 'vynulovaná data');
+        // Nad stropem se obrázek nedekóduje a vloží se beze změny: takovou vadu nejde poznat, kopie ale nic neztratí a vypadá jako originál.
+        $file = $this->single('a.jpg', $zeroed, new DocumentMergeLimits(imagePixels: 1000));
+        self::assertSame([null, []], [$file['reason'], $file['missing']], 'vynulovaná data nad stropem');
         self::assertSame([], $this->single('a.jpg', $fixed)['missing'], 'zdravý soubor');
         $image = imagecreatetruecolor(320, 320);
         mt_srand(1);
@@ -1277,6 +1282,15 @@ final class DocumentMergeServiceTest extends TestCase
         self::assertCount(2, $result['parts']);
         self::assertStringContainsString('stejný soubor jako 0001-A/a.pdf, je jen tam (podklady-1.pdf)', $this->texts($result['parts'][1]['path'])[1]);
         self::assertSame([1, 2, 1], [$result['files']['0001-A/a.pdf']['part'], $result['files']['0002-B/b.pdf']['part'], $result['files']['0002-B/spolecny.pdf']['part']]);
+    }
+
+    /** Poškozenou fotku nesmí test výše přeskočit jako chybějící dekodér. */
+    public function testDamagedHeicIsNotAMissingDecoder(): void
+    {
+        $this->requireImagick();
+        $cut = substr((string) file_get_contents(dirname(__DIR__, 4) . '/Fixtures/Imaging/photo.heic'), 0, 300);
+        self::assertNull($this->heicError($cut));
+        self::assertSame(MergeSource::DAMAGED, $this->single('foto', $cut)['reason']);
     }
 
     /** Chybí-li dekodér, vrátí hlášení Imagicku. Jiná chyba čtení není vlastnost serveru a test má selhat. */
