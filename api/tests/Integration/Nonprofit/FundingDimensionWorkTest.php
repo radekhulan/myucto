@@ -497,6 +497,9 @@ final class FundingDimensionWorkTest extends TestCase
         $service = $this->c->get(FundingClaims::class);
         $period = ['id' => $this->periods[2026], 'starts_on' => '2026-01-01', 'ends_on' => '2026-12-31'];
         $list = $service->handover($this->supplier, $period, [$plain, $grant]);
+        $cancelled = $this->plain();
+        $this->work->cancel($this->supplier, $period['id'], $cancelled, 1, 'Synthetic', $this->actor);
+        foreach ([$cancelled, $grant + 100000] as $missing) $this->expectError(fn() => $service->fingerprints($this->supplier, $period, [$plain, $missing]), 'funding_work_not_found');
         self::assertSame([$grant => true, $plain => false], array_replace([$grant => null, $plain => null], array_column($list['sources'], 'dimension_based', 'id')));
         self::assertSame([['line_id' => $income, 'signed_cents' => 10000, 'date' => '2026-06-01', 'state' => 'ok', 'reason' => null, 'later' => false]], $list['sources'][$grant]['incomes']);
         $claims = array_column(iterator_to_array($list['claims'], false), null, 'source_id');

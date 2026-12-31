@@ -226,7 +226,7 @@ final class FundingClaims
      * Seznam nároků 1 až 50 zdrojů období pro převzetí do J6: hlavičky s výnosy a proud nároků po dávkách. Zdroj z dimenzí dává
      * nárok za doklad a účet, zdroj s vazbami za vazbu. Částky `closing_*` jsou bez vypořádání pozdějších oprav, ty bere J6.
      * Výnos s `later` je vypořádání dotace z dalšího období: do stavu ke konci období ani do fondu nepatří.
-     * Snímek ani transakci neotevírá; aby hlavičky a proud patřily k sobě, vlastní je volající.
+     * Chybějící nebo zrušený zdroj je chyba. Snímek ani transakci neotevírá; aby hlavičky a proud patřily k sobě, vlastní je volající.
      *
      * @param array{id:int,starts_on:string,ends_on:string} $period @param list<int> $ids
      * @return array{sources:array<int,array<string,mixed>>,claims:\Generator<int,array<string,mixed>>}
@@ -235,6 +235,8 @@ final class FundingClaims
     {
         if ($ids === [] || count($ids) > 50) throw new \InvalidArgumentException('Seznam nároků se čte pro 1 až 50 zdrojů.');
         $sources = $this->sources->rows($supplier, "s.period_id = ? AND s.status = 'active' AND s.id IN (" . implode(',', array_fill(0, count($ids), '?')) . ')', [$period['id'], ...$ids], $lock);
+        // Zdroj zrušený mezi náhledem a potvrzením nesmí ze seznamu zmizet tiše.
+        if (array_diff($ids, array_keys($sources)) !== []) throw new FundingWorkException('funding_work_not_found', 'Zdroj nebyl nalezen, nebo je zrušený.', 404);
         $fromDimensions = array_keys(array_filter($sources, FundingWorkSources::fromDimensions(...)));
         $dimension = $fromDimensions === [] ? null : $this->dimension($supplier, $period, $lock);
         $totals = $this->totals($supplier, $sources, $dimension);

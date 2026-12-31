@@ -229,10 +229,13 @@ final class FundingDimensionClaimsTest extends TestCase
     public function testUnlinkedCreditNoteWithSmallPositiveLineLowersTotal(): void
     {
         $this->post([['518', 1000, ['A']]], '2026-06-01', ['purchase_invoice', $this->invoice()]);
-        $this->post([['518', -500, ['A']], ['549', 0.40, ['A']]], '2026-06-10', ['purchase_invoice', $this->invoice()]);
+        $this->post([['518', -500, ['A']], ['549', 0.40, ['A']]], '2026-06-10', ['purchase_invoice', $invoice = $this->invoice()]);
         $source = $this->grant();
         self::assertSame([500.4, 500.4], array_map(floatval(...), $this->sums($source)));
         self::assertFalse($this->outcome($source)['blocked']);
+        // Doklad v součtu záporný nemá náklad, na který by se další dobropis omezil.
+        $this->post([['518', -100, ['A']]], '2026-06-20', ['purchase_invoice', $this->invoice($invoice)]);
+        self::assertSame([400.4, 400.4], array_map(floatval(...), $this->sums($source)));
     }
 
     /** Náklad přeúčtovaný interním dokladem na jinou akci patří nové akci, původní ho ztrácí. */
@@ -674,6 +677,7 @@ final class FundingDimensionClaimsTest extends TestCase
         self::assertSame([$before, $before], [$state(), $closing()]);
         // Předvyplnění vypořádání: o kolik klesne hrazeno i náklady akce, ještě než vypořádání existuje.
         self::assertSame([-400000, -400000], [$this->group($source)['later_cents'], $this->group($source)['later_action_cents']]);
+        self::assertSame([-400000], array_column(iterator_to_array($this->claims()->claims([$source]), false)[0]['later_lines'], 'action_share_cents'));
         $this->settle($source, $this->group($source), 6000);
         $settled = $this->group($source)['settlement'];
         $history = count($this->detail($source)['history']);
