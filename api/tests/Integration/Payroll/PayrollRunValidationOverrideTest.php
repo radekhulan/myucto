@@ -361,29 +361,30 @@ final class PayrollRunValidationOverrideTest extends TestCase
     }
 
     /**
-     * Registrace podaná v aplikaci (evidovaná povinnost REGZEC A1 k vztahu)
-     * varování umlčí i bez odškrtnutého checklistu. Povinnost se pozná podle
-     * téže reference, kterou zakládá podání registrace.
+     * Registraci nahradí jen odeslané ostré podání. Připravené, vrácené ani
+     * testovací podání ČSSZ nic neoznámilo a běh se musí dál ozývat.
      */
-    public function testAgreementWithRegistrationObligationIsNotWarnedAbout(): void
-    {
-        [, $employmentId] = $this->employment('SYN-DPP-OBL');
+    #[\PHPUnit\Framework\Attributes\DataProvider('registrationSubmissionStates')]
+    public function testOnlyDeliveredProductionRegistrationSilencesTheWarning(
+        string $environment,
+        string $status,
+        bool $expectedWarning,
+    ): void {
+        [, $employmentId] = $this->employment('SYN-REG-STATE');
         $this->pendingOnboardingChecklist($employmentId);
-        $this->db->pdo()->prepare(
-            'UPDATE payroll_employments SET relation_type = "dpp"
-              WHERE supplier_id = ? AND id = ?',
-        )->execute([$this->supplierId, $employmentId]);
         $this->db->pdo()->prepare(
             'INSERT INTO payroll_obligations
                 (supplier_id, environment, agenda_code, subject_type, subject_reference,
                  period_start, period_end, obligation_kind, preferred_channel, status,
                  source_event_type, source_event_reference, source_event_hash,
                  request_fingerprint, idempotency_key_hash)
-             VALUES (?, "production", "REGZEC25", "employment", ?, "2026-06-01", "2026-06-30",
-                     "regular", "vrep_apep", "open", ?, ?, ?, ?, ?)',
+             VALUES (?, ?, "REGZEC25", "employment", ?, "2026-06-01", "2026-06-30",
+                     "regular", "vrep_apep", ?, ?, ?, ?, ?, ?)',
         )->execute([
             $this->supplierId,
+            $environment,
             'payroll_employment:' . $employmentId,
+            $status,
             PayrollRegistrationSubmissionService::SOURCE_EVENT_TYPE,
             PayrollRegistrationSubmissionService::sourceEventReference($employmentId),
             str_repeat('a', 64),
@@ -394,13 +395,24 @@ final class PayrollRunValidationOverrideTest extends TestCase
 
         $codes = array_column(
             array_filter(
-                $this->requiresOverrideValidations((int) $locked['revision_id']),
+                $this->runs->validations($this->supplierId, (int) $locked['revision_id']),
                 static fn (array $row): bool => (int) $row['entity_id'] === $employmentId,
             ),
             'code',
         );
 
-        self::assertNotContains('employment_social_registration_missing', $codes);
+        self::assertSame($expectedWarning, in_array('employment_social_registration_missing', $codes, true));
+    }
+
+    /** @return iterable<string,array{string,string,bool}> */
+    public static function registrationSubmissionStates(): iterable
+    {
+        yield 'odeslané' => ['production', 'submitted', false];
+        yield 'přijaté' => ['production', 'fulfilled', false];
+        yield 'jen založené' => ['production', 'open', true];
+        yield 'jen připravené' => ['production', 'prepared', true];
+        yield 'vrácené' => ['production', 'manual_review', true];
+        yield 'přijaté testovacím prostředím' => ['test', 'fulfilled', true];
     }
 
     /** DPP registrovaná mimo aplikaci (odškrtnutý checklist) zůstává bez varování. */

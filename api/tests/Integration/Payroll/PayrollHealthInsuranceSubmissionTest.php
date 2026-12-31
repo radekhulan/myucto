@@ -1987,7 +1987,6 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
              VALUES (?, ?, "onboarding", "health_insurance_registration", "pending", "2026-03-09")',
         )->execute([$this->supplierId, $this->employmentId]);
         $itemId = (int) $this->db->pdo()->lastInsertId();
-        $this->service->registerPeriodObligations($this->supplierId, 'production', '2026-03');
 
         $employments = $this->container->get(\MyInvoice\Repository\Payroll\PayrollEmploymentRepository::class);
         $cardItem = function () use ($employments, $itemId): array {

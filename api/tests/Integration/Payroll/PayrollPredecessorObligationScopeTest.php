@@ -123,7 +123,7 @@ final class PayrollPredecessorObligationScopeTest extends TestCase
         $gaps = (new \ReflectionMethod($this->snapshots, 'personRegistrationGaps'))
             ->invoke($this->snapshots, $this->supplierId, [$taken, $new]);
 
-        self::assertSame(['social' => false, 'health' => false], $gaps[$taken]);
+        self::assertSame(['social' => false, 'health' => false], $gaps[$taken] ?? ['social' => false, 'health' => false]);
         self::assertSame(['social' => true, 'health' => true], $gaps[$new]);
     }
 

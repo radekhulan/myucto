@@ -450,6 +450,9 @@ final class Bootstrap
                     $c->get(
                         \MyInvoice\Service\Payroll\Time\Overtime\PayrollOvertimeLimitService::class,
                     ),
+                    $c->get(
+                        \MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationChecklistCoverage::class,
+                    ),
                 ),
             \MyInvoice\Service\Payroll\Time\Overtime\OvertimeLimitRules::class =>
                 fn (ContainerInterface $c) =>

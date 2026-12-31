@@ -16,14 +16,13 @@ use PDO;
  * vlastní podání nemá nikdy: událost se podává hromadným oznámením za měsíc
  * a pojišťovnu. Položka tak po odeslání HOZ zůstávala na kartě nesplněná,
  * zatímco Termíny i Měsíční přehled už o povinnosti mlčely. Pokrytí určuje
- * jediné pravidlo {@see HealthInsuranceSubmissionService::bulkNotifiedAmong()}
+ * jediné pravidlo {@see HealthInsuranceSubmissionService::bulkNotifiedInPeriods()}
  * (věty odeslaného XML); v SQL ho vyjádřit nejde, protože artefakt je
  * šifrovaný, proto se položky dorovnávají tady, za dotazem.
  *
- * Výkon: individuální povinnosti všech položek se načtou JEDNÍM dotazem
- * (po indexu firmy a předmětu `employment:{id}`) a pokrytí se zjišťuje jen
- * za měsíce, ve kterých nějaká nevyřízená položka je. Bez takové položky se
- * nesahá do databáze vůbec.
+ * Měsíce se berou z podaných oznámení, ne z evidence jednotlivých povinností:
+ * tu nikdo zakládat nemusí a bez ní by odeslané oznámení položku nesplnilo.
+ * Bez čekající položky ani bez podaného oznámení se XML nečte.
  *
  * Jako doklad checklistu platí jen ostré prostředí, stejně jako u SQL dokladu.
  */
@@ -65,30 +64,34 @@ final readonly class HealthBulkNotificationChecklistCoverage
             return [];
         }
 
-        $subjects = array_map(
-            static fn (int $employmentId): string => 'employment:' . $employmentId,
-            array_keys($wanted),
-        );
+        $placeholders = implode(',', array_fill(0, count($wanted), '?'));
         $statement = $this->db->pdo()->prepare(
-            'SELECT obligation.source_event_type, obligation.source_event_reference, obligation.period_start
+            'SELECT DISTINCT DATE_FORMAT(obligation.period_start, \'%Y-%m\')
                FROM payroll_obligations obligation
               WHERE obligation.supplier_id = ?
-                AND obligation.subject_type = \'employment\'
-                AND obligation.subject_reference IN (' . implode(',', array_fill(0, count($subjects), '?')) . ')
                 AND obligation.environment = \'production\'
+                AND obligation.agenda_code = ?
                 AND obligation.source_event_type = ?
-                AND obligation.status <> \'cancelled\'',
+                AND obligation.status <> \'cancelled\'
+                AND obligation.period_start >= (
+                      SELECT DATE_FORMAT(MIN(employment.start_date), \'%Y-%m-01\')
+                        FROM payroll_employments employment
+                       WHERE employment.supplier_id = ?
+                         AND employment.id IN (' . $placeholders . ')
+                    )',
         );
         $statement->execute([
             $supplierId,
-            ...$subjects,
-            HealthInsuranceSubmissionService::SOURCE_EVENT_NOTIFICATION,
+            HealthInsuranceSubmissionService::AGENDA_BULK_NOTIFICATION,
+            HealthInsuranceSubmissionService::SOURCE_EVENT_BULK_NOTIFICATION,
+            $supplierId,
+            ...array_keys($wanted),
         ]);
-        $obligations = $statement->fetchAll(PDO::FETCH_ASSOC);
-        if ($obligations === []) {
+        $periods = array_map(strval(...), $statement->fetchAll(PDO::FETCH_COLUMN));
+        if ($periods === []) {
             return [];
         }
-        $notified = ($this->notifications)()->bulkNotifiedAmong($supplierId, 'production', $obligations);
+        $notified = ($this->notifications)()->bulkNotifiedInPeriods($supplierId, 'production', $periods);
 
         $covered = [];
         foreach (array_keys($notified) as $reference) {

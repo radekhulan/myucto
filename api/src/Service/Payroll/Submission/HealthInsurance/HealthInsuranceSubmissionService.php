@@ -2317,10 +2317,25 @@ final readonly class HealthInsuranceSubmissionService
                 $periods[substr((string) $obligation['period_start'], 0, 7)] = true;
             }
         }
+        return $this->bulkNotifiedInPeriods(
+            $supplierId,
+            $environment,
+            array_map(strval(...), array_keys($periods)),
+        );
+    }
+
+    /**
+     * Oznámení pokrytá odeslanými hromadnými oznámeními daných měsíců.
+     *
+     * @param list<string> $periods RRRR-MM
+     * @return array<string,true> klíčem je `source_event_reference`
+     */
+    public function bulkNotifiedInPeriods(int $supplierId, string $environment, array $periods): array
+    {
         $covered = [];
-        foreach (array_keys($periods) as $period) {
+        foreach ($periods as $period) {
             try {
-                foreach ($this->bulkNotifiedDutyReferences($supplierId, $environment, (string) $period) as $reference) {
+                foreach ($this->bulkNotifiedDutyReferences($supplierId, $environment, $period) as $reference) {
                     $covered[$reference] = true;
                 }
             } catch (HealthNotificationException | \DomainException | \UnexpectedValueException) {
