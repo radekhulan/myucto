@@ -991,9 +991,16 @@ U uložených řádků může aplikace zobrazit návrh se zdrojem, jistotou a st
 po kliknutí na **Použít**, nejasný nebo rozporný návrh se sám neaplikuje. Ruční volba má přednost a u dobropisu se zachová
 věcný druh původního výdaje, při zaúčtování se pouze obrátí strany.
 
-**Účet jako minule.** Když dodavatel má aspoň tři zaúčtované doklady a z posledních deseti (přednostně za
-poslední dva roky) se aspoň 80 % zaúčtovalo na stejný nákladový účet, ukáže koncept nad položkami štítek
-**Jako minule: 518.003 · 7× z 8** (účet a počet dokladů). Tlačítko **Použít** doplní účet do položek, které
+**Účet jako minule.** Koncept ukáže nad položkami štítek **Jako minule: 518.003 · 7× z 8** (účet a počet dokladů),
+když účet plyne z dosavadního účtování firmy:
+
+1. Stejná hlavní položka od téhož dodavatele se aspoň dvakrát zaúčtovala vždy na stejný účet. Dodavatel, který
+   fakturuje zboží i služby, se tak rozliší podle položky. Čísla v textu (období, množství) se neporovnávají.
+2. Z posledních deseti dokladů dodavatele (přednostně za poslední dva roky) šlo aspoň 80 %, nejméně však tři, na stejný
+   účet, nebo se na něm shodly čtyři poslední doklady. U dodavatele se dvěma doklady stačí, když se shodují oba.
+3. Dodavatel je nový a stejná položka od jiných dodavatelů se aspoň třikrát zaúčtovala na jeden účet.
+
+Tlačítko **Použít** doplní účet do položek, které
 nemají vlastní účet ani návrh z pravidla. Pokud by položky bez účtu jinak spadly na výchozí účet (typicky 518) a
 dodavatel se dosud účtoval jinam, zobrazí se upozornění s tlačítkem **Opravit na …**, které chybu opraví jedním
 kliknutím. Výpočet je deterministický z vašeho deníku, AI se při něm nevolá. Stejnou historii dodavatele používá

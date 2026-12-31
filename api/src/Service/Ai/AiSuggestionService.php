@@ -339,8 +339,7 @@ final class AiSuggestionService
         }
         $vendorId = (int) ($invoice['vendor_id'] ?? 0);
         if ($vendorId > 0 && (string) ($invoice['document_kind'] ?? 'invoice') === 'invoice') {
-            $date = $invoice['tax_date'] ?? $invoice['issue_date'] ?? null;
-            if ($this->vendorHistory->forVendor($supplierId, $vendorId, $date !== null ? (string) $date : null, (int) $invoice['id']) !== null) {
+            if ($this->vendorHistory->forInvoice($supplierId, (int) $invoice['id']) !== null) {
                 return 'vendor_history';
             }
         }

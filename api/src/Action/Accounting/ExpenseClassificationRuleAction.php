@@ -351,7 +351,7 @@ final class ExpenseClassificationRuleAction
     private function vendorHistory(int $supplierId, int $id): ?array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT vendor_id, COALESCE(tax_date, issue_date) dt FROM purchase_invoices
+            'SELECT vendor_id FROM purchase_invoices
               WHERE id = ? AND supplier_id = ? AND document_kind = "invoice" AND COALESCE(is_fixed_asset, 0) = 0'
         );
         $stmt->execute([$id, $supplierId]);
@@ -359,8 +359,7 @@ final class ExpenseClassificationRuleAction
         if (!is_array($row) || (int) ($row['vendor_id'] ?? 0) <= 0) {
             return null;
         }
-        $date = $row['dt'] !== null ? (string) $row['dt'] : null;
-        return $this->history->forVendor($supplierId, (int) $row['vendor_id'], $date, $id);
+        return $this->history->forInvoice($supplierId, $id);
     }
 
     private function ownsPurchaseInvoice(int $supplierId, int $id): bool

@@ -178,6 +178,10 @@ final class AutomationRecommendationService
             $type = $purchase ? 'post_purchase' : 'post_invoice';
             $suggested = self::primaryAccount($lines, $purchase ? 'debit' : 'credit');
             $partner = $history[$supplierId][(int) ($row['partner_id'] ?? 0)] ?? null;
+            $usual = $purchase ? $this->vendorHistory->forInvoice($supplierId, $documentId) : null;
+            if ($usual !== null) {
+                $partner = ['account_code' => $usual['account_code'], 'count' => $usual['hits'], 'total' => $usual['total']];
+            }
             $confidence = self::postingConfidence($suggested, $partner, $previewError);
             $items[] = [
                 'id' => $type . ':' . $supplierId . ':' . $documentId,

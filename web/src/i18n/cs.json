@@ -29159,8 +29159,12 @@
     },
     "vendor_history": {
       "chip": "Jako minule: {account} · {hits}× z {total}",
-      "hint": "Účet z dříve zaúčtovaných dokladů tohoto dodavatele. Použije se jen na položky bez vlastního účtu a bez pravidla.",
-      "warning": "Položky by se zaúčtovaly na {fallback}, doklady tohoto dodavatele se ale dosud účtovaly na {account} ({hits}× z {total}).",
+      "hint_item": "Účet z dříve zaúčtovaných dokladů tohoto dodavatele se stejnou položkou. Použije se jen na položky bez vlastního účtu a bez pravidla.",
+      "hint_other_vendor": "Účet z dříve zaúčtovaných dokladů jiných dodavatelů se stejným textem položky. Použije se jen na položky bez vlastního účtu a bez pravidla.",
+      "hint_vendor": "Účet z dříve zaúčtovaných dokladů tohoto dodavatele. Použije se jen na položky bez vlastního účtu a bez pravidla.",
+      "warning_item": "Položky by se zaúčtovaly na {fallback}, stejná položka tohoto dodavatele se ale dosud účtovala na {account} ({hits}× z {total}).",
+      "warning_other_vendor": "Položky by se zaúčtovaly na {fallback}, stejná položka od jiných dodavatelů se ale dosud účtovala na {account} ({hits}× z {total}).",
+      "warning_vendor": "Položky by se zaúčtovaly na {fallback}, doklady tohoto dodavatele se ale dosud účtovaly na {account} ({hits}× z {total}).",
       "fix": "Opravit na {account}",
       "apply": "Použít",
       "dismiss": "Skrýt"

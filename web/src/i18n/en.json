@@ -29159,8 +29159,12 @@
     },
     "vendor_history": {
       "chip": "Same as before: {account} · {hits}× of {total}",
-      "hint": "Account taken from previously posted documents of this vendor. It is used only for items without their own account and without a rule.",
-      "warning": "The items would be posted to {fallback}, but documents of this vendor have so far been posted to {account} ({hits}× of {total}).",
+      "hint_item": "Account taken from previously posted documents of this vendor with the same item. It is used only for items without their own account and without a rule.",
+      "hint_other_vendor": "Account taken from previously posted documents of other vendors with the same item text. It is used only for items without their own account and without a rule.",
+      "hint_vendor": "Account taken from previously posted documents of this vendor. It is used only for items without their own account and without a rule.",
+      "warning_item": "The items would be posted to {fallback}, but the same item from this vendor has so far been posted to {account} ({hits}× of {total}).",
+      "warning_other_vendor": "The items would be posted to {fallback}, but the same item from other vendors has so far been posted to {account} ({hits}× of {total}).",
+      "warning_vendor": "The items would be posted to {fallback}, but documents of this vendor have so far been posted to {account} ({hits}× of {total}).",
       "fix": "Change to {account}",
       "apply": "Apply",
       "dismiss": "Hide"

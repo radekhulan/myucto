@@ -34,7 +34,7 @@ use Slim\Psr7\Response as Psr7Response;
 #[Group('integration')]
 final class BankStatementOwnershipSweepTest extends TestCase
 {
-    private const ACCOUNT   = '9990562288';
+    private const ACCOUNT   = '9990562299';
     private const BANK_CODE = '2010';
     private const FILE_NAME = '__TEST-SEC01B-vypis.gpc';
     private const GPC_BYTES = 'RAW GPC BYTES ROUND TWO';
