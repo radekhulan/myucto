@@ -140,13 +140,13 @@ final class PayrollE2ePodaniAnnualSettlementTest extends TestCase
         self::assertSame(216_300, $february[0]['advance_tax']);
         self::assertSame(4_000_000 - 284_000 - 180_000 - 216_300 + 467_400, $february[0]['net']);
         self::assertSame(8_000_000, $february[0]['annual_advance_base'], 'Roční základ 2027 po únoru: jen dvě mzdy po 40 000 Kč.');
-        // JMHZ za únor 2027 nese výsledek zúčtování (10320 až 10323), ale za
-        // období 2027 se zatím nesestaví: číselníky obcí a států 2027 nejsou
-        // vyhlášené. Příprava se zastaví na této blokaci (fail-closed).
+        // JMHZ za únor 2027 nese výsledek zúčtování (10320 až 10323). Číselník
+        // obcí a států únor pokrývá, příprava se zastaví jen na údajích, které
+        // tenhle scénář nezakládá.
         $preparation = $this->prepareJmhz($this->lastRevisionId, 'rz-jmhz-2027-02');
         self::assertSame(201, $preparation['status'], CanonicalJson::encode($preparation['body']));
         self::assertSame('blocked', $preparation['body']['readiness_status']);
-        self::assertContains(
+        self::assertNotContains(
             'jmhz_workplace_codebooks_not_published',
             array_column($preparation['body']['issues'] ?? [], 'code'),
             CanonicalJson::encode(array_column($preparation['body']['issues'] ?? [], 'code')),

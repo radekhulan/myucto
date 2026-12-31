@@ -14,8 +14,8 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Pracoviště v podmínkách vztahu účinných od 1. 2. 2027, kdy číselník obcí
- * a států na rok 2027 ještě nevyšel. Nevyhlášený číselník se neodhaduje, ale
+ * Pracoviště v podmínkách vztahu účinných v měsíci, na který připnutý
+ * číselník obcí a států ještě nesahá. Nevyhlášený číselník se neodhaduje, ale
  * kód, který není ani v posledním vyhlášeném, projít nesmí; správný kód projde
  * s varováním a bez provenience (pro období neověřeno).
  */
@@ -24,7 +24,7 @@ final class PayrollE2ePodaniWorkplace2027Test extends TestCase
 {
     public function testNonsenseCodesFrom2027AreRejectedAgainstLastPublishedCodebook(): void
     {
-        $terms = $this->terms('2027-02-15');
+        $terms = $this->terms('2027-09-15');
         $terms['jmhz_workplace_municipality_code'] = '123456';
         $terms['jmhz_workplace_country_code'] = 'CZ';
         try {
@@ -33,7 +33,7 @@ final class PayrollE2ePodaniWorkplace2027Test extends TestCase
         } catch (PayrollFieldValidationException $e) {
             self::assertSame('jmhz_workplace_municipality_code', $e->field);
             self::assertStringContainsString('není ani v posledním vyhlášeném číselníku obcí', $e->getMessage());
-            self::assertStringContainsString('31. 1. 2027', $e->getMessage());
+            self::assertStringContainsString('31. 8. 2027', $e->getMessage());
         }
 
         $terms['jmhz_workplace_municipality_code'] = '554782';
@@ -49,7 +49,7 @@ final class PayrollE2ePodaniWorkplace2027Test extends TestCase
 
     public function testValidCodeFrom2027IsSavedUnverifiedWithExplanation(): void
     {
-        $terms = $this->terms('2027-02-15');
+        $terms = $this->terms('2027-09-15');
         $terms['work_place'] = null;
         $terms['jmhz_workplace_municipality_code'] = '554782';
         $terms['jmhz_workplace_country_code'] = 'CZ';
@@ -62,8 +62,8 @@ final class PayrollE2ePodaniWorkplace2027Test extends TestCase
         // a kód státu", přestože obojí bylo vyplněné).
         self::assertSame('Hlavní město Praha', $result['work_place']);
         self::assertSame('554782', $result['jmhz_workplace_municipality_code']);
-        // Pro únor 2027 ověřené není: provenience se nezapíše a běh i příprava
-        // JMHZ pracoviště ověří znovu, jakmile aplikace číselník pro únor dostane.
+        // Pro září 2027 ověřené není: provenience se nezapíše a běh i příprava
+        // JMHZ pracoviště ověří znovu, jakmile aplikace číselník pro září dostane.
         self::assertNull($result['jmhz_external_codebook_overlay_key']);
         self::assertNull($result['jmhz_external_codebook_manifest_sha256']);
         self::assertSame(['workplace_codebook_not_published'], array_column($warnings, 'code'));

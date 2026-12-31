@@ -888,10 +888,11 @@ async function loadA1Profile(): Promise<void> {
   try {
     const view = await payrollApi.employmentRegistrationA1Profile(props.employmentId)
     a1Draft.value = view.draft
+    a1TakenFields.value = new Set()
     a1Stored.value = view.profile
     a1Warnings.value = view.warnings ?? []
     // Formulář dostane VLASTNÍ kopii: psaní do sdílené odpovědi přepisovalo
-    // i návrh z kmenových dat, na který se vrací „Vrátit návrh z kmenových dat".
+    // i návrh z kmenových dat, na který se vrací „Vyplnit znovu podle karty".
     a1Form.value = JSON.parse(JSON.stringify(
       view.profile === null ? view.draft.suggested : editableA1Profile(view.profile),
     )) as PayrollRegistrationA1ProfilePayload
@@ -934,10 +935,12 @@ async function saveA1Profile(): Promise<boolean> {
   a1ProfileError.value = ''
   a1ProfileErrorCode.value = ''
   a1ProfileMessage.value = ''
+  const before = a1Baseline.value === '' ? {} : JSON.parse(a1Baseline.value) as object
+  const edited = blankToNull(a1Form.value)
   try {
     const profile = await payrollApi.saveEmploymentRegistrationA1Profile(
       props.employmentId,
-      blankToNull(a1Form.value),
+      edited,
     )
     a1Stored.value = profile
     a1Form.value = editableA1Profile(profile)
@@ -966,12 +969,14 @@ async function saveA1Profile(): Promise<boolean> {
      * starou hodnotu a formulář ji donekonečna hlásí jako rozdíl proti
      * snímku — rozdíl, se kterým odsud nešlo nic udělat.
      *
-     * Zapisuje se jen to, co se OPRAVDU liší a co má v kmenových datech kam
-     * jít; když se neliší nic, neděje se nic. Výsledek se vypíše, nikdy
-     * potichu — zápis do evidence osoby se zamlčet nesmí.
+     * Zapisuje se jen údaj, který účetní v tomhle formuláři ZMĚNILA. Údaj,
+     * který se liší proto, že se mezitím opravila karta, by se jinak uložením
+     * vrátil na starou hodnotu. Výsledek se vypíše, nikdy potichu.
      */
     if (a1WriteMasterData.value) {
-      const writable = a1WritebackWritable.value.map(item => item.field)
+      const writable = a1WritebackWritable.value
+        .map(item => item.field)
+        .filter(field => a1FieldValue(edited, field) !== a1FieldValue(before, field))
       if (writable.length > 0) await writeA1MasterData(writable)
     }
     succeeded = true
@@ -1233,7 +1238,7 @@ async function focusA1Gap(field: string): Promise<void> {
  * a pracovního vztahu s tím, co účetní opravila ve formuláři.
  */
 /**
- * „Zapsat i do kmenových dat" u tlačítka Uložit.
+ * „Moje opravy zapsat i do karty" u tlačítka Uložit.
  *
  * Zapnuté je schválně: uživatel opakovaně říkal, že když něco opraví, chce to
  * mít opravené i v kartě osoby a nechápe, k čemu je rozdíl mezi poslední verzí
@@ -1245,10 +1250,50 @@ const a1WritebackBusy = ref(false)
 const a1WritebackMessage = ref('')
 const a1WritebackProblems = ref<{ label: string, reason: string }[]>([])
 
-const a1Writeback = computed(() => a1Draft.value?.writeback ?? [])
+function a1FieldValue(root: unknown, field: string): string {
+  const value = field.split('.').reduce<unknown>(
+    (node, key) => node !== null && typeof node === 'object'
+      ? (node as Record<string, unknown>)[key]
+      : undefined,
+    root,
+  )
+
+  return JSON.stringify(blankToNull(value) ?? null)
+}
+
+const a1Writeback = computed(() => (a1Draft.value?.writeback ?? []).filter(item =>
+  item.suggested === null || !a1TakenFields.value.has(item.field)
+  || a1FieldValue(a1Form.value, item.field) !== a1FieldValue(a1Draft.value?.suggested, item.field),
+))
 const a1WritebackWritable = computed(
-  () => a1Writeback.value.filter(item => item.writable),
+  () => a1Writeback.value.filter(item => item.writable && item.stored !== null),
 )
+const a1WritebackTakeable = computed(
+  () => a1Writeback.value.filter(item => item.suggested !== null),
+)
+
+/** Údaje převzaté z karty; ze seznamu rozdílů mizí hned, na server jdou uložením. */
+const a1TakenFields = ref(new Set<string>())
+
+function takeA1FromMasterData(fields: string[]): void {
+  const suggested = a1Draft.value?.suggested
+  if (!props.canWrite || suggested === undefined) return
+  for (const field of fields) {
+    const keys = field.split('.')
+    const last = keys.pop() as string
+    let target = a1Form.value as unknown as Record<string, unknown>
+    let source: unknown = suggested
+    for (const key of keys) {
+      if (target[key] === null || typeof target[key] !== 'object') target[key] = {}
+      target = target[key] as Record<string, unknown>
+      source = (source as Record<string, unknown> | null | undefined)?.[key]
+    }
+    target[last] = JSON.parse(JSON.stringify(
+      (source as Record<string, unknown> | null | undefined)?.[last] ?? null,
+    ))
+  }
+  a1TakenFields.value = new Set([...a1TakenFields.value, ...fields])
+}
 
 async function writeA1MasterData(fields: string[]): Promise<void> {
   if (!props.canWrite || a1WritebackBusy.value || fields.length === 0) return
@@ -2834,7 +2879,16 @@ async function copyXml(): Promise<void> {
                 {{ t('payroll.people.registration.a1.gap_open') }}
               </button>
               <button
-                v-if="item.writable && canWrite"
+                v-if="item.suggested !== null && canWrite"
+                type="button"
+                class="ml-1 whitespace-nowrap rounded-full bg-primary-100 px-2 py-0.5 font-medium underline underline-offset-2 hover:bg-primary-200 hover:text-primary-900 focus:outline-none focus:ring-2 focus:ring-primary-500/40"
+                :data-test="`registration-a1-take-${item.field}`"
+                @click="takeA1FromMasterData([item.field])"
+              >
+                {{ t('payroll.people.registration.a1.master_data_take') }}
+              </button>
+              <button
+                v-if="item.writable && item.stored !== null && canWrite"
                 type="button"
                 class="ml-1 whitespace-nowrap rounded-full bg-primary-100 px-2 py-0.5 font-medium underline underline-offset-2 hover:bg-primary-200 hover:text-primary-900 focus:outline-none focus:ring-2 focus:ring-primary-500/40 disabled:opacity-50"
                 :disabled="a1WritebackBusy"
@@ -2851,10 +2905,22 @@ async function copyXml(): Promise<void> {
             </li>
           </ul>
           <div
-            v-if="canWrite && a1WritebackWritable.length > 1"
-            class="mt-2"
+            v-if="canWrite && (a1WritebackTakeable.length > 1 || a1WritebackWritable.length > 1)"
+            class="mt-2 flex flex-wrap gap-2"
           >
             <button
+              v-if="a1WritebackTakeable.length > 1"
+              type="button"
+              :class="btnFilled('primary')"
+              data-test="registration-a1-take-all"
+              @click="takeA1FromMasterData(a1WritebackTakeable.map(item => item.field))"
+            >
+              {{ t('payroll.people.registration.a1.master_data_take_all', {
+                count: a1WritebackTakeable.length,
+              }) }}
+            </button>
+            <button
+              v-if="a1WritebackWritable.length > 1"
               type="button"
               :class="btnOutline('primary')"
               :disabled="a1WritebackBusy"
@@ -4298,9 +4364,7 @@ async function copyXml(): Promise<void> {
               :disabled="a1Busy"
               data-test="registration-a1-write-master-data"
             >
-            {{ t('payroll.people.registration.a1.write_master_data', {
-              count: a1WritebackWritable.length,
-            }) }}
+            {{ t('payroll.people.registration.a1.write_master_data') }}
           </label>
           <button
             type="button"

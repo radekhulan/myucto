@@ -295,6 +295,10 @@ jobs:
         if: matrix.shard == 1
         run: php api/bin/check-runtime-types.php
 
+      - name: Mzdy, platnost číselníků pro měsíční hlášení
+        if: matrix.shard == 1
+        run: php tools/check-payroll-codebook-horizon.php
+
       - name: Mzdy, zaúčtování a zpětný import REGZEC
         if: matrix.shard == 1
         working-directory: api

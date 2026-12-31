@@ -10805,7 +10805,7 @@ export const payrollApi = {
     payload,
   ).then(response => response.data),
   /**
-   * Opačný směr než „Vrátit návrh z kmenových dat": hodnota z formuláře se
+   * Opačný směr než „Vyplnit znovu podle karty": hodnota z formuláře se
    * zapíše do evidence osoby a pracovního vztahu. Odpověď říká, co se zapsalo,
    * co ne a proč, a nese přepočítaný seznam rozdílů.
    */

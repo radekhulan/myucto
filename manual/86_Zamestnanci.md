@@ -1516,8 +1516,8 @@ nositel pojištění**, **Doklad totožnosti**, **Přístup na trh práce**,
 **Přílohy**.
 
 **Kontrola** ukáže, co brání podání; rozpracovaný profil jde uložit i tak.
-Uložení mění jen profil, ne kartu osoby; rozdíl proti kmenovým datům přenesete
-tlačítkem **Zapsat do kmenových dat**. Profil se ukládá šifrovaně a po odeslání
+Údaj, který v profilu změníte, se při uložení propíše i do karty zaměstnance.
+Změnila-li se mezitím karta, převezmete nový údaj tlačítkem **Převzít z karty**. Profil se ukládá šifrovaně a po odeslání
 registrace zůstává jako doklad toho, co bylo podáno. Postup přihlášky je
 v [§ 85.5](85_Podani_a_hlaseni.md#855-krok-za-krokem-nastup-zamestnance),
 podrobnosti v [§ 85.14.17](85_Podani_a_hlaseni.md#851417-profil-regzec-a1).

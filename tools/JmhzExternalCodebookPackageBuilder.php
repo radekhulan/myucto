@@ -139,16 +139,32 @@ final class JmhzExternalCodebookPackageBuilder
 
     public function buildJanuary2027(string $sourceDirectory, string $outputPath): void
     {
+        $this->buildYear2027($sourceDirectory, $outputPath, '2027-01-01', '2027-01-31', '2026-12-16');
+    }
+
+    public function buildFebruary2027(string $sourceDirectory, string $outputPath): void
+    {
+        $this->buildYear2027($sourceDirectory, $outputPath, '2027-02-01', '2027-08-31', '2026-12-31');
+    }
+
+    private function buildYear2027(
+        string $sourceDirectory,
+        string $outputPath,
+        string $from,
+        string $through,
+        string $retrievedOn,
+    ): void {
         $profile = self::PROFILES['september-2026'];
-        $profile['package_key'] = 'jmhz-external-codebooks-cisob-145-2026_czemalfa-2027-01-01-v1';
-        $profile['snapshot_date'] = '2027-01-01';
-        $profile['effective_from'] = '2027-01-01';
-        $profile['effective_to'] = '2027-01-31';
-        $profile['verified_through'] = '2027-01-31';
-        $profile['retrieved_on'] = '2026-12-16';
-        $profile['country_source_metadata']['snapshot_on'] = '2027-01-01';
+        $profile['package_key'] = "jmhz-external-codebooks-cisob-145-2026_czemalfa-{$from}-v1";
+        $profile['snapshot_date'] = $from;
+        $profile['effective_from'] = $from;
+        $profile['effective_to'] = $through;
+        $profile['verified_through'] = $through;
+        $profile['retrieved_on'] = $retrievedOn;
+        $profile['country_source_metadata']['snapshot_on'] = $from;
         $profile['country_source_metadata']['export_url'] =
-            'https://apl2.czso.cz/iSMS/do_cis_export?kodcis=1186&typdat=0&datpohl=01.01.2027&cisjaz=203&format=2';
+            'https://apl2.czso.cz/iSMS/do_cis_export?kodcis=1186&typdat=0&datpohl='
+            . (new DateTimeImmutable($from))->format('d.m.Y') . '&cisjaz=203&format=2';
         $profile['base_spec'] = [
             'package_key' => JmhzSpecPackageCatalog::PACKAGE_KEY_2027,
             'manifest_sha256' => JmhzSpecPackageCatalog::MANIFEST_SHA256_2027,
@@ -465,7 +481,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     if (count($arguments) < 3 || count($arguments) > 4) {
         fwrite(
             STDERR,
-            "Použití: php JmhzExternalCodebookPackageBuilder.php <source-directory> <manifest.json> [historical|august-coverage|september-2026|january-2027]\n",
+            "Použití: php JmhzExternalCodebookPackageBuilder.php <source-directory> <manifest.json> [historical|august-coverage|september-2026|january-2027|february-2027]\n",
         );
         exit(2);
     }
@@ -475,6 +491,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
         'august-coverage' => $builder->buildAugustCoverage($arguments[1], $arguments[2]),
         'september-2026' => $builder->buildSeptember2026($arguments[1], $arguments[2]),
         'january-2027' => $builder->buildJanuary2027($arguments[1], $arguments[2]),
+        'february-2027' => $builder->buildFebruary2027($arguments[1], $arguments[2]),
         default => throw new InvalidArgumentException('Neznámý profil externího číselníku JMHZ.'),
     };
 }

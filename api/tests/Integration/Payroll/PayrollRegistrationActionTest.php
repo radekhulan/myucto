@@ -4352,7 +4352,9 @@ final class PayrollRegistrationActionTest extends TestCase
         self::assertArrayHasKey('permanent_address.city', $draft['sources']);
 
         $missing = array_column($draft['missing'], 'field');
-        self::assertContains('permanent_address.house_number', $missing);
+        self::assertNotContains('permanent_address.house_number', $missing);
+        self::assertSame('Dlouhá', $draft['suggested']['permanent_address']['street']);
+        self::assertSame('12', $draft['suggested']['permanent_address']['house_number']);
         self::assertContains('employment.position_name', $missing);
         foreach ($draft['missing'] as $gap) {
             self::assertNotSame('', trim((string) $gap['message']));
@@ -5230,7 +5232,7 @@ final class PayrollRegistrationActionTest extends TestCase
     }
 
     /**
-     * Opačný směr než „Vrátit návrh z kmenových dat": hodnota z formuláře jde
+     * Opačný směr než „Vyplnit znovu podle karty": hodnota z formuláře jde
      * zpátky do evidence osoby a vztahu. Historizovaná evidence se přitom
      * nepřepisuje — vzniká nová verze účinná od rozhodného dne registrace.
      */
@@ -5310,6 +5312,52 @@ final class PayrollRegistrationActionTest extends TestCase
         $remaining = array_column($body['view']['draft']['writeback'], 'field');
         self::assertNotContains('permanent_address.city', $remaining);
         self::assertNotContains('employment.contract_workplace', $remaining);
+    }
+
+    public function testMasterDataWriteBackOfTheStreetKeepsTheHouseNumber(): void
+    {
+        $this->seedA1MasterData();
+        $payload = $this->completeA1Payload();
+        $payload['permanent_address']['street'] = 'Krátká';
+        $payload['permanent_address']['house_number'] = '12';
+        $payload['permanent_address']['orientation_number'] = null;
+        ($this->action)->saveA1Profile(
+            $this->request('PUT')->withParsedBody($payload),
+            new Response(),
+            ['employmentId' => (string) $this->employmentId],
+        );
+        $street = function (array $fields): string {
+            $response = ($this->action)->writeA1MasterData(
+                $this->request('POST')->withParsedBody(['fields' => $fields]),
+                new Response(),
+                ['employmentId' => (string) $this->employmentId],
+            );
+            self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+            self::assertSame($fields, array_column($this->json($response)['written'], 'field'));
+            $statement = $this->db->pdo()->prepare(
+                'SELECT street_line FROM payroll_person_addresses
+                  WHERE supplier_id = ? AND employee_id = ? AND address_type = "residence"
+                  ORDER BY effective_from DESC LIMIT 1'
+            );
+            $statement->execute([$this->supplierId, $this->employeeId]);
+
+            return (string) $statement->fetchColumn();
+        };
+
+        self::assertSame('Krátká 12', $street(['permanent_address.street']));
+
+        $payload['row_version'] = 1;
+        $payload['permanent_address']['house_number'] = '120';
+        $payload['permanent_address']['orientation_number'] = '7';
+        ($this->action)->saveA1Profile(
+            $this->request('PUT')->withParsedBody($payload),
+            new Response(),
+            ['employmentId' => (string) $this->employmentId],
+        );
+        self::assertSame('Krátká 120/7', $street([
+            'permanent_address.house_number',
+            'permanent_address.orientation_number',
+        ]));
     }
 
     /** @return list<array<string,mixed>> */

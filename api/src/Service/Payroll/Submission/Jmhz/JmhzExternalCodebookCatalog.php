@@ -31,6 +31,10 @@ final class JmhzExternalCodebookCatalog
         'jmhz-external-codebooks-cisob-145-2026_czemalfa-2027-01-01-v1';
     public const JANUARY_2027_MANIFEST_SHA256 =
         'b05f98079feb2b6594243b48c10099ca2adb8f1b8a978ac2d26fa074c1a9c40e';
+    public const FEBRUARY_2027_OVERLAY_KEY =
+        'jmhz-external-codebooks-cisob-145-2026_czemalfa-2027-02-01-v1';
+    public const FEBRUARY_2027_MANIFEST_SHA256 =
+        'b20c57f162d58ab63ad3247aaf241bd1b1e1fc2681ba08a2050fcf7144c443f3';
 
     /** @var array<string,array{manifest_sha256:string,directory:string,source_directory?:string,snapshot_date:string,effective_from:string,effective_to:?string,verified_through:string,selectable:bool}> */
     private const PACKAGES = [
@@ -69,6 +73,16 @@ final class JmhzExternalCodebookCatalog
             'effective_from' => '2027-01-01',
             'effective_to' => '2027-01-31',
             'verified_through' => '2027-01-31',
+            'selectable' => true,
+        ],
+        self::FEBRUARY_2027_OVERLAY_KEY => [
+            'manifest_sha256' => self::FEBRUARY_2027_MANIFEST_SHA256,
+            'directory' => 'external-codebooks-2027-02-01',
+            'source_directory' => 'external-codebooks-2026-09-01',
+            'snapshot_date' => '2027-02-01',
+            'effective_from' => '2027-02-01',
+            'effective_to' => '2027-08-31',
+            'verified_through' => '2027-08-31',
             'selectable' => true,
         ],
     ];

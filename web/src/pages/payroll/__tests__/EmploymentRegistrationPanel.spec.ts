@@ -2297,12 +2297,58 @@ describe('EmploymentRegistrationPanel', () => {
     )
     expect(toggle.element.checked).toBe(true)
 
+    await wrapper.get('[data-test="a1-permanent-city"]').setValue('Kolín')
     await wrapper.get('[data-test="registration-a1-save"]').trigger('click')
     await flushPromises()
 
     // Zapisuje se jen to, co má v kmenových datech kam jít.
     expect(m.writeA1MasterData)
       .toHaveBeenCalledWith(5, ['permanent_address.city'])
+  })
+
+  it('uložení jiné změny nevrátí na kartu starou hodnotu z rozpracovaného formuláře', async () => {
+    m.a1Profile.mockResolvedValue(driftedView(false))
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="registration-a1-toggle"]').trigger('click')
+    await wrapper.get('[data-test="a1-employment-position-name"]').setValue('Účetní')
+
+    await wrapper.get('[data-test="registration-a1-save"]').trigger('click')
+    await flushPromises()
+
+    expect(m.saveA1Profile).toHaveBeenCalled()
+    expect(m.writeA1MasterData).not.toHaveBeenCalled()
+  })
+
+  it('správný údaj z karty jde převzít do rozpracovaného formuláře', async () => {
+    m.a1Profile.mockResolvedValue(driftedView(false))
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="registration-a1-toggle"]').trigger('click')
+    expect(insurerInput(wrapper).value).toContain('201')
+
+    await wrapper.get('[data-test="registration-a1-take-health_insurance_code"]').trigger('click')
+    await flushPromises()
+
+    expect(insurerInput(wrapper).value).not.toContain('201')
+    expect(wrapper.find('[data-test="registration-a1-take-health_insurance_code"]').exists()).toBe(false)
+    await wrapper.get('[data-test="registration-a1-save"]').trigger('click')
+    await flushPromises()
+    expect(m.saveA1Profile).toHaveBeenCalledWith(5, expect.objectContaining({
+      health_insurance_code: a1Suggested().health_insurance_code,
+    }))
+  })
+
+  it('prázdný údaj formuláře nenabízí zápis do karty, jen převzetí', async () => {
+    const view = driftedView(false)
+    view.draft.writeback[0].stored = null as unknown as string
+    m.a1Profile.mockResolvedValue(view)
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-test="registration-a1-toggle"]').trigger('click')
+
+    expect(wrapper.find('[data-test="registration-a1-master-data-health_insurance_code"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="registration-a1-take-health_insurance_code"]').exists()).toBe(true)
   })
 
   it('vypnuté zaškrtávátko do kmenových dat nezapíše', async () => {

@@ -145,7 +145,22 @@ final class JmhzExternalCodebookCatalogTest extends TestCase
         self::assertNull($catalog->workplaceMismatchMessage('554782', 'Praha', '2027-01-01'));
         self::assertNotNull($catalog->workplaceMismatchMessage('554782', 'Praha 1', '2027-01-01'));
         self::assertNotNull($catalog->workplaceMismatchMessage('537004', 'Praha', '2027-01-01'));
-        self::assertFalse($catalog->coversDate('2027-02-01'));
+    }
+
+    public function testEveryMonthFromFebruaryToAugust2027IsVerified(): void
+    {
+        $catalog = $this->catalog();
+        for ($month = 2; $month <= 8; $month++) {
+            $start = sprintf('2027-%02d-01', $month);
+            $end = (new \DateTimeImmutable($start))->format('Y-m-t');
+            self::assertTrue(JmhzExternalCodebookCatalog::publishedForPeriod($start, $end));
+            self::assertNotNull(
+                $catalog->workplaceProvenanceForPeriod('554782', 'Praha', 'CZ', null, null, $start, $end),
+                $start,
+            );
+        }
+        self::assertFalse($catalog->coversDate('2027-09-01'));
+        self::assertSame('2027-08-31', JmhzExternalCodebookCatalog::publishedThrough());
     }
 
     public function testRejectsNameMismatchUnknownValueAndUnverifiedDate(): void
@@ -165,7 +180,7 @@ final class JmhzExternalCodebookCatalogTest extends TestCase
         }
 
         $this->expectException(JmhzCodebookUnavailableException::class);
-        $catalog->requireCountry('CZ', '2027-02-01');
+        $catalog->requireCountry('CZ', '2027-09-01');
     }
 
     public function testSelfConsistentTamperedManifestStillFailsPinnedTrustAnchor(): void
@@ -208,7 +223,7 @@ final class JmhzExternalCodebookCatalogTest extends TestCase
         self::assertStringContainsString('Kód obce pracoviště 999999', (string) $catalog->workplaceMismatchMessage('999999', 'Praha', '2026-10-01'));
         self::assertNull($catalog->workplaceMismatchMessage('554782', 'Hlavní město Praha', '2026-10-01'));
         // Měsíc mimo pokrytí číselníku: příčina je mezera číselníku, ne název.
-        self::assertNull($catalog->workplaceMismatchMessage('554782', 'Praha', '2027-02-01'));
+        self::assertNull($catalog->workplaceMismatchMessage('554782', 'Praha', '2027-09-01'));
         self::assertNull($catalog->workplaceMismatchMessage(null, 'Praha', '2026-10-01'));
     }
 

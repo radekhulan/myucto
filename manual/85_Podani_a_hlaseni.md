@@ -2429,19 +2429,20 @@ registr přitom není totéž co sleva ZTP/P z daňových nároků; aplikace je
 vědomě nezaměňuje.
 
 > [!WARNING]
-> Uložení profilu samo nic nezapíše do karty osoby ani do karty
-> pracovního vztahu. Profil je snímek k datu registrace, ne editor kmenových
-> dat, a sám se neaktualizuje, když se kmenová data později změní.
+> Rozpracovaný profil je snímek k datu registrace. Když se karta zaměstnance
+> později změní, profil se sám neaktualizuje.
 
-Má-li formulář nějaký údaj jinak než kmenová data, ukáže blok **Formulář má
-tyhle údaje jinak než kmenová data** s výpisem „ve snímku X, v kmenových
-datech Y“. Opravu, kterou jste udělali v profilu (například adresu), přenesete
-do evidence osoby a pracovního vztahu tlačítkem **Zapsat do kmenových dat**
-u položky, nebo všechny najednou. Údaj, který kmenová data nevedou, tlačítko
-nemá a místo něj je uvedeno proč. Odešla-li už registrace na ČSSZ, úřad má
-u těchto údajů starou hodnotu; zápis do kmenových dat ji nezmění, změnu musíte
-ohlásit změnovým podáním A3. Tlačítkem **Vrátit návrh z kmenových dat** se
-formulář vrátí k předvyplněnému stavu.
+Údaj, který v profilu změníte, se při uložení propíše i do karty osoby nebo
+pracovního vztahu. Nemá-li se karta měnit, vypněte u tlačítka **Uložit** volbu
+**Moje opravy zapsat i do karty zaměstnance**.
+
+Má-li karta některý údaj jinak, ukáže formulář blok **Karta zaměstnance má
+některé údaje jinak**. Je-li správně karta, použijte **Převzít z karty** a profil
+uložte. Je-li správně formulář, použijte **Zapsat do karty**. Obojí jde i pro
+všechny položky najednou. U údaje, který se na kartě nevede, je uvedeno proč.
+Odešla-li už registrace na ČSSZ, úřad má u těchto údajů starou hodnotu a změnu
+je potřeba ohlásit změnovým podáním A3. Tlačítkem **Vyplnit znovu podle karty**
+se celý formulář vrátí k předvyplněnému stavu.
 
 ### 85.14.18 Hlášení změn do registru pojištěnců (A3)
 

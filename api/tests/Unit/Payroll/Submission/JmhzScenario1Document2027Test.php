@@ -87,28 +87,26 @@ final class JmhzScenario1Document2027Test extends TestCase
     }
 
     /**
-     * Datová věta 2027 z resolveru projde kontrolami katalogu 1.5.0.5. Jediné
-     * nepropustné nálezy jsou kontroly obce a státu místa výkonu (152, 153,
-     * 335): číselníky obcí a států s účinností pro rok 2027 připnuté nejsou
-     * (fail-closed), proto hlášení za 2027 zatím nejde zmrazit.
+     * Datová věta 2027 z resolveru projde kontrolami katalogu 1.5.0.5. Za
+     * poslední měsíc číselníků obcí a států chybou nekončí nic, za první
+     * nepokrytý měsíc zastaví jen kontroly obce a státu místa výkonu.
      */
-    public function testDataSentence2027PassesControlsExceptUnpinnedCodebooks(): void
+    public function testDataSentence2027PassesControlsWhileCodebooksCoverThePeriod(): void
     {
-        $abroad = $this->completePayload('2027-04-01');
-        $domestic = $this->completePayload('2027-04-01');
-        $term = &$domestic['people'][0]['employments'][0]['term'];
-        $term['work_place'] = 'Brno';
-        $term['jmhz_workplace_municipality_code'] = '582786';
-        $term['jmhz_workplace_country_code'] = 'CZ';
-        $term['jmhz_workplace_house_number'] = '120';
-        $term['jmhz_workplace_postal_code'] = '60200';
-        unset($term);
+        foreach (['2027-04-01' => [[], []], '2027-09-01' => [[153 => 'unverifiable'], [152 => 'unverifiable']]] as $period => $expected) {
+            $abroad = $this->completePayload($period);
+            $domestic = $this->completePayload($period);
+            $term = &$domestic['people'][0]['employments'][0]['term'];
+            $term['work_place'] = 'Brno';
+            $term['jmhz_workplace_municipality_code'] = '582786';
+            $term['jmhz_workplace_country_code'] = 'CZ';
+            $term['jmhz_workplace_house_number'] = '120';
+            $term['jmhz_workplace_postal_code'] = '60200';
+            unset($term);
 
-        self::assertSame([153 => 'unverifiable'], $this->controlStoppers($abroad));
-        self::assertSame(
-            [152 => 'unverifiable'],
-            $this->controlStoppers($domestic),
-        );
+            self::assertSame($expected[0], $this->controlStoppers($abroad, $period), $period);
+            self::assertSame($expected[1], $this->controlStoppers($domestic, $period), $period);
+        }
     }
 
     /**
@@ -117,13 +115,14 @@ final class JmhzScenario1Document2027Test extends TestCase
      * @param array<string,mixed> $payload
      * @return array<int,string>
      */
-    private function controlStoppers(array $payload): array
+    private function controlStoppers(array $payload, string $period): array
     {
-        $resolution = $this->resolveForSubmission($payload, '2027-04-01');
+        $resolution = $this->resolveForSubmission($payload, $period);
         self::assertSame([], $this->blockers($resolution));
-        $xml = $this->validator()->dryRun($resolution, $this->envelope())['xml'];
+        $filedOn = (new \DateTimeImmutable($period))->modify('+1 month +11 days')->format('Y-m-d');
+        $xml = $this->validator()->dryRun($resolution, $this->envelope($filedOn . 'T09:30:00Z'))['xml'];
         $report = JmhzScenario1ControlValidator::create(CzechPayrollRulesets::provider(), null, JmhzSpecVersion::V2027)
-            ->validate($xml, new JmhzControlContext('2027-05-12', schemaValidated: true));
+            ->validate($xml, new JmhzControlContext($filedOn, schemaValidated: true));
         $stoppers = [];
         foreach ([...$report->blocking(), ...$report->coverageGaps()] as $finding) {
             $stoppers[$finding->controlId] = $finding->outcome->value;

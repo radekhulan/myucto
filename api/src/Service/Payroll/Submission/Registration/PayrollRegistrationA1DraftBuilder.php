@@ -333,16 +333,25 @@ final class PayrollRegistrationA1DraftBuilder
         if ($country !== null) {
             $this->source("{$path}.country_code", $label);
         }
-        $this->miss(
-            "{$path}.house_number",
-            'Aplikace vede adresu jedním řádkem včetně čísla, samostatné '
-            . 'číslo popisné nezná. Opište je z personálního podkladu.',
-        );
+        // Karta vede ulici i s číslem na jednom řádku, ČSSZ je chce zvlášť.
+        $split = PayrollRegistrationA1DefaultsService::splitStreet(['street' => $street]) ?? [];
+        $houseNumber = $this->text($split['house_number'] ?? null);
+        $orientationNumber = $this->text($split['orientation_number'] ?? null);
+        if ($houseNumber === null) {
+            $this->miss(
+                "{$path}.house_number",
+                'Číslo popisné se z ulice na kartě osoby nedalo poznat. '
+                . 'Opište je z personálního podkladu.',
+            );
+        } else {
+            $this->source("{$path}.house_number", $label);
+            $this->source("{$path}.orientation_number", $label);
+        }
 
         return [
-            'street' => $street,
-            'house_number' => null,
-            'orientation_number' => null,
+            'street' => $this->text($split['street'] ?? null) ?? $street,
+            'house_number' => $houseNumber,
+            'orientation_number' => $orientationNumber,
             'city' => $city,
             'postal_code' => $postalCode,
             'country_code' => $country,

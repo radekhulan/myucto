@@ -176,22 +176,19 @@ final class PayrollRegistrationLifecycleFlowTest extends TestCase
                      "karta-pojistence-2", ?)',
         )->execute([$this->supplierId, $employeeId, $changeOn]);
 
-        // 5) Detekce: A3 s adresou čeká na číslo popisné, pojišťovna jde hned.
+        // 5) Detekce: adresa i pojišťovna jdou z karty rovnou do návrhu A3.
         $detected = $this->detect($employmentId);
         $a3 = $this->proposal($detected, 'regzec_change');
         self::assertSame($changeDue, $a3['due_on']);
         $paths = array_column($a3['findings'], 'path');
         self::assertContains('health_insurance_code', $paths, CanonicalJson::encode($a3));
         self::assertContains('permanent_address.street', $paths, CanonicalJson::encode($a3));
-        self::assertFalse($a3['fileable'], 'Adresa bez čísla popisného se podat nedá.');
-        self::assertContains(
-            'registration_change_permanent_address_incomplete',
-            array_column($a3['unsupported'], 'reason_code'),
-        );
+        self::assertTrue($a3['fileable'], 'Číslo popisné je na kartě v ulici: ' . CanonicalJson::encode($a3));
+        self::assertSame('Nová', $a3['changes']['permanent_address']['street']);
+        self::assertSame('5', $a3['changes']['permanent_address']['house_number']);
         self::assertNotNull($this->proposal($detected, 'health_insurer_change'));
 
-        // Účetní doplní adresu v profilu A1 (proklik z návrhu) a detekce
-        // teď navrhne podání, které jde odeslat.
+        // Uložení téže adresy v profilu A1 návrh nezmění.
         // Výchozí stav detekce je verze profilu platná v okamžiku přípravy
         // podání (časové razítko databáze). V provozu dělí přípravu A1 a
         // opravu adresy dny, v testu aspoň jedna sekunda.

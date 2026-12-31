@@ -184,5 +184,20 @@ return [
             'external_reference_codebooks' => [],
             'base_manifest_sha256' => 'a14b6e05f548baf92c2e08bbd785f860340c7cb0c1a733c5da26b921fccd1d36',
         ],
+        'external-codebooks-2027-02-01/manifest.json' => [
+            'source_directory' => 'external-codebooks-2026-09-01',
+            'schema_version' => 'jmhz-external-codebook-overlay.v1',
+            'identity_key' => 'overlay_key',
+            'identity' => 'jmhz-external-codebooks-cisob-145-2026_czemalfa-2027-02-01-v1',
+            'manifest_sha256' => 'b20c57f162d58ab63ad3247aaf241bd1b1e1fc2681ba08a2050fcf7144c443f3',
+            'counts' => [
+                'codebooks' => 2,
+                'municipalities' => 6254,
+                'countries' => 250,
+                'entries' => 6504,
+            ],
+            'external_reference_codebooks' => [],
+            'base_manifest_sha256' => 'a14b6e05f548baf92c2e08bbd785f860340c7cb0c1a733c5da26b921fccd1d36',
+        ],
     ],
 ];

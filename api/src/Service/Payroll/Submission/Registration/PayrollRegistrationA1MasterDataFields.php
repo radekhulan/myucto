@@ -37,6 +37,26 @@ final class PayrollRegistrationA1MasterDataFields
      * @var array<string,array{target:string,scope:?string,column:string}>
      */
     private const WRITABLE = [
+        'permanent_address.house_number' => [
+            'target' => self::TARGET_PERSON_ADDRESS,
+            'scope' => 'residence',
+            'column' => 'house_number',
+        ],
+        'permanent_address.orientation_number' => [
+            'target' => self::TARGET_PERSON_ADDRESS,
+            'scope' => 'residence',
+            'column' => 'orientation_number',
+        ],
+        'contact_address.house_number' => [
+            'target' => self::TARGET_PERSON_ADDRESS,
+            'scope' => 'mailing',
+            'column' => 'house_number',
+        ],
+        'contact_address.orientation_number' => [
+            'target' => self::TARGET_PERSON_ADDRESS,
+            'scope' => 'mailing',
+            'column' => 'orientation_number',
+        ],
         'permanent_address.street' => [
             'target' => self::TARGET_PERSON_ADDRESS,
             'scope' => 'residence',

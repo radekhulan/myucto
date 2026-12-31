@@ -2433,7 +2433,7 @@ final class Routes
                 '/submissions/registration/{employmentId:[0-9]+}/a1-profile/check',
                 [PayrollRegistrationAction::class, 'checkA1Profile'],
             );
-            // Opačný směr než „Vrátit návrh z kmenových dat": hodnota
+            // Opačný směr než „Vyplnit znovu podle karty": hodnota
             // z formuláře se zapíše zpátky do evidence osoby a vztahu.
             // Právo je proto `payroll.person.write`, ne `payroll.submissions`.
             $g->post(

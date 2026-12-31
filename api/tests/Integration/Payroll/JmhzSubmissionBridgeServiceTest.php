@@ -1015,24 +1015,24 @@ final class JmhzSubmissionBridgeServiceTest extends TestCase
         self::assertStringNotContainsString('<pvpoj:PVPOJ>', $second);
     }
 
-    public function testFebruary2027ReportIsBlockedUntilCodebooksCoverFebruary(): void
+    public function testReportIsBlockedUntilCodebooksCoverItsMonth(): void
     {
         $resolution = $this->resolutionFor(
-            $this->pvpoj(period: '2027-02'),
-            $this->payloadForPeriod('2027-02-01', '2027-02-28'),
-            periodStart: '2027-02-01',
-            periodEnd: '2027-02-28',
+            $this->pvpoj(period: '2027-09'),
+            $this->payloadForPeriod('2027-09-01', '2027-09-30'),
+            periodStart: '2027-09-01',
+            periodEnd: '2027-09-30',
         );
 
         try {
-            $this->bridge($resolution, '2027-03-05 10:00:00 Europe/Prague')->bridge(
+            $this->bridge($resolution, '2027-10-05 10:00:00 Europe/Prague')->bridge(
                 $this->supplierId,
                 self::PREPARATION_ID,
                 null,
                 self::ENVIRONMENT,
                 $this->userId,
             );
-            self::fail('Hlášení za 02/2027 vyžaduje číselníky pro únor.');
+            self::fail('Hlášení za 09/2027 vyžaduje číselníky pro září.');
         } catch (JmhzXmlException $exception) {
             self::assertSame(JmhzSpecPackageCatalog::UNAVAILABLE_CODE, $exception->validationCode);
             self::assertSame('conflict', JmhzSubmissionBridgeService::clientErrorCode($exception));

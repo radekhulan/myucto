@@ -76,7 +76,7 @@ final class PayrollRegistrationA1DraftBuilderTest extends TestCase
         );
         $missing = self::missingFields($draft);
 
-        // Aplikace vede adresu jedním řádkem, číslo popisné se nedomýšlí.
+        // Ulice na kartě je bez čísla, číslo popisné se nedomýšlí.
         self::assertContains('permanent_address.house_number', $missing);
         self::assertNull(
             $draft['suggested']['permanent_address']['house_number'],
