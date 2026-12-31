@@ -1742,6 +1742,14 @@ async function refreshDataGaps(personId: number) {
     target.setup_gaps = fresh.setup_gaps
     target.needs_setup = fresh.needs_setup
   }
+  // Prohlášení k dani i povinnosti vztahu se odvozují ze zákonné evidence osoby.
+  // Přebírají se jen tyhle údaje, aby se nepřepsal rozepsaný formulář vztahu.
+  for (const employment of details.value[personId]?.employments ?? []) {
+    const updated = fresh.employments?.find(item => item.id === employment.id)
+    if (!updated) continue
+    employment.tax_declaration = updated.tax_declaration
+    employment.checklist = updated.checklist
+  }
 }
 
 async function refreshPeopleAndStatutoryEvidence(silent = false) {

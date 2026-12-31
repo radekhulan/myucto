@@ -5172,7 +5172,7 @@
       "reload": "Obnovit",
       "materialize": "Připravit závazky",
       "materializing": "Připravuji…",
-      "materialized": "Bylo vytvořeno {count} nových platebních závazků.",
+      "materialized": "Nově připravené závazky: {count}.",
       "materialized_replay": "Všechny závazky už byly připravené; nevznikla žádná duplicita.",
       "materialize_failed": "Platební závazky se nepodařilo připravit.",
       "materialize_partial_failed": "Nepodařilo se připravit platby: {count}. Důvody a místa opravy jsou nad seznamem.",
@@ -5243,7 +5243,7 @@
       },
       "batch": {
         "new_title": "Nový mzdový příkaz",
-        "selection_summary": "Vybráno {count} závazků v celkové výši {amount}.",
+        "selection_summary": "Vybrané závazky: {count}, celkem {amount}.",
         "clear_selection": "Zrušit výběr",
         "export_format": "Formát pro banku",
         "select_format": "Vyberte formát",
@@ -5261,7 +5261,7 @@
         },
         "create": "Vytvořit mzdový příkaz",
         "creating": "Vytvářím příkaz…",
-        "created": "Mzdový příkaz byl připraven ({count} položek).",
+        "created": "Mzdový příkaz je připravený, počet plateb: {count}.",
         "replayed": "Tento mzdový příkaz už existoval; druhá dávka nevznikla.",
         "create_failed": "Platební dávku se nepodařilo vytvořit.",
         "select_all": "Vybrat nebo zrušit kompatibilní závazky",
@@ -9102,12 +9102,12 @@
         "jmhz_activity_code": "Pracovní vztahy → karta vztahu, pole Druh činnosti"
       },
       "data_gap_badge": {
-        "blocking": "nic nechybí | 1 údaj brání podání | {count} údaje brání podání | {count} údajů brání podání",
+        "blocking": "nic nechybí | 1 údaj brání mzdě | {count} údaje brání mzdě | {count} údajů brání mzdě",
         "advisory": "nic nechybí | 1 údaj doplnit | {count} údaje doplnit | {count} údajů doplnit"
       },
       "data_gap_summary": {
         "blocking_title": "Nic nechybí | Chybí 1 údaj, bez kterého měsíc neprojde | Chybí {count} údaje, bez kterých měsíc neprojde | Chybí {count} údajů, bez kterých měsíc neprojde",
-        "blocking_hint": "Mzdy se spočítají i bez nich, ale nepůjde podat přihlášku ani měsíční hlášení. Kartu uložíte i tak a doplnit je můžete kdykoli.",
+        "blocking_hint": "Dokud chybí, nepůjde dokončit výpočet mzdy, poslat výplatu nebo podat hlášení. Kartu uložíte i tak, údaje ale doplňte před mzdovým během.",
         "advisory_title": "Nic nechybí | Zbývá doplnit 1 údaj | Zbývá doplnit {count} údaje | Zbývá doplnit {count} údajů",
         "advisory_hint": "Kvůli těmto údajům se měsíc nezastaví, doplňte je, až bude čas. Údaje pro zákonný výpočet mzdy hlídá zvlášť oddíl Zákonná evidence.",
         "open": "Doplnit →"
@@ -9330,7 +9330,7 @@
       },
       "card_save": {
         "title": "Uložení karty osoby",
-        "unsaved": "Vše uloženo | Neuložené změny v 1 sekci: | Neuložené změny ve {count} sekcích: | Neuložené změny v {count} sekcích:",
+        "unsaved": "Vše uloženo | Neuložené změny: | Neuložené změny: | Neuložené změny:",
         "save": "Uložit vše",
         "discard": "Zahodit změny",
         "discard_confirm": "Na kartě jsou neuložené změny ({sections}). Zahodit je?",
@@ -11169,7 +11169,7 @@
         "xml_schema_valid": "Test XML prošel: datová věta odpovídá schématu ČSSZ {schema}. Připravené podání ponese totéž XML.",
         "failed": "Přihlášku se nepodařilo připravit.",
         "a1": {
-          "title": "Autoritativní profil REGZEC A1",
+          "title": "Údaje pro přihlášku k pojištění (REGZEC A1)",
           "description": "Podklad pro prvotní plnou registraci. Ukládá se šifrovaně a rozpracovanou verzi přepisuje - jakmile registrace odejde, uložený stav se drží jako doklad toho, co jste podali.",
           "show": "Doplnit profil",
           "hide": "Zavřít profil",

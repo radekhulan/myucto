@@ -3289,13 +3289,13 @@ final readonly class PayrollRegistrationIdentityService
             );
         } catch (\JsonException $exception) {
             throw new \RuntimeException(
-                'Autoritativní profil REGZEC A1 není platný JSON.',
+                'Údaje pro přihlášku REGZEC A1 nejsou platný JSON.',
                 previous: $exception,
             );
         }
         if (!is_array($profile) || array_is_list($profile)) {
             throw new \RuntimeException(
-                'Autoritativní profil REGZEC A1 nemá platný objekt.',
+                'Údaje pro přihlášku REGZEC A1 nemají platnou strukturu.',
             );
         }
         // Profil uložený 3. až 11. 11. 2026 pro nástup v roce 2027 mohl nést

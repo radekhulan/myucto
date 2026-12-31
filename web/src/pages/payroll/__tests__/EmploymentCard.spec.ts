@@ -2075,6 +2075,33 @@ describe('EmploymentCard', () => {
     expect(wrapper.find('[data-test="legacy-registration-warning"]').exists()).toBe(false)
   })
 
+  it('povinnost splněnou evidencí nenabídne znovu ke splnění', async () => {
+    const done: PayrollEmployment = {
+      ...employment(),
+      checklist: [{
+        id: 3,
+        phase: 'onboarding',
+        item_key: 'tax_declaration',
+        status: 'pending',
+        effective_status: 'completed',
+        effective_reason: 'evidence',
+        due_date: null,
+        completed_at: null,
+        note: null,
+        row_version: 1,
+      }],
+    }
+    const wrapper = await mountCard(done, {
+      props: { employment: done, canWrite: true },
+      global: { stubs: actionBarStub },
+    })
+
+    const checklist = wrapper.get('[data-test="employment-checklist"]')
+    expect(checklist.findAll('button').map(button => button.text())).not.toContain('payroll.people.complete')
+    expect(checklist.find('[data-test="checklist-na-tax_declaration"]').exists()).toBe(false)
+    expect(checklist.text()).not.toContain('payroll.people.reopen')
+  })
+
   /**
    * Varování bylo slepá ulička — svítilo natrvalo a nedalo se s ním nic udělat,
    * přestože u někoho přihlášeného mimo MyÚčto je jen šum.

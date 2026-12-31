@@ -33,8 +33,9 @@ final class PayrollPaymentExportService
      * nezakládají prázdné revize s totožným obsahem.
      *
      * v2: symboly VS/KS/SS ve vlastních sloupcích + období v hlavičce.
+     * v3: sloupec Ověření jen u dokladů, které ho plní.
      */
-    private const DOCUMENT_EXPORTER_VERSION = 'payroll-payment-order-pdf.v2';
+    private const DOCUMENT_EXPORTER_VERSION = 'payroll-payment-order-pdf.v3';
 
     /**
      * Formáty, které z jedné dávky vyrobit lze. `abo`/`sepa` je soubor pro

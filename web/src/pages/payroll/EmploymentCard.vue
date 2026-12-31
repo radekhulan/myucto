@@ -3164,7 +3164,7 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
               (prohlášení k dani u někoho, kdo ho podepsal u jiného plátce).
             -->
             <div
-              v-if="canWrite && item.item_key === 'taxable_income_confirmation' && item.status === 'pending'"
+              v-if="canWrite && item.item_key === 'taxable_income_confirmation' && checklistStatus(item) === 'pending'"
               class="flex w-full flex-wrap items-end gap-2"
               data-test="checklist-confirmation-request"
             >
@@ -3187,7 +3187,7 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
             </div>
             <div v-if="canWrite && item.effective_reason !== 'predecessor'" class="flex flex-wrap gap-1">
               <RouterLink
-                v-if="item.status === 'pending' && healthNotificationTarget(item)"
+                v-if="checklistStatus(item) === 'pending' && healthNotificationTarget(item)"
                 :to="healthNotificationTarget(item)!"
                 :class="[btnFilledSm('primary'), 'whitespace-nowrap']"
                 :data-test="`checklist-health-notification-${item.item_key}`"
@@ -3213,11 +3213,11 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
                 <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
                 {{ t('payroll.people.checklist_sickness_open') }}
               </RouterLink>
-              <template v-if="item.status === 'pending'">
+              <template v-if="checklistStatus(item) === 'pending'">
                 <button type="button" :class="btnOutlineSm('success')" :disabled="busy" @click="setChecklist(item.item_key, item.row_version, 'completed')">{{ t('payroll.people.complete') }}</button>
                 <button type="button" :class="btnOutlineSm('neutral')" :disabled="busy" :data-test="`checklist-na-${item.item_key}`" @click="setChecklist(item.item_key, item.row_version, 'not_applicable')">{{ t('payroll.people.not_applicable') }}</button>
               </template>
-              <button v-else type="button" :class="btnOutlineSm('neutral')" :disabled="busy" @click="setChecklist(item.item_key, item.row_version, 'pending')">{{ t('payroll.people.reopen') }}</button>
+              <button v-else-if="item.status !== 'pending'" type="button" :class="btnOutlineSm('neutral')" :disabled="busy" @click="setChecklist(item.item_key, item.row_version, 'pending')">{{ t('payroll.people.reopen') }}</button>
             </div>
           </div>
         </div>

@@ -1505,7 +1505,7 @@ sleva nenáleží (§ 7a odst. 3 písm. e)).
 ### 86.12.11 Registrace vztahu a profil REGZEC A1
 
 Na kartě vztahu je sekce **Registrace vztahu na ČSSZ**. Její část
-**Autoritativní profil REGZEC A1** je podklad pro první plnou registraci.
+**Údaje pro přihlášku k pojištění (REGZEC A1)** je podklad pro první plnou registraci.
 Otevřete ji tlačítkem **Doplnit profil**. Hodnoty jsou předvyplněné z karty
 osoby a vztahu i s uvedením zdroje; údaje, které aplikace nevede (číslo
 popisné, vzdělání, pracovní režim, doklad totožnosti…), doplníte z personálního

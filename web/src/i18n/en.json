@@ -9102,12 +9102,12 @@
         "jmhz_activity_code": "Employment relationships → relationship card, Activity type field"
       },
       "data_gap_badge": {
-        "blocking": "nothing missing | 1 item blocks filing | {count} items block filing",
+        "blocking": "nothing missing | 1 item blocks payroll | {count} items block payroll",
         "advisory": "nothing missing | 1 item to add | {count} items to add"
       },
       "data_gap_summary": {
         "blocking_title": "Nothing missing | 1 item is missing that the month cannot go through without | {count} items are missing that the month cannot go through without",
-        "blocking_hint": "Payroll is calculated without them, but the registration and the monthly report cannot be filed. You can still save the card and add them any time.",
+        "blocking_hint": "Until they are added, the payroll calculation, the payout or the filing cannot be completed. You can still save the card, but add them before the payroll run.",
         "advisory_title": "Nothing missing | 1 item left to add | {count} items left to add",
         "advisory_hint": "These details do not stop the month, add them when there is time. Data for the statutory payroll calculation is checked separately in the Statutory records section.",
         "open": "Add →"
@@ -11169,7 +11169,7 @@
         "xml_schema_valid": "XML test passed: the record matches the ČSSZ schema {schema}. The prepared submission will carry the same XML.",
         "failed": "The registration could not be prepared.",
         "a1": {
-          "title": "Authoritative REGZEC A1 profile",
+          "title": "Details for the insurance registration (REGZEC A1)",
           "description": "The source for the initial full registration. Stored encrypted; a draft is overwritten on each save - once the registration is filed, the stored state is kept as the record of what you submitted.",
           "show": "Complete profile",
           "hide": "Close profile",

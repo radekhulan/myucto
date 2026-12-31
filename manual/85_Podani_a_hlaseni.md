@@ -335,7 +335,7 @@ pojišťovně (HOZ).
    **Údaje pro registraci zaměstnance** datum a místo narození, stát
    narození, státní občanství, pohlaví a tituly.
 2. Na kartě pracovního vztahu otevřete část **Registrace vztahu na ČSSZ**.
-3. Pro plnou registraci klikněte v části **Autoritativní profil REGZEC A1**
+3. Pro plnou registraci klikněte v části **Údaje pro přihlášku k pojištění (REGZEC A1)**
    na **Doplnit profil**, projděte sekce formuláře a klikněte na **Uložit**.
    Tlačítko **Kontrola** ukáže, co ještě chybí.
 4. Klikněte na **Zjistit, co se podá**. Náhled ukáže druh přihlášky a lhůtu.
@@ -2376,7 +2376,7 @@ jiný vztah firmy; druhý zápis téhož čísla aplikace odmítne.
 ### 85.14.17 Profil REGZEC A1
 
 Úplný podklad zadáte na kartě pracovního vztahu v části **Registrace vztahu
-na ČSSZ → Autoritativní profil REGZEC A1**, tlačítkem **Doplnit profil**.
+na ČSSZ → Údaje pro přihlášku k pojištění (REGZEC A1)**, tlačítkem **Doplnit profil**.
 Profil obsahuje rozhodné datum a druh činnosti, trvalou adresu, variantní
 údaje pracovního místa a podle situace také daňovou rezidenci, zdravotní
 pojišťovnu, vzdělání, důchodové skutečnosti a údaje cizince. Vyplňujte pouze
@@ -2601,7 +2601,7 @@ odhláška A2 v [§ 85.14.16](#851416-registrace-zamestnance-prezec-a-regzec)).
 Postup u jednoho zaměstnance:
 
 1. Na kartě pracovního vztahu otevřete **Registrace vztahu na ČSSZ →
-   Autoritativní profil REGZEC A1**, doplňte ho a uložte (tlačítko
+   Údaje pro přihlášku k pojištění (REGZEC A1)**, doplňte ho a uložte (tlačítko
    **Kontrola** ukáže, co chybí).
 2. Klikněte na **Dohlásit údaje (A3)**. Formulář předvyplní dnešní den; do
    údaje „platnost od“ patří u dohlášení den, kdy podání odchází, a hlásí se
