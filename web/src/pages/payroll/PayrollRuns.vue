@@ -450,7 +450,10 @@ function overrideGroupParts(items: PayrollRunValidation[]): Array<{ label: strin
 
 function overrideGroupMessage(items: PayrollRunValidation[]): string {
   const parts = overrideGroupParts(items)
-  if (parts === null) return validationDisplayMessage(items[0]!, items.length)
+  if (parts === null) {
+    const title = `payroll.runs.readiness.finding_title.${items[0]!.code}`
+    return te(title) ? t(title) : validationDisplayMessage(items[0]!, items.length)
+  }
   const rest = parts[0]!.rest
   const text = rest.charAt(0).toLocaleUpperCase('cs') + rest.slice(1)
   return containsInternalIssueCode(text) ? t('payroll.runs.validation.requires_attention') : text
@@ -1950,6 +1953,18 @@ function canRepairRunEmployment(run: PayrollRun): boolean {
     && !run.employment_repair
     && auth.canWrite('payroll.reopen')
     && auth.canWrite('payroll.inputs.write')
+}
+
+function canRepairInputs(run: PayrollRun, validation: PayrollRunValidation): boolean {
+  return validation.code === 'base_wage_not_matching_absences'
+    && validation.entity_type === 'employment'
+    && validation.entity_id !== null
+    && canRepairRunEmployment(run)
+}
+
+function repairInputs(run: PayrollRun, validation: PayrollRunValidation, label: string) {
+  if (validation.entity_id === null) return
+  repairTarget.value = { runId: run.id, employmentId: validation.entity_id, label }
 }
 
 function canExcludePeople(run: PayrollRun): boolean {
@@ -3875,6 +3890,18 @@ onMounted(() => { void load() })
                       {{ t('payroll.runs.validation.open_remediation') }}
                     </a>
                     <button
+                      v-if="canRepairInputs(run, item.validation)"
+                      type="button"
+                      :data-testid="`payroll-validation-${item.validation.id}-repair-inputs`"
+                      :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']"
+                      @click="repairInputs(run, item.validation, item.label)"
+                    >
+                      <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path :d="ICONS.edit" />
+                      </svg>
+                      {{ t('payroll.runs.employment_repair.action') }}
+                    </button>
+                    <button
                       v-if="canOverride && overrideEditable(run) && awaitsOverride(item.validation)"
                       type="button"
                       :data-testid="`payroll-validation-${item.validation.id}-override`"
@@ -3921,6 +3948,18 @@ onMounted(() => { void load() })
               <p class="flex-1 text-xs leading-snug">
                 {{ t('payroll.runs.override.awaiting') }}
               </p>
+              <button
+                v-if="canRepairInputs(run, validation)"
+                type="button"
+                :data-testid="`payroll-validation-${validation.id}-repair-inputs`"
+                :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']"
+                @click="repairInputs(run, validation, validation.message.split(':')[0] ?? '')"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path :d="ICONS.edit" />
+                </svg>
+                {{ t('payroll.runs.employment_repair.action') }}
+              </button>
               <button
                 v-if="canOverride && overrideEditable(run)"
                 type="button"

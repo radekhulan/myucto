@@ -65,6 +65,7 @@ final class PayrollRunSnapshotBuilder
         private readonly ?JmhzExternalCodebookCatalog $jmhzExternalCodebooks = null,
         private readonly ?PayrollOvertimeLimitService $overtimeLimits = null,
         private readonly ?HealthBulkNotificationChecklistCoverage $healthChecklistCoverage = null,
+        private readonly ?PayrollRunBaseWageProration $baseWageProration = null,
     ) {
         // Loader je čistý SQL pomocník nad týmž spojením — vědomě se nedává do
         // konstruktoru, aby nepřibyl další volitelný parametr, který by PHP-DI
@@ -257,6 +258,10 @@ final class PayrollRunSnapshotBuilder
             $this->batch->recurringBaseWageTerms($supplierId, $employmentIds, $periodStart, $periodEnd),
             $periodStart,
         ) as $validation) {
+            $validations[] = $validation;
+        }
+        // Nepřítomnost schválená až po zadání mzdy: vstup zůstal nezkrácený.
+        foreach ($this->baseWageProration?->validations($supplierId, $employments, $periodStart, $periodEnd) ?? [] as $validation) {
             $validations[] = $validation;
         }
         $hourlyFrozen = $this->batch->hourlyFrozenClaims($supplierId, array_keys($evidenceTerms), $periodStart);
@@ -654,7 +659,7 @@ final class PayrollRunSnapshotBuilder
                         // proklik vede rovnou na hromadné vytvoření vstupů.
                         ? sprintf(
                             '%s: pravidelná mzdová složka za období ještě nemá vytvořený a schválený vstup. '
-                            . 'V Rychlém zadání mezd použijte „Vytvořit a schválit vstupy z pravidelných složek" '
+                            . 'V Rychlém měsíčním vstupu použijte „Vytvořit a schválit vstupy z pravidelných složek" '
                             . 'a pak obnovte podklady běhu.',
                             (string) $row['full_name'],
                         )
@@ -684,7 +689,7 @@ final class PayrollRunSnapshotBuilder
                     $employmentId,
                     sprintf(
                         '%s: pravidelná mzdová složka (typicky měsíční mzda) za období nemá vstup, '
-                        . 'protože její částku nešlo automaticky určit. V Rychlém zadání mezd zadejte '
+                        . 'protože její částku nešlo automaticky určit. V Rychlém měsíčním vstupu zadejte '
                         . 'částku ručně nebo odstraňte příčinu z hlášení předpisu a obnovte podklady běhu.',
                         (string) $row['full_name'],
                     ),

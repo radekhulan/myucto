@@ -456,6 +456,7 @@ final class Bootstrap
                     $c->get(
                         \MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthBulkNotificationChecklistCoverage::class,
                     ),
+                    $c->get(\MyInvoice\Service\Payroll\Run\PayrollRunBaseWageProration::class),
                 ),
             \MyInvoice\Service\Payroll\Time\Overtime\OvertimeLimitRules::class =>
                 fn (ContainerInterface $c) =>

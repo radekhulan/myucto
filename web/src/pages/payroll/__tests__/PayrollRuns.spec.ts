@@ -2108,6 +2108,29 @@ describe('PayrollRuns', () => {
     m.advanceTo.mockReset()
   })
 
+  it('u nezkrácené mzdy nabídne opravu vstupů té osoby přímo u nálezu', async () => {
+    const unreduced = (id: number, name: string) => validation({
+      id, entity_id: id, code: 'base_wage_not_matching_absences', message: `${name}: základní mzda není zkrácená.`,
+    })
+    m.runs.mockResolvedValue([run({
+      status: 'calculated',
+      can_delete: false,
+      revision_id: 40,
+      revision_kind: 'regular',
+      validations: [unreduced(5, 'Syntetická Osoba'), unreduced(6, 'Syntetický Kolega'), validation({ id: 7 })],
+    })])
+
+    const wrapper = mount(PayrollRuns, { global: { stubs: {
+      PayrollRunEmploymentRepairPanel: { props: ['target'], template: '<div data-test="repair-stub">{{ target?.employmentId }}</div>' },
+    } } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="payroll-validation-7-repair-inputs"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="repair-stub"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="payroll-validation-6-repair-inputs"]').trigger('click')
+    expect(wrapper.get('[data-test="repair-stub"]').text()).toBe('6')
+  })
+
   it('s blokujícími kontrolami schválení nepustí, řekne kolik jich je a ukáže je', async () => {
     m.runs.mockResolvedValue([run({
       status: 'calculated',

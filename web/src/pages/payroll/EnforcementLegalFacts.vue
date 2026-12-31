@@ -494,7 +494,9 @@ onMounted(load)
           </button>
         </div>
         <p v-if="recipientPartyOptions.length === 0" class="mt-3 rounded-md border border-warning-200 bg-warning-50 p-3 text-xs text-warning-700">{{ t('payroll.enforcement.legal_facts.recipient_party_missing') }}</p>
-        <p v-else-if="eligibleRecipientAccounts.length === 0" data-test="recipient-account-missing" class="mt-3 rounded-md border border-warning-200 bg-warning-50 p-3 text-xs text-warning-700">{{ t('payroll.enforcement.legal_facts.recipient_account_missing') }}</p>
+        <p v-else-if="eligibleRecipientAccounts.length === 0" data-test="recipient-account-missing" class="mt-3 rounded-md border border-warning-200 bg-warning-50 p-3 text-xs text-warning-700">{{ t('payroll.enforcement.legal_facts.recipient_account_missing') }}
+          <RouterLink :to="{ name: 'payroll-settings', query: { tab: 'institutions' } }" data-test="recipient-account-settings" class="font-medium underline">{{ t('payroll.enforcement.legal_facts.recipient_account_open') }}</RouterLink>
+        </p>
         <ol v-if="recipientInstructions.length" class="mt-3 space-y-2" data-test="recipient-instruction-history">
           <li v-for="instruction in recipientInstructions" :key="instruction.id" class="rounded-md border border-neutral-200 p-3 text-sm">
             <div class="flex flex-wrap items-start justify-between gap-2">

@@ -1282,6 +1282,24 @@ function prorationHint(row: UiRow): string | null {
   })
 }
 
+/**
+ * Uložená základní mzda, která vznikla dřív než nepřítomnost: náhrada už se
+ * počítá, ale základ zůstal celý, takže by se tytéž hodiny zaplatily dvakrát.
+ */
+function unreducedBase(row: UiRow): number | null {
+  const reduced = row.base_proration?.amount_minor
+  if (typeof reduced !== 'number' || row.inputs.base === null || rowClosed(row)) return null
+  const amount = parsedAmount(row.baseAmount)
+  const agreed = row.agreed_monthly_gross_minor
+  if (amount === null || !agreed || amount > agreed) return null
+  return amount - reduced > 100 ? reduced : null
+}
+
+function applyReducedBase(row: UiRow, amountMinor: number): void {
+  row.baseAmount = payrollMinorToInput(amountMinor)
+  markDirty(row)
+}
+
 function minutesToHours(minutes: number): string {
   return (minutes / 60).toLocaleString(locale.value, { maximumFractionDigits: 2 })
 }
@@ -2943,8 +2961,21 @@ onMounted(() => {
                   >
                     {{ serverError(row, 'base') ?? serverError(row, 'row') }}
                   </p>
+                  <div v-if="unreducedBase(row) !== null" :data-testid="`quick-base-unreduced-${row.employment_id}`" class="mt-1 block max-w-48 text-xs text-warning-700">
+                    {{ t('payroll.quick_inputs.base_unreduced', { hours: minutesToHours(row.base_proration!.replaced_minutes) }) }}
+                    <button
+                      v-if="canWrite && editable(row.inputs.base)"
+                      type="button"
+                      :class="[btnOutlineSm('warning'), 'mt-1']"
+                      :disabled="loading || saving"
+                      :data-testid="`quick-base-reduce-${row.employment_id}`"
+                      @click="applyReducedBase(row, unreducedBase(row)!)"
+                    >
+                      {{ t('payroll.quick_inputs.base_unreduced_apply', { amount: formatMoney(unreducedBase(row)!) }) }}
+                    </button>
+                  </div>
                   <p
-                    v-if="prorationHint(row)"
+                    v-else-if="prorationHint(row)"
                     :data-testid="`quick-base-proration-${row.employment_id}`"
                     class="mt-1 max-w-48 text-xs text-neutral-600"
                   >
@@ -3441,8 +3472,21 @@ onMounted(() => {
                 <span v-if="serverError(row, 'base') || serverError(row, 'row')" class="mt-1 block text-xs font-medium text-danger-700">
                   {{ serverError(row, 'base') ?? serverError(row, 'row') }}
                 </span>
+                <div v-if="unreducedBase(row) !== null" :data-testid="`quick-base-unreduced-mobile-${row.employment_id}`" class="mt-1 block text-xs text-warning-700">
+                  {{ t('payroll.quick_inputs.base_unreduced', { hours: minutesToHours(row.base_proration!.replaced_minutes) }) }}
+                  <button
+                    v-if="canWrite && editable(row.inputs.base)"
+                    type="button"
+                    :class="[btnOutlineSm('warning'), 'mt-1']"
+                    :disabled="loading || saving"
+                    :data-testid="`quick-base-reduce-mobile-${row.employment_id}`"
+                    @click="applyReducedBase(row, unreducedBase(row)!)"
+                  >
+                    {{ t('payroll.quick_inputs.base_unreduced_apply', { amount: formatMoney(unreducedBase(row)!) }) }}
+                  </button>
+                </div>
                 <span
-                  v-if="prorationHint(row)"
+                  v-else-if="prorationHint(row)"
                   :data-testid="`quick-base-proration-mobile-${row.employment_id}`"
                   class="mt-1 block text-xs text-neutral-600"
                 >

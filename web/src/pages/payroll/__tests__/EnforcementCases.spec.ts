@@ -468,6 +468,16 @@ describe('EnforcementCases', () => {
     wrapper.unmount()
   })
 
+  it('v seznamu ukáže, kolik zbývá srazit, ne původní výši pohledávky', async () => {
+    m.casesPage.mockResolvedValue(page([summary({ remaining_to_withhold_minor: 190_000 })]))
+    const wrapper = mountPage()
+    await flushPromises()
+    const text = wrapper.text().replace(/\s/g, '')
+    expect(text).toContain('1900,00')
+    expect(text).not.toContain('2500,00')
+    wrapper.unmount()
+  })
+
   it('confirms deletion and sends the current row version', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     const unused = summary({ claim_count: 0, outstanding_minor_units: 0, row_version: 3 })
@@ -1265,7 +1275,7 @@ describe('EnforcementCases', () => {
       const facts = wrapper.get('[data-test="enforcement-legal-facts"]')
       expect(facts.get('[data-test="add-recipient-instruction"]').attributes('disabled'))
         .toBeDefined()
-      expect(facts.find('[data-test="recipient-account-missing"]').exists()).toBe(true)
+      expect(facts.get('[data-test="recipient-account-missing"]').find('[data-test="recipient-account-settings"]').exists()).toBe(true)
       wrapper.unmount()
     })
 

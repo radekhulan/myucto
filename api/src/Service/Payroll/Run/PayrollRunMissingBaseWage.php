@@ -82,7 +82,7 @@ final class PayrollRunMissingBaseWage
             $agreed > 0
                 ? sprintf(
                     '%s: pracovní poměr má v období jen vedlejší mzdové složky, základní mzda chybí. '
-                    . 'Sjednaná měsíční mzda je %s Kč. Zadejte ji v Rychlém zadání mezd; pokud za '
+                    . 'Sjednaná měsíční mzda je %s Kč. Zadejte ji v Rychlém měsíčním vstupu; pokud za '
                     . 'měsíc opravdu nenáleží, zapište u základní složky 0 Kč.',
                     $name,
                     number_format($agreed / 100, $agreed % 100 === 0 ? 0 : 2, ',', ' '),

@@ -141,6 +141,17 @@ final class PayrollEnforcementRepository implements
             self::castCase(...),
             PayrollTimeValue::rows($stmt->fetchAll(PDO::FETCH_ASSOC), 'enforcement_cases'),
         );
+        $settlements = (new PayrollEnforcementPaymentRepository($this->db))->settlementForCases(
+            $supplierId,
+            array_map(static fn (array $item): int => (int) $item['id'], $items),
+        );
+        foreach ($items as $index => $item) {
+            $remaining = 0;
+            foreach ($settlements[(int) $item['id']] ?? [] as $claim) {
+                $remaining += $claim['is_active'] ? $claim['remaining_to_withhold_minor'] : 0;
+            }
+            $items[$index]['remaining_to_withhold_minor'] = $remaining;
+        }
 
         return ['items' => $items, 'total' => $total];
     }

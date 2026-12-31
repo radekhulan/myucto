@@ -1242,6 +1242,16 @@ final class PayrollEnforcementLiabilityMaterializerTest extends TestCase
                 $totals[$field] += $claim[$field];
             }
         }
+        $listed = array_column(
+            $this->enforcement->listCases($this->supplierId)['items'],
+            'remaining_to_withhold_minor',
+            'id',
+        );
+        self::assertSame(
+            $totals['remaining_to_withhold_minor'],
+            $listed[$caseId],
+            'Seznam případů musí ukázat stejný zůstatek jako detail.',
+        );
 
         return $totals;
     }

@@ -172,6 +172,8 @@ export interface EnforcementCaseSummary {
   row_version: number
   claim_count: number
   outstanding_minor_units: number
+  /** Jen v seznamu; detail nese totéž v `settlement`. */
+  remaining_to_withhold_minor?: number
   created_at: string
   updated_at: string
 }

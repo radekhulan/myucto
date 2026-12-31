@@ -1003,6 +1003,33 @@ describe('PayrollQuickInputs', () => {
       .toContain('payroll.quick_inputs.base_proration')
   })
 
+  it('nabídne zkrácenou mzdu, když uložený základ vznikl před nepřítomností', async () => {
+    m.load.mockImplementation(async period => ({
+      period,
+      items: [fixture({
+        away_in_month: true,
+        agreed_monthly_gross_minor: 4_200_000,
+        base_amount_minor: 4_200_000,
+        base_proration: {
+          fund_minutes: 10_560,
+          replaced_minutes: 480,
+          replaced_minutes_by_title: { vacation: 480 },
+          amount_minor: 4_009_100,
+        },
+        inputs: { ...fixture().inputs, base: { id: 71, row_version: 1, status: 'approved' } },
+      })],
+    }))
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="quick-base-proration-12"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="quick-base-reduce-12"]').trigger('click')
+    expect(wrapper.get('[data-testid="quick-base-12"]').element).toHaveProperty('value', '40091,00')
+    expect(wrapper.find('[data-testid="quick-base-unreduced-12"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="quick-base-proration-12"]').exists()).toBe(true)
+  })
+
   it('keeps the base explanation away when the month has no absence', async () => {
     const wrapper = mountPage()
     await flushPromises()

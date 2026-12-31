@@ -6135,7 +6135,7 @@
       "payment_date": "Datum výplaty",
       "payment_date_value": "Výplata {date}",
       "create": "Nový mzdový běh",
-      "quick_inputs": "Měsíční zadání mezd",
+      "quick_inputs": "Rychlý měsíční vstup",
       "created": "Mzdový běh je připraven.",
       "delete": "Smazat prázdný běh",
       "delete_confirm": "Opravdu chcete prázdný mzdový běh trvale smazat?",
@@ -6849,7 +6849,7 @@
         "freeze_title": "Jak funguje uzamknutí vstupů",
         "freeze_warning": "„Uzamknout vstupy“ uloží vstupy v podobě, v jaké teď jsou. Co zapíšete potom, se do výpočtu ani do hlášení nedostane, dokud běh znovu neotevřete a nezaložíte novou revizi.",
         "checklist_title": "Co se za tenhle měsíc odvede a odešle",
-        "quick_inputs": "Měsíční zadání mezd",
+        "quick_inputs": "Rychlý měsíční vstup",
         "quick_inputs_hint": "Hrubé mzdy, odměny a jednorázové položky za tenhle měsíc.",
         "time": "Docházka",
         "time_hint": "Odpracované hodiny, přesčasy a příplatky.",
@@ -6969,6 +6969,7 @@
           "employment_social_registration_missing": "Chybí registrace zaměstnance u ČSSZ",
           "employment_health_registration_missing": "Chybí oznámení nástupu zdravotní pojišťovně",
           "enforcement_case_received": "Doručená exekuce čeká na nastavení srážek",
+          "base_wage_not_matching_absences": "Základní mzda neodpovídá nepřítomnostem",
           "payout_rule_missing": "Chybí způsob výplaty",
           "person_data_gap": "Chybí údaje zaměstnanců pro podání"
         },
@@ -7143,6 +7144,8 @@
       "base_amount": "Základní mzda (Kč)",
       "income_amount": "Měsíční základ / příjem (Kč)",
       "base_proration": "Kráceno o {replaced} h absence z fondu {fund} h.",
+      "base_unreduced": "Mzda není zkrácená o {hours} h nepřítomnosti nebo doby mimo trvání vztahu. Náhrada se přičítá zvlášť.",
+      "base_unreduced_apply": "Použít {amount}",
       "relation_short": {
         "dpp": "DPP",
         "dpc": "DPČ"
@@ -7291,7 +7294,7 @@
         "draft": "Rozpracovaný vstup - lze upravit.",
         "approved_editable": "Schválený vstup. Změnu lze uložit a schválit znovu.",
         "approved": "Schválený vstup - pouze pro čtení.",
-        "locked": "Uzamčeno mzdovým během - změnu proveďte opravnou revizí.",
+        "locked": "Uzamčeno mzdovým během. Dokud běh není schválený, opravíte částku v běhu u zaměstnance tlačítkem „Opravit vstupy“. U schváleného běhu vyžádejte opravu.",
         "managed": "Hodnotu spravuje jiný měsíční nebo pravidelný vstup."
       },
       "field_state_short": {
@@ -7416,7 +7419,7 @@
         "revert_cancel": "Ponechat ruční přepis",
         "import_hint": "Hodnota z importu. Když ji změníte, vznikne ruční přepis a import zůstane jako doklad.",
         "managed": "Hodnotu spravuje jiný vstup (pravidelná složka, docházka nebo více vstupů). Upravte ji v Mzdových vstupech.",
-        "locked": "Uzamčeno mzdovým během - změnu proveďte opravnou revizí.",
+        "locked": "Uzamčeno mzdovým během. Dokud běh není schválený, opravíte částku v běhu u zaměstnance tlačítkem „Opravit vstupy“. U schváleného běhu vyžádejte opravu.",
         "approved": "Schválený vstup - upravit ho smí jen uživatel s právem schvalovat.",
         "not_enterable": "Tuto složku v rychlém vstupu zadat nejde."
       },
@@ -8610,7 +8613,7 @@
         "hint": "Schválí se {count} vztahů se souhrnem JMHZ. Dohodnutý fond, týdenní doba a odpracované hodiny se berou z návrhu pro každý vztah zvlášť, u měsíců s dovolenou, nemocí nebo jinou nepřítomností i hodiny nepřítomností dopočítané z evidence.",
         "confirm": "Schválit ({count})",
         "standard_fund_hint": "Předvyplněno ze stanovené týdenní doby vztahu (37,5 až 40 h) včetně svátků v jinak pracovní dny, tedy 8 hodin za každý pracovní den u 40 h. Necháte-li hodnotu beze změny, dostane každý vztah svůj vlastní návrh; přepsaná hodnota platí pro celou dávku. Svátky přičte aplikace k neodpracovaným hodinám sama. Jednatel, společník a člen orgánu dostanou podle pokynů MPSV fond 0.",
-        "standard_fund_per_employment": "Vztahy v dávce mají různou stanovenou týdenní dobu, návrhy fondu jsou {values} h. Beze změny pole dostane každý vztah svůj.",
+        "standard_fund_per_employment": "Vztahy v dávce mají různou stanovenou týdenní dobu nebo netrvají celý měsíc, návrhy fondu jsou {values} h. Beze změny pole dostane každý vztah svůj.",
         "blocked_no_candidates": "Ve výběru není žádný vztah, který by šel schválit hromadně.",
         "blocked_no_standard_fund": "Vyplňte stanovený měsíční fond - bez něj by souhrn JMHZ nebyl úplný.",
         "excluded": {
@@ -9003,7 +9006,7 @@
       "search": "Hledat zaměstnance",
       "search_placeholder": "Jméno nebo osobní číslo",
       "filter": "Zobrazení",
-      "quick_inputs": "Měsíční zadání mezd",
+      "quick_inputs": "Rychlý měsíční vstup",
       "statutory_bulk_action": "Doplnit výchozí zákonné údaje",
       "payout_defaults_action": "Výplatní pravidla z karet osob",
       "declaration_sign_bulk_action": "Podepsaná prohlášení hromadně",
@@ -14524,6 +14527,7 @@
         "recipient_instruction_missing": "Zatím není doložena platební instrukce příjemce.",
         "recipient_party_missing": "Nejdříve doložte aktuálního exekutora nebo oprávněného.",
         "recipient_account_missing": "Nejdříve založte ověřený účet typu jiný příjemce.",
+        "recipient_account_open": "Otevřít účty institucí",
         "recipient_party": "Právní příjemce",
         "recipient_party_placeholder": "Vyberte exekutora nebo oprávněného",
         "recipient_account": "Ověřený účet příjemce",

@@ -129,6 +129,9 @@ final class PayrollRunReadinessImpact
         'recurring_component_without_input' => [self::IMPACT_REVISION, self::SCOPE_MONTHLY],
         // Pracovní poměr s vedlejšími vstupy, ale bez mzdy ({@see PayrollRunMissingBaseWage}).
         PayrollRunMissingBaseWage::CODE => [self::IMPACT_REVISION, self::SCOPE_MONTHLY],
+        // Základní mzda neodpovídá krácení za nepřítomnost ({@see PayrollRunBaseWageProration}):
+        // spočítat jde, schválit až po opravě nebo s výjimkou.
+        PayrollRunBaseWageProration::CODE => [self::IMPACT_APPROVAL, self::SCOPE_MONTHLY],
         // Pravidelná základní mzda jiná než sjednaná měsíční mzda vztahu
         // ({@see PayrollRunRecurringBaseWage}). Mzdu nezastaví, ale opravená
         // po zamknutí vstupů stojí opravnou revizi.

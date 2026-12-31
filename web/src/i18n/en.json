@@ -6135,7 +6135,7 @@
       "payment_date": "Payment date",
       "payment_date_value": "Payment {date}",
       "create": "New payroll run",
-      "quick_inputs": "Monthly payroll entry",
+      "quick_inputs": "Quick monthly input",
       "created": "Payroll run is ready.",
       "delete": "Delete empty run",
       "delete_confirm": "Do you really want to permanently delete the empty payroll run?",
@@ -6849,7 +6849,7 @@
         "freeze_title": "How locking inputs works",
         "freeze_warning": "“Lock inputs” stores the inputs as they are now. Anything recorded afterwards will not reach the calculation or the reports until you reopen the run and create a new revision.",
         "checklist_title": "What will be paid and filed for this month",
-        "quick_inputs": "Monthly wage entry",
+        "quick_inputs": "Quick monthly input",
         "quick_inputs_hint": "Gross wages, bonuses and one-off items for this month.",
         "time": "Attendance",
         "time_hint": "Hours worked, overtime and surcharges.",
@@ -6969,6 +6969,7 @@
           "employment_social_registration_missing": "Social security registration is missing",
           "employment_health_registration_missing": "Health insurer start notice is missing",
           "enforcement_case_received": "A received enforcement order needs deduction setup",
+          "base_wage_not_matching_absences": "Base pay does not match the absences",
           "payout_rule_missing": "Payout method is missing",
           "person_data_gap": "Employee filing details are missing"
         },
@@ -7143,6 +7144,8 @@
       "base_amount": "Base pay (CZK)",
       "income_amount": "Monthly base / income (CZK)",
       "base_proration": "Reduced by {replaced} h of absence out of a {fund} h fund.",
+      "base_unreduced": "The pay is not reduced by {hours} h of absence or time outside the employment. Compensation is added separately.",
+      "base_unreduced_apply": "Use {amount}",
       "relation_short": {
         "dpp": "DPP",
         "dpc": "DPČ"
@@ -7291,7 +7294,7 @@
         "draft": "Draft input — it can be edited.",
         "approved_editable": "Approved input. You can change it and approve it again.",
         "approved": "Approved input — read only.",
-        "locked": "Locked by a payroll run — use a correction revision to change it.",
+        "locked": "Locked by a payroll run. Until the run is approved, correct the amount in the run with “Correct inputs” next to the employee. For an approved run, request a correction.",
         "managed": "The value is managed by another monthly or recurring input."
       },
       "field_state_short": {
@@ -8610,7 +8613,7 @@
         "hint": "{count} employments will be approved with a JMHZ summary. The agreed fund, weekly hours and hours worked come from each employment's own suggestion; for months with vacation, sick leave or another absence also the absence hours derived from the records.",
         "confirm": "Approve ({count})",
         "standard_fund_hint": "Prefilled from the relationship's stated weekly hours (37.5 to 40 h) including public holidays on working days, i.e. 8 hours per working day at 40 h. If you leave the value unchanged, each relationship gets its own suggestion; an overwritten value applies to the whole batch. The app adds holidays to the unworked hours itself. Executives, partners and board members get a fund of 0 as the MPSV instructions require.",
-        "standard_fund_per_employment": "Relationships in the batch have different stated weekly hours, the fund suggestions are {values} h. With the field unchanged each relationship gets its own.",
+        "standard_fund_per_employment": "Relationships in the batch have different stated weekly hours or do not last the whole month, the fund suggestions are {values} h. With the field unchanged each relationship gets its own.",
         "blocked_no_candidates": "The selection contains no employment that can be approved in bulk.",
         "blocked_no_standard_fund": "Fill in the standard monthly fund — without it the JMHZ summary would be incomplete.",
         "excluded": {
@@ -9003,7 +9006,7 @@
       "search": "Search employees",
       "search_placeholder": "Name or personal number",
       "filter": "View",
-      "quick_inputs": "Monthly payroll entry",
+      "quick_inputs": "Quick monthly input",
       "statutory_bulk_action": "Fill in default statutory data",
       "payout_defaults_action": "Payout rules from person cards",
       "declaration_sign_bulk_action": "Signed declarations in bulk",
@@ -14524,6 +14527,7 @@
         "recipient_instruction_missing": "No recipient payment instruction has been documented yet.",
         "recipient_party_missing": "Document the current enforcement officer or beneficiary first.",
         "recipient_account_missing": "Add a verified other-recipient account first.",
+        "recipient_account_open": "Open institution accounts",
         "recipient_party": "Legal recipient",
         "recipient_party_placeholder": "Select the enforcement officer or beneficiary",
         "recipient_account": "Verified recipient account",
