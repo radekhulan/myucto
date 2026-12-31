@@ -5271,6 +5271,7 @@
         "select_blocked_rest": "Ostatní závazky už jsou v platebních dávkách. Zbývající do příkazu zařadit nejde: vypořádejte je zvlášť a u odchozích pak použijte Zaplatil jsem.",
         "select_blocked_all": "Všechny závazky tohoto období už jsou zařazené do platebních dávek, není z čeho vybírat.",
         "select_blocked_batched": "Závazek už je v platební dávce, do další ho zařadit nelze.",
+        "select_blocked_paid": "Závazek je už uhrazený.",
         "select_blocked_not_ready": "Závazek zatím není připravený k zařazení do dávky.",
         "select_blocked_group": "Do jedné dávky patří jen platby se stejným dnem splatnosti, měnou a plátcem.",
         "select_employee": "Vybrat závazek: {name}",
@@ -8122,7 +8123,7 @@
       "open_person": "Otevřít kartu zaměstnance"
     },
     "annual_settlement": {
-      "settle_confirm": "Provést {name} roční zúčtování za rok {year}? Vrátí se {amount}. Zkontrolujte si nejdřív podklady. Zúčtování jde zrušit, jen dokud doplatek není součástí mzdy.",
+      "settle_confirm": "{name}: provést roční zúčtování za rok {year}? Vrátí se {amount}. Zkontrolujte si nejdřív podklady. Zúčtování jde zrušit, jen dokud doplatek není součástí mzdy.",
       "settle_confirm_submit": "Provést zúčtování",
       "locked_after_settlement": "Zúčtování je provedené, potvrzení od jiných plátců a ročně uplatňované položky jsou proto jen ke čtení. Dokud doplatek není součástí mzdy, můžete zúčtování u výsledku zrušit, podklady opravit a provést ho znovu.",
       "row_withheld_advances": "Úhrn sražených záloh",
@@ -8508,7 +8509,7 @@
       "settle_unavailable": "Náhled zúčtování zatím neprošel. Načtěte ho znovu, nebo zkontrolujte podklady zaměstnance.",
       "save_request_read_only": "Evidenci podkladů může měnit jen uživatel s právem zapisovat mzdové doklady.",
       "cancel_settlement": "Zrušit zúčtování",
-      "cancel_settlement_confirm": "Zrušit {name} provedené roční zúčtování za rok {year}? Podklady se znovu odemknou k opravě a zúčtování potom proveďte znovu. Důvod zůstane v historii.",
+      "cancel_settlement_confirm": "{name}: zrušit provedené roční zúčtování za rok {year}? Podklady se znovu odemknou k opravě a zúčtování potom proveďte znovu. Důvod zůstane v historii.",
       "cancel_settlement_done": "Roční zúčtování je zrušené, podklady můžete opravit.",
       "cancel_settlement_failed": "Roční zúčtování se nepodařilo zrušit."
     },
@@ -42114,7 +42115,7 @@
       "forgetFailed": "Přístup se nepodařilo odebrat."
     },
     "title": "Datová schránka",
-    "subtitle": "Datová schránka této firmy: odesílání podání a čtení doručených zpráv. Daňová podání (DPH, kontrolní a souhrnné hlášení, DPPO a DPFO) sem můžete poslat z Daně → EPO podání a archív. Z aplikace tudy chodí přehledy a hlášení zdravotním pojišťovnám (HOZ, PPZ), měsíční hlášení zaměstnavatele ČSSZ (JMHZ) jako alternativa k přímému kanálu VREP a součinnost exekutorům.",
+    "subtitle": "Datová schránka této firmy: odesílání podání a čtení doručených zpráv. Daňová podání (DPH, kontrolní a souhrnné hlášení, DPPO a DPFO) sem můžete poslat z Daně → EPO podání a archív. Z aplikace tudy chodí přehledy a hlášení zdravotním pojišťovnám (HOZ, PPZ), měsíční hlášení zaměstnavatele ČSSZ (JMHZ) jako alternativa k přímému kanálu VREP, podklady k nemocenským dávkám (NEMPRI, HZUPN) a součinnost exekutorům.",
     "howItWorks": "Jak to funguje a kudy co odchází",
     "taxNote": "Přiznání k DPH, kontrolní a souhrnné hlášení a přiznání k dani z příjmů jdou přes EPO, nebo volitelně datovou schránkou z Daně → EPO podání a archív. Datovkou nepřijde potvrzení s podacím číslem, jen doručenka; vady podání finanční úřad oznámí samostatnou zprávou.",
     "gatewayLink": "Odesílací brána, přes kterou zprávy fyzicky odcházejí, je registrovaná za provozovatele služby a je jedna pro celou instalaci.",

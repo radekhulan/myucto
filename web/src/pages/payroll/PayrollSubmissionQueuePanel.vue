@@ -405,6 +405,7 @@ async function withdraw(item: PayrollSubmissionQueueItem): Promise<void> {
     message: t('payroll.submissions.queue.withdraw_prompt'),
     inputLabel: t('common.reason_label'),
     confirmLabel: t('payroll.submissions.queue.withdraw'),
+    cancelLabel: t('common.close'),
     variant: 'danger',
   })
   if (reason === null || withdrawing.value !== null || abandoning.value !== null || batch.value !== null) return

@@ -1148,6 +1148,7 @@ async function cancelSettlement(): Promise<void> {
     inputLabel: t('common.reason_label'),
     maxLength: 500,
     confirmLabel: t('payroll.annual_settlement.cancel_settlement'),
+    cancelLabel: t('common.close'),
     variant: 'danger',
   })
   if (reason === null || cancelling.value) return
@@ -3511,7 +3512,7 @@ onMounted(async () => {
               <button
                 v-if="canCancelSettlement"
                 type="button"
-                :class="`mt-3 ${btnOutline('danger')}`"
+                :class="`mr-2 mt-4 ${btnOutline('danger')}`"
                 :disabled="cancelling"
                 data-test="annual-settlement-cancel"
                 @click="cancelSettlement"

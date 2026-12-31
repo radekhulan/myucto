@@ -243,6 +243,12 @@ Opakované spuštění nic nezmění, náhrady z dnešního průměru už náhle
    otevře kartu pracovního vztahu.
 5. Klikněte na **Vybrat připravené na stránce** a pak na **Spočítat vybrané**.
 
+**Převod nevyčerpané dovolené z minulého roku:** v části **Převod
+nevyčerpané dovolené** zkontrolujte zůstatky a klikněte na **Převést
+vybrané**. Zůstatek se zapíše k 1. lednu. Není-li za minulý rok stanovený
+nárok, nejdřív ho spočítejte tlačítkem **Otevřít rok**. Přečerpaná dovolená
+se nepřevádí.
+
 **Čerpání dovolené:**
 
 1. Na záložce **Absence** zapište druh **Dovolená** a vyberte schválený průměr.
@@ -558,8 +564,9 @@ mzdová účetní může výběr i zápis dokončit sama.
 
 Výpočet se zastaví jen tehdy, když chybí skutečný právní údaj, během roku
 se změnila výměra nebo pracovní doba, jiná absence vyžaduje posouzení
-započitatelnosti, nebo chybí schválený měsíc docházky. Existující nárok
-automat nepřepíše. Při uložení znovu ověří otisk podkladů; změněná data
+započitatelnosti, nebo chybí schválený měsíc docházky. Nárok spočítaný
+během roku můžete hromadně přepočítat, když přibudou schválené měsíce
+docházky. Ručně zapsaný nárok přepočet nemění. Při uložení znovu ověří otisk podkladů; změněná data
 vyžadují obnovení přehledu. Uložená revize uchová politiku, smluvní
 podmínky, schválenou docházku i výpočetní stopu.
 

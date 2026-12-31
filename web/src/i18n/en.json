@@ -5271,6 +5271,7 @@
         "select_blocked_rest": "The other liabilities are already in payment batches. The remaining ones cannot be added to an order: settle them separately and use I have paid this for outgoing ones.",
         "select_blocked_all": "Every liability in this period is already in a payment batch, so there is nothing to select.",
         "select_blocked_batched": "The liability is already in a payment batch and cannot join another one.",
+        "select_blocked_paid": "The liability has already been paid.",
         "select_blocked_not_ready": "The liability is not ready to be added to a batch yet.",
         "select_blocked_group": "One batch holds only payments with the same due date, currency and payer.",
         "select_employee": "Select liability: {name}",
@@ -42114,7 +42115,7 @@
       "forgetFailed": "The access profile could not be removed."
     },
     "title": "Data box",
-    "subtitle": "This company's data box: sending filings and reading incoming messages. Tax filings (VAT, control and recapitulative statements, corporate and personal income tax) can be sent here from Taxes → EPO filings and archive. What the application sends this way: health insurer overviews and notifications (HOZ, PPZ), the employer's monthly report to the social security administration (JMHZ) as an alternative to the direct VREP channel, and enforcement cooperation replies.",
+    "subtitle": "This company's data box: sending filings and reading incoming messages. Tax filings (VAT, control and recapitulative statements, corporate and personal income tax) can be sent here from Taxes → EPO filings and archive. What the application sends this way: health insurer overviews and notifications (HOZ, PPZ), the employer's monthly report to the social security administration (JMHZ) as an alternative to the direct VREP channel, sickness benefit data (NEMPRI, HZUPN) and enforcement cooperation replies.",
     "howItWorks": "How it works and what leaves where",
     "taxNote": "VAT returns, control and recapitulative statements and income tax returns go through EPO or, optionally, through the data box from Taxes → EPO filings and archive. The data box returns no confirmation with a filing number, only a delivery receipt; the tax office reports defects in a separate message.",
     "gatewayLink": "The sending gateway the messages physically leave through is registered by the service operator and there is one for the whole installation.",

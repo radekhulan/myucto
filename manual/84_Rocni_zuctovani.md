@@ -130,6 +130,7 @@ a seznam vlevo ukazuje nový stav.
 | Zastaveno kvůli nedoložené položce | Některá roční položka nemá stav **Doloženo** | Doplňte doložení u položky, nebo ji odeberte. |
 | Zastaveno kvůli slevě na manžela | Nejsou splněné podmínky (manžel mimo evidenci vyživovaných osob, vlastní příjem manžela nad 68 000 Kč, žádný označený měsíc) | Přečtěte vypsané důvody a opravte evidenci vyživovaných osob nebo údaje slevy. |
 | Výpočet roku 2025 se zastaví | Výpočet potřebuje hodnotu, která pro rok 2025 není potvrzená | Viz [Legislativní pravidla mezd](92_Legislativni_pravidla_mezd.md#9281-ktere-roky-jsou-pokryte). |
+| Podklady jsou po zúčtování jen ke čtení | Zúčtování je provedené | Dokud přeplatek není ve mzdě, klikněte na **Zrušit zúčtování** ([§ 84.7.5](#8475-preplatek-nedoplatek-a-doklad)), podklady opravte a proveďte ho znovu. |
 
 Časté chyby: zúčtování zaměstnance, který nesplňuje podmínky, pokus
 o zúčtování roku, který neskončil, podepsané prohlášení bez evidovaného
@@ -286,11 +287,21 @@ omezená výší zálohy, takže z ní nárok zpětně vyčíst nejde.
 Přeplatek se vrací mzdou, nejpozději při zúčtování mzdy za březen, a jen
 když je vyšší než 50 Kč. Přeplatek do padesáti korun je jiný stav než žádný
 přeplatek: zúčtování proběhlo, jen se nevyplácí. Nedoplatek se zaměstnanci
-nesráží. Výplatu založte jako mzdový vstup ve složkách mzdy; aplikace ji
-nevytváří sama.
+nesráží. Přeplatek přidá do nejbližší mzdy sama aplikace: při výpočtu běhu
+ho najdete na výplatní pásce jako samostatnou položku. Mzdový vstup pro něj
+nezakládejte, zaměstnanec by peníze dostal dvakrát.
 
 Zúčtování se provádí jednou za rok. Opakované spuštění vrátí původní
-výsledek. Doklad **Roční zúčtování záloh** je neměnný, najdete ho i mezi
+výsledek.
+
+**Oprava chyby v podkladech.** Dokud přeplatek není součástí mzdy, klikněte
+u výsledku na **Zrušit zúčtování** a uveďte důvod. Podklady se odemknou,
+opravte je a zúčtování proveďte znovu. Je-li přeplatek ve mzdě, která ještě
+není schválená, zrušte nejdřív její výpočet. Po výplatě už zúčtování zrušit
+nejde a chyba se opravuje v některé z dalších mezd (§ 38i zákona o daních
+z příjmů). Zrušit zúčtování smí jen uživatel s právem schvalovat mzdy.
+
+Doklad **Roční zúčtování záloh** je neměnný, najdete ho i mezi
 ročními dokumenty a váže se na konkrétní schválené mzdové revize.
 
 Vyplacený doplatek na daňovém bonusu se firmě nevrátí sám. Pokud vyplacené

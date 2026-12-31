@@ -636,7 +636,9 @@ function selectionBlockedReason(item: PayrollPaymentLiability): string | null {
   if (!['open', 'partially_batched'].includes(item.state)
     || remainingMinor(item) <= 0
   ) {
-    return t('payroll.payments.batch.select_blocked_batched')
+    return t(item.settled_minor >= item.amount_minor
+      ? 'payroll.payments.batch.select_blocked_paid'
+      : 'payroll.payments.batch.select_blocked_batched')
   }
 
   return t('payroll.payments.batch.select_blocked_group')

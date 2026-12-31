@@ -433,7 +433,10 @@ kryje náhrada mzdy.
 4. Klikněte na **Připravit NEMPRI**. Aplikace ověří úplnost a napíše, který
    údaj chybí nebo přebývá.
 5. Klikněte na **Odeslat NEMPRI datovou schránkou** (nebo podání odešlete
-   ze záložky **K odeslání**).
+   ze záložky **K odeslání**). U případu pak vidíte, že podání odešlo,
+   a odkaz na zprávu v datové schránce. Srážky, které zaměstnanci evidujete
+   (exekuce, oddlužení), se do případu převezmou při jeho založení;
+   zkontrolujte je.
 6. Po doručení vyplňte u případu **Den doručení ČSSZ** a klikněte na
    **Zapsat přijetí NEMPRI**. Při odmítnutí vyplňte důvod a klikněte na
    **Zapsat odmítnutí**.
