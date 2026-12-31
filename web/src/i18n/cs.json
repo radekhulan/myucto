@@ -8764,7 +8764,8 @@
           "locked": "Den má víc zápisů téže kategorie, takže ho jedno číslo nenahradí. Upravte ho v řádkovém editoru.",
           "crosses_midnight": "Den by přesáhl půlnoc. Směnu přes půlnoc zadejte v řádkovém editoru.",
           "invalid_wall_time": "Tenhle čas toho dne neexistuje (přechod na letní čas). Zadejte den v řádkovém editoru."
-        }
+        },
+        "outside_employment": "Den mimo trvání pracovního vztahu"
       },
       "approve_errors": {
         "holiday_arrangement_missing": "Měsíc obsahuje práci ve svátek, ale u vztahu {name} není sjednaná zásada (náhradní volno, nebo příplatek). Bez ní se z evidence nedá spočítat mzda, takže ji schválení nepustí dál.",

@@ -8764,7 +8764,8 @@
           "locked": "The day holds several records of the same category, so one number cannot replace them. Edit it in the row editor.",
           "crosses_midnight": "The day would run past midnight. Enter a shift across midnight in the row editor.",
           "invalid_wall_time": "That time does not exist on this day (daylight saving change). Enter the day in the row editor."
-        }
+        },
+        "outside_employment": "Day outside the employment period"
       },
       "approve_errors": {
         "holiday_arrangement_missing": "The month contains work on a public holiday, but {name} has no agreed arrangement (time off in lieu, or a surcharge). Pay cannot be calculated without it, so approval stops here.",

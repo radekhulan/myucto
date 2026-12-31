@@ -2115,6 +2115,28 @@ describe('TimeAttendance — měsíční mřížka', () => {
     wrapper.unmount()
   })
 
+  it('vyplnění nezapíše hodiny před nástupem a tyto dny zamkne', async () => {
+    m.routeQuery = { period: '2027-01' }
+    const page = gridPage(['Nováček'])
+    page.items[0].employment.start_date = '2027-01-04'
+    page.items[0].employment.actual_start_date = '2027-01-04'
+    m.timeMonth.mockResolvedValue(page)
+    m.absencesPage.mockResolvedValue({ absences: [], total: 0, limit: 200, offset: 0 })
+    const wrapper = mount(TimeAttendance, GRID_MOUNT)
+    await flushPromises()
+
+    await wrapper.findAll('button').find(button => button.text() === 'payroll.time.grid.fill_workdays')!.trigger('click')
+    await flushPromises()
+
+    const cell = (date: string) => wrapper.get(`[data-test="grid-cell-12-${date}"]`).element as HTMLInputElement
+    expect(cell('2027-01-01').value).toBe('')
+    expect(cell('2027-01-01').disabled).toBe(true)
+    expect(cell('2027-01-04').value).toBe('8')
+    expect(cell('2027-01-04').disabled).toBe(false)
+    m.routeQuery = {}
+    wrapper.unmount()
+  })
+
   it('bez kalendáře hodiny neodhaduje a nabídne založení kalendářů podle úvazku', async () => {
     m.routeQuery = { period: '2026-12' }
     m.saveTimeCalendar.mockReset()

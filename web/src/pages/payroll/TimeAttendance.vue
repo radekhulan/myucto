@@ -33,6 +33,7 @@ import {
   isWorkedCategory,
   parsePayrollGridHours,
   payrollAbsenceDays,
+  payrollDayOutsideEmployment,
   payrollDayPlans,
   payrollPlannedShifts,
   payrollEditorNextWorkday,
@@ -2289,6 +2290,7 @@ const gridRows = computed(() => visibleItems.value.map(item => {
     entry: ReturnType<typeof payrollGridCellState>['entry']
     minutes: number
     locked: boolean
+    outside: boolean
     worked: number
     flags: string
     holidayName: string | null
@@ -2302,6 +2304,8 @@ const gridRows = computed(() => visibleItems.value.map(item => {
       entry: state.entry,
       minutes: state.minutes,
       locked: !usesDailyEntries(item) || state.locked,
+      outside: payrollDayOutsideEmployment(item.employment, day.date)
+        && state.entry === null && state.minutes === 0,
       worked: payrollGridWorkedMinutes(entries, day.date),
       flags: payrollGridFlags(entries, day.date)
         .map(flag => t(`payroll.time.category.${flag}`))
@@ -2434,6 +2438,7 @@ function gridCellTitle(row: PayrollGridRow, date: string): string {
   if (!usesDailyEntries(row.item)) parts.push(t('payroll.worked_hours.daily_source_locked'))
   if (row.item.month.status !== 'open') parts.push(t('payroll.time.grid.month_approved'))
   if (cell?.locked) parts.push(t('payroll.time.grid.problems.locked'))
+  if (cell?.outside) parts.push(t('payroll.time.grid.outside_employment'))
   if (cell?.holidayName) parts.push(cell.holidayName)
   if (cell?.flags) parts.push(t('payroll.time.grid.cell_flags', { flags: cell.flags }))
   return parts.join(' ')
@@ -3642,7 +3647,7 @@ onMounted(async () => {
                   :data-test="`grid-cell-${row.item.employment.id}-${day.date}`"
                   :data-work-entries="day.date === gridDays[0]?.date ? row.item.employment.id : undefined"
                   :value="gridValue(row, day.date)"
-                  :disabled="!canWrite || row.item.month.status !== 'open' || gridCellLocked(row, day.date) || gridSaving"
+                  :disabled="!canWrite || row.item.month.status !== 'open' || gridCellLocked(row, day.date) || row.cells.get(day.date)?.outside || gridSaving"
                   :title="gridCellTitle(row, day.date)"
                   :aria-label="t('payroll.time.grid.cell_label', { name: row.item.employment.full_name, date: day.date })"
                   :aria-invalid="Boolean(gridCellErrors[gridKey(row.item.employment.id, day.date)])"
@@ -3683,7 +3688,7 @@ onMounted(async () => {
         Jedno společné Uložit dole, ne tlačítko u každého řádku — mřížka je
         jeden formulář o sedmi stech políčkách, ne dvacet pět formulářů.
       -->
-      <div class="sticky bottom-[var(--app-footer-height,0px)] flex flex-wrap items-center justify-end gap-3 border-t border-neutral-200 bg-surface/95 px-4 py-3">
+      <div class="sticky z-20 bottom-[var(--app-footer-height,0px)] flex flex-wrap items-center justify-end gap-3 border-t border-neutral-200 bg-surface/95 px-4 py-3">
         <p class="mr-auto text-xs text-neutral-500">{{ t('payroll.time.grid.keyboard_hint', { primary: primaryModifierLabel }) }}</p>
         <div class="flex flex-col items-end gap-1.5">
           <button
