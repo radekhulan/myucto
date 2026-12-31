@@ -297,6 +297,11 @@ function averageCandidateSelectable(candidate: AverageEarningCandidate): boolean
   return candidate.ready || averageRecalculable(candidate) || canSetProbable.value
 }
 
+/** Schválený průměr odpovídá dnešním podkladům a není co doplnit. */
+function averageCandidateSettled(candidate: AverageEarningCandidate): boolean {
+  return candidate.existing?.status === 'approved' && !candidate.existing_outdated
+}
+
 /** Průměr (nebo návrh) jen z hodinové minimální mzdy, typicky brigádník bez sazby. */
 function minimumWageCandidate(candidate: AverageEarningCandidate): boolean {
   return candidate.existing
@@ -2773,7 +2778,7 @@ onMounted(loadView)
                   :data-test="`average-candidate-probable-reason-${candidate.employment_id}`"
                 >{{ probableReasonText(candidate.probable_reason) }}</span>
               </span>
-              <span v-else class="mt-1 block text-xs text-warning-700">
+              <span v-else-if="!averageCandidateSettled(candidate)" class="mt-1 block text-xs text-warning-700">
                 {{ candidate.blockers.map(blocker => t(`payroll_absence.averages.blockers.${blocker}`)).join(' · ') }}
               </span>
               <span
@@ -2784,9 +2789,10 @@ onMounted(loadView)
             </span>
             <span
               class="rounded-full px-2 py-1 text-xs font-medium"
-              :class="candidate.ready ? 'bg-success-50 text-success-700' : 'bg-warning-50 text-warning-700'"
+              :class="candidate.ready || averageCandidateSettled(candidate) ? 'bg-success-50 text-success-700' : 'bg-warning-50 text-warning-700'"
+              :data-test="`bulk-average-state-${candidate.employment_id}`"
             >
-              {{ t(candidate.ready ? 'payroll_absence.leave.ready' : 'payroll_absence.leave.needs_attention') }}
+              {{ t(averageCandidateSettled(candidate) ? 'payroll_absence.averages.bulk_settled' : candidate.ready ? 'payroll_absence.leave.ready' : 'payroll_absence.leave.needs_attention') }}
             </span>
           </label>
           <p v-if="averageCandidates.length === 0" class="p-6 text-center text-sm text-neutral-500">{{ t('payroll_absence.averages.bulk_empty') }}</p>
@@ -2915,37 +2921,37 @@ onMounted(loadView)
           </p>
         </div>
         <form data-test="average-form" class="mt-4 grid items-start gap-4 [&>*]:min-w-0" :class="editorGridClass" @submit.prevent="createAverage">
-          <label><span class="form-label">{{ t('payroll_absence.averages.year') }}</span><input v-model.number="averageForm.applicable_year" data-test="average-year" :min="minimumFormYear" :max="maximumFormYear" type="number" :class="fieldClass"></label>
-          <label><span class="form-label">{{ t('payroll_absence.averages.quarter') }}</span><input v-model.number="averageForm.applicable_quarter" data-test="average-quarter" min="1" max="4" type="number" :class="fieldClass"></label>
-          <label><span class="form-label">{{ t('payroll_absence.averages.decisive_from') }}</span><DateInput v-model="averageForm.decisive_from" :class="fieldClass" /></label>
-          <label><span class="form-label">{{ t('payroll_absence.averages.decisive_to') }}</span><DateInput v-model="averageForm.decisive_to" :class="fieldClass" /></label>
+          <label><span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.averages.year') }}</span><input v-model.number="averageForm.applicable_year" data-test="average-year" :min="minimumFormYear" :max="maximumFormYear" type="number" :class="fieldClass"></label>
+          <label><span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.averages.quarter') }}</span><input v-model.number="averageForm.applicable_quarter" data-test="average-quarter" min="1" max="4" type="number" :class="fieldClass"></label>
+          <label><span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.averages.decisive_from') }}</span><DateInput v-model="averageForm.decisive_from" :class="fieldClass" /></label>
+          <label><span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.averages.decisive_to') }}</span><DateInput v-model="averageForm.decisive_to" :class="fieldClass" /></label>
           <label>
-            <span class="form-label">{{ t('payroll_absence.averages.gross_minor') }}</span>
+            <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.averages.gross_minor') }}</span>
             <input v-model.number="averageForm.gross_earnings_czk" data-test="average-gross-czk" min="0" step="0.01" type="number" :class="fieldClass">
             <span v-if="averagePrefill && averageSuggestion?.gross_earnings_minor != null && averageForm.gross_earnings_czk === averagePrefill.gross" class="mt-1 block text-xs text-neutral-500">{{ t('payroll_absence.averages.source_gross') }}</span>
           </label>
           <label>
-            <span class="form-label">{{ t('payroll_absence.averages.allocated_minor') }}</span>
+            <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.averages.allocated_minor') }}</span>
             <input v-model.number="averageForm.longer_period_allocated_czk" data-test="average-allocated-czk" min="0" step="0.01" type="number" :class="fieldClass">
             <span class="mt-1 block text-xs text-neutral-500">{{ t('payroll_absence.averages.source_allocated') }}</span>
           </label>
           <label>
-            <span class="form-label">{{ t('payroll_absence.averages.worked_minutes') }}</span>
+            <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.averages.worked_minutes') }}</span>
             <input v-model="averageForm.worked_hours" data-test="average-worked-hours" type="text" :class="fieldClass">
             <span class="mt-1 block text-xs text-neutral-500">{{ t('payroll_absence.averages.exact_hours_hint') }}</span>
             <span v-if="averagePrefill && averagePrefill.hours !== '' && averageForm.worked_hours === averagePrefill.hours" class="mt-1 block text-xs text-neutral-500">{{ t('payroll_absence.averages.source_worked_hours') }}</span>
           </label>
           <label>
-            <span class="form-label">{{ t('payroll_absence.averages.worked_days') }}</span>
+            <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.averages.worked_days') }}</span>
             <input v-model.number="averageForm.worked_days" data-test="average-worked-days" min="0" step="1" type="number" :class="fieldClass">
             <span v-if="averagePrefill && averagePrefill.days !== '' && averageForm.worked_days === averagePrefill.days" class="mt-1 block text-xs text-neutral-500">{{ t('payroll_absence.averages.source_worked_days') }}</span>
           </label>
           <label v-if="averageProbableApplies" data-test="average-probable-field">
-            <span class="form-label">{{ t('payroll_absence.averages.probable_minor') }}</span>
+            <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.averages.probable_minor') }}</span>
             <input v-model.number="averageForm.probable_hourly_czk" data-test="average-probable-czk" min="0.01" step="0.01" type="number" :class="fieldClass">
             <span class="mt-1 block text-xs text-neutral-500">{{ t(averageSuggestion?.probable_source === 'agreed_hourly_rate' ? 'payroll_absence.averages.hourly_rate_review' : 'payroll_absence.averages.source_probable') }}</span>
           </label>
-          <label :class="inlineEntry ? 'col-span-full' : 'sm:col-span-2 lg:col-span-3'"><span class="form-label">{{ t('payroll_absence.averages.rationale') }}</span><input v-model="averageForm.rationale" maxlength="1000" type="text" :class="fieldClass"></label>
+          <label :class="inlineEntry ? 'col-span-full' : 'sm:col-span-2 lg:col-span-3'"><span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.averages.rationale') }}</span><input v-model="averageForm.rationale" maxlength="1000" type="text" :class="fieldClass"></label>
           <div class="col-span-full flex flex-wrap justify-end">
             <button :class="btnFilled('primary')" :disabled="saving"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.plus" /></svg>{{ t('payroll_absence.averages.create') }}</button>
           </div>
@@ -2985,7 +2991,7 @@ onMounted(loadView)
       <section class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm sm:p-6">
         <div class="flex flex-wrap items-end justify-between gap-4">
           <div><h2 class="text-lg font-semibold text-neutral-900">{{ t('payroll_absence.leave.balance') }}</h2><p class="mt-1 text-3xl font-semibold text-payroll-600">{{ minutes(leaveBalance) }}</p></div>
-          <label><span class="form-label">{{ t('payroll_absence.leave.year') }}</span><input v-model.number="leaveYear" data-test="leave-year" :min="minimumFormYear" :max="maximumFormYear" type="number" :class="[fieldClass, 'w-32']"></label>
+          <label><span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.leave.year') }}</span><input v-model.number="leaveYear" data-test="leave-year" :min="minimumFormYear" :max="maximumFormYear" type="number" :class="[fieldClass, 'w-32']"></label>
         </div>
       </section>
       <section class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm sm:p-6" data-test="automatic-leave-entitlements">
@@ -3154,11 +3160,11 @@ onMounted(loadView)
         <section class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm">
           <h2 class="font-semibold text-neutral-900">{{ t('payroll_absence.leave.entitlement') }}</h2>
           <form data-test="leave-entitlement-form" class="mt-4 grid gap-3 sm:grid-cols-2" @submit.prevent="createEntitlement">
-            <label><span class="form-label">{{ t('payroll_absence.leave.weekly_minutes') }}</span><input v-model.number="entitlementForm.weekly_hours" data-test="leave-weekly-hours" min="0.25" step="0.25" type="number" :class="fieldClass"></label>
-            <label><span class="form-label">{{ t('payroll_absence.leave.weeks') }}</span><input v-model.number="entitlementForm.entitlement_weeks" min="1" type="number" :class="fieldClass"></label>
-            <label><span class="form-label">{{ t('payroll_absence.leave.duration_days') }}</span><input v-model.number="entitlementForm.continuous_calendar_days" min="1" type="number" :class="fieldClass"></label>
-            <label><span class="form-label">{{ t('payroll_absence.leave.worked_equivalent') }}</span><input v-model.number="entitlementForm.worked_equivalent_hours" data-test="leave-worked-hours" min="0.25" step="0.25" type="number" :class="fieldClass"></label>
-            <label class="sm:col-span-2"><span class="form-label">{{ t('payroll_absence.leave.rationale') }}</span><textarea v-model="entitlementForm.rationale" data-test="leave-rationale" required maxlength="1000" :class="textareaClass" rows="2" /></label>
+            <label><span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.leave.weekly_minutes') }}</span><input v-model.number="entitlementForm.weekly_hours" data-test="leave-weekly-hours" min="0.25" step="0.25" type="number" :class="fieldClass"></label>
+            <label><span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.leave.weeks') }}</span><input v-model.number="entitlementForm.entitlement_weeks" min="1" type="number" :class="fieldClass"></label>
+            <label><span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.leave.duration_days') }}</span><input v-model.number="entitlementForm.continuous_calendar_days" min="1" type="number" :class="fieldClass"></label>
+            <label><span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.leave.worked_equivalent') }}</span><input v-model.number="entitlementForm.worked_equivalent_hours" data-test="leave-worked-hours" min="0.25" step="0.25" type="number" :class="fieldClass"></label>
+            <label class="sm:col-span-2"><span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.leave.rationale') }}</span><textarea v-model="entitlementForm.rationale" data-test="leave-rationale" required maxlength="1000" :class="textareaClass" rows="2" /></label>
             <div class="flex flex-wrap justify-end sm:col-span-2"><button :class="btnFilled('primary')" :disabled="saving"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.plus" /></svg>{{ t('payroll_absence.leave.calculate') }}</button></div>
             <p v-if="entitlementError" data-test="entitlement-error" role="alert" class="rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm text-danger-700 sm:col-span-2">{{ entitlementError }}</p>
           </form>
@@ -3166,10 +3172,10 @@ onMounted(loadView)
         <section class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm">
           <h2 class="font-semibold text-neutral-900">{{ t('payroll_absence.leave.manual_entry') }}</h2>
           <form data-test="leave-entry-form" class="mt-4 grid gap-3 sm:grid-cols-2" @submit.prevent="createEntry">
-            <div><span class="form-label">{{ t('payroll_absence.leave.entry_type') }}</span><SearchableSelect v-model="entryForm.entry_type" :options="leaveEntryTypeOptions" :clearable="false" accent="payroll" :aria-label="t('payroll_absence.leave.entry_type')" /></div>
-            <label><span class="form-label">{{ t('payroll_absence.leave.effective_date') }}</span><DateInput v-model="entryForm.effective_date" :class="fieldClass" /></label>
-            <label><span class="form-label">{{ t('payroll_absence.leave.minutes_delta') }}</span><input v-model.number="entryForm.hours_delta" data-test="leave-entry-hours" step="0.25" type="number" :class="fieldClass"></label>
-            <label><span class="form-label">{{ t('payroll_absence.leave.reason') }}</span><input v-model="entryForm.reason" data-test="leave-entry-reason" required maxlength="1000" :class="fieldClass"></label>
+            <div><span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.leave.entry_type') }}</span><SearchableSelect v-model="entryForm.entry_type" :options="leaveEntryTypeOptions" :clearable="false" accent="payroll" :aria-label="t('payroll_absence.leave.entry_type')" /></div>
+            <label><span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.leave.effective_date') }}</span><DateInput v-model="entryForm.effective_date" :class="fieldClass" /></label>
+            <label><span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.leave.minutes_delta') }}</span><input v-model.number="entryForm.hours_delta" data-test="leave-entry-hours" step="0.25" type="number" :class="fieldClass"></label>
+            <label><span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.leave.reason') }}</span><input v-model="entryForm.reason" data-test="leave-entry-reason" required maxlength="1000" :class="fieldClass"></label>
             <template v-if="isHistoricTakenEntry">
               <p
                 data-test="leave-historic-taken-hint"
@@ -3178,7 +3184,7 @@ onMounted(loadView)
                 {{ t('payroll_absence.leave.historic_taken_hint', { period: formatPeriodNumeric(payrollStartPeriod) }) }}
               </p>
               <label class="sm:col-span-2">
-                <span class="form-label">{{ t('payroll_absence.leave.source_reference') }}</span>
+                <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.leave.source_reference') }}</span>
                 <input
                   v-model="entryForm.source_reference"
                   data-test="leave-entry-source-reference"

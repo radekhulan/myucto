@@ -41277,6 +41277,7 @@
       "bulk_load_failed": "Kandidáty na hromadný výpočet průměru se nepodařilo načíst.",
       "bulk_inputs_changed": "Podklady se od načtení seznamu změnily. Seznam byl znovu načten, zkontrolujte výběr a odešlete znovu.",
       "bulk_empty": "Pro toto čtvrtletí nejsou žádné pracovní vztahy.",
+      "bulk_settled": "Hotovo",
       "bulk_existing": "Existující průměr: {amount} · {status}",
       "bulk_outdated_reason": {
         "holiday_hours": "Schválený průměr je neaktuální: do odpracované doby nově patří i hodiny svátku, za který se měsíční mzda nekrátí (§ 353 odst. 2 zákoníku práce).",

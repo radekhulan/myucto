@@ -2156,6 +2156,9 @@ describe('AbsenceManagement', () => {
       await wrapper.get('[data-test="tab-averages"]').trigger('click')
       await flushPromises()
 
+      // Schválený průměr, který odpovídá podkladům, nic doplnit nežádá.
+      expect(wrapper.get('[data-test="bulk-average-state-12"]').text()).toBe('payroll_absence.averages.bulk_settled')
+      expect(wrapper.text()).not.toContain('payroll_absence.averages.blockers.average_already_exists')
       await wrapper.get('[data-test="probable-select-minimum"]').trigger('click')
       expect(wrapper.get('[data-test="probable-apply"]').text()).toContain('payroll_absence.averages.probable_bulk.apply')
       // Bez odůvodnění se nic neodešle (§ 355 odst. 2 ZP).

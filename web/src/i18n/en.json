@@ -41277,6 +41277,7 @@
       "bulk_load_failed": "Could not load candidates for the bulk average calculation.",
       "bulk_inputs_changed": "The underlying data changed since the list was loaded. The list has been reloaded, please check your selection and submit again.",
       "bulk_empty": "There are no employments for this quarter.",
+      "bulk_settled": "Done",
       "bulk_existing": "Existing average: {amount} · {status}",
       "bulk_outdated_reason": {
         "holiday_hours": "The approved average is out of date: hours of a public holiday for which the monthly wage is not reduced now count as time worked (§ 353(2) of the Labour Code).",

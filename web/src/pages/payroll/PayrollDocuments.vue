@@ -1619,7 +1619,7 @@ onBeforeUnmount(() => {
           </p>
           <div class="mt-4 flex flex-wrap items-end gap-3">
             <label class="block min-w-44 flex-1">
-              <span class="form-label">{{ t('payroll.documents.period') }}</span>
+              <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll.documents.period') }}</span>
               <input
                 v-model="period"
                 data-test="period-export-month"
@@ -1655,7 +1655,7 @@ onBeforeUnmount(() => {
           </p>
           <div class="mt-4 flex flex-wrap items-end gap-3">
             <label class="block min-w-44 flex-1">
-              <span class="form-label">{{ t('payroll.documents.year') }}</span>
+              <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll.documents.year') }}</span>
               <input
                 v-model.number="year"
                 data-test="period-export-year"
@@ -1771,7 +1771,7 @@ onBeforeUnmount(() => {
 
       <div class="mt-3 flex flex-wrap items-end gap-3">
         <div v-if="batchScope === 'selected'" class="min-w-64 flex-1">
-          <span class="form-label">{{ t('payroll.documents.select_employee') }}</span>
+          <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll.documents.select_employee') }}</span>
           <PayrollPersonSearchSelect
             v-model="selectedEmployeeId"
             :placeholder="t('payroll.documents.select_employee_placeholder')"
@@ -1900,7 +1900,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <label class="mt-4 block">
-          <span class="form-label">{{ t('payroll.documents.correction_reason') }}</span>
+          <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll.documents.correction_reason') }}</span>
           <textarea
             v-model="correctionReason"
             data-test="correction-reason"
