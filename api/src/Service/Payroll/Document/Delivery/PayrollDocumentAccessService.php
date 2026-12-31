@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Payroll\Document\Delivery;
 use MyInvoice\Repository\Payroll\PayrollDocumentAccessLinkRepository;
 use MyInvoice\Repository\Payroll\PayrollDocumentRepository;
 use MyInvoice\Service\Mail\Mailer;
+use MyInvoice\Service\Mail\SupplierEmailContext;
 use MyInvoice\Service\Payroll\Document\PayrollDocumentDeliveryLedgerService;
 use MyInvoice\Service\Payroll\Document\PayrollDocumentKeyRing;
 use MyInvoice\Service\Payroll\Document\PayrollDocumentStorage;
@@ -48,6 +49,7 @@ final class PayrollDocumentAccessService
         private readonly PayrollDeliveryRecipientResolver $recipients,
         private readonly Mailer $mailer,
         private readonly LoggerInterface $logger,
+        private readonly SupplierEmailContext $supplierEmail,
     ) {}
 
     /**
@@ -168,6 +170,7 @@ final class PayrollDocumentAccessService
                 [
                     'code' => $code,
                     'expiresIn' => (string) intdiv($this->policy->codeTtlSeconds(), 60) . ' min',
+                    'supplier' => $this->supplierEmail->forSupplier($supplierId),
                 ],
             );
             unset($email);

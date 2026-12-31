@@ -10,6 +10,7 @@ use MyInvoice\Repository\Payroll\PayrollDocumentRepository;
 use MyInvoice\Repository\Payroll\PayrollEmployerPolicyRepository;
 use MyInvoice\Repository\Payroll\PayrollModuleStateRepository;
 use MyInvoice\Service\Mail\Mailer;
+use MyInvoice\Service\Mail\SupplierEmailContext;
 use MyInvoice\Service\Payroll\Document\Delivery\PayrollDeliveryRecipientResolver;
 use MyInvoice\Service\Payroll\Document\Delivery\PayrollDocumentAccessService;
 use MyInvoice\Service\Payroll\Document\Delivery\PayrollSecureDeliveryPolicy;
@@ -95,6 +96,7 @@ final class PayrollDocumentAccessServiceTest extends TestCase
             $recipients,
             $mailer,
             new NullLogger(),
+            $this->createStub(SupplierEmailContext::class),
         );
     }
 
