@@ -209,7 +209,7 @@ final class PayrollRiskySavingsLiabilityMaterializerTest extends TestCase
             self::assertStringContainsString('po schválení', $exception->getMessage());
         }
         $this->expectException(\DomainException::class);
-        $this->expectExceptionMessage('zmrazenému cíli');
+        $this->expectExceptionMessage('uloženému cíli');
         $this->batches->build(
             $this->supplierId,
             'abo',

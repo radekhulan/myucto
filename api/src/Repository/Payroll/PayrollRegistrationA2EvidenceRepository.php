@@ -154,7 +154,7 @@ final class PayrollRegistrationA2EvidenceRepository
                 || !hash_equals((string) $existing['plan_sha256'], $plan->fingerprint())
                 || !hash_equals((string) $existing['plan_json'], $json)
             ) {
-                throw new \DomainException('Událost REGZEC A2 už má jiný neměnný důkazní plán.');
+                throw new \DomainException('Událost REGZEC A2 už má jiný uložený důkazní plán.');
             }
         }
     }

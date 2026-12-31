@@ -6,6 +6,7 @@ namespace MyInvoice\Repository\Payroll;
 
 use DomainException;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use PDO;
 
@@ -501,8 +502,8 @@ final class PayrollSurchargeRepository
                     ->format('Y-m-d');
                 if ($validTo !== $required) {
                     throw new \InvalidArgumentException(
-                        'Na tuhle verzi navazuje další zásada od ' . $nextValidFrom
-                        . ', takže její platnost musí skončit ' . $required . '.'
+                        'Na tuhle verzi navazuje další zásada od ' . PayrollOpenAgreements::czechDate($nextValidFrom)
+                        . ', takže její platnost musí skončit ' . PayrollOpenAgreements::czechDate($required) . '.'
                     );
                 }
             }
@@ -607,12 +608,12 @@ final class PayrollSurchargeRepository
             }
             if ($validTo !== null && $validFrom > $validTo) {
                 throw new \InvalidArgumentException(
-                    'Začátek platnosti nesmí být po konci platnosti této verze (' . $validTo . ').',
+                    'Začátek platnosti nesmí být po konci platnosti této verze (' . PayrollOpenAgreements::czechDate($validTo) . ').',
                 );
             }
             if ($next !== null && $validFrom >= (string) $next['valid_from']) {
                 throw new \InvalidArgumentException(
-                    'Začátek platnosti musí být před začátkem následující verze (' . $next['valid_from'] . ').',
+                    'Začátek platnosti musí být před začátkem následující verze (' . PayrollOpenAgreements::czechDate((string) $next['valid_from']) . ').',
                 );
             }
             $dayBefore = static fn (string $date): string => (new \DateTimeImmutable($date))->modify('-1 day')->format('Y-m-d');
@@ -620,14 +621,14 @@ final class PayrollSurchargeRepository
             if ($previous !== null) {
                 if ($validFrom <= (string) $previous['valid_from']) {
                     throw new \InvalidArgumentException(
-                        'Začátek platnosti musí být po začátku předchozí verze (' . $previous['valid_from'] . ').',
+                        'Začátek platnosti musí být po začátku předchozí verze (' . PayrollOpenAgreements::czechDate((string) $previous['valid_from']) . ').',
                     );
                 }
                 $previousTo = $previous['valid_to'] === null ? null : (string) $previous['valid_to'];
                 $joined = $previousTo === null || $previousTo >= $dayBefore($oldFrom);
                 if (!$joined && $validFrom <= $previousTo) {
                     throw new \InvalidArgumentException(
-                        'Začátek platnosti by zasáhl do předchozí verze, která platí do ' . $previousTo . '.',
+                        'Začátek platnosti by zasáhl do předchozí verze, která platí do ' . PayrollOpenAgreements::czechDate($previousTo) . '.',
                     );
                 }
             }

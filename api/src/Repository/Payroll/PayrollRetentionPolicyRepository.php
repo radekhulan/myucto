@@ -144,7 +144,7 @@ final class PayrollRetentionPolicyRepository
                 'payroll_retention_statutory_override',
                 'Kategorie „' . $rule->label . '" má '
                 . ($rule->isStatutory() ? 'zákonnou lhůtu' : 'lhůtu dodanou aplikací')
-                . ' (' . $rule->source() . '). Vlastní lhůtu jí nastavit nelze — '
+                . ' (' . $rule->source() . '). Vlastní lhůtu jí nastavit nelze; '
                 . 'jde ji jen prodloužit.',
             );
         }
@@ -157,7 +157,7 @@ final class PayrollRetentionPolicyRepository
         if ($extraYears === 0 && $overrideYears === null) {
             throw new PayrollRetentionPolicyException(
                 'payroll_retention_empty',
-                'Odchylka musí lhůtu buď prodloužit, nebo dodat — jinak nemá co uložit.',
+                'Odchylka musí lhůtu buď prodloužit, nebo dodat; jinak nemá co uložit.',
             );
         }
         if (trim($reason) === '') {

@@ -161,7 +161,7 @@ final class JmhzSchemaCatalog
             ) {
                 throw new JmhzXmlException(
                     'jmhz_schema_integrity_failed',
-                    'Připnutý balíček XSD měsíčního hlášení chybí nebo má jiný otisk.',
+                    'Předepsaný balíček XSD měsíčního hlášení chybí nebo má jiný otisk.',
                 );
             }
             $verified[] = $name . ':' . $expectedHash;

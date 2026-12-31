@@ -58,7 +58,7 @@ final class PayrollSubmissionArtifactDownloadAction
             return Json::error(
                 $response,
                 'not_found',
-                'Artefakt podání nebyl nalezen.',
+                'Soubor podání nebyl nalezen.',
                 404,
             );
         }
@@ -105,7 +105,7 @@ final class PayrollSubmissionArtifactDownloadAction
             return Json::error(
                 $response,
                 'not_found',
-                'Artefakt podání nebyl nalezen.',
+                'Soubor podání nebyl nalezen.',
                 404,
             );
         }
@@ -137,7 +137,7 @@ final class PayrollSubmissionArtifactDownloadAction
             return Json::error(
                 $response,
                 'not_found',
-                'Artefakt podání nebyl nalezen.',
+                'Soubor podání nebyl nalezen.',
                 404,
             );
         }
@@ -180,7 +180,7 @@ final class PayrollSubmissionArtifactDownloadAction
             return Json::error(
                 $response,
                 'not_found',
-                'Artefakt podání nebyl nalezen.',
+                'Soubor podání nebyl nalezen.',
                 404,
             );
         }
@@ -190,7 +190,7 @@ final class PayrollSubmissionArtifactDownloadAction
             return Json::error(
                 $response,
                 'download_failed',
-                'Artefakt podání nelze stáhnout.',
+                'Soubor podání nelze stáhnout.',
                 500,
             );
         }

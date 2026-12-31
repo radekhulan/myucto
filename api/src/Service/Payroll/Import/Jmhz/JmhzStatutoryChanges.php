@@ -185,7 +185,7 @@ final class JmhzStatutoryChanges
                     $changes[] = ['kind' => $kind, 'action' => 'end', 'current' => 'verified'];
                 } elseif ($result['current'] !== null) {
                     $warnings[] = self::CREDIT_LABELS[$kind] . ' v hlášení za ' . substr($monthStart, 0, 7)
-                        . ' není, evidence ji ale uplatňuje. Import ručně zapsanou slevu neukončuje — '
+                        . ' není, evidence ji ale uplatňuje. Import ručně zapsanou slevu neukončuje; '
                         . 'zkontrolujte ji v zákonné evidenci osoby.';
                 }
             }

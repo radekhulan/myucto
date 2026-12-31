@@ -24,7 +24,7 @@ namespace MyInvoice\Service\Payroll\Submission\Registration;
 final class PayrollRegistrationFieldVocabulary
 {
     public const IN_FORM = 'přímo v tomhle formuláři';
-    public const NOT_IN_FORM = ' — v tomhle formuláři se nezadává';
+    public const NOT_IN_FORM = '; v tomhle formuláři se nezadává';
     /** Kde formulář profilu leží pro toho, kdo hlášku čte jinde. */
     public const FORM_LOCATION = 'v profilu registrace (A1) na kartě pracovního vztahu';
     public const WHERE_IDENTITY = 'kartě osoby → Identita a adresy → '
@@ -191,7 +191,7 @@ final class PayrollRegistrationFieldVocabulary
         'source.supplier_id' => ['firma, které podklad patří', null],
         'source.employee_id' => ['osoba, které podklad patří', null],
         'source.employment_id' => ['pracovní vztah, kterému podklad patří', null],
-        'source.effective_on' => ['den, ke kterému je podklad zmrazený', null],
+        'source.effective_on' => ['den, ke kterému je podklad uzamčený', null],
         'employment' => ['sekce Pracovní vztah', self::WHERE_RELATIONSHIP],
         'permanent_address' => ['adresa trvalého pobytu', self::WHERE_ADDRESSES],
         'tax_residency' => ['daňová rezidence', self::WHERE_TAX_RESIDENCY],
@@ -428,7 +428,7 @@ final class PayrollRegistrationFieldVocabulary
             6 => 'Oznámení o vzniku příslušnosti k českým předpisům (REGZEC A6)',
             7 => 'Oznámení o skončení příslušnosti k českým předpisům'
                 . ' (REGZEC A7)',
-            8 => 'Storno přihlášení — zaměstnanec nenastoupil (REGZEC A8)',
+            8 => 'Storno přihlášení: zaměstnanec nenastoupil (REGZEC A8)',
         ],
         'PREZEC26' => [
             9 => 'Částečné přihlášení před nástupem (PREZEC P1)',

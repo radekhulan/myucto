@@ -608,7 +608,7 @@ final class PayrollPostingReconciliationService
     {
         if (!is_array($snapshot)) {
             throw new \UnexpectedValueException(
-                "Zákonný výsledek nemá platný výsledný snapshot ({$field}).",
+                "Zákonný výsledek nemá platný výsledný podklad ({$field}).",
             );
         }
         $value = $snapshot[$field] ?? null;
@@ -644,7 +644,7 @@ final class PayrollPostingReconciliationService
     {
         if (!is_array($decoded['people'] ?? null)) {
             throw new \UnexpectedValueException(
-                'Výsledný snapshot revize nemá seznam osob.',
+                'Výsledný podklad revize nemá seznam osob.',
             );
         }
 
@@ -652,7 +652,7 @@ final class PayrollPostingReconciliationService
         foreach ($decoded['people'] as $person) {
             if (!is_array($person)) {
                 throw new \UnexpectedValueException(
-                    'Výsledný snapshot revize má neplatnou osobu.',
+                    'Výsledný podklad revize má neplatnou osobu.',
                 );
             }
             $enforcement = $person['enforcement'] ?? null;
@@ -712,13 +712,13 @@ final class PayrollPostingReconciliationService
             || !hash_equals($hash, hash('sha256', $json))
         ) {
             throw new \DomainException(
-                "{$label} snapshot schválené revize nemá platný otisk.",
+                "{$label} podklad schválené revize nemá platný otisk.",
             );
         }
         $decoded = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
         if (!is_array($decoded) || array_is_list($decoded)) {
             throw new \UnexpectedValueException(
-                "{$label} snapshot revize není objekt.",
+                "{$label} podklad revize není objekt.",
             );
         }
 

@@ -472,7 +472,7 @@ final class PayrollJmhzTransportAction
         ) {
             return $this->invalid(
                 $response,
-                'Verze pokusu musí být kladné celé číslo — bez ní by se dal smazat'
+                'Verze pokusu musí být kladné celé číslo; bez ní by se dal smazat'
                     . ' pokus, který se mezitím pohnul.',
             );
         }

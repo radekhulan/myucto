@@ -74,7 +74,7 @@ final readonly class TaxBonusClaim
         }
         if ($ownFundsCzk <= 0) {
             throw new \DomainException(
-                'Není o co žádat — bonusy se celé pokryly ze sražených záloh.',
+                'Není o co žádat; bonusy se celé pokryly ze sražených záloh.',
             );
         }
         if (\DateTimeImmutable::createFromFormat('!Y-m-d', $bonusDate) === false) {

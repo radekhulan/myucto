@@ -60,7 +60,7 @@ final readonly class PayrollExemptIncomeSplit
     ): self {
         $component = $frozenInput['component'] ?? null;
         if (!is_array($component) || array_is_list($component)) {
-            throw new \DomainException("Vstup {$inputId} nemá zmrazenou složku.");
+            throw new \DomainException("Vstup {$inputId} nemá uloženou složku.");
         }
         $treatment = $component['tax_treatment'] ?? null;
         if (!in_array($treatment, ['included', 'withholding_candidate', 'exempt'], true)) {
@@ -120,7 +120,7 @@ final readonly class PayrollExemptIncomeSplit
         $taxable = self::nonNegativeInt($frozenInput, 'benefit_taxable_minor', $inputId);
         if ($exempt + $taxable !== $sourceAmountMinorUnits) {
             throw new \DomainException(
-                "Zmrazený rozpad koše osvobození vstupu {$inputId} nedává částku vstupu.",
+                "Uložený rozpad koše osvobození vstupu {$inputId} nedává částku vstupu.",
             );
         }
 
@@ -133,7 +133,7 @@ final readonly class PayrollExemptIncomeSplit
         $value = $row[$key] ?? null;
         if (!is_int($value) || $value < 0) {
             throw new \DomainException(
-                "Zmrazený rozpad koše osvobození vstupu {$inputId} nemá pole {$key}.",
+                "Uložený rozpad koše osvobození vstupu {$inputId} nemá pole {$key}.",
             );
         }
 

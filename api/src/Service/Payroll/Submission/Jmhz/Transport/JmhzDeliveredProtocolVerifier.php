@@ -177,7 +177,7 @@ final readonly class JmhzDeliveredProtocolVerifier implements PayrollReceiptVeri
             if (!isset($identities[$guid])) {
                 throw new JmhzTransportException(
                     'jmhz_delivered_protocol_form_unknown',
-                    'Doručený protokol odkazuje na formulář mimo zmrazené podání.',
+                    'Doručený protokol odkazuje na formulář mimo uložené podání.',
                 );
             }
             foreach ($part->errors as $error) {

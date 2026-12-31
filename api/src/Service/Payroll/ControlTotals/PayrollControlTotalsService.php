@@ -74,14 +74,14 @@ final class PayrollControlTotalsService
         );
         if (($result['source_snapshot_hash'] ?? null) !== $inputHash) {
             throw new \DomainException(
-                'Schválený výsledek neodpovídá zmrazenému vstupu.',
+                'Schválený výsledek neodpovídá uloženému vstupu.',
             );
         }
         if (!hash_equals($inputJson, CanonicalJson::encode($input))
             || !hash_equals($resultJson, CanonicalJson::encode($result))
         ) {
             throw new \DomainException(
-                'Schválený snapshot není kanonicky serializovaný.',
+                'Schválený podklad není kanonicky serializovaný.',
             );
         }
 
@@ -115,27 +115,27 @@ final class PayrollControlTotalsService
         }
         if (!hash_equals($hash, hash('sha256', $json))) {
             throw new \DomainException(
-                "Otisk {$label} snapshotu schválené revize nesouhlasí.",
+                "Otisk {$label} podkladu schválené revize nesouhlasí.",
             );
         }
         try {
             $decoded = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
         } catch (\JsonException $exception) {
             throw new \DomainException(
-                "Schválený {$label} snapshot není platný JSON.",
+                "Schválený {$label} podklad není platný JSON.",
                 previous: $exception,
             );
         }
         if (!is_array($decoded) || array_is_list($decoded)) {
             throw new \DomainException(
-                "Schválený {$label} snapshot musí být objekt.",
+                "Schválený {$label} podklad musí být objekt.",
             );
         }
         $snapshot = [];
         foreach ($decoded as $key => $value) {
             if (!is_string($key)) {
                 throw new \DomainException(
-                    "Schválený {$label} snapshot má neplatný klíč.",
+                    "Schválený {$label} podklad má neplatný klíč.",
                 );
             }
             $snapshot[$key] = $value;

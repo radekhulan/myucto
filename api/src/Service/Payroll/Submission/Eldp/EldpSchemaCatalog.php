@@ -57,7 +57,7 @@ final class EldpSchemaCatalog
             if ($actual === false || !hash_equals($expected, $actual)) {
                 throw new EldpValidationException(
                     'eldp_schema_integrity_failed',
-                    'Připnutý oficiální balíček JMHZ pro ELDP chybí nebo má jiný otisk.',
+                    'Předepsaný oficiální balíček JMHZ pro ELDP chybí nebo má jiný otisk.',
                 );
             }
             $hashes[] = $expected . '  ' . self::PACKAGE_KEY . '/' . $file;
@@ -83,7 +83,7 @@ final class EldpSchemaCatalog
         throw new EldpValidationException(
             'eldp_submission_schema_unavailable',
             'Lokální oficiální sada neobsahuje XSD samostatného ELDP podání ČSSZ; '
-                . 'evidenční list lze sestavit a zmrazit, odeslat ho ale nelze.',
+                . 'evidenční list lze sestavit a uzamknout, odeslat ho ale nelze.',
         );
     }
 
@@ -93,7 +93,7 @@ final class EldpSchemaCatalog
         if ($real === false) {
             throw new EldpValidationException(
                 'eldp_schema_integrity_failed',
-                'Připnuté oficiální XSD JMHZ nelze otevřít.',
+                'Předepsané oficiální XSD JMHZ nelze otevřít.',
             );
         }
         $location = 'file:///' . str_replace('\\', '/', $real);

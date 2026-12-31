@@ -92,7 +92,7 @@ final class TaxBonusRequestXmlBuilder
         $office = trim((string) ($supplier['financial_office_code'] ?? ''));
         if ($office === '') {
             $office = '451';
-            $warnings[] = 'Firma nemá vyplněný finanční úřad — '
+            $warnings[] = 'Firma nemá vyplněný finanční úřad; '
                 . 'v žádosti je předvyplněný FÚ pro Prahu 1, ověřte ho.';
         }
         $vetaD->setAttribute('c_ufo_cil', $office);
@@ -135,7 +135,7 @@ final class TaxBonusRequestXmlBuilder
             throw new \DomainException(
                 'U žádosti chybí, jak se má s částkou z ř. 3 naložit. '
                 . 'Zvolte vrácení daňového bonusu nebo jeho ponechání na '
-                . 'úhradu záloh — bez jedné z těchto částek daňový portál '
+                . 'úhradu záloh; bez jedné z těchto částek daňový portál '
                 . 'žádost nepřijme.',
             );
         }

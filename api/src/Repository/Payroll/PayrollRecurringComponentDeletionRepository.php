@@ -29,7 +29,7 @@ final class PayrollRecurringComponentDeletionRepository extends PayrollRowDeleti
             'materialized' => [
                 'code' => 'payroll_recurring_materialized',
                 'message' => 'Z předpisu už vznikl mzdový vstup za některý měsíc. Jde '
-                    . 'o peníze, takže předpis smazat nelze — místo toho mu nastavte konec '
+                    . 'o peníze, takže předpis smazat nelze; místo toho mu nastavte konec '
                     . 'platnosti nebo ho deaktivujte.',
                 'sql' => 'EXISTS (
                     SELECT 1

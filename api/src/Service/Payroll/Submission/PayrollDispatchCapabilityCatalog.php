@@ -98,7 +98,7 @@ final class PayrollDispatchCapabilityCatalog
             ?? new PayrollDispatchCapability(
                 $canonical,
                 self::MODE_NONE,
-                'Tuhle agendu aplikace odeslat neumí — nemá pro ni doložený'
+                'Tuhle agendu aplikace odeslat neumí; nemá pro ni doložený'
                     . ' kanál ani tvar zprávy. Připravený soubor stáhněte'
                     . ' a podejte obvyklou cestou.',
             );
@@ -235,7 +235,7 @@ final class PayrollDispatchCapabilityCatalog
             new PayrollDispatchCapability(
                 RegzelSubmissionBridgeService::AGENDA_CODE,
                 self::MODE_NONE,
-                'Doplnění údajů do registru zaměstnavatelů se podává ručně —'
+                'Doplnění údajů do registru zaměstnavatelů se podává ručně;'
                     . ' aplikace pro něj nemá doložený odesílací kanál.'
                     . ' Podklad najdete na záložce REGZEL.',
                 authorityReportsResult: false,

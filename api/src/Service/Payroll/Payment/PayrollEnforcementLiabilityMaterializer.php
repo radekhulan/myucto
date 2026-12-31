@@ -149,7 +149,7 @@ final class PayrollEnforcementLiabilityMaterializer
                     ?? throw new \LogicException('Chybí příjemce závazku.');
                 $targetSnapshot = $target['target_snapshot']
                     ?? $previous['target_snapshot']
-                    ?? throw new \LogicException('Chybí snapshot příjemce.');
+                    ?? throw new \LogicException('Chybí podklad příjemce.');
                 $releaseEvidence = $target === null
                     ? ($previous['release_evidence'] ?? self::emptyReleaseEvidence())
                     : $target['release_evidence'];
@@ -739,7 +739,7 @@ final class PayrollEnforcementLiabilityMaterializer
                 || $state[$reference]['target_snapshot'] !== $snapshot
             ) {
                 throw new \DomainException(
-                    'Řetězec exekučního závazku změnil zmrazený cíl.',
+                    'Řetězec exekučního závazku změnil uložený cíl.',
                 );
             }
             $state[$reference]['signed_minor'] = $this->add(

@@ -517,7 +517,7 @@ final class PayrollHourlyEntitlementCalculator
         $dates = is_array($calendar) ? ($calendar['dates'] ?? null) : null;
         if (!is_array($dates) || !is_string($calendar['content_sha256'] ?? null)
             || !hash_equals(hash('sha256', CanonicalJson::encode($dates)), $calendar['content_sha256'])) {
-            throw new PayrollHourlyCalculationException('hourly_holiday_calendar_evidence_missing', 'Chybí zmrazený číselník zákonných svátků pro doložený nárok.');
+            throw new PayrollHourlyCalculationException('hourly_holiday_calendar_evidence_missing', 'Chybí uložený číselník zákonných svátků pro doložený nárok.');
         }
         if (!in_array($date, $dates, true)) throw new PayrollHourlyCalculationException('hourly_holiday_date_invalid', 'Doložený den není zákonným svátkem.');
     }

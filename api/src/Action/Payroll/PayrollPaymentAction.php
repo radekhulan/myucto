@@ -566,7 +566,7 @@ final class PayrollPaymentAction
             return Json::error(
                 $response,
                 'validation_failed',
-                'Párování vyžaduje alokaci, částku, důkaz a idempotentní klíč.',
+                'Párování vyžaduje alokaci, částku, důkaz a klíč požadavku.',
                 422,
             );
         }
@@ -689,7 +689,7 @@ final class PayrollPaymentAction
             return Json::error(
                 $response,
                 'validation_failed',
-                'Přijatá vratka vyžaduje závazek, částku, důkaz a idempotentní klíč.',
+                'Přijatá vratka vyžaduje závazek, částku, důkaz a klíč požadavku.',
                 422,
             );
         }
@@ -809,7 +809,7 @@ final class PayrollPaymentAction
             return Json::error(
                 $response,
                 'validation_failed',
-                'Reverze vratky vyžaduje původní příjem, částku, důkaz a idempotentní klíč.',
+                'Reverze vratky vyžaduje původní příjem, částku, důkaz a klíč požadavku.',
                 422,
             );
         }
@@ -958,7 +958,7 @@ final class PayrollPaymentAction
             return Json::error(
                 $response,
                 'validation_failed',
-                'Reverze vyžaduje původní platbu, částku, důkaz a idempotentní klíč.',
+                'Reverze vyžaduje původní platbu, částku, důkaz a klíč požadavku.',
                 422,
             );
         }
@@ -1429,7 +1429,7 @@ final class PayrollPaymentAction
             return Json::error(
                 $response,
                 'validation_failed',
-                'Export vyžaduje dávku a idempotentní klíč.',
+                'Export vyžaduje dávku a klíč požadavku.',
                 422,
             );
         }

@@ -245,7 +245,7 @@ final readonly class PayrollInsolvencyPaymentInstructionService
                 )
             ) {
                 throw new \DomainException(
-                    'Neměnný platební pokyn oddlužení neodpovídá zadanému '
+                    'Uložený platební pokyn oddlužení neodpovídá zadanému '
                     . 'příjemci, účtu, pracovnímu vztahu nebo rozhodnutí.',
                 );
             }

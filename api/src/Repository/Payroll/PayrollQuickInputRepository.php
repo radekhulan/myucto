@@ -2986,7 +2986,7 @@ final class PayrollQuickInputRepository
         if ((bool) $state['from_attendance']) {
             throw new \DomainException(sprintf(
                 '%s (%s) už za toto období vznikl ze schválené docházky. Ručně ho '
-                . 'zadat nelze — příplatek by se vyplatil dvakrát. Buď opravte '
+                . 'zadat nelze; příplatek by se vyplatil dvakrát. Buď opravte '
                 . 'docházku, nebo příplatek z docházky nejdřív zrušte.',
                 $kind->label(),
                 $kind->section(),

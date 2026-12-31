@@ -67,18 +67,18 @@ final class JmhzBlockerExplainer
         'jmhz_identity_incomplete' => 'Pracovní vztah nemá uložené „OIČ / IK MPSV '
             . 'osoby" ani „ID PPV pracovního vztahu". Obě čísla přiděluje ČSSZ '
             . 'při registraci zaměstnance, aplikace je vymyslet nemůže.',
-        'jmhz_identity_oic_missing' => 'Chybí „OIČ / IK MPSV osoby" — osobní '
+        'jmhz_identity_oic_missing' => 'Chybí „OIČ / IK MPSV osoby"; osobní '
             . 'identifikační číslo, které zaměstnanci přiděluje ČSSZ při registraci.',
-        'jmhz_identity_id_ppv_missing' => 'Chybí „ID PPV pracovního vztahu" — '
+        'jmhz_identity_id_ppv_missing' => 'Chybí „ID PPV pracovního vztahu"; '
             . 'identifikátor zaměstnání, který přiděluje ČSSZ při registraci.',
         'jmhz_scenario_activity_code_missing' => 'Chybí kód druhu činnosti pro JMHZ.',
         'jmhz_scenario_relationship_detail_missing' => 'Chybí upřesnění druhu pracovního vztahu pro JMHZ.',
         'jmhz_scenario1_scope_unsupported' => 'Příprava obsahuje smíšené nebo zvláštní scénáře JMHZ, které nelze vydat za běžné hlášení.',
-        'jmhz_scenario2_scope_unsupported' => 'Příprava neobsahuje zmrazený scénář odměny pěstouna.',
+        'jmhz_scenario2_scope_unsupported' => 'Příprava neobsahuje uložený scénář odměny pěstouna.',
         'jmhz_scenario2_source_version_unsupported' => 'Příprava nemá verzi potřebnou pro bezpečné rozpoznání odměny pěstouna.',
-        'jmhz_scenario2_frozen_resolution_invalid' => 'Zmrazené zařazení odměny pěstouna neodpovídá připnutému katalogu nebo XSD.',
-        'jmhz_scenario2_frozen_resolution_missing' => 'Příprava označuje odměnu pěstouna, ale neobsahuje její zmrazený pracovní vztah.',
-        'jmhz_scenario2_evidence_gap' => 'Zmrazená příprava nenese ověřený zdroj všech povinných údajů odměny pěstouna.',
+        'jmhz_scenario2_frozen_resolution_invalid' => 'Uložené zařazení odměny pěstouna neodpovídá předepsanému katalogu nebo XSD.',
+        'jmhz_scenario2_frozen_resolution_missing' => 'Příprava označuje odměnu pěstouna, ale neobsahuje její uložený pracovní vztah.',
+        'jmhz_scenario2_evidence_gap' => 'Uložená příprava nenese ověřený zdroj všech povinných údajů odměny pěstouna.',
         // Nevyplněno (`unverified`) sem UŽ NESPADNE — vykládá se jako „ne",
         // viz JmhzPreparationSnapshotBuilder::DEFAULTED_TRISTATES. Zůstává
         // jen pro poškozený nebo úplně chybějící údaj v evidenci.
@@ -130,7 +130,7 @@ final class JmhzBlockerExplainer
         'jmhz_scenario1_advance_tax_incomplete' => 'Výsledek zálohy na daň není úplný.',
         'jmhz_scenario1_tax_credit_breakdown_unavailable' => 'Chybí rozpad uplatněných slev na dani.',
         'jmhz_scenario1_deductions_unsupported' => 'Srážky ze mzdy nejsou pro tento profil JMHZ připravené.',
-        'jmhz_scenario1_child_credit_source_inconsistent' => 'Zmrazený nárok na daňové zvýhodnění na děti neodpovídá vypočtené částce.',
+        'jmhz_scenario1_child_credit_source_inconsistent' => 'Uložený nárok na daňové zvýhodnění na děti neodpovídá vypočtené částce.',
         'jmhz_scenario1_child_credit_without_declaration' => 'Měsíční zvýhodnění na děti je uplatněné bez podepsaného prohlášení poplatníka.',
         'jmhz_scenario1_child_credit_caregiver_unknown' => 'Není zodpovězeno, zda tytéž děti vyživuje i jiná osoba v téže domácnosti.',
         'jmhz_scenario1_child_credit_caregiver_inconsistent' => 'Nároky na děti si u téže domácnosti odporují v údaji o jiné vyživující osobě.',
@@ -155,15 +155,15 @@ final class JmhzBlockerExplainer
             . 'jednotky HZS podniku (§ 5a odst. 1 písm. b) ZPSZ), ale chybí, o který z obou případů '
             . 'jde. Hlášení ho vykazuje jako kategorizaci rizika (6 nebo 7).',
         'jmhz_scenario1_annual_fields_unsupported' => 'Chybí povinné roční údaje JMHZ.',
-        'jmhz_annual_evidence_source_missing' => 'Chybí zmrazená roční evidence zaměstnance pro předchozí zdaňovací období.',
+        'jmhz_annual_evidence_source_missing' => 'Chybí uložená roční evidence zaměstnance pro předchozí zdaňovací období.',
         'jmhz_annual_request_source_missing' => 'Není doloženo, zda zaměstnanec požádal o roční zúčtování.',
         'jmhz_annual_request_status_unresolved' => 'Stav žádosti o roční zúčtování není rozhodnutý.',
         'jmhz_annual_settlement_performance_source_missing' => 'Není doloženo, zda bylo roční zúčtování provedeno.',
         'jmhz_annual_settlement_source_inconsistent' => 'Žádost a výsledek ročního zúčtování si odporují.',
         'jmhz_annual_settlement_request_source_inconsistent' => 'Provedené roční zúčtování nemá souhlasnou uzamčenou žádost a evidenci ročních nároků.',
         'jmhz_annual_settlement_result_incomplete' => 'Výsledek ročního zúčtování nelze převést do celých korun JMHZ.',
-        'jmhz_annual_settlement_child_details_unsupported' => 'Roční zúčtování obsahuje zvýhodnění na děti, ale snapshot zatím nenese povinné identifikační údaje JMHZ.',
-        'jmhz_annual_settlement_spouse_details_unsupported' => 'Roční zúčtování uplatňuje slevu na manžela, ale zmrazený podklad nenese úplné údaje manžela a dítěte pro JMHZ.',
+        'jmhz_annual_settlement_child_details_unsupported' => 'Roční zúčtování obsahuje zvýhodnění na děti, ale podklad zatím nenese povinné identifikační údaje JMHZ.',
+        'jmhz_annual_settlement_spouse_details_unsupported' => 'Roční zúčtování uplatňuje slevu na manžela, ale uložený podklad nenese úplné údaje manžela a dítěte pro JMHZ.',
         'jmhz_december_collective_agreement_source_missing' => 'Chybí roční údaj o typu kolektivní smlouvy pro prosincové hlášení.',
         'jmhz_december_ownership_form_source_missing' => 'Chybí roční údaj o formě vlastnictví a kontroly pro prosincové hlášení.',
         'jmhz_december_ozp_annual_source_missing' => 'Chybí roční evidence zaměstnávání osob se zdravotním postižením pro prosincové hlášení.',
@@ -194,7 +194,7 @@ final class JmhzBlockerExplainer
         'jmhz_eldp_social_relationship_unsupported' => 'Pracovní vztah nemá běžnou účast na sociálním pojištění.',
         'jmhz_eldp_capped_base_unsupported' => 'Vyměřovací základ byl krácen ročním maximem a vyžaduje individuální kontrolu.',
         'jmhz_eldp_assessment_base_not_whole_czk' => 'Vyměřovací základ nelze bezpečně převést na celé koruny pro evidenci důchodového pojištění.',
-        'jmhz_eldp_section18_days_unresolved' => 'Vyloučené dny nemocenského pojištění (§ 18 odst. 7) nejde u tohoto vztahu rozdělit: nemoc je ve mzdovém běhu zmrazená bez okna náhrady mzdy. V měsíci bez vyloučených dob (důchodce, měsíc bez dnů pojištění) je hlášení přesto musí nést.',
+        'jmhz_eldp_section18_days_unresolved' => 'Vyloučené dny nemocenského pojištění (§ 18 odst. 7) nejde u tohoto vztahu rozdělit: nemoc je ve mzdovém běhu uložená bez okna náhrady mzdy. V měsíci bez vyloučených dob (důchodce, měsíc bez dnů pojištění) je hlášení přesto musí nést.',
         'jmhz_work_summary_v2_missing' => 'Chybí schválený pracovní souhrn měsíce.',
         'jmhz_employer_part_time_discount_unverified' => 'Nárok na slevu za kratší úvazek není doložený.',
         'jmhz_employer_part_time_discount_outcome_missing' => 'Chybí posouzení nároku na slevu za kratší úvazek.',
@@ -263,7 +263,7 @@ final class JmhzBlockerExplainer
         'jmhz_scenario1_scope_unsupported' => 'Zkontrolujte druhy činnosti v přípravě a nepodporované vztahy zpracujte individuálně.',
         'jmhz_scenario2_evidence_gap' => 'Tento scénář zatím zpracujte individuálně podle podkladů ČSSZ; hodnoty nelze bezpečně doplnit odhadem.',
         'component_jmhz_mapping_missing' => 'Otevřete Mzdy → Mzdové složky a doplňte zařazení. '
-            . 'Týká se jen složek, které se v období použily — nezařazená složka bez pohybu '
+            . 'Týká se jen složek, které se v období použily; nezařazená složka bez pohybu '
             . 'hlášení nebrání.',
         /*
          * Dvě různé nápravy podle toho, jestli zaměstnanec u ČSSZ registrovaný
@@ -272,7 +272,7 @@ final class JmhzBlockerExplainer
          * musí se nejdřív podat přihláška.
          */
         'jmhz_identity_incomplete' => 'Když zaměstnanec u ČSSZ registrovaný ještě není, '
-            . 'podejte nejdřív přihlášku (PREZEC/REGZEC A1) — čísla přijdou v protokolu '
+            . 'podejte nejdřív přihlášku (PREZEC/REGZEC A1); čísla přijdou v protokolu '
             . 'a doplní se sama. Když registrovaný je (typicky u firmy, která běží roky), '
             . 'opište je z protokolu ČSSZ nebo z ePortálu na kartě pracovního vztahu '
             . 'v části „Identifikátory přidělené ČSSZ pro JMHZ".',
@@ -319,7 +319,7 @@ final class JmhzBlockerExplainer
         'jmhz_eldp_social_relationship_unsupported' => 'Otevřete Mzdy → Mzdové běhy a zkontrolujte účast na sociálním pojištění.',
         'jmhz_eldp_capped_base_unsupported' => 'Otevřete Mzdy → Mzdové běhy a zkontrolujte roční maximum pojistného.',
         'jmhz_eldp_assessment_base_not_whole_czk' => 'Otevřete Mzdy → Mzdové běhy a zkontrolujte výsledek sociálního pojištění.',
-        'jmhz_eldp_section18_days_unresolved' => 'Otevřete Mzdy → Mzdové běhy, u měsíce založte opravnou revizi a znovu ji schvalte; nové zmrazení převezme okno náhrady mzdy ze schválené nemoci. Pokud nemoc schválená není, schvalte ji nejdřív v Mzdy → Absence a průměry.',
+        'jmhz_eldp_section18_days_unresolved' => 'Otevřete Mzdy → Mzdové běhy, u měsíce založte opravnou revizi a znovu ji schvalte; nové uzamčení převezme okno náhrady mzdy ze schválené nemoci. Pokud nemoc schválená není, schvalte ji nejdřív v Mzdy → Absence a průměry.',
         'jmhz_ordinary_evidence_missing' => 'Otevřete Mzdová podání → JMHZ a potvrďte právní skutečnosti.',
         'jmhz_attribute_10116_unresolved' => 'Otevřete Mzdová podání → JMHZ a potvrďte právní skutečnosti.',
         'jmhz_attribute_10546_unresolved' => 'Otevřete Mzdová podání → JMHZ a potvrďte právní skutečnosti.',

@@ -290,7 +290,7 @@ final class PayrollDependantValidator
         if (!$sharedHousehold) {
             throw new InvalidArgumentException(
                 'Dítě, na které zvýhodnění uplatňuje jiná osoba, se uvádí jen'
-                . ' ve společně hospodařící domácnosti — potvrďte ji.',
+                . ' ve společně hospodařící domácnosti; potvrďte ji.',
             );
         }
         if ($otherClaimantExcluded) {

@@ -186,17 +186,17 @@ final class PayrollRunWorkflow
         if ($command === PayrollRunCommand::LOCK_INPUTS
             && !$context->hasImmutableSnapshot
         ) {
-            throw new \DomainException('Vstupy nelze uzamknout bez neměnného snapshotu.');
+            throw new \DomainException('Vstupy nelze uzamknout bez uložených podkladů.');
         }
         if ($command === PayrollRunCommand::CALCULATE
             && !$context->hasImmutableSnapshot
         ) {
-            throw new \DomainException('Výpočet vyžaduje neměnný snapshot vstupů.');
+            throw new \DomainException('Výpočet vyžaduje uzamčené vstupy.');
         }
         if ($command === PayrollRunCommand::REFRESH_INPUTS
             && !$context->hasImmutableSnapshot
         ) {
-            throw new \DomainException('Podklady lze obnovit jen u běhu s neměnným snapshotem.');
+            throw new \DomainException('Podklady lze obnovit jen u běhu s uzamčenými vstupy.');
         }
         /*
          * Novější podklady jsou BLOKÁTOR, ne varování s výjimkou.
@@ -213,7 +213,7 @@ final class PayrollRunWorkflow
             throw new \DomainException(sprintf(
                 'Od zamknutí vstupů se změnily podklady, se kterými revize '
                 . 'počítá (%d). Klikněte na „Obnovit podklady“ a běh přepočítejte '
-                . '— schválená revize by je jinak tiše vynechala.',
+                . '(schválená revize by je jinak tiše vynechala).',
                 $context->staleSourceCount,
             ));
         }

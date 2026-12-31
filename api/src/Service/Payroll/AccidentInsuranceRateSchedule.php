@@ -260,7 +260,7 @@ final class AccidentInsuranceRateSchedule
         if (!hash_equals($manifest['manifest_sha256'], $actual)
             || ($requirePinnedHash && !hash_equals(self::DEFAULT_MANIFEST_SHA256, $actual))
         ) {
-            throw new \UnexpectedValueException('Sazebník úrazového pojištění nemá připnutý SHA-256.');
+            throw new \UnexpectedValueException('Sazebník úrazového pojištění nemá předepsaný SHA-256.');
         }
         if (($payload['schema_version'] ?? null) !== self::SCHEMA_VERSION
             || ($payload['package_key'] ?? null) !== self::PACKAGE_KEY
@@ -346,13 +346,13 @@ final class AccidentInsuranceRateSchedule
             || CanonicalJson::encode(['x' => $counts['activities_by_group'] ?? null])
                 !== CanonicalJson::encode(['x' => $byGroup])
         ) {
-            throw new \UnexpectedValueException('Sazebník má jiný počet položek, než manifest slibuje.');
+            throw new \UnexpectedValueException('Sazebník má jiný počet položek, než soupis slibuje.');
         }
         if (!hash_equals(
             is_string($payload['content_hash'] ?? null) ? $payload['content_hash'] : '',
             hash('sha256', CanonicalJson::encode(['groups' => $groups])),
         )) {
-            throw new \UnexpectedValueException('Obsah sazebníku neodpovídá otisku v manifestu.');
+            throw new \UnexpectedValueException('Obsah sazebníku neodpovídá otisku v soupisu.');
         }
     }
 

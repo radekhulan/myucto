@@ -26,7 +26,7 @@ final class PayrollPeriodExportPlanChangedException extends \UnexpectedValueExce
     {
         return new self(
             'Obsah období se během přípravy exportu změnil (přibyl dokument '
-            . 'nebo podání). Spusťte přípravu znovu — archiv se sestaví '
+            . 'nebo podání). Spusťte přípravu znovu; archiv se sestaví '
             . 'z aktuálního obsahu.',
         );
     }

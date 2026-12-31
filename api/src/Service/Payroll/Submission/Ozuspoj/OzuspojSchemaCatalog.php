@@ -28,7 +28,7 @@ final class OzuspojSchemaCatalog
         if ($documentType !== self::DOCUMENT_TYPE) {
             throw new OzuspojException(
                 'ozuspoj_schema_unavailable',
-                'Požadovaný formulář nemá připnuté XSD OZUSPOJ.',
+                'Požadovaný formulář nemá předepsané XSD OZUSPOJ.',
             );
         }
         $root = dirname(__DIR__, 5) . '/xsd/cssz/ozuspoj-1.2';

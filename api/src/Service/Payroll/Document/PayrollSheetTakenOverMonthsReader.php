@@ -119,12 +119,12 @@ final class PayrollSheetTakenOverMonthsReader
             return [];
         }
         if (!is_array($value) || !array_is_list($value)) {
-            throw new \DomainException('Převzaté měsíce ve snapshotu nejsou seznam.');
+            throw new \DomainException('Převzaté měsíce v podkladu nejsou seznam.');
         }
         $rows = [];
         foreach ($value as $row) {
             if (!is_array($row) || !is_int($row['month'] ?? null) || $row['month'] < 1 || $row['month'] > 12) {
-                throw new \DomainException('Převzatý měsíc ve snapshotu není platný.');
+                throw new \DomainException('Převzatý měsíc v podkladu není platný.');
             }
             $normalized = ['month' => $row['month'], 'source' => is_string($row['source'] ?? null) ? $row['source'] : ''];
             foreach (self::FIELDS as $field) {

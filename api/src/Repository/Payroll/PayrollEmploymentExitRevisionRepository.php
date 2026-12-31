@@ -649,7 +649,7 @@ final class PayrollEmploymentExitRevisionRepository
                 )
             ) {
                 throw new \RuntimeException(
-                    'Výstupní snapshot koliduje s jinou revizí.',
+                    'Výstupní podklad koliduje s jinou revizí.',
                     previous: $exception,
                 );
             }
@@ -660,7 +660,7 @@ final class PayrollEmploymentExitRevisionRepository
 
         return $this->find(self::positiveInt($record, 'supplier_id'), $id)
             ?? throw new \RuntimeException(
-                'Schválený výstupní snapshot nelze načíst.',
+                'Schválený výstupní podklad nelze načíst.',
             );
     }
 
@@ -830,7 +830,7 @@ final class PayrollEmploymentExitRevisionRepository
     {
         if (!$this->db->pdo()->inTransaction()) {
             throw new \LogicException(
-                'Výstupní snapshot pracovního vztahu vyžaduje aktivní transakci.',
+                'Výstupní podklad pracovního vztahu vyžaduje aktivní transakci.',
             );
         }
     }

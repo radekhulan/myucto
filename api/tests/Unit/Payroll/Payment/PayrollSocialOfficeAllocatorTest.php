@@ -231,7 +231,7 @@ final class PayrollSocialOfficeAllocatorTest extends TestCase
     public function testRejectsRelationshipMissingFromFrozenInput(): void
     {
         $this->expectException(\DomainException::class);
-        $this->expectExceptionMessage('není ve zmrazeném vstupu');
+        $this->expectExceptionMessage('není v uloženém vstupu');
         (new PayrollSocialOfficeAllocator())->allocate(
             $this->input([[1, 7, 4]]),
             $this->people([[7, 7_100, [[2, 100_000]]]]),

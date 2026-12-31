@@ -44,7 +44,7 @@ final class PayrollRegistrationInteractionResolver
                 'registration_interaction_before_supported_window',
                 'Částečné přihlášení před nástupem (PREZEC P1) jde podat až '
                     . 'od 23. 6. 2026. Tenhle pracovní vztah začíná dřív, takže '
-                    . 'se zaměstnanec přihlašuje plnou registrací REGZEC A1 — '
+                    . 'se zaměstnanec přihlašuje plnou registrací REGZEC A1; '
                     . 'vyplňte profil registrace a podejte ji.',
             );
         }
@@ -91,7 +91,7 @@ final class PayrollRegistrationInteractionResolver
                     'registration_interaction_no_show_without_p1',
                     'Oznámení, že zaměstnanec nenastoupil (PREZEC P2), se podává '
                     . 'jen k částečnému přihlášení (PREZEC P1), které už ČSSZ '
-                    . 'přijala. Tady žádné přijaté P1 není — pokud jste '
+                    . 'přijala. Tady žádné přijaté P1 není; pokud jste '
                     . 'zaměstnance přihlašovali plnou registrací REGZEC, '
                     . 'použijte storno přihlášení (REGZEC A8).',
                 );
@@ -148,7 +148,7 @@ final class PayrollRegistrationInteractionResolver
                 'registration_interaction_duplicate_p1',
                 'Částečné přihlášení před nástupem (PREZEC P1) už ČSSZ přijala, '
                 . 'takže se podruhé nepodává. Navažte plnou registrací '
-                . '(REGZEC A1) — v registraci u vztahu zvolte „Plná '
+                . '(REGZEC A1); v registraci u vztahu zvolte „Plná '
                 . 'registrace A1", jde to i před nástupem; pokud zaměstnanec '
                 . 'nenastoupil, podejte oznámení PREZEC P2.',
             );
@@ -271,7 +271,7 @@ final class PayrollRegistrationInteractionResolver
                 'registration_prezec_identifier_required',
                 'Rodné číslo ani evidenční číslo pojištěnce (EČP) nejsou '
                     . 'vyplněné. Částečné přihlášení před nástupem (PREZEC) '
-                    . 'se bez jednoho z nich podat nedá — rodné číslo má 9 '
+                    . 'se bez jednoho z nich podat nedá; rodné číslo má 9 '
                     . 'nebo 10 číslic bez lomítka. Údaj doplňte na '
                     . PayrollRegistrationFieldVocabulary::WHERE_IDENTIFIERS
                     . '; pokud zaměstnanec ani jedno nemá, podejte místo toho '
@@ -284,7 +284,7 @@ final class PayrollRegistrationInteractionResolver
                 PayrollRegistrationFieldVocabulary::action(
                     $documentType,
                     $interaction->actionCode,
-                ) . ' se v této kombinaci nepodává — appka umí jen podání '
+                ) . ' se v této kombinaci nepodává; aplikace umí jen podání '
                     . 'z nabídky u pracovního vztahu. Vyberte druh podání znovu '
                     . 'z nabídky.',
             );

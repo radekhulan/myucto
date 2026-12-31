@@ -364,7 +364,7 @@ final class PayrollRunSnapshotBuilder
                                 || ($frozen['full_claim']['payable_minor'] ?? null) !== ($claim['payable_minor'] ?? null)
                                 || ($frozen['full_claim']['worked_duration_units'] ?? null) !== ($claim['worked_duration_units'] ?? null)) {
                                 $validations[] = new PayrollRunValidation('blocker', 'hourly_claims_not_materialized', 'employment', $employmentId,
-                                    'Úplný hodinový výpočet ještě není zmrazený. Zamkněte nebo obnovte podklady mzdového běhu.');
+                                    'Úplný hodinový výpočet ještě není uzamčený. Zamkněte nebo obnovte podklady mzdového běhu.');
                                 break;
                             }
                         }
@@ -483,7 +483,7 @@ final class PayrollRunSnapshotBuilder
                     $employmentId,
                     sprintf(
                         '%s: pracovní vztah nemá schválenou docházku. Zamknutím vstupů se '
-                        . 'stav zmrazí a měsíční hlášení ČSSZ by ji už nevidělo. Schvalte '
+                        . 'stav uzamkne a měsíční hlášení ČSSZ by ji už nevidělo. Schvalte '
                         . 'docházku v Mzdy → Docházka (odkaz otevře tento vztah a měsíc).',
                         (string) $row['full_name'],
                     ),
@@ -547,7 +547,7 @@ final class PayrollRunSnapshotBuilder
             }
             foreach ($hourlyFrozen['invalid'][$employmentId] ?? [] as $invalidClaim) {
                 $validations[] = new PayrollRunValidation('blocker', 'hourly_claim_provenance_invalid', 'employment', $employmentId,
-                    'Hodinový nárok nemá platný zmrazený podklad. Obnovte podklady mzdového běhu.');
+                    'Hodinový nárok nemá platný uložený podklad. Obnovte podklady mzdového běhu.');
             }
             foreach ($inputRows[$employmentId] ?? [] as $inputRow) {
                 if (str_contains((string) ($inputRow['benefit_allocation_json'] ?? ''), 'limit_awaits_publication')) {
@@ -664,7 +664,7 @@ final class PayrollRunSnapshotBuilder
                         : sprintf(
                             '%s: pracovní vztah nemá v období žádnou schválenou mzdovou složku. '
                             . 'Pokud vztah trvá a příjem v měsíci opravdu nevznikl, zadejte u základní '
-                            . 'složky 0 Kč — za vztah se podá nulové hlášení JMHZ.',
+                            . 'složky 0 Kč; za vztah se podá nulové hlášení JMHZ.',
                             (string) $row['full_name'],
                         ),
                     $pendingRecurring > 0
@@ -3331,7 +3331,7 @@ final class PayrollRunSnapshotBuilder
                 flags: JSON_THROW_ON_ERROR,
             );
             if (!is_array($component)) {
-                throw new \UnexpectedValueException('Snapshot mzdové složky není objekt.');
+                throw new \UnexpectedValueException('Podklad mzdové složky není objekt.');
             }
             $entry = [
                 'id' => (int) $row['id'],

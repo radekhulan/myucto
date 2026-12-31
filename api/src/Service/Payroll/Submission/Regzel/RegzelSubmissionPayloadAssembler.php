@@ -20,7 +20,7 @@ final readonly class RegzelSubmissionPayloadAssembler
     ): RegzelSubmissionPayload {
         if ($supplierId <= 0 || $snapshotId <= 0) {
             throw new \InvalidArgumentException(
-                'Firma a REGZEL snapshot musí být kladná čísla.',
+                'Firma a REGZEL podklad musí být kladná čísla.',
             );
         }
         if (!in_array($environment, ['production', 'test'], true)) {
@@ -37,7 +37,7 @@ final readonly class RegzelSubmissionPayloadAssembler
         );
         if ($snapshot === null) {
             throw new \OutOfBoundsException(
-                'REGZEL snapshot nebyl nalezen ve stejné firmě a prostředí.',
+                'REGZEL podklad nebyl nalezen ve stejné firmě a prostředí.',
             );
         }
         if ($snapshot['document_type'] !== 'REGZELDOPL25'
@@ -49,7 +49,7 @@ final readonly class RegzelSubmissionPayloadAssembler
             || $snapshot['xsd_version'] !== RegzelPayloadSnapshot::XSD_VERSION
         ) {
             throw new \DomainException(
-                'REGZEL snapshot nemá podporovaný dokument, interakci nebo verzi.',
+                'REGZEL podklad nemá podporovaný dokument, interakci nebo verzi.',
             );
         }
 
@@ -64,7 +64,7 @@ final readonly class RegzelSubmissionPayloadAssembler
             || strlen($xml) !== $snapshot['xml_byte_size']
         ) {
             throw new \UnexpectedValueException(
-                'Přesné REGZEL XML neodpovídá archivovanému snapshotu.',
+                'Přesné REGZEL XML neodpovídá archivovanému podkladu.',
             );
         }
 

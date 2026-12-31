@@ -365,7 +365,7 @@ final class PayrollRiskySavingsLiabilityMaterializer
                 || $state[$reference]['target_snapshot'] !== $snapshot
             ) {
                 throw new \DomainException(
-                    'Řetězec povinného spoření změnil zmrazený platební cíl.',
+                    'Řetězec povinného spoření změnil uložený platební cíl.',
                 );
             }
             $state[$reference]['signed_minor'] += $signed;
@@ -396,7 +396,7 @@ final class PayrollRiskySavingsLiabilityMaterializer
             || !hash_equals($existing['idempotency_key_hash'], $idempotencyHash)
         ) {
             throw new \DomainException(
-                'Idempotentní opakování závazku povinného spoření nesouhlasí.',
+                'Opakovaný požadavek závazku povinného spoření nesouhlasí.',
             );
         }
     }

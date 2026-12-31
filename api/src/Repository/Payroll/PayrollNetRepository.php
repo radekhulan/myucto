@@ -463,7 +463,7 @@ final class PayrollNetRepository
             || $existing['metadata_json'] !== $metadataJson
         ) {
             throw new \DomainException(
-                'Idempotency klíč už používá jiný pohyb srážky.',
+                'Klíč požadavku už používá jiný pohyb srážky.',
                 previous: $previous,
             );
         }

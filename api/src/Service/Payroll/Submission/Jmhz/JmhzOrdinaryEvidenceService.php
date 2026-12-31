@@ -373,10 +373,10 @@ final readonly class JmhzOrdinaryEvidenceService
                     || ($claim['employee_id'] ?? null) !== $employeeId
                     || ($claim['employment_id'] ?? null) !== $employmentId
                 ) {
-                    throw new JmhzOrdinaryEvidenceException('jmhz_ordinary_evidence_idempotency_scope_mismatch', 'Idempotentní opakování má jiný rozsah.');
+                    throw new JmhzOrdinaryEvidenceException('jmhz_ordinary_evidence_idempotency_scope_mismatch', 'Opakovaný požadavek má jiný rozsah.');
                 }
                 if (!hash_equals((string) ($claim['confirmation_fingerprint'] ?? ''), $confirmationFingerprint)) {
-                    throw new JmhzOrdinaryEvidenceException('jmhz_ordinary_evidence_idempotency_payload_mismatch', 'Idempotentní opakování má jiný obsah.');
+                    throw new JmhzOrdinaryEvidenceException('jmhz_ordinary_evidence_idempotency_payload_mismatch', 'Opakovaný požadavek má jiný obsah.');
                 }
                 $snapshotId = $claim['evidence_snapshot_id'] ?? null;
                 if (!is_int($snapshotId)) {
@@ -624,7 +624,7 @@ final readonly class JmhzOrdinaryEvidenceService
         if (!is_string($manifestJson) || !is_string($manifestHash)
             || !hash_equals($manifestHash, hash('sha256', $manifestJson))
         ) {
-            throw new JmhzOrdinaryEvidenceException('jmhz_ordinary_evidence_hash_mismatch', 'Otisk manifestu ordinary evidence nesouhlasí.');
+            throw new JmhzOrdinaryEvidenceException('jmhz_ordinary_evidence_hash_mismatch', 'Otisk soupisu ordinary evidence nesouhlasí.');
         }
         $manifest = json_decode($manifestJson, true, flags: JSON_THROW_ON_ERROR);
         if (!is_array($manifest) || array_is_list($manifest)
@@ -634,7 +634,7 @@ final readonly class JmhzOrdinaryEvidenceService
             || ($manifest['snapshot_fingerprint'] ?? null) !== ($stored['snapshot_fingerprint'] ?? null)
             || ($stored['schema_reference'] ?? null) !== JmhzOrdinaryEvidenceSnapshot::SCHEMA_REFERENCE
         ) {
-            throw new JmhzOrdinaryEvidenceException('jmhz_ordinary_evidence_hash_mismatch', 'Manifest ordinary evidence není kanonický nebo úplný.');
+            throw new JmhzOrdinaryEvidenceException('jmhz_ordinary_evidence_hash_mismatch', 'Soupis ordinary evidence není kanonický nebo úplný.');
         }
         $scope = $manifest['scope'] ?? null;
         if (!is_array($scope) || array_is_list($scope)
@@ -661,7 +661,7 @@ final readonly class JmhzOrdinaryEvidenceService
             (string) $stored['snapshot_fingerprint'],
             $this->sensitiveData->keyedFingerprint($plaintext, 'jmhz-ordinary-evidence', (int) $stored['supplier_id']),
         )) {
-            throw new JmhzOrdinaryEvidenceException('jmhz_ordinary_evidence_hash_mismatch', 'Citlivý ordinary snapshot má jiný otisk.');
+            throw new JmhzOrdinaryEvidenceException('jmhz_ordinary_evidence_hash_mismatch', 'Citlivý ordinary podklad má jiný otisk.');
         }
         $payload = json_decode($plaintext, true, flags: JSON_THROW_ON_ERROR);
         if (!is_array($payload) || array_is_list($payload)
@@ -671,7 +671,7 @@ final readonly class JmhzOrdinaryEvidenceService
             || CanonicalJson::encode($payload['specification'] ?? null) !== CanonicalJson::encode($manifest['specification'] ?? null)
             || CanonicalJson::encode($payload['source_revision'] ?? null) !== CanonicalJson::encode($manifest['source_revision'] ?? null)
         ) {
-            throw new JmhzOrdinaryEvidenceException('jmhz_ordinary_evidence_hash_mismatch', 'Citlivý ordinary snapshot neodpovídá manifestu.');
+            throw new JmhzOrdinaryEvidenceException('jmhz_ordinary_evidence_hash_mismatch', 'Citlivý ordinary podklad neodpovídá soupisu.');
         }
         return $payload;
     }

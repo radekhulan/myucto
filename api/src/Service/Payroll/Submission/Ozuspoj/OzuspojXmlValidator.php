@@ -52,7 +52,7 @@ final readonly class OzuspojXmlValidator
             );
             $this->invalid(
                 'ozuspoj_xsd_validation_failed',
-                'XML OZUSPOJ neprošlo připnutým XSD: '
+                'XML OZUSPOJ neprošlo předepsaným schématem: '
                     . implode('; ', array_unique($messages)),
             );
         }

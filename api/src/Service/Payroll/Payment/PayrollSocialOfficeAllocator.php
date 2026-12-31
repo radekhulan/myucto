@@ -123,7 +123,7 @@ final class PayrollSocialOfficeAllocator
         $officeByEmployment = $this->officeByEmployment($input);
         if ($officeByEmployment === []) {
             throw new \DomainException(
-                'Zmrazený vstup neobsahuje žádný pracovní vztah s účtárnou.',
+                'Uložený vstup neobsahuje žádný pracovní vztah s účtárnou.',
             );
         }
         $offices = array_values(array_unique(array_values($officeByEmployment)));
@@ -160,7 +160,7 @@ final class PayrollSocialOfficeAllocator
                 $officeId = $officeByEmployment[$employmentId] ?? null;
                 if ($officeId === null) {
                     throw new \DomainException(
-                        "Vztah employment:{$employmentId} sociálního výsledku není ve zmrazeném vstupu.",
+                        "Vztah employment:{$employmentId} sociálního výsledku není v uloženém vstupu.",
                     );
                 }
                 $base = $relationship['capped_assessment_base_minor_units'];
@@ -461,30 +461,30 @@ final class PayrollSocialOfficeAllocator
     private function officeByEmployment(array $input): array
     {
         $map = [];
-        foreach ($this->rows($input['people'] ?? null, 'osoby zmrazeného vstupu') as $person) {
+        foreach ($this->rows($input['people'] ?? null, 'osoby uloženého vstupu') as $person) {
             foreach ($this->rows(
                 $person['employments'] ?? null,
-                'vztahy zmrazeného vstupu',
+                'vztahy uloženého vstupu',
             ) as $relationship) {
                 $employment = $this->object(
                     $relationship['employment'] ?? null,
-                    'vztah zmrazeného vstupu',
+                    'vztah uloženého vstupu',
                 );
                 $employmentId = $this->positiveInt(
                     $employment['id'] ?? null,
-                    'identifikátor vztahu zmrazeného vstupu',
+                    'identifikátor vztahu uloženého vstupu',
                 );
                 $officeId = $employment['office_id'] ?? null;
                 if ($officeId === null) {
                     throw new \DomainException(
                         "Pracovní vztah employment:{$employmentId} nemá mzdovou účtárnu."
-                        . ' Bez ní nelze vykázat odvod sociálního pojistného —'
+                        . ' Bez ní nelze vykázat odvod sociálního pojistného;'
                         . ' doplňte účtárnu u vztahu a přepočítejte mzdový běh.',
                     );
                 }
                 if (isset($map[$employmentId])) {
                     throw new \DomainException(
-                        "Zmrazený vstup obsahuje vztah employment:{$employmentId} vícekrát.",
+                        "Uložený vstup obsahuje vztah employment:{$employmentId} vícekrát.",
                     );
                 }
                 $map[$employmentId] = $this->positiveInt(

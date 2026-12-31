@@ -266,7 +266,7 @@ final class PayrollLeaveRepository
         }
         if ($sourceReference === null || $sourceReference === '' || mb_strlen($sourceReference) > 200) {
             throw new \InvalidArgumentException(
-                'Převzaté čerpání dovolené vyžaduje doložení původu — odkud se přebírá'
+                'Převzaté čerpání dovolené vyžaduje doložení původu, odkud se přebírá'
                 . ' (nejvýše 200 znaků).'
             );
         }
@@ -442,7 +442,7 @@ final class PayrollLeaveRepository
         if ($weeklyMinutes === null) {
             throw new \InvalidArgumentException(
                 'Krácení dovolené vyžaduje evidovanou stanovenou týdenní pracovní dobu'
-                . ' — bez ní nelze ověřit zákonné minimum dvou týdnů.'
+                . '; bez ní nelze ověřit zákonné minimum dvou týdnů.'
             );
         }
         $floor = 2 * $weeklyMinutes;
@@ -691,7 +691,7 @@ final class PayrollLeaveRepository
             throw new \InvalidArgumentException(
                 'Ve dnech ' . (string) $absence['date_from'] . ' – '
                 . (string) $absence['date_to'] . ' nemá zaměstnanec žádnou publikovanou '
-                . 'směnu, takže není z čeho dovolenou odečíst — od roku 2021 se čerpá '
+                . 'směnu, takže není z čeho dovolenou odečíst; od roku 2021 se čerpá '
                 . 'v hodinách podle rozvrhu (§ 216 odst. 4 ZP). Rozvrhněte a publikujte '
                 . 'směny v Docházce a schválení zopakujte; nepřítomnost zůstává uložená.',
             );

@@ -169,7 +169,7 @@ final class PayrollPeriodExportService
         return $this->create($supplierId, $scope, $periodStart, $periodEnd, $userId, function (string $kind, int $sourceId, string $hash, int $size) use ($supplierId, $stored): string {
             $storageKey = $stored[$kind . ':' . $sourceId] ?? null;
             if (!is_string($storageKey) || !hash_equals($hash, $storageKey)) {
-                throw new \UnexpectedValueException('Chybí dokončená neměnná část exportu mezd.');
+                throw new \UnexpectedValueException('Chybí dokončená uložená část exportu mezd.');
             }
             $bytes = $this->storage->readVerified($supplierId, $storageKey);
             $this->assertArchivedBytes($bytes, $hash, $size);
@@ -412,7 +412,7 @@ final class PayrollPeriodExportService
                 $expectedHash,
             )) {
                 throw new \UnexpectedValueException(
-                    'Otisk ročního snapshotu exportu mezd nesouhlasí.',
+                    'Otisk ročního podkladu exportu mezd nesouhlasí.',
                 );
             }
             $snapshot = json_decode(
@@ -422,7 +422,7 @@ final class PayrollPeriodExportService
             );
             if (!is_array($snapshot) || array_is_list($snapshot)) {
                 throw new \UnexpectedValueException(
-                    'Roční snapshot exportu mezd není objekt JSON.',
+                    'Roční podklad exportu mezd není objekt JSON.',
                 );
             }
             $annualRevision['snapshot_json'] = $snapshot;
@@ -684,7 +684,7 @@ final class PayrollPeriodExportService
                 return $this->submissions->artifactBytes($supplierId, $sourceId);
             }
         }
-        throw new \DomainException('Zdrojový artefakt části exportu mezd nebyl nalezen.');
+        throw new \DomainException('Zdrojový soubor části exportu mezd nebyl nalezen.');
     }
 
     /** @param list<array<string,mixed>> $protocols */
@@ -715,7 +715,7 @@ final class PayrollPeriodExportService
         $domain = self::ANNUAL_FINGERPRINT_DOMAINS[$purpose] ?? null;
         if ($domain === null) {
             throw new \UnexpectedValueException(
-                'Účel ročního snapshotu exportu mezd není podporovaný.',
+                'Účel ročního podkladu exportu mezd není podporovaný.',
             );
         }
 

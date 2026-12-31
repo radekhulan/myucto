@@ -89,7 +89,7 @@ final readonly class HealthInsuranceXmlValidator
         )) {
             throw new HealthNotificationException(
                 'zp_xml_snapshot_mismatch',
-                'Datová věta neodpovídá přesnému zdrojovému snapshotu.',
+                'Datová věta neodpovídá přesnému zdrojovému podkladu.',
             );
         }
     }
@@ -117,7 +117,7 @@ final readonly class HealthInsuranceXmlValidator
 
         throw new HealthNotificationException(
             'zp_xsd_validation_failed',
-            'Datová věta neprošla připnutým XSD: '
+            'Datová věta neprošla předepsaným schématem: '
                 . implode('; ', $messages),
         );
     }

@@ -63,12 +63,12 @@ final class PayrollSubmissionInboxService
      */
     public function sync(int $supplierId, string $environment = 'production'): void
     {
-        $this->assertPositive($supplierId, 'Firma inboxu');
-        $this->assertAllowed($environment, self::ENVIRONMENTS, 'Prostředí inboxu');
+        $this->assertPositive($supplierId, 'Firma přehledu povinností');
+        $this->assertAllowed($environment, self::ENVIRONMENTS, 'Prostředí přehledu povinností');
 
         $this->repository->transaction(function () use ($supplierId, $environment): void {
             if (!$this->repository->lockSupplier($supplierId)) {
-                throw new \DomainException('Firma inboxu nebyla nalezena.');
+                throw new \DomainException('Firma přehledu povinností nebyla nalezena.');
             }
             $now = $this->now();
             $candidates = $this->repository->findSyncCandidates(
@@ -240,8 +240,8 @@ final class PayrollSubmissionInboxService
         int $expectedRowVersion,
         int $userId,
     ): array {
-        $this->assertPositive($supplierId, 'Firma inboxu');
-        $this->assertPositive($itemId, 'Položka inboxu');
+        $this->assertPositive($supplierId, 'Firma přehledu povinností');
+        $this->assertPositive($itemId, 'Položka přehledu povinností');
         $this->assertPositive($expectedRowVersion, 'Verze položky');
         $this->assertPositive($userId, 'Uživatel');
 
@@ -258,7 +258,7 @@ final class PayrollSubmissionInboxService
             );
             if ($item['status'] === 'resolved') {
                 throw new \DomainException(
-                    'Vyřešenou položku inboxu už nelze potvrdit.',
+                    'Vyřešenou položku přehledu povinností už nelze potvrdit.',
                 );
             }
             if ($item['status'] === 'acknowledged') {
@@ -295,8 +295,8 @@ final class PayrollSubmissionInboxService
         string $reason,
         int $userId,
     ): array {
-        $this->assertPositive($supplierId, 'Firma inboxu');
-        $this->assertPositive($itemId, 'Položka inboxu');
+        $this->assertPositive($supplierId, 'Firma přehledu povinností');
+        $this->assertPositive($itemId, 'Položka přehledu povinností');
         $this->assertPositive($expectedRowVersion, 'Verze položky');
         $this->assertPositive($userId, 'Uživatel');
         $reason = trim($reason);
@@ -322,7 +322,7 @@ final class PayrollSubmissionInboxService
             );
             if ($item['status'] === 'resolved') {
                 throw new \DomainException(
-                    'Vyřešenou položku inboxu už nelze odložit.',
+                    'Vyřešenou položku přehledu povinností už nelze odložit.',
                 );
             }
             $this->repository->snoozeItem(
@@ -358,12 +358,12 @@ final class PayrollSubmissionInboxService
         $item = $this->repository->lockItem($supplierId, $itemId);
         if ($item === null) {
             throw new \DomainException(
-                'Položka inboxu nebyla nalezena ve stejné firmě.',
+                'Položka přehledu povinností nebyla nalezena ve stejné firmě.',
             );
         }
         if ($item['row_version'] !== $expectedRowVersion) {
             throw new PayrollSubmissionConflictException(
-                'Položka inboxu se mezitím změnila.',
+                'Položka přehledu povinností se mezitím změnila.',
             );
         }
 

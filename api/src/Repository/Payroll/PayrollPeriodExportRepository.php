@@ -374,7 +374,7 @@ final class PayrollPeriodExportRepository
                     ],
                     [
                         'category' => 'mutable_personnel_master_data',
-                        'reason' => 'Export období vychází ze schválených snapshotů, nikoli z dnešní editovatelné karty zaměstnance.',
+                        'reason' => 'Export období vychází ze schválených podkladů, nikoli z dnešní editovatelné karty zaměstnance.',
                     ],
                     [
                         'category' => 'undated_unmatched_protocols',
@@ -382,7 +382,7 @@ final class PayrollPeriodExportRepository
                     ],
                     [
                         'category' => 'mutable_submission_workflow_state',
-                        'reason' => 'Proměnlivý provozní stav podání není účetním zdrojem; export obsahuje jeho neměnné artefakty a doručenky.',
+                        'reason' => 'Proměnlivý provozní stav podání není účetním zdrojem; export obsahuje jeho uložené soubory a doručenky.',
                     ],
                 ],
             ],
@@ -821,7 +821,7 @@ final class PayrollPeriodExportRepository
             if ($value === null) {
                 if ($expectedHash !== null) {
                     throw new \UnexpectedValueException(
-                        'Snapshot exportu mezd nemá platný otisk.',
+                        'Podklad exportu mezd nemá platný otisk.',
                     );
                 }
                 $row[$field] = null;
@@ -833,7 +833,7 @@ final class PayrollPeriodExportRepository
                 || !hash_equals($expectedHash, hash('sha256', $value))
             ) {
                 throw new \UnexpectedValueException(
-                    'Snapshot exportu mezd neodpovídá uloženému otisku.',
+                    'Podklad exportu mezd neodpovídá uloženému otisku.',
                 );
             }
             $row[$field] = json_decode(

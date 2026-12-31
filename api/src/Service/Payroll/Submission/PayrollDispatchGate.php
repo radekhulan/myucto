@@ -76,8 +76,8 @@ final class PayrollDispatchGate
         // 2. Nezmrazené podání. Je to jediný důvod, se kterým může uživatel
         //    rovnou něco udělat.
         if ($status !== 'ready') {
-            return 'Podání zatím není zmrazené k odeslání. Dokončete jeho'
-                . ' přípravu v příslušné agendě; teprve zmrazené podání se dá'
+            return 'Podání zatím není uzamčené k odeslání. Dokončete jeho'
+                . ' přípravu v příslušné agendě; teprve uzamčené podání se dá'
                 . ' odeslat.';
         }
 
@@ -108,7 +108,7 @@ final class PayrollDispatchGate
         if (is_array($attempt) && !self::attemptAllowsRetry($attempt)) {
             return sprintf(
                 'Podání už bylo odesláno (pokus č. %d, stav „%s"). Znovu se'
-                    . ' neodesílá — u úřadu by vzniklo jako duplicita. Jak'
+                    . ' neodesílá; u úřadu by vzniklo jako duplicita. Jak'
                     . ' dopadlo, uvidíte ve stavu odeslání.',
                 (int) ($attempt['attempt_no'] ?? 0),
                 (string) ($attempt['status'] ?? ''),
@@ -135,7 +135,7 @@ final class PayrollDispatchGate
         if ($blockingIssues > 0) {
             return sprintf(
                 'Podání má %d nevyřešených chyb, které brání odeslání.'
-                    . ' Opravte je v jeho agendě a podání zmrazte znovu.',
+                    . ' Opravte je v jeho agendě a podání uzamkněte znovu.',
                 $blockingIssues,
             );
         }

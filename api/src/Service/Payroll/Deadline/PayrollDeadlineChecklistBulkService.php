@@ -68,7 +68,7 @@ final readonly class PayrollDeadlineChecklistBulkService
         $note = trim($note);
         if ($note === '' || mb_strlen($note) > 500) {
             throw new \InvalidArgumentException(
-                'Poznámka je povinná (1 až 500 znaků) — je to jediná stopa, proč je položka splněná.',
+                'Poznámka je povinná (1 až 500 znaků); je to jediná stopa, proč je položka splněná.',
             );
         }
 

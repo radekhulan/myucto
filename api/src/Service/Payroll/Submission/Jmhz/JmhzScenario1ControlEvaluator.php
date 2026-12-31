@@ -1659,7 +1659,7 @@ final class JmhzScenario1ControlEvaluator
                 . " zaměstnavatele {$discount} Kč. ČSSZ ji porovná se slevou"
                 . ' v posledním hlášení s akceptovanou pojistnou částí; vyšší'
                 . ' slevu po splatnosti pojistného uplatnit nelze. Ověřte, že'
-                . ' sleva poslední akceptovanou nepřevyšuje, a zmrazení potvrďte.',
+                . ' sleva poslední akceptovanou nepřevyšuje, a uzamčení potvrďte.',
         )];
     }
 
@@ -2130,7 +2130,7 @@ final class JmhzScenario1ControlEvaluator
         if ($catalog === null) {
             return [JmhzControlVerdict::unverifiable(
                 JmhzAttributeProjection::PART_FORM,
-                'Číselník obcí CISOB je externí reference; bez připnutého overlay'
+                'Číselník obcí CISOB je externí reference; bez předepsaného overlay'
                     . ' jej ověřit nelze.',
             )];
         }
@@ -2158,7 +2158,7 @@ final class JmhzScenario1ControlEvaluator
                     }
                 }
 
-                return "Kód obce {$code} není v připnutém číselníku CISOB platný.";
+                return "Kód obce {$code} není v předepsaném číselníku CISOB platný.";
             },
         );
     }
@@ -2186,7 +2186,7 @@ final class JmhzScenario1ControlEvaluator
         if ($catalog === null) {
             return [JmhzControlVerdict::unverifiable(
                 JmhzAttributeProjection::PART_FORM,
-                'Číselník států CZEMALFA je externí reference; bez připnutého'
+                'Číselník států CZEMALFA je externí reference; bez předepsaného'
                     . ' overlay jej ověřit nelze.',
             )];
         }
@@ -2436,7 +2436,7 @@ final class JmhzScenario1ControlEvaluator
         if (!$context->schemaValidated) {
             return [JmhzControlVerdict::unverifiable(
                 JmhzAttributeProjection::PART_SUBMISSION,
-                'Volající neprovedl validaci proti připnutému XSD, takže ji'
+                'Volající neprovedl validaci podle předepsaného schématu, takže ji'
                     . ' nelze vykázat jako splněnou.',
             )];
         }

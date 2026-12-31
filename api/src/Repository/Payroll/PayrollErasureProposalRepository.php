@@ -7,6 +7,7 @@ namespace MyInvoice\Repository\Payroll;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Payroll\Document\PayrollDocumentCryptoErasure;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\Personnel\PayrollPersonnelFileService;
 use MyInvoice\Service\Payroll\Retention\PayrollRetentionAssessment;
 use MyInvoice\Service\Payroll\Retention\PayrollRetentionService;
@@ -463,8 +464,8 @@ final class PayrollErasureProposalRepository
             }
             throw new PayrollErasureException(
                 'payroll_erasure_cooling_off',
-                'Návrh výmazu je v odkladné lhůtě — provést ho půjde od '
-                    . $executableFrom . '. Do té doby jde schválení vzít zpět.',
+                'Návrh výmazu je v odkladné lhůtě; provést ho půjde od '
+                    . PayrollOpenAgreements::czechDate($executableFrom) . '. Do té doby jde schválení vzít zpět.',
             );
         }
 
@@ -594,7 +595,7 @@ final class PayrollErasureProposalRepository
         if ($fresh->action !== $action) {
             return [
                 'outcome' => 'skipped_changed',
-                'skip_reason' => 'Rozsah se od schválení změnil — schváleno „' . $action
+                'skip_reason' => 'Rozsah se od schválení změnil: schváleno „' . $action
                     . '", nyní by šlo o „' . $fresh->action . '".',
                 'counts' => [],
             ];

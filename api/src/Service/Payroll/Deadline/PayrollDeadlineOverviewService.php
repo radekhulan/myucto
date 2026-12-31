@@ -1632,7 +1632,7 @@ final readonly class PayrollDeadlineOverviewService
                 'employee_id' => $row['employee_id'],
                 'employment_id' => $row['employment_id'],
                 'request_id' => $row['request_id'],
-                'deadline_source' => '§ 38j odst. 3 zákona č. 586/1992 Sb. — do 10 dnů od žádosti ze dne '
+                'deadline_source' => '§ 38j odst. 3 zákona č. 586/1992 Sb., do 10 dnů od žádosti ze dne '
                     . (new \DateTimeImmutable($row['requested_on']))->format('j. n. Y'),
                 'deadline_source_status' => 'statute_verified',
                 'path' => '/payroll/people?' . http_build_query($query),

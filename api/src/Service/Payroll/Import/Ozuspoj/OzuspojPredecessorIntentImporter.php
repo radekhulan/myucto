@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Import\Ozuspoj;
 
 use MyInvoice\Service\Payroll\CzechBirthNumber;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\Import\Registration\RegistrationImportLookup;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveData;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveField;
@@ -197,8 +198,8 @@ final readonly class OzuspojPredecessorIntentImporter
             throw new OzuspojException(
                 $matches === [] ? 'ozuspoj_import_employment_not_found' : 'ozuspoj_import_employment_ambiguous',
                 $matches === []
-                    ? 'Osoba nemá ke dni ' . $onDate . ' pracovní poměr, ke kterému by záměr patřil.'
-                    : 'Osoba má ke dni ' . $onDate . ' víc pracovních poměrů; záměr nejde přiřadit jednoznačně.',
+                    ? 'Osoba nemá ke dni ' . PayrollOpenAgreements::czechDate($onDate) . ' pracovní poměr, ke kterému by záměr patřil.'
+                    : 'Osoba má ke dni ' . PayrollOpenAgreements::czechDate($onDate) . ' víc pracovních poměrů; záměr nejde přiřadit jednoznačně.',
             );
         }
 

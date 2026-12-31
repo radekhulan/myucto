@@ -67,7 +67,7 @@ final class PayrollRegistrationEventRepository
             (int) $this->db->pdo()->lastInsertId(),
         );
         if ($stored === null) {
-            throw new \RuntimeException('Neměnný zdroj REGZEC nelze načíst.');
+            throw new \RuntimeException('Uložený zdroj REGZEC nelze načíst.');
         }
 
         return ['row' => $stored, 'created' => true];
@@ -107,7 +107,7 @@ final class PayrollRegistrationEventRepository
             (string) $record['snapshot_fingerprint'],
         )) {
             throw new \DomainException(
-                'Stejná registrační událost REGZEC už byla schválena s jiným neměnným obsahem.',
+                'Stejná registrační událost REGZEC už byla schválena s jiným obsahem.',
             );
         }
 

@@ -682,7 +682,7 @@ final class PayrollOperationalReconciliationRepository
         $decoded = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
         if (!is_array($decoded) || array_is_list($decoded)) {
             throw new \UnexpectedValueException(
-                'Uložený reconciliation snapshot není objekt.',
+                'Uložený reconciliation podklad není objekt.',
             );
         }
 

@@ -323,7 +323,7 @@ final readonly class JmhzScenario1XmlValidator
             ));
             throw new JmhzXmlException(
                 'jmhz_xsd_validation_failed',
-                'XML měsíčního hlášení neprošlo připnutým XSD: '
+                'XML měsíčního hlášení neprošlo předepsaným schématem: '
                     . implode('; ', $messages),
             );
         }

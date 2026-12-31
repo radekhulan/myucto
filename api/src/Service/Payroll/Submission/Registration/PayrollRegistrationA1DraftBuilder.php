@@ -60,7 +60,7 @@ final class PayrollRegistrationA1DraftBuilder
                 'identity.citizenship_country_code',
                 'Osoba nemá k rozhodnému dni státní občanství. Doplňte je na '
                 . 'kartě osoby → Identita a adresy → Historie jména → Údaje pro '
-                . 'registraci zaměstnance — rozhoduje o povinných skupinách A1.',
+                . 'registraci zaměstnance; rozhoduje o povinných skupinách A1.',
             );
         }
         $foreigner = $citizenship !== null && $citizenship !== 'CZ';
@@ -412,7 +412,7 @@ final class PayrollRegistrationA1DraftBuilder
             $this->miss(
                 'tax_residency.identifier_type',
                 'Aplikace nevede typ zahraničního daňového identifikátoru. '
-                . 'Vyberte jej ručně — u daňového rezidenta jiného státu '
+                . 'Vyberte jej ručně; u daňového rezidenta jiného státu '
                 . 'než ČR je typ i identifikátor povinný.',
             );
         } elseif ($country !== null && $country !== 'CZ') {
@@ -529,7 +529,7 @@ final class PayrollRegistrationA1DraftBuilder
                 'employment.small_scale',
                 $meets === null
                     ? 'Sjednaná měsíční odměna DPČ chybí, navrženo „ne". U odměny '
-                        . 'pod rozhodným příjmem jde o zaměstnání malého rozsahu — '
+                        . 'pod rozhodným příjmem jde o zaměstnání malého rozsahu; '
                         . 'doplňte odměnu v sjednaných podmínkách nebo příznak opravte.'
                     : 'Sjednaná měsíční odměna DPČ proti rozhodnému příjmu.',
             );
@@ -591,7 +591,7 @@ final class PayrollRegistrationA1DraftBuilder
         if ($employmentStatusCode !== null) {
             $this->source(
                 'employment.employment_status_code',
-                'Návrh podle druhu pracovního vztahu a doby určité v evidenci — '
+                'Návrh podle druhu pracovního vztahu a doby určité v evidenci; '
                 . 'zkontrolujte ho proti smlouvě.',
             );
         }
@@ -805,12 +805,12 @@ final class PayrollRegistrationA1DraftBuilder
         $this->miss(
             'proof_identity.type_code',
             'Aplikace nevede typ dokladu totožnosti. U cizince je ověřený '
-            . 'doklad v A1 povinný — vyberte typ ručně.',
+            . 'doklad v A1 povinný; vyberte typ ručně.',
         );
         $this->miss(
             'proof_identity.number',
             'Aplikace nevede číslo dokladu totožnosti. U cizince je ověřený '
-            . 'doklad v A1 povinný — opište číslo z dokladu.',
+            . 'doklad v A1 povinný; opište číslo z dokladu.',
         );
         $this->miss(
             'proof_identity.foreign_issuer',
@@ -846,7 +846,7 @@ final class PayrollRegistrationA1DraftBuilder
         if (PayrollEuFreeMovementCountries::contains($citizenship)) {
             $this->source(
                 'foreign_worker.free_access',
-                'Státní občanství v EU/EHP nebo Švýcarsku — volný přístup na '
+                'Státní občanství v EU/EHP nebo Švýcarsku, volný přístup na '
                 . 'trh práce ze zákona.',
             );
             $this->source(

@@ -58,7 +58,7 @@ final class EmployerVariableSymbolPlausibility
             'message' => PayrollRegistrationFieldVocabulary::label(
                 'employer_variable_symbol',
             ) . ' ' . trim((string) $variableSymbol) . ' ' . $reason
-                . ' — nejspíš jde o zástupnou hodnotu, ne o symbol, který '
+                . '; nejspíš jde o zástupnou hodnotu, ne o symbol, který '
                 . 'firmě přidělila ČSSZ. Ověřte ho v '
                 . PayrollRegistrationFieldVocabulary::WHERE_EMPLOYER
                 . ' dřív, než podání odešlete.',

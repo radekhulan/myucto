@@ -412,7 +412,7 @@ final class RegistrationImportService
                     $results[$key] = $this->result(
                         $key,
                         'skipped',
-                        $batch->note($key) ?? 'Formulář nemá co zapsat — evidence už odpovídá.',
+                        $batch->note($key) ?? 'Formulář nemá co zapsat; evidence už odpovídá.',
                         $plan,
                     );
                     continue;
@@ -758,7 +758,7 @@ final class RegistrationImportService
             return $this->result($key, 'skipped', (string) $plan['blocker'], $plan);
         }
         if (!$plan['selectable']) {
-            return $this->result($key, 'skipped', 'Věta nemá co zapsat — evidence už odpovídá.', $plan);
+            return $this->result($key, 'skipped', 'Věta nemá co zapsat; evidence už odpovídá.', $plan);
         }
         $outer = $this->db->pdo()->inTransaction();
         try {
@@ -1049,7 +1049,7 @@ final class RegistrationImportService
             $warnings = [...$report->warnings, ...$foreign['warnings']];
             if ($report->submissionType === 'S' && $report->forms === []) {
                 $stornos[] = ['file' => $report, 'name' => $file['name']];
-                $warnings[] = 'Stornující podání za ' . $report->period() . ' — z hlášení, které ruší, se nic nepřebírá.';
+                $warnings[] = 'Stornující podání za ' . $report->period() . '; z hlášení, které ruší, se nic nepřebírá.';
             }
             $fileRows[$index] = $this->fileRow($file, 'JMHZ', count($report->forms), null, $warnings, $report->period(), $report->submissionType);
             foreach ($report->forms as $form) {
@@ -1412,7 +1412,7 @@ final class RegistrationImportService
             $relation = $item->form->relationKey();
             if ($plan['operation'] === 'pair_required' && $relation !== null && isset($created[$relation])) {
                 $jmhzPlans[$key]['warnings'][] = 'Pracovní vztah založí ' . $created[$relation]['source'] . ' ('
-                    . $created[$relation]['name'] . '). Vyberte ji spolu s formulářem — při zápisu se formulář '
+                    . $created[$relation]['name'] . '). Vyberte ji spolu s formulářem; při zápisu se formulář '
                     . 'spáruje sám.';
             }
             if ($plan['operation'] === 'create_employment' && $relation !== null && isset($blocked[$relation])) {

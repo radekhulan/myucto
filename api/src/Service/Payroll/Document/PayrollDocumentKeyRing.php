@@ -54,7 +54,7 @@ final class PayrollDocumentKeyRing
             if ($row['destroyed_at'] !== null) {
                 throw new PayrollDocumentKeyDestroyedException(sprintf(
                     'Datový klíč mzdových dokumentů subjektu %d byl zahozen '
-                        . 'při výmazu osobních údajů — nový dokument už '
+                        . 'při výmazu osobních údajů; nový dokument už '
                         . 'vydat nelze.',
                     $subjectId,
                 ));
@@ -116,7 +116,7 @@ final class PayrollDocumentKeyRing
         }
         if ($row['destroyed_at'] !== null) {
             throw new PayrollDocumentKeyDestroyedException(sprintf(
-                'Mzdové dokumenty subjektu %d jsou nečitelné — jejich datový '
+                'Mzdové dokumenty subjektu %d jsou nečitelné: jejich datový '
                     . 'klíč byl zahozen při výmazu osobních údajů '
                     . '(%s).',
                 $subjectId,

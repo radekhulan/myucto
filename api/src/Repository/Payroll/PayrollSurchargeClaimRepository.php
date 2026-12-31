@@ -173,7 +173,7 @@ final class PayrollSurchargeClaimRepository
         return PayrollSurchargeException::of(
             'surcharge_source_conflict',
             sprintf(
-                '%s (%s) je za toto období evidován %s. Nelze ho zároveň %s — '
+                '%s (%s) je za toto období evidován %s. Nelze ho zároveň %s; '
                 . 'příplatek by se vyplatil dvakrát. Ponechte jen jeden podklad.',
                 $kind->label(),
                 $kind->section(),

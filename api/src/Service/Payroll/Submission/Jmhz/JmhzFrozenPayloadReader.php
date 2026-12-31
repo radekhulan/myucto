@@ -165,8 +165,8 @@ readonly class JmhzFrozenPayloadReader
         if ($artifactId === null) {
             throw new JmhzXmlException(
                 'jmhz_submission_frozen_payload_missing',
-                'Podání nemá uloženou zmrazenou datovou větu, takže s ním nelze'
-                    . ' dál pracovat. Zmrazte hlášení znovu z přípravy.',
+                'Podání nemá uloženou datovou větu, takže s ním nelze'
+                    . ' dál pracovat. Uzamkněte hlášení znovu z přípravy.',
             );
         }
 
@@ -210,7 +210,7 @@ readonly class JmhzFrozenPayloadReader
             if ($forms === false) {
                 throw new JmhzXmlException(
                     'jmhz_submission_components_unreadable',
-                    'Součásti zmrazeného podání nelze načíst.',
+                    'Součásti uloženého podání nelze načíst.',
                 );
             }
             foreach ($forms as $form) {
@@ -264,7 +264,7 @@ readonly class JmhzFrozenPayloadReader
             ) {
                 throw new JmhzXmlException(
                     'jmhz_submission_type_invalid',
-                    'Zmrazené podání nemá podporovaný typ R, O nebo S.',
+                    'Uložené podání nemá podporovaný typ R, O nebo S.',
                 );
             }
             $submissionType = $type;
@@ -272,7 +272,7 @@ readonly class JmhzFrozenPayloadReader
             if ($nodes === false) {
                 throw new JmhzXmlException(
                     'jmhz_submission_components_unreadable',
-                    'Součásti zmrazeného podání nelze načíst.',
+                    'Součásti uloženého podání nelze načíst.',
                 );
             }
             foreach ($nodes as $node) {
@@ -284,7 +284,7 @@ readonly class JmhzFrozenPayloadReader
                 if (!in_array($formType, ['R', 'O', 'S'], true)) {
                     throw new JmhzXmlException(
                         'jmhz_submission_form_type_invalid',
-                        'Zmrazený formulář nemá podporovaný typ R, O nebo S.',
+                        'Uložený formulář nemá podporovaný typ R, O nebo S.',
                     );
                 }
                 $forms[] = [
@@ -320,7 +320,7 @@ readonly class JmhzFrozenPayloadReader
             if ($nodes === false) {
                 throw new JmhzXmlException(
                     'jmhz_submission_components_unreadable',
-                    'Součásti zmrazeného podání nelze načíst.',
+                    'Součásti uloženého podání nelze načíst.',
                 );
             }
             foreach ($nodes as $node) {
@@ -352,7 +352,7 @@ readonly class JmhzFrozenPayloadReader
         if ($layout === null) {
             throw new JmhzXmlException(
                 'jmhz_submission_frozen_payload_invalid',
-                'Zmrazenou datovou větu podání nelze přečíst.',
+                'Uloženou datovou větu podání nelze přečíst.',
             );
         }
         return [$layout->xpath($dom), $layout];
@@ -369,7 +369,7 @@ readonly class JmhzFrozenPayloadReader
         if ($value === '') {
             throw new JmhzXmlException(
                 'jmhz_submission_component_identity_missing',
-                'Ve zmrazeném podání chybí identifikace pracovního vztahu.',
+                'V uloženém podání chybí identifikace pracovního vztahu.',
             );
         }
 
@@ -384,7 +384,7 @@ readonly class JmhzFrozenPayloadReader
         if ($value === '') {
             throw new JmhzXmlException(
                 'jmhz_submission_identity_missing',
-                'Ve zmrazeném podání chybí povinná identita.',
+                'V uloženém podání chybí povinná identita.',
             );
         }
 

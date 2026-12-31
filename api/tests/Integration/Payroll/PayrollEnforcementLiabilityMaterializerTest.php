@@ -851,7 +851,7 @@ final class PayrollEnforcementLiabilityMaterializerTest extends TestCase
         );
 
         $this->expectException(\DomainException::class);
-        $this->expectExceptionMessage('jen z neměnného pokynu schváleného');
+        $this->expectExceptionMessage('jen z uloženého pokynu schváleného');
         $this->insolvencyMaterializer->materialize(
             $this->supplierId,
             $revisionId,

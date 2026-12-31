@@ -153,7 +153,7 @@ final class PayrollRegistrationA1MasterDataWriter
                     'label' => $label,
                     'reason' => $label . ' není ve formuláři vyplněný, takže '
                         . 'není co do kmenových dat zapsat. Prázdnou hodnotou '
-                        . 'se evidence nemaže — vyplňte údaj, nebo ho opravte '
+                        . 'se evidence nemaže; vyplňte údaj, nebo ho opravte '
                         . 'přímo na kartě.',
                 ];
                 continue;
@@ -751,7 +751,7 @@ final class PayrollRegistrationA1MasterDataWriter
              */
             throw new \DomainException(
                 'Ke dni registrace platila starší verze sjednaných podmínek '
-                . 'než ta dnešní, takže se oprava nedá bezpečně zapsat — '
+                . 'než ta dnešní, takže se oprava nedá bezpečně zapsat; '
                 . 'změnila by jiné období. Opravte údaj na '
                 . PayrollRegistrationFieldVocabulary::WHERE_RELATIONSHIP_TERMS
                 . '.',
@@ -860,7 +860,7 @@ final class PayrollRegistrationA1MasterDataWriter
         }
         throw new \DomainException(
             'Nástup je zadaný dopředu, takže se historie osoby k tomu dni '
-            . 'ještě založit nedá — evidence nikdy nezačíná v budoucnu. '
+            . 'ještě založit nedá; evidence nikdy nezačíná v budoucnu. '
             . 'Zapište údaj po nástupu, nebo ho opravte přímo na kartě osoby.',
         );
     }

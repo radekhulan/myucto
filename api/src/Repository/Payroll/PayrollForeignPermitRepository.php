@@ -419,7 +419,7 @@ final class PayrollForeignPermitRepository
             throw new PayrollForeignPermitException(
                 'permit_successor_must_be_later',
                 'Na tohle oprávnění navazuje obnovení od ' . (string) $successor
-                . '. Účinnost proto musí zůstat dřívější — opravte nejdřív to obnovení.',
+                . '. Účinnost proto musí zůstat dřívější; opravte nejdřív to obnovení.',
             );
         }
     }

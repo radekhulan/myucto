@@ -668,7 +668,7 @@ final class PayrollEnforcementRepository implements
                 if (PayrollTimeValue::string($case['status'] ?? null, 'status') !== 'received') {
                     throw new \DomainException(
                         'Datum účinnosti jde opravit jen u případu ve stavu '
-                        . '„Přijato — čeká na ověření“. Aktivovaný případ posuňte '
+                        . '„Přijato - čeká na ověření“. Aktivovaný případ posuňte '
                         . 'standardním stavovým krokem (odklad nebo zastavení).',
                     );
                 }
@@ -2232,7 +2232,7 @@ final class PayrollEnforcementRepository implements
                     )
                 ) {
                     throw new \DomainException(
-                        'Idempotency klíč už byl použit pro jiný výpočet srážek.',
+                        'Klíč požadavku už byl použit pro jiný výpočet srážek.',
                     );
                 }
                 if ($ownsTransaction) {
@@ -2557,7 +2557,7 @@ final class PayrollEnforcementRepository implements
         if ($snapshot->fetchColumn() !== false) {
             throw new PayrollEnforcementClaimMutationBlockedException(
                 'payroll_result_exists',
-                'Pohledávka už byla zmrazena ve mzdovém výsledku a musí zůstat v historii.',
+                'Pohledávka už byla uzamčena ve mzdovém výsledku a musí zůstat v historii.',
             );
         }
 
@@ -2674,7 +2674,7 @@ final class PayrollEnforcementRepository implements
          */
         if ($category->requiresMaintenanceWeight() && $weight === null) {
             throw new \InvalidArgumentException(
-                'U pohledávky výživného doplňte měsíční výši — podle ní se dělí '
+                'U pohledávky výživného doplňte měsíční výši; podle ní se dělí '
                 . 'první třetina mezi jednotlivá výživná (§ 279 odst. 2 o. s. ř.).',
             );
         }
@@ -2795,7 +2795,7 @@ final class PayrollEnforcementRepository implements
         if (PayrollTimeValue::string($case['status'] ?? null, 'status') !== 'received') {
             throw new PayrollEnforcementDeletionBlockedException(
                 'case_started',
-                'Smazat lze jen případ, který je stále ve stavu „Přijato — čeká na ověření“. '
+                'Smazat lze jen případ, který je stále ve stavu „Přijato - čeká na ověření“. '
                 . 'Tento případ už zachovejte v historii a případně jej zastavte.',
             );
         }
@@ -2927,7 +2927,7 @@ final class PayrollEnforcementRepository implements
              * srážky by bylo nesprávné vůči ostatním oprávněným.
              */
             throw new \InvalidArgumentException(
-                'Doplňte, kdy byl exekuční příkaz doručen prvnímu plátci mzdy — '
+                'Doplňte, kdy byl exekuční příkaz doručen prvnímu plátci mzdy; '
                 . 'z toho dne se odvozuje pořadí pohledávky (§ 280 odst. 3 o. s. ř.).',
             );
         }
@@ -2970,7 +2970,7 @@ final class PayrollEnforcementRepository implements
             if ($requestedDelivery === null && $storedDelivery !== null) {
                 throw new \InvalidArgumentException(
                     'Zákonná pohledávka se nesmí zůstat bez data doručení prvnímu '
-                    . 'plátci — odvozuje se z něj pořadí (§ 280 odst. 3 o. s. ř.).',
+                    . 'plátci; odvozuje se z něj pořadí (§ 280 odst. 3 o. s. ř.).',
                 );
             }
             $delivery = $requestedDelivery ?? $storedDelivery;

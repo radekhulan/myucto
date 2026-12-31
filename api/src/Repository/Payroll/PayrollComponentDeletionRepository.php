@@ -32,7 +32,7 @@ final class PayrollComponentDeletionRepository extends PayrollRowDeletionReposit
             'system_default' => [
                 'code' => 'payroll_component_is_system_default',
                 'message' => 'Tohle je systémová mzdová složka, kterou si aplikace zakládá '
-                    . 'sama — po smazání by se hned vrátila. Místo mazání jí nastavte konec '
+                    . 'sama; po smazání by se hned vrátila. Místo mazání jí nastavte konec '
                     . 'platnosti nebo ji deaktivujte.',
                 'sql' => 'component.code IN (' . self::defaultCodeList() . ')',
             ],
@@ -44,7 +44,7 @@ final class PayrollComponentDeletionRepository extends PayrollRowDeletionReposit
             'input' => [
                 'code' => 'payroll_component_used_in_inputs',
                 'message' => 'Složka je použitá v mzdových vstupech. Jde o peníze, takže '
-                    . 'smazat ji nelze — nastavte jí konec platnosti nebo ji deaktivujte.',
+                    . 'smazat ji nelze; nastavte jí konec platnosti nebo ji deaktivujte.',
                 'sql' => 'EXISTS (
                     SELECT 1
                       FROM payroll_inputs input

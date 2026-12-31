@@ -96,7 +96,7 @@ final class JmhzChildClaims
                         'student' => false,
                         'existence_from' => max($birthDate, $monthStart),
                         'existence_to' => null,
-                        'note' => 'Založeno importem měsíčního hlášení JMHZ. Vztah k dítěti hlášení neuvádí — '
+                        'note' => 'Založeno importem měsíčního hlášení JMHZ. Vztah k dítěti hlášení neuvádí; '
                             . 'upravte ho podle skutečnosti.',
                     ]);
                 } catch (\InvalidArgumentException $e) {
@@ -150,7 +150,7 @@ final class JmhzChildClaims
                 continue;
             }
             if ($frozenThrough !== null && $monthStart <= $frozenThrough) {
-                $warnings[] = "Nárok na dítě {$label} za {$this->month($monthStart)} nejde změnit — "
+                $warnings[] = "Nárok na dítě {$label} za {$this->month($monthStart)} nejde změnit; "
                     . 'měsíc je uzavřený schválenou mzdou.';
                 continue;
             }

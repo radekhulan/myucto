@@ -355,7 +355,7 @@ final class PayrollPaymentBatchBuilderTest extends TestCase
             self::fail('Změněná instrukce příjemce musí být odmítnuta.');
         } catch (\DomainException $exception) {
             self::assertStringContainsString(
-                'zmrazenému cíli',
+                'uloženému cíli',
                 $exception->getMessage(),
             );
         }

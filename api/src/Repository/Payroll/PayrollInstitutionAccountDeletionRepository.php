@@ -30,7 +30,7 @@ final class PayrollInstitutionAccountDeletionRepository extends PayrollRowDeleti
             'liability' => [
                 'code' => 'payroll_institution_account_in_liability',
                 'message' => 'Na tento účet už míří mzdový platební závazek. Jde o peníze, '
-                    . 'takže účet smazat nelze — místo toho mu nastavte konec platnosti '
+                    . 'takže účet smazat nelze; místo toho mu nastavte konec platnosti '
                     . 'a založte nový.',
                 'sql' => "EXISTS (
                     SELECT 1
@@ -43,7 +43,7 @@ final class PayrollInstitutionAccountDeletionRepository extends PayrollRowDeleti
             'payment_item' => [
                 'code' => 'payroll_institution_account_in_payment',
                 'message' => 'Účet je použitý v platebním příkazu, který už byl vytvořen. '
-                    . 'Jde o peníze, takže účet smazat nelze — místo toho mu nastavte '
+                    . 'Jde o peníze, takže účet smazat nelze; místo toho mu nastavte '
                     . 'konec platnosti.',
                 'sql' => "EXISTS (
                     SELECT 1

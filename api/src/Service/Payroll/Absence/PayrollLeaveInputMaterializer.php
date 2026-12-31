@@ -334,7 +334,7 @@ final class PayrollLeaveInputMaterializer
             || $originalInput['component_snapshot_hash'] === null
         ) {
             throw new \DomainException(
-                'Původní vstup náhrady za dovolenou nemá zmrazenou klasifikaci.',
+                'Původní vstup náhrady za dovolenou nemá uloženou klasifikaci.',
             );
         }
         $snapshot = CanonicalJson::encode([

@@ -25,7 +25,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
 final class PayrollEnforcementDisclosure
 {
     public const RESTRICTED_DELETE_BLOCKER = 'payroll_employee_has_restricted_records';
-    public const RESTRICTED_DELETE_MESSAGE = 'Na zaměstnance jsou navázané neměnné záznamy agendy, '
+    public const RESTRICTED_DELETE_MESSAGE = 'Na zaměstnance jsou navázané uložené záznamy agendy, '
         . 'ke které nemáte oprávnění. Smazat ho proto nelze.';
     public const DEDUCTION_PERMISSION_REQUIRED = 'deduction_permission_required';
     public const DEDUCTION_PERMISSION_MESSAGE = 'Zápočtový list obsahuje pokračující srážky, '

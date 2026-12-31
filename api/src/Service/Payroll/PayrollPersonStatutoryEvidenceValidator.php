@@ -326,7 +326,7 @@ final class PayrollPersonStatutoryEvidenceValidator
         ) {
             throw new InvalidArgumentException(
                 'Ověřená česká zdravotní jurisdikce nemůže mít pojišťovnu'
-                . ' označenou jako nepoužitelnou — vyberte pojišťovnu a doložte'
+                . ' označenou jako nepoužitelnou; vyberte pojišťovnu a doložte'
                 . ' ji, nebo ji do zjištění nechte jako neověřenou.',
             );
         }

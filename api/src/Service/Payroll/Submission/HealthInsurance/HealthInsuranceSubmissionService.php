@@ -904,7 +904,7 @@ final readonly class HealthInsuranceSubmissionService
             )) {
                 throw new HealthNotificationException(
                     'zp_artifact_mismatch',
-                    'Otisk uloženého artefaktu neodpovídá zmrazené datové větě.',
+                    'Otisk uloženého souboru neodpovídá uložené datové větě.',
                 );
             }
 
@@ -931,7 +931,7 @@ final readonly class HealthInsuranceSubmissionService
             )) {
                 throw new HealthNotificationException(
                     'zp_pdf_artifact_mismatch',
-                    'Otisk uloženého PDF neodpovídá zmrazenému přehledu.',
+                    'Otisk uloženého PDF neodpovídá uloženému přehledu.',
                 );
             }
 
@@ -1079,7 +1079,7 @@ final readonly class HealthInsuranceSubmissionService
         if ($xml === null || $pdf === null) {
             throw new HealthNotificationException(
                 'zp_submission_artifact_missing',
-                'Dříve připravené podání nemá oba zmrazené podklady.',
+                'Dříve připravené podání nemá oba uložené podklady.',
             );
         }
         // Podání z doby před zmrazováním formátu značku nemá, rozhoduje den odeslání.
@@ -1340,7 +1340,7 @@ final readonly class HealthInsuranceSubmissionService
                 if ($artifact === null || $pdfArtifact === null) {
                     throw new HealthNotificationException(
                         'zp_submission_artifact_missing',
-                        'Dříve připravené hromadné oznámení nemá oba zmrazené podklady.',
+                        'Dříve připravené hromadné oznámení nemá oba uložené podklady.',
                     );
                 }
 
@@ -1408,7 +1408,7 @@ final readonly class HealthInsuranceSubmissionService
             )) {
                 throw new HealthNotificationException(
                     'zp_artifact_mismatch',
-                    'Otisk uloženého artefaktu neodpovídá zmrazené datové větě.',
+                    'Otisk uloženého souboru neodpovídá uložené datové větě.',
                 );
             }
 
@@ -1440,7 +1440,7 @@ final readonly class HealthInsuranceSubmissionService
             )) {
                 throw new HealthNotificationException(
                     'zp_pdf_artifact_mismatch',
-                    'Otisk uloženého PDF neodpovídá zmrazenému hromadnému oznámení.',
+                    'Otisk uloženého PDF neodpovídá uloženému hromadnému oznámení.',
                 );
             }
 
@@ -2904,7 +2904,7 @@ final readonly class HealthInsuranceSubmissionService
                 sprintf(
                     'U platebního účtu %s účinného k %s není desetimístné číslo plátce. '
                     . 'Doplňte ho v Mzdy → Nastavení zaměstnavatele → Platební účty institucí '
-                    . 'do pole VS zaměstnavatele — pojišťovna ho přidělila při registraci '
+                    . 'do pole VS zaměstnavatele; pojišťovna ho přidělila při registraci '
                     . 'zaměstnavatele a má přesně deset číslic.',
                     $insurer,
                     $effectiveLabel,

@@ -20,7 +20,7 @@ final readonly class PayrollRunInputSnapshot
         if (preg_match('/^[0-9a-f]{64}$/D', $hash) !== 1
             || preg_match('/^[0-9a-f]{64}$/D', $rulesetManifestHash) !== 1
         ) {
-            throw new \InvalidArgumentException('Snapshot musí mít SHA-256 otisky.');
+            throw new \InvalidArgumentException('Podklad musí mít SHA-256 otisky.');
         }
     }
 }

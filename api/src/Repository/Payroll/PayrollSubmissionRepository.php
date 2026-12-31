@@ -1661,7 +1661,7 @@ final class PayrollSubmissionRepository
         if ($row === false) {
             return null;
         }
-        $row = self::associativeRow($row, 'artefakt podání');
+        $row = self::associativeRow($row, 'soubor podání');
 
         return [
             'id' => self::integer($row, 'id'),
@@ -1777,7 +1777,7 @@ final class PayrollSubmissionRepository
     ): ?int
     {
         if (!in_array($artifactKind, ['outbound_xml', 'outbound_pdf'], true)) {
-            throw new \InvalidArgumentException('Druh odchozího artefaktu není podporovaný.');
+            throw new \InvalidArgumentException('Druh odchozího souboru není podporovaný.');
         }
         $statement = $this->db->pdo()->prepare(
             'SELECT id
@@ -1801,7 +1801,7 @@ final class PayrollSubmissionRepository
         $ids = $statement->fetchAll(PDO::FETCH_COLUMN);
         if (count($ids) > 1) {
             throw new \UnexpectedValueException(
-                'Podání má více artefaktů se stejnou zmrazenou volbou přílohy.',
+                'Podání má více souborů se stejnou uloženou volbou přílohy.',
             );
         }
 
@@ -2147,7 +2147,7 @@ final class PayrollSubmissionRepository
         string $artifactKind,
     ): ?int {
         if (!in_array($artifactKind, ['outbound_xml', 'outbound_pdf'], true)) {
-            throw new \InvalidArgumentException('Druh odchozího artefaktu není podporovaný.');
+            throw new \InvalidArgumentException('Druh odchozího souboru není podporovaný.');
         }
         $statement = $this->db->pdo()->prepare(
             'SELECT id
@@ -2484,7 +2484,7 @@ final class PayrollSubmissionRepository
         if ($row === false) {
             return null;
         }
-        $row = self::associativeRow($row, 'artefakt podání');
+        $row = self::associativeRow($row, 'soubor podání');
 
         return [
             'id' => self::integer($row, 'id'),

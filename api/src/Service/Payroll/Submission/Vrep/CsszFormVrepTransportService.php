@@ -145,7 +145,7 @@ final readonly class CsszFormVrepTransportService
         if ($this->submissions->hasActiveIsdsOutbox($supplierId, $environment, $submissionId)) {
             throw new \DomainException(
                 'Podání ' . $context['agenda_code'] . ' už čeká v odchozí frontě datové'
-                . ' schránky nebo jí odešlo. Přes VREP se proto neodesílá — u ČSSZ by'
+                . ' schránky nebo jí odešlo. Přes VREP se proto neodesílá; u ČSSZ by'
                 . ' vzniklo dvakrát.',
             );
         }
@@ -192,7 +192,7 @@ final readonly class CsszFormVrepTransportService
             throw new JmhzTransportException(
                 'cssz_form_dispatch_poll_unavailable',
                 'Odpověď ČSSZ se dá zjistit jen u odeslání, které na ni teprve čeká.'
-                . ' Tohle odeslání už je uzavřené — jak dopadlo, najdete v historii odeslání.',
+                . ' Tohle odeslání už je uzavřené; jak dopadlo, najdete v historii odeslání.',
             );
         }
         $submissionId = (int) $attempt['submission_id'];
@@ -270,7 +270,7 @@ final readonly class CsszFormVrepTransportService
             // Výjimka zůstává: jinou agendu by obálka ohlásila pod cizím formulářem.
             throw new \DomainException(
                 'Touhle cestou se přes VREP odesílá jen NEMPRI, HZUPN a OZUSPOJ. Tohle'
-                . ' podání patří do jiné agendy — odešlete ho z obrazovky Mzdy → Podání'
+                . ' podání patří do jiné agendy; odešlete ho z obrazovky Mzdy → Podání'
                 . ' a hlášení.',
             );
         }
@@ -300,7 +300,7 @@ final readonly class CsszFormVrepTransportService
         ) {
             throw new \DomainException(
                 'Připravené podání neodpovídá formuláři ' . $document['form'] . ', pod'
-                . ' kterým je vedené. Připravte ho znovu — v tomhle stavu by ho ČSSZ'
+                . ' kterým je vedené. Připravte ho znovu; v tomhle stavu by ho ČSSZ'
                 . ' odmítla.',
             );
         }
@@ -346,7 +346,7 @@ final readonly class CsszFormVrepTransportService
             || !hash_equals($payloadSha256, (string) ($attempt['request_sha256'] ?? ''))
         ) {
             throw new \DomainException(
-                'Odeslání se nedá zopakovat — pod stejným požadavkem je už evidované'
+                'Odeslání se nedá zopakovat; pod stejným požadavkem je už evidované'
                 . ' jiné podání nebo jiná data. Načtěte stránku znovu a odeslání spusťte'
                 . ' od začátku.',
             );

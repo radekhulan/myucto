@@ -88,7 +88,7 @@ final class SicknessDocumentXmlReader
             $documentType = $this->documentType($document);
             $warnings = [];
             if ($documentType === SicknessImportRecord::NEMPRI20) {
-                $warnings[] = 'NEMPRI ve starém formátu 2020 se čte bez ověření proti schématu ČSSZ (připnuté '
+                $warnings[] = 'NEMPRI ve starém formátu 2020 se čte bez ověření proti schématu ČSSZ (předepsané '
                     . 'XSD pro něj nemáme). Přebírá se jen osoba, druh dávky, číslo rozhodnutí a potvrzení zaměstnavatele.';
             } else {
                 $this->validate($document, $documentType);

@@ -64,7 +64,7 @@ final readonly class PayrollSubmissionAttemptDeletionService
     {
         $status = (string) ($attempt['status'] ?? '');
         if ($status === 'completed') {
-            return 'Pokus dostal od úřadu protokol o zpracování — je to doklad o odeslání'
+            return 'Pokus dostal od úřadu protokol o zpracování; je to doklad o odeslání'
                 . ' a z historie se nemaže.';
         }
         // Smazáním by zmizela jediná stopa, že požadavek odešel, a podání by
@@ -79,7 +79,7 @@ final readonly class PayrollSubmissionAttemptDeletionService
             || trim((string) ($attempt['sent_at'] ?? '')) !== ''
             || trim((string) ($attempt['correlation_reference'] ?? '')) !== ''
         ) {
-            return 'Pokus odešel na úřad a úřad ho převzal — je to doklad o ostrém podání'
+            return 'Pokus odešel na úřad a úřad ho převzal; je to doklad o ostrém podání'
                 . ' a z historie se nemaže. Pokud podání nemá platit, použijte zahození'
                 . ' pokusu nebo storno hlášení.';
         }

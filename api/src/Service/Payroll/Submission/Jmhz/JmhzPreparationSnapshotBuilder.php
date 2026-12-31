@@ -142,7 +142,7 @@ final class JmhzPreparationSnapshotBuilder
         ) {
             $this->invalid(
                 'jmhz_revision_input_mismatch',
-                'Zmrazeny vstup neodpovida firme nebo obdobi JMHZ.',
+                'Uzamčeny vstup neodpovida firme nebo obdobi JMHZ.',
             );
         }
         if (($result['schema_version'] ?? null) !== 'payroll-run-result.v2'
@@ -209,7 +209,7 @@ final class JmhzPreparationSnapshotBuilder
                 );
                 $employmentId = $this->positiveInt($employment['id'] ?? null, 'employment.id');
                 if (($employment['employee_id'] ?? null) !== $employeeId || isset($seenEmployments[$employmentId])) {
-                    $this->invalid('jmhz_employment_scope_mismatch', 'Zmrazeny vztah nema jednoznacneho vlastnika.');
+                    $this->invalid('jmhz_employment_scope_mismatch', 'Uzamčený vztah nemá jednoznačného vlastníka.');
                 }
                 $seenEmployments[$employmentId] = true;
                 $isPrimary = $primaryFlags[$employmentIndex] ?? null;
@@ -986,7 +986,7 @@ final class JmhzPreparationSnapshotBuilder
         ) {
             $this->invalid(
                 'jmhz_average_hourly_earning_invalid',
-                'Zmrazeny prumerny hodinovy vydelek nema platna data.',
+                'Uzamčeny prumerny hodinovy vydelek nema platna data.',
             );
         }
         if (($average['support_status'] ?? null) !== 'supported') {
@@ -1509,7 +1509,7 @@ final class JmhzPreparationSnapshotBuilder
             || !is_string($eldp['source_manifest_sha256'] ?? null)
             || !is_string($eldp['snapshot_fingerprint'] ?? null)
         ) {
-            $this->invalid('jmhz_eldp_evidence_mismatch', 'Evidence ELDP neodpovídá zmrazenému pracovnímu vztahu.');
+            $this->invalid('jmhz_eldp_evidence_mismatch', 'Evidence ELDP neodpovídá uloženému pracovnímu vztahu.');
         }
     }
 
@@ -1932,7 +1932,7 @@ final class JmhzPreparationSnapshotBuilder
             if ($reference === null || !is_int($order) || $order < 1) {
                 $this->invalid(
                     'jmhz_child_claim_invalid',
-                    'Zmrazeny narok na zvyhodneni na dite nema referenci a poradi.',
+                    'Uzamčeny narok na zvyhodneni na dite nema referenci a poradi.',
                 );
             }
             $status = is_string($claim['other_household_caregiver_status'] ?? null)

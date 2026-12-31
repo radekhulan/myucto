@@ -165,7 +165,7 @@ final class PayrollPeriodOwnershipService
             }
             if ((string) $row['processor'] !== self::PROCESSOR_LEGACY) {
                 throw new PayrollPeriodOwnedException(
-                    'Rezervaci období drží mzdový modul — uvolněte ji přes '
+                    'Rezervaci období drží mzdový modul; uvolněte ji přes '
                         . '„Vrátit období původnímu zaúčtování“, ne touto cestou.',
                 );
             }
@@ -313,7 +313,7 @@ final class PayrollPeriodOwnershipService
             }
             if ((string) $row['processor'] !== self::PROCESSOR_PAYROLL) {
                 throw new PayrollPeriodOwnedException(
-                    'Rezervaci období drží původní zaúčtování — uvolněte ji '
+                    'Rezervaci období drží původní zaúčtování; uvolněte ji '
                         . 'přes uvolnění legacy období, ne touto cestou.',
                 );
             }
@@ -383,7 +383,7 @@ final class PayrollPeriodOwnershipService
         foreach ([
             [
                 'payroll_run_active',
-                'Za období existuje rozpracovaný mzdový běh — nejdřív ho zrušte.',
+                'Za období existuje rozpracovaný mzdový běh; nejdřív ho zrušte.',
                 'SELECT COUNT(*) FROM payroll_runs
                   WHERE supplier_id = ? AND period_start = ?
                     AND status NOT IN ("draft", "cancelled")',
@@ -490,7 +490,7 @@ final class PayrollPeriodOwnershipService
         if ($entryCount > 0) {
             $blockers[] = [
                 'code' => 'legacy_journal_entry_exists',
-                'message' => 'Za období je zaúčtovaná mzdová rekapitulace — '
+                'message' => 'Za období je zaúčtovaná mzdová rekapitulace; '
                     . 'nejdřív ji stornujte.',
                 'count' => $entryCount,
             ];

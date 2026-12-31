@@ -37,7 +37,7 @@ final class PayrollLeaveLedgerDeletionRepository extends PayrollRowDeletionRepos
             'not_manual' => [
                 'code' => 'payroll_leave_entry_not_manual',
                 'message' => 'Smazat lze jen ručně zadaný zápis dovolené. Nárok, čerpání '
-                    . 'i reverze vznikají z jiných úkonů — zrušte je tam, kde vznikly '
+                    . 'i reverze vznikají z jiných úkonů; zrušte je tam, kde vznikly '
                     . '(výpočet nároku, rozhodnutí o absenci).',
                 'sql' => "entry.entry_type NOT IN
                               ('carryover', 'adjustment', 'shortening', 'overdrawn', 'payout')
@@ -56,7 +56,7 @@ final class PayrollLeaveLedgerDeletionRepository extends PayrollRowDeletionRepos
             ],
             'entitlement' => [
                 'code' => 'payroll_leave_entry_in_entitlement',
-                'message' => 'Na zápis se odkazuje snapshot nároku na dovolenou. '
+                'message' => 'Na zápis se odkazuje podklad nároku na dovolenou. '
                     . 'Nejdřív smažte ten nárok, teprve pak půjde zápis smazat.',
                 'sql' => 'EXISTS (
                     SELECT 1
@@ -68,7 +68,7 @@ final class PayrollLeaveLedgerDeletionRepository extends PayrollRowDeletionRepos
             'approved_run' => [
                 'code' => 'payroll_leave_entry_in_approved_run',
                 'message' => 'Za tento rok už je schválená revize mzdového běhu, která '
-                    . 'ze zůstatku dovolené vycházela. Zápis smazat nelze — opravu udělejte '
+                    . 'ze zůstatku dovolené vycházela. Zápis smazat nelze; opravu udělejte '
                     . 'novým zápisem do knihy dovolené.',
                 'sql' => self::approvedRunForLeaveYearSql('entry'),
             ],

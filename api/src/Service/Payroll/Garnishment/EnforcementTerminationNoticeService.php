@@ -208,7 +208,7 @@ final class EnforcementTerminationNoticeService
         foreach ($employments as $employment) {
             if ((int) $employment['running'] === 1) {
                 throw new \DomainException(
-                    'Zaměstnanec u vás stále pracuje v jiném vztahu — srážky pokračují '
+                    'Zaměstnanec u vás stále pracuje v jiném vztahu; srážky pokračují '
                     . 'a oznámení podle § 295 odst. 2 o. s. ř. se nepodává.',
                 );
             }

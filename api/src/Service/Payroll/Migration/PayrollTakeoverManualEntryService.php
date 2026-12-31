@@ -279,7 +279,7 @@ final class PayrollTakeoverManualEntryService
             }
             if ($row['all_zero'] && !$row['confirmed_zero']) {
                 throw new \InvalidArgumentException(sprintf(
-                    'Měsíc %d vztahu %s nemá vyplněnou žádnou částku. Prázdný měsíc není nula — '
+                    'Měsíc %d vztahu %s nemá vyplněnou žádnou částku. Prázdný měsíc není nula; '
                     . 'vyplňte úhrny z předchozího programu, nebo potvrďte, že v něm opravdu nebyl příjem.',
                     $row['month'],
                     $employment['code'],

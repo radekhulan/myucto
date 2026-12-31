@@ -198,13 +198,13 @@ final class JmhzScenario2DocumentResolver
                 return $row;
             }
         }
-        throw new \UnexpectedValueException('Připnutý katalog JMHZ nemá očekávaný scénář.');
+        throw new \UnexpectedValueException('Předepsaný katalog JMHZ nemá očekávaný scénář.');
     }
 
     private function string(mixed $value): string
     {
         if (!is_string($value) || $value === '') {
-            throw new \UnexpectedValueException('Připnutý katalog JMHZ má neplatný důkaz scénáře.');
+            throw new \UnexpectedValueException('Předepsaný katalog JMHZ má neplatný důkaz scénáře.');
         }
 
         return $value;

@@ -296,7 +296,7 @@ final class OpeningBalanceTabularImportService
         // nuly — to je výslovné tvrzení, prázdné buňky ne.
         if (!$filled) {
             throw new \InvalidArgumentException(sprintf(
-                'Měsíc %d nemá vyplněnou žádnou částku. Prázdný řádek není nula — pokud zaměstnanec '
+                'Měsíc %d nemá vyplněnou žádnou částku. Prázdný řádek není nula; pokud zaměstnanec '
                     . 'v měsíci opravdu neměl žádný příjem, napište do částek 0.',
                 $month,
             ));

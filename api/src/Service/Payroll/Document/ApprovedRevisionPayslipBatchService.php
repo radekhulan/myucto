@@ -343,7 +343,7 @@ final class ApprovedRevisionPayslipBatchService
             $rootByEmployee[$employeeId] = $person;
         }
         if (count($rootByEmployee) !== count($source['people'])) {
-            throw new \DomainException('Schválená revize nemá výsledek každé zmrazené osoby.');
+            throw new \DomainException('Schválená revize nemá výsledek každé uložené osoby.');
         }
 
         $period = substr($source['period_start'], 0, 7);
@@ -351,7 +351,7 @@ final class ApprovedRevisionPayslipBatchService
         foreach ($source['people'] as $stored) {
             $employeeId = $this->positiveInteger(
                 $stored['employee_id'] ?? null,
-                'employee_id zmrazené osoby',
+                'employee_id uložené osoby',
             );
             $storedJson = $stored['result_json'] ?? null;
             $storedHash = $stored['result_hash'] ?? null;
@@ -363,7 +363,7 @@ final class ApprovedRevisionPayslipBatchService
                 || !isset($rootByEmployee[$employeeId])
             ) {
                 throw new \DomainException(
-                    "Zmrazená osoba {$employeeId} nemá úplný vypočtený výsledek.",
+                    "Uložená osoba {$employeeId} nemá úplný vypočtený výsledek.",
                 );
             }
             $this->assertHash($storedHash, "výsledku osoby {$employeeId}");
@@ -380,7 +380,7 @@ final class ApprovedRevisionPayslipBatchService
             }
             $payslipSnapshot = $this->object(
                 $rootByEmployee[$employeeId]['payslip_document'] ?? null,
-                "Výsledek osoby {$employeeId} nemá snapshot výplatní pásky",
+                "Výsledek osoby {$employeeId} nemá podklad výplatní pásky",
             );
             $prepared[] = [
                 'employee_id' => $employeeId,
@@ -442,13 +442,13 @@ final class ApprovedRevisionPayslipBatchService
             $rootByEmployee[$id] = $person;
         }
         if (count($rootByEmployee) !== count($source['people'])) {
-            throw new \DomainException('Schválená revize nemá výsledek každé zmrazené osoby.');
+            throw new \DomainException('Schválená revize nemá výsledek každé uložené osoby.');
         }
         $target = null;
         foreach ($source['people'] as $stored) {
             $id = $this->positiveInteger(
                 $stored['employee_id'] ?? null,
-                'employee_id zmrazené osoby',
+                'employee_id uložené osoby',
             );
             $storedJson = $stored['result_json'] ?? null;
             $storedHash = $stored['result_hash'] ?? null;
@@ -458,7 +458,7 @@ final class ApprovedRevisionPayslipBatchService
                 || !isset($rootByEmployee[$id])
             ) {
                 throw new \DomainException(
-                    "Zmrazená osoba {$id} nemá úplný vypočtený výsledek.",
+                    "Uložená osoba {$id} nemá úplný vypočtený výsledek.",
                 );
             }
             $this->assertHash($storedHash, "výsledku osoby {$id}");
@@ -479,7 +479,7 @@ final class ApprovedRevisionPayslipBatchService
                     'document' => $this->hydrator->hydrate(
                         $this->object(
                             $rootByEmployee[$id]['payslip_document'] ?? null,
-                            "Výsledek osoby {$id} nemá snapshot výplatní pásky",
+                            "Výsledek osoby {$id} nemá podklad výplatní pásky",
                         ),
                         'revision-' . $revisionId,
                         $storedHash,

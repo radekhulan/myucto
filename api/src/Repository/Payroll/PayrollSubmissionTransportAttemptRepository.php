@@ -1630,7 +1630,7 @@ final class PayrollSubmissionTransportAttemptRepository
         } catch (\PDOException $exception) {
             if (str_contains($exception->getMessage(), 'are append-only')) {
                 throw new \DomainException(
-                    'Databáze smazání pokusu odmítla — chybí migrace 1758,'
+                    'Databáze smazání pokusu odmítla; chybí migrace 1758,'
                     . ' která k tomu ledgeru otevírá adresnou výjimku.',
                     0,
                     $exception,
@@ -1729,7 +1729,7 @@ final class PayrollSubmissionTransportAttemptRepository
         }
         if ($existing['request_sha256'] !== $requestSha256) {
             throw new \DomainException(
-                'Stejný idempotenční klíč nesmí nést jiný obsah požadavku.',
+                'Stejný klíč požadavku nesmí nést jiný obsah požadavku.',
             );
         }
 

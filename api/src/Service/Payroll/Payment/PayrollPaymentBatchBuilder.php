@@ -272,7 +272,7 @@ final class PayrollPaymentBatchBuilder
                     )
                 ) {
                     throw new \DomainException(
-                        'Reference příjemce nemá v dávce jednoznačný zmrazený cíl.',
+                        'Reference příjemce nemá v dávce jednoznačný uložený cíl.',
                     );
                 }
                 $groups[$groupKey]['amount_minor'] = $this->addAmounts(
@@ -602,11 +602,11 @@ final class PayrollPaymentBatchBuilder
             );
         } catch (\JsonException $exception) {
             throw new \DomainException(
-                'Zdrojový snapshot závazku není platný.',
+                'Zdrojový podklad závazku není platný.',
                 previous: $exception,
             );
         }
-        $source = $this->object($decoded, 'zdrojový snapshot závazku');
+        $source = $this->object($decoded, 'zdrojový podklad závazku');
         $canonical = CanonicalJson::encode($source);
         if ($canonical !== $liability['source_snapshot_json']
             || !hash_equals(
@@ -626,7 +626,7 @@ final class PayrollPaymentBatchBuilder
                 !== $liability['recipient_reference']
         ) {
             throw new \DomainException(
-                'Závazek neodpovídá svému zmrazenému zdroji.',
+                'Závazek neodpovídá svému uloženému zdroji.',
             );
         }
         if ($liability['liability_kind'] === 'net_wage'
@@ -681,14 +681,14 @@ final class PayrollPaymentBatchBuilder
             )
         ) {
             throw new \DomainException(
-                'Institucionální závazek neodpovídá svému zmrazenému zdroji.',
+                'Institucionální závazek neodpovídá svému uloženému zdroji.',
             );
         }
         if ($expectedInstitution === null
             && $liability['liability_kind'] !== 'net_wage'
         ) {
             throw new \DomainException(
-                'Druh závazku neodpovídá svému zmrazenému zdroji.',
+                'Druh závazku neodpovídá svému uloženému zdroji.',
             );
         }
 
@@ -934,7 +934,7 @@ final class PayrollPaymentBatchBuilder
             ) !== 1
         ) {
             throw new \DomainException(
-                'Závazek nemá úplný zmrazený cíl příjemce.',
+                'Závazek nemá úplný uložený cíl příjemce.',
             );
         }
         $account = $this->batches->lockPersonAccount(
@@ -964,7 +964,7 @@ final class PayrollPaymentBatchBuilder
             || !hash_equals($account['bank_account_hash'], $frozenHash)
         ) {
             throw new \DomainException(
-                'Aktuální účet neodpovídá zmrazenému cíli závazku.',
+                'Aktuální účet neodpovídá uloženému cíli závazku.',
             );
         }
         $verificationSource = $account['verification_source'];
@@ -984,7 +984,7 @@ final class PayrollPaymentBatchBuilder
             ) > $plannedDate
         ) {
             throw new \DomainException(
-                'Zmrazený platební cíl nemá úplné ověření.',
+                'Uložený platební cíl nemá úplné ověření.',
             );
         }
         /*
@@ -1019,7 +1019,7 @@ final class PayrollPaymentBatchBuilder
             && !hash_equals($frozenVerification, $verificationFingerprint($frozenVersion))
         ) {
             throw new \DomainException(
-                'Ověření účtu neodpovídá zmrazenému cíli závazku.',
+                'Ověření účtu neodpovídá uloženému cíli závazku.',
             );
         }
         $plaintext = $this->sensitiveData->reveal(
@@ -1036,7 +1036,7 @@ final class PayrollPaymentBatchBuilder
         ));
         if (!hash_equals($account['bank_account_hash'], $lookupHash)) {
             throw new \DomainException(
-                'Obsah účtu neodpovídá zmrazenému cíli závazku.',
+                'Obsah účtu neodpovídá uloženému cíli závazku.',
             );
         }
         if ($exportFormat === 'abo') {
@@ -1199,7 +1199,7 @@ final class PayrollPaymentBatchBuilder
         $officeId = $source['payroll_office_id'] ?? null;
         if (!is_int($officeId) || $officeId <= 0) {
             throw new \DomainException(
-                'Sociální závazek nemá zmrazenou mzdovou účtárnu.',
+                'Sociální závazek nemá uloženou mzdovou účtárnu.',
             );
         }
         $context = $this->batches->lockSocialPaymentContext(
@@ -1228,7 +1228,7 @@ final class PayrollPaymentBatchBuilder
         ) {
             throw new \DomainException(
                 'Mzdová účtárna nebo její platební identifikátory '
-                . 'neodpovídají zmrazenému sociálnímu závazku.',
+                . 'neodpovídají uloženému sociálnímu závazku.',
             );
         }
 
@@ -1279,7 +1279,7 @@ final class PayrollPaymentBatchBuilder
         };
 
         throw new \DomainException(
-            'Institucionální platba nemá variabilní symbol — ' . $where
+            'Institucionální platba nemá variabilní symbol; ' . $where
             . '. Bez symbolu příjemce platbu nespáruje.',
         );
     }
@@ -1416,7 +1416,7 @@ final class PayrollPaymentBatchBuilder
             ) !== 1
         ) {
             throw new \DomainException(
-                'Institucionální závazek nemá úplný zmrazený cíl.',
+                'Institucionální závazek nemá úplný uložený cíl.',
             );
         }
         $account = $this->batches->lockInstitutionAccount(
@@ -1457,7 +1457,7 @@ final class PayrollPaymentBatchBuilder
             ) > PayrollInstitutionVerificationWindow::latestAcceptable($plannedDate)
         ) {
             throw new \DomainException(
-                'Aktuální účet instituce neodpovídá zmrazenému cíli.',
+                'Aktuální účet instituce neodpovídá uloženému cíli.',
             );
         }
         $symbols = $this->institutionSymbols(
@@ -1489,7 +1489,7 @@ final class PayrollPaymentBatchBuilder
                 !== $symbols['constant_symbol']
         ) {
             throw new \DomainException(
-                'Ověření nebo symboly instituce se od materializace změnily.',
+                'Ověření nebo symboly instituce se od přípravy závazku změnily.',
             );
         }
         $plaintext = $this->sensitiveData->reveal(
@@ -1506,7 +1506,7 @@ final class PayrollPaymentBatchBuilder
         ));
         if (!hash_equals($frozenHash, $actualHash)) {
             throw new \DomainException(
-                'Obsah účtu instituce neodpovídá zmrazenému cíli.',
+                'Obsah účtu instituce neodpovídá uloženému cíli.',
             );
         }
         $base = [

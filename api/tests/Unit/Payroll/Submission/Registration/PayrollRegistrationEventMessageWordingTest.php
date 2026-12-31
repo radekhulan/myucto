@@ -230,7 +230,7 @@ final class PayrollRegistrationEventMessageWordingTest extends TestCase
             $this->call('actionName', [5]),
         );
         self::assertSame(
-            'Storno přihlášení — zaměstnanec nenastoupil (REGZEC A8)',
+            'Storno přihlášení: zaměstnanec nenastoupil (REGZEC A8)',
             $this->call('actionName', [8]),
         );
     }

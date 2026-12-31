@@ -464,7 +464,7 @@ final class JmhzScenario1XmlSerializer
         if ($month < 1 || $month > 12) {
             $this->invalid(
                 'jmhz_xml_period_invalid',
-                'Hlášený měsíc je mimo rozsah připnutého schématu.',
+                'Hlášený měsíc je mimo rozsah předepsaného schématu.',
             );
         }
         $this->text($dom, $node, JmhzSchemaCatalog::NS_PODANI, 'mesic', (string) $month);
@@ -530,7 +530,7 @@ final class JmhzScenario1XmlSerializer
         if ($month < 1 || $month > 12) {
             $this->invalid(
                 'jmhz_xml_period_invalid',
-                'Hlášený měsíc je mimo rozsah připnutého schématu.',
+                'Hlášený měsíc je mimo rozsah předepsaného schématu.',
             );
         }
         foreach ([
@@ -1282,7 +1282,7 @@ final class JmhzScenario1XmlSerializer
         $this->invalid(
             'jmhz_xml_identity_name_incomplete',
             "Zaměstnanec nemá od ČSSZ přidělené OIČ ani ID PPV, hlásí se proto "
-                . "jménem — a k tomu chybí doložený atribut {$attributeId}.",
+                . "jménem, a k tomu chybí doložený atribut {$attributeId}.",
         );
     }
 
@@ -3402,7 +3402,7 @@ final class JmhzScenario1XmlSerializer
         if ($values === []) {
             $this->invalid(
                 'jmhz_xml_work_summary_missing',
-                'Součást nemá zmrazený pracovní souhrn.',
+                'Součást nemá uložený pracovní souhrn.',
             );
         }
 
@@ -3780,7 +3780,7 @@ final class JmhzScenario1XmlSerializer
     {
         $this->invalid(
             'jmhz_xml_attribute_unresolved',
-            "Atribut {$attributeId} není ve zmrazeném dokumentu doložený, "
+            "Atribut {$attributeId} není v uloženém dokumentu doložený, "
                 . 'a nesmí se proto doplnit nulou ani nepravdou.',
         );
     }

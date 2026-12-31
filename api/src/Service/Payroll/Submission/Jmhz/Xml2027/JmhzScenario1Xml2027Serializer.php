@@ -293,7 +293,7 @@ final class JmhzScenario1Xml2027Serializer
         $month = $this->int($header['month'] ?? null, '10010');
         $year = $this->int($header['year'] ?? null, '10011');
         if ($month < 1 || $month > 12) {
-            $this->invalid('jmhz_xml_period_invalid', 'Hlášený měsíc je mimo rozsah připnutého schématu.');
+            $this->invalid('jmhz_xml_period_invalid', 'Hlášený měsíc je mimo rozsah předepsaného schématu.');
         }
         Jmhz2027Schema::assertPeriod($year, $month);
         if ($this->rows($payload['people'] ?? null) === []) {
@@ -989,7 +989,7 @@ final class JmhzScenario1Xml2027Serializer
         $this->invalid(
             'jmhz_xml_identity_name_incomplete',
             "Zaměstnanec nemá od ČSSZ přidělené OIČ ani ID PPV, hlásí se proto "
-                . "jménem — a k tomu chybí doložený atribut {$attributeId}.",
+                . "jménem, a k tomu chybí doložený atribut {$attributeId}.",
         );
     }
 
@@ -2811,7 +2811,7 @@ final class JmhzScenario1Xml2027Serializer
         $summary = $this->object($this->object($employment['work_month'] ?? null)['jmhz_work_summary'] ?? null);
         $values = $this->object($summary['values'] ?? null);
         if ($values === []) {
-            $this->invalid('jmhz_xml_work_summary_missing', 'Součást nemá zmrazený pracovní souhrn.');
+            $this->invalid('jmhz_xml_work_summary_missing', 'Součást nemá uložený pracovní souhrn.');
         }
 
         return $values;
@@ -2977,7 +2977,7 @@ final class JmhzScenario1Xml2027Serializer
     {
         $this->invalid(
             'jmhz_xml_attribute_unresolved',
-            "Atribut {$attributeId} není ve zmrazeném dokumentu doložený, "
+            "Atribut {$attributeId} není v uloženém dokumentu doložený, "
                 . 'a nesmí se proto doplnit nulou ani nepravdou.',
         );
     }

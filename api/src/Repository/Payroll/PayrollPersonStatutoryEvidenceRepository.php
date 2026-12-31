@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\IncomeTax\StudentTaxCredit;
 use MyInvoice\Service\Payroll\IncomeTax\TaxCreditKind;
 use MyInvoice\Service\Payroll\IncomeTax\TaxDeclarationEffectiveMonth;
@@ -820,9 +821,9 @@ final class PayrollPersonStatutoryEvidenceRepository
             if ($frozenThrough !== null && $start <= $frozenThrough) {
                 throw new InvalidArgumentException(sprintf(
                     'Záznam v evidenci „%s“ od %s spadá do období uzavřeného'
-                    . ' schválenou mzdou — smazat ho nelze, jde jen ukončit.',
+                    . ' schválenou mzdou; smazat ho nelze, jde jen ukončit.',
                     $key,
-                    $start,
+                    PayrollOpenAgreements::czechDate($start),
                 ));
             }
             $deletions[] = $id;
@@ -897,7 +898,7 @@ final class PayrollPersonStatutoryEvidenceRepository
         if ($existingTo !== null && $existingTo < $frozenThrough) {
             throw new InvalidArgumentException(sprintf(
                 'Záznam v evidenci „%s“ už skončil uvnitř období uzavřeného'
-                . ' schválenou mzdou — jeho obsah se měnit nesmí.',
+                . ' schválenou mzdou; jeho obsah se měnit nesmí.',
                 $key,
             ));
         }
@@ -1049,7 +1050,7 @@ final class PayrollPersonStatutoryEvidenceRepository
             if ($previousTo === null) {
                 throw new InvalidArgumentException(sprintf(
                     'Evidence „%s“ má od %s otevřený záznam, na který nemůže'
-                    . ' navazovat další — nejdřív ho ukonči.',
+                    . ' navazovat další; nejdřív ho ukončete.',
                     $key,
                     (string) $previous['effective_from'],
                 ));
@@ -1062,9 +1063,9 @@ final class PayrollPersonStatutoryEvidenceRepository
                     'Evidence „%s“ musí na sebe navazovat: po %s má následující'
                     . ' záznam začít %s, ne %s.',
                     $key,
-                    $previousTo,
-                    $expected,
-                    $from,
+                    PayrollOpenAgreements::czechDate($previousTo),
+                    PayrollOpenAgreements::czechDate($expected),
+                    PayrollOpenAgreements::czechDate($from),
                 ));
             }
             $previous = $row;
@@ -1082,10 +1083,10 @@ final class PayrollPersonStatutoryEvidenceRepository
         }
         if (substr($from, 8, 2) !== '01') {
             throw new InvalidArgumentException(sprintf(
-                'Evidence „%s“ se zadává po celých měsících — začátek %s musí'
+                'Evidence „%s“ se zadává po celých měsících: začátek %s musí'
                 . ' být první den měsíce.',
                 $key,
-                $from,
+                PayrollOpenAgreements::czechDate($from),
             ));
         }
         if ($to === null) {
@@ -1096,11 +1097,11 @@ final class PayrollPersonStatutoryEvidenceRepository
             ->format('Y-m-d');
         if ($to !== $lastDay) {
             throw new InvalidArgumentException(sprintf(
-                'Evidence „%s“ se zadává po celých měsících — konec %s musí být'
+                'Evidence „%s“ se zadává po celých měsících: konec %s musí být'
                 . ' poslední den měsíce (%s).',
                 $key,
-                $to,
-                $lastDay,
+                PayrollOpenAgreements::czechDate($to),
+                PayrollOpenAgreements::czechDate($lastDay),
             ));
         }
     }

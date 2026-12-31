@@ -326,7 +326,7 @@ final class PayrollRecurringMaterializer
             'absence_correction_pending' =>
                 'U nepřítomnosti v měsíci běží oprava. Dokončete ji a předpis zopakujte.',
             'sickness_calculation_missing' =>
-                'Nemoc v měsíci nemá zmrazený výpočet náhrady, takže okno § 192 ZP nelze '
+                'Nemoc v měsíci nemá uložený výpočet náhrady, takže okno § 192 ZP nelze '
                 . 'určit a poměrnou část mzdy nejde doložit.',
             'absence_exceeds_work_fund' =>
                 'Nepřítomnost v měsíci přesahuje fond pracovní doby; evidence si odporuje '

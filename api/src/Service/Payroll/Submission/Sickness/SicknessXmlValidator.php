@@ -8,6 +8,7 @@ use DOMDocument;
 use MyInvoice\Service\Bank\CzechBankCodeRegistry;
 use MyInvoice\Service\Payroll\Cssz\CsszSchemaCatalog;
 use MyInvoice\Service\Payroll\CzechBirthNumber;
+use MyInvoice\Service\Payroll\Employment\PayrollOpenAgreements;
 use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationCodebooks;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionCalendar;
 
@@ -70,7 +71,7 @@ final readonly class SicknessXmlValidator
             $this->invalid(
                 'nempri_birth_number_invalid',
                 'Rodné číslo nebo evidenční číslo pojištěnce musí mít 9 nebo 10 číslic. '
-                . 'NEMPRI ho vyžaduje vždy — bez něj ČSSZ případ nespáruje.',
+                . 'NEMPRI ho vyžaduje vždy; bez něj ČSSZ případ nespáruje.',
             );
         }
         $this->vendor('nempri_vendor_invalid', $payload->productName, $payload->productVersion);
@@ -174,7 +175,7 @@ final readonly class SicknessXmlValidator
             $xml,
             CsszSchemaCatalog::NEMPRI25,
             'nempri_xsd_validation_failed',
-            'XML NEMPRI neprošlo připnutým XSD: ',
+            'XML NEMPRI neprošlo předepsaným schématem: ',
         );
     }
 
@@ -199,7 +200,7 @@ final readonly class SicknessXmlValidator
         if ($payload->personReport) {
             $this->invalid(
                 'hzupn_person_report_not_supported',
-                'Hlášení osoby dobrovolně nemocensky pojištěné aplikace nesestavuje — '
+                'Hlášení osoby dobrovolně nemocensky pojištěné aplikace nesestavuje; '
                 . 'není to podání zaměstnavatele.',
             );
         }
@@ -329,7 +330,7 @@ final readonly class SicknessXmlValidator
             $xml,
             CsszSchemaCatalog::HZUPN20,
             'hzupn_xsd_validation_failed',
-            'XML HZUPN neprošlo připnutým XSD: ',
+            'XML HZUPN neprošlo předepsaným schématem: ',
         );
     }
 
@@ -1075,7 +1076,7 @@ final readonly class SicknessXmlValidator
             $this->invalid(
                 'nempri_date_in_future',
                 'Datum narození dítěte nebo ošetřované osoby ani den převedení na jinou práci nesmí '
-                . 'být pozdější než dnešek (' . $date . '). Opravte ho u případu.',
+                . 'být pozdější než dnešek (' . PayrollOpenAgreements::czechDate($date) . '). Opravte ho u případu.',
             );
         }
     }
@@ -1171,7 +1172,7 @@ final readonly class SicknessXmlValidator
         if ($payload->unpaidLeave && $payload->unpaidLeaveFrom === null) {
             $this->invalid(
                 'nempri_unpaid_leave_period_missing',
-                'Pracovní volno bez náhrady příjmu musí mít den, od kterého trvalo — '
+                'Pracovní volno bez náhrady příjmu musí mít den, od kterého trvalo; '
                 . 'z něj se posuzují vyloučené dny.',
             );
         }
@@ -1218,7 +1219,7 @@ final readonly class SicknessXmlValidator
         if (preg_match('/^[1-9][0-9]{9}$/D', $symbol) !== 1) {
             $this->invalid(
                 'sickness_variable_symbol_invalid',
-                'Variabilní symbol zaměstnavatele musí mít deset číslic a nesmí začínat nulou — '
+                'Variabilní symbol zaměstnavatele musí mít deset číslic a nesmí začínat nulou; '
                 . 'obě XSD ho mají jako typ N s pevnou délkou 10. Doplnit ho zleva nulami nelze; '
                 . 'opravte ho v Nastavení mezd → Účtárny.',
             );
@@ -1247,7 +1248,7 @@ final readonly class SicknessXmlValidator
         } catch (\RuntimeException $exception) {
             $this->invalid(
                 'sickness_schema_integrity_failed',
-                'Připnutý XSD balíček ČSSZ chybí nebo má jiný otisk, než jaký byl ověřen: '
+                'Předepsaný XSD balíček ČSSZ chybí nebo má jiný otisk, než jaký byl ověřen: '
                 . $exception->getMessage(),
             );
         }
