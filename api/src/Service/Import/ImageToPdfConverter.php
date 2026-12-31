@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Import;
 
 use MyInvoice\Infrastructure\Config\RuntimePaths;
+use MyInvoice\Support\Imaging\WhiteBackground;
 
 /**
  * Převod nahraného obrázku (fotka účtenky/faktury z telefonu) na PDF.
@@ -30,8 +31,6 @@ final class ImageToPdfConverter
      *  drží výstupní PDF malé (~150–300 kB místo násobků MB u syrové fotky). */
     private const MAX_DIM = 1600;
     private const JPEG_QUALITY = 72;
-    /** Výška pruhu, po kterém se obrázek pokládá na bílou. */
-    private const WHITE_STRIP_ROWS = 64;
 
     /** MIME typy přes GD. HEIC/HEIF jen když je Imagick s podporou (runtime). */
     private const GD_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp'];
@@ -116,7 +115,7 @@ final class ImageToPdfConverter
             if ($mime === 'image/jpeg') {
                 $img = $this->applyExifRotation($img, $bytes);
             } else {
-                self::putOnWhite($img);
+                WhiteBackground::applyToGd($img);
             }
 
             $w = imagesx($img);
@@ -131,7 +130,7 @@ final class ImageToPdfConverter
                 $nw = max(1, (int) round($w * $scale));
                 $nh = max(1, (int) round($h * $scale));
                 $resized = imagecreatetruecolor($nw, $nh);
-                // Průhledný index palety zůstává průhledný i po putOnWhite(), proto bílý podklad.
+                // Průhledný index palety zůstává průhledný i po položení na bílou, proto bílý podklad.
                 $white = imagecolorallocate($resized, 255, 255, 255);
                 imagefilledrectangle($resized, 0, 0, $nw, $nh, $white);
                 imagecopyresampled($resized, $img, 0, 0, 0, 0, $nw, $nh, $w, $h);
@@ -148,39 +147,6 @@ final class ImageToPdfConverter
         }
 
         return $this->wrapJpegInPdf($jpeg, $w, $h);
-    }
-
-    /**
-     * Smíchá průhledné a poloprůhledné pixely s bílou přímo v obrázku, bez jeho druhé kopie v paměti.
-     * Neprůhledné pixely se nemění. Musí proběhnout před zmenšením: to u PNG s jednou průhlednou barvou
-     * (tRNS bez alfa kanálu) průhlednost ignoruje.
-     */
-    private static function putOnWhite(\GdImage $img): void
-    {
-        if (!imageistruecolor($img)) {
-            // Šedé PNG s tRNS má průhlednou barvu jen jako index, její alfa zůstává nulová.
-            $transparent = imagecolortransparent($img);
-            for ($i = imagecolorstotal($img) - 1; $i >= 0; $i--) {
-                ['red' => $r, 'green' => $g, 'blue' => $b, 'alpha' => $alpha] = imagecolorsforindex($img, $i);
-                $alpha = $i === $transparent ? 127 : $alpha;
-                if ($alpha > 0) {
-                    $mix = static fn (int $c): int => (int) round(($c * (127 - $alpha) + 255 * $alpha) / 127);
-                    imagecolorset($img, $i, $mix($r), $mix($g), $mix($b));
-                }
-            }
-            return;
-        }
-        $w = imagesx($img);
-        $h = imagesy($img);
-        $rows = min(self::WHITE_STRIP_ROWS, $h);
-        $strip = imagecreatetruecolor($w, $rows);
-        $white = imagecolorallocate($strip, 255, 255, 255);
-        for ($y = 0; $y < $h; $y += $rows) {
-            $n = min($rows, $h - $y);
-            imagefilledrectangle($strip, 0, 0, $w, $n, $white);
-            imagecopy($strip, $img, 0, 0, 0, $y, $w, $n);
-            imagecopy($img, $strip, 0, $y, 0, 0, $w, $n);
-        }
     }
 
     /**
@@ -265,11 +231,7 @@ final class ImageToPdfConverter
                 $im->setIteratorIndex(0);
                 $im = $im->getImage();
             }
-            // Průhledná místa na bílou, stejně jako u ostatních formátů v convert().
-            if ($im->getImageAlphaChannel()) {
-                $im->setImageBackgroundColor('white');
-                $im->setImageAlphaChannel(\Imagick::ALPHACHANNEL_REMOVE);
-            }
+            WhiteBackground::applyToImagick($im);
             $im->setImageFormat('jpeg');
             $im->setImageCompressionQuality(self::JPEG_QUALITY);
             $jpeg = $im->getImageBlob();

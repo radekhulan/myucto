@@ -19,7 +19,7 @@ use MyInvoice\Repository\DocumentRepository;
  *    jako doc_type 'other' — sekce Dokumenty je obecné úložiště, ne jen faktury),
  *  - path-traversal guard (cílová cesta musí ležet uvnitř sup-{id} kořene).
  *
- * Náhledy (thumbnaily) leží v storage/documents/sup-{id}/_thumbs/{sha8}.webp.
+ * Náhledy (thumbnaily) leží v storage/documents/sup-{id}/_thumbs/{sha8}.jpg nebo {sha256}.jpg.
  */
 final class DocumentStorage
 {
@@ -95,6 +95,26 @@ final class DocumentStorage
     public static function thumbsDir(int $supplierId): string
     {
         return self::baseDir($supplierId) . '/_thumbs';
+    }
+
+    /**
+     * Náhledy k obsahu, na který už nic neodkazuje. Tentýž obsah může mít náhled pod oběma názvy
+     * (dokument nahraný před opravou průhlednosti a po ní) a příloha název náhledu nezná vůbec,
+     * proto se názvy odvozují z otisku. Náhled, který pod původním krátkým názvem používá i jiný
+     * obsah, se vynechá.
+     *
+     * @return list<string>
+     */
+    private static function thumbPaths(int $supplierId, string $sha256, ?string $thumbPath, DocumentRepository $repo): array
+    {
+        $paths = [];
+        $names = array_filter([basename((string) $thumbPath), ...ThumbnailGenerator::fileNames($sha256)]);
+        foreach (array_unique($names) as $name) {
+            if (!$repo->isThumbUsedByOtherContent($supplierId, $sha256, $name)) {
+                $paths[] = self::thumbsDir($supplierId) . '/' . $name;
+            }
+        }
+        return $paths;
     }
 
     public function dirFor(int $supplierId, string $sha256): string
@@ -286,8 +306,7 @@ final class DocumentStorage
         if ($repo->countBySha($supplierId, $sha256, $excludeIds, $excludeFileIds) === 0) {
             $path = $this->pathFor($supplierId, $sha256, $filename);
             if (is_file($path)) @unlink($path);
-            if ($thumbPath !== null && $thumbPath !== '') {
-                $abs = self::thumbsDir($supplierId) . '/' . basename($thumbPath);
+            foreach (self::thumbPaths($supplierId, $sha256, $thumbPath, $repo) as $abs) {
                 if (is_file($abs)) @unlink($abs);
             }
         }
@@ -319,8 +338,7 @@ final class DocumentStorage
         if (file_exists($path)) {
             return ['status' => 'failed', 'error' => 'Fyzický soubor po odstranění stále existuje.'];
         }
-        if ($thumbFilename !== null && $thumbFilename !== '') {
-            $thumbPath = self::thumbsDir($supplierId) . '/' . $thumbFilename;
+        foreach (self::thumbPaths($supplierId, $sha256, $thumbFilename, $repo) as $thumbPath) {
             if (is_file($thumbPath) && !@unlink($thumbPath)) {
                 return ['status' => 'failed', 'error' => 'Náhled se nepodařilo odstranit.'];
             }
