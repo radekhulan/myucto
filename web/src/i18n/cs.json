@@ -15096,6 +15096,18 @@
       "direct_submission": "Obecné automatické podání libovolné agendy"
     },
     "health_notifications": {
+      "missing": {
+        "title": "Oznámení nástupů, skončení a změn",
+        "summary": "Pojišťovnám chybí žádné oznámení. | Pojišťovnám chybí 1 oznámení. | Pojišťovnám chybí {count} oznámení. | Pojišťovnám chybí {count} oznámení.",
+        "overdue": "Žádné není po lhůtě. | 1 je po lhůtě. | {count} jsou po lhůtě. | {count} je po lhůtě.",
+        "waiting": "Žádné oznámení nečeká na odeslání. | 1 oznámení je připravené a čeká na odeslání. | {count} oznámení jsou připravená a čekají na odeslání. | {count} oznámení je připraveno a čeká na odeslání.",
+        "prepare": "Připravit všem pojišťovnám",
+        "preparing": "Připravuji",
+        "due": "lhůta do {date}",
+        "manual": "Kód změny je potřeba doplnit ručně v podrobnostech.",
+        "elsewhere": "Příprava nic neodešle. Pokud jste nástup už oznámili jinde, označte na kartě pracovního vztahu „Registrace zdravotní pojišťovny“ jako splněnou.",
+        "details": "Zobrazit podrobnosti a historii"
+      },
       "title": "Oznamovací povinnost vůči zdravotní pojišťovně",
       "details_title": "Podrobnosti a ruční sestavení",
       "subtitle_short": "Oznámení zaměstnavatele pojišťovnám (HOZ) za zvolené období. Přehled o platbě pojistného se odesílá z karet pojišťoven výše.",
@@ -17237,6 +17249,7 @@
       "zp_artifact_mismatch": "Otisk uloženého souboru neodpovídá zmrazené datové větě. Zkuste přípravu podání zopakovat.",
       "zp_bulk_notification_address_review_required": "U některých osob nelze oddělit číslo domu od ulice. Opravte adresy platné ke dni změny v agendě Mzdy → Osoby, nebo potvrďte tisk celé adresy do pole Ulice.",
       "zp_bulk_notification_already_sent": "Výběr obsahuje již odeslanou událost. Obnovte seznam a vyberte pouze dosud neodeslané události.",
+      "zp_bulk_notification_people_incomplete": "Hromadné oznámení nejde sestavit, dokud u některých osob nedoplníte chybějící údaje na jejich kartách.",
       "zp_bulk_notification_empty": "Hromadné oznámení musí obsahovat alespoň jednu větu. Za zvolené období a pojišťovnu nevznikla žádná věta, kterou aplikace umí doložit.",
       "zp_bulk_notification_correction_required": "Pojišťovna už za toto období dostala hromadné oznámení s jiným datem nebo číslem pojištěnce. Nové oznámení by poslalo druhou přihlášku nebo odhlášku. Opravu podejte ručně opravnou větou X, Y nebo Z podle poučení pojišťovny.",
       "zp_bulk_notification_correction_x_available": "Pojišťovna už za toto období dostala hromadné oznámení s jiným číslem pojištěnce. Aplikace může sestavit opravné oznámení: řádek X s chybným číslem a řádek P se správným. Potvrďte vytvoření opravy.",

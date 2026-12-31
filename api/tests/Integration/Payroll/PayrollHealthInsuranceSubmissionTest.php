@@ -2429,6 +2429,31 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
         }
     }
 
+    /** Oprava po jednom by znamenala kolo přípravy na každou osobu. */
+    public function testBulkNotificationNamesEveryPersonWithoutInsuranceNumber(): void
+    {
+        $pdo = $this->db->pdo();
+        $second = $this->employee($pdo, 'Druhá Osoba');
+        $this->employment($pdo, $second, 'ZP-2');
+        $this->identity($pdo, $second, 'Druhá', 'Osoba');
+        $this->coverage($pdo, $second);
+        $pdo->prepare(
+            'DELETE FROM payroll_person_identifiers WHERE supplier_id = ?',
+        )->execute([$this->supplierId]);
+        $this->insertIdentifier($pdo, $second, 'ecp', '1234567890');
+
+        try {
+            $this->service->prepareBulkNotification($this->supplierId, 'production', '2026-03', '111');
+            self::fail('Oznámení bez čísla pojištěnce sestavit nelze.');
+        } catch (HealthNotificationException $e) {
+            self::assertSame('zp_bulk_notification_people_incomplete', $e->errorCode);
+            self::assertStringContainsString('Druhá Osoba má v evidenci jen EČP', $e->getMessage());
+            self::assertStringContainsString('/payroll/people?person=' . $this->employeeId, $e->getMessage());
+            self::assertStringContainsString('/payroll/people?person=' . $second, $e->getMessage());
+            self::assertStringNotContainsString('(id ', $e->getMessage());
+        }
+    }
+
     // --- ZP-01: účast pro HOZ podle pravidel zdravotního pojištění -------
 
     /**
