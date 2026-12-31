@@ -2695,9 +2695,10 @@ final class JournalDocumentPackageTest extends TestCase
         $crownId = (int) $pdo->query("SELECT id FROM currencies WHERE code = 'CZK' LIMIT 1")->fetchColumn();
         foreach (['dobropis 100 EUR z 2500 CZK' => $euroId, 'dobropis 100 z 2500 CZK' => $crownId] as $name => $currency) {
             $bank[$name] = $this->bankTransaction(-2500.00);
-            $id = 988000000 + $currency;
-            $exec("INSERT INTO invoices (id, supplier_id, client_id, varsymbol, invoice_type, issue_date, due_date, currency_id) VALUES (?, ?, 1, ?, 'credit_note', ?, ?, ?)",
-                [$id, $this->supplierId, '99' . $id, self::DATE, self::DATE, $currency]);
+            // ID přidělí databáze: pevné vysoké by po rollbacku dál posouvalo číslování faktur ostatním testům.
+            $exec("INSERT INTO invoices (supplier_id, client_id, varsymbol, invoice_type, issue_date, due_date, currency_id) VALUES (?, 1, ?, 'credit_note', ?, ?, ?)",
+                [$this->supplierId, '99988' . $currency, self::DATE, self::DATE, $currency]);
+            $id = (int) $pdo->lastInsertId();
             $exec('INSERT INTO payment_matches (supplier_id, bank_transaction_id, invoice_id, amount) VALUES (?, ?, ?, 100)', [$this->supplierId, $bank[$name], $id]);
         }
         // Vrácená výplata na příchozím pohybu.
