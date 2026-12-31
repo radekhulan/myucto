@@ -52,10 +52,20 @@ final class EnforcementTerminationNoticeService
     {
         $preview = null;
         $blocked = null;
+        // Podklad zaměstnavatele se čte jen v transakci. Náhled nic nezapisuje.
+        $pdo = $this->db->pdo();
+        $owns = !$pdo->inTransaction();
+        if ($owns) {
+            $pdo->beginTransaction();
+        }
         try {
             $preview = $this->snapshot($supplierId, $caseId, null, null);
         } catch (\DomainException $exception) {
             $blocked = $exception->getMessage();
+        } finally {
+            if ($owns && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
         }
 
         return [
@@ -226,6 +236,14 @@ final class EnforcementTerminationNoticeService
             );
         }
         $endedOn = (string) $ended['end_date'];
+        $today = (string) $pdo->query('SELECT DATE(NOW())')->fetchColumn();
+        if ($endedOn > $today) {
+            throw new \DomainException(sprintf(
+                'Pracovní poměr skončí až %s. Oznámení vystavte v den skončení nebo po něm, '
+                . 'až bude známé i vyúčtování srážek z poslední mzdy.',
+                (new \DateTimeImmutable($endedOn))->format('j. n. Y'),
+            ));
+        }
 
         $claims = [];
         $totals = ['withheld' => 0, 'paid_out' => 0, 'held' => 0, 'administrator' => 0, 'remaining' => 0];
@@ -285,13 +303,12 @@ final class EnforcementTerminationNoticeService
 
         try {
             $employer = ($this->employers)($supplierId)->toArray();
-        } catch (\Throwable $exception) {
+        } catch (\DomainException|\InvalidArgumentException $exception) {
             throw new \DomainException(
                 'Údaje zaměstnavatele pro mzdové dokumenty nejsou úplné: '
                 . $exception->getMessage(),
             );
         }
-        $today = (string) $pdo->query('SELECT DATE(NOW())')->fetchColumn();
         $due = (new \DateTimeImmutable($endedOn))
             ->modify('+' . self::DUE_DAYS . ' days')
             ->format('Y-m-d');
