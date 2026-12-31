@@ -60,24 +60,51 @@ final class FundingWorkService
 
     // ---------------------------------------------------------------- čtení
 
-    /** Přehled zdrojů období; souhrny počítá databáze, řádky deníku se nenačítají. */
+    /** Nejvíc zdrojů v jedné dávce {@see self::sourceTotals()}. */
+    public const TOTALS_BATCH = 10;
+
+    /**
+     * Přehled zdrojů období. Náklady zdrojů z dimenzí v něm nejsou (`costs_pending`, částky null), dočítají se po dávkách
+     * přes {@see self::sourceTotals()}; ostatní zdroje mají souhrn celý. Řádky deníku se nenačítají.
+     */
     public function overview(int $supplier, int $period): array
     {
         $periodRow = $this->period($supplier, $period, false);
         $sources = $this->sources->rows($supplier, 's.period_id = ?', [$period]);
-        $totals = $this->claims->totals($supplier, $sources, $this->dimension($supplier, $periodRow, $sources));
+        $totals = $this->claims->totals($supplier, $sources, null);
         $out = [];
-        foreach ($sources as $id => $source) $out[] = $source + ['totals' => $totals[$id]];
-        return ['period' => $periodRow, 'editable' => !AccountingPeriodStatus::isClosed($periodRow['status']), 'sources' => $out];
+        foreach ($sources as $id => $source) $out[] = $source + ['totals' => $totals[$id], 'costs_pending' => array_key_exists('dimension', $totals[$id])];
+        return ['period' => $periodRow, 'editable' => !AccountingPeriodStatus::isClosed($periodRow['status']), 'totals_batch' => self::TOTALS_BATCH, 'sources' => $out];
     }
 
-    /** Detail zdroje: souhrn, výnosy, stránka přiřazených nákladů se stavem, nabídka k opětovnému navázání a historie. */
-    public function detail(int $supplier, int $period, int $sourceId, int $page = 1): array
+    /**
+     * Celé souhrny dávky zdrojů, stejným výpočtem jako detail. Podle `row_version` pozná přehled, že se zdroj mezitím změnil.
+     *
+     * @param list<int> $ids
+     * @return array{period_id:int,sources:list<array{id:int,row_version:int,totals:array<string,mixed>}>}
+     */
+    public function sourceTotals(int $supplier, int $period, array $ids): array
+    {
+        $ids = array_values(array_unique($ids));
+        if ($ids === [] || count($ids) > self::TOTALS_BATCH) throw new FundingWorkException('funding_work_invalid', 'Souhrny jde načíst pro 1 až ' . self::TOTALS_BATCH . ' zdrojů najednou.');
+        $periodRow = $this->period($supplier, $period, false);
+        $sources = $this->sources->rows($supplier, 's.period_id = ? AND s.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', [$period, ...$ids]);
+        if (count($sources) !== count($ids)) throw new FundingWorkException('funding_work_not_found', 'Zdroj nebyl nalezen.', 404);
+        $totals = $this->claims->totals($supplier, $sources, $this->dimension($supplier, $periodRow, $sources));
+        return ['period_id' => $period, 'sources' => array_map(static fn(array $source): array => ['id' => $source['id'], 'row_version' => $source['row_version'], 'totals' => $totals[$source['id']]], array_values($sources))];
+    }
+
+    /**
+     * Detail zdroje: souhrn, výnosy, stránka přiřazených nákladů se stavem, nabídka k opětovnému navázání a historie. Bez `$costs`
+     * se náklady z dimenzí nepočítají (`costs_pending`, částky null), nastavení zdroje tak jde otevřít a uložit vždy.
+     */
+    public function detail(int $supplier, int $period, int $sourceId, int $page = 1, bool $costs = true): array
     {
         $periodRow = $this->period($supplier, $period, false);
         $source = $this->source($supplier, $period, $sourceId, false);
-        $dimension = $this->dimension($supplier, $periodRow, [$source]);
-        $totals = $this->claims->totals($supplier, [$sourceId => $source], $dimension, $sourceId, $index)[$sourceId];
+        $dimension = $costs ? $this->dimension($supplier, $periodRow, [$source]) : null;
+        $totals = $this->claims->totals($supplier, [$sourceId => $source], $dimension, $index)[$sourceId];
+        $index = $index[$sourceId] ?? [];
         $groups = array_slice($index, (max(1, $page) - 1) * FundingClaims::PAGE, FundingClaims::PAGE);
         $incomes = $this->claims->links($supplier, 'income', [$sourceId], null);
         $allocations = $this->claims->links($supplier, 'cost', [$sourceId], max(1, $page));
@@ -105,6 +132,7 @@ final class FundingWorkService
             // Pozdější opravu jde vypořádat i v uzavřeném období.
             'settleable' => $source['status'] === 'active' && FundingWorkSources::fromDimensions($source),
             'totals' => $totals,
+            'costs_pending' => $dimension === null && array_key_exists('dimension', $totals),
             'incomes' => $incomes,
             'allocations' => $allocations,
             'allocations_page' => max(1, $page),
@@ -128,7 +156,7 @@ final class FundingWorkService
             $periodRow = $this->period($supplier, $period, false);
             $source = $this->source($supplier, $period, $sourceId, false);
             $dimension = $this->dimension($supplier, $periodRow, [$source]);
-            return ['period' => $periodRow, 'source' => $source, 'totals' => $this->claims->totals($supplier, [$sourceId => $source], $dimension, $sourceId)[$sourceId],
+            return ['period' => $periodRow, 'source' => $source, 'totals' => $this->claims->totals($supplier, [$sourceId => $source], $dimension)[$sourceId],
                 'links' => $dimension === null ? $this->claims->costLinks($supplier, $sourceId, $limit) : $this->claims->dimensionCostLinks($dimension, $sourceId, $limit)];
         });
     }
@@ -200,7 +228,7 @@ final class FundingWorkService
     {
         $data = $this->normalize($input, true);
         $id = $this->guard->transaction(fn(): int => $this->insertSource($supplier, $this->lockPeriod($supplier, $period), $data, $actor));
-        return $this->detail($supplier, $period, $id);
+        return $this->detail($supplier, $period, $id, costs: false);
     }
 
     /**
@@ -214,7 +242,7 @@ final class FundingWorkService
         $this->guard->transaction(function () use ($supplier, $period, $sourceId, $data, $expectedVersion, $reason, $actor, $decisions): void {
             $this->updateSource($supplier, $this->lockPeriod($supplier, $period), $sourceId, $data, $expectedVersion, $reason, $actor, $decisions, false);
         });
-        return $this->detail($supplier, $period, $sourceId);
+        return $this->detail($supplier, $period, $sourceId, costs: false);
     }
 
     /**
@@ -231,7 +259,7 @@ final class FundingWorkService
                 $periodRow = $this->lockPeriod($supplier, $period);
                 $totals = function (int $id) use ($supplier, $periodRow): array {
                     $source = $this->source($supplier, $periodRow['id'], $id, false);
-                    return $this->claims->totals($supplier, [$id => $source], $this->dimension($supplier, $periodRow, [$source]), $id)[$id];
+                    return $this->claims->totals($supplier, [$id => $source], $this->dimension($supplier, $periodRow, [$source]))[$id];
                 };
                 $before = $sourceId === null ? null : $totals($sourceId);
                 $links = $sourceId === null ? [] : $this->updateSource($supplier, $periodRow, $sourceId, $data, $expectedVersion, null, $actor, $decisions, true);

@@ -28,6 +28,16 @@ final class FundingWorkAction
         return $this->read($request, $response, fn(int $s) => $this->service->overview($s, (int) $args['id']));
     }
 
+    /** Souhrny dávky zdrojů, `sources` = id oddělená čárkou. */
+    public function sourceTotals(Request $request, Response $response, array $args): Response
+    {
+        return $this->read($request, $response, function (int $s) use ($request, $args): array {
+            $ids = $this->query($request, 'sources');
+            if (preg_match('/^[1-9][0-9]{0,17}(,[1-9][0-9]{0,17})*$/D', $ids) !== 1) throw new FundingWorkException('funding_work_invalid', 'Neplatný seznam zdrojů.');
+            return $this->service->sourceTotals($s, (int) $args['id'], array_map(intval(...), explode(',', $ids)));
+        });
+    }
+
     public function choices(Request $request, Response $response, array $args): Response
     {
         return $this->read($request, $response, fn(int $s) => $this->service->choices($s, (int) $args['id'], $this->query($request, 'search')));
@@ -40,7 +50,7 @@ final class FundingWorkAction
 
     public function detail(Request $request, Response $response, array $args): Response
     {
-        return $this->read($request, $response, fn(int $s) => $this->service->detail($s, (int) $args['id'], (int) $args['sid'], $this->page($request)));
+        return $this->read($request, $response, fn(int $s) => $this->service->detail($s, (int) $args['id'], (int) $args['sid'], $this->page($request), $this->query($request, 'costs') !== '0'));
     }
 
     public function costCandidates(Request $request, Response $response, array $args): Response

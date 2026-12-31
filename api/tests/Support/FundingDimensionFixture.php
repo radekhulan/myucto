@@ -63,6 +63,48 @@ trait FundingDimensionFixture
         $this->work = $this->c->get(FundingWorkService::class);
     }
 
+    /** Dotazy, které `$breaks` vybere, skončí v `$work` chybou databáze. @param \Closure(string):bool $breaks */
+    private function withBrokenQueries(\Closure $breaks, callable $work): void
+    {
+        $broken = new class($this->pdo, $breaks) extends \PDO {
+            public function __construct(private readonly \PDO $inner, private readonly \Closure $breaks) {}
+
+            public function prepare(string $query, array $options = []): \PDOStatement|false
+            {
+                if (($this->breaks)($query)) throw new \PDOException('Synthetic database error');
+                return $this->inner->prepare($query, $options);
+            }
+
+            public function query(string $query, ?int $fetchMode = null, mixed ...$args): \PDOStatement|false
+            {
+                return $fetchMode === null ? $this->inner->query($query) : $this->inner->query($query, $fetchMode, ...$args);
+            }
+
+            public function exec(string $statement): int|false
+            {
+                return $this->inner->exec($statement);
+            }
+
+            public function inTransaction(): bool
+            {
+                return $this->inner->inTransaction();
+            }
+
+            public function lastInsertId(?string $name = null): string|false
+            {
+                return $this->inner->lastInsertId($name);
+            }
+        };
+        $db = $this->c->get(Connection::class);
+        $property = new \ReflectionProperty(Connection::class, 'pdo');
+        $property->setValue($db, $broken);
+        try {
+            $work();
+        } finally {
+            $property->setValue($db, $this->pdo);
+        }
+    }
+
     private function closeFixture(): void
     {
         if (isset($this->pdo) && $this->pdo->inTransaction()) $this->pdo->rollBack();
@@ -194,12 +236,12 @@ trait FundingDimensionFixture
         return $this->work->detail($this->supplier, $this->periods[2026], $source);
     }
 
-    /** Souhrn zdroje; vždy ověří, že přehled, detail i proud skupin dají totéž. */
+    /** Souhrn zdroje; vždy ověří, že dávka přehledu, detail i proud skupin dají totéž. */
     private function outcome(int $source): array
     {
         $detail = $this->detail($source);
         $totals = $detail['totals'];
-        self::assertSame($totals, array_column($this->work->overview($this->supplier, $this->periods[2026])['sources'], 'totals', 'id')[$source]);
+        self::assertSame($totals, $this->work->sourceTotals($this->supplier, $this->periods[2026], [$source])['sources'][0]['totals']);
         if (!$detail['groups_more'] && $detail['allocations_page'] === 1) {
             foreach (['claimed_cents', 'action_cents'] as $field) self::assertSame($totals['dimension'][$field], array_sum(array_column($detail['groups'], $field)));
             $claims = iterator_to_array($this->claims()->claims([$source]), false);
