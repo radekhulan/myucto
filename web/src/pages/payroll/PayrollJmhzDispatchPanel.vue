@@ -613,7 +613,7 @@ function continueGateway(preview: PayrollJmhzPvpojPreview) {
                 @sent="(dispatched: boolean) => { if (dispatched) mobileKeySent(preview) }"
               />
               <a
-                :href="`/admin/databox?tab=outbox&outbox=${state(preview).isds!.outbox_id}`"
+                :href="`/admin/databox?tab=outbox&outbox=${state(preview).isds!.outbox_id}${environment === 'test' ? '&environment=test' : ''}`"
                 :class="[btnOutlineSm('neutral'), 'mt-3 inline-flex']"
                 data-test="jmhz-dispatch-open-outbox"
               >

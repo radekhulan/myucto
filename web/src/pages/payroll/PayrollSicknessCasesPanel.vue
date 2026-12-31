@@ -54,6 +54,7 @@ import {
   type PayrollSicknessDocumentKind,
   type PayrollSicknessDocumentStatus,
   type PayrollSicknessReadySubmission,
+  type PayrollSicknessSentSubmission,
   type PayrollSicknessTransferReason,
   type PayrollSicknessTransport,
   type PayrollSicknessWorkInterval,
@@ -156,6 +157,7 @@ const success = ref('')
 const transport = ref<PayrollSicknessTransport | null>(null)
 /** Připravená podání a jejich stav ve frontě, klíčované ID podání. */
 const readyBySubmission = ref<Record<number, PayrollSicknessReadySubmission>>({})
+const sentBySubmission = ref<Record<number, PayrollSicknessSentSubmission>>({})
 const dispatched = ref<Record<string, PayrollSicknessDispatched>>({})
 const gateways = ref<Record<string, GatewayStart>>({})
 const mobileKeySent = ref<Record<string, boolean>>({})
@@ -356,6 +358,9 @@ async function load(): Promise<void> {
     readyBySubmission.value = Object.fromEntries(
       result.ready_submissions.map(ready => [ready.submission_id, ready]),
     )
+    sentBySubmission.value = Object.fromEntries(
+      (result.dispatched_submissions ?? []).map(sent => [sent.submission_id, sent]),
+    )
   } catch (err) {
     // Stav zůstává NEZNÁMÝ, ne „nejde to": kdyby se `transport` po selhání
     // načtení tvářil jako `manual_upload`, přečetla by to účetní jako doložený
@@ -364,6 +369,7 @@ async function load(): Promise<void> {
     items.value = []
     transport.value = null
     readyBySubmission.value = {}
+    sentBySubmission.value = {}
     error.value = message(err)
   } finally {
     if (sequence === caseLoadSequence) loading.value = false
@@ -722,6 +728,26 @@ function readyFor(
   return id === null ? null : (readyBySubmission.value[id] ?? null)
 }
 
+function sentFor(
+  item: PayrollSicknessCase,
+  document: PayrollSicknessDocumentKind,
+): PayrollSicknessSentSubmission | null {
+  const id = submissionId(item, document)
+  return id === null ? null : (sentBySubmission.value[id] ?? null)
+}
+
+function outboxLink(outboxId: number | null): string {
+  const query = new URLSearchParams({ tab: 'outbox' })
+  if (outboxId !== null) query.set('outbox', String(outboxId))
+  if (environment.value === 'test') query.set('environment', 'test')
+  return `/admin/databox?${query.toString()}`
+}
+
+/** Výsledek z protokolu se vyplňuje až po odeslání, do té doby stojí sbalený. */
+function receiptExpected(item: PayrollSicknessCase, document: PayrollSicknessDocumentKind): boolean {
+  return sentFor(item, document) !== null || documentStatus(item, document) !== 'pending'
+}
+
 /**
  * Zařadí podání do fronty a hned navíže tou cestou, která je k dispozici:
  * u brány přesměrováním do perimetru ISDS, u Mobilního klíče tlačítkem
@@ -776,6 +802,7 @@ function continueGateway(key: string): void {
 
 function markMobileKeySent(key: string): void {
   mobileKeySent.value = { ...mobileKeySent.value, [key]: true }
+  void load()
 }
 
 /**
@@ -863,6 +890,12 @@ function documentStatusText(item: PayrollSicknessCase, document: PayrollSickness
     const reason = documentReceipt(item, document).reason
     return `${label}: ${t('payroll.sicknessCases.documentStatuses.rejected', { reason: reason ?? '' })}`
   }
+  const sent = sentFor(item, document)
+  if (status === 'pending' && sent !== null) {
+    return `${label}: ${t(`payroll.sicknessCases.documentStatuses.${sent.outbox_dispatch_state}`, {
+      date: formatDate(sent.outbox_delivered_at ?? sent.outbox_sent_at),
+    })}`
+  }
   if (status === 'pending' && submissionId(item, document) !== null) {
     return `${label}: ${t('payroll.sicknessCases.documentStatuses.prepared')}`
   }
@@ -887,6 +920,7 @@ function prepareDisabledReason(item: PayrollSicknessCase, document: PayrollSickn
   if (!canWrite.value) return t('payroll.sicknessCases.hints.readOnly')
   if (status === 'predecessor') return t('payroll.sicknessCases.hints.documentByPredecessor')
   if (status === 'accepted') return t('payroll.sicknessCases.hints.documentSettled')
+  if (sentFor(item, document) !== null) return t('payroll.sicknessCases.hints.alreadySent')
   return t('payroll.sicknessCases.hints.alreadyPrepared')
 }
 
@@ -964,6 +998,7 @@ function dispatchAction(
     key: `dispatch-${document}`,
     label: t(`payroll.sicknessCases.actions.dispatch${DOCUMENT_SUFFIX[document]}`),
     icon: 'send',
+    tier: 'primary',
     variant: 'primary',
     show: ready !== null && ready.outbox_id === null,
     disabled: !canWrite.value || dispatchingKey.value !== null,
@@ -984,14 +1019,15 @@ function actionsFor(item: PayrollSicknessCase): ActionItem[] {
   // Případ jde upravit, dokud není zrušený: vyřízené podání zamyká jen svoje
   // údaje (server to hlídá), HZUPN se po přijetí NEMPRI teprve doplňuje.
   const editable = item.status !== 'cancelled'
+  const sendable = documentsFor(item).some(document => readyFor(item, document)?.outbox_id === null)
 
   return [
     {
       key: 'edit',
       label: t('payroll.sicknessCases.actions.edit'),
       icon: 'edit',
-      tier: 'primary',
-      variant: 'primary',
+      tier: sendable ? 'secondary' : 'primary',
+      variant: sendable ? 'neutral' : 'primary',
       show: editable && editingId.value !== item.id,
       disabled: !canWrite.value,
       disabledReason: t('payroll.sicknessCases.hints.readOnly'),
@@ -1947,14 +1983,15 @@ onMounted(() => void load())
         -->
         <div v-else-if="item.status !== 'cancelled'" class="mt-3 space-y-3">
           <template v-for="document in documentsFor(item)" :key="document">
-            <div
+            <details
               v-if="!documentSettled(item, document) || item.correction || documentStatus(item, document) === 'predecessor'"
               class="rounded-lg border border-neutral-200 p-3"
+              :open="receiptExpected(item, document)"
               :data-test="`sickness-case-receipt-${item.id}-${document}`"
             >
-              <p class="mb-2 text-xs font-semibold uppercase text-neutral-500">
+              <summary class="cursor-pointer text-xs font-semibold uppercase text-neutral-500">
                 {{ t('payroll.sicknessCases.receipt.title', { document: t(`payroll.sicknessCases.documents.${document}`) }) }}
-              </p>
+              </summary>
               <p
                 v-if="documentStatus(item, document) === 'predecessor'"
                 class="text-xs text-neutral-500"
@@ -1962,7 +1999,7 @@ onMounted(() => void load())
               >
                 {{ t('payroll.sicknessCases.receipt.reopenHint', { document: t(`payroll.sicknessCases.documents.${document}`) }) }}
               </p>
-              <div v-else class="grid gap-3 md:grid-cols-2">
+              <div v-else class="mt-2 grid gap-3 md:grid-cols-2">
                 <label class="block text-sm">
                   <span class="mb-1 block text-neutral-700">{{ t('payroll.sicknessCases.acceptedOn') }}</span>
                   <DateInput
@@ -1985,11 +2022,24 @@ onMounted(() => void load())
                 {{ t('payroll.sicknessCases.receipt.predecessorHint') }}
               </p>
               <ActionBar class="mt-2" :actions="receiptActions(item, document)" />
-            </div>
+            </details>
           </template>
         </div>
 
         <ActionBar class="mt-3" :actions="actionsFor(item)" />
+
+        <template v-for="document in documentsFor(item)" :key="`sent-${document}`">
+          <p
+            v-if="documentStatus(item, document) === 'pending' && sentFor(item, document)"
+            class="mt-3 rounded-lg bg-info-50 p-3 text-xs text-info-800"
+            :data-test="`sickness-case-sent-${item.id}-${document}`"
+          >
+            {{ t('payroll.sicknessCases.dispatch.sent', { document: t(`payroll.sicknessCases.documents.${document}`) }) }}
+            <a :href="outboxLink(sentFor(item, document)!.outbox_id)" class="font-semibold underline">
+              {{ t('payroll.sicknessCases.dispatch.openOutbox') }}
+            </a>
+          </p>
+        </template>
 
         <!--
           Odesílací lišta připraveného podání. Právě jedna ze tří vět: appka
@@ -2018,7 +2068,7 @@ onMounted(() => void load())
               {{ t('payroll.sicknessCases.dispatch.inOutbox', {
                 id: readyFor(item, document)!.outbox_id,
               }) }}
-              <a href="/admin/databox?tab=outbox" class="font-semibold underline">
+              <a :href="outboxLink(readyFor(item, document)!.outbox_id)" class="font-semibold underline">
                 {{ t('payroll.sicknessCases.dispatch.openOutbox') }}
               </a>
             </p>

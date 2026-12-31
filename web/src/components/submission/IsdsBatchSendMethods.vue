@@ -55,6 +55,7 @@ const smsCode = ref('')
 const certificateConfirmed = ref(false)
 const savedAccess = useIsdsSavedAccess(() => props.environment, 'send', () => !single.value)
 const canUseSavedAccess = savedAccess.canUseSelected
+savedAccess.preferSaved(() => { if (method.value === 'mobile_key' && !busy.value) method.value = 'saved' })
 const methods = computed<Method[]>(() => {
   const items: Method[] = ['gateway', 'mobile_key', 'password', 'sms', 'certificate']
   if (savedAccess.state.choices.length || method.value === 'saved') items.splice(2, 0, 'saved')

@@ -15809,8 +15809,10 @@
         "cancelled": "Cancelled"
       },
       "documentStatuses": {
-        "pending": "not delivered",
-        "prepared": "prepared, not delivered",
+        "pending": "not filed yet",
+        "prepared": "prepared, not sent",
+        "sent": "sent {date}, awaiting result",
+        "delivered": "delivered to ČSSZ {date}, awaiting result",
         "accepted": "accepted by ČSSZ on {date}",
         "rejected": "rejected: {reason}",
         "predecessor": "filed by the previous program"
@@ -15866,6 +15868,7 @@
         "probableIncomeNoSuggestion": "The employment has no agreed monthly wage on the event date to base a suggestion on. Enter the amount manually.",
         "incapacityEndRequired": "The end-of-incapacity report can only be filed once the incapacity has ended. Fill in the end date.",
         "alreadyPrepared": "The submission is already prepared. Send it with Send via data box, or file a correction with the decision number.",
+        "alreadySent": "The submission has been sent. Once ČSSZ processes it, record the result from the report; file any change as a correction.",
         "documentSettled": "The submission is settled. It can only be prepared again as a correction (Corrective submission in the case editor).",
         "documentByPredecessor": "The previous payroll program filed this submission, so MyÚčto does not prepare it.",
         "receiptDateRequired": "Fill in the date the submission was delivered to the authority, from the protocol.",
@@ -15880,13 +15883,14 @@
           "hzupn": "HZUPN — sending via data box"
         },
         "transportGateway": "The app sends it: the submission is placed in the data box as a draft and you approve sending directly in ISDS.",
-        "transportMobileKey": "The app sends it, but only after you confirm the session with the Mobile Key on your phone.",
-        "transportManual": "The app prepares and addresses the submission; send it from your own data box — the company has no sending gateway enabled and no documented box for the Mobile Key. Then upload the delivery receipt to the submission queue.",
+        "transportMobileKey": "The app prepares, addresses and sends the submission. You choose how to sign in to the data box (saved access, Mobile Key, username and password or SMS) when sending.",
+        "transportManual": "The app prepares, addresses and sends the submission. You choose how to sign in to the data box (saved access, Mobile Key, username and password or SMS) when sending.",
         "transportUnknown": "The transport status could not be loaded, so nothing is claimed here about automatic sending. Reload the list.",
         "queued": "Submission queued (no. {id}).",
         "alreadyQueued": "The submission was already queued (no. {id}); no second one was created.",
         "inOutbox": "In the submission queue as no. {id}.",
         "openOutbox": "Open the submission queue",
+        "sent": "{document} was sent via the data box. The ČSSZ reply arrives in the data box; record its result above on this case.",
         "recipient": "Recipient: {name} ({id})",
         "senderIdent": "Sender file reference: {value}. When sending manually, copy it into the data box exactly — the reply is matched by it.",
         "continueGateway": "Continue in the data box"
@@ -30979,7 +30983,7 @@
     "all_months": "All months",
     "all_years": "All years",
     "clear": "Clear filter",
-    "count": "{count} records"
+    "count": "no records | 1 record | {count} records | {count} records"
   },
   "codebookTransfer": {
     "export": "Export XLSX",
@@ -42095,6 +42099,7 @@
       "personal": "Personal",
       "shared": "Shared",
       "confirm": "I confirm using mailbox {box}.",
+      "confirmHint": "Tick the data box confirmation before you continue.",
       "remember": "Remember for me in this company",
       "forget": "Forget access",
       "forgetConfirm": "Remove the saved sign-in for mailbox {box}?",

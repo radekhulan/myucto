@@ -2187,7 +2187,7 @@ function awaitsInboxProtocol(submission: PayrollJmhzDispatchedSubmission): boole
                 }) }}
               </p>
               <a
-                href="/admin/databox?tab=outbox&payroll=1"
+                :href="`/admin/databox?tab=outbox&payroll=1${requestEnvironment === 'test' ? '&environment=test' : ''}`"
                 :class="btnOutline('neutral')"
               >
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">

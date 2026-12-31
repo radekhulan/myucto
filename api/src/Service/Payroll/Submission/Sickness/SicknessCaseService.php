@@ -381,6 +381,12 @@ final readonly class SicknessCaseService
         if ($values['ossz_code'] === null) {
             $values['ossz_code'] = $this->defaultOsszCode($context);
         }
+        $recorded = $this->cases->recordedDeductions($supplierId, (int) $context['employee_id'], $incapacityFrom);
+        foreach ($recorded as $column => $value) {
+            if (!array_key_exists($column, $input)) {
+                $values[$column] = $value;
+            }
+        }
         $this->assertCaredDependant($supplierId, (int) $context['employee_id'], $values);
         $workDays = $this->workIntervals($input);
         $decisiveMonths = $this->decisiveMonthsInput($input);

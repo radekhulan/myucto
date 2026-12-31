@@ -128,6 +128,18 @@ describe('IsdsSendMethods', () => {
     expect(wrapper.emitted('sent')).toEqual([[true]])
   })
 
+  it('jediný uložený přístup rovnou předvolí, odeslat jde až po potvrzení', async () => {
+    m.choices.mockResolvedValue([{ id: 83, label: 'Kancelář', box_id: 'abcdefg', scope: 'shared', method: 'password' }])
+    const wrapper = mountMethods()
+    await flushPromises()
+
+    expect((wrapper.get('[data-test="isds-saved-access-select"]').element as HTMLSelectElement).value).toBe('83')
+    expect(wrapper.find('[data-test="isds-saved-access-confirm-hint"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="isds-send-saved-submit"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-test="isds-saved-access-confirm"]').setValue(true)
+    expect(wrapper.get('[data-test="isds-send-saved-submit"]').attributes('disabled')).toBeUndefined()
+  })
+
   it('sdílený přístup odešle pouze po potvrzení a pouze pod identifikátorem', async () => {
     m.choices.mockResolvedValue([{ id: 83, label: 'Kancelář', box_id: 'abcdefg', scope: 'shared', method: 'certificate' }])
     m.passwordSend.mockResolvedValue({ row: { id: 42 }, dispatched: true })

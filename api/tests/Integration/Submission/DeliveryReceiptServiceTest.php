@@ -826,6 +826,24 @@ final class DeliveryReceiptServiceTest extends TestCase
         self::assertSame('unverified', $submission['receipt_signature_status']);
     }
 
+    /** Čas odeslání se píše až po odpovědi ISDS, dodání proto bývá o vteřiny dřív. */
+    public function testReceiptDeliveredMomentsBeforeTheRecordedDispatchIsAttached(): void
+    {
+        $row = $this->sentSubmission();
+        $earlier = new \DateTimeImmutable('-5 seconds');
+        $this->transport->deliveryReceipt = $this->receiptFor($row, [
+            'delivery_time' => $earlier->format(\DateTimeInterface::ATOM),
+            'acceptance_time' => $earlier->modify('+1 second')->format(\DateTimeInterface::ATOM),
+        ]);
+
+        $result = $this->download((int) $row['id']);
+
+        self::assertSame(DeliveryReceiptService::STATUS_MATCHED, $result['status']);
+        $submission = $this->outbox->find($this->supplierId, (int) $row['id']);
+        self::assertNotNull($submission['receipt_document_id'] ?? null);
+        self::assertSame(['delivered', $row['sent_at']], [$submission['dispatch_state'], $submission['delivered_at']]);
+    }
+
     /**
      * Nedoručená zpráva dodejku ještě nemá. Je to STAV, u kterého se čeká —
      * ne chyba, kterou má kdo opravovat, a hlavně se u něj nesmí nic zapsat.

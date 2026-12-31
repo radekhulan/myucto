@@ -15809,8 +15809,10 @@
         "cancelled": "Zrušeno"
       },
       "documentStatuses": {
-        "pending": "nedoručeno",
-        "prepared": "připraveno, nedoručeno",
+        "pending": "zatím nepodáno",
+        "prepared": "připraveno, neodesláno",
+        "sent": "odesláno {date}, čeká na výsledek",
+        "delivered": "doručeno ČSSZ {date}, čeká na výsledek",
         "accepted": "přijato ČSSZ {date}",
         "rejected": "odmítnuto: {reason}",
         "predecessor": "podal předchozí program"
@@ -15866,6 +15868,7 @@
         "probableIncomeNoSuggestion": "Pracovní vztah nemá ke dni události sjednanou měsíční mzdu, ze které by šel návrh spočítat. Zadejte částku ručně.",
         "incapacityEndRequired": "Hlášení při ukončení pracovní neschopnosti se podává až po jejím skončení. Doplňte den skončení.",
         "alreadyPrepared": "Podání už je připravené. Odešlete ho tlačítkem Odeslat datovou schránkou, nebo podejte opravné podání s číslem rozhodnutí.",
+        "alreadySent": "Podání už odešlo. Až ho ČSSZ vyřídí, zapište výsledek z protokolu; změnu údajů podejte jako opravné podání.",
         "documentSettled": "Podání je vyřízené. Znovu ho připravíte jen jako opravné podání (Opravné podání v editoru případu).",
         "documentByPredecessor": "Toto podání podal předchozí mzdový program, MyÚčto ho nepřipravuje.",
         "receiptDateRequired": "Nejdřív doplňte den doručení podání ČSSZ z protokolu.",
@@ -15880,13 +15883,14 @@
           "hzupn": "HZUPN - odeslání datovou schránkou"
         },
         "transportGateway": "Odešle aplikace: podání vloží do datové schránky jako koncept a vy odeslání potvrdíte přímo v ISDS.",
-        "transportMobileKey": "Odešle aplikace, ale až po potvrzení relace Mobilním klíčem v telefonu.",
-        "transportManual": "Aplikace podání připraví a zaadresuje; odešlete ho ze své datové schránky - firma nemá zapnutou odesílací bránu ani doloženou schránku pro Mobilní klíč. Doručenku pak nahrajte do fronty podání.",
+        "transportMobileKey": "Aplikace podání připraví, zaadresuje a odešle. Způsob přihlášení k datové schránce (uložený přístup, Mobilní klíč, jméno a heslo nebo SMS) zvolíte při odeslání.",
+        "transportManual": "Aplikace podání připraví, zaadresuje a odešle. Způsob přihlášení k datové schránce (uložený přístup, Mobilní klíč, jméno a heslo nebo SMS) zvolíte při odeslání.",
         "transportUnknown": "Stav odesílací cesty se nepodařilo načíst, takže se tu netvrdí, jestli podání odejde samo. Načtěte seznam znovu.",
         "queued": "Podání zařazeno do fronty (č. {id}).",
         "alreadyQueued": "Podání už ve frontě bylo (č. {id}), druhé se nezaložilo.",
         "inOutbox": "Ve frontě podání jako č. {id}.",
         "openOutbox": "Otevřít frontu podání",
+        "sent": "{document} odešlo datovou schránkou. Odpověď ČSSZ přijde do datové schránky; její výsledek zapište nahoře u případu.",
         "recipient": "Adresát: {name} ({id})",
         "senderIdent": "Spisová značka odesílatele: {value}. V ručním režimu ji do datové schránky opište přesně - podle ní se dohledá odpověď ČSSZ.",
         "continueGateway": "Pokračovat v datové schránce"
@@ -30979,7 +30983,7 @@
     "all_months": "Všechny měsíce",
     "all_years": "Všechny roky",
     "clear": "Zrušit filtr",
-    "count": "{count} záznamů"
+    "count": "žádný záznam | 1 záznam | {count} záznamy | {count} záznamů"
   },
   "codebookTransfer": {
     "export": "Export XLSX",
@@ -42095,6 +42099,7 @@
       "personal": "Osobní",
       "shared": "Sdílený",
       "confirm": "Potvrzuji použití schránky {box}.",
+      "confirmHint": "Než budete pokračovat, zaškrtněte potvrzení schránky.",
       "remember": "Zapamatovat pro mě v této firmě",
       "forget": "Zapomenout přístup",
       "forgetConfirm": "Odebrat uložené přihlášení ke schránce {box}?",

@@ -957,7 +957,7 @@ final readonly class SubmissionOutboxService
             && (string) $row['dispatch_state'] !== DispatchState::Delivered->value
             && !$this->deliveredBeforeRecordedDispatch($row, $status->deliveredAt)
         ) {
-            $row = $this->outbox->markDelivered($supplierId, $id, $status->deliveredAt, $version);
+            $row = $this->outbox->markDelivered($supplierId, $id, self::notBeforeDispatch($row, $status->deliveredAt), $version);
             $version = (int) $row['row_version'];
             // Vlastní zápis až po doručení: povinnost se mění v jiné tabulce
             // a osu vyřízení tahle cesta nehýbe.
@@ -1462,6 +1462,22 @@ final readonly class SubmissionOutboxService
     {
         return IncomeTaxSubmissionGate::coversMessage($row) && $row['sent_at'] !== null
             && $deliveredAt->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s') < (string) $row['sent_at'];
+    }
+
+    /**
+     * Čas odeslání zapisujeme až po odpovědi ISDS, takže dodání bývá o vteřiny dřívější. Databáze takové pořadí
+     * nepřijme (CHECK `chk_submission_outbox_timeline`) a doručenka by nešla načíst. Přesný čas nese sama doručenka.
+     *
+     * @param array<string,mixed> $row
+     */
+    private static function notBeforeDispatch(array $row, \DateTimeImmutable $deliveredAt): \DateTimeImmutable
+    {
+        if ($row['sent_at'] === null) {
+            return $deliveredAt;
+        }
+        $sentAt = new \DateTimeImmutable((string) $row['sent_at'], new \DateTimeZone(date_default_timezone_get()));
+
+        return $deliveredAt < $sentAt ? $sentAt : $deliveredAt;
     }
 
     /** Souběh zámků u zprávy s přiznáním k dani z příjmů, u ostatních agend null. */

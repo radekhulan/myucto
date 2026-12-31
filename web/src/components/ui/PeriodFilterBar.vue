@@ -86,7 +86,7 @@ const selectClass = 'h-9 px-2 border border-neutral-300 rounded-md text-sm bg-su
     </button>
 
     <span v-if="total !== null" class="text-xs text-neutral-500" data-test="period-filter-count">
-      {{ t('period_filter.count', { count: total }) }}
+      {{ t('period_filter.count', { count: total }, total) }}
     </span>
   </div>
 </template>

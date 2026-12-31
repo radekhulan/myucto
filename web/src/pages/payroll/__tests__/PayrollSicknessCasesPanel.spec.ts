@@ -895,6 +895,24 @@ describe('PayrollSicknessCasesPanel', () => {
     expect(dispatch?.disabled).toBe(false)
   })
 
+  it('po odeslání ukáže stav z fronty a už nevybízí k dalšímu odeslání', async () => {
+    m.list.mockResolvedValue(listResponse(
+      [sicknessCase({ nempri_submission_id: 44 })],
+      { dispatched_submissions: [{
+        submission_id: 44, outbox_id: 8, outbox_dispatch_state: 'delivered',
+        outbox_sent_at: '2026-08-17 08:00:00', outbox_delivered_at: '2026-08-17 08:00:05',
+      }] },
+    ))
+    const wrapper = await mountPanel()
+
+    expect(wrapper.get('[data-test="sickness-case-documents-7"]').text()).toContain('documentStatuses.delivered')
+    expect(wrapper.get('[data-test="sickness-case-sent-7-nempri"] a').attributes('href')).toContain('outbox=8')
+    expect(actionsOf(wrapper, 'dispatch-nempri')?.show).toBe(false)
+    expect(actionsOf(wrapper, 'prepare-nempri')?.disabledReason).toContain('hints.alreadySent')
+    expect(wrapper.get('[data-test="sickness-case-receipt-7-nempri"]').attributes('open')).toBeDefined()
+    expect(wrapper.get('[data-test="sickness-case-receipt-7-hzupn"]').attributes('open')).toBeUndefined()
+  })
+
   it('nenabídne odeslání u případu, ze kterého se ještě nepřipravilo podání', async () => {
     const wrapper = await mountPanel()
 

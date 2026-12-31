@@ -93,6 +93,12 @@ final class PayrollSicknessCaseAction
                     $environment,
                     SicknessSubmissionService::DISPATCHABLE_AGENDA_CODES,
                 ),
+                'dispatched_submissions' => $this->attempts->listDispatchedSubmissions(
+                    $supplierId,
+                    $environment,
+                    SicknessSubmissionService::DISPATCHABLE_AGENDA_CODES,
+                    100,
+                ),
             ];
         });
     }
