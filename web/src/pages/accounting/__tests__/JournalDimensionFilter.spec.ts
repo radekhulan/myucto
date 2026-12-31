@@ -331,7 +331,7 @@ describe('Journal – soupiska dokladů', () => {
     await wrapper.get('[data-test="document-package-start"]').trigger('click')
     await flushPromises()
     expect(m.packageStart).toHaveBeenCalledWith(
-      { ...journalListFilterParams(listFilter as JournalFilters), line_account_from: '5', line_account_to: '5' }, false, false)
+      { ...journalListFilterParams(listFilter as JournalFilters), line_account_from: '5', line_account_to: '5' }, false, false, false)
     expect(m.packageStart.mock.calls[0][0]).toMatchObject({ dimension_value_id: '5', dimension_descendants: 0, q: '518' })
     void [page, sort_key, sort_dir, include_vat_breakdown, include_posting_accounts, include_dimensions, include_notes, include_documents]
 
