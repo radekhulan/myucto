@@ -103,7 +103,8 @@ function saveBranding(silent = false) {
     return
   }
   savePatch({ email_branding_enabled: supplier.value.email_branding_enabled,
-    email_accent_color: supplier.value.email_accent_color, pdf_logo_show_name: supplier.value.pdf_logo_show_name }, silent)
+    email_accent_color: supplier.value.email_accent_color, pdf_logo_show_name: supplier.value.pdf_logo_show_name,
+    email_logo_show_name: supplier.value.email_logo_show_name }, silent)
 }
 
 function changePdf(patch: Partial<OperationalBrandingSettings>) {
@@ -241,7 +242,18 @@ onBeforeUnmount(() => { active = false; invalidate() })
               <span class="text-sm text-neutral-700">{{ t('settings.branding_logo_show_name') }}</span>
             </label>
             <p class="text-xs text-neutral-500 mt-1">{{ t('settings.branding_logo_show_name_hint') }}</p>
-
+            <label class="inline-flex items-center gap-2 mt-3 cursor-pointer">
+              <input
+                v-model="supplier.email_logo_show_name"
+                @change="savePatch({ email_logo_show_name: supplier.email_logo_show_name })"
+                data-test="branding-email-show-name"
+                type="checkbox"
+                :disabled="!supplier.email_branding_enabled || !supplier.has_email_logo"
+                class="h-4 w-4 accent-primary-600 disabled:opacity-50"
+              />
+              <span class="text-sm text-neutral-700">{{ t('settings.branding_email_show_name') }}</span>
+            </label>
+            <p class="text-xs text-neutral-500 mt-1">{{ t('settings.branding_email_show_name_hint') }}</p>
           </div>
 
           <div>

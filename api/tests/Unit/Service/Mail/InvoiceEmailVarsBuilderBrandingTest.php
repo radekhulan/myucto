@@ -25,6 +25,7 @@ final class InvoiceEmailVarsBuilderBrandingTest extends TestCase
                 branding_profiles_enabled INTEGER NOT NULL,
                 email_branding_enabled INTEGER NOT NULL,
                 email_accent_color TEXT NULL,
+                email_logo_show_name INTEGER NOT NULL DEFAULT 1,
                 logo_path TEXT NULL
             )'
         );
@@ -186,6 +187,7 @@ final class InvoiceEmailVarsBuilderBrandingTest extends TestCase
                 branding_profiles_enabled INTEGER NOT NULL,
                 email_branding_enabled INTEGER NOT NULL,
                 email_accent_color TEXT NULL,
+                email_logo_show_name INTEGER NOT NULL DEFAULT 1,
                 logo_path TEXT NULL
             )'
         );
@@ -204,6 +206,7 @@ final class InvoiceEmailVarsBuilderBrandingTest extends TestCase
                 accent_color TEXT NULL,
                 branding_enabled INTEGER NOT NULL,
                 pdf_logo_show_name INTEGER NOT NULL,
+                email_logo_show_name INTEGER NOT NULL DEFAULT 1,
                 email_profile_id INTEGER NULL,
                 is_active INTEGER NOT NULL
             )'

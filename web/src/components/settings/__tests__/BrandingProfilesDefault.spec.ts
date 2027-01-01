@@ -5,6 +5,7 @@ const m = vi.hoisted(() => ({
   listBrandingProfiles: vi.fn(),
   listEmailProfiles: vi.fn().mockResolvedValue([]),
   clearDefaultBrandingProfile: vi.fn(),
+  updateBrandingProfile: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
 }))
@@ -57,5 +58,20 @@ describe('návrat k výchozí identitě dodavatele', () => {
     await flushPromises()
     expect(m.error).toHaveBeenCalledWith('Důvod')
     expect(wrapper.get(button).attributes('disabled')).toBeUndefined()
+  })
+})
+
+describe('název vedle loga v e-mailech', () => {
+  it('úprava profilu odešle vypnutou volbu', async () => {
+    m.listBrandingProfiles.mockResolvedValue([{ ...profile(false), email_logo_show_name: true }])
+    m.updateBrandingProfile.mockResolvedValue({})
+    const wrapper = await mountSettings()
+    await wrapper.findAll('button').find(item => item.text() === 'common.edit')!.trigger('click')
+    const toggle = wrapper.get('[data-test="branding-profile-email-show-name"]')
+    expect((toggle.element as HTMLInputElement).checked).toBe(true)
+    await toggle.setValue(false)
+    await wrapper.findAll('button').find(item => item.text() === 'common.save')!.trigger('click')
+    await flushPromises()
+    expect(m.updateBrandingProfile).toHaveBeenCalledWith(7, expect.objectContaining({ email_logo_show_name: false }), false)
   })
 })

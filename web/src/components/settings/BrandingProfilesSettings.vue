@@ -39,7 +39,7 @@ const supplierSummary = computed(() => {
 const emptyProfile = (): Partial<BrandingProfile> => ({
   name: '', display_name: null, tagline: null, email: null, reply_to: null,
   phone: null, web: null, email_footer: null, email_profile_id: null, accent_color: '#3B2D83',
-  branding_enabled: true, pdf_logo_show_name: true, is_active: true,
+  branding_enabled: true, pdf_logo_show_name: true, email_logo_show_name: true, is_active: true,
 })
 
 async function load() {
@@ -283,6 +283,7 @@ onMounted(() => { if (props.enabled) load() })
       <div class="mt-3 flex flex-wrap gap-4 text-sm">
         <label class="flex items-center gap-2"><input v-model="editing.branding_enabled" type="checkbox" />{{ t('settings.branding_profiles.branding_enabled') }}</label>
         <label class="flex items-center gap-2"><input v-model="editing.pdf_logo_show_name" type="checkbox" />{{ t('settings.branding_profiles.show_name') }}</label>
+        <label class="flex items-center gap-2"><input v-model="editing.email_logo_show_name" data-test="branding-profile-email-show-name" type="checkbox" />{{ t('settings.branding_profiles.show_name_email') }}</label>
         <label class="flex items-center gap-2"><input v-model="editing.is_active" type="checkbox" :disabled="editing.is_default" />{{ t('settings.branding_profiles.active') }}</label>
       </div>
       <div class="flex justify-end gap-2 mt-4">

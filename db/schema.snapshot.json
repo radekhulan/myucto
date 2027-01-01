@@ -1461,7 +1461,8 @@
         "2555_payroll_takeover_absence_correction_pending.sql",
         "2556_payroll_transport_attempt_release.sql",
         "2557_payroll_health_isds_formats.sql",
-        "2558_license_write_tokens_read_only.sql"
+        "2558_license_write_tokens_read_only.sql",
+        "2559_email_logo_show_name.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -4381,6 +4382,7 @@
                 "display_name": "varchar(190) NULL DEFAULT NULL",
                 "email": "varchar(190) NULL DEFAULT NULL",
                 "email_footer": "text NULL DEFAULT NULL",
+                "email_logo_show_name": "tinyint(1) NOT NULL DEFAULT 1",
                 "email_profile_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "id": "int(10) unsigned NOT NULL AUTO_INCREMENT",
                 "is_active": "tinyint(1) NOT NULL DEFAULT 1",
@@ -32106,6 +32108,7 @@
                 "email_accent_color": "varchar(7) NOT NULL DEFAULT '#3B2D83'",
                 "email_attach_isdoc": "tinyint(1) NOT NULL DEFAULT 0",
                 "email_branding_enabled": "tinyint(1) NOT NULL DEFAULT 1",
+                "email_logo_show_name": "tinyint(1) NOT NULL DEFAULT 1",
                 "embed_isdoc": "tinyint(1) NOT NULL DEFAULT 1",
                 "epo_taxpayer_code": "varchar(1) NULL DEFAULT NULL",
                 "fakturoid_access_token_enc": "text NULL DEFAULT NULL",

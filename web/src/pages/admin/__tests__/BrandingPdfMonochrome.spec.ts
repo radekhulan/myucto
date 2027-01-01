@@ -25,7 +25,7 @@ import Branding from '../Branding.vue'
 function supplier() {
   return {
     id: 3, company_name: 'Syntetická firma', display_name: null, email: null, phone: null, web: null, tagline: null,
-    email_branding_enabled: false, email_accent_color: '#3B2D83', pdf_logo_show_name: false,
+    email_branding_enabled: false, email_accent_color: '#3B2D83', pdf_logo_show_name: false, email_logo_show_name: true,
     invoice_pdf_monochrome: false, branding_profiles_enabled: false, logo_path: null, has_email_logo: false,
   }
 }
@@ -85,6 +85,23 @@ describe('úsporná černobílá faktura v Brandingu', () => {
     expect((wrapper.get('[data-testid="invoice-pdf-bank-always"]').element as HTMLInputElement).checked).toBe(true)
     wrapper.unmount()
   })
+  it('název vedle loga v e-mailu jde vypnout jen s nahraným logem a ukládá se sám', async () => {
+    m.getClientBranding.mockResolvedValue({ ...supplier(), email_branding_enabled: true })
+    let wrapper = await mountBranding(true)
+    expect(wrapper.get('[data-test="branding-email-show-name"]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+
+    m.getClientBranding.mockResolvedValue({ ...supplier(), email_branding_enabled: true, has_email_logo: true })
+    m.updateClientBranding.mockImplementation(async (payload: object) => ({ ...supplier(), ...payload }))
+    wrapper = await mountBranding(true)
+    const toggle = wrapper.get('[data-test="branding-email-show-name"]')
+    expect((toggle.element as HTMLInputElement).checked).toBe(true)
+    await toggle.setValue(false)
+    await flushPromises()
+    expect(m.updateClientBranding).toHaveBeenCalledWith({ email_logo_show_name: false }, 3)
+    wrapper.unmount()
+  })
+
   it('kompaktní položky ukládá úzkým endpointem a nesmaže pozdější volbu starou odpovědí', async () => {
     m.getClientBranding.mockResolvedValue(supplier())
     let finish!: (value: object) => void

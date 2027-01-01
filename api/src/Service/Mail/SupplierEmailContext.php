@@ -42,7 +42,7 @@ final class SupplierEmailContext
         $stmt = $this->db->pdo()->prepare(
             'SELECT s.id, s.company_name, s.display_name, s.tagline, s.street, s.city, s.zip,
                     s.email, s.phone, s.web,
-                    s.email_branding_enabled, s.email_accent_color, s.logo_path,
+                    s.email_branding_enabled, s.email_accent_color, s.email_logo_show_name, s.logo_path,
                     s.branding_profiles_enabled, s.default_branding_profile_id,
                     co.name_cs AS country
                FROM supplier s
@@ -105,6 +105,8 @@ final class SupplierEmailContext
                     'branding_profile_id' => $snap['branding_profile_id'] ?? null,
                     'email_branding_enabled' => (bool) ($snap['email_branding_enabled'] ?? false),
                     'email_accent_color' => $snap['email_accent_color'] ?? '#3B2D83',
+                    // Snapshot z doby před zavedením volby klíč nemá: název se tehdy zobrazoval vždy.
+                    'email_logo_show_name' => (bool) ($snap['email_logo_show_name'] ?? true),
                     'logo_path' => $snap['logo_path'] ?? null,
                     'email_profile_id' => $snap['email_profile_id'] ?? null,
                 ];
@@ -139,7 +141,8 @@ final class SupplierEmailContext
             $hasSnapshotProfile = !empty($row['branding_profile_id']);
             if (!$hasSnapshotProfile) {
                 $legacyStmt = $this->db->pdo()->prepare(
-                    'SELECT branding_profiles_enabled, email_branding_enabled, email_accent_color, logo_path
+                    'SELECT branding_profiles_enabled, email_branding_enabled, email_accent_color,
+                            email_logo_show_name, logo_path
                        FROM supplier WHERE id = ?'
                 );
                 $legacyStmt->execute([$sid]);
@@ -148,6 +151,7 @@ final class SupplierEmailContext
                 if ($legacy !== false) {
                     $row['email_branding_enabled'] = (bool) $legacy['email_branding_enabled'];
                     $row['email_accent_color'] = (string) ($legacy['email_accent_color'] ?: '#3B2D83');
+                    $row['email_logo_show_name'] = (bool) $legacy['email_logo_show_name'];
                     $row['logo_path'] = $legacy['logo_path'] ?: null;
                 }
 

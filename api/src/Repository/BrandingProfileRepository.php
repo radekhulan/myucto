@@ -11,7 +11,7 @@ final class BrandingProfileRepository
 {
     private const FIELDS = [
         'name', 'display_name', 'tagline', 'email', 'reply_to', 'phone', 'web',
-        'email_footer', 'accent_color', 'pdf_logo_show_name', 'is_active',
+        'email_footer', 'accent_color', 'pdf_logo_show_name', 'email_logo_show_name', 'is_active',
         'email_profile_id', 'branding_enabled',
     ];
 
@@ -94,14 +94,16 @@ final class BrandingProfileRepository
         $stmt = $this->db->pdo()->prepare(
             'INSERT INTO branding_profiles
                 (supplier_id, name, display_name, tagline, email, reply_to, phone, web,
-                 email_footer, accent_color, branding_enabled, pdf_logo_show_name, is_active, email_profile_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                 email_footer, accent_color, branding_enabled, pdf_logo_show_name,
+                 email_logo_show_name, is_active, email_profile_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $supplierId, $normalized['name'], $normalized['display_name'], $normalized['tagline'],
             $normalized['email'], $normalized['reply_to'], $normalized['phone'], $normalized['web'],
             $normalized['email_footer'], $normalized['accent_color'],
-            $normalized['branding_enabled'], $normalized['pdf_logo_show_name'], $normalized['is_active'],
+            $normalized['branding_enabled'], $normalized['pdf_logo_show_name'],
+            $normalized['email_logo_show_name'], $normalized['is_active'],
             $normalized['email_profile_id'],
         ]);
         return (int) $this->db->pdo()->lastInsertId();
@@ -237,7 +239,7 @@ final class BrandingProfileRepository
         foreach (self::FIELDS as $field) {
             $default = match ($field) {
                 'accent_color' => '#3B2D83',
-                'branding_enabled', 'pdf_logo_show_name', 'is_active' => true,
+                'branding_enabled', 'pdf_logo_show_name', 'email_logo_show_name', 'is_active' => true,
                 default => null,
             };
             $out[$field] = $this->normalizeValue($field, $data[$field] ?? $default);
@@ -247,7 +249,7 @@ final class BrandingProfileRepository
 
     private function normalizeValue(string $field, mixed $value): mixed
     {
-        if (in_array($field, ['branding_enabled', 'pdf_logo_show_name', 'is_active'], true)) return !empty($value) ? 1 : 0;
+        if (in_array($field, ['branding_enabled', 'pdf_logo_show_name', 'email_logo_show_name', 'is_active'], true)) return !empty($value) ? 1 : 0;
         if ($field === 'email_profile_id') return $value === null || $value === '' ? null : (int) $value;
         $value = trim((string) ($value ?? ''));
         if ($field === 'accent_color') return strtoupper($value ?: '#3B2D83');
@@ -260,6 +262,7 @@ final class BrandingProfileRepository
         $row['id'] = (int) $row['id'];
         $row['supplier_id'] = (int) $row['supplier_id'];
         $row['pdf_logo_show_name'] = (bool) $row['pdf_logo_show_name'];
+        $row['email_logo_show_name'] = (bool) $row['email_logo_show_name'];
         $row['branding_enabled'] = (bool) $row['branding_enabled'];
         $row['is_active'] = (bool) $row['is_active'];
         $row['is_default'] = (bool) ($row['is_default'] ?? false);

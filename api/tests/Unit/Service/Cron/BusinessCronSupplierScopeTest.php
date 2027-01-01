@@ -61,8 +61,8 @@ final class BusinessCronSupplierScopeTest extends TestCase
         $pdo->createFunction('GET_LOCK', static fn (string $name, int $timeout): int => 1);
         $pdo->createFunction('RELEASE_LOCK', static fn (string $name): int => 1);
         $pdo->createFunction('IF', static fn ($condition, $yes, $no) => $condition ? $yes : $no);
-        $pdo->exec('CREATE TABLE supplier (id INTEGER PRIMARY KEY, payment_thanks_enabled INTEGER, payment_thanks_auto_send INTEGER, payment_thanks_attach_paid_pdf INTEGER, payment_thanks_max_age_days INTEGER, branding_profiles_enabled INTEGER, email_branding_enabled INTEGER, email_accent_color TEXT, logo_path TEXT)');
-        $pdo->exec("INSERT INTO supplier VALUES (1,0,0,0,0,0,0,'#000000',NULL),(2,1,1,0,0,0,0,'#223344',NULL)");
+        $pdo->exec('CREATE TABLE supplier (id INTEGER PRIMARY KEY, payment_thanks_enabled INTEGER, payment_thanks_auto_send INTEGER, payment_thanks_attach_paid_pdf INTEGER, payment_thanks_max_age_days INTEGER, branding_profiles_enabled INTEGER, email_branding_enabled INTEGER, email_accent_color TEXT, email_logo_show_name INTEGER NOT NULL DEFAULT 1, logo_path TEXT)');
+        $pdo->exec("INSERT INTO supplier VALUES (1,0,0,0,0,0,0,'#000000',1,NULL),(2,1,1,0,0,0,0,'#223344',1,NULL)");
         $pdo->exec('CREATE TABLE invoices (id INTEGER PRIMARY KEY, supplier_id INTEGER, payment_thanks_sent_at TEXT, payment_thanks_sent_to TEXT, payment_thanks_suppressed_at TEXT)');
         $pdo->exec('INSERT INTO invoices (id,supplier_id) VALUES (101,1),(202,2)');
         $pdo->exec('CREATE TABLE mail_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, not_before TEXT, status TEXT, attempts INTEGER, template TEXT, locale TEXT, recipients INTEGER, defer_reason TEXT, payload TEXT, sent_at TEXT, last_error TEXT)');

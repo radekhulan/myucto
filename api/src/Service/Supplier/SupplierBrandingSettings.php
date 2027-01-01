@@ -16,6 +16,7 @@ final class SupplierBrandingSettings
         'email_branding_enabled',
         'email_accent_color',
         'pdf_logo_show_name',
+        'email_logo_show_name',
         'invoice_pdf_monochrome',
         'branding_profiles_enabled',
         'invoice_pdf_compact_items',
