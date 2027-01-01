@@ -4,9 +4,9 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 // Telefon: stav a řazení opakovaných faktur jsou za tlačítkem „Filtry"; hledání
 // zůstává vidět. Jen `max-md:` třídy, desktop beze změny.
 
-const m = vi.hoisted(() => ({ tagsEnabled: false }))
+const m = vi.hoisted(() => ({ tagsEnabled: false, automation: {} as Record<string, boolean> }))
 const tpl = { id: 1, name: 'Hosting', status: 'active', client_name: 'Syntetický klient', items: [], tags: [{ id: 3, name: 'Servis' }] }
-vi.mock('@/api/recurring', () => ({ recurringApi: { list: async () => ({ data: [tpl], meta: { total: 1, page: 1, pages: 1 } }) } }))
+vi.mock('@/api/recurring', () => ({ recurringApi: { list: async () => ({ data: [{ ...tpl, ...m.automation }], meta: { total: 1, page: 1, pages: 1 } }) } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => true }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { tags_enabled: m.tagsEnabled } }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
@@ -53,5 +53,20 @@ it('se zapnutými štítky má seznam filtr i štítky u šablon', async () => {
   await flushPromises()
   expect(wrapper.findComponent(EntityTagFilter).exists()).toBe(true)
   expect(wrapper.text()).toContain('Servis')
+  wrapper.unmount()
+})
+
+it.each([
+  [{ auto_issue: false, auto_send_email: false }, 'draft'],
+  [{ auto_issue: false, auto_send_email: true }, 'draft'],
+  [{ auto_issue: true, auto_send_email: false }, 'issue'],
+  [{ auto_issue: true, auto_send_email: true }, 'send'],
+])('seznam ukazuje, co se s vygenerovanou fakturou stane (%o)', async (flags, state) => {
+  m.automation = flags
+  const wrapper = shallowMount(RecurringList)
+  await flushPromises()
+  const badges = wrapper.findAll('[data-test="recurring-automation"]')
+  expect(badges).toHaveLength(2)
+  for (const badge of badges) expect(badge.text()).toBe(`recurring.automation.${state}`)
   wrapper.unmount()
 })

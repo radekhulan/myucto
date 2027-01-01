@@ -29548,6 +29548,15 @@
     "revenue_category_hint": "Fixed category for all invoices generated from this template. If not selected, the project default (or customer default) effective at issue time is used.",
     "increment_month": "Sync month in item descriptions to DUZP (e.g. „Hosting 03/2026\" → „Hosting 05/2026\" if DUZP falls in 5/2026)",
     "auto_issue": "Issue immediately after generating (assign invoice number)",
+    "automation": {
+      "label": "When generated",
+      "draft": "Draft only",
+      "issue": "Issued",
+      "send": "Issued and sent",
+      "draft_hint": "The invoice stays a draft, you issue and send it yourself.",
+      "issue_hint": "The invoice is issued right away, you send it to the client yourself.",
+      "send_hint": "The invoice is issued right away and e-mailed to the client."
+    },
     "auto_send_email": "Send to client by email after issuing",
     "auto_send_requires_issue": "Auto-send requires auto-issue.",
     "draft_open_mode": "When to create the draft",

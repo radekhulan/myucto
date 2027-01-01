@@ -451,6 +451,9 @@ nevytvoří, jen posune rozvrh na další měsíc.
 - **Vypršela** - příští termín překročil datum ukončení; cron i aplikace ji odmítají
   spustit, dokud datum ukončení nezvýšíte.
 
+Sloupec **Po vygenerování** v seznamu ukazuje, co se s fakturou stane: **Jen koncept**, **Vystaví se**, nebo
+**Vystaví se a odešle** klientovi e-mailem. Nastavení změníte úpravou šablony.
+
 V seznamu a na detailu šablony jsou tlačítka **Pozastavit / Obnovit**, **Vygenerovat
 teď** a **Vygenerovat koncept** (jednorázové ruční spuštění, užitečné pro testování
 i pro ruční vytvoření dokladu mimo rozvrh). Pole **Hledat** nad seznamem prochází

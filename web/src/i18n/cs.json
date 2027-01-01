@@ -29548,6 +29548,15 @@
     "revenue_category_hint": "Pevná kategorie pro všechny faktury z této šablony. Bez výběru se použije výchozí kategorie zakázky, případně zákazníka, platná v okamžiku vystavení.",
     "increment_month": "Synchronizovat měsíc v popiscích položek s DUZP (např. „Hosting 03/2026\" → „Hosting 05/2026\" pokud DUZP spadá do 5/2026)",
     "auto_issue": "Po vygenerování rovnou vystavit (přidělit číslo faktury)",
+    "automation": {
+      "label": "Po vygenerování",
+      "draft": "Jen koncept",
+      "issue": "Vystaví se",
+      "send": "Vystaví se a odešle",
+      "draft_hint": "Faktura zůstane jako koncept, vystavíte a odešlete ji sami.",
+      "issue_hint": "Faktura se rovnou vystaví, klientovi ji odešlete sami.",
+      "send_hint": "Faktura se rovnou vystaví a odešle klientovi e-mailem."
+    },
     "auto_send_email": "Po vystavení rovnou odeslat klientovi e-mailem",
     "auto_send_requires_issue": "Automatické odeslání vyžaduje automatické vystavení.",
     "draft_open_mode": "Kdy vytvořit koncept",

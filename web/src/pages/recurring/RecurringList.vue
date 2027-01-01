@@ -117,6 +117,18 @@ function statusBadgeClass(s: RecurringStatus) {
   }[s]
 }
 
+/** Co se stane s vygenerovanou fakturou; odeslání bez vystavení neexistuje. */
+function automation(tpl: RecurringTemplate): 'draft' | 'issue' | 'send' {
+  if (!tpl.auto_issue) return 'draft'
+  return tpl.auto_send_email ? 'send' : 'issue'
+}
+
+const AUTOMATION_CLASS = {
+  draft: 'bg-neutral-100 text-neutral-600 border-neutral-200',
+  issue: 'bg-primary-50 text-primary-700 border-primary-200',
+  send: 'bg-success-50 text-success-700 border-success-200',
+}
+
 function freqLabel(f: string): string {
   return t(`recurring.frequency_${f}`)
 }
@@ -270,6 +282,7 @@ function gotoDetail(id: number, e?: MouseEvent) {
               <th class="px-4 py-2.5 text-left font-medium">{{ t('recurring.client') }}</th>
               <th class="px-4 py-2.5 text-left font-medium">{{ t('recurring.frequency') }}</th>
               <th class="px-4 py-2.5 text-left font-medium">{{ t('recurring.next_run_date') }}</th>
+              <th class="px-4 py-2.5 text-left font-medium">{{ t('recurring.automation.label') }}</th>
               <th class="px-4 py-2.5 text-left font-medium">Status</th>
               <th class="px-4 py-2.5 text-right font-medium">{{ t('recurring.generated_invoices') }}</th>
               <th class="px-4 py-2.5 text-right font-medium">{{ t('recurring.amount') }}</th>
@@ -319,6 +332,12 @@ function gotoDetail(id: number, e?: MouseEvent) {
                 {{ formatDate(tpl.next_run_date) }}
                 <span v-if="tpl.last_run_date" class="block text-neutral-400">
                   {{ t('recurring.last_run_date') }}: {{ formatDate(tpl.last_run_date) }}
+                </span>
+              </td>
+              <td class="px-4 py-3">
+                <span data-test="recurring-automation" class="inline-block px-2 py-0.5 text-xs rounded border whitespace-nowrap"
+                  :class="AUTOMATION_CLASS[automation(tpl)]" :title="t('recurring.automation.' + automation(tpl) + '_hint')">
+                  {{ t('recurring.automation.' + automation(tpl)) }}
                 </span>
               </td>
               <td class="px-4 py-3">
@@ -385,6 +404,12 @@ function gotoDetail(id: number, e?: MouseEvent) {
               {{ tpl.client_company_name }}
             </RouterLink>
             <span v-if="tpl.project_name"> · {{ tpl.project_name }}</span>
+          </div>
+          <div class="mt-1">
+            <span data-test="recurring-automation" class="inline-block px-2 py-0.5 text-xs rounded border whitespace-nowrap"
+              :class="AUTOMATION_CLASS[automation(tpl)]" :title="t('recurring.automation.' + automation(tpl) + '_hint')">
+              {{ t('recurring.automation.' + automation(tpl)) }}
+            </span>
           </div>
           <div v-if="tpl.last_error" class="mt-1 text-xs text-danger-700 truncate" :title="tpl.last_error">
             ⚠ {{ t('recurring.last_error_badge') }}
