@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Accounting\Reports;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\SmallAssetRepository;
 use MyInvoice\Service\Accounting\Expense\ExpenseKind;
+use MyInvoice\Service\Accounting\Expense\PurchaseDiscountAllocation;
 use PDO;
 
 /**
@@ -201,8 +202,13 @@ final class SmallAssetReportService
      */
     private function expenseRows(int $supplierId, string $from, string $to): array
     {
+        // Řádek bez druhu výdaje, ke kterému existuje karta drobného majetku, je drobný majetek:
+        // zaúčtování mu druh dosadilo návrhem a náklad na 501.200 nese.
+        $kind = "COALESCE(pii.expense_kind, CASE WHEN EXISTS (SELECT 1 FROM small_assets sa
+                    WHERE sa.supplier_id = pi.supplier_id AND sa.purchase_invoice_item_id = pii.id
+                      AND sa.asset_kind = 'tangible') THEN 'small_asset' END)";
         $stmt = $this->db->pdo()->prepare(
-            'SELECT pii.expense_kind,
+            'SELECT ' . $kind . ' AS expense_kind,
                     pii.id AS item_id,
                     COALESCE(pi.tax_date, pi.issue_date) AS doc_date,
                     pi.id AS purchase_invoice_id,
@@ -220,12 +226,12 @@ final class SmallAssetReportService
                LEFT JOIN currencies cur ON cur.id = pi.currency_id
                LEFT JOIN clients c ON c.id = pi.vendor_id AND c.supplier_id = pi.supplier_id
               WHERE pi.supplier_id = ?
-                AND pii.expense_kind IN (?, ?)
+                AND ' . $kind . ' IN (?, ?)
                 AND (pii.expense_account_code IS NULL OR pii.expense_account_code = \'\' OR pii.expense_account_code LIKE \'5%\')
                 AND pi.status NOT IN (\'cancelled\', \'draft\')
                 AND pi.document_kind NOT IN (\'advance\', \'tax_document\')
                 AND COALESCE(pi.tax_date, pi.issue_date) BETWEEN ? AND ?
-              ORDER BY pii.expense_kind, doc_date, pi.id, pii.order_index'
+              ORDER BY expense_kind, doc_date, pi.id, pii.order_index'
         );
         $stmt->execute([
             $supplierId,
@@ -235,7 +241,57 @@ final class SmallAssetReportService
             $to,
         ]);
 
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $this->applyDiscounts($supplierId, $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    /**
+     * Sleva na vlastním řádku snižuje základ zlevněné položky stejně jako v zaúčtování a v ceně
+     * karty ({@see PurchaseDiscountAllocation}), i když druh výdaje nemá. Bez toho rozpis nesl
+     * cenu před slevou a kontrola karet hlásila chybějící kartu.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @return list<array<string,mixed>>
+     */
+    private function applyDiscounts(int $supplierId, array $rows): array
+    {
+        $ids = array_values(array_unique(array_map('intval', array_column($rows, 'purchase_invoice_id'))));
+        $items = [];
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $in = implode(',', $chunk);
+            $stmt = $this->db->pdo()->query(
+                "SELECT purchase_invoice_id, id, description, total_without_vat, vat_rate_snapshot, expense_kind, expense_account_code
+                   FROM purchase_invoice_items
+                  WHERE purchase_invoice_id IN ({$in})
+                    AND purchase_invoice_id IN (SELECT purchase_invoice_id FROM purchase_invoice_items
+                                                 WHERE purchase_invoice_id IN ({$in}) AND total_without_vat < 0)
+                  ORDER BY purchase_invoice_id, order_index, id"
+            );
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $item) {
+                $items[(int) $item['purchase_invoice_id']][] = $item;
+            }
+        }
+        $nets = [];
+        foreach ($items as $invoiceId => $invoiceItems) {
+            if (array_filter($invoiceItems, static fn (array $i): bool => (float) $i['total_without_vat'] < 0
+                && PurchaseDiscountAllocation::isDiscountDescription((string) $i['description'])) !== []) {
+                $nets[$invoiceId] = PurchaseDiscountAllocation::netsAfterDiscounts(
+                    PurchaseDiscountAllocation::withReturns($this->db->pdo(), $supplierId, $invoiceId, $invoiceItems),
+                );
+            }
+        }
+        $out = [];
+        foreach ($rows as $row) {
+            $net = $nets[(int) $row['purchase_invoice_id']] ?? null;
+            if ($net !== null) {
+                // Rozpuštěný slevový řádek v rozpisu zmizí, jeho částku nesou zlevněné položky.
+                if (!isset($net[(int) $row['item_id']])) {
+                    continue;
+                }
+                $row['total_without_vat'] = $net[(int) $row['item_id']];
+            }
+            $out[] = $row;
+        }
+        return $out;
     }
 
     /** @param list<array<string,mixed>> $rows */

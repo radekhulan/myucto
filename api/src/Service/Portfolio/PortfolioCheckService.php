@@ -43,6 +43,8 @@ final class PortfolioCheckService
         'unposted_purchases',
         'paid_invoices_open_saldo',
         'paid_purchases_open_saldo',
+        'invoices_overpaid',
+        'purchases_overpaid',
         'settled_but_unpaid',
         'cancelled_with_entry',
         // Daně a měna.

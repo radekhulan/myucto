@@ -2355,7 +2355,7 @@ export interface SaldoItem {
   remaining_czk: number
   days_overdue: number
   /** advance_pending = záloha zaplacená na saldokontní účet, čeká na konečnou fakturu. */
-  kind?: 'document' | 'advance_pending'
+  kind?: 'document' | 'advance_pending' | 'overpaid'
   label?: string | null
   /** Přijatá (poskytnutá) platba zálohy — u advance_pending místo booked_czk. */
   advance_payment_czk?: number | null

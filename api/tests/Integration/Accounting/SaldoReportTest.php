@@ -1194,6 +1194,67 @@ final class SaldoReportTest extends TestCase
 
     // ── helpers ──────────────────────────────────────────────────────────────
 
+    public function testOverpaidPurchaseIsShownAsNegativeItemAndConfrontationMatches(): void
+    {
+        $vendor = $this->client('Dodavatel reklamy');
+        $twice = $this->purchaseInvoice($vendor, 373.0, self::YEAR . '-06-01', self::YEAR . '-06-01');
+        $open = $this->purchaseInvoice($vendor, 373.0, self::YEAR . '-06-02', self::YEAR . '-06-02');
+        foreach ([$twice, $open] as $id) {
+            $this->postPurchase($id, [self::l('518', 'debit', 373), self::l('321', 'credit', 373)], self::YEAR . '-06-02');
+        }
+        foreach ([self::YEAR . '-06-05', self::YEAR . '-06-20'] as $date) {
+            $this->posting->postDocument($this->supplierId, 'bank', $this->bankPayment($twice, 373.0, $date),
+                [self::l('321', 'debit', 373), self::l('221', 'credit', 373)],
+                ['entry_date' => $date, 'posted_by' => $this->userId, 'user_id' => $this->userId]);
+        }
+
+        $acc = $this->accBlock($this->saldo->build($this->supplierId, $this->periodId, self::YEAR . '-06-30', '321'), '321');
+        $items = array_column($this->partner($acc, $vendor)['items'], null, 'doc_id');
+        self::assertSame('overpaid', $items[$twice]['kind']);
+        self::assertSame(-37300, self::cents($items[$twice]['remaining_czk']));
+        self::assertSame(74600, self::cents($items[$twice]['paid_czk']));
+        self::assertSame(0, $items[$twice]['days_overdue']);
+        self::assertFalse($items[$twice]['settleable']);
+        self::assertSame(37300, self::cents($items[$open]['remaining_czk']));
+        self::assertTrue($acc['matches'], 'Přeplatek a neuhrazená faktura dají dohromady zůstatek hlavní knihy.');
+
+        // Před druhou platbou je faktura prostě uhrazená.
+        $earlier = $this->accBlock($this->saldo->build($this->supplierId, $this->periodId, self::YEAR . '-06-10', '321'), '321');
+        self::assertSame([$open], array_column($this->partner($earlier, $vendor)['items'], 'doc_id'));
+        self::assertTrue($earlier['matches']);
+    }
+
+    public function testUnpostedSecondPaymentDoesNotCreateOverpaidItem(): void
+    {
+        $vendor = $this->client('Dodavatel s nezaúčtovanou platbou');
+        $id = $this->purchaseInvoice($vendor, 500.0, self::YEAR . '-06-01', self::YEAR . '-06-01');
+        $this->postPurchase($id, [self::l('518', 'debit', 500), self::l('321', 'credit', 500)], self::YEAR . '-06-01');
+        $this->posting->postDocument($this->supplierId, 'bank', $this->bankPayment($id, 500.0, self::YEAR . '-06-05'),
+            [self::l('321', 'debit', 500), self::l('221', 'credit', 500)],
+            ['entry_date' => self::YEAR . '-06-05', 'posted_by' => $this->userId, 'user_id' => $this->userId]);
+        $this->bankPayment($id, 500.0, self::YEAR . '-06-06');
+
+        $acc = $this->accBlock($this->saldo->build($this->supplierId, $this->periodId, self::YEAR . '-06-30', '321'), '321');
+        self::assertNull($this->partner($acc, $vendor));
+    }
+
+    public function testOverpaidIssuedInvoiceIsShownAsNegativeItem(): void
+    {
+        $client = $this->client('Odběratel platící dvakrát');
+        $id = $this->invoice($client, 1000.0, self::YEAR . '-06-01', self::YEAR . '-06-10');
+        $this->postInvoice($id, [self::l('311', 'debit', 1000), self::l('602', 'credit', 1000)], self::YEAR . '-06-01');
+        foreach ([self::YEAR . '-06-05', self::YEAR . '-06-06'] as $date) {
+            $this->posting->postDocument($this->supplierId, 'bank', $this->bankInvoicePayment($id, 1000.0, $date),
+                [self::l('221', 'debit', 1000), self::l('311', 'credit', 1000)],
+                ['entry_date' => $date, 'posted_by' => $this->userId, 'user_id' => $this->userId]);
+        }
+
+        $acc = $this->accBlock($this->saldo->build($this->supplierId, $this->periodId, self::YEAR . '-06-30', '311'), '311');
+        $item = $this->partner($acc, $client)['items'][0];
+        self::assertSame(['overpaid', -100000], [$item['kind'], self::cents($item['remaining_czk'])]);
+        self::assertTrue($acc['matches']);
+    }
+
     private function client(string $name, ?int $supplierId = null): int
     {
         $sid = $supplierId ?? $this->supplierId;

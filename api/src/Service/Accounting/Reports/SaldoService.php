@@ -260,6 +260,17 @@ final class SaldoService
         // O jeden řádek víc, než smí projít — přetečení se pozná, aniž by se celý
         // (potenciálně milionový) seznam musel načíst do paměti.
         $rawItems = $this->saldo->openItems($supplierId, $acc['id'], $asOf, $acc['code'], max(1, $budget) + 1, $partnerId, withOverdrawnAdvances: true);
+        // Přeplacené faktury vysvětlují rozdíl proti hlavní knize. Když účet sedí i bez nich, přebytek
+        // už vyrovnal jiný zápis a položka by rozdíl naopak vyrobila.
+        $explained = $partnerId === null && self::cents($signed) === array_sum(array_map(
+            static fn (array $it): int => self::cents(SaldoRepository::settlementAmounts(
+                (float) $it['booked_signed'], (float) $it['paid_ratio'], (float) ($it['fx_remaining'] ?? 0.0), (float) ($it['fx_booked'] ?? 0.0),
+            )['remaining']),
+            $rawItems,
+        ));
+        if (!$explained && !isset(AdvanceDeductionService::ACCOUNTS[$acc['code']])) {
+            $rawItems = [...$rawItems, ...$this->saldo->overpaidItems($supplierId, $acc['id'], $asOf, $partnerId)];
+        }
 
         /** @var array<int, array{partner_id:int, partner_name:string, total_remaining:float, items:list<array<string,mixed>>}> $byPartner */
         $byPartner = [];
@@ -298,7 +309,7 @@ final class SaldoService
             $daysOverdue = 0;
             // Záloha čekající na vyúčtování není pohledávka po splatnosti — splatnost proformy
             // už proběhla úhradou.
-            if (!$advancePending && $it['due_date'] !== '' && $asOf > $it['due_date']) {
+            if (!$advancePending && $kind !== 'overpaid' && $it['due_date'] !== '' && $asOf > $it['due_date']) {
                 $daysOverdue = (int) (new \DateTimeImmutable($it['due_date']))->diff(new \DateTimeImmutable($asOf))->days;
             }
             $pid = $it['partner_id'];
@@ -328,7 +339,7 @@ final class SaldoService
                 // nevznikla konečná faktura. Čísla nahoře drží znaménko kvůli součtu = HK;
                 // pro čtení je tu přijatá/poskytnutá platba a daň z daňového dokladu k platbě.
                 'kind'          => $kind,
-                'label'         => $advancePending ? self::advancePendingLabel($normalSide) : null,
+                'label'         => $advancePending ? self::advancePendingLabel($normalSide) : ($kind === 'overpaid' ? 'Přeplaceno' : null),
                 'advance_payment_czk' => $advancePending ? abs($bookedNative) : null,
                 'advance_vat_czk'     => $advancePending ? abs($paidNative) : null,
                 'tax_document_id'     => $advancePending ? ($it['tax_document_id'] ?? null) : null,

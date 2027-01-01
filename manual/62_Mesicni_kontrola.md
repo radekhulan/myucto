@@ -165,6 +165,7 @@ Kontrola porovnává evidenční stav dokladu, platební vazby a deník:
 
 - zaplacené vydané faktury s otevřeným saldem na 311,
 - zaplacené přijaté faktury s otevřeným saldem na 321,
+- vydané a přijaté faktury uhrazené vícekrát: úhrady převyšují částku faktury, platba zřejmě patří k jiné faktuře,
 - zaplacené proformy, které nemají inkaso na účtu přijatých záloh ani na 311,
 - zaplacené zálohové přijaté faktury bez úhrady na 314,
 - konečné přijaté faktury k záloze s daňovým dokladem k platbě, které zálohu neodečítají

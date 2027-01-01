@@ -1317,7 +1317,7 @@ final class ReportXlsxExporter
     private function saldoItemCells(array $it, string $docNo): array
     {
         if (($it['kind'] ?? 'document') !== 'advance_pending') {
-            return [$docNo, (float) ($it['booked_czk'] ?? 0), (float) ($it['paid_czk'] ?? 0)];
+            return [$docNo . (($it['kind'] ?? '') === 'overpaid' ? ' - přeplaceno' : ''), (float) ($it['booked_czk'] ?? 0), (float) ($it['paid_czk'] ?? 0)];
         }
         $vat = (float) ($it['advance_vat_czk'] ?? 0);
         $label = $docNo . ' — ' . (string) ($it['label'] ?? '');

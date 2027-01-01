@@ -1360,6 +1360,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
           <span class="text-xs px-2 py-0.5 rounded font-normal" :class="statusBadgeClass(invoice.status)">
             {{ t(`purchase_invoice.status.${invoice.status}`) }}
           </span>
+          <span v-if="invoice.overpaid" class="text-xs px-2 py-0.5 rounded font-normal bg-purple-50 text-purple-700 border border-purple-500/30" data-test="pi-overpaid">{{ t('purchase_invoice.overpaid_badge') }}</span>
           <ApprovalStatusBadge :status="approvalDisplayStatus ?? invoice.approval_status" />
           <span class="text-xs px-2 py-0.5 rounded font-normal bg-neutral-100 text-neutral-600">
             {{ t(`purchase_invoice.document_kind.${invoice.document_kind}`) }}
@@ -2168,7 +2169,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
             <template v-if="showPaymentSummary">
               <div data-density-value class="flex justify-between text-neutral-600" data-testid="pi-paid-amount"><dt>{{ t('purchase_invoice.payment_summary.paid') }}</dt><dd class="font-mono">{{ formatMoney(paidAmountDisplay, invoice.currency) }}</dd></div>
               <div class="flex justify-between font-semibold" data-testid="pi-remaining-amount"
-                :class="hasPaidShortfall ? 'text-warning-700' : (invoice.status !== 'paid' && (invoice.remaining_amount ?? 0) > 0.005 ? 'text-neutral-900' : 'text-neutral-500')">
+                :class="invoice.overpaid ? 'text-purple-700' : hasPaidShortfall ? 'text-warning-700' : (invoice.status !== 'paid' && (invoice.remaining_amount ?? 0) > 0.005 ? 'text-neutral-900' : 'text-neutral-500')">
                 <dt>{{ t('purchase_invoice.payment_summary.remaining') }}</dt>
                 <dd class="font-mono">{{ formatMoney(invoice.remaining_amount ?? 0, invoice.currency) }}</dd>
               </div>
@@ -2179,6 +2180,9 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
                   <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.coin" /></svg>
                   {{ t('purchase_invoice.payment_summary.settle_rest') }}
                 </button>
+              </div>
+              <div v-if="invoice.overpaid" class="rounded-md bg-purple-50 border border-purple-500/30 px-3 py-2 text-xs text-purple-700">
+                {{ t('purchase_invoice.payment_summary.overpaid_note') }}
               </div>
             </template>
             <!-- CZK přepočet (jen pokud faktura není CZK + má exchange_rate) -->

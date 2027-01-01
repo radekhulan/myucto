@@ -501,6 +501,8 @@ export interface PurchaseInvoice {
   remaining_amount?: number
   /** Uhrazeno s rozdílem: stav paid, ale zbytek po úhradách je vyšší než 1 Kč. */
   paid_shortfall?: boolean
+  /** Evidované úhrady převyšují částku k úhradě (dvě platby na jedné faktuře). */
+  overpaid?: boolean
   // Multi-currency platba (USD faktura placená z CZK účtu)
   payment_currency_id: number | null
   payment_currency: string | null
@@ -735,6 +737,7 @@ export interface PurchaseInvoiceListItem {
   remaining_amount?: number
   /** Uhrazeno s rozdílem: stav paid, ale zbytek po úhradách je vyšší než 1 Kč. */
   paid_shortfall?: boolean
+  overpaid?: boolean
   status: PurchaseInvoiceStatus
   approval_status?: PurchaseApprovalStatus
   approval_workflow_status?: PurchaseApprovalStatus | 'blocked' | 'returned'

@@ -119,7 +119,8 @@ final class PurchaseInvoiceRepository
                     prj.name AS project_name, prj.project_number AS project_number,
                     (' . PurchaseSettledExpr::paidAmount('pi') . ') AS paid_amount,
                     (' . PurchaseSettledExpr::remainingAmount('pi') . ') AS remaining_amount,
-                    ' . PurchaseSettledExpr::paidShortfallCondition('pi', 'cur.code') . ' AS paid_shortfall
+                    ' . PurchaseSettledExpr::paidShortfallCondition('pi', 'cur.code') . ' AS paid_shortfall,
+                    ' . PurchaseSettledExpr::overpaidCondition('pi', 'cur.code') . ' AS overpaid
                FROM purchase_invoices pi
                JOIN clients c        ON c.id   = pi.vendor_id
                JOIN currencies cur   ON cur.id = pi.currency_id
@@ -1803,6 +1804,7 @@ final class PurchaseInvoiceRepository
                        (" . PurchaseSettledExpr::paidAmount('pi') . ") AS paid_amount,
                        (" . PurchaseSettledExpr::remainingAmount('pi') . ") AS remaining_amount,
                        " . PurchaseSettledExpr::paidShortfallCondition('pi', 'cur.code') . " AS paid_shortfall,
+                       " . PurchaseSettledExpr::overpaidCondition('pi', 'cur.code') . " AS overpaid,
                        pi.payment_ordered_at,
                        pi.payment_registry_check, pi.payment_account_number, pi.payment_bank_code, pi.payment_iban,
                        pi.status, pi.booked_at, pi.paid_at, pi.cancelled_at, pi.approval_status,
@@ -5465,8 +5467,10 @@ final class PurchaseInvoiceRepository
         foreach (['paid_amount', 'remaining_amount'] as $f) {
             if (array_key_exists($f, $row) && $row[$f] !== null) $row[$f] = round((float) $row[$f], 2);
         }
-        if (array_key_exists('paid_shortfall', $row)) {
-            $row['paid_shortfall'] = (bool) $row['paid_shortfall'];
+        foreach (['paid_shortfall', 'overpaid'] as $f) {
+            if (array_key_exists($f, $row)) {
+                $row[$f] = (bool) $row[$f];
+            }
         }
         // Decode JSON snapshots (DB column je longtext, ne JSON type)
         foreach (['vendor_snapshot', 'own_snapshot'] as $f) {

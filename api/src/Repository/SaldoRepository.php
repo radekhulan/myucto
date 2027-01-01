@@ -1328,6 +1328,124 @@ final class SaldoRepository
     }
 
     /**
+     * Přeplacené doklady účtu k asOf: evidované úhrady převyšují částku dokladu o víc než korunu
+     * (faktura spárovaná se dvěma platbami). {@see openItems()} je nevrací, poměr úhrady končí na 1
+     * a doklad vypadá vyrovnaný, zatímco hlavní kniha přebytek nese a konfrontace hlásí rozdíl.
+     * `paid_ratio` je tu proto větší než 1 a zbytek vyjde záporně.
+     *
+     * Jen pro sestavu saldokonta: upomínky, zápočty ani vyrovnání přeplatek jako otevřenou
+     * položku nečekají. Jen korunové doklady placené v korunách s úhradou zaúčtovanou na tomto
+     * účtu v plné výši; u cizí měny rozdíl často nese kurz, ne druhá platba.
+     *
+     * @return list<array<string,mixed>> tvar položky {@see openItems()} s `kind` = `overpaid`
+     */
+    public function overpaidItems(int $supplierId, int $accountId, string $asOf, ?int $partnerId = null): array
+    {
+        $out = [];
+        foreach (['invoice', 'purchase_invoice'] as $docType) {
+            $ids = $this->overpaidCandidates($supplierId, $accountId, $asOf, $docType, $partnerId);
+            if ($ids === []) {
+                continue;
+            }
+            foreach ($this->settlementComponentsBatch($supplierId, $docType, $accountId, $ids, $asOf) as $r) {
+                $advance = round((float) $r['advance_on_account'], 2);
+                $toPay = (float) $r['amount_to_pay'] + $advance;
+                $booked = round((float) $r['booked_signed'], 2);
+                if ($toPay < 0.005 || abs($booked) < 0.005) {
+                    continue;
+                }
+                $paid = $advance + ($docType === 'invoice'
+                    ? (float) $r['paid_as_of']
+                    : (float) $r['paid_from_matches'] + (float) $r['paid_from_cash']
+                        + (float) $r['settled_by_offsets']);
+                // Úhrada převzatá mimo evidenci a vyrovnání ručním zápisem se nesčítají: u převedených
+                // dokladů popisují tutéž platbu podruhé.
+                $ratio = $paid / $toPay;
+                if (abs($booked) * ($ratio - 1) <= self::SHORTFALL_TOLERANCE_CZK) {
+                    continue;
+                }
+                $out[] = [
+                    'doc_type'       => $docType,
+                    'doc_id'         => (int) $r['doc_id'],
+                    'doc_no'         => (string) $r['doc_no'],
+                    'issue_date'     => (string) $r['issue_date'],
+                    'due_date'       => (string) $r['due_date'],
+                    'status'         => (string) $r['status'],
+                    'partner_id'     => (int) $r['partner_id'],
+                    'partner_name'   => (string) $r['partner_name'],
+                    'currency_code'  => (string) $r['currency_code'],
+                    'booked_signed'  => $booked,
+                    'foreign_signed' => 0.0,
+                    'paid_ratio'     => $ratio,
+                    'kind'           => 'overpaid',
+                    'settleable'     => false,
+                ];
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Korunové doklady, jejichž bankovní úhrady zaúčtované k asOf na účtu převyšují částku
+     * dokladu. Pohyb se bere, jen když na účet dopadl celou přiřazenou částkou, a doklad
+     * s nezaúčtovanou úhradou se vynechá: přebytek by hlavní kniha neznala.
+     *
+     * @param 'invoice'|'purchase_invoice' $docType
+     * @return list<int>
+     */
+    private function overpaidCandidates(int $supplierId, int $accountId, string $asOf, string $docType, ?int $partnerId): array
+    {
+        [$table, $payments, $docColumn, $partnerColumn, $side] = $docType === 'invoice'
+            ? ['invoices', 'invoice_payments', 'invoice_id', 'client_id', 'credit']
+            : ['purchase_invoices', 'payment_matches', 'purchase_invoice_id', 'vendor_id', 'debit'];
+        $partner = $partnerId === null ? '' : " AND d.{$partnerColumn} = {$partnerId}";
+        $sources = "'bank', '" . CardSettlementService::SOURCE_SETTLEMENT . "'";
+        $sql = "WITH cand AS (
+                    SELECT p.{$docColumn} AS doc_id
+                      FROM {$payments} p
+                      JOIN {$table} d ON d.id = p.{$docColumn} AND d.supplier_id = p.supplier_id
+                      JOIN currencies cur ON cur.id = d.currency_id AND UPPER(cur.code) = 'CZK'
+                     WHERE p.supplier_id = {$supplierId} AND d.amount_to_pay > 0
+                       AND d.status NOT IN ('draft', 'cancelled'){$partner}
+                       AND NOT " . PurchaseSettledExpr::paidFromForeignAccount($payments, $docColumn, 'd') . "
+                     GROUP BY p.{$docColumn}, d.amount_to_pay
+                    HAVING COUNT(*) > 1 OR SUM(p.amount) > d.amount_to_pay + " . self::SHORTFALL_TOLERANCE_CZK . "
+                ), tx AS (
+                    SELECT p.{$docColumn} AS doc_id, p.bank_transaction_id, SUM(p.amount) AS amount,
+                           (SELECT SUM(a.amount) FROM {$payments} a
+                             WHERE a.supplier_id = {$supplierId} AND a.bank_transaction_id = p.bank_transaction_id
+                               AND a.{$docColumn} IS NOT NULL) AS allocated,
+                           (SELECT COALESCE(SUM(CASE WHEN l.side = '{$side}' THEN l.signed_amount ELSE -l.signed_amount END), 0)
+                              FROM journal_entries e
+                              JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
+                              JOIN chart_of_accounts ca ON ca.id = l.account_id
+                              LEFT JOIN journal_entries rev ON rev.id = e.reversed_by
+                             WHERE e.supplier_id = {$supplierId} AND e.source_type IN ({$sources})
+                               AND e.source_id = p.bank_transaction_id
+                               AND e.posted_at IS NOT NULL AND e.entry_date <= ?
+                               AND (e.reversed_by IS NULL OR rev.entry_date > ?)
+                               AND (ca.id = {$accountId} OR ca.parent_id = {$accountId})) AS on_account,
+                           (DATE(bt.posted_at) > ? OR EXISTS (SELECT 1 FROM journal_entries le
+                             WHERE le.supplier_id = {$supplierId} AND le.source_type IN ({$sources})
+                               AND le.source_id = p.bank_transaction_id AND le.posted_at IS NOT NULL
+                               AND le.reversed_by IS NULL AND le.entry_date > ?)) AS after_as_of
+                      FROM {$payments} p
+                      JOIN cand ON cand.doc_id = p.{$docColumn}
+                      JOIN bank_transactions bt ON bt.id = p.bank_transaction_id
+                     WHERE p.supplier_id = {$supplierId}
+                     GROUP BY p.{$docColumn}, p.bank_transaction_id, bt.posted_at
+                )
+                SELECT doc_id FROM tx
+                 GROUP BY doc_id
+                HAVING SUM(CASE WHEN after_as_of = 0 AND on_account < allocated - " . self::SHORTFALL_TOLERANCE_CZK . " THEN 1 ELSE 0 END) = 0
+                   AND SUM(CASE WHEN on_account > 0 THEN 1 ELSE 0 END) > 0
+                 ORDER BY doc_id";
+        $stmt = $this->db->pdo()->prepare($sql);
+        $stmt->execute([$asOf, $asOf, $asOf, $asOf]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /**
      * Otevřené položky jednoho dokladu s vlastním předpisem na účtu (vydaný nebo přijatý),
      * spočtené stejně jako sestava, ale jen pro ten doklad. Pro rozpad zápisu na doklady:
      * celé saldo partnera by se počítalo uvnitř zápisové transakce zbytečně.

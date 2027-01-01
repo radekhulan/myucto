@@ -64,6 +64,8 @@ final class CheckFindingNormalizer
         'unposted_purchases'        => 'purchase_invoice',
         'paid_invoices_open_saldo'  => 'invoice',
         'paid_purchases_open_saldo' => 'purchase_invoice',
+        'invoices_overpaid'         => 'invoice',
+        'purchases_overpaid'        => 'purchase_invoice',
         'paid_proformas_no_advance' => 'invoice',
         'paid_advances_no_payment'  => 'purchase_invoice',
         'purchase_final_missing_advance_deduction' => 'purchase_invoice',

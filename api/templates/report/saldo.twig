@@ -161,7 +161,7 @@
                     </tr>
                     {% else %}
                     <tr>
-                        <td class="col-doc">{{ it.doc_no }}</td>
+                        <td class="col-doc">{{ it.doc_no }}{% if it.kind is defined and it.kind == 'overpaid' %}<br><span style="color:#888">Přeplaceno</span>{% endif %}</td>
                         <td class="col-date">{{ it.issue_date|cz_date }}</td>
                         <td class="col-date">{{ it.due_date|cz_date }}</td>
                         <td class="num col-days {{ it.days_overdue > 0 ? 'overdue' : '' }}">{{ it.days_overdue > 0 ? it.days_overdue : '' }}</td>

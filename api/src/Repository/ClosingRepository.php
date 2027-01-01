@@ -3501,6 +3501,36 @@ final class ClosingRepository
      * @param array<string,mixed> $r
      * @return array{id:int, doc_no:string, partner_name:string, booked:float, settled:float, saldo:float}
      */
+    /**
+     * Které z dokladů mají víc evidovaných úhrad než částku k úhradě (o víc než korunu). Odliší
+     * přeplacenou fakturu od záporného salda, které nechal neproplacený dobropis ve skupině dokladu.
+     *
+     * @param 'invoice'|'purchase_invoice' $docType
+     * @param list<int> $ids
+     * @return array<int,true>
+     */
+    public function overpaidAmong(int $supplierId, string $docType, array $ids): array
+    {
+        $out = [];
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $in = implode(',', array_map('intval', $chunk));
+            $stmt = $this->db->pdo()->prepare($docType === 'invoice'
+                ? "SELECT d.id FROM invoices d
+                     JOIN invoice_payments p ON p.invoice_id = d.id AND p.supplier_id = d.supplier_id
+                    WHERE d.supplier_id = ? AND d.id IN ({$in}) AND d.amount_to_pay > 0
+                      AND NOT " . \MyInvoice\Support\Sql\PurchaseSettledExpr::paidFromForeignAccount('invoice_payments', 'invoice_id', 'd') . "
+                    GROUP BY d.id, d.amount_to_pay HAVING SUM(p.amount) > d.amount_to_pay + 1"
+                : "SELECT d.id FROM purchase_invoices d
+                     JOIN currencies cur ON cur.id = d.currency_id
+                    WHERE d.supplier_id = ? AND d.id IN ({$in}) AND " . \MyInvoice\Support\Sql\PurchaseSettledExpr::overpaidCondition('d', 'cur.code'));
+            $stmt->execute([$supplierId]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $id) {
+                $out[(int) $id] = true;
+            }
+        }
+        return $out;
+    }
+
     private static function castPaidSaldoRow(array $r): array
     {
         return [

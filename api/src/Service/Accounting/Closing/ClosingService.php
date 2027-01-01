@@ -7351,23 +7351,34 @@ final class ClosingService
         // K3: doklad říká „zaplaceno", ale deník o úhradě neví — zaplacené faktury
         // s nevynulovaným saldem na svém saldokontním účtu (FV 311 / FP 321) k rangeTo.
         // Tolerance 0,50 Kč, detail per doklad viz ClosingRepository::paid*OpenSaldo.
-        if ($wants('paid_invoices_open_saldo')) {
-            $paidInvoicesSaldo = $this->closing->paidInvoicesOpenSaldo($supplierId, $rangeTo);
-            $checks[] = [
-                'key' => 'paid_invoices_open_saldo',
-                'severity' => 'warning',
-                'ok' => $paidInvoicesSaldo === [],
-                'value' => ['count' => count($paidInvoicesSaldo), 'items' => $paidInvoicesSaldo],
-            ];
-        }
-        if ($wants('paid_purchases_open_saldo')) {
-            $paidPurchasesSaldo = $this->closing->paidPurchasesOpenSaldo($supplierId, $rangeTo);
-            $checks[] = [
-                'key' => 'paid_purchases_open_saldo',
-                'severity' => 'warning',
-                'ok' => $paidPurchasesSaldo === [],
-                'value' => ['count' => count($paidPurchasesSaldo), 'items' => $paidPurchasesSaldo],
-            ];
+        foreach ([
+            ['invoice', 'paid_invoices_open_saldo', 'invoices_overpaid'],
+            ['purchase_invoice', 'paid_purchases_open_saldo', 'purchases_overpaid'],
+        ] as [$docType, $openKey, $overpaidKey]) {
+            if (!$wants($openKey) && !$wants($overpaidKey)) {
+                continue;
+            }
+            $rows = $docType === 'invoice'
+                ? $this->closing->paidInvoicesOpenSaldo($supplierId, $rangeTo)
+                : $this->closing->paidPurchasesOpenSaldo($supplierId, $rangeTo);
+            // Dvě úhrady na jedné faktuře mají opačnou příčinu i nápravu než úhrada, která chybí.
+            $negative = array_column(array_filter($rows, static fn (array $r): bool => $r['saldo'] < 0), 'id');
+            $overpaid = $negative === [] ? [] : $this->closing->overpaidAmong($supplierId, $docType, $negative);
+            $split = [$openKey => [], $overpaidKey => []];
+            foreach ($rows as $row) {
+                $isOverpaid = $row['saldo'] < 0 && isset($overpaid[$row['id']]);
+                $split[$isOverpaid ? $overpaidKey : $openKey][] = $isOverpaid ? [...$row, 'issues' => ['overpaid_document']] : $row;
+            }
+            foreach ($split as $key => $items) {
+                if ($wants($key)) {
+                    $checks[] = [
+                        'key' => $key,
+                        'severity' => 'warning',
+                        'ok' => $items === [],
+                        'value' => ['count' => count($items), 'items' => $items],
+                    ];
+                }
+            }
         }
 
         // K3 (proformy): proforma 'paid', ale přijatá záloha na 324 v deníku chybí.

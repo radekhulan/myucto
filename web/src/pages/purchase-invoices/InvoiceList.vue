@@ -1739,6 +1739,12 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                         {{ t('purchase_invoice.paid_shortfall_badge') }}
                       </span>
                     </div>
+                    <div v-if="inv.overpaid" class="mt-1">
+                      <span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-500/30 whitespace-nowrap" data-test="pi-overpaid"
+                        :title="t('purchase_invoice.overpaid_tooltip', { amount: formatMoney(Math.abs(inv.remaining_amount ?? 0), inv.currency) })">
+                        {{ t('purchase_invoice.overpaid_badge') }}
+                      </span>
+                    </div>
                   </td>
                   <td v-else-if="c.key === 'paid_amount'" :data-custom-color="!!colors.color('paid_amount')" :style="colors.cellStyle('paid_amount')" class="px-3 py-2.5 text-right font-mono text-xs text-neutral-600">
                     <span v-if="showsPayment(inv)">{{ formatMoney(inv.paid_amount ?? 0, inv.currency) }}</span>
@@ -1952,6 +1958,9 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                     <span v-if="hasPaidShortfall(inv)"
                       class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-warning-50 text-warning-700 border border-warning-500/30 whitespace-nowrap">
                       {{ t('purchase_invoice.paid_shortfall_badge') }}
+                    </span>
+                    <span v-if="inv.overpaid" class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-500/30 whitespace-nowrap">
+                      {{ t('purchase_invoice.overpaid_badge') }}
                     </span>
                   </span>
                 </div>

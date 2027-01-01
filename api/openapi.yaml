@@ -22227,6 +22227,10 @@ paths:
         k platbě) a `tax_document_id`; `remaining_czk` je základ zálohy se znaménkem
         (součet položek = zůstatek hlavní knihy) a `days_overdue` je 0.
 
+        `overpaid` = korunová faktura, jejíž zaúčtované úhrady převyšují částku
+        dokladu (typicky dvě platby na jedné faktuře); `remaining_czk` je záporný,
+        `label` je „Přeplaceno“ a položka nejde vyrovnat ani započíst.
+
         `other_doc_no` = druhé číslo přijaté faktury vedle `doc_no` (naše číslo nebo číslo
         dodavatele); `null`, když doklad druhé číslo nemá nebo je stejné.
         Zaúčtovaná ostatní položka v EUR má navíc `remaining_foreign`, zůstatek jistiny v EUR.
@@ -66709,6 +66713,7 @@ components:
         paid_amount: { type: number, description: "Uhrazeno v měně dokladu — banka, pokladna, vzájemný zápočet i zápočet proti účtu. Doklad ve stavu paid bez evidované úhrady se bere jako uhrazený celý." }
         remaining_amount: { type: number, description: "Zbývá uhradit v měně dokladu = amount_to_pay − paid_amount. DDKP (tax_document) nic nedluží, zbytek 0." }
         paid_shortfall: { type: boolean, description: "Uhrazeno s rozdílem: stav paid, ale zbytek po evidovaných úhradách je v korunách (zbytek × kurz dokladu) vyšší než 1 Kč." }
+        overpaid: { type: boolean, description: "Přeplaceno: evidované úhrady korunového dokladu převyšují částku k úhradě o víc než 1 Kč, typicky dvě platby na jedné faktuře. remaining_amount je pak záporný." }
         exchange_rate: { type: [number, "null"] }
         exchange_rate_date: { type: [string, "null"], format: date }
         status: { type: string, enum: [draft, received, booked, paid, cancelled] }
@@ -67341,6 +67346,7 @@ components:
         paid_amount: { type: number, description: "Uhrazeno v měně dokladu (banka, pokladna, oba zápočty); stav paid bez evidované úhrady = celá částka." }
         remaining_amount: { type: number, description: "Zbývá uhradit v měně dokladu = amount_to_pay − paid_amount." }
         paid_shortfall: { type: boolean, description: "Uhrazeno s rozdílem: stav paid, ale zbytek po evidovaných úhradách je vyšší než 1 Kč." }
+        overpaid: { type: boolean, description: "Přeplaceno: evidované úhrady korunového dokladu převyšují částku k úhradě o víc než 1 Kč, typicky dvě platby na jedné faktuře. remaining_amount je pak záporný." }
         payment_currency_id: { type: [integer, "null"] }
         payment_exchange_rate: { type: [number, "null"] }
         paid_amount_payment_ccy: { type: [number, "null"] }

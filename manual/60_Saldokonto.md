@@ -55,6 +55,8 @@ Aplikace si volbu i hranice zapamatuje a nabídne je i příště.
 
 **Jak poznáte, že je hotovo:** **Rozdíl** je nulový, nebo je zbývající rozdíl vysvětlený a doložený.
 
+**Faktura se štítkem Přeplaceno** má úhrad víc, než kolik byla její částka, a v seznamu stojí se záporným zůstatkem. Typicky jsou na ní spárované dvě platby a jiná faktura téhož partnera kvůli tomu svítí jako neuhrazená. Otevřete ji, zrušte spárování platby, která k ní nepatří, a spárujte ji se správnou fakturou. Skutečný přeplatek si vyžádejte zpět. Štítek se ukazuje u korunových faktur se zaúčtovanými úhradami.
+
 Nenulový rozdíl může ukazovat na ruční zápis bez vazby na doklad, chybějící či špatně datovanou úhradu, storno, kurzový pohyb nebo nezúčtovanou zálohu.
 
 ### Vyrovnání položky zápisem v deníku

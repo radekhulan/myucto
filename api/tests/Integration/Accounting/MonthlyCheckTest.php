@@ -518,6 +518,29 @@ final class MonthlyCheckTest extends TestCase
         self::assertSame(1210.0, $byId[$pfId]['amount']);
     }
 
+    /** Dvě úhrady na jedné faktuře mají vlastní nález, ne „úhrada chybí v deníku". */
+    public function testPurchasePaidTwiceHasItsOwnFinding(): void
+    {
+        $vendorId = $this->createClient();
+        $date = self::YEAR . '-06-12';
+        $pfId = $this->createPaidPurchase($vendorId, 'K3-PF-2X', $date);
+        $this->posting->postDocument($this->supplierId, 'purchase_invoice', $pfId, [
+            ['account_code' => '518', 'side' => 'debit', 'amount' => 1000],
+            ['account_code' => '343', 'side' => 'debit', 'amount' => 210],
+            ['account_code' => '321', 'side' => 'credit', 'amount' => 1210],
+        ], ['entry_date' => $date, 'posted_by' => $this->userId, 'user_id' => $this->userId]);
+        $this->bookPurchaseBankSettlement($pfId, 1210.0, $date);
+        self::assertNotContains($pfId, array_column($this->checkByKey('purchases_overpaid')['value']['findings'] ?? [], 'doc_id'));
+
+        $this->bookPurchaseBankSettlement($pfId, 1210.0, $date);
+        $check = $this->checkByKey('purchases_overpaid');
+        self::assertFalse($check['ok']);
+        $finding = array_column($check['value']['findings'], null, 'doc_id')[$pfId];
+        self::assertSame(-1210.0, $finding['amount']);
+        self::assertSame(['overpaid_document'], $finding['issues']);
+        self::assertArrayNotHasKey($pfId, $this->paidPurchaseFindingsById());
+    }
+
     /**
      * ZÁLOHA UHRAZENÁ PŘÍMO NA SALDOKONTNÍ ÚČET (bez 314) není otevřené saldo.
      *

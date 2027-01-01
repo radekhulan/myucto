@@ -458,6 +458,38 @@ final class PurchaseSettledExpr
                  > " . self::sqlNumber(FxPaymentSettlement::AMOUNT_TOLERANCE) . ')';
     }
 
+    /**
+     * „Přeplaceno": evidované úhrady převyšují částku dokladu o víc než tolerance dorovnání.
+     * Jen korunové doklady placené v korunách, u cizí měny přebytek často nese kurz úhrady, ne druhá
+     * platba. Úhrada převzatá mimo evidenci se nesčítá, u převedených dokladů popisuje tutéž platbu.
+     *
+     * @param string $currencyCode SQL výraz s kódem měny dokladu (typicky `cur.code`)
+     */
+    public static function overpaidCondition(string $alias, string $currencyCode): string
+    {
+        $a = $alias === '' ? '' : $alias . '.';
+
+        return "({$a}status NOT IN ('draft', 'cancelled') AND {$a}amount_to_pay > 0 AND UPPER({$currencyCode}) = 'CZK'
+                 AND (" . self::settled($alias) . ") - COALESCE({$a}settled_outside_amount, 0) - {$a}amount_to_pay > " . self::sqlNumber(FxPaymentSettlement::AMOUNT_TOLERANCE) . "
+                 AND NOT " . self::paidFromForeignAccount('payment_matches', 'purchase_invoice_id', $alias) . ')';
+    }
+
+    /**
+     * `EXISTS`: některá bankovní úhrada dokladu přišla z pohybu v jiné měně než CZK.
+     *
+     * @param 'payment_matches'|'invoice_payments' $payments
+     * @param 'purchase_invoice_id'|'invoice_id' $docColumn
+     */
+    public static function paidFromForeignAccount(string $payments, string $docColumn, string $alias): string
+    {
+        $a = $alias === '' ? '' : $alias . '.';
+        return "EXISTS (SELECT 1 FROM {$payments} fpm
+                          JOIN bank_transactions fbt ON fbt.id = fpm.bank_transaction_id
+                          JOIN bank_statements fbs ON fbs.id = fbt.statement_id
+                         WHERE fpm.supplier_id = {$a}supplier_id AND fpm.{$docColumn} = {$a}id
+                           AND UPPER(COALESCE(NULLIF(fbt.currency, ''), NULLIF(fbs.currency, ''), 'CZK')) <> 'CZK')";
+    }
+
     private static function sqlNumber(float $value): string
     {
         return rtrim(rtrim(sprintf('%.6F', $value), '0'), '.');

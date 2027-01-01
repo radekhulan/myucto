@@ -709,6 +709,7 @@ onMounted(async () => {
                     </RouterLink>
                     <span v-if="it.other_doc_no" class="ml-1 font-mono text-xs text-neutral-500 whitespace-nowrap" data-testid="saldo-other-doc-no">· {{ it.other_doc_no }}</span>
                     <SaldoAdvanceInfo v-if="it.kind === 'advance_pending'" :item="it" :side="it.side" />
+                    <span v-else-if="it.kind === 'overpaid'" class="ml-2 inline-block rounded px-1.5 py-0.5 text-xs bg-purple-50 text-purple-700" data-testid="saldo-overpaid">{{ t('accounting.saldo.overpaid') }}</span>
                   </td>
                   <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(it.issue_date) }}</td>
                   <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(it.due_date) }}</td>
@@ -854,6 +855,7 @@ onMounted(async () => {
                       </RouterLink>
                       <span v-if="it.other_doc_no" class="ml-1 font-mono text-xs text-neutral-500 whitespace-nowrap" data-testid="saldo-other-doc-no">· {{ it.other_doc_no }}</span>
                       <SaldoAdvanceInfo v-if="it.kind === 'advance_pending'" :item="it" :side="sideOfAccount(b.account.normal_side)" />
+                      <span v-else-if="it.kind === 'overpaid'" class="ml-2 inline-block rounded px-1.5 py-0.5 text-xs bg-purple-50 text-purple-700" data-testid="saldo-overpaid">{{ t('accounting.saldo.overpaid') }}</span>
                     </td>
                     <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(it.issue_date) }}</td>
                     <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(it.due_date) }}</td>

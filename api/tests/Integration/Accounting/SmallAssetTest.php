@@ -827,6 +827,23 @@ final class SmallAssetTest extends BankPostingTestCase
         self::assertArrayNotHasKey('service', $byKind);
     }
 
+    /** Sleva na vlastním řádku bez druhu výdaje: rozpis nese cenu po slevě jako zápis na 501 i karta. */
+    public function testExpenseBreakdownUsesPriceAfterSeparateDiscountLine(): void
+    {
+        $vendorId = $this->client('Alza.cz a.s.');
+        $this->purchaseWithItems('PF-SLEVA', $vendorId, [
+            ['Externí disk Samsung 4TB', 16078.10, 'small_asset'],
+            ['Doprava - AlzaBox', 57.02, 'service'],
+            ['Sleva na dopravné', -57.02, 'service'],
+            ['Sleva 10% k položce SAS016i9a', -1607.81, null],
+        ]);
+
+        $res = $this->callQuery('expenseBreakdown', ['from' => self::YEAR . '-01-01', 'to' => self::YEAR . '-12-31']);
+        $byKind = array_column($res['body']['groups'], null, 'expense_kind');
+        self::assertSame(14470.29, (float) $byKind['small_asset']['total']);
+        self::assertSame([14470.29], array_map('floatval', array_column($byKind['small_asset']['rows'], 'amount')));
+    }
+
     /** PHM je materiál, ale drobný majetek NENÍ — do evidence ani do 501.200 nesmí. */
     public function testExpenseBreakdownKeepsFuelOutOfSmallAssets(): void
     {

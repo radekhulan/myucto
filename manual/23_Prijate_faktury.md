@@ -530,6 +530,10 @@ celá, daňový doklad k platbě (DDKP) nic nedluží. Uhrazená faktura, kterou
 faktury najdete filtrem **Uhrazeno s rozdílem**. Haléřový zbytek do 1 Kč dorovnává banka, štítek nedostane. Na mobilu se
 u částečně uhrazené faktury zobrazí obě částky přímo v kartě.
 
+Štítek **Přeplaceno** má korunová faktura, jejíž evidované úhrady převyšují částku k úhradě o víc než 1 Kč. Obvykle jsou na ní
+spárované dvě platby, z nichž jedna patří k jiné faktuře téhož dodavatele. V detailu faktury zrušte spárování platby, která k ní nepatří,
+a spárujte ji správně. Totéž ukáže [Saldokonto](60_Saldokonto.md) a [Měsíční kontrola](62_Mesicni_kontrola.md).
+
 #### Volitelné sloupce a sestavy
 
 Nabídka **Sloupce** umožňuje doplnit základ daně, DPH, zůstatek k úhradě, zakázku, datum přijetí, datum předání k úhradě
