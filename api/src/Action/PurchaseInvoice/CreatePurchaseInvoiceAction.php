@@ -589,6 +589,9 @@ final class CreatePurchaseInvoiceAction
         if ((string) ($invoice['document_kind'] ?? 'invoice') !== 'invoice' || (int) ($invoice['id'] ?? 0) <= 0) {
             return false;
         }
+        if ((string) ($invoice['vat_deduction'] ?? 'full') === 'none') {
+            return false;
+        }
         return (new PurchaseAdvanceDeduction($db))->finalMissingDeduction($supplierId, (int) $invoice['id']);
     }
 

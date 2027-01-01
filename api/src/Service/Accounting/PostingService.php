@@ -6800,7 +6800,11 @@ final class PostingService
         foreach ($lines as $i => $line) {
             $code = (string) $line['account_code'];
             // Syntetika s JEDINOU analytikou → účtuj na tu analytiku (viz singleAnalyticMap()).
-            $code = $singleAnalytics[$code] ?? $code;
+            // Uzavření knih nuluje zůstatek přímo toho účtu, na kterém leží: přesměr by na
+            // syntetice s vlastním zůstatkem nechal zbytek a týž by s opačným znaménkem dal na analytiku.
+            if ($sourceType !== 'closing' || str_starts_with($code, '7')) {
+                $code = $singleAnalytics[$code] ?? $code;
+            }
             if (!isset($codeMap[$code])) {
                 throw new PostingException(
                     'unknown_account',

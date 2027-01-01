@@ -1314,6 +1314,23 @@ final class ClosingRepository
                 'missing_lines' => (int) $row['missing_lines'],
             ];
         }
+        // Účet vedený jen v cizí měně, jehož část zůstatku (typicky počáteční stav z jiného
+        // programu) měnu nenese: návrh přecenění ho vynechá, bez upozornění by zůstal nepřeceněný.
+        $listed = array_column($result, 'account_code');
+        foreach ($this->foreignCashBalances($supplierId, $asOf) as $row) {
+            $unmarked = round((float) $row['total_czk'] - (float) $row['czk_balance'], 2);
+            if (abs($unmarked) < 0.5 || abs((float) $row['total_czk']) < 0.5
+                || !str_starts_with((string) $row['account_code'], '221')
+                || in_array((string) $row['account_code'], $listed, true)) {
+                continue;
+            }
+            $result[] = [
+                'account_code' => (string) $row['account_code'],
+                'currencies' => [(string) $row['currency_code']],
+                'missing_lines' => 0,
+                'unmarked_balance' => $unmarked,
+            ];
+        }
         return $result;
     }
 
@@ -1335,8 +1352,8 @@ final class ClosingRepository
      * zůstatek účtu, a storno záznam sám nese source_id NULL.
      *
      * Nabízí JEN účty 211/221 vedené ČISTĚ v jedné cizí měně — tj. kde se Kč hodnota
-     * cizoměnových řádků (`czk_balance`) rovná CELÉMU Kč zůstatku účtu (HAVING
-     * porovnává s accountBalance přes korelovaný poddotaz, tolerance 0,5 Kč).
+     * cizoměnových řádků (`czk_balance`) rovná CELÉMU Kč zůstatku účtu (`total_czk`,
+     * tolerance 0,5 Kč).
      * Tím se vyloučí účty, kde by FxRevaluationService (diff = foreign × kurz −
      * accountBalance) spočetl nesmysl:
      *  - „plochý" 221 se smíchanými EUR+CZK pohyby (celkový Kč zůstatek ≫ cizoměnová část),
@@ -1350,12 +1367,38 @@ final class ClosingRepository
     public function bankProposals(int $supplierId, string $asOf, ?array $bankReview = null): array
     {
         $excluded = array_fill_keys(array_column($bankReview ?? $this->bankCurrencyReview($supplierId, $asOf), 'account_code'), true);
+        $proposals = [];
+        foreach ($this->foreignCashBalances($supplierId, $asOf) as $r) {
+            if (isset($excluded[$r['account_code']]) || abs((float) $r['czk_balance'] - (float) $r['total_czk']) >= 0.5) {
+                continue;
+            }
+            $r['foreign_balance'] = round((float) $r['foreign_balance'], 2);
+            $r['czk_balance'] = round((float) $r['czk_balance'], 2);
+            unset($r['total_czk']);
+            $proposals[] = $r;
+        }
+        return $proposals;
+    }
+
+    /**
+     * Zůstatky účtů 211/221 po měnách k datu a k nim celý korunový zůstatek účtu (`total_czk`).
+     *
+     * @return list<array<string,mixed>>
+     */
+    private function foreignCashBalances(int $supplierId, string $asOf): array
+    {
         [$window, $windowParams] = $this->foreignWindow($supplierId, $asOf, 'e', 'l');
         [$totalWindow, $totalParams] = $this->foreignWindow($supplierId, $asOf, 'et', 'lt');
         $stmt = $this->db->pdo()->prepare(
             "SELECT a.account_code, a.name AS label, l.currency_code,
                     SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount_foreign ELSE -l.signed_amount_foreign END) AS foreign_balance,
-                    SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END) AS czk_balance
+                    SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END) AS czk_balance,
+                    (
+                    SELECT COALESCE(SUM(CASE WHEN lt.side = 'debit' THEN lt.signed_amount ELSE -lt.signed_amount END), 0)
+                      FROM journal_entry_lines lt
+                      JOIN journal_entries et ON et.id = lt.entry_id
+                     WHERE lt.supplier_id = ? AND lt.account_id = MAX(l.account_id)
+                       AND et.posted_at IS NOT NULL AND et.entry_date <= ?{$totalWindow}) AS total_czk
                FROM journal_entry_lines l
                JOIN journal_entries e   ON e.id = l.entry_id
                -- a.supplier_id plyne už z FK řádku na osnovu (supplier_id, account_id);
@@ -1367,25 +1410,10 @@ final class ClosingRepository
                 AND (a.account_code LIKE '211%' OR a.account_code LIKE '221%'){$window}
               GROUP BY a.account_code, a.name, l.currency_code
              HAVING (ABS(foreign_balance) >= 0.005 OR ABS(czk_balance) >= 0.005)
-                AND ABS(czk_balance - (
-                    SELECT COALESCE(SUM(CASE WHEN lt.side = 'debit' THEN lt.signed_amount ELSE -lt.signed_amount END), 0)
-                      FROM journal_entry_lines lt
-                      JOIN journal_entries et ON et.id = lt.entry_id
-                     WHERE lt.supplier_id = ? AND lt.account_id = MAX(l.account_id)
-                       AND et.posted_at IS NOT NULL AND et.entry_date <= ?{$totalWindow})) < 0.5
               ORDER BY a.account_code, l.currency_code"
         );
-        $stmt->execute([$supplierId, $asOf, ...$windowParams, $supplierId, $asOf, ...$totalParams]);
-        $proposals = [];
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
-            if (isset($excluded[$r['account_code']])) {
-                continue;
-            }
-            $r['foreign_balance'] = round((float) $r['foreign_balance'], 2);
-            $r['czk_balance'] = round((float) $r['czk_balance'], 2);
-            $proposals[] = $r;
-        }
-        return $proposals;
+        $stmt->execute([$supplierId, $asOf, ...$totalParams, $supplierId, $asOf, ...$windowParams]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /**

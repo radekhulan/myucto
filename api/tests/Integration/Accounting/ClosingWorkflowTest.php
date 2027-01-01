@@ -824,8 +824,9 @@ final class ClosingWorkflowTest extends TestCase
         $this->closing->reconfirmIncomeTax($sid, $pid, null, $this->rv(), $this->meta());
         $state = $this->closing->state($sid, $pid);
         self::assertNull($state['income_tax_stale']);
-        self::assertTrue($state['can_close']);
+        self::assertSame(['inventory_unresolved'], $state['close_blockers'], 'Předpis daně přibyl po inventarizaci.');
         $this->completeInventory($sid, $pid, $this->userId);
+        self::assertTrue($this->closing->state($sid, $pid)['can_close']);
         self::assertSame('closed', $this->closing->closeBooks($sid, $pid, $this->rv(), $this->meta())['status']);
     }
 
@@ -1393,6 +1394,47 @@ final class ClosingWorkflowTest extends TestCase
     // ── helpers ──────────────────────────────────────────────────────────────
 
     /** EP-10b: nezaúčtovaný aktivní přijatý doklad (client + purchase_invoice) v období. */
+    /** Zůstatek na syntetice i na její jediné analytice: uzavření vynuluje každý účet zvlášť. */
+    public function testCloseBooksZeroesSyntheticWithOwnBalanceNextToItsAnalytic(): void
+    {
+        $this->seedScenario();
+        $pdo = $this->db->pdo();
+        $this->manual([self::l('548', 'debit', 29.21), self::l('221', 'credit', 29.21)], self::YEAR . '-03-01');
+        $pdo->prepare(
+            "INSERT INTO chart_of_accounts (supplier_id, account_code, name, account_type, normal_side, is_synthetic, parent_id, is_active, tax_deductibility)
+             SELECT supplier_id, '548.000', 'Analytika', account_type, normal_side, 0, id, 1, 'deductible' FROM chart_of_accounts WHERE supplier_id = ? AND account_code = '548'"
+        )->execute([$this->supplierId]);
+        $this->manual([self::l('548.000', 'debit', 100.0), self::l('221', 'credit', 100.0)], self::YEAR . '-04-01');
+        $this->runStepsUntilCloseReady();
+
+        $this->closing->closeBooks($this->supplierId, $this->periodId, $this->rv(), $this->meta());
+
+        $stmt = $pdo->prepare(
+            "SELECT a.account_code, SUM(IF(l.side = 'debit', l.signed_amount, -l.signed_amount)) AS balance
+               FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id = l.account_id
+              WHERE l.supplier_id = ? AND a.account_code LIKE '548%' GROUP BY a.account_code HAVING ABS(balance) > 0.004"
+        );
+        $stmt->execute([$this->supplierId]);
+        self::assertSame([], $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
+    }
+
+    /** Zápis po dokončené inventarizaci ji zneplatní; stav to musí říct dřív, než uzavření skončí chybou. */
+    public function testStaleInventoryIsReportedAsCloseBlocker(): void
+    {
+        $this->seedScenario();
+        $this->runStepsUntilCloseReady();
+        $this->completeInventory($this->supplierId, $this->periodId, $this->userId);
+        $state = $this->closing->state($this->supplierId, $this->periodId);
+        self::assertTrue($state['can_close']);
+        self::assertSame([], $state['close_blockers']);
+
+        $this->manual([self::l('381', 'debit', 10.0), self::l('221', 'credit', 10.0)], self::YEAR . '-12-31', ['allow_closing_period' => true]);
+
+        $state = $this->closing->state($this->supplierId, $this->periodId);
+        self::assertFalse($state['can_close']);
+        self::assertSame(['inventory_unresolved'], $state['close_blockers']);
+    }
+
     private function seedUnpostedPurchase(): void
     {
         $pdo = $this->db->pdo();

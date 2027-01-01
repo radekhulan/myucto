@@ -134,6 +134,7 @@ final class ClosingPartnerShareTest extends TestCase
         $bs = $this->statements->balanceSheet($this->supplierId, $this->periodId, self::ENDS_ON, 'full');
         self::assertSame(600000, $this->cents($bs['liabilities'], 'P.C.II.8.1.'));
 
+        $this->completeInventory();
         self::assertTrue($this->closing->state($this->supplierId, $this->periodId)['can_close']);
         $closed = $this->closeBooks();
         self::assertSame(0.0, (float) $closed['profit'], 'Po převodu má v.o.s. nulový výsledek za účetní období.');

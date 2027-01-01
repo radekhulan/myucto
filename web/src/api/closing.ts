@@ -326,7 +326,7 @@ export interface ClosingState {
   relabeled_closing_entry_ids?: number[]
   /** Chybějící posouzení a stavy, se kterými server uzavření knih odmítne (pak can_close = false).
    *  closing_taken_over_residual = po převzaté uzávěrce zůstal na účtech zůstatek. */
-  close_blockers?: ('deferred_tax_assessment' | 'nonprofit_tax_assessment' | 'closing_taken_over_residual' | 'partner_share_stale')[]
+  close_blockers?: ('deferred_tax_assessment' | 'nonprofit_tax_assessment' | 'closing_taken_over_residual' | 'partner_share_stale' | 'inventory_unresolved')[]
   /** Veřejná obchodní (`vos`) nebo komanditní (`ks`) společnost: krok Převod podílu společníkům. */
   partnership?: 'vos' | 'ks' | null
   /** Účty se zůstatkem po převzaté uzávěrce (blocker closing_taken_over_residual). */
@@ -533,7 +533,7 @@ export interface FxSettlementWarning {
 export interface FxPreview {
   rate_info: FxRateInfo[]
   saldo: { lines: FxAggregateLine[]; detail: FxDetailRow[] }
-  bank: { lines: FxBankRow[]; review?: { account_code: string; currencies: string[]; missing_lines: number }[] }
+  bank: { lines: FxBankRow[]; review?: { account_code: string; currencies: string[]; missing_lines: number; unmarked_balance?: number }[] }
   ledger?: { lines: FxLedgerLine[] }
   other_items?: { lines: FxOtherItemLine[] }
   proposals?: FxBankProposal[]

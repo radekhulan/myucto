@@ -55,6 +55,9 @@ final class AccrualDeferralService
     /** Tolerance shody podílů rozpadu (podíl se ukládá na 10 desetinných míst). */
     private const SHARE_TOLERANCE = 0.000001;
 
+    /** Klíč jediného zaúčtovaného nákladového účtu dokladu vedle účtů položek. */
+    private const POSTED_ACCOUNT = 'posted';
+
     public function __construct(
         private readonly Connection $db,
         private readonly PostingService $posting,
@@ -76,6 +79,9 @@ final class AccrualDeferralService
      *
      * Navíc ostatní závazky s obdobím ({@see otherItemAccrualRows()}): náklad z obratu 5xx
      * jejich zápisu, filtry data a uzávěrky stejné jako u výnosu ostatních pohledávek.
+     *
+     * Záloha a daňový doklad k ní náklad nenesou, ten účtuje až konečná faktura. Období ale
+     * mají vyplněné obě, takže by se tentýž náklad odložil dvakrát.
      *
      * @return list<array<string,mixed>>
      */
@@ -102,6 +108,7 @@ final class AccrualDeferralService
                JOIN currencies cur       ON cur.id = pi.currency_id
               WHERE pi.supplier_id = ?
                 AND pi.status NOT IN (\'draft\', \'cancelled\')
+                AND pi.document_kind NOT IN (\'advance\', \'tax_document\')
                 AND pii.accrual_from IS NOT NULL
                 AND pii.accrual_to IS NOT NULL
                 AND pii.accrual_to > ?
@@ -280,8 +287,52 @@ final class AccrualDeferralService
             } catch (PostingException $e) {
                 throw new ClosingException($e->errorCode, $e->getMessage());
             }
+            $accountsByInvoice[$purchaseInvoiceId][self::POSTED_ACCOUNT] =
+                $this->singlePostedAccount($supplierId, 'purchase_invoice', $purchaseInvoiceId, '5');
         }
-        return $accountsByInvoice[$purchaseInvoiceId][(int) $row['item_id']] ?? ['518' => 1.0];
+        $accounts = $accountsByInvoice[$purchaseInvoiceId][(int) $row['item_id']] ?? ['518' => 1.0];
+        return $accountsByInvoice[$purchaseInvoiceId][self::POSTED_ACCOUNT] === null
+            ? $accounts
+            : self::postedExpenseAccount($accounts, $accountsByInvoice[$purchaseInvoiceId][self::POSTED_ACCOUNT]);
+    }
+
+    /**
+     * Má-li zápis dokladu jediný nákladový účet na jiné syntetice, než jakou dává pravidlo
+     * (předkontace zvolená při zaúčtování), odkládá se z účtu zápisu. Výnosová strana má totéž
+     * v {@see deferredRevenueItem()}.
+     *
+     * @param array<string,float> $accounts
+     * @return array<string,float>
+     */
+    private static function postedExpenseAccount(array $accounts, string $posted): array
+    {
+        foreach (array_keys($accounts) as $code) {
+            if (!str_starts_with((string) $code, '5') || substr((string) $code, 0, 3) === substr($posted, 0, 3)) {
+                return $accounts;
+            }
+        }
+        return [$posted => 1.0];
+    }
+
+    /** Jediný účet třídy (5, 6) ve všech zápisech skupiny zaúčtování dokladu, jinak null. */
+    private function singlePostedAccount(int $supplierId, string $docType, int $docId, string $class): ?string
+    {
+        $entryIds = array_map(static fn (array $entry): int => (int) $entry['id'],
+            (new DocumentPostingGroup($this->db))->active($supplierId, $docType, $docId));
+        if ($entryIds === []) {
+            return null;
+        }
+        $marks = implode(',', array_fill(0, count($entryIds), '?'));
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT DISTINCT coa.account_code
+               FROM journal_entry_lines jel
+               JOIN chart_of_accounts coa ON coa.id = jel.account_id
+              WHERE jel.supplier_id = ? AND jel.entry_id IN ({$marks})
+                AND coa.account_code LIKE ?"
+        );
+        $stmt->execute([$supplierId, ...$entryIds, $class . '%']);
+        $posted = $stmt->fetchAll(\PDO::FETCH_COLUMN) ?: [];
+        return count($posted) === 1 ? (string) $posted[0] : null;
     }
 
     /** Kurz dokladu na CZK (§4/12 ZoÚ): CZK → 1.0, cizí měna → exchange_rate (>0 nutný). */
@@ -537,6 +588,7 @@ final class AccrualDeferralService
                JOIN invoices i     ON i.id = ii.invoice_id
                JOIN currencies cur ON cur.id = i.currency_id
               WHERE i.supplier_id = ?
+                ' . ($release ? '' : 'AND i.invoice_type <> \'tax_document\'') . '
                 AND ii.accrual_from IS NOT NULL
                 AND ii.accrual_to IS NOT NULL
                 AND ii.accrual_to > ?
@@ -992,22 +1044,7 @@ final class AccrualDeferralService
             // Výnosové účty všech zápisů skupiny zaúčtování (přímý zápis i zápisy převzatého
             // dokladu): účet, který nese jen přímý zápis, by u převzaté faktury odložil výnos
             // z cizí položky.
-            $posted = [];
-            $entryIds = array_map(static fn (array $entry): int => (int) $entry['id'],
-                (new DocumentPostingGroup($this->db))->active($supplierId, 'invoice', $invoiceId));
-            if ($entryIds !== []) {
-                $marks = implode(',', array_fill(0, count($entryIds), '?'));
-                $stmt = $this->db->pdo()->prepare(
-                    "SELECT DISTINCT coa.account_code
-                       FROM journal_entry_lines jel
-                       JOIN chart_of_accounts coa ON coa.id = jel.account_id
-                      WHERE jel.supplier_id = ? AND jel.entry_id IN ({$marks})
-                        AND coa.account_code LIKE '6%'"
-                );
-                $stmt->execute([$supplierId, ...$entryIds]);
-                $posted = $stmt->fetchAll(\PDO::FETCH_COLUMN) ?: [];
-            }
-            $contexts[$invoiceId] = $resolved + ['single' => count($posted) === 1 ? (string) $posted[0] : null];
+            $contexts[$invoiceId] = $resolved + ['single' => $this->singlePostedAccount($supplierId, 'invoice', $invoiceId, '6')];
         }
         $context = $contexts[$invoiceId];
         // Řádek s rozvahovým nebo nákladovým účtem (přefakturace na 315/378) výnos není,

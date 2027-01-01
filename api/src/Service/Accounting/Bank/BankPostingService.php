@@ -1944,7 +1944,10 @@ final class BankPostingService
         $paymentRate = $this->paymentRateForDay($supplierId, $currency, (string) $tx['posted_at']);
         $lines = [
             $this->withFxTrace($this->line($saldo['code'], 'debit', $czk), $currency, $rate, $foreign),
-            $this->line($cashAccount ?? ($rule['debit_account_code'] ?? '221'), 'credit', round($bankForeign * $paymentRate, 2)),
+            $this->withFxTrace(
+                $this->line($cashAccount ?? ($rule['debit_account_code'] ?? '221'), 'credit', round($bankForeign * $paymentRate, 2)),
+                $currency, $paymentRate, $bankForeign,
+            ),
         ];
         $this->appendFxDifference($lines, $supplierId, (string) $tx['posted_at'], round(($bankForeign - $foreign) * $paymentRate, 2), false);
         return ['lines' => $lines];
@@ -2063,8 +2066,7 @@ final class BankPostingService
             'Vydaná faktura #' . $invoiceId . ' nemá zaúčtovaný předpis.',
         ), $receivable);
         $rate = $this->predpisFxRate($supplierId, $saldo, $inv);
-        $counter = $inv['import_amount_to_pay_czk'] !== null || ($saldo['opening'] ?? false) ? $saldo['code'] : $receivable;
-        return [$counter, $rate, $this->incomingPredpisAmount($supplierId, $inv, $amount, $rate, $paymentId, $saldo, $date), false];
+        return [$saldo['code'], $rate, $this->incomingPredpisAmount($supplierId, $inv, $amount, $rate, $paymentId, $saldo, $date), false];
     }
 
     private function incomingPredpisAmount(int $supplierId, array $invoice, float $amount, float $rate, ?int $paymentId, array $saldo, string $date): float
@@ -2120,7 +2122,7 @@ final class BankPostingService
         $originalCzk = round($amount * $rate, 2);
         $czk = $this->fxSettlement()->carryingAmount($supplierId, $saldo, 'purchase_invoice', $pfId, (string) $tx['posted_at'],
             (float) $pf['amount_to_pay'], $previous, $amount, $originalCzk);
-        return [$czk === $originalCzk && !($saldo['opening'] ?? false) ? $payable : $saldo['code'], $rate, $czk, false];
+        return [$saldo['code'], $rate, $czk, false];
     }
 
     /**

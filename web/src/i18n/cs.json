@@ -27092,6 +27092,7 @@
         "no_bank_rows": "Žádné řádky k přecenění. Ověřte zůstatky podle výpisů a pokladní knihy.",
         "bank_mixed": "Na této analytice se účtuje ve více měnách. Do návrhu ji nepřidávejte. Zkontrolujte zůstatky podle výpisů a přeceňte jednotlivé cizí měny ručně.",
         "bank_missing": "Počet bankovních řádků s chybějícími nebo nesprávnými údaji o měně v deníku je {count}. Před přeceněním je porovnejte s výpisem.",
+        "bank_unmarked": "Část zůstatku účtu ({amount}) nemá v deníku částku v cizí měně, typicky jde o počáteční stav. Návrh účet vynechal. Přidejte ho níže a zadejte zůstatek v cizí měně podle výpisu.",
         "ledger_section": "Jiné pohledávky a závazky v cizí měně (378/379)",
         "other_items_section": "Ostatní pohledávky a závazky v cizí měně",
         "ledger_hint": "Zůstatek v cizí měně se bere z deníku a přecení se automaticky, nic se nezadává.",

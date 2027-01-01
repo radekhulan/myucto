@@ -321,6 +321,9 @@ const closeBlockedReason = computed<string | null>(() => {
     })
   }
   if (blockers.includes('partner_share_stale')) return t('accounting.closing.close.blocked_partner_share_stale')
+  if (blockers.includes('inventory_unresolved')) {
+    return t('accounting.closing.close.blocked_precheck', { checks: checkLabel('inventory_unresolved') })
+  }
   if (blockers.length) {
     return t('accounting.closing.close.blocked_assessment', { items: blockers.map(k => checkLabel(k)).join(', ') })
   }
@@ -1455,6 +1458,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                   <strong>{{ row.account_code }} ({{ row.currencies.join(', ') }})</strong>
                   <p v-if="row.currencies.length > 1">{{ t('accounting.closing.fx.bank_mixed') }}</p>
                   <p v-if="row.missing_lines">{{ t('accounting.closing.fx.bank_missing', { count: row.missing_lines }) }}</p>
+                  <p v-if="row.unmarked_balance">{{ t('accounting.closing.fx.bank_unmarked', { amount: formatMoney(row.unmarked_balance, 'CZK') }) }}</p>
                 </div>
                 <datalist :id="`${pageId}-closing-fx-coa-options`">
                   <option v-for="a in pickableAccounts" :key="a.id" :value="a.account_code">{{ a.account_code }} - {{ a.name }}</option>

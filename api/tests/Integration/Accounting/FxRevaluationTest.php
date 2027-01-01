@@ -501,6 +501,24 @@ final class FxRevaluationTest extends TestCase
 
     // ── R10b: bankProposals z deníku (oprava bugu s bank_statements per měnu) ──
 
+    /** Počáteční stav bez měny návrh vyřadí, uživatel se to ale musí dozvědět. */
+    public function testAccountWithUnmarkedOpeningBalanceIsReported(): void
+    {
+        $parent = $this->accounts->findByCode($this->supplierId, '221');
+        $this->accounts->insert($this->supplierId, ['account_code' => '221100', 'name' => 'EUR', 'account_type' => 'asset',
+            'normal_side' => 'debit', 'is_synthetic' => false, 'parent_id' => $parent['id']]);
+        $this->postForeignAccountMovement('221100', 'debit', 1000.00, 25000.00, 25.00, self::YEAR . '-02-01');
+        self::assertSame([], $this->closingRepo->bankCurrencyReview($this->supplierId, self::ENDS_ON));
+        $this->posting->postDocument($this->supplierId, 'manual', null, [
+            ['account_code' => '221100', 'side' => 'debit', 'amount' => 15000.00],
+            ['account_code' => '428', 'side' => 'credit', 'amount' => 15000.00],
+        ], ['entry_date' => self::YEAR . '-01-01', 'description' => 'Počáteční stav bez měny', 'posted' => true] + $this->meta());
+        self::assertSame([], $this->closingRepo->bankProposals($this->supplierId, self::ENDS_ON));
+        $review = $this->closingRepo->bankCurrencyReview($this->supplierId, self::ENDS_ON);
+        self::assertSame(['221100'], array_column($review, 'account_code'));
+        self::assertSame(15000.0, $review[0]['unmarked_balance']);
+    }
+
     /**
      * Regrese hlavní chyby: dřív se návrh bral z currencies × poslední
      * bank_statements.curr_balance (jeden účet per měnu, k datu výpisu). Teď

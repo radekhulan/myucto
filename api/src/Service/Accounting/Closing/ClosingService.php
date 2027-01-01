@@ -370,6 +370,14 @@ final class ClosingService
         if ($partnership !== null && $period['status'] === 'closing' && $this->partnerShareStale($supplierId, $period) !== null) {
             $closeBlockers[] = 'partner_share_stale';
         }
+        if ($period['status'] === 'closing' && array_any(
+            $this->buildErrorChecks($supplierId, $period, onlyKeys: ['inventory_unresolved']),
+            static fn (array $check): bool => $check['severity'] === 'error' && !$check['ok'],
+        )) {
+            // Zápisy uzávěrky změní zůstatky po dokončené inventarizaci; výsledek kontrol v kroku 1 je
+            // starší, takže bez tohohle by se uzavření nabízelo a skončilo chybou.
+            $closeBlockers[] = 'inventory_unresolved';
+        }
         return ($framework === AccountingFrameworkService::CZ_504 ? ['accounting_framework' => $framework] : []) + [
             'step_order' => self::stepOrder($framework, $partnership !== null),
             // Veřejná obchodní (`vos`) nebo komanditní (`ks`) společnost: krok Převod podílu společníkům.

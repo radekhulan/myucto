@@ -168,6 +168,16 @@ final class PurchaseAdvanceDeductionTest extends BankPostingTestCase
         self::assertTrue(CreatePurchaseInvoiceAction::finalRisksDoubleVatDeduction($this->db, $this->piRow($final), $this->supplierId));
     }
 
+    public function testFinalWithoutVatClaimDoesNotRiskDoubleDeduction(): void
+    {
+        [$advance] = $this->paidAdvanceWithDdkp('ZPF-NOC');
+        $final = $this->finalInvoice('PF-NOC', $advance, false);
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET vat_deduction = 'none' WHERE id = ?")->execute([$final]);
+
+        self::assertSame([], (new PurchaseAdvanceDeduction($this->db))->finalsMissingDeduction($this->supplierId, self::YEAR . '-12-31'));
+        self::assertFalse(CreatePurchaseInvoiceAction::finalRisksDoubleVatDeduction($this->db, $this->piRow($final), $this->supplierId));
+    }
+
     /**
      * Odpočet nad DDKP se nezaúčtuje. Menší odpočet je postupné čerpání zálohy víc fakturami
      * ({@see PurchaseDdkpPartialDrawdownTest}).

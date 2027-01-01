@@ -422,6 +422,14 @@ function runAutoBackfills(\PDO $db, string $binDir, Connection $connection, bool
             'args'    => ['--taken-over'],
         ],
         [
+            // Zápisy plateb z devizového účtu bez částky v cizí měně na bankovní straně: uzávěrka
+            // pak účet nenabídne k přecenění, viz BankForeignTraceBackfill.
+            'name'    => 'bank-foreign-trace',
+            'reason'  => 'bankovních zápisů bez částky v cizí měně',
+            'count'   => static fn (): int => (new \MyInvoice\Service\Accounting\Bank\BankForeignTraceBackfill($db))->pending(),
+            'script'  => 'backfill-bank-foreign-trace.php',
+        ],
+        [
             // Úhrady ostatních položek se splátkami přiřazené před migrací 2237 bez vazby
             // na splátku, viz OtherItemInstallmentBackfill.
             'name'    => 'other-item-installments',

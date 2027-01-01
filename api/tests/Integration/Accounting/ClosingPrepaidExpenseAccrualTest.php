@@ -172,6 +172,32 @@ final class ClosingPrepaidExpenseAccrualTest extends TestCase
         self::assertEqualsWithDelta(18200.00, (float) $preview['total'], 0.001);
     }
 
+    /** Záloha náklad nenese: období má vyplněné stejně jako konečná faktura, odložit se smí jen jednou. */
+    public function testAdvanceAndItsTaxDocumentAreNotDeferred(): void
+    {
+        $final = $this->purchase('PF-2091-FINAL', 36600.00, self::YEAR . '-11-15');
+        $this->item($final, 36600.00, '2091-07-01', '2092-06-30', '518');
+        foreach (['advance', 'tax_document'] as $kind) {
+            $id = $this->purchase('PF-2091-' . $kind, 36600.00, self::YEAR . '-11-01');
+            $this->item($id, 36600.00, '2091-07-01', '2092-06-30', '518');
+            $this->db->pdo()->prepare('UPDATE purchase_invoices SET document_kind = ? WHERE id = ?')->execute([$kind, $id]);
+        }
+        $preview = $this->closing->prepaidExpenseAccrualPreview($this->supplierId, $this->periodId);
+        self::assertSame([$final], array_column($preview['items'], 'purchase_invoice_id'));
+        self::assertEqualsWithDelta(18200.00, (float) $preview['total'], 0.001);
+    }
+
+    /** Doklad zaúčtovaný zvolenou předkontací (548), položka bez účtu: odkládá se z 548, ne z výchozí 518. */
+    public function testDefersFromTheAccountTheDocumentWasPostedTo(): void
+    {
+        $pi = $this->purchase('PF-2091-548', 36600.00, self::YEAR . '-11-15');
+        $this->item($pi, 36600.00, '2091-07-01', '2092-06-30', null);
+        $this->postPurchaseExpense($pi, '548', 36600.00, self::YEAR . '-11-15');
+        $preview = $this->closing->prepaidExpenseAccrualPreview($this->supplierId, $this->periodId);
+        self::assertSame('548', $preview['items'][0]['credit_account']);
+        self::assertSame(['548' => 18200.0], array_map('floatval', $preview['by_account']));
+    }
+
     /** Faktura rozúčtovaná rovnou na 381 nese odklad sama, uzávěrka ji neodkládá podruhé. */
     public function testPreviewSkipsInvoiceAlreadyPostedTo381(): void
     {
@@ -561,9 +587,9 @@ final class ClosingPrepaidExpenseAccrualTest extends TestCase
 
     /**
      * Osnova syntetiku přesměrovává, zápis faktury ale cílovou analytiku nenese (položka je
-     * zaúčtovaná ručně jinam): odklad zůstává na kódu z trasy jako dosud.
+     * zaúčtovaná ručně jinam): odklad jde z účtu, na kterém náklad v zápisu skutečně leží.
      */
-    public function testRedirectTargetMissingInEntryKeepsTraceCode(): void
+    public function testRedirectTargetMissingInEntryDefersFromPostedAccount(): void
     {
         $pdo = $this->db->pdo();
         [$center, $a] = $this->costCenters();
@@ -580,11 +606,10 @@ final class ClosingPrepaidExpenseAccrualTest extends TestCase
 
         $preview = $this->closing->prepaidExpenseAccrualPreview($this->supplierId, $this->periodId);
 
-        // Řádek odkladu zůstává na kódu z trasy; náhled ukazuje účet po přesměrování jako zápis.
-        self::assertSame(['501.100'], array_map('strval', array_keys($preview['by_account'])));
+        self::assertSame(['548'], array_map('strval', array_keys($preview['by_account'])));
         $pdo->prepare("UPDATE accounting_periods SET status = 'closing' WHERE id = ?")->execute([$this->periodId]);
         $run = $this->closing->runPrepaidExpenseAccrual($this->supplierId, $this->periodId, $this->rv(), $this->meta());
-        self::assertSame([['501.100', 'credit', 36600.0, null]], $this->expenseByCenter((int) $run['entry_id'], $center), 'Zaúčtování přesměruje podle osnovy, bez dimenzí.');
+        self::assertSame([['548', 'credit', 36600.0, $a]], $this->expenseByCenter((int) $run['entry_id'], $center), 'Odklad nese i středisko zápisu.');
     }
 
     /**

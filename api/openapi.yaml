@@ -52894,7 +52894,7 @@ components:
           description: Chybějící posouzení a stavy, se kterými uzavření knih odmítne (deferred_tax_assessment u 504, nonprofit_tax_assessment, closing_taken_over_residual = po převzaté uzávěrce zůstal na účtech zůstatek); can_close je pak false.
           items:
             type: string
-            enum: [deferred_tax_assessment, nonprofit_tax_assessment, closing_taken_over_residual]
+            enum: [deferred_tax_assessment, nonprofit_tax_assessment, closing_taken_over_residual, partner_share_stale, inventory_unresolved]
         taken_over_residual_accounts:
           type: array
           description: Účty se zůstatkem po převzaté uzávěrce (blocker closing_taken_over_residual), jinak prázdné.
@@ -80732,6 +80732,7 @@ components:
                   account_code: { type: string }
                   currencies: { type: array, items: { type: string } }
                   missing_lines: { type: integer, minimum: 0 }
+                  unmarked_balance: { type: number, description: Část korunového zůstatku účtu bez částky v cizí měně. }
         ledger:
           type: object
         proposals:

@@ -27092,6 +27092,7 @@
         "no_bank_rows": "No rows to revalue. Check balances against the bank statements and cash book.",
         "bank_mixed": "This account contains multiple currencies. Leave it out of the proposal. Reconcile balances with the statements and revalue each foreign currency manually.",
         "bank_missing": "Bank lines with missing or inconsistent currency data in the ledger total {count}. Check them against the statement before revaluation.",
+        "bank_unmarked": "Part of the account balance ({amount}) has no foreign currency amount in the ledger, typically the opening balance. The proposal left the account out. Add it below and enter the foreign currency balance from the statement.",
         "ledger_section": "Other foreign-currency receivables and payables (378/379)",
         "other_items_section": "Miscellaneous receivables and payables in foreign currency",
         "ledger_hint": "The foreign-currency balance comes from the journal and is revalued automatically; nothing to enter.",

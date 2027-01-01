@@ -89,6 +89,10 @@ final class ProductPostingDefaultsTest extends TestCase
         $pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")->execute([$this->supplierId]);
         $seeder->seedForSupplier($this->supplierId);
         $periods->create($this->supplierId, self::YEAR, self::YEAR . '-01-01', self::YEAR . '-12-31');
+        // Zápisy s daty roku 2025 nesmí záviset na tom, kolik let automat otevře od dneška.
+        if ($periods->findByYear($this->supplierId, 2025) === null) {
+            $periods->create($this->supplierId, 2025, '2025-01-01', '2025-12-31');
+        }
     }
 
     protected function tearDown(): void

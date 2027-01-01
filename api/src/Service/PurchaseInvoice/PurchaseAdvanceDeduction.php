@@ -243,6 +243,8 @@ final class PurchaseAdvanceDeduction
      * proto vychází z vazeb firmy (`idx_pi_supplier_advance`, `ix_pad_advance`), ne ze
      * všech dokladů firmy.
      *
+     * Faktura bez nároku na odpočet (`vat_deduction = 'none'`) daň podruhé uplatnit nemůže.
+     *
      * `amount` = daň DDKP, kterou by faktura uplatnila podruhé (v měně dokladů).
      *
      * @return list<array{id:int, vendor_invoice_number:?string, varsymbol:?string, tax_date:?string,
@@ -269,6 +271,7 @@ final class PurchaseAdvanceDeduction
                JOIN purchase_invoices f ON f.id = l.final_id
                JOIN purchase_invoices a ON a.id = l.advance_id AND a.supplier_id = f.supplier_id
               WHERE f.supplier_id = ? AND f.document_kind = 'invoice' AND f.status NOT IN ('draft', 'cancelled'){$where}
+                AND f.vat_deduction <> 'none'
                 AND " . self::finalRequiresDeductionLineSql('f', 'a') . '
                 AND NOT ' . self::finalDeductsAdvanceSql('f', 'a.id') . '
               ORDER BY f.tax_date, f.id, a.id'

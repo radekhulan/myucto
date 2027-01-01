@@ -440,6 +440,53 @@ final class FxPaymentTest extends BankPostingTestCase
         self::assertArrayNotHasKey('321', $byAcc);
     }
 
+    /** Eurová úhrada odúčtuje analytiku předpisu, i když kurz dává přesně částku předpisu. */
+    public function testForeignPaymentSettlesAnalyticOfItsPredpis(): void
+    {
+        $this->seedRate('EUR', self::YEAR . '-06-15', 25.50);
+        foreach (['311.100', '311.200', '321.100', '321.200'] as $code) {
+            $this->analytic($code);
+        }
+        $in = $this->fxIncoming($this->fxSaleInvoice('FV-EUR-EUR', $this->client('EUR odběratel'), 1000.00, 24.50, '311.100'), 1000.00);
+        $byAcc = $this->linesByAccountCode($this->entryIdForBankTx($in));
+        self::assertEqualsWithDelta(24500.00, $byAcc['311.100']['credit'] ?? 0.0, 0.001, json_encode($byAcc));
+        self::assertArrayNotHasKey('311', $byAcc);
+
+        $out = $this->fxOutgoing($this->fxPurchaseInvoice('PF-EUR-EUR', $this->client('EUR dodavatel'), 500.00, 25.00, '321.100'), 500.00);
+        $byAcc = $this->linesByAccountCode($this->entryIdForBankTx($out));
+        self::assertEqualsWithDelta(12500.00, $byAcc['321.100']['debit'] ?? 0.0, 0.001, json_encode($byAcc));
+        self::assertArrayNotHasKey('321', $byAcc);
+    }
+
+    /** Zápis z doby, kdy bankovní strana měnu nenesla: doplní se z pohybu, koruny zůstanou. */
+    public function testBackfillAddsForeignAmountToBankLine(): void
+    {
+        $this->seedRate('EUR', self::YEAR . '-06-15', 25.50);
+        $tx = $this->fxOutgoing($this->fxPurchaseInvoice('PF-EUR-TRACE', $this->client('EUR dodavatel'), 500.00, 25.00), 500.00);
+        $entryId = $this->entryIdForBankTx($tx);
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE journal_entry_lines l JOIN chart_of_accounts a ON a.id = l.account_id
+                          SET l.currency_code = NULL, l.amount_foreign = NULL, l.fx_rate = NULL
+                        WHERE l.entry_id = ? AND a.account_code LIKE '221%'")->execute([$entryId]);
+        $backfill = new \MyInvoice\Service\Accounting\Bank\BankForeignTraceBackfill($pdo);
+        $before = $backfill->pending();
+        self::assertGreaterThanOrEqual(1, $before);
+
+        $backfill->run(true);
+
+        $line = $this->lineForAccount($entryId, '221');
+        self::assertSame('EUR', $line['currency_code']);
+        self::assertEqualsWithDelta(500.00, (float) $line['amount_foreign'], 0.001);
+        self::assertEqualsWithDelta(25.50, (float) $line['fx_rate'], 0.0001);
+        self::assertEqualsWithDelta(12750.00, (float) $line['amount'], 0.001);
+        self::assertSame(0, $backfill->pending());
+
+        $pdo->prepare("UPDATE journal_entry_lines l JOIN chart_of_accounts a ON a.id = l.account_id
+                          SET l.currency_code = NULL, l.amount_foreign = NULL WHERE l.entry_id = ? AND a.account_code LIKE '221%'")->execute([$entryId]);
+        $pdo->prepare("UPDATE accounting_periods SET status = 'closed' WHERE id = ?")->execute([$this->periodId]);
+        self::assertSame(0, $backfill->pending(), 'uzavřené období se nemění');
+    }
+
     // Korunová platba, která zbytek cizoměnové PF v kurzové toleranci nepokryje, je částečná
     // úhrada: doklad zůstává otevřený, takže závazek se nesmí odúčtovat celý s rozdílem na 563.
     public function testOutgoingCzkPartialPaymentOfForeignPurchaseRoutesToReview(): void
@@ -560,6 +607,9 @@ final class FxPaymentTest extends BankPostingTestCase
      */
     public function testOutgoingCzkCardPartialPaymentsWithOriginalAmountSettleForeignPurchase(): void
     {
+        if ($this->periods->findByYear($this->supplierId, 2026) === null) {
+            $this->periods->create($this->supplierId, 2026, '2026-01-01', '2026-12-31');
+        }
         $pf = $this->fxPurchaseInvoice('PF-EUR-CARD-PARTS', $this->client('Karetní služba po částech'), 20.81, 21.655);
         $payments = [
             ['2026-11-24', -133.03, -5.81],
