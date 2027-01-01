@@ -55,6 +55,8 @@ final class ConfigSnapshot
         '7bfcbc8f7a06a62f09ef4f29eb57fe4a8ed101a7ec93b6c11eee5b0aba086956',
         // public_data.proxy a proxy_timeout se svými ENV; DB, údaje ani runtime cesty beze změny.
         'de6aac52925abbf49b3ec61db1e50cd197c3b6e9966230d0edb3a27f985b1a24',
+        // ENV pro smtp.local_domain (jméno pro EHLO); DB, údaje ani runtime cesty beze změny.
+        '370e1060e4d6444d41b3fc3cd04b47d4c37427a04e78fd371c21dd5f515cf95b',
     ];
 
     private static ?Config $config = null;
