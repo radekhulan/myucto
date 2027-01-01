@@ -87,4 +87,19 @@ describe('dialog Ručně spárovat s přepočteným návrhem', () => {
     expect(wrapper.find('[data-test="match-candidate-paid"]').exists()).toBe(true)
     wrapper.unmount()
   })
+
+  it('po odmítnutí zastaralého návrhu ho zahodí, zavře dialog a obnoví seznam', async () => {
+    mocks.bank.acceptMatchSuggestion.mockRejectedValue({
+      response: { status: 409, data: { error: { code: 'candidate_stale', message: 'Doklad je mezitím uhrazený.' } } },
+    })
+    const actions = useBankTransactionActions({ reload: mocks.reload })
+    actions.setSuggestions(new Map([[41, suggestion]]))
+    actions.startMatch(tx)
+    await flushPromises()
+    await actions.acceptTxSuggestion(41, 0)
+
+    expect(actions.suggestionFor(41)).toBeUndefined()
+    expect(actions.matchingTx.value).toBeNull()
+    expect(mocks.reload).toHaveBeenCalledTimes(1)
+  })
 })

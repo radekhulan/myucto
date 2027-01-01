@@ -275,6 +275,12 @@ export function useBankTransactionActions(opts: {
       const message = bankActionError(e, t('bank.match_failed'))
       matchError.value = message
       toast.error(message)
+      if (apiErrorCode(e) === 'candidate_stale') {
+        detailReturnTarget.value = null
+        matchingTx.value = null
+        dropSuggestion(suggestion)
+        await opts.reload()
+      }
     } finally {
       reviewingSuggestion.value = null
     }

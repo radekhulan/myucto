@@ -267,6 +267,29 @@ final class MatchSuggestionService
         }
     }
 
+    /**
+     * Přijatou fakturu mohl od vytvoření návrhu uhradit jiný pohyb. Stejně vysoké platby
+     * (předplatné, reklama) navrhují tutéž fakturu a bez kontroly by ji uhradily opakovaně,
+     * zatímco ostatní faktury by zůstaly neuhrazené. Doklad drží zámek volajícího, takže
+     * souběžné potvrzení druhé platby počká na první.
+     *
+     * @param array<string,mixed> $tx
+     * @param array<string,mixed> $candidate
+     */
+    private function assertPurchaseOpen(int $supplierId, array $tx, array $candidate): void
+    {
+        $revalidator = $this->revalidator ?? new MatchSuggestionRevalidator($this->db, $this->scorer);
+        $open = $revalidator->revalidate($supplierId, [[
+            'candidates' => [$candidate],
+            '_tx_amount' => (float) $tx['amount'],
+            '_tx_currency' => (string) $tx['currency'],
+        ]]);
+        if ($open === []) {
+            throw new MatchSuggestionException('candidate_stale',
+                'Fakturu mezitím uhradila jiná platba. Načtěte návrhy znovu a vyberte jinou fakturu.', 409);
+        }
+    }
+
     public function reject(int $suggestionId, int $supplierId, int $userId, ?string $reason, ?callable $authorizeCandidate = null): void
     {
         $pdo = $this->db->pdo();
@@ -361,6 +384,7 @@ final class MatchSuggestionService
             $dup = $this->db->pdo()->prepare('SELECT id FROM payment_matches WHERE bank_transaction_id = ? AND purchase_invoice_id = ?');
             $dup->execute([(int) $tx['id'], $id]);
             if ($dup->fetchColumn() === false) {
+                $this->assertPurchaseOpen($supplierId, $tx, $candidate);
                 try {
                     \MyInvoice\Service\Bank\PurchasePaymentMatchWriter::record(
                         $this->db->pdo(),

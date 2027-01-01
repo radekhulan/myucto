@@ -26,7 +26,7 @@ final class LockingReadIndexes
         'chart_of_accounts' => 'PRIMARY, uq_coa_supplier_id',
         'clients' => 'PRIMARY',
         'currencies' => 'PRIMARY',
-        'payment_matches' => 'idx_pm_supplier_purchase',
+        'payment_matches' => 'idx_pm_supplier_purchase, idx_pm_supplier_invoice, idx_pm_tx',
         'purchase_invoices' => 'PRIMARY, idx_pi_supplier_advance',
         'cash_documents' => 'PRIMARY, uq_cash_document_supplier_id, idx_cashdoc_invoice_payment, idx_cashdoc_supplier_status, idx_cashdoc_purchase',
         'journal_settlement_allocations' => 'uq_jsa_line_doc, ix_jsa_doc',
