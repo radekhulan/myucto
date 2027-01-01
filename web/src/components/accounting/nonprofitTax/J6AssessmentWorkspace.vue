@@ -456,7 +456,7 @@ function report(value: unknown) {
   const message = joint
     ? t('nonprofitTaxJ6.jointChange.' + (joint.remedy === 'rebook' ? 'rebookIntro' : joint.reason === 'missing' ? 'missingIntro' : 'changedIntro'))
     : namesRow
-      ? apiErrorMessage(value, translated) + named!.text
+      ? apiErrorMessage(value, translated) + named!.text + overlapText(value)
       : (translated ?? apiErrorMessage(value))
         + (code === 'nonprofit_tax_funding_native_credit_note' || code === 'nonprofit_funding_cost_overcovered' ? fundingRowsOf(value) : '')
   // Nová hláška nahrazuje výsledky dřívějších obnov stavu profilu.
@@ -1214,6 +1214,14 @@ async function confirmAssessment(retry = false) {
   }
 }
 
+/** Součet uznatelných částí čerpání nad uznatelnou částí nákladu: o kolik zadání snížit. */
+function overlapText(value: unknown): string {
+  const error = (value as { response?: { data?: { error?: { overlap_sum_cents?: unknown; overlap_max_cents?: unknown; overlap_capital_cents?: unknown } } } }).response?.data?.error
+  const sum = error?.overlap_sum_cents, max = error?.overlap_max_cents, capital = error?.overlap_capital_cents
+  if (typeof sum !== 'number' || typeof max !== 'number') return ''
+  return ' ' + (typeof capital === 'number' ? t('nonprofitTaxJ6.errorOverlapCapital', { sum: money(sum), max: money(max), capital: money(capital) })
+    : t('nonprofitTaxJ6.errorOverlap', { sum: money(sum), max: money(max) }))
+}
 function money(cents: number | null | undefined) {
   if (typeof cents !== 'number') return '-'
   return new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'CZK' }).format(cents / 100)

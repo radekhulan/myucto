@@ -48994,6 +48994,8 @@
     "fundedCostRow": "Funded cost: {row}.",
     "missingCorrectionRows": "Correction rows outside the pool: {rows}.",
     "missingCorrectionMore": "Further rows: {count}.",
+    "errorOverlap": "The deductible parts of the funding add up to {sum}; the maximum is {max}.",
+    "errorOverlapCapital": "The deductible parts of the funding add up to {sum}; the maximum is {max}. Of that sum, {capital} comes from drawdowns in the funds module.",
     "scope": "The workspace loads one evidence page at a time. Tax decisions are saved in bounded batches and confirmation is recomputed from the current accounting source.",
     "currentSource": "Current source evidence",
     "rows": "no accounting rows | 1 accounting row | {count} accounting rows",

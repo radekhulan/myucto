@@ -217,6 +217,20 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
     await flushPromises()
     expect(w.get('[role=alert]').text()).toContain('nonprofitTaxJ6.errorLinkAmount {"source":"SYN-GRANT"}')
     expect(w.get('[role=alert]').text()).not.toContain('errorLinkDeductible')
+    // Součet uznatelných částí čerpání nad mezí: hláška řekne součet i nejvyšší povolenou částku.
+    api.preview.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_facts_incomplete', message: 'Synthetic bound.', source_id: 'line:1', field: 'deductible_funded_cents',
+      overlap_sum_cents: 400000, overlap_max_cents: 0, lines: { 'line:1': { entry_id: 3, date: null, document_no: 'SYN-1', description: null, partner: null } } } } } })
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text().replace(/\s/g, ' ')).toMatch(/^Synthetic bound\. .*SYN-1.*errorOverlap \{"sum":"4 000,00 Kč","max":"0,00 Kč"\}/)
+    for (const messages of [cs, en]) expect(messages.nonprofitTaxJ6.errorOverlap).toMatch(/\{sum\}.*\{max\}/)
+    // Je-li v součtu i čerpání z modulu fondů, hláška řekne kolik.
+    api.preview.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_facts_incomplete', message: 'Synthetic bound.', source_id: 'line:1', field: 'deductible_funded_cents',
+      overlap_sum_cents: 60000, overlap_max_cents: 50000, overlap_capital_cents: 30000, lines: { 'line:1': { entry_id: 3, date: null, document_no: 'SYN-1', description: null, partner: null } } } } } })
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text().replace(/\s/g, ' ')).toContain('errorOverlapCapital {"sum":"600,00 Kč","max":"500,00 Kč","capital":"300,00 Kč"}')
+    for (const messages of [cs, en]) expect(messages.nonprofitTaxJ6.errorOverlapCapital).toMatch(/\{sum\}.*\{max\}.*\{capital\}/)
     // Zápis bez čísla dokladu ani řádek, který už v deníku není, číslo řádku neukáže.
     refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: null, description: 'Synthetic refund', partner: null } })
     await w.get('[data-action=preview]').trigger('click')

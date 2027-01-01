@@ -132,6 +132,34 @@ final readonly class J6FundingResolver
         $this->capacities();
     }
 
+    /**
+     * Uznatelné části vazeb na náklad dohromady nesmějí převýšit jeho uznatelnou část ani to, co z něj zbude po čerpání modulu fondů. Součet
+     * platí stejně jako mez jednotlivé vazby v {@see links()}: před ročním testem a pro každou činnost. Počítá se zdroj, který náklad krátí,
+     * i ten, o kterém teprve rozhodne test, ať rozhodne jakkoli. Fond nákladů s opravou jako celek se
+     * neomezuje: posouzení nezná vazbu opravy na původní náklad. Dolní mez hlídá {@see NonprofitTaxRules::cumulativeFundingOverlap()}.
+     * Volá se po {@see prepare()}, jen pro nové posouzení.
+     */
+    public function assertOverlapInput(): void
+    {
+        $exceeded = $this->store->stream("SELECT s.source_id,s.row_json,s.amount_cents,s.deductible_cents,e.overlap_cents,
+                LEAST(s.deductible_cents,COALESCE(k.left_cents,s.deductible_cents)) AS max_cents
+            FROM (SELECT l.cost_id,SUM(l.overlap_cents) AS overlap_cents FROM {funding_link_eval} l JOIN {sources} src ON src.source_id=l.source_anchor
+                WHERE src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ",'pending','" . self::RECEIPT_TEST . "') GROUP BY l.cost_id) e
+            JOIN {sources} s ON s.source_id=e.cost_id
+            LEFT JOIN (SELECT c.cost_id,b.base_cents-SUM(c.amount_cents) AS left_cents FROM {capital_links} c JOIN {capital_costs} b ON b.cost_id=c.cost_id
+                GROUP BY c.cost_id,b.base_cents) k ON k.cost_id=e.cost_id
+            WHERE e.overlap_cents>LEAST(s.deductible_cents,COALESCE(k.left_cents,s.deductible_cents)) ORDER BY s.source_id LIMIT 1", [], 'source_id');
+        foreach ($exceeded as $cost) {
+            $row = json_decode($cost['row_json'], true, flags: JSON_THROW_ON_ERROR);
+            $deductible = (int) $cost['deductible_cents'];
+            // Čerpání modulu fondů známé předem uznatelnou část už snížilo; uživatel zná částku ze svého rozhodnutí.
+            $known = (int) ($row['fund_exempt_cents'] ?? 0);
+            if ($known > 0 && $deductible === (int) $cost['amount_cents'] - $known) $deductible = (int) ($row['decision']['deductible_cents'] ?? $deductible);
+            $capital = $deductible - (int) $cost['max_cents'];
+            throw NonprofitTaxAssessmentException::fundingOverlapExceeded((string) $cost['source_id'], (int) $cost['overlap_cents'] + $capital, $deductible, $capital);
+        }
+    }
+
     public function resolveActivities(): int
     {
         $id = self::ID;

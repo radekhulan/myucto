@@ -20,6 +20,8 @@ final class NonprofitTaxAssessmentException extends \RuntimeException
     /** Řádky fondu ve starší cestě posouzení: členění jim nechybí, tato cesta je jen neumí posoudit. */
     public const MSG_FUND_REQUIRES_PAGED = 'Účetní podklady obsahují řádky fondu (účet 911), které toto posouzení nezná. Posuďte období v daňovém posouzení po řádcích.';
 
+    public const MSG_OVERLAP_COST = 'Uznatelné části čerpání jednotlivých zdrojů dohromady převyšují uznatelnou část nákladu. V záložce Použití prostředků je snižte, nejdřív u daru, o kterém rozhoduje až roční test činnosti. Nejde-li část u zdroje dál snížit, nebo je-li náklad uznatelný celý, snižte čerpanou částku.';
+
     public function __construct(
         public readonly string $errorCode,
         string $message,
@@ -37,6 +39,13 @@ final class NonprofitTaxAssessmentException extends \RuntimeException
         return new self('nonprofit_tax_review_required',
             'Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování. Přidejte vratku do fondu s původním řádkem.',
             sourceId: $sourceId);
+    }
+
+    /** Uznatelné části čerpání krátících zdrojů dohromady převyšují uznatelnou část nákladu. `$capital` = kolik ze součtu je čerpání modulu fondů. */
+    public static function fundingOverlapExceeded(string $sourceId, int $sum, int $max, int $capital): self
+    {
+        return new self('nonprofit_tax_facts_incomplete', self::MSG_OVERLAP_COST, field: 'deductible_funded_cents', sourceId: $sourceId,
+            context: ['overlap_sum_cents' => $sum, 'overlap_max_cents' => $max] + ($capital > 0 ? ['overlap_capital_cents' => $capital] : []));
     }
 
     public static function previewChanged(): self

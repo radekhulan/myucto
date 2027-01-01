@@ -107,7 +107,7 @@ final readonly class J6AssessmentConfirmationService
                     sourceManifestId: $snapshot->id, currentRead: true), $this->funding);
             $sink = new J6ImmutableManifestSink($this->calculationManifests, $this->calculationHasher,
                 $this->evidenceManifests, $this->evidenceHasher);
-            $calculation = $this->calculator->calculate($source, new DraftJ6DecisionProvider($this->drafts, $context), $sink, $expectedPreviewHash);
+            $calculation = $this->calculator->calculate($source, new DraftJ6DecisionProvider($this->drafts, $context), $sink, $expectedPreviewHash, newAssessment: true);
             if ($expectedPreviewHash === null && $calculation->header->fundingInputHash !== null) {
                 throw NonprofitTaxAssessmentException::previewChanged();
             }

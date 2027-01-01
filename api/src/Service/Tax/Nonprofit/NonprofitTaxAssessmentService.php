@@ -104,7 +104,7 @@ final class NonprofitTaxAssessmentService
             if (str_starts_with($finding['code'], 'fund_')) throw new NonprofitTaxAssessmentException('nonprofit_tax_sources_incomplete', NonprofitTaxAssessmentException::MSG_FUND_REQUIRES_PAGED);
         }
         if ($snapshot['findings'] !== []) throw new NonprofitTaxAssessmentException('nonprofit_tax_sources_incomplete', NonprofitTaxAssessmentException::MSG_SOURCES_INCOMPLETE);
-        $result = $this->calculator->calculate($snapshot, $assessment);
+        $result = $this->calculator->calculate($snapshot, $assessment, newAssessment: true);
         if ($result['accounting_result_cents'] !== $snapshot['accounting_result_cents']) {
             throw new NonprofitTaxAssessmentException('nonprofit_tax_reconciliation_failed', 'Posouzení nesouhlasí s výsledkem účetního deníku.');
         }

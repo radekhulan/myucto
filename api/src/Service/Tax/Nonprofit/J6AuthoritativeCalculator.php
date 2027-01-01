@@ -24,8 +24,12 @@ final class J6AuthoritativeCalculator
 {
     public function __construct(private readonly Connection $db) {}
 
+    /**
+     * @param bool $newAssessment zadání nového posouzení (náhled a potvrzení): navíc ověří vstup podle {@see J6FundingResolver::assertOverlapInput()}.
+     *     Přepočet uloženého posouzení ho nepoužije, mohlo vzniknout dřív, než pravidlo platilo. Výsledek na něm nezávisí.
+     */
     public function calculate(J6AuthoritativeSourceProvider $sources, J6AssessmentDecisionProvider $decisions, J6CalculationSink $sink,
-        ?string $expectedPreviewHash = null): J6CalculationReceipt
+        ?string $expectedPreviewHash = null, bool $newAssessment = false): J6CalculationReceipt
     {
         $queues = [];
         $working = new J6WorkingStore($this->db->pdo());
@@ -344,6 +348,7 @@ final class J6AuthoritativeCalculator
                 $resolver->deferReceiptTests(array_map(static fn (array $test): string => $test['receipt'], $releaseTests));
                 $resolver->deferCapitalReleases($capitalReleases);
                 $resolver->prepare($hasFunding);
+                if ($newAssessment && $hasFunding) $resolver->assertOverlapInput();
                 $groupCount = $resolver->resolveActivities();
                 $lateFunded = [];
                 // Zúčtování po testu nese převzatý režim přijetí (J6FundingResolver::deferReceiptTests()).
@@ -722,7 +727,7 @@ final class J6AuthoritativeCalculator
             'external_adjustment_cents' => 0, 'dppo_supported' => false];
     }
 
-    public function calculateLegacyArray(array $snapshot, array $assessment): array
+    public function calculateLegacyArray(array $snapshot, array $assessment, bool $newAssessment = false): array
     {
         NonprofitTaxRules::assessment($assessment);
         $sources = new LegacyArrayJ6SourceProvider($snapshot);
@@ -745,7 +750,7 @@ final class J6AuthoritativeCalculator
         }
         $sink = new LegacyArrayJ6CalculationSink($assessment, $sourceOrder,
             array_values(array_unique($groupOrder)), array_values(array_unique($poolOrder)));
-        $this->calculate($sources, $decisions, $sink);
+        $this->calculate($sources, $decisions, $sink, newAssessment: $newAssessment);
         return $sink->result();
     }
 
