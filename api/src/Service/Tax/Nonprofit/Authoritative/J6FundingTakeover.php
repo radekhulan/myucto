@@ -76,7 +76,7 @@ final readonly class J6FundingTakeover
         $this->staleness->assertCurrent($draft);
         $plan = $this->computed($context, $draft, $ids, $choices, false);
         $this->queries->assertCurrent($context);
-        return $plan + ['hash' => self::hash($context, $plan), 'revision' => $context->revision];
+        return $plan + ['hash' => self::hash($context, $plan, $choices), 'revision' => $context->revision];
     }
 
     /**
@@ -91,7 +91,7 @@ final readonly class J6FundingTakeover
             ['draft' => $draft] = $this->gate->enter('group', $context->supplierId, $context->periodId, $context->draftId, $context->actor, $context->revision, $context->sourceInputHash);
             $this->staleness->assertCurrent($draft);
             $plan = $this->computed($context, $draft, $ids, $choices, true);
-            if (!hash_equals(self::hash($context, $plan), $hash)) {
+            if (!hash_equals(self::hash($context, $plan, $choices), $hash)) {
                 throw new NonprofitTaxAssessmentException('nonprofit_tax_funding_takeover_changed', 'Čerpání, účetnictví nebo koncept se od náhledu změnily. Zkontrolujte nový náhled převzetí.', 409);
             }
             $links = $deletes = $pools = $evidence = [];
@@ -120,9 +120,11 @@ final readonly class J6FundingTakeover
     }
 
     /** Otisk celého plánu s důvody, volnými částkami, volbami a revizí konceptu. */
-    private static function hash(J6DraftContext $context, array $plan): string
+    private static function hash(J6DraftContext $context, array $plan, array $choices): string
     {
-        return NonprofitTaxRules::hash(['domain' => 'J6TAKEOVER', 'revision' => $context->revision, 'plan' => $plan]);
+        $choices += ['links' => [], 'sources' => [], 'pools' => []];
+        sort($choices['pools']);
+        return NonprofitTaxRules::hash(['domain' => 'J6TAKEOVER', 'revision' => $context->revision, 'plan' => $plan, 'choices' => $choices]);
     }
 
     private static function evidence(array $source): string

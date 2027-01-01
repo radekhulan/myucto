@@ -33,7 +33,7 @@ use Slim\Psr7\Factory\ServerRequestFactory;
  */
 final class J6FundingTakeoverTest extends TestCase
 {
-    private const array CODES = ['501' => 'expense', '549' => 'expense', '648' => 'revenue', '911' => 'liability'];
+    private const array CODES = ['501' => 'expense', '549' => 'expense', '648' => 'revenue', '911' => 'equity'];
 
     private NonprofitDppoDataProviderTest $fixture;
     private \Slim\App $app;
@@ -406,7 +406,7 @@ final class J6FundingTakeoverTest extends TestCase
             self::assertSame(404, $this->http('POST', $url, $body, supplier: $this->foreign())[0]);
             foreach ([[], range(1, 51), [$source, $source], [(string) $source], [0]] as $invalid) $this->assertRefused([400, 'invalid_input'], $this->http('POST', $url, ['sources' => $invalid] + $body));
             foreach ([['links' => ['line:1' => 'use']], ['sources' => [$source => 'maybe']], ['other' => []]] as $invalid) $this->assertRefused([400, 'invalid_input'], $this->http('POST', $url, $body + ['choices' => $invalid]));
-            $this->pdo->prepare("UPDATE accounting_periods SET status='locked' WHERE id=?")->execute([$this->period]);
+            $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE id=?")->execute([$this->period]);
             $this->assertRefused([409, 'nonprofit_tax_period_locked'], $this->http('POST', $url, $body));
             $this->pdo->prepare("UPDATE accounting_periods SET status='open' WHERE id=?")->execute([$this->period]);
         }
@@ -552,16 +552,17 @@ final class J6FundingTakeoverTest extends TestCase
         return (int) $this->pdo->lastInsertId();
     }
 
-    /** Zápis proti 221, záporná částka je červené storno. @param list<array{0:string,1:int,2?:string}> $rows účet, Kč, akce @return list<int> */
+    /** Zápis proti 221, záporný náklad je červené storno, záporný výnos vratka na straně Má dáti. @param list<array{0:string,1:int,2?:string}> $rows účet, Kč, akce @return list<int> */
     private function post(array $rows, ?int $document = null, string $date = '2025-08-01'): array
     {
         $catalog = $this->property('catalog');
         $lines = [];
         foreach ($rows as [0 => $account, 1 => $amount]) {
-            $shared = ['amount' => abs($amount) . '.00', 'is_red_storno' => $amount < 0];
+            $expense = str_starts_with($account, '5');
+            $shared = ['amount' => abs($amount) . '.00', 'is_red_storno' => $amount < 0 && $expense];
             $dimensions = [$catalog['activity']['id'] => $catalog['activity']['values']['main'], $catalog['activity_kind']['id'] => $this->property('kind'), $catalog['tax_regime']['id'] => $catalog['tax_regime']['values']['subject']];
             $shared += ['dimensions' => $dimensions, 'dimension_origins' => array_fill_keys(array_keys($dimensions), ['origin' => 'explicit', 'ref' => null])];
-            $side = str_starts_with($account, '5') ? 'debit' : 'credit';
+            $side = $expense || $amount < 0 ? 'debit' : 'credit';
             array_push($lines, ['account_code' => $account, 'side' => $side] + $shared, ['account_code' => '221', 'side' => $side === 'debit' ? 'credit' : 'debit'] + $shared);
         }
         $entry = (int) $this->property('container')->get(PostingService::class)->postDocument($this->supplier, $document === null ? 'manual' : 'purchase_invoice', $document, $lines,
