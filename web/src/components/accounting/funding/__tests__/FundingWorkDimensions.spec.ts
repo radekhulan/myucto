@@ -933,7 +933,7 @@ describe('Budget items of a funding source (#403)', () => {
   expect(section.get('[data-limit="funded"]').text()).toContain(cs.nonprofitFunding.items.limited)
   expect(section.get('[data-limit="funded"]').text()).toContain('470,00')
   const [over, rest, outside] = ['0', '1', 'outside'].map(key => section.get(`[data-item="${key}"]`).text())
-  expect(over).toContain('501, 502'); expect(over).toContain('210,00'); expect(over).toContain('180,00'); expect(over).toMatch(/přes limit\s*30,00/)
+  expect(over).toContain('501, 502'); expect(over).toContain('210,00'); expect(over).toContain('180,00'); expect(over).toMatch(/přes limit 30,00/)
   expect(rest).toContain('50,00'); expect(rest).not.toContain('přes limit')
   expect(outside).toContain('290,00')
   w.unmount()
