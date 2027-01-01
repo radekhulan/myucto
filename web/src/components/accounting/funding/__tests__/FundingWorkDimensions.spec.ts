@@ -3,6 +3,7 @@ import { defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Panel from '../FundingWorkPanel.vue'
+import MultiSelectFilter from '@/components/ui/MultiSelectFilter.vue'
 import type { FundingPreviewException, FundingWorkCandidate, FundingWorkDetail, FundingWorkGroup, FundingWorkPreview, FundingWorkTotals } from '@/api/nonprofitFundingWork'
 import cs from '@/i18n/cs.json'
 import en from '@/i18n/en.json'
@@ -880,5 +881,109 @@ describe('Funding source with costs from dimensions (#403)', () => {
   const reader = await opened([group()], { editable: false }, 'cs', false)
   expect(reader.find('[data-action="manual"]').exists()).toBe(false)
   expect(reader.get('[data-section="work-groups"]').text()).toContain('SYN-5')
+ })
+
+ it('recalculates the prefilled amount of an offered line after a conflict, but keeps an amount the user changed', async () => {
+  const manual = { net_cents: 50000, dimension_cents: 0, claimed_cents: 0, action_cents: 0, available_cents: 50000, unresolved_cents: 0, exception: null }
+  const current = { ...manual, available_cents: 30000 }
+  for (const [typed, expected] of [[null, '300.00'], ['450', '450']] as const) {
+   const w = await opened([])
+   api.costCandidates.mockResolvedValue({ rows: [{ ...line(99), amount_cents: 50000, capacity_cents: 50000, manual }], more: false, next: null, searched_to: null })
+   await click(w, 'add-costs'); await click(w, 'pick-line')
+   const value = () => (w.get('[data-field="amount"]').element as HTMLInputElement).value
+   expect(value()).toBe('500.00')
+   if (typed) await w.get('[data-field="amount"]').setValue(typed)
+   api.saveManual.mockRejectedValue(failure('funding_work_version_conflict', { unresolved_cents: 0, current }))
+   await click(w, 'save')
+   expect(value()).toBe(expected)
+   // Druhý konflikt počítá znovu z nových údajů.
+   api.saveManual.mockRejectedValue(failure('funding_work_version_conflict', { unresolved_cents: 0, current: { ...current, available_cents: 20000 } }))
+   await click(w, 'save')
+   expect(value()).toBe(typed ? expected : '200.00')
+   w.unmount()
+  }
+ })
+})
+
+describe('Budget items of a funding source (#403)', () => {
+ const item = { title: 'Synthetic material', account_prefixes: ['501'], limit_cents: null, limit_percent: '30.0000' }
+ const plainSource = { ...source, conditions: { action: [], funded: [] }, max_share_percent: null }
+ const { dimension: _, ...plainTotals } = { ...totals, allocation_count: 1 }
+ const result = { ...dimension, limited_cents: 47000, outside_cents: 29000, eligible_cents: 47000, return_cents: 13000, decided_by: ['funded' as const],
+  items: [{ title: 'Synthetic material', account_prefixes: ['501', '502'], limit_cents: 18000, claimed_cents: 21000, counted_cents: 18000, remaining_cents: 0, over_cents: 3000 }, { title: 'Synthetic travel', account_prefixes: ['512'], limit_cents: 5000, claimed_cents: 0, counted_cents: 0, remaining_cents: 5000, over_cents: 0 }] }
+
+ it('shows paid, limit and the rest of every item and the costs outside items', async () => {
+  const w = await opened([group()], { totals: { ...totals, dimension: result } })
+  const section = w.get('[data-section="eligible"]')
+  expect(section.get('[data-limit="funded"]').text()).toContain(cs.nonprofitFunding.items.limited)
+  expect(section.get('[data-limit="funded"]').text()).toContain('470,00')
+  const [over, rest, outside] = ['0', '1', 'outside'].map(key => section.get(`[data-item="${key}"]`).text())
+  expect(over).toContain('501, 502'); expect(over).toContain('210,00'); expect(over).toContain('180,00'); expect(over).toMatch(/přes limit\s*30,00/)
+  expect(rest).toContain('50,00'); expect(rest).not.toContain('přes limit')
+  expect(outside).toContain('290,00')
+  w.unmount()
+  const without = await opened()
+  expect(without.find('[data-section="items"]').exists()).toBe(false)
+  expect(without.get('[data-limit="funded"]').text()).toContain(cs.nonprofitFunding.dim.funded)
+ })
+
+ it('a source with assigned costs shows the eligible grant too and leads to the costs to review', async () => {
+  const eligible = { ...result, action_cents: null, share_cents: null, final: false, return_cents: null, pay_cents: null, reasons: [{ code: 'cost_review' as const, class: 'blokuje', open: true, count: 2, cents: 9000 }] }
+  api.detail.mockResolvedValue(detail([], { source: { ...plainSource, budget_items: [item] }, totals: { ...plainTotals, eligible } }))
+  api.overview.mockResolvedValue({ period, editable: true, sources: [{ ...plainSource, totals: { ...plainTotals, eligible }, costs_pending: false }] })
+  const w = mounted(); await flushPromises()
+  expect(w.find('[data-badge="dimensions"]').exists()).toBe(false)
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.get('[data-total="eligible"]').text()).toContain('470,00')
+  expect(w.find('[data-limit="share"]').exists()).toBe(false)
+  const reason = w.get('[data-reason="cost_review"]')
+  expect(reason.text()).toContain(cs.nonprofitFunding.dim.reason_cost_review)
+  const scroll = vi.fn(); w.get('[data-section="work-costs-card"]').element.scrollIntoView = scroll
+  await reason.get('[data-action="show-reason"]').trigger('click'); await flushPromises()
+  expect(scroll).toHaveBeenCalledOnce()
+  expect(api.detail).toHaveBeenCalledTimes(1)
+ })
+
+ it('sends items through the preview, also for a source with assigned costs, and an incomplete item cannot be saved', async () => {
+  api.detail.mockResolvedValue(detail([], { source: plainSource, totals: plainTotals }))
+  api.preview.mockResolvedValue(preview({ before: plainTotals, after: { ...plainTotals, eligible: result } }))
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  await editing(w)
+  await w.get('[data-section="source-items"] button').trigger('click')
+  await click(w, 'add-item')
+  const save = () => w.findAll('[role="dialog"] button').find(b => ['save', 'preview'].includes(b.attributes('data-action') || ''))!
+  const problem = () => w.get('[data-field="item-problem"]').text()
+  expect(save().attributes('disabled')).toBeDefined()
+  expect(problem()).toBe(cs.nonprofitFunding.items.problem_incomplete)
+  await w.get('[data-field="item-title"]').setValue(' Synthetic material ')
+  w.findAllComponents(MultiSelectFilter).find(c => c.attributes('data-field') === 'item-accounts')!.vm.$emit('update:modelValue', ['501']); await flushPromises()
+  expect(save().attributes('disabled')).toBeDefined()
+  await w.get('[data-field="item-cents"]').setValue('0'); expect(problem()).toBe(cs.nonprofitFunding.items.problem_cents)
+  await w.get('[data-field="item-cents"]').setValue(''); await w.get('[data-field="item-percent"]').setValue('101'); expect(problem()).toBe(cs.nonprofitFunding.items.problem_percent)
+  expect(save().attributes('disabled')).toBeDefined()
+  await w.get('[data-field="item-percent"]').setValue('33,5'); await w.get('[data-field="item-cents"]').setValue('180,50')
+  expect(problem()).toBe('')
+  await save().trigger('click'); await flushPromises()
+  expect(api.update).not.toHaveBeenCalled()
+  expect(api.preview.mock.calls[0]![2]).toMatchObject({ conditions: { action: [], funded: [] }, budget_items: [{ title: 'Synthetic material', account_prefixes: ['501'], limit_cents: 18050, limit_percent: '33.5' }] })
+  expect(w.get('[data-row="limited"]').text()).toContain('470,00')
+  expect(w.get('[data-row="eligible"]').text()).toContain('470,00')
+  expect(w.find('[data-section="switched-off"]').exists()).toBe(false)
+ })
+
+ it('removing the last item goes through the preview and a source that never had any keeps the direct save', async () => {
+  for (const items of [[item], []]) {
+   api.preview.mockClear(); api.update.mockClear(); api.preview.mockResolvedValue(preview({ before: plainTotals, after: plainTotals })); api.update.mockResolvedValue(detail([], { source: plainSource, totals: plainTotals }))
+   api.detail.mockResolvedValue(detail([], { source: { ...plainSource, budget_items: items }, totals: plainTotals }))
+   const w = mounted(); await flushPromises()
+   await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+   await editing(w)
+   if (items.length) { expect((w.get('[data-field="item-percent"]').element as HTMLInputElement).value).toBe('30'); await click(w, 'remove-item') }
+   await w.findAll('[role="dialog"] button').find(b => ['save', 'preview'].includes(b.attributes('data-action') || ''))!.trigger('click'); await flushPromises()
+   if (items.length) expect(api.preview.mock.calls[0]![2]).toMatchObject({ budget_items: [] })
+   else { expect(api.preview).not.toHaveBeenCalled(); expect(api.update.mock.calls[0]![3]).not.toHaveProperty('budget_items') }
+   w.unmount()
+  }
  })
 })

@@ -1464,7 +1464,8 @@
         "2558_license_write_tokens_read_only.sql",
         "2559_email_logo_show_name.sql",
         "2560_portfolio_watch_from.sql",
-        "2561_nonprofit_funding_work_dimensions.sql"
+        "2561_nonprofit_funding_work_dimensions.sql",
+        "2562_nonprofit_funding_work_items.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -10582,6 +10583,35 @@
                 "fk_nfwi_updated_by": "(updated_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": []
+        },
+        "nonprofit_funding_work_items": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "account_prefixes": "longtext NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "limit_cents": "bigint(20) unsigned NULL DEFAULT NULL",
+                "limit_percent": "decimal(7,4) NULL DEFAULT NULL",
+                "position": "smallint(5) unsigned NOT NULL",
+                "source_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "title": "varchar(255) NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "uq_nfwb_position": "UNIQUE BTREE (supplier_id, source_id, position)"
+            },
+            "foreign_keys": {
+                "fk_nfwb_source": "(supplier_id, source_id) -> nonprofit_funding_work_sources (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "fk_nfwb_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "account_prefixes": "json_valid(`account_prefixes`)",
+                "chk_nfwb_cents": "`limit_cents` is null or `limit_cents` > 0",
+                "chk_nfwb_limit": "`limit_cents` is not null or `limit_percent` is not null",
+                "chk_nfwb_percent": "`limit_percent` is null or `limit_percent` > 0 and `limit_percent` <= 100"
+            }
         },
         "nonprofit_funding_work_sources": {
             "type": "BASE TABLE",

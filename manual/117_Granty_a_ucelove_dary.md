@@ -104,6 +104,21 @@ Zdroj s náklady z dimenzí se ukládá přes náhled. Ukáže hrazenou částku
 
 V přehledu se náklady zdrojů z dimenzí dopočítávají postupně. Má-li firma takový zdroj, hledá se i v nabídce nákladů po částech: řádky přibývají, hledání můžete zastavit a později v něm pokračovat.
 
+### Položky rozpočtu
+
+Omezuje-li poskytovatel, kolik z dotace smí jít na některé náklady, rozbalte ve formuláři zdroje **Položky rozpočtu** a přidejte je. Jde to u zdroje s náklady z dimenzí i u zdroje, kterému náklady přiřazujete ručně. Položka má název, jeden nebo víc účtů a limit:
+
+- **Limit v Kč**, nebo **Limit v % ze schváleného rozpočtu**. Vyplníte-li oba, platí nižší. Procento se zaokrouhluje na haléře dolů.
+- Účet zahrnuje i své analytické účty. Má-li analytický účet vlastní položku, patří do ní. Stejný účet ve dvou položkách zadat nejde, stejně jako položku, do které nepatří žádný způsobilý účet zdroje.
+
+Souhrn zdroje ukáže u každé položky, kolik je z ní hrazeno, její limit a kolik zbývá, nebo kolik je **přes limit**. Náklady mimo položky jsou na zvláštním řádku a limit nemají. Řádek **Hrazeno po limitech položek** nahradí při určení uznatelné dotace částku hrazenou ze zdroje.
+
+*Příklad: k předchozímu příkladu přidáte položku Materiál s účtem 501 a limitem 30 % z 60 000 Kč, tedy 18 000 Kč. Z 50 000 Kč hrazených ze zdroje je materiál 21 000 Kč, přes limit jsou 3 000 Kč. Hrazeno po limitech je 47 000 Kč, uznatelná dotace 47 000 Kč a k vrácení je 13 000 Kč.*
+
+Limity mění jen uznatelnou dotaci a částku k vrácení. Hrazeno, **Doloženo**, zbývající rozpočet i soupiska dokladů obsahují celé částky. Dobropis sníží náklad položky dřív, než se limit použije. Vyžaduje-li některý náklad nebo výnos kontrolu, je uznatelná dotace označená **zatím**.
+
+Zdroj s položkami se ukládá přes stejný náhled jako zdroj s náklady z dimenzí.
+
 ## 117.7 Soupiska dokladů zdroje
 
 Tlačítko **Soupiska dokladů** stáhne XLSX se seznamem dokladů, jejichž náklady zdroj nese. V záložce **Průběžné čerpání** je v detailu zdroje, v záložce **Potvrzené zdroje (J6)** u každého zdroje. Doklady jsou seskupené stejně jako v [soupisce z Účetního deníku](52_Ucetni_denik.md): faktura s více řádky nebo zápisy je jeden doklad a sloupce mají stejný význam. Stáhnout ji může každý, kdo smí číst účetnictví.

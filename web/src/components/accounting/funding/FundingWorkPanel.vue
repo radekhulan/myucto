@@ -22,11 +22,13 @@ import {
 import { fundingCents, fundingCentsOrZero } from './fundingMoney'
 import { amountText, groupDocument, groupReasons, hasShare, reviewCount, useFundingMoney } from './fundingDimensions'
 import { conditionsForm, conditionsInput, type ConditionsForm } from './fundingConditions'
+import { itemsForm, itemsInput, type ItemForm } from './fundingItems'
 import FundingChangePreview from './FundingChangePreview.vue'
 import FundingConditionsForm from './FundingConditionsForm.vue'
 import FundingConditionsLabel from './FundingConditionsLabel.vue'
 import FundingEligible from './FundingEligible.vue'
 import FundingGroups from './FundingGroups.vue'
+import FundingItemsForm from './FundingItemsForm.vue'
 import FundingPackageDialog from './FundingPackageDialog.vue'
 import { errorBox, loudBadge, quietBadge } from '../membership/membershipFormat'
 
@@ -180,6 +182,7 @@ function allocationsPage(delta: number) { detailPage.value = Math.max(1, detailP
 async function showReason(code: FundingReasonCode) {
  if (code === 'value_unavailable' || code === 'value_outside_branch') { if (detailEditable.value) await editSource(); return }
  if (code === 'income_review') { root.value?.querySelector('[data-section="work-incomes-card"]')?.scrollIntoView({ behavior: 'smooth' }); return }
+ if (code === 'cost_review') { root.value?.querySelector('[data-section="work-costs-card"]')?.scrollIntoView({ behavior: 'smooth' }); return }
  const find = () => detail.value?.groups?.find(g => groupReasons(g).some(r => r.code === code))
  if (!find() && detailPage.value !== 1) { detailPage.value = 1; if (!await loadCosts()) return }
  while (!find()) {
@@ -242,10 +245,10 @@ const reason = ref(''), amount = ref(''), note = ref(''), relinkLine = ref(0)
 const form = ref<FundingWorkSourceInput | null>(null), budget = ref(''), providerSearch = ref(''), choices = ref<FundingWorkChoices | null>(null)
 const activityOptions = computed(() => (choices.value?.activities || []).map(a => ({ value: String(a.id), label: a.label })))
 const accountOptions = computed(() => (choices.value?.accounts || []).map(a => ({ value: a.code, label: a.label })))
-const conditions = ref<ConditionsForm>(conditionsForm())
+const conditions = ref<ConditionsForm>(conditionsForm()), items = ref<ItemForm[]>([])
 const formValid = computed(() => {
  const f = form.value
- return !!f && !!conditionsInput(conditions.value) && !!f.provider_id && !!f.title.trim() && !!fundingCents(budget.value) && !!f.valid_from && !!f.valid_to && f.valid_from <= f.valid_to
+ return !!f && !!conditionsInput(conditions.value) && !!itemsInput(items.value) && !!f.provider_id && !!f.title.trim() && !!fundingCents(budget.value) && !!f.valid_from && !!f.valid_to && f.valid_from <= f.valid_to
 })
 /** Zdroj ve stavu, ze kterého formulář vznikl. Detail se pod otevřeným oknem může načíst znovu a novější verze by zakryla cizí změnu. */
 const edited = ref<FundingWorkDetail['source'] | null>(null)
@@ -257,7 +260,7 @@ async function loadChoices() { await run(() => api.choices(props.supplier, perio
 async function newSource() {
  const p = periods.value.find(x => x.id === period.value)
  edited.value = null; budget.value = ''; providerSearch.value = ''; reason.value = ''
- conditions.value = conditionsForm()
+ conditions.value = conditionsForm(); items.value = []
  form.value = { provider_id: 0, kind: 'operating_grant', title: '', contract_ref: null, budget_cents: 0, valid_from: p?.starts_on || appIsoDate(), valid_to: p?.ends_on || appIsoDate(), activity_kind_ids: [], account_prefixes: [], legacy_source_key: null }
  dialog.value = { kind: 'source' }
  await loadChoices()
@@ -266,17 +269,17 @@ async function editSource() {
  if (!detail.value) return
  const s = detail.value.source
  edited.value = s; budget.value = amountText(s.budget_cents); providerSearch.value = s.provider_label; reason.value = ''
- conditions.value = conditionsForm(s)
+ conditions.value = conditionsForm(s); items.value = itemsForm(s.budget_items)
  form.value = { provider_id: s.provider_id, kind: s.kind, title: s.title, contract_ref: s.contract_ref, budget_cents: s.budget_cents, valid_from: s.valid_from, valid_to: s.valid_to, activity_kind_ids: [...s.activity_kind_ids], account_prefixes: [...s.account_prefixes], legacy_source_key: s.legacy_source_key }
  dialog.value = { kind: 'source' }
  await loadChoices()
 }
-/** Zdroj, který podmínky z dimenzí má nebo dostane, se ukládá přes náhled. */
-const needsPreview = computed(() => conditions.value.action.length > 0 || !!edited.value?.conditions?.action.length)
+/** Zdroj, který podmínky z dimenzí nebo položky rozpočtu má nebo dostane, se ukládá přes náhled. */
+const needsPreview = computed(() => conditions.value.action.length > 0 || items.value.length > 0 || !!edited.value?.conditions?.action.length || !!edited.value?.budget_items?.length)
 function sourceBody(): FundingWorkSourceInput | null {
- const f = form.value, cents = fundingCents(budget.value), settings = conditionsInput(conditions.value)
- if (!f || !cents || !settings || !formValid.value) return null
- return { ...f, budget_cents: cents, contract_ref: f.contract_ref?.trim() || null, ...(needsPreview.value ? settings : {}), ...(conditions.value.action.length ? { activity_kind_ids: [] } : {}) }
+ const f = form.value, cents = fundingCents(budget.value), settings = conditionsInput(conditions.value), budgetItems = itemsInput(items.value)
+ if (!f || !cents || !settings || !budgetItems || !formValid.value) return null
+ return { ...f, budget_cents: cents, contract_ref: f.contract_ref?.trim() || null, ...(needsPreview.value ? { ...settings, budget_items: budgetItems } : {}), ...(conditions.value.action.length ? { activity_kind_ids: [] } : {}) }
 }
 async function saveSource() {
  const body = sourceBody()
@@ -393,6 +396,8 @@ const manualOtherReason = computed(() => { const before = manualBefore.value, no
 const actionAmount = ref(''), manualOpen = ref(0), manualMax = ref<number | null>(null), manualNow = ref<ManualFacts | null>(null), manualBefore = ref<ManualFacts | null>(null), manualVersion = ref<number | null>(null)
 /** Řádek z nabídky, ke kterému server podklady dokladu neposlal: částky okna jsou do odpovědi serveru jen odhad. */
 const manualGuessed = ref(false)
+/** Částka předvyplněná u řádku z nabídky; dokud ji uživatel nezmění, po změně dokladu se spočítá znovu. */
+let manualFilled: string | null = null
 const manualCode = computed(() => dialog.value?.kind === 'manual' ? dialog.value.group?.account_code || dialog.value.line?.account_code || '' : '')
 /** Podíl by se bez nákladů akce počítal z nejisté částky. */
 const actionRequired = computed(() => {
@@ -408,18 +413,19 @@ function manualBase(now: FundingWorkManualState) { manualOpen.value = now.unreso
 /** Předvyplní se jen částka, která jde uložit a dosavadní hrazené nesníží; jinak ji musí zadat uživatel. */
 function manualOffer(now: FundingWorkManualState, cents: number) { return now.claimed_cents > now.available_cents ? '' : amountText(Math.min(now.available_cents, Math.max(0, cents))) }
 function openManual(group: FundingWorkGroup) {
- manualGuessed.value = false
+ manualGuessed.value = false; manualFilled = null
  const x = group.exception, now = { net_cents: group.net_cents, dimension_cents: group.dimension_cents, claimed_cents: group.claimed_cents, action_cents: group.action_cents, available_cents: Math.max(0, group.net_cents), unresolved_cents: group.unresolved_cents, exception: x }
  manualBase(now)
  amount.value = x ? amountText(x.amount_cents) : manualOffer(now, group.claimed_cents); actionAmount.value = x?.action_cents != null ? amountText(x.action_cents) : ''; note.value = x?.reason || ''
  dialog.value = { kind: 'manual', group, line: null }
 }
 /** Ruční částka nahradí všechno, co zdroj z dokladu a účtu hradí, proto se volná část řádku k dosavadní částce přičte. */
+function fillManualLine(now: FundingWorkManualState, line: FundingWorkCandidate) { amount.value = manualFilled = manualOffer(now, Math.max(0, now.claimed_cents) + (line.capacity_cents ?? line.amount_cents)) }
 function openManualLine(line: FundingWorkCandidate) {
  stopOffer(); manualGuessed.value = !line.manual
  const now = line.manual || { net_cents: line.amount_cents, dimension_cents: 0, claimed_cents: 0, action_cents: 0, available_cents: line.amount_cents, unresolved_cents: 0, exception: null }, x = now.exception
  manualBase(now)
- amount.value = manualOffer(now, Math.max(0, now.claimed_cents) + (line.capacity_cents ?? line.amount_cents)); actionAmount.value = x?.action_cents != null ? amountText(x.action_cents) : ''; note.value = x?.reason || ''
+ fillManualLine(now, line); actionAmount.value = x?.action_cents != null ? amountText(x.action_cents) : ''; note.value = x?.reason || ''
  dialog.value = { kind: 'manual', group: null, line }
 }
 /** S čím se nové údaje porovnají. Odhad u řádku bez podkladů nahradí první skutečné částky ze serveru. */
@@ -438,9 +444,9 @@ async function saveManual() {
  if (failure.capacity_cents !== undefined) manualMax.value = failure.capacity_cents
  if (failure.unresolved_cents !== undefined) manualOpen.value = failure.unresolved_cents
  if (failure.code !== 'funding_work_version_conflict') return
- // Doklad se mezitím změnil: okno dostane nové údaje z odpovědi, zadané hodnoty zůstanou.
+ // Doklad se mezitím změnil: okno dostane nové údaje z odpovědi, zadané hodnoty zůstanou, předvyplněná částka se spočítá znovu.
  error.value = ''; conflict.value = t('nonprofitFunding.dim.documentChanged')
- if (failure.current) { const before = manualPrevious(); manualBase(failure.current); manualBefore.value = before }
+ if (failure.current) { const before = manualPrevious(); manualBase(failure.current); manualBefore.value = before; if (d.line && amount.value === manualFilled) fillManualLine(failure.current, d.line) }
  if (await loadCosts() && dialog.value === d && d.group) {
   const group = detail.value?.groups?.find(g => g.key === d.group!.key)
   if (group) dialog.value = { kind: 'manual', group, line: null }
@@ -563,7 +569,7 @@ const packageSource = ref<FundingWorkDetail['source'] | null>(null)
 function resetDialog() { stopOffer(); offer.value = null; resetPreview() }
 function close() { if (!busy.value) { resetDialog(); dialog.value = null; error.value = ''; conflict.value = ''; if (missed) void reload() } }
 // Rozepsaný formulář se bez dotazu nezahodí, ať se okno zavírá křížkem, Escapem nebo tlačítkem. Výběr řádků v nabídce formulář není.
-const { dirty, reset: dirtyFromNow } = useFormBaseline(() => [form.value, budget.value, conditions.value, reason.value, amount.value, actionAmount.value, note.value, relinkLine.value, decisions.value], () => dialog.value !== null)
+const { dirty, reset: dirtyFromNow } = useFormBaseline(() => [form.value, budget.value, conditions.value, items.value, reason.value, amount.value, actionAmount.value, note.value, relinkLine.value, decisions.value], () => dialog.value !== null)
 watch(() => dialog.value?.kind, kind => { if (kind) conflict.value = notice.value = ''; if (kind) void nextTick(dirtyFromNow) })
 async function cancelDialog() { if (!dirty.value || await confirmDiscardChanges()) close() }
 /** Tlačítko je dole a hláška nahoře; v dlouhém okně by chyba zůstala mimo výhled. */
@@ -717,7 +723,7 @@ defineExpose({ reload })
        <div><dt class="text-neutral-500">{{ t('nonprofitFunding.work.review') }}</dt><dd class="mt-1 text-base tabular-nums" :class="detail.totals.review_count ? 'text-warning-700' : ''" data-total="review">{{ detail.totals.review_count }} · <span class="font-mono">{{ money(detail.totals.review_cents) }}</span></dd></div>
       </template>
      </dl>
-     <FundingEligible v-if="detail.totals.dimension" :editable="canManage && detailEditable" :source="detail.source" :totals="detail.totals" :busy="busy || costs === 'loading'" @reason="showReason" />
+     <FundingEligible v-if="detail.totals.dimension || detail.totals.eligible" :editable="canManage && detailEditable" :source="detail.source" :totals="detail.totals" :busy="busy || costs === 'loading'" @reason="showReason" />
     </section>
 
     <section :class="card" data-section="work-incomes-card">
@@ -857,6 +863,7 @@ defineExpose({ reload })
      <div :class="formLabel">{{ t('nonprofitFunding.accounts') }}<MultiSelectFilter data-field="accounts" :model-value="form.account_prefixes" :options="accountOptions" :label="t('nonprofitFunding.work.anyAccount')" :active-label="t('nonprofitFunding.accounts')" @update:model-value="v => { form!.account_prefixes = [...v] }" /></div>
      <label v-if="choices?.confirmed_sources.length" :class="[formLabel, 'sm:col-span-2']">{{ t('nonprofitFunding.work.legacy') }}<select v-model="form.legacy_source_key" :class="input" data-field="legacy"><option :value="null">{{ t('nonprofitFunding.work.noLegacy') }}</option><option v-for="c in choices.confirmed_sources" :key="c.key" :value="c.key">{{ c.label }}</option></select></label>
      <FundingConditionsForm v-model="conditions" class="sm:col-span-2" :accounts="accountOptions" />
+     <FundingItemsForm v-model="items" class="sm:col-span-2" :accounts="accountOptions" />
      <label v-if="editingSource" :class="[formLabel, 'sm:col-span-2']">{{ t('nonprofitFunding.reason') }}<textarea v-model="reason" :class="textarea" data-field="reason" /></label>
     </div>
 

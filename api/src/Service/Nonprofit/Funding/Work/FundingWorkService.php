@@ -442,6 +442,8 @@ final class FundingWorkService
                 // Nová vazba na náklad s dobropisem začíná ke kontrole, viz insertAllocations().
                 $review = $fate['lines'][$line]['credit_notes'] > 0;
                 foreach (['allocation_count' => 1, 'allocated_cents' => $item['amount_cents'], 'remaining_cents' => -$item['amount_cents'], $review ? 'review_cents' : 'documented_cents' => $item['amount_cents'], 'review_count' => $review ? 1 : 0] as $field => $add) $links['totals'][$id][$field] += $add;
+                $code = $fate['lines'][$line]['account_code'];
+                $links['accounts'][$id][$code] = ($links['accounts'][$id][$code] ?? 0) + $item['amount_cents'];
             }
             $dimension = FundingWorkSources::fromDimensions($target) ? $this->claims->dimension($supplier, $periodRow, false, [$id => $target], $fate['manual'] === null ? [] : [$id => $fate['manual']]) : null;
             return ['before' => $before, 'after' => $this->claims->withDimensions([$id => $target], $links, $dimension)[$id]] + $fate['rows'] + ['preview_hash' => self::previewHash($fate['rows'])];
@@ -459,7 +461,7 @@ final class FundingWorkService
     {
         $incomes = $data['income_line_ids'];
         unset($data['income_line_ids']);
-        $data += ['conditions' => ['action' => [], 'funded' => []], 'action_account_prefixes' => [], 'action_budget_cents' => null, 'max_share_percent' => null];
+        $data += ['conditions' => ['action' => [], 'funded' => []], 'action_account_prefixes' => [], 'action_budget_cents' => null, 'max_share_percent' => null, 'budget_items' => []];
         return [$this->assertReferences($supplier, $data, null, $lock), $incomes];
     }
 
@@ -471,6 +473,7 @@ final class FundingWorkService
             ->execute([$supplier, $period['id'], ...$this->sourceColumns($data), $actor]);
         $id = (int) $this->db->pdo()->lastInsertId();
         $this->sources->saveConditions($supplier, $id, $data['conditions']);
+        $this->sources->saveItems($supplier, $id, $data['budget_items']);
         $this->history($supplier, $id, [['source_created', null, null, null, $this->sourceAudit($supplier, $data)]], null, $actor);
         if ($incomeLines !== []) $this->attachIncomes($supplier, $this->source($supplier, $period['id'], $id, true), $incomeLines, $actor);
         return $id;
@@ -486,6 +489,7 @@ final class FundingWorkService
             action_account_prefixes = ?, action_budget_cents = ?, max_share_percent = ?, row_version = row_version + 1, updated_by = ?, updated_at = NOW() WHERE supplier_id = ? AND id = ?')
             ->execute([...$this->sourceColumns($target), $actor, $supplier, $sourceId]);
         if ($target['conditions'] !== $source['conditions']) $this->sources->saveConditions($supplier, $sourceId, $target['conditions']);
+        if ($target['budget_items'] !== $source['budget_items']) $this->sources->saveItems($supplier, $sourceId, $target['budget_items']);
         $this->history($supplier, $sourceId, [['source_updated', null, null, $this->sourceAudit($supplier, $source), $this->sourceAudit($supplier, $target)]], $reason, $actor);
         if ($change['links'] !== []) $this->saveConversion($supplier, $sourceId, $change['links'], $fate, $actor);
         elseif ($fate['events'] !== []) $this->saveRemovals($supplier, $sourceId, $fate['events'], FundingWorkSources::fromDimensions($target) ? 'Změna zdroje ruční částce ubrala.' : 'Zdroj už nebere náklady z dimenzí.', $actor);
@@ -1548,11 +1552,11 @@ final class FundingWorkService
         return ['line_id' => $link['linked_line_id'], 'entry_id' => $link['entry_id'], 'line_amount_cents' => $link['line_amount_cents'] ?? $link['amount_cents'], 'date' => $link['entry_date']];
     }
 
-    /** Nastavení zdroje do historie; pole dimenzí jen u zdroje, který je má. */
+    /** Nastavení zdroje do historie; pole dimenzí a položky rozpočtu jen u zdroje, který je má. */
     private function sourceAudit(int $supplier, array $source): array
     {
-        $audit = array_intersect_key($source, array_flip(['provider_id', 'kind', 'title', 'contract_ref', 'budget_cents', 'valid_from', 'valid_to', 'activity_kind_ids', 'account_prefixes', 'legacy_source_key', 'status']));
-        return FundingWorkSources::fromDimensions($source) ? $audit + array_intersect_key($source, array_flip(FundingConditions::FIELDS)) + ['conditions_label' => $this->conditions->labels($supplier, $source['conditions'])] : $audit;
+        $audit = array_intersect_key($source, array_flip(['provider_id', 'kind', 'title', 'contract_ref', 'budget_cents', 'valid_from', 'valid_to', 'activity_kind_ids', 'account_prefixes', 'legacy_source_key', 'status'])) + array_filter(['budget_items' => $source['budget_items']]);
+        return FundingWorkSources::fromDimensions($source) ? $audit + array_intersect_key($source, array_flip(array_diff(FundingConditions::FIELDS, ['budget_items']))) + ['conditions_label' => $this->conditions->labels($supplier, $source['conditions'])] : $audit;
     }
 
     private static function money(int $cents): string

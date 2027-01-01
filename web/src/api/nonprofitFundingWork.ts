@@ -15,9 +15,11 @@ export interface FundingWorkManualState { net_cents: number; dimension_cents: nu
 export interface FundingWorkCandidate extends FundingWorkLine { manual?: FundingWorkManualState; allocated_cents?: number; capacity_cents?: number; confirmed_source_key?: string | null; credit_notes?: number }
 export interface FundingCondition { type_id: number; value_id: number }
 export interface FundingConditions { action: FundingCondition[]; funded: FundingCondition[] }
-/** Náklady z dimenzí; starší rozhraní je neposílá a server je pak nemění. */
+/** Položka rozpočtu: aspoň jeden limit, jsou-li oba, platí nižší. */
+export interface FundingBudgetItem { title: string; account_prefixes: string[]; limit_cents: number | null; limit_percent: string | null }
+/** Náklady z dimenzí a položky rozpočtu; starší rozhraní je neposílá a server je pak nemění. */
 export interface FundingDimensionSettings {
- conditions?: FundingConditions; action_account_prefixes?: string[]; action_budget_cents?: number | null; max_share_percent?: string | null
+ conditions?: FundingConditions; action_account_prefixes?: string[]; action_budget_cents?: number | null; max_share_percent?: string | null; budget_items?: FundingBudgetItem[]
 }
 export interface FundingWorkSourceInput extends FundingDimensionSettings {
  provider_id: number; kind: FundingKind; title: string; contract_ref: string | null; budget_cents: number; valid_from: string; valid_to: string
@@ -26,17 +28,21 @@ export interface FundingWorkSourceInput extends FundingDimensionSettings {
 export interface FundingWorkSource extends FundingWorkSourceInput {
  id: number; period_id: number; provider_label: string; status: 'active' | 'cancelled'; row_version: number; created_at: string; updated_at: string | null
 }
-export type FundingReasonCode = 'value_unavailable' | 'value_outside_branch' | 'income_review' | 'exception_stale' | 'exception_account' | 'overclaimed' | 'group_unreadable'
+export type FundingReasonCode = 'value_unavailable' | 'value_outside_branch' | 'income_review' | 'cost_review' | 'exception_stale' | 'exception_account' | 'overclaimed' | 'group_unreadable'
  | 'unresolved_correction' | 'later_correction' | 'earlier_correction' | 'unlinked_correction' | 'discount_elsewhere'
-export interface FundingDimensionTotals {
- claimed_cents: number; action_cents: number; eligible_cents: number; share_cents: number | null; decided_by: Array<'granted' | 'share' | 'funded'>
+/** Hrazeno v položce rozpočtu; `limit_cents` je platný limit, `counted_cents` částka po něm. */
+export interface FundingItemTotals { title: string; account_prefixes: string[]; limit_cents: number; claimed_cents: number; counted_cents: number; remaining_cents: number; over_cents: number }
+/** Uznatelná dotace; `action_cents` null = zdroj s vazbami náklady akce nezná, položky jen u zdroje, který je má. */
+export interface FundingEligibleTotals {
+ claimed_cents: number; action_cents: number | null; eligible_cents: number; share_cents: number | null; decided_by: Array<'granted' | 'share' | 'funded'>
  exceeded_cents: number; return_cents: number | null; pay_cents: number | null; final: boolean; blocked: boolean
  reasons: Array<{ code: FundingReasonCode; class: string; open: boolean; count: number; cents: number }>
+ limited_cents?: number; outside_cents?: number; items?: FundingItemTotals[]
 }
-/** Náklady zdroje z dimenzí jsou null, dokud se nedočtou; `dimension` zdroj bez podmínek nemá. */
+/** Náklady zdroje z dimenzí jsou null, dokud se nedočtou; `dimension` zdroj bez podmínek nemá, s položkami rozpočtu má místo něj `eligible`. */
 export interface FundingWorkTotals {
  budget_cents: number; received_cents: number; allocated_cents: number | null; documented_cents: number | null; remaining_cents: number | null
- review_count: number; review_cents: number; income_count: number; allocation_count: number | null; dimension?: FundingDimensionTotals | null
+ review_count: number; review_cents: number; income_count: number; allocation_count: number | null; dimension?: FundingEligibleTotals | null; eligible?: FundingEligibleTotals
 }
 export interface FundingManualAmount { id: number; amount_cents: number; action_cents: number | null; unresolved_cents: number; reason: string | null; row_version: number }
 /** Náklad zdroje z dimenzí: jeden doklad a účet. */

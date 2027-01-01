@@ -193,6 +193,19 @@ trait FundingDimensionFixture
         return (int) $this->pdo->lastInsertId();
     }
 
+    /** @return array{0:int,1:int,2:list<int>} faktura, zápis a řádky */
+    private function bill(array $lines, string $date = '2026-06-01'): array
+    {
+        $invoice = $this->invoice();
+        return [$invoice, ...$this->post($lines, $date, ['purchase_invoice', $invoice])];
+    }
+
+    /** @return array{0:int,1:list<int>} */
+    private function note(int $invoice, array $lines, string $date = '2026-07-01'): array
+    {
+        return $this->post($lines, $date, ['purchase_invoice', $this->invoice($invoice)]);
+    }
+
     /** Další zápis téže faktury. */
     private function attach(int $invoice, int $entry): void
     {

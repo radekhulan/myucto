@@ -254,7 +254,7 @@ final class FundingClaims
         }
         $out = [];
         foreach ($sources as $id => $source) {
-            $out[$id] = array_intersect_key($source, array_flip(['id', 'row_version', 'kind', 'title', 'provider_id', 'provider_label', 'contract_ref', 'budget_cents', 'valid_from', 'valid_to', 'conditions', 'account_prefixes', 'action_account_prefixes', 'action_budget_cents', 'max_share_percent']))
+            $out[$id] = array_intersect_key($source, array_flip(['id', 'row_version', 'kind', 'title', 'provider_id', 'provider_label', 'contract_ref', 'budget_cents', 'valid_from', 'valid_to', 'conditions', 'account_prefixes', 'action_account_prefixes', 'action_budget_cents', 'max_share_percent', 'budget_items']))
                 + ['dimension_based' => FundingWorkSources::fromDimensions($source), 'totals' => $totals[$id], 'incomes' => $incomes[$id] ?? []];
         }
         return ['sources' => $out, 'claims' => (function () use ($supplier, $period, $sources, $fromDimensions, $dimension): \Generator {
@@ -306,7 +306,13 @@ final class FundingClaims
         foreach ($sources as $id => $source) {
             $groups = $parts[$id] ?? [];
             sort($groups, SORT_STRING);
-            unset($source['title'], $source['row_version'], $source['provider_label'], $source['contract_ref']);
+            unset($source['title'], $source['row_version'], $source['provider_label'], $source['contract_ref'], $source['budget_items']);
+            // Položky rozpočtu se promítnou svými limity a částkami; název ani pořadí na nároku nic nemění.
+            foreach (['dimension', 'eligible'] as $block) if (isset($source['totals'][$block]['items'])) {
+                $items = array_map(static fn(array $item): array => array_diff_key($item, ['title' => true]), $source['totals'][$block]['items']);
+                sort($items);
+                $source['totals'][$block]['items'] = $items;
+            }
             $out[$id] = bin2hex($hash([bin2hex($hash($source)), bin2hex(hash('sha256', implode('', $groups), true))]));
         }
         ksort($out);
@@ -314,7 +320,8 @@ final class FundingClaims
     }
 
     /**
-     * Souhrny zdrojů nad stejným výpočtem stavu jako detail; vazby sčítá databáze. Zdroj z dimenzí má navíc blok `dimension`.
+     * Souhrny zdrojů nad stejným výpočtem stavu jako detail; vazby sčítá databáze. Zdroj z dimenzí má navíc blok `dimension`,
+     * zdroj s vazbami a položkami rozpočtu blok `eligible` ve stejném tvaru.
      *
      * @param array<int,array<string,mixed>> $sources
      * @param ?FundingDimensionClaims $dimension null = náklady zdrojů z dimenzí se nepočítají a jejich pole jsou null, nikdy 0
@@ -329,7 +336,7 @@ final class FundingClaims
      * Souhrny z ručních vazeb a výnosů, bez nákladů z dimenzí.
      *
      * @param array<int,array<string,mixed>> $sources @param ?array<string,mixed> $draft jediný čtený zdroj, není-li uložený nebo se mění
-     * @return array{totals:array<int,array<string,mixed>>,review:array<int,array<string,array{count:int,cents:int}>>}
+     * @return array{totals:array<int,array<string,mixed>>,review:array<int,array<string,array{count:int,cents:int}>>,accounts:array<int,array<int|string,int>>} `accounts` = přiřazené náklady podle čísla účtu
      */
     public function linkTotals(int $supplier, array $sources, ?array $draft = null): array
     {
@@ -339,13 +346,14 @@ final class FundingClaims
             $out[$id] = ['budget_cents' => $source['budget_cents'], 'received_cents' => 0, 'allocated_cents' => 0, 'documented_cents' => 0, 'remaining_cents' => $source['budget_cents'],
                 'review_count' => 0, 'review_cents' => 0, 'income_count' => 0, 'allocation_count' => 0];
         }
-        $incomeReview = [];
-        if ($ids === []) return ['totals' => $out, 'review' => []];
+        $incomeReview = $accounts = [];
+        if ($ids === []) return ['totals' => $out, 'review' => [], 'accounts' => []];
         // Zapnutí podmínek vazby na náklady odebere, upravený zdroj z dimenzí proto žádné nemá.
         foreach ($draft !== null && FundingWorkSources::fromDimensions($draft) ? ['income'] : ['income', 'cost'] as $kind) {
-            $q = $this->db->pdo()->prepare('SELECT z.source_id, COUNT(*) AS cnt, SUM(z.amount_cents) AS total, SUM(IF(z.review_reason IS NULL, z.amount_cents, 0)) AS ok_cents,
+            $code = $kind === 'income' ? 'NULL' : 'COALESCE(z.line_account_code, z.snapshot_account_code)';
+            $q = $this->db->pdo()->prepare('SELECT z.source_id, ' . $code . ' AS code, COUNT(*) AS cnt, SUM(z.amount_cents) AS total, SUM(IF(z.review_reason IS NULL, z.amount_cents, 0)) AS ok_cents,
                 SUM(z.review_reason IS NOT NULL) AS review_cnt, SUM(IF(z.review_reason IS NULL, 0, z.amount_cents)) AS review_cents
-                FROM (' . self::linksSql($kind, count($ids), $draft) . ') z GROUP BY z.source_id');
+                FROM (' . self::linksSql($kind, count($ids), $draft) . ') z GROUP BY z.source_id, code');
             $q->execute([...($draft === null ? [] : FundingWorkSources::draftParams($supplier, $draft)), ...self::linksParams($kind, $supplier, $ids)]);
             foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
                 $t = &$out[(int) $r['source_id']];
@@ -354,29 +362,36 @@ final class FundingClaims
                     $t['received_cents'] = (int) $r['ok_cents'];
                     if ((int) $r['review_cnt'] > 0) $incomeReview[(int) $r['source_id']]['income_review'] = ['count' => (int) $r['review_cnt'], 'cents' => (int) $r['review_cents']];
                 } else {
-                    $t['allocation_count'] = (int) $r['cnt'];
-                    $t['allocated_cents'] = (int) $r['total'];
-                    $t['documented_cents'] = (int) $r['ok_cents'];
-                    $t['review_cents'] = (int) $r['review_cents'];
-                    $t['remaining_cents'] = $t['budget_cents'] - (int) $r['total'];
+                    $accounts[(int) $r['source_id']][$r['code']] = (int) $r['total'];
+                    $t['allocation_count'] += (int) $r['cnt'];
+                    $t['allocated_cents'] += (int) $r['total'];
+                    $t['documented_cents'] += (int) $r['ok_cents'];
+                    $t['review_cents'] += (int) $r['review_cents'];
+                    $t['remaining_cents'] -= (int) $r['total'];
                 }
                 $t['review_count'] += (int) $r['review_cnt'];
                 unset($t);
             }
         }
-        return ['totals' => $out, 'review' => $incomeReview];
+        return ['totals' => $out, 'review' => $incomeReview, 'accounts' => $accounts];
     }
 
     /**
-     * Doplní náklady zdrojů z dimenzí k {@see self::linkTotals()}; parametry jako {@see self::totals()}.
+     * Doplní náklady zdrojů z dimenzí a uznatelnou dotaci k {@see self::linkTotals()}; parametry jako {@see self::totals()}.
      *
-     * @param array<int,array<string,mixed>> $sources @param array{totals:array<int,array<string,mixed>>,review:array<int,array<string,array{count:int,cents:int}>>} $links
+     * @param array<int,array<string,mixed>> $sources @param array{totals:array<int,array<string,mixed>>,review:array<int,array<string,array{count:int,cents:int}>>,accounts:array<int,array<int|string,int>>} $links
      * @return array<int,array<string,mixed>>
      */
     public function withDimensions(array $sources, array $links, ?FundingDimensionClaims $dimension, ?array &$index = null): array
     {
         $index = [];
-        ['totals' => $out, 'review' => $incomeReview] = $links;
+        ['totals' => $out, 'review' => $incomeReview, 'accounts' => $accounts] = $links;
+        foreach ($sources as $id => $source) if ($source['budget_items'] !== [] && $source['status'] === 'active' && !FundingWorkSources::fromDimensions($source)) {
+            $reasons = $incomeReview[$id] ?? [];
+            $count = $out[$id]['review_count'] - ($reasons['income_review']['count'] ?? 0);
+            if ($count > 0) $reasons['cost_review'] = ['count' => $count, 'cents' => $out[$id]['review_cents']];
+            $out[$id]['eligible'] = self::eligible($source, $out[$id]['received_cents'], ['claimed_cents' => $out[$id]['allocated_cents'], 'action_cents' => null, 'accounts' => $accounts[$id] ?? [], 'reasons' => $reasons]);
+        }
         $wanted = array_filter($sources, static fn(array $source): bool => FundingWorkSources::fromDimensions($source) && $source['status'] === 'active');
         if ($wanted === []) return $out;
         if ($dimension === null) {
@@ -389,25 +404,36 @@ final class FundingClaims
     }
 
     /**
-     * Souhrn zdroje z dimenzí: čerpání je „hrazeno“ a zbývá nejméně nula, překročení se uvádí zvlášť. K vrácení a k doplacení se
-     * počítá ze zaúčtovaného výnosu, jen když je výsledek konečný.
+     * Souhrn zdroje z dimenzí: čerpání je „hrazeno“ a zbývá nejméně nula, překročení se uvádí zvlášť.
      *
-     * @param array<string,mixed> $computed {@see FundingDimensionClaims::totals()} @param ?array{count:int,cents:int} $incomeReview
+     * @param array<string,mixed> $computed {@see FundingDimensionClaims::totals()} @param array<string,array{count:int,cents:int}> $incomeReview
      */
     private static function dimensionTotals(array $source, array $totals, array $computed, array $incomeReview): array
     {
-        $reasons = $computed['reasons'] + $incomeReview;
-        $eligible = FundingClaimMath::eligible($source['budget_cents'], $source['max_share_percent'], $source['action_budget_cents'], $computed['action_cents'], $computed['claimed_cents']);
-        $current = ['claimed_cents' => $computed['claimed_cents'], 'action_cents' => $computed['action_cents'], 'eligible_cents' => $eligible['cents'], 'share_cents' => $eligible['share_cents'], 'decided_by' => $eligible['decided_by']];
-        $rules = self::rules($reasons);
+        $claimed = $computed['claimed_cents'];
+        return array_replace($totals, ['allocated_cents' => $claimed, 'documented_cents' => $claimed - $computed['blocked_cents'], 'remaining_cents' => min($source['budget_cents'], max(0, $source['budget_cents'] - $claimed)),
+            'allocation_count' => $computed['group_count'], 'dimension' => self::eligible($source, $totals['received_cents'], ['reasons' => $computed['reasons'] + $incomeReview] + $computed)]);
+    }
+
+    /**
+     * Uznatelná dotace zdroje a co ji určilo. Limity položek rozpočtu se počítají až ze součtů zdroje, částek dokladů se netýkají.
+     * K vrácení a k doplacení se počítá ze zaúčtovaného výnosu, jen když je výsledek konečný.
+     *
+     * @param array{claimed_cents:int,action_cents:?int,accounts:array<int|string,int>,reasons:array<string,array{count:int,cents:int}>} $computed `action_cents` null = zdroj náklady akce nezná
+     * @return array<string,mixed>
+     */
+    private static function eligible(array $source, int $received, array $computed): array
+    {
+        $items = $source['budget_items'] === [] ? [] : FundingClaimMath::items($source['budget_cents'], $source['budget_items'], $computed['accounts']);
+        $eligible = FundingClaimMath::eligible($source['budget_cents'], $source['max_share_percent'], $source['action_budget_cents'], $computed['action_cents'], $items['limited_cents'] ?? $computed['claimed_cents']);
+        $rules = self::rules($computed['reasons']);
         $final = !in_array(true, array_column($rules, 'open'), true);
-        $difference = $totals['received_cents'] - $current['eligible_cents'];
-        return array_replace($totals, ['allocated_cents' => $current['claimed_cents'], 'documented_cents' => $current['claimed_cents'] - $computed['blocked_cents'], 'remaining_cents' => min($source['budget_cents'], max(0, $source['budget_cents'] - $current['claimed_cents'])),
-            'allocation_count' => $computed['group_count'], 'dimension' => $current + [
-                'exceeded_cents' => max(0, $current['claimed_cents'] - $source['budget_cents']),
-                'return_cents' => $final ? max(0, $difference) : null, 'pay_cents' => $final ? max(0, -$difference) : null,
-                'final' => $final, 'blocked' => in_array(true, array_column($rules, 'blocks'), true),
-                'reasons' => self::reasonRows($reasons)]]);
+        $difference = $received - $eligible['cents'];
+        return ['claimed_cents' => $computed['claimed_cents'], 'action_cents' => $computed['action_cents'], 'eligible_cents' => $eligible['cents'], 'share_cents' => $eligible['share_cents'], 'decided_by' => $eligible['decided_by'],
+            'exceeded_cents' => max(0, $computed['claimed_cents'] - $source['budget_cents']),
+            'return_cents' => $final ? max(0, $difference) : null, 'pay_cents' => $final ? max(0, -$difference) : null,
+            'final' => $final, 'blocked' => in_array(true, array_column($rules, 'blocks'), true),
+            'reasons' => self::reasonRows($computed['reasons'])] + $items;
     }
 
     /** Důvody ve stálém pořadí s třídou. @param array<string,array{count:int,cents:int}> $reasons @return list<array{code:string,class:string,open:bool,count:int,cents:int}> */
