@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, vi, afterAll } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 
 const m = vi.hoisted(() => ({
@@ -69,6 +69,9 @@ function period(id: number, status: string) {
     row_version: 1,
   }
 }
+
+beforeEach(() => { vi.setSystemTime(new Date('2026-11-15T12:00:00+01:00')) })
+afterAll(() => { vi.useRealTimers() })
 
 describe('Periods: schválení závěrky je konečné', () => {
   beforeEach(() => {

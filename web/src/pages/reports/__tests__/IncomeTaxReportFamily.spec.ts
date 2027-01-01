@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi, afterAll } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { reactive } from 'vue'
 
@@ -120,6 +120,9 @@ async function mountPage() {
   await flushPromises()
   return wrapper
 }
+
+beforeEach(() => { vi.setSystemTime(new Date('2026-10-15T12:00:00+02:00')) })
+afterAll(() => { vi.useRealTimers() })
 
 describe('IncomeTaxReport.vue: rodná čísla rodiny', () => {
   beforeEach(() => {

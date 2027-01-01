@@ -20,6 +20,8 @@ final class FrameworkConversionWorkflowTest extends TestCase
     protected function setUp():void
     {
         $this->container=Bootstrap::buildContainer();$this->db=$this->container->get(Connection::class);$p=$this->db->pdo();
+        // Knihy roku 2025 jde znovu otevřít jen do konce roku 2026 (§ 17 odst. 7 ZoÚ), datum proto drží test.
+        $this->container->set(AccountingPeriodRepository::class,new AccountingPeriodRepository($this->db,new \Symfony\Component\Clock\MockClock('2026-11-15 12:00:00','Europe/Prague')));
         if(str_contains($this->name(),'LatePersist')||str_contains($this->name(),'LateDecisionPersist')){
             $p->exec("SET @conversion_test_mutant=0");
             $p->exec("CREATE OR REPLACE TRIGGER conversion_test_line_mutant BEFORE INSERT ON journal_entry_lines FOR EACH ROW BEGIN IF COALESCE(@conversion_test_mutant,0)=1 AND (EXISTS(SELECT 1 FROM accounting_framework_conversions c WHERE c.supplier_id=NEW.supplier_id AND c.status='pending') OR EXISTS(SELECT 1 FROM journal_entries e WHERE e.id=NEW.entry_id AND e.supplier_id=NEW.supplier_id AND e.source_type='profit_distribution')) THEN SET NEW.amount=NEW.amount+0.01; END IF; END");

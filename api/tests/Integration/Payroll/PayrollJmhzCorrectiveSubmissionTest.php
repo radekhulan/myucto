@@ -86,9 +86,9 @@ final class PayrollJmhzCorrectiveSubmissionTest extends TestCase
         $pdo->beginTransaction();
         $this->supplierId = $this->createIsolatedSupplier($pdo, $source);
 
-        // Rozhodné období je BĚŽÍCÍ MĚSÍC: lhůta pro storno končí 20. dne měsíce
-        // následujícího, takže test nezestárne spolu s kalendářem.
-        $today = new \DateTimeImmutable('today', new \DateTimeZone('Europe/Prague'));
+        // Datové věty testu jsou ve verzi JMHZ 2026, období i hodiny proto drží rok 2026:
+        // lhůta pro storno končí 20. dne následujícího měsíce a podává se 2. den.
+        $today = new \DateTimeImmutable('2026-11-15', new \DateTimeZone('Europe/Prague'));
         $this->month = (int) $today->format('n');
         $this->year = (int) $today->format('Y');
 

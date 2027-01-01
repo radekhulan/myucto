@@ -77,6 +77,8 @@ final class PayrollHealthInsuranceSubmissionTest extends TestCase
             }
         }
         $this->container = $container;
+        // Výchozí testy ověřují formáty platné do konce roku 2026, přechod na rok 2027 řeší serviceAt().
+        $container->set(ClockInterface::class, new MockClock('2026-12-15 12:00:00 Europe/Prague'));
         $service = $container->get(HealthInsuranceSubmissionService::class);
         $submissions = $container->get(PayrollSubmissionService::class);
         $sensitive = $container->get(PayrollSensitiveData::class);

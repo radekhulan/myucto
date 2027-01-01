@@ -42,7 +42,7 @@ final class PropertyReceivableUnitCardTest extends TestCase
 
         $projection=new PropertyReceivableProjection($this->db);
         $asOf='2026-02-01T00:00:00+01:00';
-        $known='2027-01-01T00:00:00Z';
+        $known='2100-01-01T00:00:00Z';
         $checked=0;
         foreach($f['units'] as $unitId) {
             $scoped=$projection->at($f['supplier'],$asOf,$known,['unit_id'=>$unitId]);

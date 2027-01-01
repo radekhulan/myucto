@@ -43,9 +43,9 @@ final class AccountDefinitionConsumerTest extends TestCase
     {
         if(isset($this->db)&&$this->db->pdo()->inTransaction())$this->db->pdo()->rollBack();
     }
-    private function change(string $code,array $fields): void
+    private function change(string $code,array $fields,string $from='2027-01-01'): void
     {
-        $id=$this->ids[$code];$this->definitions->change($this->supplier,$id,'2027-01-01',$fields,$this->definitions->stateHash($this->supplier,$id),$this->actor,'Synthetic prospective account definition');
+        $id=$this->ids[$code];$this->definitions->change($this->supplier,$id,$from,$fields,$this->definitions->stateHash($this->supplier,$id),$this->actor,'Synthetic prospective account definition');
     }
     public function testExpenseAnalyticUsesEachDateInsteadOfThePhysicalFutureDefinition(): void
     {
@@ -90,7 +90,9 @@ final class AccountDefinitionConsumerTest extends TestCase
     }
     public function testCardWriteoffDefaultUsesTodayInsteadOfAProposedFutureDefinition(): void
     {
-        $this->change('548.007',['tax_deductibility'=>'deductible']);
+        $nextYear=(int)date('Y')+1;$periods=$this->container->get(AccountingPeriodRepository::class);
+        if($periods->findByYear($this->supplier,$nextYear)===null)$periods->create($this->supplier,$nextYear,"$nextYear-01-01","$nextYear-12-31");
+        $this->change('548.007',['tax_deductibility'=>'deductible'],"$nextYear-01-01");
         $this->db->pdo()->prepare('UPDATE chart_of_accounts SET tax_deductibility="deductible" WHERE supplier_id=? AND id=?')->execute([$this->supplier,$this->ids['548.007']]);
         self::assertSame('548.007',$this->container->get(CardClearingSettingsService::class)->defaultWriteoffCode($this->supplier));
     }

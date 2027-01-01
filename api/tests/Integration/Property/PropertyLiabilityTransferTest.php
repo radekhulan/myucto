@@ -21,7 +21,7 @@ final class PropertyLiabilityTransferTest extends TestCase
         $first=$this->request($base,$b,1,null,'2026-02-02T10:00:00+01:00',[$old]);$preview=$repo->preview($f['supplier'],$first);$event=$repo->confirm($f['supplier'],$first,$preview['preview_hash'],'transfer-b',$f['actor']);
         self::assertSame($event['id'],$repo->confirm($f['supplier'],$first,$preview['preview_hash'],'transfer-b',$f['actor'])['id']);
         $second=$this->request($base,$c,2,$event['id'],'2026-02-03T10:00:00+01:00',[$old,$b]);$preview=$repo->preview($f['supplier'],$second);$secondEvent=$repo->confirm($f['supplier'],$second,$preview['preview_hash'],'transfer-c',$f['actor']);
-        $history=(new FinancialHistoryRepository($this->db))->read($f['supplier'],true);$projection=(new PropertyLiabilityProjection($this->db))->at($f['supplier'],array_values($history['debts']),'2026-02-04T10:00:00+01:00','2027-01-01T00:00:00Z',true)[$base['debt']['id']];
+        $history=(new FinancialHistoryRepository($this->db))->read($f['supplier'],true);$projection=(new PropertyLiabilityProjection($this->db))->at($f['supplier'],array_values($history['debts']),'2026-02-04T10:00:00+01:00','2100-01-01T00:00:00Z',true)[$base['debt']['id']];
         self::assertSame('99999',$projection['remaining_cents']);self::assertCount(3,$projection['groups']);self::assertSame($secondEvent['id'],$projection['event_id']);
         $bank=$this->bankAt('2026-02-04','10.00');$request=['kind'=>'allocation','source'=>['kind'=>'bank','id'=>$bank,'expected_version'=>0],'amount_cents'=>'1000','accounting_date'=>'2026-02-04','reason'=>'Synthetic guarantor payment','debts'=>[$base['debt']['id']],
             'payment'=>['payer_id'=>$old,'debtor_id'=>$c,'received_at'=>'2026-02-04T10:00:00+01:00','third_party'=>['basis'=>'guarantor','evidence'=>'Synthetic proven guarantee'],'choice'=>['claim_ids'=>[$base['debt']['id']],'evidence'=>'Synthetic debtor direction']]];
@@ -30,7 +30,7 @@ final class PropertyLiabilityTransferTest extends TestCase
         $preview=$payment->preview($f['supplier'],$request);$done=$payment->apply($f['supplier'],$request,$preview['preview_hash'],'guarantor-payment',$f['actor']);
         self::assertSame($base['debt']['id'],$done['snapshot']['allocations'][0]['debt_id']);
         self::assertSame($c,$done['snapshot']['allocations'][0]['debtor_id']);
-        $history=(new FinancialHistoryRepository($this->db))->read($f['supplier'],true);$projection=(new PropertyLiabilityProjection($this->db))->at($f['supplier'],array_values($history['debts']),'2026-02-05T00:00:00+01:00','2027-01-01T00:00:00Z',true)[$base['debt']['id']];
+        $history=(new FinancialHistoryRepository($this->db))->read($f['supplier'],true);$projection=(new PropertyLiabilityProjection($this->db))->at($f['supplier'],array_values($history['debts']),'2026-02-05T00:00:00+01:00','2100-01-01T00:00:00Z',true)[$base['debt']['id']];
         self::assertSame('98999',$projection['remaining_cents']);self::assertSame('5000',$history['credits'][$base['operation']['credit_id']]['snapshot']['amount_cents']);
         self::assertSame([$f['clients'][1]],array_column($history['credits'][$base['operation']['credit_id']]['snapshot']['parties'],'id'));
         $bad=$second;$bad['reason']='Changed';try{$repo->confirm($f['supplier'],$bad,$preview['preview_hash'],'transfer-c',$f['actor']);self::fail('Changed token accepted');}catch(PropertyException $e){self::assertSame('property_receivable_idempotency_conflict',$e->errorCode);}

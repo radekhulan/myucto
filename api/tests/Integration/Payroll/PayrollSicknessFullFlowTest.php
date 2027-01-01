@@ -503,6 +503,11 @@ final class PayrollSicknessFullFlowTest extends TestCase
              VALUES (?, ?, "czech_regime_verified", "verified", "205", "document:synthetic-card-205", "2026-07-01")',
         )->execute([$this->supplierId, $person['employee_id']]);
 
+        // Datová věta VZP platná do konce roku 2026.
+        $this->container->set(
+            \Psr\Clock\ClockInterface::class,
+            new \Symfony\Component\Clock\MockClock('2026-07-15 12:00:00', 'Europe/Prague'),
+        );
         $health = $this->service(HealthInsuranceSubmissionService::class);
         $outgoing = (string) $health->bulkNotificationDownload($this->supplierId, '2026-07', '111')['bytes'];
         $incoming = (string) $health->bulkNotificationDownload($this->supplierId, '2026-07', '205')['bytes'];

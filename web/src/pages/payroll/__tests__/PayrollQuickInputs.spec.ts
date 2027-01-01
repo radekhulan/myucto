@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, afterAll } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import type {
@@ -217,6 +217,9 @@ function mountPage() {
     },
   })
 }
+
+beforeEach(() => { vi.setSystemTime(new Date('2026-12-15T12:00:00+01:00')) })
+afterAll(() => { vi.useRealTimers() })
 
 describe('PayrollQuickInputs', () => {
   beforeEach(() => {
