@@ -303,6 +303,13 @@ describe('Funding work panel (#403)', () => {
   expect(flat(w.get('[data-section="assessed-extra"]').text())).toContain('PF-9 · 518 · Synthetic cost · 600,00')
  })
 
+ it.each([[true, 'assessed_same'], [false, 'assessed_total']] as const)('claims only the total when the costs could not be compared (exact %s)', async (exact, key) => {
+  api.overview.mockResolvedValue(overview([{ ...source, totals }]))
+  api.detail.mockResolvedValue({ ...detail([]), assessed: { state: 'same', cents: 123400, expected_cents: 123400, exact } })
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.get('[data-section="assessed"]').text()).toContain(cs.nonprofitFunding.work[key])
+ })
  it('says that the same total is split across other costs', async () => {
   api.overview.mockResolvedValue(overview([{ ...source, totals }]))
   api.detail.mockResolvedValue({ ...detail([]), assessed: { state: 'different', cents: 123400, expected_cents: 123400, extra: { count: 0, cents: 0, rows: [] } } })

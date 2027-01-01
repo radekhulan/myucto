@@ -187,7 +187,7 @@ final class FundingWorkService
      * a náklady navíc. Evidenci nemění.
      *
      * @param array<string,mixed> $source @param list<string> $index @param list<array<string,mixed>> $incomes @param array<string,mixed> $totals
-     * @return ?array{state:'same'|'different'|'outdated',cents:?int,expected_cents:int,costs?:array<string,int>,extra?:array<string,mixed>} null = zdroj v potvrzeném posouzení není
+     * @return ?array{state:'same'|'different'|'outdated',cents:?int,expected_cents:int,exact?:bool,costs?:array<string,int>,extra?:array<string,mixed>} null = zdroj v potvrzeném posouzení není
      */
     private function assessed(int $supplier, array $period, array $source, ?FundingDimensionClaims $dimension, array $index, array $incomes, array $totals): ?array
     {
@@ -199,8 +199,10 @@ final class FundingWorkService
             return ['state' => 'outdated', 'cents' => null, 'expected_cents' => $expected];
         }
         if ($used === null) return null;
-        $difference = $used['current'] ? $this->costs->compare($supplier, $period, $source['id'], $dimension, $index, $used['costs'], $expected) : null;
-        return ['state' => !$used['current'] ? 'outdated' : ($difference === null ? 'same' : 'different'), 'cents' => $used['cents'], 'expected_cents' => $expected] + ($difference ?? []);
+        $result = ['cents' => $used['cents'], 'expected_cents' => $expected];
+        if (!$used['current']) return ['state' => 'outdated'] + $result;
+        $found = $this->costs->compare($supplier, $period, $source['id'], $dimension, $index, $used['costs'], $expected, ($totals['dimension'] ?? $totals['eligible'] ?? [])['items'] ?? []);
+        return $found['same'] ? ['state' => 'same'] + $result + ['exact' => $found['exact']] : ['state' => 'different'] + $result + ['costs' => $found['costs'], 'extra' => $found['extra']];
     }
 
     /** Ke skupinám první zápis dokladu v období: číslo, popis a zdroj pro odkaz. @param list<array<string,mixed>> $groups @return list<array<string,mixed>> */

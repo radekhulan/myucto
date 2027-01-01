@@ -50167,6 +50167,7 @@
       "assessedExtra": "V posouzení jsou navíc náklady, které tu zdroj nemá ({count}, celkem {amount}):",
       "assessed_same": "Odpovídá potvrzenému posouzení období.",
       "assessed_different": "Potvrzené posouzení má jinou částku než dnešní čerpání ({amount}).",
+      "assessed_total": "Součet odpovídá potvrzenému posouzení období.",
       "assessed_composition": "Potvrzené posouzení má stejný součet, ale jinak rozdělený na náklady.",
       "assessed_outdated": "Potvrzené posouzení není aktuální, účetnictví se od něj změnilo.",
       "help": "Pracovní evidence: průběžně přiřazujte výnosy a náklady z deníku k dotaci nebo účelovému daru. Daňový výpočet J6 z ní sám nečte, do konceptu daňového posouzení ji ale můžete převzít. Potvrzené zdroje zůstávají na druhé záložce.",

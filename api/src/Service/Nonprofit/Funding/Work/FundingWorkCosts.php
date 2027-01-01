@@ -22,11 +22,11 @@ final class FundingWorkCosts
      * @param array{id:int,starts_on:string,ends_on:string} $period
      * @param list<string> $index pořadí skupin zdroje z dimenzí {@see FundingDimensionClaims::totals()}
      * @param array<int,int> $used řádek nákladu v posouzení => čerpáno
-     * @param int $expected kolik by zdroj čerpal dnes
-     * @return ?array{costs:array<string,int>,extra:array{count:int,cents:int,rows:list<array{line_id:int,date:string,document_no:?string,account_code:string,description:?string,cents:int}>}}
-     *     null = složení je stejné; `costs` = částka posouzení podle klíče skupiny, u vazby `allocation:<id>`
+     * @param int $expected kolik by zdroj čerpal dnes @param list<array<string,mixed>> $items položky rozpočtu ze souhrnu zdroje
+     * @return array{same:bool,exact:bool,costs:array<string,int>,extra:array{count:int,cents:int,rows:list<array{line_id:int,date:string,document_no:?string,account_code:string,description:?string,cents:int}>}}
+     *     `exact` = částky nákladů šlo porovnat, jinak jen součet a to, které náklady v posouzení jsou; `costs` = částka posouzení podle klíče skupiny, u vazby `allocation:<id>`
      */
-    public function compare(int $supplier, array $period, int $source, ?FundingDimensionClaims $dimension, array $index, array $used, int $expected): ?array
+    public function compare(int $supplier, array $period, int $source, ?FundingDimensionClaims $dimension, array $index, array $used, int $expected, array $items): array
     {
         $claimed = $lines = $review = [];
         if ($dimension !== null) $claimed = FundingDimensionClaims::claimed($index);
@@ -50,12 +50,16 @@ final class FundingWorkCosts
         foreach ($keys as $line => $key) $costs[$key] += $used[$line];
         $extra = array_diff_key($used, $keys);
         $valid = array_diff_key($claimed, $review);
-        // Snížení jiného dokladu může z nároku ubrat všechno a krácená dotace se dělí; tam se pozná jen náklad, který tam nepatří.
+        // Snížení jiného dokladu může z nároku ubrat všechno a krácená dotace se dělí; tam se pozná jen náklad, který v posouzení chybí
+        // nebo přebývá. Díl menší než haléř mohl při dělení vyjít nula, proto nejmenší možný poměr.
         $lowered = array_any($valid, static fn(int $cents): bool => $cents < 0);
-        $exact = !$lowered && array_sum($valid) === $expected;
+        $total = array_sum($valid);
+        $exact = !$lowered && $total === $expected;
+        $least = 1;
+        foreach ($items as $item) if ($item['claimed_cents'] > 0) $least = min($least, $item['counted_cents'] / $item['claimed_cents']);
         $same = array_sum($used) === $expected && $extra === []
-            && !array_any($valid, static fn(int $cents, string $key): bool => $exact ? $costs[$key] !== $cents : ($cents <= 0 ? $costs[$key] > 0 : $costs[$key] === 0 && !$lowered));
-        return $same ? null : ['costs' => $costs, 'extra' => ['count' => count($extra), 'cents' => array_sum($extra), 'rows' => $this->described($supplier, $extra)]];
+            && !array_any($valid, static fn(int $cents, string $key): bool => $exact ? $costs[$key] !== $cents : ($cents <= 0 ? $costs[$key] > 0 : $costs[$key] === 0 && !$lowered && $cents * $least * $expected >= $total));
+        return ['same' => $same, 'exact' => $exact, 'costs' => $costs, 'extra' => ['count' => count($extra), 'cents' => array_sum($extra), 'rows' => $same ? [] : $this->described($supplier, $extra)]];
     }
 
     /**

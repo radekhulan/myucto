@@ -111,7 +111,7 @@ final class J6FundingTakeoverTest extends TestCase
         $plan = $this->plan([$source]);
         self::assertNull($assessed());
         $this->confirmed($plan);
-        self::assertSame(['state' => 'same', 'cents' => 4700000, 'expected_cents' => 4700000], $assessed());
+        self::assertSame(['state' => 'same', 'cents' => 4700000, 'expected_cents' => 4700000, 'exact' => false], $assessed());
         $this->share($source, '50');
         $extra = ['count' => 0, 'cents' => 0, 'rows' => []];
         self::assertSame(['state' => 'different', 'cents' => 4700000, 'expected_cents' => 4000000, 'extra' => $extra], $assessed());
@@ -182,7 +182,25 @@ final class J6FundingTakeoverTest extends TestCase
         $this->grant($lowered, 20000);
         $this->plan([$source, $lowered]);
         $this->confirmed($this->compute([$source, $lowered], ['pools' => [$lowered]]), ['pools' => [$lowered]]);
-        foreach ([$source, $lowered] as $id) self::assertSame('same', $this->work()->detail($this->supplier, $this->period, $id)['assessed']['state']);
+        foreach ([[$source, true], [$lowered, false]] as [$id, $exact]) self::assertSame(['same', $exact], array_values(array_intersect_key($this->work()->detail($this->supplier, $this->period, $id)['assessed'], ['state' => 1, 'exact' => 1])));
+    }
+
+    /** Náklad, kterému dělení dalo nulu, rozdíl není; nově přidaný náklad se pozná i u krácené dotace. */
+    public function testZeroShareIsNotDifferenceButNewCostIs(): void
+    {
+        [$first] = $this->post([['518', 10000]], $this->purchase());
+        [$tiny] = $this->post([['518', 9000]], $this->purchase());
+        [$new] = $this->post([['518', 8000]], $this->purchase());
+        $source = $this->source([], false);
+        $this->work()->allocate($this->supplier, $this->period, $source, [['line_id' => $first, 'amount_cents' => 1000000], ['line_id' => $tiny, 'amount_cents' => 1]], $this->actor);
+        $this->grant($source, 5000);
+        $plan = $this->plan([$source]);
+        $this->assertLinks([$first => 500000], $plan);
+        $this->confirmed($plan);
+        $assessed = fn (): array => $this->work()->detail($this->supplier, $this->period, $source)['assessed'];
+        self::assertSame(['state' => 'same', 'cents' => 500000, 'expected_cents' => 500000, 'exact' => false], $assessed());
+        $this->work()->allocate($this->supplier, $this->period, $source, [['line_id' => $new, 'amount_cents' => 800000]], $this->actor);
+        self::assertSame('different', $assessed()['state']);
     }
 
     /** U zdroje z dimenzí je částka posouzení u dokladu a účtu. */
@@ -263,24 +281,27 @@ final class J6FundingTakeoverTest extends TestCase
         self::assertSame(['518'], $this->work()->prefill($this->supplier, $this->period, $source)['account_codes']);
     }
 
-    /** Dobropis, který do téhož fondu přidá v témže převzetí jiný zdroj, se do dostatku fondu počítá také. */
-    public function testPoolIsMeasuredWithCreditNoteOfOtherSource(): void
+    /** Dobropis, který do téhož fondu přidá v témže převzetí jiný zdroj, se do dostatku fondu počítá také: sám, drží-li fond už jeho dobropis, jinak po zaškrtnutí. */
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    public function testPoolIsMeasuredWithCreditNoteOfOtherSource(bool $held): void
     {
         [$first] = $this->post([['518', 10000, 'A']], $this->purchase());
         [$credit] = $this->post([['518', -1000, 'A']]);
         [$shared] = $this->post([['518', 5000, 'B']], $this->purchase());
         [$large] = $this->post([['518', 20000, 'A']], $this->purchase());
-        [$held] = $this->post([['518', -100, 'B']]);
+        $earlier = $held ? $this->post([['518', -100, 'B']]) : [];
         [$next] = $this->post([['518', -4000, 'B']]);
         $one = $this->source();
         $two = $this->source(['conditions' => ['action' => [['type_id' => $this->action['type'], 'value_id' => $this->action['B']]], 'funded' => []]]);
         $this->grant($one, 50000);
         $this->grant($two, 50000);
         $this->plan([$one, $two]);
-        $this->enterPool('expense|line:' . $first, $this->ids([$first, $credit, $shared, $held]));
-        $plan = $this->compute([$one, $two]);
+        $this->enterPool('expense|line:' . $first, $this->ids([$first, $credit, $shared, ...$earlier]));
+        $choices = $held ? [] : ['pools' => [$two]];
+        $plan = $this->compute([$one, $two], $choices);
         self::assertSame([[], [$this->ids([$large, $next])]], [$this->blocks($plan), array_column($plan['pools'], 'added')]);
-        self::assertSame([3, 0, 1], array_values(array_diff_key($this->ok($this->takeover($plan)), ['revision' => true])));
+        self::assertSame([3, 0, 1], array_values(array_diff_key($this->ok($this->takeover($plan, $choices)), ['revision' => true])));
         $this->confirmDraft();
     }
 
@@ -1191,7 +1212,7 @@ final class J6FundingTakeoverTest extends TestCase
         self::assertSame([[], $foreign], [$this->blocks($plan), $plan['sources'][0]['anchor']]);
         $this->ok($this->takeover($plan));
         $this->confirmDraft();
-        self::assertSame(['state' => 'same', 'cents' => 1000000, 'expected_cents' => 1000000], $this->work()->detail($this->supplier, $this->period, $source)['assessed']);
+        self::assertSame(['state' => 'same', 'cents' => 1000000, 'expected_cents' => 1000000, 'exact' => true], $this->work()->detail($this->supplier, $this->period, $source)['assessed']);
     }
 
     /** Řádek by se vešel, doklad po dobropisu už ne. */
