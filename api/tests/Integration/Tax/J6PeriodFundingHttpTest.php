@@ -757,7 +757,7 @@ final class J6PeriodFundingHttpTest extends TestCase
     public function testCorrectionPoolRefusesCreditNoteOfCostPaidByCapitalFund(): void
     {
         $draft = $this->example();
-        $paid = $this->line('518', '60000.00', 'debit');
+        [$paid, $foreign] = [$this->line('518', '60000.00', 'debit'), $this->line('518', '50000.00', 'debit')];
         $currency = (int) $this->pdo->query('SELECT id FROM currencies ORDER BY id LIMIT 1')->fetchColumn();
         $this->pdo->prepare("INSERT INTO clients(supplier_id,company_name,street,city,zip,country_id,main_email,language,currency_default_id,is_customer,is_vendor)
             VALUES(?,'Synthetic vendor','Synthetic street','Synthetic city','10000',203,'vendor@example.test','cs',?,0,1)")->execute([$this->supplier, $currency]);
@@ -775,7 +775,7 @@ final class J6PeriodFundingHttpTest extends TestCase
         $gift = ['title' => 'gift', 'evidence' => 'Syntetický dar'];
         $draft = $this->patch($draft, 'activities', [$this->activity($this->kind)]);
         $draft = $this->patch($draft, 'decisions', [
-            ['source_id' => 'line:' . $paid, 'payload' => $this->cost(6000000)],
+            ['source_id' => 'line:' . $paid, 'payload' => $this->cost(6000000)], ['source_id' => 'line:' . $foreign, 'payload' => $this->cost(5000000)],
             ['source_id' => 'line:' . $receipt, 'payload' => $gift + ['facts' => ['claim_exemption' => false, 'asset_purpose' => false, 'income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => 'Syntetické přiřazení']]],
             ['source_id' => 'line:' . $release, 'payload' => $gift + ['facts' => ['claim_exemption' => false, 'asset_purpose' => false, 'income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => 'Syntetické přiřazení', 'receipt' => ['line_id' => $receipt]]]]]);
         $draft = $this->patch($draft, 'funding-links', [['source_id' => 'line:' . $this->grant, 'cost_id' => 'line:' . $paid, 'payload' => ['amount_cents' => 6000000, 'evidence' => 'Syntetické použití']]],
@@ -787,10 +787,13 @@ final class J6PeriodFundingHttpTest extends TestCase
             $preview = $this->preview($draft);
             return $this->http('POST', $this->path($draft) . '/confirm', $this->confirmBody($draft, $preview, 'synthetic-' . $anchor));
         };
-        [$status, $refused] = $pooled($this->credit, [$this->credit]);
-        self::assertSame([409, 'nonprofit_tax_funding_native_credit_note', 'line:' . $this->cost, ['line:' . $this->credit]],
-            [$status, $refused['error']['code'], $refused['error']['source_id'], $refused['error']['missing_source_ids']]);
-        $draft = $this->patch($draft, 'funding-pools', [], [['pool_kind' => 'expense', 'anchor' => 'line:' . $this->credit]]);
+        // Fond s cizím nehrazeným nákladem tvrdí totéž jako fond jen z oprav.
+        foreach ([[$this->credit], [$foreign, $this->credit]] as $members) {
+            [$status, $refused] = $pooled($members[0], $members);
+            self::assertSame([409, 'nonprofit_tax_funding_native_credit_note', 'line:' . $this->cost, ['line:' . $this->credit]],
+                [$status, $refused['error']['code'], $refused['error']['source_id'], $refused['error']['missing_source_ids']]);
+            $draft = $this->patch($draft, 'funding-pools', [], [['pool_kind' => 'expense', 'anchor' => 'line:' . $members[0]]]);
+        }
         [$status, $body] = $pooled($this->cost, [$this->cost, $this->credit]);
         self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
     }
@@ -943,6 +946,17 @@ final class J6PeriodFundingHttpTest extends TestCase
         $this->walk('save', $draft);
         self::assertSame(['new' => 3], $this->funding('pool', 'save', $draft)['counts']);
         self::assertContains('expense|' . $anchor, array_column($this->records('pool'), 'record_key'));
+        $author = $this->actor;
+        $link = $this->funding('link', 'save', $draft, true);
+        self::assertSame(['new' => 1], $link['counts']);
+        $summary = $this->preview($draft)['summary'];
+        $this->actor = $this->borek;
+        $other = $this->decisionsOnly($this->open());
+        $other['revision_no'] = $this->funding('pool', 'apply', $other)['revision'];
+        $other['revision_no'] = $this->funding('link', 'apply', $other, true)['revision'];
+        self::assertSame($this->contents($draft), $this->contents($other));
+        self::assertSame($summary, $this->preview($other)['summary']);
+        $this->actor = $author;
 
         $draft = $this->patch($draft, 'funding-pools', [], [['pool_kind' => 'expense', 'anchor' => 'line:' . $this->cost]]);
         $draft = $this->patch($draft, 'funding-pools/expense/' . rawurlencode($anchor) . '/members', ['line:' . $this->cost]);

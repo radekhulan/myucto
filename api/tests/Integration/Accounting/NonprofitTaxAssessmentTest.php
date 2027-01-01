@@ -966,6 +966,32 @@ final class NonprofitTaxAssessmentTest extends TestCase
         self::assertSame('closing', $status->fetchColumn());
     }
 
+    /** Starší posouzení v celku: fond jen z oprav projde a vypíše se v náhledu, exportu, PDF i XLSX. */
+    public function testCorrectionPoolIsListedInPreviewAndDocument(): void
+    {
+        $gift = 'line:' . $this->post('602', '40.00');
+        $cost = 'line:' . $this->post('518', '100.00');
+        $credit = 'line:' . $this->post('518', '30.00', red: true);
+        $snapshot = $this->service->read($this->supplier, $this->period)['snapshot'];
+        $assessment = $this->assessment($snapshot);
+        $assessment['decisions'][$credit]['deductible_cents'] = -3000;
+        $assessment['decisions'][$gift] = ['title' => 'gift', 'evidence' => 'Synthetic gift purpose',
+            'facts' => ['claim_exemption' => true, 'qualifying_purpose' => true, 'election_evidence' => 'Synthetic exemption election']];
+        $assessment['funding'] = [['source_id' => $gift, 'cost_id' => $cost, 'amount_cents' => 4000, 'deductible_funded_cents' => 4000, 'evidence' => 'Synthetic funding']];
+        $assessment['funding_costs'] = [['anchor' => $credit, 'members' => [$credit], 'evidence' => 'Synthetic prior cost']];
+        $preview = $this->service->preview($this->supplier, $this->period, $assessment);
+        self::assertSame([['code' => 'funding_unfunded_correction', 'account_code' => '518', 'count' => 1, 'amount_cents' => -3000, 'rows' => [['source_id' => $credit, 'amount_cents' => -3000]]]], $preview['warnings']);
+        self::assertSame(-3000, $preview['result']['assessed_result_cents']);
+        $confirmed = $this->service->confirm($this->supplier, $this->period, $assessment, $snapshot['input_hash'], 'Synthetic review', 'correction-pool', $this->actor);
+        $export = $this->exporter->export($this->supplier, $confirmed['id']);
+        $renderer = Bootstrap::buildContainer()->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxDocumentRenderer::class);
+        $tables = $renderer->tables($export);
+        self::assertSame(['Synthetic prior cost', '518', '-30.00', '-30.00', 'Jen z oprav'], array_values(array_diff_key($tables['Opravy bez čerpání'][1][0], [0 => 1, 3 => 1])));
+        self::assertStringStartsWith('Řádků: 1.', array_column($tables['Posouzení'][1], 1, 0)['Opravy bez čerpání']);
+        self::assertStringStartsWith('%PDF-', $renderer->render($export));
+        self::assertStringStartsWith('PK', $renderer->xlsx($export));
+    }
+
     public function testContradictoryCumulativeFundingCannotBeConfirmed(): void
     {
         $gifts = ['line:' . $this->post('602', '40.00'), 'line:' . $this->post('602', '40.00')];

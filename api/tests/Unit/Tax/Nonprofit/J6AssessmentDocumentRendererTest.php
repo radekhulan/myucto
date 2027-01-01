@@ -35,9 +35,19 @@ final class J6AssessmentDocumentRendererTest extends TestCase
         $rows = $renderer->tables($payload)['Opravy bez čerpání'][1];
         self::assertSame(['SYN-8 · Dobropis', 'Syntetické doložení', '518', '2026-06-01', '-30.00', '-8.00', 'Jen z oprav'], array_slice($rows[0], 0, 7));
         self::assertSame(['Bez čísla dokladu', 'S nákladem bez čerpání'], [$rows[1][0], $rows[1][6]]);
-        self::assertStringContainsString('Program to u oprav bez vazby na původní doklad neověří', $rows[0][7]);
+        self::assertStringContainsString('Řádků: 2. Na původní náklad se podle doložení v tomto období nečerpá. Program to u oprav bez vazby na původní doklad neověří.',
+            array_column($renderer->tables($payload)['Posouzení'][1], 1, 0)['Opravy bez čerpání']);
         self::assertStringStartsWith('%PDF-', $renderer->render($payload));
         self::assertStringStartsWith('PK', $renderer->xlsx($payload));
+    }
+
+    /** Mnoho oprav s dlouhým doložením nesmí shodit PDF na limitu délky HTML. */
+    public function testManyCorrectionsFitIntoPdf(): void
+    {
+        $payload = $this->payload();
+        $payload['unfunded_corrections'] = array_fill(0, 2500, ['label' => 'SYN-8 · Syntetický dodavatel · Dobropis', 'account_code' => '518', 'date' => '2026-06-01',
+            'amount_cents' => -3000, 'deductible_cents' => -800, 'corrections_only' => true, 'evidence' => str_repeat('Syntetické doložení ', 100)]);
+        self::assertStringStartsWith('%PDF-', (new J6AssessmentDocumentRenderer())->render($payload));
     }
 
     public function testDocumentedAssessmentNamesTheAdoptedIdentity(): void

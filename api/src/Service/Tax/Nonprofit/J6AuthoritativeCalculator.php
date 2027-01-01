@@ -228,7 +228,7 @@ final class J6AuthoritativeCalculator
                 if (!$hasFunding && $row['kind'] === 'revenue' && $row['amount_cents'] < 0 && !isset($row['fund_release'])
                     && in_array($decision['title'] ?? null, NonprofitTaxRules::FUNDING_SOURCE_TITLES, true)
                     && $sources->context()->currentRead) {
-                    throw NonprofitTaxAssessmentException::unlinkedFundingCorrection($sourceId);
+                    throw NonprofitTaxAssessmentException::unlinkedFundingCorrection($sourceId, false);
                 }
                 if ($row['kind'] === 'receipt' && $row['classification']['regime'] === 'pending') $pendingReceipts[(string) $row['id']] = (string) $row['group'];
                 if (!in_array($source['kind'] ?? null, ['receipt', 'fund_decrease'], true)) {

@@ -76,6 +76,9 @@ final class J6UnfundedCorrections
         return $out;
     }
 
+    /** Nejvýš tolik znaků doložení fondu u jednoho řádku dokladu; celé doložení je v důkazech posouzení. */
+    private const int EVIDENCE_LENGTH = 300;
+
     /**
      * Část dokladu posouzení; bez oprav prázdná.
      *
@@ -85,10 +88,24 @@ final class J6UnfundedCorrections
     public static function table(array $rows): array
     {
         if ($rows === []) return [];
-        return ['Opravy bez čerpání' => [['Doklad', 'Podklad', 'Účet', 'Datum', 'Částka Kč', 'Uznatelné Kč', 'Fond', 'Poznámka'],
-            array_map(static fn (array $row): array => [$row['label'] !== '' ? $row['label'] : 'Bez čísla dokladu', $row['evidence'], $row['account_code'], $row['date'],
+        return [self::TITLE => [['Doklad', 'Podklad', 'Účet', 'Datum', 'Částka Kč', 'Uznatelné Kč', 'Fond'],
+            array_map(static fn (array $row): array => [$row['label'] !== '' ? $row['label'] : 'Bez čísla dokladu',
+                mb_strimwidth($row['evidence'], 0, self::EVIDENCE_LENGTH, '…', 'UTF-8'), $row['account_code'], $row['date'],
                 bcdiv((string) $row['amount_cents'], '100', 2), bcdiv((string) $row['deductible_cents'], '100', 2),
-                $row['corrections_only'] ? 'Jen z oprav' : 'S nákladem bez čerpání',
-                'Na původní náklad se podle doložení v tomto období nečerpá. Program to u oprav bez vazby na původní doklad neověří.'], $rows)]];
+                $row['corrections_only'] ? 'Jen z oprav' : 'S nákladem bez čerpání'], $rows)]];
     }
+
+    /**
+     * Význam části {@see table()} do údajů o posouzení, jednou pro všechny řádky.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @return list<array{string,string}>
+     */
+    public static function note(array $rows): array
+    {
+        return $rows === [] ? [] : [[self::TITLE, 'Řádků: ' . count($rows) . '. Na původní náklad se podle doložení v tomto období nečerpá. '
+            . 'Program to u oprav bez vazby na původní doklad neověří.']];
+    }
+
+    private const string TITLE = 'Opravy bez čerpání';
 }

@@ -226,9 +226,13 @@ final readonly class J6FundingProjection
     {
         $source = $this->open($revision);
         $out = new J6UnfundedCorrections();
+        $pooled = false;
         foreach ($this->poolPagesOf($source) as $page) foreach ($page as $pool) {
-            if ($pool['pool_kind'] === 'expense') $out->pool($pool['anchor'], (string) ($pool['payload']['evidence'] ?? ''));
+            if ($pool['pool_kind'] !== 'expense') continue;
+            $out->pool($pool['anchor'], (string) ($pool['payload']['evidence'] ?? ''));
+            $pooled = true;
         }
+        if (!$pooled) return $out;
         foreach ($this->memberPagesOf($source) as $page) foreach ($page as $member) {
             if ($member['pool_kind'] === 'expense') $out->member($member['anchor'], $member['member_id']);
         }

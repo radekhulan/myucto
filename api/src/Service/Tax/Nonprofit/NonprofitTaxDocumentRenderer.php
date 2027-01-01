@@ -61,6 +61,7 @@ final class NonprofitTaxDocumentRenderer extends ReportPdfRendererBase
             $meta[] = ['Účinnost ruční metody', $method['valid_from'] . ' - ' . $method['valid_to']];
             $meta[] = ['Podklad ruční metody', $method['evidence']];
         }
+        array_push($meta, ...J6UnfundedCorrections::note($payload['unfunded_corrections'] ?? []));
         $rows = [];
         $evidence = [];
         foreach ($result['rows'] as $row) {

@@ -190,6 +190,39 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $this->assertOutcome(null, $this->confirm([$cost => 7000], [[$cost, $credit]]));
     }
 
+    /**
+     * Původní náklad je z 20 krytý přímo ve svém zápisu (648). Dobropis s více řádky proto nepatří do fondu jen z oprav ani do fondu
+     * s cizím nehrazeným nákladem; hláška vyjmenuje všechny jeho řádky.
+     */
+    public function testLinkedCorrectionOfDirectlyCoveredCostIsRefusedOutsideItsPool(): void
+    {
+        $this->account('648', 'revenue');
+        $invoice = $this->purchase();
+        $credits = $this->postLines([['518', '-20.00'], ['518', '-10.00']], source: $this->purchase($invoice));
+        [$covered] = $this->postLines([['518', '100.00'], ['648', '20.00']], source: $invoice);
+        [$cost, $foreign] = [$this->post('518', '100.00'), $this->post('518', '60.00')];
+        foreach ([$credits, [$foreign, ...$credits]] as $pool) {
+            $outcome = $this->confirm([$cost => 10000], [$pool]);
+            $this->assertOutcome(self::NOT_POOLED, $outcome);
+            self::assertSame(['line:' . $covered, array_map(static fn (int $id): string => 'line:' . $id, $credits)],
+                [$outcome[1]['error']['source_id'], $outcome[1]['error']['missing_source_ids']]);
+        }
+        $this->assertOutcome(null, $this->confirm([$cost => 10000], [[$covered, ...$credits]]));
+    }
+
+    /** Seznam se prochází před potvrzením, proto ho náhled nezkracuje. Řádky téhož zápisu doklad rozliší číslem řádku. */
+    public function testPreviewListsEveryCorrectionOfThePool(): void
+    {
+        $cost = $this->post('518', '100.00');
+        $credits = $this->postLines(array_fill(0, 25, ['518', '-1.00']));
+        $outcome = $this->confirm([$cost => 10000], [$credits]);
+        $this->assertOutcome(null, $outcome);
+        self::assertSame([25, 25], [$outcome[2]['warnings'][0]['count'], count($outcome[2]['warnings'][0]['rows'])]);
+        $labels = array_column($this->documentRows($outcome[1]['assessment_id']), 0);
+        self::assertCount(25, array_unique($labels));
+        self::assertStringContainsString(' · řádek ', $labels[0]);
+    }
+
     /** Fond oprav jedné činnosti pojme libovolně řádků z více účtů; každá činnost má svůj. */
     public function testCorrectionPoolHoldsOneActivity(): void
     {
@@ -260,7 +293,8 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
     {
         $row = $this->property('container')->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext::class)->forLines($this->supplier, ['line:' . $line])['line:' . $line];
         self::assertSame('Synthetic entry', $row['description']);
-        return implode(' · ', array_filter([$row['document_no'], $row['partner'], $row['description']]));
+        $number = $this->pdo->query('SELECT line_no FROM journal_entry_lines WHERE id=' . $line)->fetchColumn();
+        return implode(' · ', array_filter([$row['document_no'], $row['partner'], $row['description'], 'řádek ' . $number]));
     }
 
     /** Výpis oprav v dokladu posouzení (bez poznámky), jak ho dostane PDF i XLSX. */

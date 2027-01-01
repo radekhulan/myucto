@@ -4069,7 +4069,8 @@ paths:
       tags:
       - Accounting
       summary: Export revize daňového posouzení PDF
-      description: Soubor konkrétní neměnné revize s označením aktuálnosti, soukromé stahování bez cache.
+      description: Soubor konkrétní neměnné revize s označením aktuálnosti a výpisem oprav nákladů ve fondech,
+        na které se nečerpá. Soukromé stahování bez cache.
       parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
       - name: assessmentId
@@ -4093,7 +4094,8 @@ paths:
       tags:
       - Accounting
       summary: Export revize daňového posouzení XLSX
-      description: Soubor konkrétní neměnné revize s označením aktuálnosti, soukromé stahování bez cache.
+      description: Soubor konkrétní neměnné revize s označením aktuálnosti a výpisem oprav nákladů ve fondech,
+        na které se nečerpá. Soukromé stahování bez cache.
       parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
       - name: assessmentId

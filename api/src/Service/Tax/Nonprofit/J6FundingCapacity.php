@@ -11,6 +11,7 @@ use MyInvoice\Service\Accounting\Funding\CostCorrections;
 use MyInvoice\Service\Accounting\Funding\CostCoverage;
 use MyInvoice\Service\Accounting\Funding\NativeCostCoverage;
 use MyInvoice\Service\Accounting\PostingException;
+use MyInvoice\Service\Nonprofit\Capital\CapitalCapacity;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 final class J6FundingCapacity
@@ -178,7 +179,7 @@ final class J6FundingCapacity
                 }
                 if(bccomp($total,(string)max(0,$net),0)>0)$this->overcovered();
             }
-            $this->assertCorrectionPools($supplier,$period,$facts,$coverage);
+            $this->assertSeparateCorrections($supplier,$period,$facts);
             // Cizí náklad ve fondu nezvyšuje, kolik jde čerpat na opravenou fakturu: strop platí na všechny její řádky ze všech fondů a modulů.
             $claim=function(int $line)use(&$use,$corrections,$coverage,$supplier,$period):string{
                 return $use[$line]??=$corrections->current($line)?$coverage->claimed($supplier,$line,['j6_period_id'=>$period]):$this->otherPeriodClaims($supplier,$period,$line,$coverage);
@@ -248,27 +249,48 @@ final class J6FundingCapacity
     }
 
     /**
-     * Fond jen z oprav tvrdí, že na původní náklad se letos nečerpá. U navázané opravy to jde ověřit: vazby na náklad hlídá
-     * {@see assertCoverage()} přes jeho vlastní fond, čerpání ostatních modulů tady. Náklad s čerpáním patří do fondu s opravou.
+     * Oprava ve fondu bez svého původního nákladu (fond jen z oprav i fond s jiným nákladem) tvrdí, že na původní náklad se letos
+     * nečerpá. U navázané opravy to jde ověřit: vazby na náklad hlídá {@see assertCoverage()} přes jeho vlastní fond, čerpání
+     * ostatních modulů a přímé krytí v zápisu nákladu tady. Takový náklad patří do fondu s opravou. Krytí se čte najednou.
      */
-    private function assertCorrectionPools(int $supplier,int $period,array $facts,CostCoverage $coverage):void
+    private function assertSeparateCorrections(int $supplier,int $period,array $facts):void
     {
-        $lines=[];
+        $pools=$lines=[];
         foreach($facts['cost_pools'] as $pool){
-            if(array_any($pool['members'],static fn(string $id):bool=>($facts['rows'][$id]['amount_cents']??0)>=0))continue;
-            foreach($pool['members'] as $id)$lines[]=(int)$facts['rows'][$id]['line_id'];
+            $negative=[];
+            $members=[];
+            foreach($pool['members'] as $id){
+                $line=(int)$facts['rows'][$id]['line_id'];
+                $members[$line]=true;
+                if($facts['rows'][$id]['amount_cents']<0)$negative[]=$line;
+            }
+            if($negative===[])continue;
+            $pools[]=[$members,$negative];
+            array_push($lines,...$negative);
         }
         if($lines===[])return;
         $corrections=CostCorrections::forLines($this->db,$supplier,$lines,$this->sources->period($supplier,$period),true);
-        $checked=[];
-        foreach($lines as $line){
-            $group=$corrections->of($line)['group'];
-            if(!$corrections->linked($line)||isset($checked[$group]))continue;
-            $checked[$group]=true;
-            foreach($corrections->limits($group)[0]['costs'] as $cost){
-                if(bccomp($coverage->claimed($supplier,$cost,['j6_period_id'=>$period]),'0',0)>0)$this->missingCorrection($supplier,'line:'.$cost,[$line],$corrections->fullyAllocated($cost),static fn():bool=>true);
+        $separate=$costs=[];
+        foreach($pools as [$members,$negative]){
+            $groups=[];
+            foreach($negative as $line)if($corrections->linked($line))$groups[$corrections->of($line)['group']][]=$line;
+            foreach($groups as $group=>$own){
+                $originals=$corrections->limits($group)[0]['costs'];
+                // S původním nákladem ve fondu rozhoduje o úplnosti opravy a stropech assertCoverage().
+                if($originals===[]||array_any($originals,static fn(int $cost):bool=>isset($members[$cost])))continue;
+                $separate[]=[$originals,$own];
+                foreach($originals as $cost)$costs[$cost]=$cost;
             }
         }
+        if($costs===[])return;
+        $direct=array_values(array_filter($costs,static function(int $cost)use($corrections):bool{
+            $state=$corrections->of($cost);
+            return !$state['reversed']&&!$state['restored'];
+        }));
+        $covered=(new CostCoverage($this->db))->outsideAssessment($supplier,array_values($costs),$direct);
+        foreach((new CapitalCapacity($this->db))->costAmounts($supplier) as $cost=>$cents)if(isset($costs[$cost]))$covered[$cost]=($covered[$cost]??0)+$cents;
+        foreach($separate as [$originals,$own])foreach($originals as $cost)
+            if(($covered[$cost]??0)>0)$this->missingCorrection($supplier,'line:'.$cost,$own,$corrections->fullyAllocated($cost),static fn():bool=>true);
     }
 
     /**
@@ -341,7 +363,9 @@ final class J6FundingCapacity
 
     /**
      * Záporné řádky nákladů, u kterých posouzení s čerpáním tvrdí, že na původní náklad se letos nečerpá: všechny ve fondech jen
-     * z oprav a řádky bez vazby na původní náklad v ostatních fondech, na které se nečerpá. U navázané opravy to ověří potvrzení.
+     * z oprav a řádky bez vazby na původní náklad v ostatních fondech, na které se nečerpá. U navázané opravy to ověří potvrzení
+     * ({@see assertSeparateCorrections()}). Nejdou-li vazby přečíst, vypíšou se i řádky, které by vazba jinak vynechala: upozornění
+     * nesmí zastavit náhled ani doklad.
      *
      * @return list<array<string,mixed>> {@see J6UnfundedCorrections::rows()}
      */
@@ -353,34 +377,36 @@ final class J6FundingCapacity
         try{
             $corrections=CostCorrections::forLines($this->db,$supplier,$mixed,$this->sources->period($supplier,$period),false);
             return array_values(array_filter($rows,static fn(array $row):bool=>$row['corrections_only']||!$corrections->linked($row['line_id'])));
-        }catch(JointAllocationException $e){throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed',$e->getMessage(),409,previous:$e);}
-        catch(PostingException $e){throw new NonprofitTaxAssessmentException($e->errorCode,$e->getMessage(),$e->httpStatus,previous:$e);}
+        }catch(JointAllocationException|PostingException|TaxReturnException){return $rows;}
     }
 
     /** Totéž pro posouzení v celku (stará cesta náhledu). */
     public function unfundedPools(array $revision):J6UnfundedCorrections{return $this->funding->unfundedCorrections($revision);}
 
     /**
-     * Totéž pro doklad uložené revize. Vazby oprav se čtou ze současného deníku; nejdou-li přečíst, doklad vypíše i řádky, které
-     * by vazba jinak vynechala. Řádek se pojmenuje dokladem z deníku (`label`).
+     * Totéž pro doklad uložené revize. Vazby oprav a pojmenování řádku (`label`: doklad, protistrana, popis a číslo řádku zápisu) se
+     * čtou ze současného deníku. Doklad je dostupný i API tokenu: tytéž údaje mu se stejným právem vydává deník.
      */
     public function documentCorrections(int $supplier,array $revision):array
     {
-        $pools=$this->funding->unfundedCorrections($revision);
-        try{
-            $rows=$this->unfundedCorrections($supplier,(int)$revision['period_id'],$pools);
-        }catch(NonprofitTaxAssessmentException){$rows=$pools->rows();}
-        $lines=[];
-        foreach(array_chunk(array_column($rows,'source_id'),4*J6SourcePageContext::MAX_ROWS)as$ids)$lines+=$this->context->forLines($supplier,$ids);
+        $rows=$this->unfundedCorrections($supplier,(int)$revision['period_id'],$this->funding->unfundedCorrections($revision));
+        $lines=$numbers=[];
+        foreach(array_chunk($rows,4*J6SourcePageContext::MAX_ROWS)as$chunk){
+            $lines+=$this->context->forLines($supplier,array_column($chunk,'source_id'));
+            $q=$this->db->pdo()->prepare('SELECT id,line_no FROM journal_entry_lines WHERE supplier_id=? AND id IN ('.implode(',',array_fill(0,count($chunk),'?')).')');
+            $q->execute([$supplier,...array_column($chunk,'line_id')]);
+            $numbers+=$q->fetchAll(\PDO::FETCH_KEY_PAIR);
+        }
         foreach($rows as &$row){
             $line=$lines[$row['source_id']]??[];
-            $row['label']=implode(' · ',array_filter([$line['document_no']??null,$line['partner']??null,$line['description']??null],static fn(?string $part):bool=>trim((string)$part)!==''));
+            $number=$numbers[$row['line_id']]??null;
+            $row['label']=implode(' · ',array_filter([$line['document_no']??null,$line['partner']??null,$line['description']??null,$number===null?null:'řádek '.$number],static fn(?string $part):bool=>trim((string)$part)!==''));
         }
         return $rows;
     }
 
     /**
-     * Upozornění náhledu `funding_unfunded_correction` podle účtu. Do výsledku, otisků ani potvrzení nevstupuje.
+     * Upozornění náhledu `funding_unfunded_correction` podle účtu, se všemi řádky: seznam se prochází před potvrzením. Do výsledku, otisků ani potvrzení nevstupuje.
      *
      * @param list<array<string,mixed>> $rows {@see unfundedCorrections()}
      * @return list<array{code:string,account_code:string,count:int,amount_cents:int,rows:list<array{source_id:string,amount_cents:int}>}>
@@ -388,18 +414,18 @@ final class J6FundingCapacity
     public static function unfundedWarnings(array $rows):array
     {
         $out=[];
-        foreach($rows as $row)self::warn($out,'funding_unfunded_correction',$row['account_code'],$row['source_id'],$row['amount_cents']);
+        foreach($rows as $row)self::warn($out,'funding_unfunded_correction',$row['account_code'],$row['source_id'],$row['amount_cents'],PHP_INT_MAX);
         ksort($out,SORT_STRING);
         return array_values($out);
     }
 
-    private static function warn(array &$out,string $code,string $account,string $source,int $amount):void
+    private static function warn(array &$out,string $code,string $account,string $source,int $amount,int $limit=J6InterestMismatch::MAX_ROWS):void
     {
         $warning=&$out['a'.$account];
         $warning??=['code'=>$code,'account_code'=>$account,'count'=>0,'amount_cents'=>0,'rows'=>[]];
         ++$warning['count'];
         $warning['amount_cents']+=$amount;
-        if(count($warning['rows'])<J6InterestMismatch::MAX_ROWS)$warning['rows'][]=['source_id'=>$source,'amount_cents'=>$amount];
+        if(count($warning['rows'])<$limit)$warning['rows'][]=['source_id'=>$source,'amount_cents'=>$amount];
     }
     public function assertCurrentReceipt(int $supplier,array $row):void
     {
