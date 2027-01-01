@@ -323,7 +323,7 @@ final readonly class J6FundingTakeover
             $state = match (true) { $draft === null => 'new', $cents === 0 => 'gone', $draft === $cents => 'same', $draft < $cents => 'lower', default => 'higher' };
             $choice = in_array($state, ['new', 'same'], true) ? null : ($choices[$prefix . $line] ?? $all);
             $kept = $choice === 'keep' || $choice === null && $state === 'lower';
-            $out[$line] = ['key' => $prefix . $line, 'state' => $state, 'choice' => $choice, 'claimed_cents' => $cents === 0 ? null : $claimed[$line]['cents'] ?? null, 'cents' => $cents, 'draft_cents' => $draft, 'final_cents' => $kept ? $draft : $cents];
+            $out[$line] = ['key' => $prefix . $line, 'state' => $state, 'choice' => $choice, 'claimed_cents' => ($claimed[$line]['cents'] ?? 0) ?: null, 'cents' => $cents, 'draft_cents' => $draft, 'final_cents' => $kept ? $draft : $cents];
         }
         ksort($out);
         return $out;
@@ -345,8 +345,13 @@ final readonly class J6FundingTakeover
             $stopped = false;
             $uses = self::uses($links, $plans)['uses'];
             $costsOf = static fn (array $plan): array => array_keys(array_filter($plan['links'], static fn (array $row): bool => $row['state'] !== 'gone' && $row['final_cents'] > 0));
-            $repairs = [];
+            $repairs = $joining = [];
             foreach ($plans as $plan) if ($plan['blocks'] === []) foreach ($costsOf($plan) as $line) if (($pool = $facts->pool($line)) !== null) $repairs[] = $pool;
+            // Do fondu může v témže převzetí přidat dobropis bez vazby i jiný zdroj; dostatek se měří se všemi.
+            foreach ($plans as $id => $plan) if ($plan['blocks'] === [] && $plan['unlinked'] !== [] && ($costs = $costsOf($plan)) !== []) foreach (array_unique(array_intersect_key($holder, array_flip($costs))) as $key) {
+                if (in_array($id, $joined, true) || array_diff($costs, $inPool = array_keys($holder, $key, true)) === [] && array_intersect($plan['unlinked'], $inPool) !== []) $joining[$key] = [...$joining[$key] ?? [], ...$plan['unlinked']];
+            }
+            unset($plan);
             foreach ($plans as $id => &$plan) if ($plan['blocks'] === []) {
                 $own = [];
                 $costs = $costsOf($plan);
@@ -360,7 +365,7 @@ final readonly class J6FundingTakeover
                         $members = array_map(static fn (string $member): int => (int) substr($member, 5), $pools[reset($held)]['members']);
                         // Drží-li fond všechny náklady zdroje, patří do něj i další dobropis bez vazby. Dostatek se měří na členech po převzetí.
                         $inside = array_diff($costs, $members) === [];
-                        $grown = [...$members, ...$inside ? $plan['unlinked'] : []];
+                        $grown = [...$members, ...$inside ? $plan['unlinked'] : [], ...$joining[reset($held)] ?? []];
                         foreach ($repairs as $repair) if (array_intersect($repair, $members) !== []) array_push($grown, ...$repair);
                         $asked = ($facts->poolFree($uses, array_values(array_unique($grown))) ?? 0) < 0;
                         $plan['joined'] = $asked || $inside;
@@ -394,7 +399,9 @@ final readonly class J6FundingTakeover
                     continue;
                 }
                 $positive = array_filter($members, static fn (int $line): bool => $facts->amount($line) > 0);
-                $out[] = ['key' => $held[0] ?? 'expense|line:' . min($positive), 'source_id' => min($owners), 'members' => $ids];
+                // Rozšiřují-li týž fond dva zdroje bez společného řádku, je to pořád jeden fond.
+                $key = $held[0] ?? 'expense|line:' . min($positive);
+                $out[$key] = ['key' => $key, 'source_id' => min($out[$key]['source_id'] ?? PHP_INT_MAX, ...$owners), 'members' => [...$out[$key]['members'] ?? [], ...$ids]];
             }
         } while ($stopped);
         foreach ($wanted as $id => $pool) if ($plans[$id]['blocks'] === []) $out[] = ['key' => $pool['key'], 'source_id' => $id, 'members' => array_map(static fn (int $line): string => 'line:' . $line, $pool['members'])];

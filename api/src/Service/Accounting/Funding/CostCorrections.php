@@ -307,6 +307,12 @@ final class CostCorrections
         return ['basis' => $basis, 'lines' => $described($lines), 'document' => $described($document), 'total_cents' => $total, 'corrected_cents' => $corrected, 'standing' => $this->standing($source, $until)];
     }
 
+    /** Zdrojový řádek cíle společné alokace, jinak řádek sám. */
+    public function source(int $lineId): int
+    {
+        return $this->sourceOf[$lineId] ?? $lineId;
+    }
+
     /** Řádky, kterými vyžádaný řádek vstupuje do podkladů J6: cíle společné alokace, jinak on sám. @return list<int> */
     public function assessed(int $lineId): array
     {

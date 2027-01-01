@@ -219,8 +219,8 @@ async function run() {
           <li v-for="link in rows(source)" :key="link.key" data-test="takeover-link" class="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-2">
             <div class="min-w-0 flex-1 basis-60">
               <span class="break-words">{{ costLabel(link.key) }}</span>
-              <p v-if="link.state !== 'new'" class="text-xs" :class="undecided(link) ? 'text-warning-700' : 'text-neutral-600'">{{ t('nonprofitTaxJ6.takeover.state.' + link.state, { draft: amount(link.draft_cents), amount: amount(link.cents) }) }}</p>
-              <p v-if="link.claimed_cents !== null && link.claimed_cents !== link.cents" data-test="takeover-claimed" class="text-xs text-neutral-600">{{ t('nonprofitTaxJ6.takeover.claimed', { claimed: amount(link.claimed_cents), amount: amount(link.cents) }) }}</p>
+              <p v-if="link.state !== 'new'" class="text-xs" :class="undecided(link) ? 'text-warning-700' : 'text-neutral-600'">{{ t('nonprofitTaxJ6.takeover.state.' + (link.state === 'gone' && link.claimed_cents !== null ? 'unfunded' : link.state), { draft: amount(link.draft_cents), amount: amount(link.cents), claimed: amount(link.claimed_cents) }) }}</p>
+              <p v-if="link.state !== 'gone' && link.claimed_cents !== null && link.claimed_cents !== link.cents" data-test="takeover-claimed" class="text-xs text-neutral-600">{{ t('nonprofitTaxJ6.takeover.claimed', { claimed: amount(link.claimed_cents), amount: amount(link.cents) }) }}</p>
               <p v-if="link.deductible" data-test="takeover-deductible" class="text-xs text-warning-700">{{ link.deductible.decided ? t('nonprofitTaxJ6.takeover.deductible', { min: amount(link.deductible.min_cents), max: amount(link.deductible.max_cents) }) : t('nonprofitTaxJ6.takeover.undecidedCost') }}</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">

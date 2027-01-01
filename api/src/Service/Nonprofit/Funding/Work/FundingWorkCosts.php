@@ -16,36 +16,66 @@ final class FundingWorkCosts
     public function __construct(private readonly Connection $db, private readonly FundingClaims $claims) {}
 
     /**
-     * Kolik z každého nákladu zdroje má potvrzené posouzení a co má navíc.
+     * Čím se složení potvrzeného posouzení liší od dnešních nákladů zdroje. Vychází z řádků posouzení a z nároků, které už spočítal
+     * souhrn zdroje, doklady znovu neprochází.
      *
-     * @param array{id:int,starts_on:string,ends_on:string} $period @param array<string,mixed> $source
+     * @param array{id:int,starts_on:string,ends_on:string} $period
+     * @param list<string> $index pořadí skupin zdroje z dimenzí {@see FundingDimensionClaims::totals()}
      * @param array<int,int> $used řádek nákladu v posouzení => čerpáno
-     * @return array{costs:array<string,int>,extra:array{count:int,cents:int,rows:list<array{line_id:int,date:string,document_no:?string,account_code:string,description:?string,cents:int}>}}
-     *     `costs` podle klíče nároku {@see FundingClaims::costs()}
+     * @param int $expected kolik by zdroj čerpal dnes
+     * @return ?array{costs:array<string,int>,extra:array{count:int,cents:int,rows:list<array{line_id:int,date:string,document_no:?string,account_code:string,description:?string,cents:int}>}}
+     *     null = složení je stejné; `costs` = částka posouzení podle klíče skupiny, u vazby `allocation:<id>`
      */
-    public function compare(int $supplier, array $period, array $source, ?FundingDimensionClaims $dimension, array $used): array
+    public function compare(int $supplier, array $period, int $source, ?FundingDimensionClaims $dimension, array $index, array $used, int $expected): ?array
     {
-        $costs = $open = [];
-        foreach ($this->claims->costs($supplier, $period, $source, $dimension) as $claim) {
-            $costs[$claim['key']] ??= 0;
-            foreach ($claim['lines'] as $line) {
-                if (isset($used[$line['line_id']])) {
-                    $costs[$claim['key']] += $used[$line['line_id']];
-                    unset($used[$line['line_id']]);
-                } elseif ($line['period_id'] === $period['id']) {
-                    $open[$line['line_id']] = $claim['key'];
-                }
-            }
+        $claimed = $lines = $review = [];
+        if ($dimension !== null) $claimed = FundingDimensionClaims::claimed($index);
+        else foreach ($this->claims->linkAmounts($supplier, $source) as $link) {
+            $key = 'allocation:' . $link['id'];
+            $claimed[$key] = $link['cents'];
+            if ($link['review']) $review[$key] = true;
+            if ($link['line_id'] !== null) $lines[$link['line_id']] = $key;
         }
-        // Náklad rozdělený společnou alokací má v posouzení místo svého řádku její cílové řádky.
-        if ($used !== [] && $open !== []) {
-            $corrections = CostCorrections::forLines($this->db, $supplier, array_keys($open), $period, false);
-            foreach ($open as $line => $key) foreach ($corrections->assessed($line) as $id) if (isset($used[$id])) {
-                $costs[$key] += $used[$id];
-                unset($used[$id]);
-            }
+        $keys = $this->keys($supplier, $dimension, $claimed, $lines, array_keys($used));
+        $left = array_keys(array_diff_key($used, $keys));
+        if ($left !== []) {
+            // Náklad rozdělený společnou alokací má v posouzení místo svého řádku její cílové řádky.
+            $corrections = CostCorrections::forLines($this->db, $supplier, $left, $period, false);
+            $sources = [];
+            foreach ($left as $line) $sources[$line] = $corrections->source($line);
+            $found = $this->keys($supplier, $dimension, $claimed, $lines, array_values(array_unique($sources)));
+            foreach ($sources as $line => $from) if (isset($found[$from])) $keys[$line] = $found[$from];
         }
-        return ['costs' => $costs, 'extra' => ['count' => count($used), 'cents' => array_sum($used), 'rows' => $this->described($supplier, $used)]];
+        $costs = array_fill_keys(array_keys($claimed), 0);
+        foreach ($keys as $line => $key) $costs[$key] += $used[$line];
+        $extra = array_diff_key($used, $keys);
+        $valid = array_diff_key($claimed, $review);
+        // Snížení jiného dokladu může z nároku ubrat všechno a krácená dotace se dělí; tam se pozná jen náklad, který tam nepatří.
+        $lowered = array_any($valid, static fn(int $cents): bool => $cents < 0);
+        $exact = !$lowered && array_sum($valid) === $expected;
+        $same = array_sum($used) === $expected && $extra === []
+            && !array_any($valid, static fn(int $cents, string $key): bool => $exact ? $costs[$key] !== $cents : ($cents <= 0 ? $costs[$key] > 0 : $costs[$key] === 0 && !$lowered));
+        return $same ? null : ['costs' => $costs, 'extra' => ['count' => count($extra), 'cents' => array_sum($extra), 'rows' => $this->described($supplier, $extra)]];
+    }
+
+    /**
+     * Klíče nároků, kterým řádky deníku patří; řádek bez nároku chybí.
+     *
+     * @param array<string,int> $claimed @param array<int,string> $links @param list<int> $lines @return array<int,string>
+     */
+    private function keys(int $supplier, ?FundingDimensionClaims $dimension, array $claimed, array $links, array $lines): array
+    {
+        if ($dimension === null) return array_intersect_key($links, array_flip($lines));
+        $rows = [];
+        foreach (array_chunk($lines, self::BATCH) as $batch) {
+            $q = $this->db->pdo()->prepare('SELECT id, entry_id, account_id FROM journal_entry_lines WHERE supplier_id = ? AND id IN (' . self::marks($batch) . ')');
+            $q->execute([$supplier, ...$batch]);
+            array_push($rows, ...$q->fetchAll(PDO::FETCH_NUM));
+        }
+        $documents = $rows === [] ? [] : $dimension->keys(array_values(array_unique(array_map(static fn(array $row): int => (int) $row[1], $rows))));
+        $out = [];
+        foreach ($rows as [$line, $entry, $account]) if (isset($claimed[$key = ($documents[(int) $entry] ?? '') . ':' . $account])) $out[(int) $line] = $key;
+        return $out;
     }
 
     /**
@@ -56,16 +86,21 @@ final class FundingWorkCosts
      */
     public function prefill(int $supplier, array $period, array $source, ?FundingDimensionClaims $dimension): array
     {
-        $lines = $accounts = [];
+        $claims = $lines = [];
         foreach ($this->claims->costs($supplier, $period, $source, $dimension) as $claim) {
-            if ($claim['claimed_cents'] <= 0) continue;
-            if ($claim['account_code'] !== null) $accounts[$claim['account_code']] = true;
-            foreach ($claim['lines'] as $line) if ($line['signed_cents'] > 0 && $line['period_id'] === $period['id']) $lines[$line['line_id']] = true;
+            if ($claim['claimed_cents'] <= 0 || $claim['origin'] === 'link' && $claim['state'] !== FundingClaims::STATE_OK) continue;
+            $own = array_filter($claim['lines'], static fn(array $line): bool => $line['signed_cents'] > 0 && $line['period_id'] === $period['id']);
+            // Doklad může mít na účtu i řádky, na které zdroj nedosáhne; ruční částka bez podílu z dimenzí platí za celý účet dokladu.
+            $own = (array_filter($own, static fn(array $line): bool => ($line['assigned_cents'] ?? $line['funded_share_cents']) > 0) ?: ($claim['origin'] === 'manual' ? $own : []));
+            foreach ($own as $line) $lines[$line['line_id']] = $claim['account_code'];
         }
-        $assessed = [];
+        $accounts = $assessed = [];
         if ($lines !== []) {
             $corrections = CostCorrections::forLines($this->db, $supplier, array_keys($lines), $period, false);
-            foreach (array_keys($lines) as $line) foreach ($corrections->assessed($line) ?: [$line] as $id) $assessed[$id] = true;
+            foreach ($lines as $line => $account) if (!$corrections->of($line)['reversed']) {
+                if ($account !== null) $accounts[$account] = true;
+                foreach ($corrections->assessed($line) ?: [$line] as $id) $assessed[$id] = true;
+            }
         }
         $activities = $this->activities($supplier, array_keys($assessed));
         $accounts = array_map(strval(...), array_keys($accounts));

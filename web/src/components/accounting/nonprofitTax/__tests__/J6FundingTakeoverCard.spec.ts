@@ -60,6 +60,9 @@ describe('takeover of the drawdown into the draft', () => {
     expect(text(w.get(at('takeover-claimed')).text())).toBe('V Grantech 12 000,00 Kč, po rozdělení uznatelné dotace 10 285,71 Kč.')
     expect((await card()).find(at('takeover-claimed')).exists()).toBe(false)
     expect((await card(plan({ sources: [source({ links: [link({ state: 'gone', claimed_cents: null, cents: 0, draft_cents: 5000 })] })] }))).find(at('takeover-claimed')).exists()).toBe(false)
+    const zero = text((await card(plan({ sources: [source({ links: [link({ state: 'gone', claimed_cents: 90000, cents: 0, draft_cents: 5000 })] })] }))).get(at('takeover-link')).text())
+    expect(zero).toContain('V konceptu je 50,00 Kč. V Grantech 900,00 Kč, po rozdělení dotace na náklad nic nepřipadlo.')
+    expect(zero).not.toContain('vazba není')
   })
 
   it('does not write until every higher amount is decided and sends the choice', async () => {

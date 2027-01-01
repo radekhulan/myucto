@@ -21,6 +21,10 @@ const draft = ref<FundingPolicy | null>(null), sourceKey = ref(''), editing = re
 const membershipUpdated = ref(false)
 /** Průběžné zdroje k předvyplnění; null = ještě se nenačetly. */
 const workSources = ref<FundingWorkSource[] | null>(null), workId = ref(0), workNote = ref(''), filledProvider = ref<{ id: number; label: string } | null>(null)
+/** Co předvyplnění zapsalo; změněné hodnoty patří uživateli. */
+const filled = ref<{ policy: FundingPolicy; budget: string } | null>(null)
+/** Druh určuje potvrzené posouzení, odlišný druh z Grantů se jen oznámí. */
+const filledKind = computed(() => { const kind = filled.value?.policy.kind, assessed = selectedSource.value?.kind; return kind && assessed && kind !== assessed ? { work: t(`nonprofitFunding.kind_${kind}`), assessed: t(`nonprofitFunding.kind_${assessed}`) } : null })
 const busy = ref(false), error = ref(''), notice = ref(''), preview = ref<FundingPreview | null>(null), confirmation = ref<FundingConfirmation | null>(null), acknowledged = ref(false), uncertain = ref(false)
 
 let alive = true, generation = 0, formRevision = 0
@@ -72,6 +76,20 @@ async function loadChoices() {
  catch (e) { if (alive && ticket === generation) { choices.value = null; error.value = message(e) } }
  finally { if (alive && ticket === generation) busy.value = false }
 }
+function blank(): FundingPolicy {
+ const p = chosenPeriod.value
+ return { kind: 'gift', title: '', purpose: '', evidence: '', provider_id: 0, budget_cents: 0, valid_from: p?.starts_on || appIsoDate(), valid_to: p?.ends_on || appIsoDate(), activity_kind_ids: [], account_prefixes: [], source_anchor: '', source_members: [] }
+}
+/** Vrátí předvyplněná pole, která uživatel nezměnil, do stavu prázdného formuláře. */
+function clearFilled() {
+ const was = filled.value, now = draft.value, empty = blank()
+ filled.value = null; workNote.value = ''
+ if (!was || !now) return
+ const same = (field: keyof FundingPolicy) => JSON.stringify(now[field]) === JSON.stringify(was.policy[field])
+ for (const field of ['title', 'evidence', 'provider_id', 'valid_from', 'valid_to', 'activity_kind_ids', 'account_prefixes'] as const) if (same(field)) Object.assign(now, { [field]: empty[field] })
+ if (same('source_anchor')) Object.assign(now, { source_anchor: '', source_members: [], kind: empty.kind })
+ if (budget.value === was.budget) budget.value = ''
+}
 /** Zdroj, který už potvrzený protějšek má, by předvyplněním vznikl podruhé. */
 async function loadWorkSources() {
  const supplier = props.supplier, requestedPeriod = period.value; workSources.value = null; workId.value = 0; workNote.value = ''
@@ -83,7 +101,7 @@ async function loadWorkSources() {
 }
 /** Jen vyplní formulář; kontrola, náhled i potvrzení zůstávají stejné jako u ručně zadaného zdroje. */
 async function prefill() {
- workNote.value = ''
+ clearFilled()
  if (!workId.value || !draft.value) return
  const ticket = ++generation, requestedPeriod = period.value; busy.value = true; error.value = ''; invalidate()
  try {
@@ -94,17 +112,17 @@ async function prefill() {
   draft.value = { ...draft.value, kind: work.kind, title: work.title, evidence: work.contract_ref || '', provider_id: work.provider_id, valid_from: work.valid_from, valid_to: work.valid_to, activity_kind_ids: [...work.activity_kind_ids],
    account_prefixes: work.account_codes.length ? [...work.account_codes] : accountOptions.value.map(a => a.value).filter(code => work.account_prefixes.some(prefix => code.startsWith(prefix))),
    source_anchor: sources.length === 1 ? sources[0]!.anchor : '', source_members: [] }
+  filled.value = { policy: structuredClone(toRaw(draft.value)), budget: budget.value }
   sourceChanged()
-  if (sources.length !== 1 && choices.value?.assessment_current) workNote.value = sources.length ? 'prefillMoreSources' : 'prefillNoSource'
+  if (sources.length !== 1 && choices.value?.assessment_current) workNote.value = sources.length ? 'prefillMoreSources' : choices.value.sources_more ? 'prefillLimit' : 'prefillNoSource'
  } catch (e) { if (alive && ticket === generation) { workId.value = 0; error.value = message(e) } }
  finally { if (alive && ticket === generation) busy.value = false }
 }
-async function periodChanged() { if (!draft.value) return; if (!editing.value) void loadWorkSources(); await loadChoices() }
+async function periodChanged() { if (!draft.value) return; if (!editing.value) { clearFilled(); void loadWorkSources() } await loadChoices() }
 async function create() {
  membershipUpdated.value = false; editing.value = false; sourceKey.value = `funding-${crypto.randomUUID()}`; budget.value = ''; reason.value = ''; search.value = ''; notice.value = ''; providerLabel.value = ''
- const p = chosenPeriod.value
- draft.value = { kind: 'gift', title: '', purpose: '', evidence: '', provider_id: 0, budget_cents: 0, valid_from: p?.starts_on || appIsoDate(), valid_to: p?.ends_on || appIsoDate(), activity_kind_ids: [], account_prefixes: [], source_anchor: '', source_members: [] }
- filledProvider.value = null; void loadWorkSources()
+ draft.value = blank()
+ filled.value = null; filledProvider.value = null; void loadWorkSources()
  await loadChoices()
 }
 async function edit(source: FundingSource) {
@@ -175,7 +193,7 @@ onMounted(() => { void reload() })
    <fieldset :disabled="busy || !!preview" class="space-y-4">
     <div class="grid gap-3 sm:grid-cols-2">
      <div v-if="!editing" class="sm:col-span-2"><label :class="formLabel">{{ t('nonprofitFunding.prefill') }}<select v-model.number="workId" :class="input" :disabled="!workSources?.length || !choices" data-field="prefill" @change="prefill"><option :value="0">{{ t(workSources && !workSources.length && !workNote ? 'nonprofitFunding.prefillEmpty' : 'nonprofitFunding.prefillNone') }}</option><option v-for="work in workSources || []" :key="work.id" :value="work.id">{{ [work.title, work.contract_ref, work.provider_label].filter(Boolean).join(' · ') }}</option></select></label>
-      <p class="mt-1 text-sm text-neutral-500">{{ t('nonprofitFunding.prefillHelp') }}</p><p v-if="workNote" role="status" class="mt-1 text-sm text-warning-700" data-section="prefill-note">{{ t(`nonprofitFunding.${workNote}`) }}</p></div>
+      <p class="mt-1 text-sm text-neutral-500">{{ t('nonprofitFunding.prefillHelp') }}</p><p v-if="workNote" role="status" class="mt-1 text-sm text-warning-700" data-section="prefill-note">{{ t(`nonprofitFunding.${workNote}`) }}</p><p v-if="filledKind" role="status" class="mt-1 text-sm text-warning-700" data-section="prefill-kind">{{ t('nonprofitFunding.prefillKind', filledKind) }}</p></div>
      <label v-if="!editing" :class="[formLabel, 'sm:col-span-2']">{{ t('nonprofitFunding.source') }}<select v-model="draft.source_anchor" :class="input" data-field="source" @change="sourceChanged"><option value="">{{ t('nonprofitFunding.choose') }}</option><option v-for="source in choices?.sources || []" :key="source.anchor" :value="source.anchor">{{ t(`nonprofitFunding.kind_${source.kind}`) }} · {{ formatDate(source.date) }} · {{ source.account_code }} · {{ money(source.amount_cents) }} · {{ source.evidence }}</option></select></label>
      <template v-if="!editing"><label :class="formLabel">{{ t('nonprofitFunding.providerSearch') }}<input v-model="search" :class="input" data-field="provider-search" /></label><div class="flex flex-wrap items-end gap-2"><button type="button" :class="btnOutline('neutral')" data-action="search-provider" @click="loadChoices"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.search" /></svg>{{ t('nonprofitFunding.search') }}</button></div><label :class="[formLabel, 'sm:col-span-2']">{{ t('nonprofitFunding.provider') }}<select v-model.number="draft.provider_id" :class="input" data-field="provider"><option :value="0">{{ t('nonprofitFunding.choose') }}</option><option v-for="provider in providerOptions" :key="provider.id" :value="provider.id">{{ provider.label }}</option></select><span v-if="choices?.providers_more" class="text-sm text-neutral-500">{{ t('nonprofitFunding.narrowSearch') }}</span></label></template>
      <p v-else class="sm:col-span-2">{{ t('nonprofitFunding.provider') }}: {{ providerLabel }} · {{ t(`nonprofitFunding.kind_${draft.kind}`) }}</p>

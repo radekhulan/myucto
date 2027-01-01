@@ -14,7 +14,7 @@ Ve výběru nového zdroje jsou aktuálně potvrzené provozní dotace a dary. Z
 
 Vyberte otevřené účetní období a zvolte **Nový účelový zdroj**. Vyberte konkrétní účetní zdroj a poskytovatele nebo dárce. Poskytovatele můžete vyhledat podle názvu či jména.
 
-Vedete-li zdroj už v záložce **Průběžné čerpání**, vyberte ho v poli **Předvyplnit z průběžného čerpání**. Aplikace vyplní název, druh, poskytovatele, rozpočet, období a smlouvu, podle výnosů zdroje najde potvrzený účetní zdroj a činnosti i účty převezme z přiřazených nákladů. Zdroj bez nákladů použije své podmínky. Účel a důvod revize doplňte sami a předvyplněné údaje zkontrolujte. Nabízejí se aktivní zdroje období, které ještě nejsou přiřazené k potvrzenému zdroji. Jsou-li výnosy v posouzení jako více účetních zdrojů, nebo v něm chybí, vyberte účetní zdroj ručně.
+Vedete-li zdroj už v záložce **Průběžné čerpání**, vyberte ho v poli **Předvyplnit z průběžného čerpání**. Aplikace vyplní název, druh, poskytovatele, rozpočet, období a smlouvu, podle výnosů zdroje najde potvrzený účetní zdroj a činnosti i účty převezme z přiřazených nákladů. Zdroj bez nákladů použije své podmínky. Účel a důvod revize doplňte sami a předvyplněné údaje zkontrolujte. Nabízejí se aktivní zdroje období, které ještě nejsou přiřazené k potvrzenému zdroji. Jsou-li výnosy v posouzení jako více účetních zdrojů, nebo v něm chybí, vyberte účetní zdroj ručně. Druh zdroje platí podle posouzení; je-li v Grantech jiný, formulář to napíše. Změníte-li potom období, předvyplněné údaje, které jste neupravili, se vymažou.
 
 Vyplňte název, účel, odkaz na smlouvu nebo rozhodnutí, schválený rozpočet, časové rozmezí způsobilých nákladů, druhy činností a nákladové účty. Podmínky musí odpovídat doloženému titulu. Uveďte důvod revize a otevřete náhled.
 
@@ -131,7 +131,7 @@ Převezme se uznatelná dotace, nejvýše však přijatá částka. U zdroje s r
 
 Jakmile je posouzení období potvrzené, souhrn zdroje ukáže řádek **Převzato do J6** s částkou. Upozorní také, že posouzení má jinou částku než dnešní čerpání, nebo že už není aktuální, protože se od něj změnilo účetnictví. Samotné čerpání se tím nemění.
 
-Liší-li se částka, uvidíte rozdíl i u jednotlivých nákladů: pod nákladem je částka z potvrzeného posouzení, nebo poznámka, že v něm není. Náklady, které má posouzení navíc a zdroj je v Grantech už nenese, jsou vypsané pod souhrnem. Je-li uznatelná dotace nižší než přiřazené náklady, má posouzení u nákladu méně i jen proto, že se dotace na náklady rozdělila.
+Liší-li se součet nebo náklady, ze kterých je složený, uvidíte rozdíl i u jednotlivých nákladů: pod nákladem je částka z potvrzeného posouzení, nebo poznámka, že v něm není. Náklady, které má posouzení navíc a zdroj je v Grantech už nenese, jsou vypsané pod souhrnem. Je-li uznatelná dotace nižší než přiřazené náklady, má posouzení u nákladu méně i jen proto, že se dotace na náklady rozdělila.
 
 ## 117.7 Soupiska dokladů zdroje
 

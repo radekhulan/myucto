@@ -58,6 +58,23 @@ describe('Funding purpose workspace', () => {
   const more = await openNew(); await more.get('[data-field="prefill"]').setValue('7'); await flushPromises()
   expect(value(more, 'source')).toBe(''); expect(more.get('[data-section="prefill-note"]').text()).toBe(cs.nonprofitFunding.prefillMoreSources); more.unmount()
  })
+ it('#403: says which type applies and that the list of accounting sources is cut off', async () => {
+  const w = await openNew(); await w.get('[data-field="prefill"]').setValue('7'); await flushPromises()
+  expect(w.get('[data-section="prefill-kind"]').text()).toBe('V Grantech je zdroj vedený jako Provozní dotace, v potvrzeném posouzení je Dar. Použije se druh z posouzení.'); w.unmount()
+  work.prefill.mockResolvedValue({ ...filled, kind: 'gift' }); const same = await openNew(); await same.get('[data-field="prefill"]').setValue('7'); await flushPromises()
+  expect(same.find('[data-section="prefill-kind"]').exists()).toBe(false); same.unmount()
+  api.choices.mockResolvedValue({ ...(await api.choices()), sources_more: true }); work.prefill.mockResolvedValue({ ...filled, income_line_ids: [77] })
+  const cut = await openNew(); await cut.get('[data-field="prefill"]').setValue('7'); await flushPromises()
+  expect(cut.get('[data-section="prefill-note"]').text()).toBe(cs.nonprofitFunding.prefillLimit); cut.unmount()
+ })
+ it('#403: clears untouched prefilled values when the period changes and keeps the edited ones', async () => {
+  api.periods.mockResolvedValue([period, { id: 12, starts_on: '2027-01-01', ends_on: '2027-12-31', status: 'open' }])
+  const w = mounted(); await flushPromises(); await w.get('[data-field="period"]').setValue('11'); await w.get('[data-action="new"]').trigger('click'); await flushPromises()
+  await w.get('[data-field="prefill"]').setValue('7'); await flushPromises(); await w.get('[data-field="title"]').setValue('Typed'); await w.get('[data-field="purpose"]').setValue('Youth sports')
+  await w.get('[data-field="period"]').setValue('12'); await flushPromises()
+  expect(['prefill', 'source', 'provider', 'title', 'budget', 'from', 'to', 'evidence', 'purpose'].map(f => value(w, f))).toEqual(['0', '', '0', 'Typed', '', '2027-01-01', '2027-12-31', '', 'Youth sports'])
+  expect(w.findAllComponents(MultiSelectFilter).filter(c => ['activities', 'accounts'].includes(c.attributes('data-field')!)).map(c => c.props('modelValue'))).toEqual([[], []]); w.unmount()
+ })
  it('#403: keeps the form usable without drawdown sources or after their loading fails', async () => {
   work.overview.mockResolvedValue({ sources: [] }); const empty = await openNew()
   expect(empty.get('[data-field="prefill"]').text()).toBe(cs.nonprofitFunding.prefillEmpty); expect(empty.get('[data-field="prefill"]').attributes('disabled')).toBeDefined(); empty.unmount()

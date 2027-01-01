@@ -146,7 +146,7 @@ final class FundingWorkService
                 'reason' => $r['reason'], 'created_at' => $r['created_at'], 'actor' => $r['actor_name'],
             ], $history->fetchAll(PDO::FETCH_ASSOC));
             $groups = $dimension === null || $groups === [] ? [] : $this->withOverlaps($supplier, $sourceId, $this->withEntries($supplier, $dimension->page($sourceId, $groups)));
-            $assessed = $costs ? $this->assessed($supplier, $periodRow, $source, $dimension, $incomes, $totals) : null;
+            $assessed = $costs ? $this->assessed($supplier, $periodRow, $source, $dimension, $index, $incomes, $totals) : null;
             if (isset($assessed['costs'])) {
                 foreach ($groups as &$group) $group['assessed_cents'] = $assessed['costs'][$group['key']] ?? 0;
                 foreach ($allocations as &$allocation) $allocation['assessed_cents'] = $assessed['costs']['allocation:' . $allocation['id']] ?? 0;
@@ -183,12 +183,13 @@ final class FundingWorkService
 
     /**
      * Kolik ze zdroje čerpá poslední potvrzené posouzení J6 období a jestli to sedí s dnešní uznatelnou dotací, nejvýš přijatou
-     * (u zdroje jen s vazbami s vazbami v pořádku). Liší-li se, přidá částky posouzení po nákladech a náklady navíc. Evidenci nemění.
+     * (u zdroje jen s vazbami s vazbami v pořádku). Liší-li se součet nebo složení, přidá částky posouzení po nákladech
+     * a náklady navíc. Evidenci nemění.
      *
-     * @param array<string,mixed> $source @param list<array<string,mixed>> $incomes @param array<string,mixed> $totals
+     * @param array<string,mixed> $source @param list<string> $index @param list<array<string,mixed>> $incomes @param array<string,mixed> $totals
      * @return ?array{state:'same'|'different'|'outdated',cents:?int,expected_cents:int,costs?:array<string,int>,extra?:array<string,mixed>} null = zdroj v potvrzeném posouzení není
      */
-    private function assessed(int $supplier, array $period, array $source, ?FundingDimensionClaims $dimension, array $incomes, array $totals): ?array
+    private function assessed(int $supplier, array $period, array $source, ?FundingDimensionClaims $dimension, array $index, array $incomes, array $totals): ?array
     {
         $expected = max(0, min($totals['received_cents'], ($totals['dimension'] ?? $totals['eligible'] ?? [])['eligible_cents'] ?? $totals['documented_cents']));
         try {
@@ -198,9 +199,8 @@ final class FundingWorkService
             return ['state' => 'outdated', 'cents' => null, 'expected_cents' => $expected];
         }
         if ($used === null) return null;
-        $state = !$used['current'] ? 'outdated' : ($used['cents'] === $expected ? 'same' : 'different');
-        return ['state' => $state, 'cents' => $used['cents'], 'expected_cents' => $expected]
-            + ($state === 'different' ? $this->costs->compare($supplier, $period, $source, $dimension, $used['costs']) : []);
+        $difference = $used['current'] ? $this->costs->compare($supplier, $period, $source['id'], $dimension, $index, $used['costs'], $expected) : null;
+        return ['state' => !$used['current'] ? 'outdated' : ($difference === null ? 'same' : 'different'), 'cents' => $used['cents'], 'expected_cents' => $expected] + ($difference ?? []);
     }
 
     /** Ke skupinám první zápis dokladu v období: číslo, popis a zdroj pro odkaz. @param list<array<string,mixed>> $groups @return list<array<string,mixed>> */

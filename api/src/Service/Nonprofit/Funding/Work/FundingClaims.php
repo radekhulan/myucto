@@ -285,6 +285,14 @@ final class FundingClaims
         return $dimension !== null && FundingWorkSources::fromDimensions($source) ? $dimension->claims([$source['id']]) : $this->linkClaims($supplier, $period, $source['id']);
     }
 
+    /** Všechny nákladové vazby zdroje jedním dotazem. @return list<array{id:int,line_id:?int,cents:int,review:bool}> */
+    public function linkAmounts(int $supplier, int $source): array
+    {
+        $q = $this->db->pdo()->prepare('SELECT z.id, z.line_id, z.amount_cents, z.review_reason FROM (' . self::linksSql('cost', 1) . ') z');
+        $q->execute(self::linksParams('cost', $supplier, [$source]));
+        return array_map(static fn(array $r): array => ['id' => (int) $r['id'], 'line_id' => $r['line_id'] === null ? null : (int) $r['line_id'], 'cents' => (int) $r['amount_cents'], 'review' => $r['review_reason'] !== null], $q->fetchAll(PDO::FETCH_ASSOC));
+    }
+
     /** Vazby zdroje ve tvaru nároku {@see FundingDimensionClaims::page()}, se stejným klíčem dokladu jako zdroje z dimenzí. */
     private function linkClaims(int $supplier, array $period, int $source): \Generator
     {

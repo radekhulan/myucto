@@ -145,7 +145,7 @@ final class FundingDimensionClaims
      * Souhrny vybraných zdrojů a pořadí jejich skupin pro stránkování ({@see self::page()}). Ostatní zdroje období se počítají jen
      * na dokladech, kterých se vybrané týkají; výsledek nezávisí na tom, které zdroje se čtou spolu.
      *
-     * @param list<int> $ids @param ?array<int,list<string>> $index výstup: řaditelné klíče skupin podle zdroje
+     * @param list<int> $ids @param ?array<int,list<string>> $index výstup: řaditelné klíče skupin podle zdroje i s nárokem ({@see self::claimed()})
      * @return array<int,array<string,mixed>> podle zdroje
      */
     public function totals(array $ids, ?array &$index = null): array
@@ -163,7 +163,7 @@ final class FundingDimensionClaims
                 $reason = ['count' => ($reason['count'] ?? 0) + 1, 'cents' => ($reason['cents'] ?? 0) + $cents];
                 unset($reason);
             }
-            $index[$id][] = $row['order'] . '|' . $group['code'] . '|' . $account . '|' . $doc['key'];
+            $index[$id][] = $row['order'] . '|' . $group['code'] . '|' . $account . '|' . $doc['key'] . '|' . $row['claimed_cents'];
         }
         foreach ($index as &$rows) sort($rows, SORT_STRING);
         return $totals;
@@ -176,12 +176,23 @@ final class FundingDimensionClaims
      */
     public function page(int $source, array $index): array
     {
-        $rows = array_map(static fn(string $row): array => array_slice(explode('|', $row, 5), 3), $index);
+        $rows = array_map(static fn(string $row): array => array_slice(explode('|', $row), 3, 2), $index);
         $docs = $this->documentsOf(array_values(array_unique(array_column($rows, 1))));
         $out = [];
         foreach ($rows as [$account, $key]) if (isset($docs[$key]['accounts'][(int) $account]['sources'][$source])) {
             $overlap = $docs[$key]['accounts'][(int) $account]['overlaps'][$source] ?? ['sources' => [], 'lines' => []];
             $out[] = array_diff_key(self::row($docs[$key], (int) $account, $source), ['document_entries' => true]) + ['overlap' => ['sources' => array_keys(array_diff_key($overlap['sources'], [$source => true])), 'lines' => $overlap['lines']]];
+        }
+        return $out;
+    }
+
+    /** Nároky skupin z pořadí {@see self::totals()}. @param list<string> $index @return array<string,int> klíč skupiny => hrazeno */
+    public static function claimed(array $index): array
+    {
+        $out = [];
+        foreach ($index as $row) {
+            [, , , $account, $key, $cents] = explode('|', $row);
+            $out[$key . ':' . $account] = (int) $cents;
         }
         return $out;
     }
