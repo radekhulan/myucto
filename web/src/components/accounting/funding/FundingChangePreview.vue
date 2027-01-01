@@ -7,7 +7,7 @@ import type { FundingDecision, FundingPreviewException, FundingWorkPreview, Fund
 import { useFundingMoney } from './fundingDimensions'
 
 /** Náhled uložení zdroje: částky před a po, osud vazeb a ručních částek. Rozhoduje se jen tam, kde to server sám neví. */
-const props = defineProps<{ preview: FundingWorkPreview; decisions: Record<string, FundingDecision> }>()
+const props = defineProps<{ preview: FundingWorkPreview; decisions: Record<string, FundingDecision>; blocked?: { document_key: string; account_id: number; text: string } | null }>()
 const emit = defineEmits<{ decide: [decisions: Record<string, FundingDecision>] }>()
 const { t } = useI18n()
 const money = useFundingMoney()
@@ -44,7 +44,8 @@ function choose(list: string[], decision: FundingDecision) { emit('decide', { ..
    <ul class="max-h-72 divide-y divide-neutral-100 overflow-y-auto rounded-lg border border-neutral-200 text-sm">
     <li v-for="l in preview.links" :key="l.allocation_id" class="flex flex-wrap items-start justify-between gap-2 p-3" :data-link="l.allocation_id">
      <span class="min-w-0">{{ formatDate(l.date) }} · {{ l.document_no || '—' }} · <span class="font-mono">{{ l.account_code }}</span> · {{ money(l.amount_cents) }}
-      <span class="block text-xs" :class="l.review_reason ? 'text-warning-700' : 'text-neutral-500'">{{ l.review_reason ? t(`nonprofitFunding.dim.linkReview`) : t(`nonprofitFunding.dim.outcome_${l.outcome}`, { amount: money(l.dimension_cents) }) }}</span></span>
+      <span class="block text-xs" :class="l.review_reason ? 'text-warning-700' : 'text-neutral-500'">{{ l.review_reason ? t(`nonprofitFunding.dim.linkReview`) : t(`nonprofitFunding.dim.outcome_${l.outcome}`, { amount: money(l.dimension_cents) }) }}</span>
+      <span v-if="blocked && l.review_reason && decisions[`l${l.allocation_id}`] === 'keep' && l.document_key === blocked.document_key && l.account_id === blocked.account_id" class="block text-xs text-danger-600" data-field="link-blocked">{{ blocked.text }}</span></span>
      <fieldset v-if="l.review_reason" class="flex flex-wrap gap-3"><legend class="sr-only">{{ t('nonprofitFunding.dim.decide') }}: {{ l.document_no || '—' }}, {{ l.account_code }}</legend><label v-for="d in (['keep', 'remove'] as const)" :key="d" class="flex items-center gap-1.5 whitespace-nowrap"><input type="radio" :name="`l${l.allocation_id}`" :value="d" :checked="decisions[`l${l.allocation_id}`] === d" :data-decision="d" @change="choose([`l${l.allocation_id}`], d)" />{{ t(`nonprofitFunding.dim.link_${d}`) }}</label></fieldset>
     </li>
    </ul>

@@ -11,7 +11,7 @@ export interface FundingWorkLine {
  posted: boolean; reversed: boolean; is_reversal: boolean; activity_kind_id: number | null
 }
 /** Podklady okna ruční částky za doklad a účet, stejné, jaké ověří uložení. */
-export interface FundingWorkManualState { claimed_cents: number; action_cents: number; available_cents: number; unresolved_cents: number; exception: FundingManualAmount | null }
+export interface FundingWorkManualState { net_cents: number; dimension_cents: number; claimed_cents: number; action_cents: number; available_cents: number; unresolved_cents: number; exception: FundingManualAmount | null }
 export interface FundingWorkCandidate extends FundingWorkLine { manual?: FundingWorkManualState; allocated_cents?: number; capacity_cents?: number; confirmed_source_key?: string | null; credit_notes?: number }
 export interface FundingCondition { type_id: number; value_id: number }
 export interface FundingConditions { action: FundingCondition[]; funded: FundingCondition[] }

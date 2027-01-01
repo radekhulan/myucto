@@ -429,6 +429,7 @@ trait FundingDimensionFixture
             $work();
         } catch (FundingWorkException $e) {
             self::assertSame($code, $e->errorCode, $e->getMessage());
+            self::assertNotSame($e->getMessage(), \MyInvoice\I18n\ErrorCatalog::lookup($e->getMessage(), 'en'), 'Hláška má anglický překlad.');
             foreach ($extra as $key => $value) self::assertSame($value, $e->extra[$key] ?? null, $key);
             return;
         }

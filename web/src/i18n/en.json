@@ -53478,6 +53478,7 @@
       "actionOptional": "Optional. Empty = by dimensions, at least the paid amount.",
       "zeroHelp": "The document will not count towards the paid amount. Give a reason.",
       "unresolvedHelp": "The correction {amount} has no dimensions and it is not known whether it belongs to the source. By saving you confirm that your amount takes it into account.",
+      "factBefore": "Previously {amount}",
       "documentChanged": "The document has changed in the meantime. Check the new figures and save again.",
       "section": "Costs from dimensions",
       "sectionHelp": "The source takes its costs from the dimensions on documents. You do not assign them manually, you only correct the amount where it differs.",

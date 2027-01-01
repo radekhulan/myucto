@@ -153,7 +153,7 @@ final class FundingDimensionWorkTest extends TestCase
         $source = $this->grant();
         $offer = fn(): array => array_column($this->work->costCandidates($this->supplier, $this->periods[2026], $source, '', 1)['rows'], null, 'id')[$free];
         $row = $offer();
-        self::assertSame([50000, ['claimed_cents' => 100000, 'action_cents' => 100000, 'available_cents' => 150000, 'unresolved_cents' => 0, 'exception' => null]], [$row['capacity_cents'], $row['manual']]);
+        self::assertSame([50000, ['net_cents' => 150000, 'dimension_cents' => 100000, 'claimed_cents' => 100000, 'action_cents' => 100000, 'available_cents' => 150000, 'unresolved_cents' => 0, 'exception' => null]], [$row['capacity_cents'], $row['manual']]);
         $this->exception($source, $free, ($row['manual']['claimed_cents'] + $row['capacity_cents'] - 10000) / 100);
         self::assertSame(140000, $this->outcome($source)['claimed_cents']);
         $now = $offer()['manual'];
@@ -175,7 +175,7 @@ final class FundingDimensionWorkTest extends TestCase
         $source = $this->grant(['A'], ['S']);
         $save = fn(int $amount, array $seen): array => $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $half, 'amount_cents' => $amount, 'reason' => 'Synthetic', ...$seen], $this->actor);
         $this->expectError(fn() => $save(150000, []), 'funding_work_invalid');
-        $this->expectError(fn() => $save(0, ['seen_claimed_cents' => 100000]), 'funding_work_invalid');
+        foreach ([[], ['seen_action_cents' => null], ['seen_action_cents' => '100000']] as $wrong) $this->expectError(fn() => $save(0, ['seen_claimed_cents' => 100000] + $wrong), 'funding_work_invalid');
         $this->expectError(fn() => $save(0, ['seen_claimed_cents' => 100001, 'seen_action_cents' => 100000]), 'funding_work_version_conflict');
 
         // Jen náklady akce.

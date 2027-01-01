@@ -100,7 +100,7 @@ final class FundingWorkService
     {
         return ReadOnlySnapshot::run($this->db->pdo(), function () use ($supplier, $period, $ids): array {
             $ids = array_values(array_unique($ids));
-            if ($ids === [] || count($ids) > self::TOTALS_BATCH) throw new FundingWorkException('funding_work_invalid', 'Souhrny jde načíst pro 1 až ' . self::TOTALS_BATCH . ' zdrojů najednou.');
+            if ($ids === [] || count($ids) > self::TOTALS_BATCH) throw new FundingWorkException('funding_work_invalid', 'Souhrny jde načíst aspoň pro jeden zdroj a jen pro omezený počet najednou. Nejvýš zdrojů: ' . self::TOTALS_BATCH);
             $periodRow = $this->period($supplier, $period, false);
             $sources = $this->sources->rows($supplier, 's.period_id = ? AND s.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', [$period, ...$ids]);
             if (count($sources) !== count($ids)) throw new FundingWorkException('funding_work_not_found', 'Zdroj nebyl nalezen.', 404);
@@ -372,12 +372,13 @@ final class FundingWorkService
     /**
      * Podklady okna ruční částky, stejné, jaké ověří uložení: co zdroj z dokladu a účtu hradí, jaké má náklady akce, kolik nejvýš smí a kolik je k dořešení.
      *
-     * @param array<string,mixed> $document @param array<string,mixed> $group @return array{claimed_cents:int,action_cents:int,available_cents:int,unresolved_cents:int,exception:?array<string,mixed>}
+     * @param array<string,mixed> $document @param array<string,mixed> $group @return array{net_cents:int,dimension_cents:int,claimed_cents:int,action_cents:int,available_cents:int,unresolved_cents:int,exception:?array<string,mixed>}
      */
     private static function manualState(array $document, array $group, int $sourceId): array
     {
         $row = $group['sources'][$sourceId] ?? null;
-        return ['claimed_cents' => $row['claimed_cents'] ?? 0, 'action_cents' => $row['action_cents'] ?? 0, 'available_cents' => max(0, $group['available'][$sourceId] ?? 0), 'unresolved_cents' => $document['unresolved'][$sourceId] ?? 0, 'exception' => $row['exception'] ?? null];
+        $net = $group['available'][$sourceId] ?? 0;
+        return ['net_cents' => $net, 'dimension_cents' => $row['dimension_cents'] ?? 0, 'claimed_cents' => $row['claimed_cents'] ?? 0, 'action_cents' => $row['action_cents'] ?? 0, 'available_cents' => max(0, $net), 'unresolved_cents' => $document['unresolved'][$sourceId] ?? 0, 'exception' => $row['exception'] ?? null];
     }
 
     // ---------------------------------------------------------------- zdroj
@@ -587,7 +588,7 @@ final class FundingWorkService
             $group['outcome'] = match (true) { $group['cents'] === 0 => 'removed', $group['cents'] === $group['dimension_cents'] => 'matches', default => 'exception' };
             if ($group['outcome'] !== 'exception') continue;
             if ($group['keep'] && $account !== null && !$dimension->eligible($sourceId, $account['code'])) {
-                throw new FundingWorkException('funding_work_review_links', 'Vazbu ke kontrole nejde zachovat, účet ' . $account['code'] . ' nepatří mezi způsobilé účty zdroje. Zvolte odebrání, nebo účet do nastavení zdroje doplňte.', 409, ['document_key' => $group['key'], 'account_id' => $group['account_id']]);
+                throw new FundingWorkException('funding_work_review_links', 'Vazbu ke kontrole nejde zachovat, její účet nepatří mezi způsobilé účty zdroje. Zvolte odebrání, nebo účet doplňte do nastavení zdroje. Účet: ' . $account['code'], 409, ['document_key' => $group['key'], 'account_id' => $group['account_id']]);
             }
             if ($group['keep'] && ($account['available'][$sourceId] ?? 0) <= 0) {
                 throw new FundingWorkException('funding_work_review_links', 'Vazbu ke kontrole nejde zachovat, její doklad už žádný náklad nenese. Zvolte odebrání.', 409, ['document_key' => $group['key'], 'account_id' => $group['account_id']]);
@@ -994,9 +995,9 @@ final class FundingWorkService
                 throw new FundingWorkException('funding_work_version_conflict', 'Doklad se mezitím změnil. Načtěte aktuální stav.', 409, ['unresolved_cents' => $unresolved, 'current' => $current]);
             }
             if ($existing !== null && [$existing['amount_cents'], $existing['action_cents'], $existing['unresolved_cents'], $existing['reason']] === [$amount, $action, $unresolved, $reason]) return;
-            if (!$dimension->eligible($sourceId, $group['code'])) throw new FundingWorkException('funding_work_account_not_eligible', 'Účet ' . $group['code'] . ' nepatří mezi způsobilé účty zdroje. Má-li ho zdroj hradit, upravte účty v nastavení zdroje.', 422, ['account_code' => $group['code']]);
+            if (!$dimension->eligible($sourceId, $group['code'])) throw new FundingWorkException('funding_work_account_not_eligible', 'Účet nepatří mezi způsobilé účty zdroje. Má-li ho zdroj hradit, upravte účty v nastavení zdroje. Účet: ' . $group['code'], 422, ['account_code' => $group['code']]);
             $available = max(0, $group['available'][$sourceId]);
-            if (max($amount, $action ?? 0) > $available) throw new FundingWorkException('funding_work_capacity_exceeded', 'Částka převyšuje náklad dokladu po opravách, který spadá do platnosti zdroje (' . self::money($available) . ').', 422, ['capacity_cents' => $available]);
+            if (max($amount, $action ?? 0) > $available) throw new FundingWorkException('funding_work_capacity_exceeded', 'Částka převyšuje náklad dokladu po opravách, který spadá do platnosti zdroje. Nejvýš lze zadat: ' . self::money($available), 422, ['capacity_cents' => $available]);
             if ($action === null && $unresolved > 0 && FundingClaimMath::needsAction($source) && $dimension->inAction($sourceId, $group['code'])) {
                 throw new FundingWorkException('funding_work_action_required', 'Doklad má částku k dořešení a zdroj má podíl na nákladech akce. Zadejte i náklady akce.', 422, ['unresolved_cents' => $unresolved]);
             }
@@ -1159,7 +1160,7 @@ final class FundingWorkService
     /** @param list<int> $others zdroje z dimenzí, které náklad čerpají */
     private function capacityExceeded(int $free, array $others): never
     {
-        throw new FundingWorkException('funding_work_capacity_exceeded', ($others === [] ? 'Náklad už čerpá zdroj s ručními vazbami.' : 'Náklad už z dimenzí čerpá jiný zdroj.') . ' Volné zbývá ' . self::money(max(0, $free)) . '.', 422, ['capacity_cents' => max(0, $free), 'source_ids' => $others]);
+        throw new FundingWorkException('funding_work_capacity_exceeded', ($others === [] ? 'Náklad už čerpá zdroj s ručními vazbami.' : 'Náklad už z dimenzí čerpá jiný zdroj.') . ' Volné zbývá: ' . self::money(max(0, $free)), 422, ['capacity_cents' => max(0, $free), 'source_ids' => $others]);
     }
 
     // ---------------------------------------------------------------- kontroly
@@ -1211,7 +1212,7 @@ final class FundingWorkService
     {
         $free = $line['amount_cents'] - $usedByOthers;
         if ($amount > $free) {
-            throw new FundingWorkException('funding_work_capacity_exceeded', 'Částka převyšuje nepřiřazenou část řádku. Volné zbývá ' . self::money(max(0, $free)) . '.', 422, ['capacity_cents' => max(0, $free)]);
+            throw new FundingWorkException('funding_work_capacity_exceeded', 'Částka převyšuje nepřiřazenou část řádku. Volné zbývá: ' . self::money(max(0, $free)), 422, ['capacity_cents' => max(0, $free)]);
         }
     }
 

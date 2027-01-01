@@ -83,7 +83,7 @@ final class FundingConditions
         if ($data['action_budget_cents'] !== null && $data['action_budget_cents'] < $data['budget_cents']) self::invalid('Rozpočet akce nesmí být nižší než přiznaná dotace.');
         if ($existing !== null && $existing['conditions'] === $data['conditions']) return;
         $all = [...$action, ...$funded];
-        if (count(array_unique(array_column($all, 'type_id'))) > DimensionFilter::MAX_TYPES) self::invalid('Podmínky zdroje mohou kombinovat nejvýše ' . DimensionFilter::MAX_TYPES . ' typy dimenzí.');
+        if (count(array_unique(array_column($all, 'type_id'))) > DimensionFilter::MAX_TYPES) self::invalid('Podmínky zdroje kombinují příliš mnoho typů dimenzí. Nejvýš typů: ' . DimensionFilter::MAX_TYPES);
         // Zamykací čtení: souběžné smazání hodnoty počká, místo aby uložení spadlo na cizím klíči.
         $ids = array_values(array_unique(array_column($all, 'value_id')));
         $q = $this->db->pdo()->prepare('SELECT id, type_id FROM dimension_values WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')' . ($lock ? ' LOCK IN SHARE MODE' : ''));

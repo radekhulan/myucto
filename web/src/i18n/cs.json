@@ -50036,6 +50036,7 @@
       "actionOptional": "Nepovinné. Prázdné = podle dimenzí, nejméně hrazená částka.",
       "zeroHelp": "Doklad se do hrazené částky nezapočte. Uveďte důvod.",
       "unresolvedHelp": "Oprava {amount} nemá dimenze a neví se, zda patří zdroji. Uložením potvrzujete, že vaše částka s ní počítá.",
+      "factBefore": "Dřív {amount}",
       "documentChanged": "Doklad se mezitím změnil. Zkontrolujte nové údaje a uložte znovu.",
       "section": "Náklady z dimenzí",
       "sectionHelp": "Zdroj si náklady bere sám z dimenzí na dokladech. Ručně je pak nepřiřazujete, jen opravíte částku tam, kde se liší.",
