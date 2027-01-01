@@ -299,6 +299,98 @@ final class FundingDimensionExamplesTest extends TestCase
         self::assertSame(1100, $this->sums($source)[1]);
     }
 
+    /** Vazba na užší řádek dvou zdrojů, které jejich řádky už celé vyčerpaly: nenabídne se, neuloží a ruční částku vedle ní nejde zvýšit. */
+    public function testLinkCountsOtherLinesOfMeetingSources(): void
+    {
+        [, , [$first, $second, $free]] = $this->bill([['518', 100, ['A']], ['518', 100, ['A', 'S']], ['518', 100]]);
+        [$a, $s, $plain] = [$this->grant(['A']), $this->grant(['S']), $this->plain()];
+        $this->exception($a, $first, 100);
+        self::assertSame([[], []], [$this->reasons($a), $this->reasons($s)]);
+        $offer = fn(): array => array_column($this->work->costCandidates($this->supplier, $this->periods[2026], $plain, '', 1)['rows'], 'capacity_cents', 'id');
+        self::assertSame([$free => 10000], $offer());
+        $this->expectError(fn() => $this->allocate($plain, $first, 1), 'funding_work_capacity_exceeded', ['capacity_cents' => 0]);
+        $this->exception($a, $first, 60, version: $this->group($a)['exception']['row_version']);
+        self::assertSame([$first => 4000, $free => 10000], $offer());
+        $this->allocate($plain, $first, 40);
+        $this->expectError(fn() => $this->exception($a, $first, 61, version: $this->group($a)['exception']['row_version']), 'funding_work_capacity_exceeded', ['capacity_cents' => 6000]);
+        self::assertSame([[], []], [$this->reasons($a), $this->reasons($s)]);
+    }
+
+    /** Překryv cizích zdrojů na vedlejším řádku volnému zbytku nevadí, ubírá ho jen nárok, který se na vedlejší řádek už nevejde. */
+    public function testForeignOverlapLeavesRoomForALink(): void
+    {
+        $this->value('akce', 'C');
+        [, , [$first, , $half]] = $this->bill([['518', 100, ['A']], ['518', 100, ['A', 'S']], ['518', 80, ['B' => 0.5, 'C' => 0.5]], ['518', 70, ['B']]]);
+        [$a, $s, , , $plain] = [$this->grant(['A']), $this->grant(['S']), $this->grant(['S']), $this->grant(['B']), $this->plain()];
+        $this->exception($a, $first, 50);
+        // Zdroj {B} bere ze třetího řádku polovinu a poslední celý; s překryvem ostatních nemá nic společného.
+        self::assertSame([$first => 5000, $half => 4000], array_column($this->work->costCandidates($this->supplier, $this->periods[2026], $plain, '', 1)['rows'], 'capacity_cents', 'id'));
+        $this->expectError(fn() => $this->allocate($plain, $first, 51), 'funding_work_capacity_exceeded', ['capacity_cents' => 5000]);
+        $this->expectError(fn() => $this->allocate($plain, $half, 41), 'funding_work_capacity_exceeded', ['capacity_cents' => 4000]);
+        $this->allocate($plain, $first, 50);
+        $this->allocate($plain, $half, 40);
+        self::assertSame([[], ['overclaimed' => 100]], [$this->reasonCents($a), $this->reasonCents($s)]);
+    }
+
+    /** Ruční nula u přesunu: po stornu obou dvojic nezbude nic ani jednomu projektu, s náhradou platí dál jen její úbytek. */
+    public function testManualZeroOfAMoveAfterPairReversals(): void
+    {
+        [$entry, [$to, $from]] = $this->post([['518', 1000, ['A']], ['518', -1000, ['B']]]);
+        [$a, $b] = [$this->grant(['A']), $this->grant(['B'])];
+        $this->exception($a, $to, 0);
+        $this->exception($b, $from, 0);
+        self::assertSame([0, -1000], [$this->sums($a)[1], $this->sums($b)[1]]);
+        [$fix] = $this->post([['518', -1000, ['A']], ['518', 1000, ['B']]], '2026-09-01');
+        $pair = $this->pdo->prepare('INSERT INTO journal_pair_reversals(supplier_id, entry_id, pair_no, reversal_entry_id, reversal_pair_no) VALUES (?, ?, ?, ?, ?)');
+        foreach ([1, 2] as $no) $pair->execute([$this->supplier, $entry, $no, $fix, $no]);
+        self::assertSame([0, 0], [$this->sums($a)[1], $this->sums($b)[1]]);
+        $this->lines($fix, [['518', 900, ['A']], ['518', -900, ['B']]]);
+        self::assertSame([0, -900], [$this->sums($a)[1], $this->sums($b)[1]]);
+    }
+
+    /** Haléř ze zaokrouhlení rozpadů se nehlásí, skutečný rozdíl těsně nad ním ano; bez rozdělených řádků se hlásí každý haléř. */
+    public function testRoundingIsNotReported(): void
+    {
+        $half = ['A' => 0.5, 'B' => 0.5];
+        [$invoice] = $this->bill([['518', 33.33, $half], ['518', 33.33, $half], ['518', 33.33, $half]]);
+        $this->note($invoice, [['518', -99.99, $half]]);
+        [$a, $b] = [$this->grant(['A']), $this->grant(['B'])];
+        self::assertSame([[], []], [$this->reasons($a), $this->reasons($b)]);
+        self::assertEqualsWithDelta(0, $this->sums($a)[1] + $this->sums($b)[1], 0.001);
+        // Totéž u dílu bez hodnoty a u dílu, který patří oběma podmínkám.
+        foreach ([[[33.33, 33.33, 33.33], [99.99]], [[99.99], [33.33, 33.33, 33.33]]] as $i => [$costs, $credits]) foreach ([['D' => 0.5, 'C' => 0.5], ['D' => 0.5, 'C' => 0.5, 'S' => 0.5, 'T' => 0.5]] as $k => $values) {
+            [$code, $other] = ["D$i$k", "C$i$k"];
+            $this->value('akce', $code);
+            $this->value('akce', $other);
+            $named = array_combine(array_map(static fn(string $name): string => ['D' => $code, 'C' => $other][$name] ?? $name, array_keys($values)), $values);
+            [$split] = $this->bill([...array_map(static fn(float $cents): array => ['518', $cents, $named], $costs), ...($k === 0 ? [['518', 10, [$code, 'S']], ['518', 10, [$other, 'S']]] : [])]);
+            $this->note($split, array_map(static fn(float $cents): array => ['518', -$cents, $named], $credits));
+            $sources = $k === 0 ? [$this->grant([$code, 'S']), $this->grant([$other, 'S'])] : array_map($this->grant(...), [[$code], [$code, 'S'], [$other], [$other, 'S']]);
+            foreach ($sources as $source) self::assertSame([], $this->reasons($source), "$i/$k");
+        }
+        // Čtyři rozdělené řádky snesou 0,02 Kč; zbylý dobropis −0,03 Kč už ne.
+        $this->note($invoice, [['518', -0.03, ['A']]]);
+        self::assertArrayHasKey('unresolved_correction', $this->reasonCents($a));
+        $this->value('akce', 'C');
+        [$whole] = $this->bill([['518', 100, ['C']]]);
+        $this->note($whole, [['518', -100.01, ['C']]]);
+        self::assertSame(['unresolved_correction' => 0.01], $this->reasonCents($this->grant(['C'])));
+    }
+
+    /**
+     * Přesun samostatným interním dokladem je druhý doklad: nula na faktuře se ho netýká. Zdroji s oběma projekty nezmění nic, jednomu ze
+     * dvou zdrojů téhož projektu sníží náklady, i když fakturu nečerpal.
+     */
+    public function testMoveByAnotherDocumentAfterManualZero(): void
+    {
+        [, , [$line]] = $this->bill([['518', 1000, ['A']]]);
+        [$both, $first, $second] = [$this->grant(['A', 'B']), $this->grant(['A']), $this->grant(['A'])];
+        foreach ([$both, $second] as $source) $this->exception($source, $line, 0);
+        $this->internal($this->post([['518', 1000, ['B']], ['518', -1000, ['A']]])[0]);
+        self::assertSame([0, 0, -1000], [$this->sums($both)[1], $this->sums($first)[1], $this->sums($second)[1]]);
+        self::assertSame([[], [], []], [$this->reasons($both), $this->reasons($first), $this->reasons($second)]);
+    }
+
     /** Ruční částka a překryv na řádku rozděleném podle dvou typů: společně dosáhnou zdroje jen na sjednocení svých dílů. */
     public function testManualOverlapOnDividedLine(): void
     {

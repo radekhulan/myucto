@@ -490,7 +490,7 @@ final class FundingWorkService
     }
 
     /**
-     * Ruční částky na dokladu a účtu, kam změněný zdroj podmínkou, účty ani platností nedosáhne. O každé rozhodne uživatel:
+     * Ruční částky na dokladu a účtu, které změněný zdroj podmínkou „hrazeno“, účty nebo platností nehradí. O každé rozhodne uživatel:
      * `keep` ji nechá, `remove` ji zruší; bez rozhodnutí se neuloží nic a náhled ji ukáže zvlášť.
      *
      * @param array<int,string> $decisions ruční částka => remove | keep @return list<array<string,mixed>>
@@ -844,8 +844,13 @@ final class FundingWorkService
     {
         $document = $dimension->documentsOf([$key])[$key] ?? null;
         $group = $document['accounts'][$account] ?? throw new FundingWorkException('funding_work_not_found', 'Doklad s tímto nákladovým účtem v období není.', 404);
-        if ($document['unreadable']) throw new FundingWorkException('funding_work_document_unreadable', 'Opravy dokladu nejde spolehlivě určit, částku proto nejde změnit.', 409);
+        if ($document['unreadable']) self::unreadable();
         return [$document, $group, $group['sources'][$sourceId] ?? null];
+    }
+
+    private static function unreadable(): never
+    {
+        throw new FundingWorkException('funding_work_document_unreadable', 'Opravy dokladu nejde spolehlivě určit, částku proto nejde změnit.', 409);
     }
 
     /** @param ?array{row_version:int} $existing */
@@ -917,8 +922,10 @@ final class FundingWorkService
         $keys = $dimension->keys(array_values(array_unique(array_map(static fn(array $item): int => $item[0]['entry_id'], $lines))));
         $documents = $dimension->documentsOf(array_values(array_unique($keys)));
         foreach ($lines as [$line, $cents]) if ($cents > 0) {
-            $group = $documents[$keys[$line['entry_id']]]['accounts'][$line['account_id']] ?? null;
+            $document = $documents[$keys[$line['entry_id']]] ?? null;
+            $group = $document['accounts'][$line['account_id']] ?? null;
             $claims = array_filter($group['sources'] ?? [], static fn(array $row): bool => $row['claimed_cents'] > 0);
+            if ($claims !== [] && $document['unreadable']) self::unreadable();
             if ($claims !== [] && ($free = $group['free'][$line['id']] ?? 0) < 0) $this->capacityExceeded($cents + $free, array_keys($claims));
         }
     }

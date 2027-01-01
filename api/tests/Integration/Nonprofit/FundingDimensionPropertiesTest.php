@@ -55,6 +55,47 @@ final class FundingDimensionPropertiesTest extends TestCase
         self::assertSame([], $claims['overclaimed']);
     }
 
+    /** Překryv zdrojů, ručních částek a vazeb na řádky dá totéž co vyzkoušení všech skupin zdrojů: hlásí se právě to, co se nevejde, a volno řádku je přesné. */
+    public function testOverlapsMatchEveryGroupOfSources(): void
+    {
+        $this->sources(['A' => [['A'], [], []]]);
+        $engine = $this->claims();
+        $overlaps = new \ReflectionMethod($engine, 'overlaps');
+        $meets = [];
+        foreach (range(1, 5) as $a) foreach (range(1, 5) as $b) $meets["$a/$b"] = true;
+        (new \ReflectionProperty($engine, 'matched'))->setValue($engine, $meets);
+        mt_srand(403);
+        $seen = [0, 0];
+        for ($round = 0; $round < 20000; ++$round) {
+            $count = mt_rand(1, 5);
+            $lines = $spread = $claims = [];
+            foreach (range(1, mt_rand(1, 5)) as $line) {
+                $on = array_values(array_filter(range(1, $count), static fn(): bool => mt_rand(0, 1) === 1));
+                $cents = mt_rand(1, 6);
+                $lines[$line] = [$on, $cents, mt_rand(0, 2) === 0 ? mt_rand(1, $cents) : 0];
+                $spread[$line] = [array_combine($on, array_map(static fn(int $id): array => [$id, $cents], $on)), $cents, [], $lines[$line][2]];
+            }
+            foreach (range(1, $count) as $id) $claims[$id] = ['claimed_cents' => mt_rand(0, 8)];
+            $free = array_map(static fn(array $line): int => $line[1] - $line[2], $lines);
+            $fits = true;
+            for ($mask = 1; $mask < 1 << $count; ++$mask) {
+                $ids = array_filter(range(1, $count), static fn(int $id): bool => ($mask >> $id - 1 & 1) === 1);
+                $mine = array_filter($lines, static fn(array $line): bool => array_intersect($line[0], $ids) !== []);
+                $room = array_sum(array_column($mine, 1)) - array_sum(array_column($mine, 2)) - array_sum(array_map(static fn(int $id): int => $claims[$id]['claimed_cents'], $ids));
+                $fits = $fits && $room >= 0;
+                foreach ($mine as $line => $_) $free[$line] = min($free[$line], $room);
+            }
+            [$reported, , $offered] = $overlaps->invoke($engine, $claims, $spread, 0);
+            // Zdroj, který sám nárokuje víc, než na kolik dosáhne, hlídá jeho vlastní strop; tady jde o společný nárok a vazby.
+            if (array_any($claims, static fn(array $row, int $id): bool => $row['claimed_cents'] > array_sum(array_map(static fn(array $line): int => in_array($id, $line[0], true) ? $line[1] : 0, $lines)))) continue;
+            ++$seen[(int) $fits];
+            $case = json_encode([$lines, $claims, $reported, $offered]);
+            self::assertSame($fits, $reported === [], $case);
+            if ($fits) self::assertSame($free, $offered, $case);
+        }
+        self::assertGreaterThan(1000, min($seen));
+    }
+
     /** V2: čísla účtů, pořadí řádků ani pořadí zdrojů o nároku nerozhodují. */
     #[TestWith(['akce', 1])]
     #[TestWith(['akce', 2])]

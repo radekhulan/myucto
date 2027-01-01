@@ -169,7 +169,11 @@ final class FundingDimensionClaimsTest extends TestCase
         self::assertSame(100000, $this->outcome($source)['claimed_cents']);
         $this->exception($source, $service, 400);
         self::assertSame(40000, $this->outcome($source)['claimed_cents']);
-        $this->work->update($this->supplier, $this->periods[2026], $source, $this->input(['conditions' => $this->conditions(['A']), 'account_prefixes' => ['50']]), $this->detail($source)['source']['row_version'], '', $this->actor);
+        $input = $this->input(['conditions' => $this->conditions(['A']), 'account_prefixes' => ['50']]);
+        $version = $this->detail($source)['source']['row_version'];
+        $keep = [$this->group($source)['exception']['id'] => 'keep'];
+        $hash = $this->work->preview($this->supplier, $this->periods[2026], $source, $input, $version, [], $this->actor, $keep)['preview_hash'];
+        $this->work->update($this->supplier, $this->periods[2026], $source, $input, $version, '', $this->actor, [], $hash, $keep);
         $result = $this->outcome($source);
         self::assertSame([50000, false, true], [$result['claimed_cents'], $result['final'], $result['blocked']]);
         self::assertSame(['exception_account'], $this->reasons($source));
@@ -735,6 +739,22 @@ final class FundingDimensionClaimsTest extends TestCase
         $line = (int) $this->pdo->query("SELECT MIN(id) FROM journal_entry_lines WHERE entry_id = $first")->fetchColumn();
         $this->expectError(fn() => $this->exception($source, $line, 10), 'funding_work_document_unreadable');
         self::assertSame([], $this->reasons($this->grant(['B'])));
+    }
+
+    /** Na řádek nečitelného dokladu, který zdroj z dimenzí čerpá, nejde přidat ani vazbu a nabídka ho neukáže. */
+    public function testUnreadableDocumentRefusesALink(): void
+    {
+        [$entry, [$line]] = $this->post([['518', 500, ['A']]]);
+        foreach ([1, 2] as $_) {
+            [$first] = $this->post([['518', 100, ['A']]]);
+            $links[] = $first;
+        }
+        $this->grant();
+        $plain = $this->plain();
+        $pair = $this->pdo->prepare('INSERT INTO journal_pair_reversals(supplier_id, entry_id, pair_no, reversal_entry_id, reversal_pair_no) VALUES (?, ?, 1, ?, 1)');
+        foreach ([[$entry, $links[0]], [$links[0], $links[1]], [$links[1], $entry]] as [$of, $by]) $pair->execute([$this->supplier, $of, $by]);
+        self::assertSame([], $this->work->costCandidates($this->supplier, $this->periods[2026], $plain, '', 1)['rows']);
+        $this->expectError(fn() => $this->allocate($plain, $line, 10), 'funding_work_document_unreadable');
     }
 
     /** Řetěz storen delší než mez se ohlásí stejně jako cyklus, kratší se přečte celý. */

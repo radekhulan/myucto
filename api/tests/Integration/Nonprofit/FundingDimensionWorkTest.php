@@ -208,6 +208,34 @@ final class FundingDimensionWorkTest extends TestCase
         self::assertCount(1, $locks, 'Uložení období zamyká.');
     }
 
+    /** Každá změna zdroje, po které ruční částka ztratí účinek, se na ni zeptá; ostatní se neptají. */
+    public function testEveryChangeThatDropsAManualAmountAsks(): void
+    {
+        [, [$line]] = $this->post([['518', 1000, ['A']]], '2026-06-01');
+        $base = ['conditions' => $this->conditions(['A']), 'account_prefixes' => ['518', '501']];
+        $source = $this->grant(['A'], [], $base);
+        $this->exception($source, $line, 700);
+        $id = $this->group($source)['exception']['id'];
+        $changes = [
+            'akce i hrazeno' => [['conditions' => $this->conditions(['B'])], true],
+            'jen hrazeno' => [['conditions' => $this->conditions(['A'], ['A1'])], true],
+            'účty zdroje' => [['account_prefixes' => ['501']], true],
+            'začátek platnosti' => [['valid_from' => '2026-07-01'], true],
+            'konec platnosti' => [['valid_to' => '2026-05-31'], true],
+            'účty akce' => [['action_account_prefixes' => ['501']], false],
+            'širší podmínka' => [['conditions' => $this->conditions(['A', 'B'])], false],
+            'širší účty' => [['account_prefixes' => []], false],
+            'název' => [['title' => 'Synthetic rename'], false],
+        ];
+        $version = $this->detail($source)['source']['row_version'];
+        foreach ($changes as $name => [$change, $asks]) {
+            $preview = $this->work->preview($this->supplier, $this->periods[2026], $source, $this->input($change + $base), $version, [], $this->actor);
+            self::assertSame($asks ? [$id] : [], array_column($preview['exceptions'], 'exception_id'), $name);
+            if ($asks) $this->expectError(fn() => $this->work->update($this->supplier, $this->periods[2026], $source, $this->input($change + $base), $version, '', $this->actor, [], $preview['preview_hash']), 'funding_work_review_exceptions', ['exception_ids' => [$id]]);
+        }
+        self::assertSame(70000, $this->outcome($source)['claimed_cents']);
+    }
+
     /** Zmizí-li mezi náhledem a uložením všechny vazby, starý otisk neprojde, i když už není o čem rozhodovat. */
     public function testStalePreviewIsRejectedEvenWithoutLinks(): void
     {
