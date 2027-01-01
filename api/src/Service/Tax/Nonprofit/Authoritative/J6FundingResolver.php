@@ -118,6 +118,7 @@ final readonly class J6FundingResolver
             cost_anchor $id,
             amount_cents BIGINT NOT NULL CHECK(amount_cents>0),
             overlap_cents BIGINT NOT NULL CHECK(overlap_cents>=0),
+            max_overlap_cents BIGINT NOT NULL,
             payload_json $json CHECK(JSON_VALID(payload_json)),
             PRIMARY KEY(source_anchor,cost_id),
             KEY ix_j6_eval_cost(cost_id,source_anchor),
@@ -521,8 +522,8 @@ final readonly class J6FundingResolver
             LEFT JOIN {resolved_pools} r ON r.pool_kind='revenue' AND r.anchor=l.source_id
             LEFT JOIN {sources} c ON c.source_id=l.cost_id AND c.current_row=1
             LEFT JOIN {resolved_pool_members} m ON m.pool_kind='expense' AND m.member_id=l.cost_id", [], 'source_id,cost_id');
-        $insert = $this->store->prepare('INSERT INTO {funding_link_eval}(source_anchor,cost_id,cost_anchor,amount_cents,overlap_cents,payload_json)
-            VALUES(?,?,?,?,?,?)');
+        $insert = $this->store->prepare('INSERT INTO {funding_link_eval}(source_anchor,cost_id,cost_anchor,amount_cents,overlap_cents,max_overlap_cents,payload_json)
+            VALUES(?,?,?,?,?,?,?)');
         foreach ($rows as $row) {
             $payload = json_decode($row['payload_json'], true, flags: JSON_THROW_ON_ERROR);
             NonprofitTaxRules::evidence($payload['evidence'] ?? null);
@@ -534,10 +535,36 @@ final readonly class J6FundingResolver
             $allowed = (int) $row['deductible_cents'];
             $cost = (int) $row['cost_amount'];
             $overlap = $allowed === $cost ? $amount : ($allowed === 0 ? 0 : ($payload['deductible_funded_cents'] ?? null));
-            if (!is_int($overlap) || $overlap < max(0, $amount + $allowed - $cost) || $overlap > min($amount, $allowed)) {
-                NonprofitTaxRules::invalid('U částečně uznatelného nákladu musí být doložen překryv financované a uznatelné části.');
+            $min = max(0, $amount + $allowed - $cost);
+            $max = min($amount, $allowed);
+            if (!is_int($overlap) || $overlap < $min || $overlap > $max) {
+                NonprofitTaxRules::invalidRow('U částečně uznatelného nákladu musí být doložen překryv financované a uznatelné části.',
+                    (string) $row['cost_id'], $amount > $cost ? 'amount_cents' : 'deductible_funded_cents',
+                    ['funding_source_id' => (string) $row['source_id']] + ($amount > $cost ? [] : ['deductible_min_cents' => $min, 'deductible_max_cents' => $max]));
             }
-            $insert->execute([$row['source_id'], $row['cost_id'], $row['cost_anchor'], $amount, $overlap, $row['payload_json']]);
+            $insert->execute([$row['source_id'], $row['cost_id'], $row['cost_anchor'], $amount, $overlap, $max, $row['payload_json']]);
+        }
+    }
+
+    /**
+     * Vazby na částečně uznatelný náklad s nulovým překryvem, u kterých zdroj náklad krátí a rozsah samotné vazby připouští
+     * i vyšší překryv ({@see links()}). Plně uznatelný náklad má překryv roven čerpání a neuznatelný horní mez nula. Ostatní
+     * vazby nákladu se nezapočítávají a náklad vyřazený ročním testem se nevynechává: vyšší překryv ho v testu sníží.
+     * Volá se po {@see resolveActivities()}, výsledek nemění.
+     *
+     * @return iterable<array{source_id:string, funding_source_id:string, account_code:string, amount_cents:int, max_cents:int}>
+     */
+    public function zeroOverlaps(): iterable
+    {
+        $rows = $this->store->stream("SELECT e.cost_id,e.source_anchor,e.amount_cents,e.max_overlap_cents AS max_cents,c.row_json
+            FROM {funding_link_eval} e JOIN {sources} src ON src.source_id=e.source_anchor
+            JOIN {sources} c ON c.source_id=e.cost_id AND c.current_row=1
+            WHERE e.overlap_cents=0 AND e.max_overlap_cents>0
+                AND src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ")", [], 'cost_id,source_anchor');
+        foreach ($rows as $row) {
+            yield ['source_id' => (string) $row['cost_id'], 'funding_source_id' => (string) $row['source_anchor'],
+                'account_code' => (string) (json_decode($row['row_json'], true, flags: JSON_THROW_ON_ERROR)['account_code'] ?? ''),
+                'amount_cents' => (int) $row['amount_cents'], 'max_cents' => (int) $row['max_cents']];
         }
     }
 

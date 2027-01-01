@@ -9,7 +9,7 @@ import J6FundingPanel from '../J6FundingPanel.vue'
 import J6PeriodFundingMissing from '../J6PeriodFundingMissing.vue'
 import J6PeriodRecordList from '../J6PeriodRecordList.vue'
 import J6PeriodRecordsPanel from '../J6PeriodRecordsPanel.vue'
-import { PERIOD_FUNDING_CLASSES, planActions, unusedActions } from '../j6PeriodFunding'
+import { fundingContent, PERIOD_FUNDING_CLASSES, planActions, unusedActions } from '../j6PeriodFunding'
 
 const records = vi.hoisted(() => ({ plan: vi.fn(), write: vi.fn(), list: vi.fn(), cancel: vi.fn() }))
 const funding = vi.hoisted(() => ({ plan: vi.fn(), write: vi.fn(), takePlan: vi.fn(), take: vi.fn(), missing: vi.fn() }))
@@ -50,6 +50,13 @@ beforeEach(() => {
 })
 
 describe('whole draft and the funding of the period', () => {
+  it('tells a missing deductible part of a saved link from zero', () => {
+    const translate = (key: string, values?: Record<string, unknown>) => key + (values ? JSON.stringify(values) : '')
+    const content = (payload: object) => text(fundingContent(translate as never, 'cs-CZ', { ...savedLink, payload: { ...savedLink.payload, ...payload } } as never))
+    expect(content({})).toContain('60 000,00 Kč · nonprofitTaxJ6.funding.deductibleMissing')
+    expect(content({ deductible_funded_cents: 0 })).toContain('nonprofitTaxJ6.funding.deductibleStated{"amount":"0,00 Kč"}')
+  })
+
   it('writes decisions, then pools, then links with one chained revision and period state', async () => {
     records.write.mockResolvedValue(decisions({ counts: { write: 2 }, changes: 2, revision: 5, head: 9 }))
     funding.plan.mockImplementation((_s, _p, _d, kind: string) => Promise.resolve(step({ counts: { write: 1 }, changes: 1, check: kind })))

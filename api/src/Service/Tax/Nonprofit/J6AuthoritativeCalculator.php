@@ -11,6 +11,7 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationHeader;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationReceipt;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationSink;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ExternalSortQueue;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6FundingNoticeSink;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegacyProjectionSink;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6FundingResolver;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6WorkingStore;
@@ -351,6 +352,7 @@ final class J6AuthoritativeCalculator
                     $regime = $resolved[$releaseId] ?? throw new \UnexpectedValueException('J6 activity result is missing.');
                     if (NonprofitTaxRules::restrictsFundedCost($regime)) self::addLateFunded($lateFunded, $pending);
                 }
+                if ($hasFunding && $sink instanceof J6FundingNoticeSink) $sink->noteZeroOverlaps($resolver->zeroOverlaps());
                 if ($sink instanceof J6LegacyProjectionSink) {
                     $page = [];
                     foreach ($resolver->activityRows() as $activity) {

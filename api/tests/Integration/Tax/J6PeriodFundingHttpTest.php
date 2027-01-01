@@ -19,11 +19,18 @@ use MyInvoice\Security\RoutePermissionMap;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Nonprofit\Capital\CapitalService;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\DraftJ6DecisionProvider;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentProviderFactory;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodRecordService;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PreviewCache;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PreviewIdentity;
+use MyInvoice\Service\Tax\Nonprofit\J6AuthoritativeCalculator;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use MyInvoice\Service\Tenant\TenantDomainContext;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
+use MyInvoice\Tests\Support\J6PlainPreviewSink;
 use PDO;
 use PHPUnit\Framework\TestCase;
 use Slim\Psr7\Factory\ResponseFactory;
@@ -369,6 +376,247 @@ final class J6PeriodFundingHttpTest extends TestCase
         [, $plan] = $this->http('POST', $this->path($other) . '/period-funding/take-plan', ['revision' => $other['revision_no'], 'record_id' => $this->record('link')['id']]);
         self::assertSame([['source_id' => 'line:' . $this->cost, 'reason' => 'differs', 'saved_cents' => 7000000, 'current_cents' => 7000000]], $plan['changes']);
         self::assertSame([7000000, 3000000], [$plan['cost']['saved']['deductible_cents'], $plan['cost']['current']['deductible_cents']]);
+    }
+
+    private const string OVERLAP_REFUSED = 'U částečně uznatelného nákladu musí být doložen překryv financované a uznatelné části.';
+
+    /** Prázdné pole formuláře (null) údaj neodešle: u částečně uznatelného nákladu ho výpočet vyžádá, zadaná nula je tvrzení. */
+    #[\PHPUnit\Framework\Attributes\TestWith([600000, null, null])]
+    #[\PHPUnit\Framework\Attributes\TestWith([600000, 0, 600000])]
+    #[\PHPUnit\Framework\Attributes\TestWith([600000, 100000, 500000])]
+    #[\PHPUnit\Framework\Attributes\TestWith([600000, 300000, 300000])]
+    #[\PHPUnit\Framework\Attributes\TestWith([1000000, null, 700000])]
+    #[\PHPUnit\Framework\Attributes\TestWith([0, null, 0])]
+    public function testDeductiblePartOfTheDrawdown(int $deductible, ?int $overlap, ?int $expected): void
+    {
+        $draft = $this->partial($deductible, $overlap);
+        if ($expected === null) $this->assertOverlapRefused($draft);
+        else self::assertSame($expected, $this->deductibleCost($this->preview($draft)));
+    }
+
+    /** Náklad rozhodnutý později jako uznatelný jen zčásti si chybějící údaj vyžádá; po úpravě vazby projde a vymazání údaj odebere. */
+    public function testLaterPartialDecisionAsksForTheDeductiblePart(): void
+    {
+        $draft = $this->partial(1000000, null);
+        self::assertSame(700000, $this->deductibleCost($this->preview($draft)));
+        $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $this->cost, 'payload' => $this->cost(600000)]]);
+        $this->assertOverlapRefused($draft);
+        $draft = $this->patch($draft, 'funding-links', [$this->drawdown(300000)]);
+        self::assertSame(300000, $this->deductibleCost($this->preview($draft)));
+        $this->assertOverlapRefused($this->patch($draft, 'funding-links', [$this->drawdown(null)]));
+    }
+
+    /** Chybí-li údaj u dvou vazeb, chyba uvede vždy první v pořadí zdroj, náklad bez ohledu na pořadí zápisu. */
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testMissingDeductiblePartNamesTheFirstCost(bool $reversed): void
+    {
+        $draft = $this->partial(600000, 0);
+        $first = $this->cost;
+        $second = $this->line('518', '10000.00', 'debit');
+        $draft = $this->restore($draft);
+        $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $second, 'payload' => $this->cost(600000)]]);
+        $links = [$this->drawdown(null, 100000), ['cost_id' => 'line:' . $second] + $this->drawdown(null, 100000)];
+        foreach ($reversed ? array_reverse($links) : $links as $link) $draft = $this->patch($draft, 'funding-links', [$link]);
+        // Vazby se řadí textově podle id řádku.
+        $this->cost = strcmp('line:' . $first, 'line:' . $second) < 0 ? $first : $second;
+        $this->assertOverlapRefused($draft);
+    }
+
+    /** Záznam období přenese vazbu bez údaje i se zadanou nulou beze změny; oprava vazby z období je ruční. */
+    #[\PHPUnit\Framework\Attributes\TestWith([null])]
+    #[\PHPUnit\Framework\Attributes\TestWith([0])]
+    public function testPeriodRecordKeepsTheDeductiblePartAsStated(?int $overlap): void
+    {
+        $draft = $this->partial(600000, $overlap);
+        $this->walk('save', $draft);
+        self::assertSame(['new' => 1], $this->funding('link', 'save', $draft)['counts']);
+        self::assertSame($overlap === null ? [] : ['deductible_funded_cents' => 0], array_intersect_key($this->record('link')['payload'], ['deductible_funded_cents' => 1]));
+        $this->actor = $this->borek;
+        $other = $this->decisionsOnly($this->open(self::NARROW));
+        $other['revision_no'] = $this->funding('link', 'apply', $other)['revision'];
+        self::assertSame($this->contents($draft)['links'], $this->contents($other)['links']);
+        self::assertNotSame([null], $this->originsOf($other, 'links'));
+        if ($overlap === null) $this->assertOverlapRefused($other);
+        else self::assertSame([600000, 1], [$this->deductibleCost($preview = $this->preview($other)), count($preview['warnings'])]);
+        $other = $this->patch($other, 'funding-links', [$this->drawdown(100000)]);
+        self::assertSame([null], $this->originsOf($other, 'links'));
+        self::assertSame(500000, $this->deductibleCost($this->preview($other)));
+    }
+
+    /** Náhled upozorní na nulu jen tam, kde zdroj náklad krátí, náklad je uznatelný zčásti a překryv mohl být i vyšší. */
+    #[\PHPUnit\Framework\Attributes\TestWith([600000, 0, true, 'narrow_vpp'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([600000, 100000, false, 'narrow_vpp'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([1000000, 0, false, 'narrow_vpp'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([0, 0, false, 'narrow_vpp'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([600000, 0, false, 'non_vpp'])]
+    public function testPreviewWarnsAboutAZeroDeductiblePart(int $deductible, int $overlap, bool $warned, string $posture): void
+    {
+        $preview = $this->preview($this->partial($deductible, $overlap, $posture));
+        self::assertSame($warned ? [['code' => 'funding_zero_overlap', 'account_code' => '518', 'count' => 1, 'amount_cents' => 300000,
+            'rows' => [['source_id' => 'line:' . $this->cost, 'funding_source_id' => 'line:' . $this->grant, 'amount_cents' => 300000, 'max_cents' => 300000]]]] : [], $preview['warnings']);
+        if ($warned) self::assertEqualsCanonicalizing(['line:' . $this->cost, 'line:' . $this->grant], array_keys($preview['lines']));
+    }
+
+    /** Hodnota mimo meze nese touž chybu jako chybějící, navíc s přípustným rozsahem; čerpání nad náklad ukáže na částku. */
+    #[\PHPUnit\Framework\Attributes\TestWith([500000, 0, 'deductible_funded_cents', 100000, 500000])]
+    #[\PHPUnit\Framework\Attributes\TestWith([300000, 400000, 'deductible_funded_cents', 0, 300000])]
+    #[\PHPUnit\Framework\Attributes\TestWith([1100000, 600000, 'amount_cents', null, null])]
+    public function testDeductiblePartOutOfRangeNamesTheRange(int $amount, int $overlap, string $field, ?int $min, ?int $max): void
+    {
+        $draft = $this->partial(600000, 0);
+        $draft = $this->patch($draft, 'funding-links', [$this->drawdown($overlap, $amount)]);
+        [$status, $body] = $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame([422, self::OVERLAP_REFUSED, $field, $min, $max], [$status, $body['error']['message'], $body['error']['field'],
+            $body['error']['deductible_min_cents'] ?? null, $body['error']['deductible_max_cents'] ?? null]);
+    }
+
+    /** Rozsah z chyby platí pro samotnou vazbu: dvě čerpání po 3 000 potřebují dohromady aspoň 2 000. */
+    public function testRangeOfOneDrawdownDoesNotReplaceTheTotal(): void
+    {
+        $draft = $this->partial(600000, 0);
+        $this->grant = $this->line('648', '3000.00');
+        $draft = $this->restore($draft);
+        $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $this->grant, 'payload' => $this->grantPayload()]]);
+        $draft = $this->patch($draft, 'funding-links', [$this->drawdown(null)]);
+        $this->assertOverlapRefused($draft);
+        $draft = $this->patch($draft, 'funding-links', [$this->drawdown(199999)]);
+        [$status, $body] = $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame([422, 'Financovaná neuznatelná část nákladu je mezi zdroji nebo opravami použita opakovaně.'], [$status, $body['error']['message']]);
+        self::assertSame(400000, $this->deductibleCost($this->preview($this->patch($draft, 'funding-links', [$this->drawdown(200000)]))));
+    }
+
+    /** Dvě nuly na jednom nákladu: rozsah má každá vazba svůj a obě horní meze lze zadat zároveň. */
+    public function testZeroWarningGivesEachDrawdownItsOwnRange(): void
+    {
+        $draft = $this->patch($this->partial(600000, 0), 'funding-links', [$this->drawdown(0, 200000)]);
+        $first = $this->grant;
+        $this->grant = $this->line('648', '1000.00');
+        $draft = $this->restore($draft);
+        $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $this->grant, 'payload' => $this->grantPayload()]]);
+        $draft = $this->patch($draft, 'funding-links', [$this->drawdown(0, 100000)]);
+        self::assertEqualsCanonicalizing([200000, 100000], array_column($this->preview($draft)['warnings'][0]['rows'], 'max_cents'));
+        $draft = $this->patch($draft, 'funding-links', [$this->drawdown(100000, 100000)]);
+        $this->grant = $first;
+        $preview = $this->preview($this->patch($draft, 'funding-links', [$this->drawdown(200000, 200000)]));
+        self::assertSame([300000, []], [$this->deductibleCost($preview), $preview['warnings']]);
+    }
+
+    /** Zdroj krátí náklad i jako osvobozený dar a jako dar, o kterém rozhodl až roční test: 3 000 proti nákladu 8 000. */
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    public function testZeroWarningCoversExemptAndTestedGifts(bool $exempt): void
+    {
+        $draft = $this->partial(600000, 0);
+        $loss = 'line:' . $this->line('518', '8000.00', 'debit');
+        $draft = $this->restore($draft);
+        $facts = $exempt ? ['claim_exemption' => true, 'qualifying_purpose' => true, 'election_evidence' => 'Syntetická volba']
+            : ['claim_exemption' => false, 'asset_purpose' => false, 'income_treatment' => 'nonbusiness_activity', 'income_attribution_evidence' => 'Syntetické přiřazení'];
+        $draft = $this->patch($draft, 'decisions', [
+            ['source_id' => 'line:' . $this->grant, 'payload' => ['title' => 'gift', 'evidence' => 'Syntetická darovací smlouva', 'facts' => $facts]],
+            ['source_id' => $loss, 'payload' => ['title' => 'nonbusiness_cost'] + $this->cost(800000)]]);
+        self::assertSame([[300000]], array_map(static fn (array $warning): array => array_column($warning['rows'], 'max_cents'), $this->preview($draft)['warnings']));
+    }
+
+    /** Oprava nákladu zužuje rozsah celého fondu: čistý náklad 5 000 je po dobropisu celý uznatelný, nula už tedy neprojde. */
+    public function testCreditNoteInTheCostPoolNarrowsTheAcceptedPart(): void
+    {
+        $draft = $this->partial(600000, 0);
+        $credit = 'line:' . $this->line('518', '5000.00');
+        $anchor = 'line:' . $this->cost;
+        $draft = $this->restore($draft);
+        $draft = $this->patch($draft, 'decisions', [['source_id' => $credit, 'payload' => $this->cost(-100000)]]);
+        $draft = $this->patch($draft, 'funding-pools', [['pool_kind' => 'expense', 'anchor' => $anchor, 'payload' => ['evidence' => 'Syntetický dobropis']]]);
+        $draft = $this->patch($draft, 'funding-pools/expense/' . rawurlencode($anchor) . '/members', [$anchor, $credit]);
+        [$status, $body] = $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame([422, 'Financovaná neuznatelná část nákladu je mezi zdroji nebo opravami použita opakovaně.'], [$status, $body['error']['message']]);
+        self::assertSame(300000, $this->preview($this->patch($draft, 'funding-links', [$this->drawdown(300000)]))['summary']['cost_addbacks_cents']);
+    }
+
+    /** Údaj null zapsaný jiným klientem znamená nezadáno, stejně jako chybějící klíč. */
+    public function testNullDeductiblePartIsMissing(): void
+    {
+        $draft = $this->partial(600000, 0);
+        $link = $this->drawdown(null);
+        $link['payload']['deductible_funded_cents'] = null;
+        $this->assertOverlapRefused($this->patch($draft, 'funding-links', [$link]));
+    }
+
+    /** Rozsah je jen za samotnou vazbu: upozornění zůstane i u nuly, kterou vynutila jiná vazba s celou uznatelnou částí. */
+    public function testZeroWarningIgnoresTheOtherDrawdowns(): void
+    {
+        $draft = $this->partial(200000, 0);
+        $first = 'line:' . $this->grant;
+        $this->grant = $this->line('648', '2000.00');
+        $draft = $this->restore($draft);
+        $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $this->grant, 'payload' => $this->grantPayload()]]);
+        $preview = $this->preview($this->patch($draft, 'funding-links', [$this->drawdown(200000, 200000)]));
+        self::assertSame(0, $this->deductibleCost($preview));
+        self::assertSame([[$first, 200000]], array_map(static fn (array $row): array => [$row['funding_source_id'], $row['max_cents']], $preview['warnings'][0]['rows']));
+    }
+
+    /** Náklad, který roční test vyřadil z předmětu daně, zůstává v upozornění: vyšší překryv výsledek testu mění. */
+    public function testZeroWarningKeepsTheCostThatTheAnnualTestLeftOut(): void
+    {
+        $draft = $this->partial(600000, 0);
+        $income = 'line:' . $this->line('602', '4000.00');
+        $draft = $this->restore($draft);
+        $draft = $this->patch($draft, 'decisions', [
+            ['source_id' => 'line:' . $this->cost, 'payload' => ['title' => 'nonbusiness_cost'] + $this->cost(600000)],
+            ['source_id' => $income, 'payload' => ['title' => 'nonbusiness', 'evidence' => 'Syntetické vstupné']]]);
+        $preview = $this->preview($draft);
+        self::assertSame(1000000, $preview['summary']['cost_addbacks_cents']);
+        self::assertSame([300000], array_column($preview['warnings'][0]['rows'], 'max_cents'));
+        // Výnos 4 000 proti nákladu 6 000 je mimo předmět daně, po překryvu 3 000 proti 3 000 už ne.
+        $preview = $this->preview($this->patch($draft, 'funding-links', [$this->drawdown(300000)]));
+        self::assertSame([700000, []], [$preview['summary']['cost_addbacks_cents'], $preview['warnings']]);
+    }
+
+    /** Každý účet nákladu má vlastní upozornění. */
+    public function testZeroWarningIsSplitByAccount(): void
+    {
+        $draft = $this->partial(600000, 0);
+        $other = $this->line('501', '100.00', 'debit');
+        $draft = $this->restore($draft);
+        $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $other, 'payload' => $this->cost(5000)]]);
+        $draft = $this->patch($draft, 'funding-links', [$this->drawdown(0, 100000), ['cost_id' => 'line:' . $other] + $this->drawdown(0, 1000)]);
+        self::assertSame([['501', 1, 1000], ['518', 1, 100000]],
+            array_map(static fn (array $row): array => [$row['account_code'], $row['count'], $row['amount_cents']], $this->preview($draft)['warnings']));
+    }
+
+    /** Upozornění vypíše nejvýš 20 vazeb, počet a součet jsou za všechny. */
+    public function testZeroWarningSumsAllLinksAndListsTwenty(): void
+    {
+        $draft = $this->partial(600000, 0);
+        $costs = [];
+        for ($i = 0; $i < 21; $i++) $costs[] = $this->line('518', '100.00', 'debit');
+        $draft = $this->restore($draft);
+        $draft = $this->patch($draft, 'decisions', array_map(fn (int $cost): array => ['source_id' => 'line:' . $cost, 'payload' => $this->cost(5000)], $costs));
+        $draft = $this->patch($draft, 'funding-links', [$this->drawdown(0, 100000), ...array_map(fn (int $cost): array => ['cost_id' => 'line:' . $cost] + $this->drawdown(0, 1000), $costs)]);
+        [$warning] = $this->preview($draft)['warnings'];
+        self::assertSame([22, 121000, 20], [$warning['count'], $warning['amount_cents'], count($warning['rows'])]);
+    }
+
+    /** Upozornění nemění otisky ani souhrn náhledu a potvrzení neblokuje; tentýž výpočet bez něj dá totéž. */
+    public function testZeroWarningLeavesHashesAndConfirmationUnchanged(): void
+    {
+        $draft = $this->partial(600000, 0);
+        $preview = $this->preview($draft);
+        self::assertCount(1, $preview['warnings']);
+
+        $drafts = $this->container->get(NonprofitTaxDraftRepository::class);
+        $sources = $this->container->get(J6CurrentProviderFactory::class);
+        $plain = new J6PlainPreviewSink($this->container->get(J6PreviewCache::class)->createSink(new J6PreviewIdentity($this->actor, $this->supplier,
+            $this->period, $draft['id'], $draft['revision_no'], $draft['source_input_hash'])));
+        $receipt = $this->container->get(J6AuthoritativeCalculator::class)->calculate($sources->create($this->supplier, $this->period, true, $sources->draftRules($draft, true)),
+            new DraftJ6DecisionProvider($drafts, new J6DraftContext($this->supplier, $this->period, $draft['id'], $draft['revision_no'], $this->actor, $draft['source_input_hash'])), $plain);
+        self::assertSame([], $receipt->warnings);
+        self::assertSame([$receipt->rootHashes, $receipt->counts, $receipt->summary, $receipt->header->previewHash()],
+            [$preview['root_hashes'], $preview['counts'], $preview['summary'], $preview['preview_hash']]);
+
+        [$status, $confirmed] = $this->confirm($draft, $preview, consent: false);
+        self::assertSame(200, $status, json_encode($confirmed));
+        self::assertStringNotContainsString('funding_zero_overlap', json_encode($confirmed));
     }
 
     /** Panel Financování u každého fondu a vazby ukáže stav proti období. */
@@ -962,6 +1210,42 @@ final class J6PeriodFundingHttpTest extends TestCase
     private function link(int $cents): array
     {
         return ['source_id' => 'line:' . $this->grant, 'cost_id' => 'line:' . $this->cost, 'payload' => ['amount_cents' => $cents, 'evidence' => 'Syntetické použití dotace']];
+    }
+
+    private const array NARROW = ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy'];
+
+    /** Dotace 3 000 Kč hradí 3 000 Kč z nákladu 10 000 Kč s danou uznatelnou částí; u úzkého základu daně dotace náklad krátí. */
+    private function partial(int $deductible, ?int $overlap, string $posture = 'narrow_vpp'): array
+    {
+        $this->grant = $this->line('648', '3000.00');
+        $this->cost = $this->line('518', '10000.00', 'debit');
+        $draft = $this->patch($this->open(['kind' => $posture] + self::NARROW), 'activities', [$this->activity($this->kind)]);
+        $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $this->grant, 'payload' => $this->grantPayload()],
+            ['source_id' => 'line:' . $this->cost, 'payload' => $this->cost($deductible)]]);
+        return $this->patch($draft, 'funding-links', [$this->drawdown($overlap)]);
+    }
+
+    /** Vazba, jak ji odesílá formulář: nezadaná uznatelná část čerpání (null) v ní chybí. */
+    private function drawdown(?int $overlap, int $cents = 300000): array
+    {
+        $link = $this->link($cents);
+        if ($overlap !== null) $link['payload']['deductible_funded_cents'] = $overlap;
+        return $link;
+    }
+
+    /** Uznatelný náklad 10 000 Kč po financování. */
+    private function deductibleCost(array $preview): int
+    {
+        return 1000000 - $preview['summary']['cost_addbacks_cents'];
+    }
+
+    private function assertOverlapRefused(array $draft): void
+    {
+        [$status, $body] = $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertGreaterThanOrEqual(400, $status);
+        self::assertSame(['nonprofit_tax_facts_incomplete', self::OVERLAP_REFUSED, 'line:' . $this->cost, 'deductible_funded_cents', 'line:' . $this->grant],
+            [$body['error']['code'], $body['error']['message'], $body['error']['source_id'] ?? null, $body['error']['field'] ?? null, $body['error']['funding_source_id'] ?? null]);
+        self::assertEqualsCanonicalizing(['line:' . $this->cost, 'line:' . $this->grant], array_keys($body['error']['lines']));
     }
 
     private function grantPayload(): array

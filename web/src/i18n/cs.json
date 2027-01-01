@@ -51865,6 +51865,8 @@
     "title": "DPPO neziskové organizace",
     "errorRow": "Týká se řádku: {row}.",
     "errorPools": "Je ve fondech s kotvou: {rows}.",
+    "errorLinkDeductible": "Uznatelnou část čerpání doplňte nebo opravte v záložce Použití prostředků u vazby na zdroj: {source}. Přípustný rozsah samotné vazby je {min} až {max}. Výpočet posuzuje i ostatní zdroje a opravy nákladu.",
+    "errorLinkAmount": "Čerpaná částka je vyšší než náklad. Opravte ji v záložce Použití prostředků u vazby na zdroj: {source}.",
     "errorRowGone": "Řádek, kterého se chyba týká, už v deníku není.",
     "fundedCostRow": "Financovaný náklad: {row}.",
     "missingCorrectionRows": "Řádky opravy mimo fond: {rows}.",
@@ -52001,6 +52003,9 @@
       "interest_tax_in_base": "Účet {account}: samostatný řádek úroku nebo sražené daně má konečnou srážku, ale záporné řádky ({count}, celkem {amount}) zůstaly v základu daně. Je-li mezi nimi sražená daň, základ neprávem snižuje: posuďte úrok i daň stejným titulem a stejným způsobem zdanění. Storno jiného výnosu nechte beze změny.",
       "interest_gross_in_base": "Účet {account}: sražená daň (řádky: {count}, celkem {amount}) má konečnou srážku, ale žádný úrok v období ji nemá. Zůstal-li úrok v základu daně, zdanil by se podruhé: posuďte ho stejným titulem a způsobem zdanění jako daň. Storno loňského úroku je v pořádku.",
       "funding_later_correction": "Účet {account}: financovaný náklad má dobropis nebo storno zaúčtované až po konci tohoto období (řádky: {count}, celkem {amount}). Toto posouzení se jím nemění. Oprava patří do posouzení a přiznání období, ve kterém je zaúčtovaná.",
+      "funding_zero_overlap": "Účet {account}: u čerpání na částečně uznatelný náklad je uznatelná část 0 Kč (vazby: {count}, čerpání celkem {amount}). Hradí-li prostředky opravdu jen neuznatelnou část nákladu, nic neměňte. V opačném případě uznatelnou část doplňte v záložce Použití prostředků, bez ní může být uznatelný náklad nebo výsledek ročního testu činnosti nesprávný. Uvedený rozsah platí pro samotnou vazbu. Výpočet posuzuje i ostatní zdroje a opravy nákladu.",
+      "zeroOverlapRange": "přípustná uznatelná část 0 až {max}",
+      "moreLinks": "Další takové vazby: {count}. Všechny najdete v záložce Použití prostředků.",
       "more": "Další takové řádky: {count}. Všechny najdete v podkladech účtu {account}."
     },
     "previewKinds": {
@@ -52364,6 +52369,9 @@
       },
       "amount": "Čerpaná částka (Kč)",
       "deductibleFunded": "Daňově uznatelná část čerpání (Kč)",
+      "deductibleHint": "Vyplňte jen u nákladu, který je uznatelný zčásti, třeba i proto, že jeho část už kryje dar nebo dotace z fondu, které se nedaní: kolik z čerpané částky připadá na jeho uznatelnou část. 0 znamená, že prostředky hradí jen neuznatelnou část. U ostatních nákladů nechte pole prázdné.",
+      "deductibleStated": "Uznatelná část čerpání: zadáno {amount}",
+      "deductibleMissing": "Uznatelná část čerpání: nezadáno",
       "pickPeriod": "Vybrat z období",
       "thisPeriod": "Toto období",
       "priorMissing": "Zvolené období nemá potvrzené posouzení J6. Příjem z dřívějšího období lze vybrat jen z podkladu potvrzeného posouzení.",

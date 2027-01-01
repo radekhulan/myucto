@@ -4,6 +4,8 @@ import type { J6Draft, J6SourceRow } from '@/api/nonprofitTaxJ6Types'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import J6ActivitiesPanel from '../J6ActivitiesPanel.vue'
 import J6FundingPanel from '../J6FundingPanel.vue'
+import cs from '@/i18n/cs.json'
+import en from '@/i18n/en.json'
 
 const api = vi.hoisted(() => ({
   draftSource: vi.fn(), assessmentSource: vi.fn(), history: vi.fn(), fundingPools: vi.fn(), fundingLinks: vi.fn(), fundingMembers: vi.fn(), activities: vi.fn(),
@@ -156,8 +158,117 @@ describe('J6 funding and activities without typed identifiers', () => {
     await w.get('[data-test=link-save]').trigger('click')
     await flushPromises()
     expect(api.patchFundingLinks).toHaveBeenCalledWith(1, 7, 11, { expected_revision: 3, deletes: [], upserts: [{ source_id: 'line:1', cost_id: 'line:2',
-      payload: { amount_cents: 30025, evidence: 'Synthetic grant settlement', deductible_funded_cents: 0 } }] })
+      payload: { amount_cents: 30025, evidence: 'Synthetic grant settlement' } }] })
     expect(toast.success).toHaveBeenCalledWith('nonprofitTaxJ6.funding.linkSaved')
+  })
+
+  /** Vazba uložená v konceptu; undefined = uznatelná část čerpání není zadaná. */
+  const link = (deductible?: number) => ({ source_id: 'line:1', cost_id: 'line:2', record_hash: 'h',
+    payload: { amount_cents: 300000, evidence: 'Synthetic grant settlement', ...(deductible === undefined ? {} : { deductible_funded_cents: deductible }) } })
+  const sent = () => api.patchFundingLinks.mock.calls.at(-1)![3].upserts[0]
+
+  it.each([['0', 0], ['3000', 300000]])('sends the entered deductible part %s of the drawdown', async (text, cents) => {
+    const w = funding('links')
+    await flushPromises()
+    await pick(w, 'pick-source', 0)
+    await pick(w, 'pick-cost', 1)
+    await w.get('[data-test=link-amount]').setValue('3000')
+    await w.get('[data-test=link-deductible]').setValue(text)
+    await w.get('[data-test=link-evidence]').setValue('Synthetic grant settlement')
+    await w.get('[data-test=link-save]').trigger('click')
+    await flushPromises()
+    expect(sent()).toEqual({ source_id: 'line:1', cost_id: 'line:2', payload: link(cents).payload })
+  })
+
+  it('refuses an invalid deductible part instead of leaving it out', async () => {
+    const w = funding('links')
+    await flushPromises()
+    await pick(w, 'pick-source', 0)
+    await pick(w, 'pick-cost', 1)
+    await w.get('[data-test=link-amount]').setValue('3000')
+    await w.get('[data-test=link-deductible]').setValue('abc')
+    await w.get('[data-test=link-evidence]').setValue('Synthetic grant settlement')
+    await w.get('[data-test=link-save]').trigger('click')
+    expect(w.get('[role=alert]').text()).toBe('nonprofitTaxJ6.funding.amountInvalid')
+    expect(w.get('[data-test=link-deductible]').attributes('aria-invalid')).toBe('true')
+    expect(w.get('[data-test=link-deductible]').attributes('aria-describedby')!.split(' ')).toHaveLength(2)
+    expect(w.get('[data-test=link-amount]').attributes('aria-invalid')).toBeUndefined()
+    expect(api.patchFundingLinks).not.toHaveBeenCalled()
+  })
+
+  it('writes a removed link again even when the list could not be reloaded', async () => {
+    api.fundingLinks.mockResolvedValueOnce({ draft, rows: [link(0)], after: null }).mockRejectedValue(new Error('synthetic'))
+    const w = funding('links')
+    await flushPromises()
+    await w.get('[data-test=link-edit]').trigger('click')
+    await w.findAll('[data-test=link-row] button').at(-1)!.trigger('click')
+    await flushPromises()
+    expect(api.patchFundingLinks.mock.calls.at(-1)![3].deletes).toEqual([{ source_id: 'line:1', cost_id: 'line:2' }])
+    await w.setProps({ draft: { ...draft, revision_no: draft.revision_no + 1 } })
+    await flushPromises()
+    await w.get('[data-test=link-save]').trigger('click')
+    await flushPromises()
+    expect(api.patchFundingLinks).toHaveBeenCalledTimes(2)
+    expect(sent()).toEqual({ source_id: 'line:1', cost_id: 'line:2', payload: link(0).payload })
+  })
+
+  it('explains the deductible part and tells a missing one from zero in the list', async () => {
+    api.fundingLinks.mockResolvedValue({ draft, rows: [link(), { ...link(0), cost_id: 'line:3' }], after: null })
+    const w = funding('links')
+    await flushPromises()
+    const hint = w.get('[data-test=link-deductible-hint]')
+    expect(hint.text()).toBe('nonprofitTaxJ6.funding.deductibleHint')
+    expect(w.get('[data-test=link-deductible]').attributes('aria-describedby')).toBe(hint.attributes('id'))
+    expect(hint.element.closest('label')).toBeNull()
+    const rows = w.findAll('[data-test=link-row-deductible]').map(row => row.text())
+    expect(rows[0]).toBe('nonprofitTaxJ6.funding.deductibleMissing')
+    expect(rows[1]).toMatch(/^nonprofitTaxJ6\.funding\.deductibleStated .*0,00\sKč/)
+    for (const messages of [cs, en]) {
+      expect(messages.nonprofitTaxJ6.funding.deductibleStated).toContain('{amount}')
+      expect(messages.nonprofitTaxJ6.funding.deductibleMissing).not.toContain('0')
+    }
+  })
+
+  it.each([
+    ['a value cleared', 300000, '3000.00', '', undefined],
+    ['zero changed to a value', 0, '0.00', '1000', 100000],
+    ['a missing value entered as zero', undefined, '', '0', 0],
+  ])('edits a saved link: %s', async (_, saved, shown, typed, expected) => {
+    api.fundingLinks.mockResolvedValue({ draft, rows: [link(saved)], after: null })
+    const w = funding('links')
+    await flushPromises()
+    await w.get('[data-test=link-edit]').trigger('click')
+    const field = w.get<HTMLInputElement>('[data-test=link-deductible]')
+    expect(field.element.value).toBe(shown)
+    expect(w.get<HTMLTextAreaElement>('[data-test=link-evidence]').element.value).toBe('Synthetic grant settlement')
+    await field.setValue(typed)
+    await w.get('[data-test=link-save]').trigger('click')
+    await flushPromises()
+    expect(sent()).toEqual({ source_id: 'line:1', cost_id: 'line:2', payload: link(expected).payload })
+    expect('deductible_funded_cents' in sent().payload).toBe(expected !== undefined)
+  })
+
+  it('shows and edits a null deductible part as a missing one', async () => {
+    api.fundingLinks.mockResolvedValue({ draft, rows: [{ ...link(), payload: { ...link().payload, deductible_funded_cents: null } }], after: null })
+    const w = funding('links')
+    await flushPromises()
+    expect(w.get('[data-test=link-row-deductible]').text()).toBe('nonprofitTaxJ6.funding.deductibleMissing')
+    await w.get('[data-test=link-edit]').trigger('click')
+    await w.get('[data-test=link-save]').trigger('click')
+    await flushPromises()
+    expect(sent().payload).toEqual(link().payload)
+  })
+
+  it('locks the edit of a link like its saving', async () => {
+    api.fundingLinks.mockResolvedValue({ draft, rows: [link(0)], after: null })
+    const w = funding('links')
+    await flushPromises()
+    const disabled = () => w.get('[data-test=link-edit]').attributes('disabled') !== undefined
+    expect(disabled()).toBe(false)
+    await w.setProps({ busy: true })
+    expect(disabled()).toBe(true)
+    await w.setProps({ busy: false, editable: false })
+    expect(disabled()).toBe(true)
   })
 
   it('refuses an amount that is not CZK with at most two decimals', async () => {

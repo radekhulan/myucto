@@ -48988,6 +48988,8 @@
     "title": "Nonprofit corporate income tax",
     "errorRow": "Affected row: {row}.",
     "errorPools": "It is in the pools with the anchor: {rows}.",
+    "errorLinkDeductible": "Enter or correct the deductible part of the drawdown in the Funding usage tab, in the link to the source: {source}. The allowed range of the link alone is {min} to {max}. The calculation also checks the other sources and corrections of the cost.",
+    "errorLinkAmount": "The amount drawn is higher than the cost. Correct it in the Funding usage tab, in the link to the source: {source}.",
     "errorRowGone": "The affected row is no longer in the journal.",
     "fundedCostRow": "Funded cost: {row}.",
     "missingCorrectionRows": "Correction rows outside the pool: {rows}.",
@@ -49124,6 +49126,9 @@
       "interest_tax_in_base": "Account {account}: a separate row of interest or withheld tax is subject to final withholding, but negative rows ({count}, {amount} in total) stayed in the tax base. If the withheld tax is among them, it wrongly reduces the base: assess the interest and the tax under the same title and the same taxation method. Leave a reversal of other revenue unchanged.",
       "interest_gross_in_base": "Account {account}: the withheld tax (rows: {count}, {amount} in total) is subject to final withholding, but no interest in the period is. If the interest stayed in the tax base, it would be taxed twice: assess it under the same title and taxation method as the tax. A reversal of last year's interest is fine.",
       "funding_later_correction": "Account {account}: a funded cost has a credit note or a reversal posted after the end of this period (rows: {count}, {amount} in total). This assessment does not change. The correction belongs to the assessment and tax return of the period in which it is posted.",
+      "funding_zero_overlap": "Account {account}: a drawdown on a partially deductible cost has a deductible part of CZK 0 (links: {count}, drawdowns {amount} in total). If the funds really cover only the non-deductible part of the cost, change nothing. Otherwise enter the deductible part in the Funding usage tab; without it the deductible cost or the result of the annual activity test may be wrong. The range shown applies to the link alone. The calculation also checks the other sources and corrections of the cost.",
+      "zeroOverlapRange": "allowed deductible part 0 to {max}",
+      "moreLinks": "More such links: {count}. You will find them all in the Funding usage tab.",
       "more": "More such rows: {count}. You will find them all in the source rows of account {account}."
     },
     "previewKinds": {
@@ -49487,6 +49492,9 @@
       },
       "amount": "Amount drawn (CZK)",
       "deductibleFunded": "Tax deductible part of the drawdown (CZK)",
+      "deductibleHint": "Fill in only for a partially deductible cost, for example because an untaxed gift or grant from a fund already covers part of it: how much of the drawdown falls on its deductible part. 0 means the funds cover only the non-deductible part. Leave the field empty for other costs.",
+      "deductibleStated": "Deductible part of the drawdown: {amount} entered",
+      "deductibleMissing": "Deductible part of the drawdown: not entered",
       "pickPeriod": "Pick from period",
       "thisPeriod": "This period",
       "priorMissing": "The selected period has no confirmed J6 assessment. Revenue from an earlier period can only be picked from the source of a confirmed assessment.",
