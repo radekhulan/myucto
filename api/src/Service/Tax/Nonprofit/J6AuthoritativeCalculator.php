@@ -25,7 +25,8 @@ final class J6AuthoritativeCalculator
     public function __construct(private readonly Connection $db) {}
 
     /**
-     * @param bool $newAssessment zadání nového posouzení (náhled a potvrzení): navíc ověří vstup podle {@see J6FundingResolver::assertOverlapInput()}.
+     * @param bool $newAssessment zadání nového posouzení (náhled a potvrzení): navíc ověří vstup podle {@see J6FundingResolver::assertOverlapInput()}
+     *     a {@see J6FundingResolver::assertResolvedOverlap()}.
      *     Přepočet uloženého posouzení ho nepoužije, mohlo vzniknout dřív, než pravidlo platilo. Výsledek na něm nezávisí.
      */
     public function calculate(J6AuthoritativeSourceProvider $sources, J6AssessmentDecisionProvider $decisions, J6CalculationSink $sink,
@@ -350,6 +351,7 @@ final class J6AuthoritativeCalculator
                 $resolver->prepare($hasFunding);
                 if ($newAssessment && $hasFunding) $resolver->assertOverlapInput();
                 $groupCount = $resolver->resolveActivities();
+                if ($newAssessment && $hasFunding) $resolver->assertResolvedOverlap();
                 $lateFunded = [];
                 // Zúčtování po testu nese převzatý režim přijetí (J6FundingResolver::deferReceiptTests()).
                 $resolved = $resolver->resolvedRegimes(array_values(array_unique([...array_keys($pendingFunded), ...array_column($releaseTests, 'receipt')])));

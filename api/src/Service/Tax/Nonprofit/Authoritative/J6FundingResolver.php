@@ -136,7 +136,7 @@ final readonly class J6FundingResolver
      * Uznatelné části vazeb na náklad dohromady nesmějí převýšit jeho uznatelnou část ani to, co z něj zbude po čerpání modulu fondů. Součet
      * platí stejně jako mez jednotlivé vazby v {@see links()}: před ročním testem a pro každou činnost. Počítá se zdroj, který náklad krátí,
      * i ten, o kterém teprve rozhodne test, ať rozhodne jakkoli. Fond nákladů s opravou jako celek se
-     * neomezuje: posouzení nezná vazbu opravy na původní náklad. Dolní mez hlídá {@see NonprofitTaxRules::cumulativeFundingOverlap()}.
+     * neomezuje: posouzení nezná vazbu opravy na původní náklad. Dolní mez hlídá {@see NonprofitTaxRules::cumulativeFundingOverlap()} a {@see assertResolvedOverlap()}.
      * Volá se po {@see prepare()}, jen pro nové posouzení.
      */
     public function assertOverlapInput(): void
@@ -157,6 +157,40 @@ final readonly class J6FundingResolver
             if ($known > 0 && $deductible === (int) $cost['amount_cents'] - $known) $deductible = (int) ($row['decision']['deductible_cents'] ?? $deductible);
             $capital = $deductible - (int) $cost['max_cents'];
             throw NonprofitTaxAssessmentException::fundingOverlapExceeded((string) $cost['source_id'], (int) $cost['overlap_cents'] + $capital, $deductible, $capital);
+        }
+    }
+
+    /**
+     * Uznatelná část nákladu, která zbude po čerpání modulu fondů a po financování, nesmí převýšit to, co z nákladu nezaplatily zdroje osvobozené nebo mimo předmět daně.
+     * Neuznatelnou část nákladu ubírá nejdřív modul fondů (J6AuthoritativeCalculator::exemptFundedCost), vazbám tak zbude jen zbytek.
+     * {@see NonprofitTaxRules::cumulativeFundingOverlap()} čerpání modulu fondů nezná. Počítají se jen zdroje a čerpání, které podle výsledku
+     * testu náklad opravdu krátí: předem by se odmítlo i správné zadání s čerpáním, které vyjde zdanitelné a jinak zadat nejde.
+     * Náklad, na který čerpají všechny vazby a modul fondů dohromady víc než 100 %, se vynechá: přípustnou část nemá a v obou cestách potvrzení
+     * ho odmítne {@see \MyInvoice\Service\Tax\Nonprofit\J6FundingCapacity}. Ta sčítá všechna čerpání bez ohledu na režim, proto je stejně sčítá i tato podmínka;
+     * počítat jen krátící by u zdanitelného čerpání vedlo k mezi, která odporuje {@see assertOverlapInput()}.
+     * Volá se po {@see resolveActivities()}, jen pro nové posouzení; výsledek nemění.
+     */
+    public function assertResolvedOverlap(): void
+    {
+        $this->materializeCapital('resolved_capital');
+        $restricts = 'src.regime IN (' . NonprofitTaxRules::costRestrictingRegimesSql() . ')';
+        $short = $this->store->stream("SELECT c.* FROM (SELECT s.source_id,s.amount_cents,s.deductible_cents,e.amount_cents AS funded_cents,e.overlap_cents,
+                    e.drawn_cents+COALESCE(m.drawn_cents,0) AS drawn_cents,
+                    s.amount_cents-COALESCE(CAST(JSON_VALUE(s.row_json,'$.fund_exempt_cents') AS SIGNED),0)-COALESCE(k.funded_cents,0) AS left_cents
+                FROM (SELECT l.cost_id,SUM(l.amount_cents) AS drawn_cents,SUM(CASE WHEN $restricts THEN l.amount_cents ELSE 0 END) AS amount_cents,
+                        SUM(CASE WHEN $restricts THEN l.overlap_cents ELSE 0 END) AS overlap_cents
+                    FROM {funding_link_eval} l JOIN {sources} src ON src.source_id=l.source_anchor GROUP BY l.cost_id) e
+                JOIN {sources} s ON s.source_id=e.cost_id
+                LEFT JOIN {resolved_capital} k ON k.cost_id=e.cost_id
+                LEFT JOIN (SELECT CAST(CONCAT('line:',JSON_VALUE(r.row_json,'$.fund_release.cost_line_id')) AS CHAR(160) CHARACTER SET ascii) COLLATE ascii_bin AS cost_id,
+                        SUM(r.amount_cents) AS drawn_cents FROM {sources} r
+                    WHERE r.current_row=1 AND r.kind='revenue' AND JSON_VALUE(r.row_json,'$.fund_release.mode')='capital' GROUP BY 1) m ON m.cost_id=e.cost_id) c
+            WHERE c.drawn_cents<=c.amount_cents AND c.funded_cents-c.overlap_cents>c.left_cents-LEAST(c.deductible_cents,c.left_cents)
+            ORDER BY c.source_id LIMIT 1", [], 'source_id');
+        foreach ($short as $cost) {
+            $left = (int) $cost['left_cents'];
+            throw NonprofitTaxAssessmentException::fundingOverlapShort((string) $cost['source_id'], (int) $cost['overlap_cents'],
+                (int) $cost['funded_cents'] - $left + min((int) $cost['deductible_cents'], $left), (int) $cost['amount_cents'] - $left);
         }
     }
 

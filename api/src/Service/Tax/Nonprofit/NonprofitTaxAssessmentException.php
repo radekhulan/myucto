@@ -22,6 +22,8 @@ final class NonprofitTaxAssessmentException extends \RuntimeException
 
     public const MSG_OVERLAP_COST = 'Uznatelné části čerpání jednotlivých zdrojů dohromady převyšují uznatelnou část nákladu. V záložce Použití prostředků je snižte, nejdřív u daru, o kterém rozhoduje až roční test činnosti. Nejde-li část u zdroje dál snížit, nebo je-li náklad uznatelný celý, snižte čerpanou částku.';
 
+    public const MSG_OVERLAP_SHORT = 'Uznatelné části čerpání jednotlivých zdrojů jsou dohromady příliš nízké. Na náklad čerpá i modul fondů, takže by z nákladu zůstalo uznatelné víc, než kolik nezaplatily zdroje osvobozené nebo mimo předmět daně. V záložce Použití prostředků uznatelné části u těchto zdrojů zvyšte. Zdanitelný dar se do součtu nepočítá. Změna může ovlivnit i výsledek ročního testu činnosti.';
+
     public function __construct(
         public readonly string $errorCode,
         string $message,
@@ -46,6 +48,13 @@ final class NonprofitTaxAssessmentException extends \RuntimeException
     {
         return new self('nonprofit_tax_facts_incomplete', self::MSG_OVERLAP_COST, field: 'deductible_funded_cents', sourceId: $sourceId,
             context: ['overlap_sum_cents' => $sum, 'overlap_max_cents' => $max] + ($capital > 0 ? ['overlap_capital_cents' => $capital] : []));
+    }
+
+    /** Uznatelné části čerpání krátících zdrojů nestačí vedle čerpání modulu fondů. `$min` = nejnižší možný součet, `$capital` = čerpání modulu fondů, které náklad krátí. */
+    public static function fundingOverlapShort(string $sourceId, int $sum, int $min, int $capital): self
+    {
+        return new self('nonprofit_tax_facts_incomplete', self::MSG_OVERLAP_SHORT, field: 'deductible_funded_cents', sourceId: $sourceId,
+            context: ['overlap_sum_cents' => $sum, 'overlap_min_cents' => $min, 'overlap_capital_cents' => $capital]);
     }
 
     public static function previewChanged(): self

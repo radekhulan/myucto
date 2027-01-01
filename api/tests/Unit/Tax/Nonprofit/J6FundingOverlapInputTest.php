@@ -10,7 +10,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Součet uznatelných částí vazeb na náklad 1 000 (uznatelných 500, není-li uvedeno jinak) u nového posouzení. Ověřuje se jednou před ročním testem:
+ * Součet uznatelných částí vazeb na náklad 1 000 (uznatelných 500, není-li uvedeno jinak) u nového posouzení. Horní mez se ověřuje jednou před ročním testem, dolní po něm:
  * přijaté zadání dá stejný výsledek jako bez ověření a přepočet uloženého posouzení se neptá.
  */
 final class J6FundingOverlapInputTest extends TestCase
@@ -60,6 +60,49 @@ final class J6FundingOverlapInputTest extends TestCase
     }
 
     /**
+     * Náklad 100 000, čerpání modulu fondů a dotace: co osvobozené zdroje zaplatily, nesmí zůstat uznatelné. Počítají se jen zdroje, které
+     * podle výsledku ročního testu náklad krátí.
+     *
+     * @return array<string,array{list<array{string,int}>,list<array{int,int}>,?list<int>,?list<int>,3?:int}> zdroje, [čerpáno, uznatelná část]; chyba
+     *     [součet, minimum, z modulu fondů] nebo null = projde, když činnost vyjde mimo předmět daně a když vyjde zdaněná; uznatelná část nákladu
+     */
+    public static function shortages(): array
+    {
+        $beside = static fn (string $release, int $drawn, int $grant, int $part): array => [[['grant', $grant], [$release, $drawn]], [[$grant, $part]]];
+
+        return [
+            'osvobozené čerpání a dotace zaplatily celý náklad' => [...$beside('exempt-release', 60000, 40000, 0), [0, 40000, 60000], [0, 40000, 60000]],
+            'haléř pod mezí' => [...$beside('exempt-release', 60000, 40000, 39999), [39999, 40000, 60000], [39999, 40000, 60000]],
+            'na mezi' => [...$beside('exempt-release', 60000, 40000, 40000), null, null],
+            'čerpání uvnitř neuznatelné části, haléř pod mezí' => [...$beside('exempt-release', 20000, 60000, 29999), [29999, 30000, 20000], [29999, 30000, 20000]],
+            'čerpání uvnitř neuznatelné části, na mezi' => [...$beside('exempt-release', 20000, 60000, 30000), null, null],
+            'čerpání i dotace uvnitř neuznatelné části' => [...$beside('exempt-release', 20000, 30000, 0), null, null],
+            'o čerpání rozhodne až test' => [...$beside('tested-release', 60000, 40000, 0), [0, 40000, 60000], null],
+            'zdaněné čerpání náklad nekrátí' => [...$beside('taxed-release', 60000, 40000, 0), null, null],
+            'obojí čerpání' => [[['grant', 40000], ['exempt-release', 30000], ['tested-release', 30000]], [[40000, 10000]], [10000, 40000, 60000], [10000, 20000, 30000]],
+            'dar v testu se počítá, jen když krátí' => [[['grant', 20000], ['tested', 20000], ['exempt-release', 60000]], [[20000, 0], [20000, 20000]], [20000, 40000, 60000], [0, 20000, 60000]],
+            'plně uznatelný náklad' => [...$beside('exempt-release', 60000, 30000, 0), [0, 30000, 60000], [0, 30000, 60000], 100000],
+            'plně uznatelný náklad na mezi' => [...$beside('exempt-release', 60000, 30000, 30000), null, null, 100000],
+            'neuznatelný náklad' => [...$beside('exempt-release', 60000, 40000, 0), null, null, 0],
+            'přesně 100 % i se zdanitelným čerpáním: mez platí' => [[['grant', 30000], ['exempt-release', 60000], ['taxed-release', 10000]], [[30000, 29999]], [29999, 30000, 60000], [29999, 30000, 60000]],
+            'haléř nad 100 % jen se zdanitelným čerpáním' => [[['grant', 30001], ['exempt-release', 60000], ['taxed-release', 10000]], [[30001, 0]], null, null],
+            'haléř nad 100 % jen s darem, který test zdaní' => [[['grant', 30001], ['tested', 10000], ['exempt-release', 60000]], [[30001, 0], [10000, 0]], null, null],
+            'přeplacený náklad odmítne až krytí při potvrzení' => [...$beside('exempt-release', 60000, 40001, 0), null, null],
+        ];
+    }
+
+    #[DataProvider('shortages')]
+    public function testPaidPartOfTheCostDoesNotStayDeductible(array $sources, array $links, ?array $out, ?array $taxed, int $deductible = 50000): void
+    {
+        foreach ([['expense', 'nonbusiness_cost', $out], ['revenue', 'nonbusiness', $taxed]] as [$kind, $title, $refused]) {
+            [$snapshot, $assessment] = $this->input($sources, $links, $deductible, $kind, $title);
+            $stored = self::outcome($snapshot, $assessment, false);
+            self::assertIsArray($stored, 'Přepočet uloženého posouzení nejnižší součet neověřuje: ' . json_encode($stored, JSON_UNESCAPED_UNICODE));
+            self::assertSame($refused === null ? $stored : 'line:1 ' . implode(' ', $refused) . ' min', self::outcome($snapshot, $assessment, true), $kind);
+        }
+    }
+
+    /**
      * Náklad 100 000 (uznatelných 99 000) přeplacený čerpáním 60 000, o kterém rozhodne test, a dotací 45 000: rozsah vazby část pod 44 000 nedovolí a součet
      * ji dovolí nejvýš 40 000. Žádná část neprojde, pomůže jen nižší čerpaná částka; chyba to proto radí.
      */
@@ -84,14 +127,44 @@ final class J6FundingOverlapInputTest extends TestCase
         }
     }
 
-    /** @return array<string,mixed>|string výsledek, nebo „náklad součet maximum z modulu“ u chyby součtu, jinak hláška */
+    /**
+     * Náklad i čerpání modulu fondů 60 000 patří do téže činnosti a jejich výsledek testu závisí na zadané části dotace. S částí 0 vyjde činnost mimo
+     * předmět daně a zaplacených 40 000 by zůstalo uznatelných. S vyšší částí nevyhoví žádný z obou výsledků testu a posouzení je na účetním.
+     */
+    public function testRaisedPartMayLeaveTheCycleWithoutSolution(): void
+    {
+        [$snapshot, $assessment] = $this->input([['grant', 40000], ['tested-release', 60000]], [[40000, 0]], 50000, 'expense', 'nonbusiness_cost');
+        [$snapshot['sources'][1]['amount_cents'], $assessment['decisions']['line:2']['deductible_cents']] = [55000, 55000];
+        self::assertSame('line:1 0 40000 60000 min', self::outcome($snapshot, $assessment, true));
+        $assessment['funding'][0]['deductible_funded_cents'] = 40000;
+        $raised = self::outcome($snapshot, $assessment, true);
+        self::assertSame(self::outcome($snapshot, $assessment, false), $raised);
+        self::assertStringStartsWith('Kruhová závislost', is_array($raised) ? 'vyřešeno' : $raised);
+    }
+
+    /** Oprava −30 000 ve fondu nákladů nejnižší součet nemění: počítá se z nákladu, na který se čerpá, ne z fondu jako celku. */
+    public function testCorrectionInPoolDoesNotChangeTheMinimum(): void
+    {
+        foreach ([10000 => null, 9999 => 'line:1 9999 10000 60000 min'] as $part => $refused) {
+            [$snapshot, $assessment] = $this->input([['grant', 10000], ['exempt-release', 60000]], [[10000, $part]], 100000, 'revenue', 'nonbusiness');
+            $snapshot['sources'][] = self::source(30, 'expense', -30000);
+            $assessment['decisions']['line:30'] = self::cost('nonbusiness_cost', -30000);
+            $assessment['funding_costs'] = [['anchor' => 'line:1', 'members' => ['line:1', 'line:30'], 'evidence' => 'Syntetický fond']];
+            self::assertSame($refused ?? self::outcome($snapshot, $assessment, false), self::outcome($snapshot, $assessment, true));
+        }
+    }
+
+    /** @return array<string,mixed>|string výsledek, nebo „náklad součet maximum z modulu“ u horní meze a „náklad součet minimum z modulu min“ u dolní, jinak hláška */
     private static function outcome(array $snapshot, array $assessment, bool $new): array|string
     {
         try {
             return J6CalculatorFactory::legacy()->calculate($snapshot, $assessment, $new);
         } catch (NonprofitTaxAssessmentException $error) {
             if (!isset($error->context['overlap_sum_cents'])) return $error->getMessage();
-            self::assertSame(['nonprofit_tax_facts_incomplete', 'deductible_funded_cents', NonprofitTaxAssessmentException::MSG_OVERLAP_COST], [$error->errorCode, $error->field, $error->getMessage()]);
+            $short = isset($error->context['overlap_min_cents']);
+            self::assertSame(['nonprofit_tax_facts_incomplete', 'deductible_funded_cents', $short ? NonprofitTaxAssessmentException::MSG_OVERLAP_SHORT : NonprofitTaxAssessmentException::MSG_OVERLAP_COST],
+                [$error->errorCode, $error->field, $error->getMessage()]);
+            if ($short) return implode(' ', [$error->sourceId, ...array_values($error->context), 'min']);
 
             return implode(' ', [$error->sourceId, $error->context['overlap_sum_cents'], $error->context['overlap_max_cents'], $error->context['overlap_capital_cents'] ?? 0]);
         }

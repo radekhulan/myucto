@@ -1214,11 +1214,13 @@ async function confirmAssessment(retry = false) {
   }
 }
 
-/** Součet uznatelných částí čerpání nad uznatelnou částí nákladu: o kolik zadání snížit. */
+/** Součet uznatelných částí čerpání mimo přípustné meze nákladu: o kolik zadání snížit nebo zvýšit. */
 function overlapText(value: unknown): string {
-  const error = (value as { response?: { data?: { error?: { overlap_sum_cents?: unknown; overlap_max_cents?: unknown; overlap_capital_cents?: unknown } } } }).response?.data?.error
-  const sum = error?.overlap_sum_cents, max = error?.overlap_max_cents, capital = error?.overlap_capital_cents
-  if (typeof sum !== 'number' || typeof max !== 'number') return ''
+  const error = (value as { response?: { data?: { error?: Record<string, unknown> } } }).response?.data?.error
+  const sum = error?.overlap_sum_cents, max = error?.overlap_max_cents, min = error?.overlap_min_cents, capital = error?.overlap_capital_cents
+  if (typeof sum !== 'number') return ''
+  if (typeof min === 'number' && typeof capital === 'number') return ' ' + t('nonprofitTaxJ6.errorOverlapShort', { sum: money(sum), min: money(min), capital: money(capital) })
+  if (typeof max !== 'number') return ''
   return ' ' + (typeof capital === 'number' ? t('nonprofitTaxJ6.errorOverlapCapital', { sum: money(sum), max: money(max), capital: money(capital) })
     : t('nonprofitTaxJ6.errorOverlap', { sum: money(sum), max: money(max) }))
 }
