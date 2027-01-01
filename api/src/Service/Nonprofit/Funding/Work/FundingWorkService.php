@@ -288,7 +288,7 @@ final class FundingWorkService
     }
 
     /**
-     * Volná částka řádků po nárocích zdrojů z dimenzí na jejich doklad a účet, stejně jako při uložení ({@see self::assertSharedRoom()}).
+     * Volná částka řádků po nárocích zdrojů z dimenzí na jejich doklad a účet, stejně jako při uložení ({@see self::assertSharedCapacity()}).
      * Řádek, který žádný zdroj z dimenzí nečerpá, ve výsledku není.
      *
      * @param list<array<string,mixed>> $lines @return array<int,int> podle řádku
@@ -302,7 +302,7 @@ final class FundingWorkService
         $out = [];
         foreach ($lines as $line) {
             $group = $documents[$keys[$line['entry_id']]]['accounts'][$line['account_id']] ?? null;
-            if (array_any($group['sources'] ?? [], static fn(array $row): bool => $row['claimed_cents'] > 0)) $out[$line['id']] = max(0, $group['room_cents']);
+            if (array_any($group['sources'] ?? [], static fn(array $row): bool => $row['claimed_cents'] > 0)) $out[$line['id']] = max(0, $group['free'][$line['id']] ?? 0);
         }
         return $out;
     }
@@ -320,7 +320,7 @@ final class FundingWorkService
     /**
      * @param array<string,mixed> $input
      * @param array<int,string> $decisions rozhodnutí o vazbách ke kontrole při zapnutí podmínek, viz {@see self::convertAllocations()}
-     * @param ?string $previewHash otisk osudu vazeb a ručních částek z náhledu ({@see self::preview()}); je-li o čem rozhodnout, je povinný
+     * @param ?string $previewHash otisk osudu vazeb a ručních částek z náhledu ({@see self::preview()}); je-li o čem rozhodnout, je povinný, poslaný se ověří vždy
      * @param array<int,string> $exceptions rozhodnutí o ručních částkách, viz {@see self::lostExceptions()}
      */
     public function update(int $supplier, int $period, int $sourceId, array $input, int $expectedVersion, string $reason, int $actor, array $decisions = [], ?string $previewHash = null, array $exceptions = []): array
@@ -330,7 +330,7 @@ final class FundingWorkService
         $this->guard->transaction(function () use ($supplier, $period, $sourceId, $data, $expectedVersion, $reason, $actor, $decisions, $previewHash, $exceptions): void {
             $fate = $this->updateSource($supplier, $this->lockPeriod($supplier, $period), $sourceId, $data, $expectedVersion, $reason, $actor, $decisions, $exceptions, false);
             // Vazby ani deník verzi zdroje nemění; uloží se jen to, co uživatel viděl v náhledu.
-            if ($fate !== self::NO_FATE && $previewHash !== self::previewHash($fate)) throw new FundingWorkException('funding_work_version_conflict', 'Vazby zdroje, ruční částky nebo jejich doklady se od náhledu změnily. Načtěte nový náhled.', 409);
+            if (($previewHash !== null || $fate !== self::NO_FATE) && $previewHash !== self::previewHash($fate)) throw new FundingWorkException('funding_work_version_conflict', 'Vazby zdroje, ruční částky nebo jejich doklady se od náhledu změnily. Načtěte nový náhled.', 409);
         });
         return $this->detail($supplier, $period, $sourceId, costs: false);
     }
@@ -779,7 +779,7 @@ final class FundingWorkService
                 throw new FundingWorkException('funding_work_action_required', 'Doklad má částku k dořešení a zdroj má podíl na nákladech akce. Zadejte i náklady akce.', 422, ['unresolved_cents' => $unresolved]);
             }
             $id = $this->writeException($supplier, $sourceId, $key, $account, $existing, $amount, $action, $unresolved, $reason, $actor);
-            if ($amount > ($row['claimed_cents'] ?? 0)) $this->assertSharedRoom($supplier, $periodRow, [$key => [$account => $amount]], null, $sourceId);
+            if ($amount > max(0, $row['claimed_cents'] ?? 0)) $this->assertSharedRoom($supplier, $periodRow, $key, $account, $amount, $sourceId);
             $audit = fn(int $cents, ?int $action, int $open): array => $this->exceptionAudit($supplier, $document, $key, $account, $cents, $action, $open);
             $this->history($supplier, $sourceId, [[$existing !== null ? 'exception_updated' : 'exception_created', null, null, $existing !== null ? $audit($existing['amount_cents'], $existing['action_cents'], $existing['unresolved_cents']) : null, $audit($amount, $action, $unresolved), $id]], $reason, $actor);
         });
@@ -915,28 +915,27 @@ final class FundingWorkService
         $dimension = $this->claims->dimension($supplier, $period);
         if ($dimension === null) return;
         $keys = $dimension->keys(array_values(array_unique(array_map(static fn(array $item): int => $item[0]['entry_id'], $lines))));
-        $raised = [];
-        foreach ($lines as [$line, $cents]) if ($cents > 0) $raised[$keys[$line['entry_id']]][$line['account_id']] = ($raised[$keys[$line['entry_id']]][$line['account_id']] ?? 0) + $cents;
-        $this->assertSharedRoom($supplier, $period, $raised, $dimension);
+        $documents = $dimension->documentsOf(array_values(array_unique($keys)));
+        foreach ($lines as [$line, $cents]) if ($cents > 0) {
+            $group = $documents[$keys[$line['entry_id']]]['accounts'][$line['account_id']] ?? null;
+            $claims = array_filter($group['sources'] ?? [], static fn(array $row): bool => $row['claimed_cents'] > 0);
+            if ($claims !== [] && ($free = $group['free'][$line['id']] ?? 0) < 0) $this->capacityExceeded($cents + $free, array_keys($claims));
+        }
     }
 
-    /** @param array<string,array<int,int>> $raised doklad => účet => požadovaná částka, která se zvýšila; hláška z ní odvodí, kolik zadat jde @param ?int $saved ukládaný zdroj */
-    private function assertSharedRoom(int $supplier, array $period, array $raised, ?FundingDimensionClaims $dimension = null, ?int $saved = null): void
+    /** Zvýšená ruční částka zdroje se musí vejít vedle ostatních. Překryv, kterého se ukládaný zdroj neúčastní, ji neblokuje. */
+    private function assertSharedRoom(int $supplier, array $period, string $key, int $account, int $cents, int $saved): void
     {
-        if ($raised === []) return;
-        $dimension ??= $this->claims->dimension($supplier, $period);
-        $documents = $dimension->documentsOf(array_map(strval(...), array_keys($raised)));
-        foreach ($raised as $key => $accounts) foreach ($accounts as $account => $cents) {
-            $group = $documents[$key]['accounts'][$account] ?? null;
-            $claims = array_filter($group['sources'] ?? [], static fn(array $row): bool => $row['claimed_cents'] > 0);
-            if ($claims === []) continue;
-            if ($group['room_cents'] >= 0 && !array_any($claims, static fn(array $row): bool => isset($row['reasons']['overclaimed']))) continue;
-            // Souběh dvou podmínek na témže řádku čistou částku překročit nemusí, volné pak zbývá o něj méně.
-            $over = max(1, -$group['room_cents'], ...array_map(static fn(array $row): int => $row['reasons']['overclaimed'] ?? 0, array_values($claims)));
-            $free = max(0, $cents - $over);
-            $others = array_values(array_diff(array_keys($claims), [$saved]));
-            throw new FundingWorkException('funding_work_capacity_exceeded', ($others === [] ? 'Náklad už čerpá zdroj s ručními vazbami.' : 'Náklad už z dimenzí čerpá jiný zdroj.') . ' Volné zbývá ' . self::money($free) . '.', 422, ['capacity_cents' => $free, 'source_ids' => $others]);
-        }
+        $group = $this->claims->dimension($supplier, $period)->documentsOf([$key])[$key]['accounts'][$account] ?? null;
+        $over = max(-($group['room_cents'] ?? 0), $group['sources'][$saved]['reasons']['overclaimed'] ?? 0);
+        if ($over <= 0) return;
+        $this->capacityExceeded($cents - $over, array_keys(array_diff_key(array_filter($group['sources'], static fn(array $row): bool => $row['claimed_cents'] > 0), [$saved => true])));
+    }
+
+    /** @param list<int> $others zdroje z dimenzí, které náklad čerpají */
+    private function capacityExceeded(int $free, array $others): never
+    {
+        throw new FundingWorkException('funding_work_capacity_exceeded', ($others === [] ? 'Náklad už čerpá zdroj s ručními vazbami.' : 'Náklad už z dimenzí čerpá jiný zdroj.') . ' Volné zbývá ' . self::money(max(0, $free)) . '.', 422, ['capacity_cents' => max(0, $free), 'source_ids' => $others]);
     }
 
     // ---------------------------------------------------------------- kontroly

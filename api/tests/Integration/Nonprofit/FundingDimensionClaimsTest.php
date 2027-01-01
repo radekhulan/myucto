@@ -697,6 +697,16 @@ final class FundingDimensionClaimsTest extends TestCase
         self::assertSame([null, null, false, true, ['income_review']], [$result['return_cents'], $result['pay_cents'], $result['final'], $result['blocked'], array_column($result['reasons'], 'code')]);
     }
 
+    /** Příjem přeúčtovaný na druhou stranu: zdroj bez dimenzí vratku nepřijímá, zdroj z dimenzí ji bere jako změnu částky. */
+    public function testIncomeMovedToTheOtherSideKeepsItsReason(): void
+    {
+        [, [$first, $second]] = $this->post([['691', -600], ['691', -400]]);
+        $plain = $this->plain(['income_line_ids' => [$first]]);
+        $source = $this->grant(['A'], [], ['income_line_ids' => [$second]]);
+        $this->pdo->prepare("UPDATE journal_entry_lines SET side = 'debit' WHERE id IN (?, ?)")->execute([$first, $second]);
+        self::assertSame(['not_income', 'line_changed'], [$this->detail($plain)['incomes'][0]['review_reason'], $this->detail($source)['incomes'][0]['review_reason']]);
+    }
+
     /** A19: červené storno se odečte a náklad přeúčtovaný mimo třídu 5 zmizí. */
     public function testRedStornoAndCostMovedOutOfExpenses(): void
     {

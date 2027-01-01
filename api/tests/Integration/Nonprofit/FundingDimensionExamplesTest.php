@@ -219,6 +219,86 @@ final class FundingDimensionExamplesTest extends TestCase
         self::assertSame([1500, 1500], $over($beyond, $rest));
     }
 
+    /** Vazba na řádek je ruční částka, která dosáhne jen na svůj řádek: čerpaný řádek se nenabídne ani neuloží, volný vedle cizího překryvu ano. */
+    public function testLinkMeetsOnlySourcesOfItsLine(): void
+    {
+        [, , [$used, $free]] = $this->bill([['518', 1000, ['A']], ['518', 5000]]);
+        $plain = $this->plain();
+        $offer = fn(): array => array_map(static fn(int $cents): int => intdiv($cents, 100), array_column($this->work->costCandidates($this->supplier, $this->periods[2026], $plain, '', 1)['rows'], 'capacity_cents', 'id'));
+        $a = $this->grant(['A']);
+        self::assertSame([$free => 5000], $offer());
+        $this->expectError(fn() => $this->allocate($plain, $used, 500), 'funding_work_capacity_exceeded', ['capacity_cents' => 0]);
+        // Dva zdroje se na prvním řádku překrývají; druhého řádku ani zdroje na něm se to netýká.
+        $twin = $this->grant(['A']);
+        self::assertSame([$free => 5000], $offer());
+        $this->allocate($plain, $free, 5000);
+        self::assertSame([[1000, ['overclaimed' => 1000]], [1000, ['overclaimed' => 1000]]], [[$this->sums($a)[1], $this->reasonCents($a)], [$this->sums($twin)[1], $this->reasonCents($twin)]]);
+        // Ruční 400 a 300 nechá na řádku 300.
+        $this->exception($a, $used, 400);
+        $this->exception($twin, $used, 300);
+        self::assertSame([$used => 300], $offer());
+        $this->expectError(fn() => $this->allocate($plain, $used, 301), 'funding_work_capacity_exceeded', ['capacity_cents' => 30000]);
+        $this->allocate($plain, $used, 300);
+        self::assertSame([[], []], [$this->reasons($a), $this->reasons($twin)]);
+        // Zvýší-li se nárok zdrojů až po vazbě, ohlásí to oba.
+        $this->remove($this->group($a)['exception']);
+        self::assertSame([600, 600], [$this->reasonCents($a)['overclaimed'], $this->reasonCents($twin)['overclaimed']]);
+    }
+
+    /** Dvě vazby na řádky téhož zdroje: volný zbytek se počítá dohromady, zdroj jiného řádku se neptá. */
+    public function testLinksShareTheRoomOfOneSource(): void
+    {
+        [, , [$first, $second]] = $this->bill([['518', 600, ['A']], ['518', 400, ['A']], ['518', 200, ['B']], ['518', 5000]]);
+        [$a, $b, $plain] = [$this->grant(['A']), $this->grant(['B']), $this->plain()];
+        $this->exception($a, $first, 500);
+        $this->allocate($plain, $first, 300);
+        $this->expectError(fn() => $this->allocate($plain, $second, 201), 'funding_work_capacity_exceeded', ['capacity_cents' => 20000]);
+        $this->allocate($plain, $second, 200);
+        self::assertSame([[], []], [$this->reasons($a), $this->reasons($b)]);
+        // Totéž z druhé strany: ruční částka zdroje se musí vejít vedle vazeb na jeho řádcích, i když má účet místo.
+        $version = $this->group($a)['exception']['row_version'];
+        $this->expectError(fn() => $this->exception($a, $first, 600, version: $version), 'funding_work_capacity_exceeded', ['capacity_cents' => 50000]);
+        $this->pdo->prepare('UPDATE nonprofit_funding_work_allocations SET amount_cents = 40000 WHERE linked_line_id = ?')->execute([$second]);
+        self::assertSame([['overclaimed' => 200], []], [$this->reasonCents($a), $this->reasonCents($b)], 'Účet má místo, přečerpaný je jen řádek.');
+    }
+
+    /** Ruční částka zdroje, který se překryvu na témže dokladu neúčastní, jde zvýšit do výše volného nákladu. */
+    public function testForeignOverlapDoesNotBlockAManualAmount(): void
+    {
+        [, , [, $line]] = $this->bill([['518', 1000, ['A']], ['518', 5000, ['B']]]);
+        [$a, $b] = [$this->grant(['A']), $this->grant(['B'])];
+        $this->grant(['A']);
+        $this->exception($b, $line, 3000);
+        $version = $this->group($b)['exception']['row_version'];
+        $this->exception($b, $line, 3500, version: $version);
+        self::assertSame([3500, []], [$this->sums($b)[1], $this->reasonCents($b)]);
+        self::assertSame(['overclaimed' => 1000], $this->reasonCents($a));
+    }
+
+    /** Náklady akce samostatného dobropisu ani přesunu nejde ruční částkou vynulovat: snižují dál a upozornění zůstane. */
+    public function testActionCostsOfAReductionStay(): void
+    {
+        $this->bill([['518', 10000, ['A']]]);
+        [, , [$note]] = $this->bill([['518', -3000, ['A']]]);
+        $source = $this->grant(['A'], [], ['max_share_percent' => '60']);
+        $this->exception($source, $note, 0, action: 0);
+        self::assertSame([[7000, 10000], ['unlinked_correction' => -3000]], [$this->sums($source), $this->reasonCents($source)]);
+    }
+
+    /** Je-li nový náklad už v opravném zápisu dvojice, datum původního převzal on a další zápis dokladu má vlastní. */
+    public function testReplacementInsideThePairCorrectionTakesTheDate(): void
+    {
+        [$invoice, $entry] = $this->bill([['518', 1000, ['A']]], '2026-06-10');
+        $this->attach($invoice, $fix = $this->post([['518', -1000, ['A']], ['518', 900, ['A']]], '2026-09-01')[0]);
+        $pair = $this->pdo->prepare('INSERT INTO journal_pair_reversals(supplier_id, entry_id, pair_no, reversal_entry_id, reversal_pair_no, replacement_pair_no) VALUES (?, ?, 1, ?, 1, ?)');
+        $pair->execute([$this->supplier, $entry, $fix, 2]);
+        $this->attach($invoice, $this->post([['518', 200, ['A']]], '2026-10-01')[0]);
+        $source = $this->grant(['A'], [], ['valid_to' => '2026-06-30']);
+        self::assertSame(900, $this->sums($source)[1]);
+        $this->pdo->prepare('UPDATE journal_pair_reversals SET replacement_pair_no = NULL WHERE entry_id = ?')->execute([$entry]);
+        self::assertSame(1100, $this->sums($source)[1]);
+    }
+
     /** Ruční částka a překryv na řádku rozděleném podle dvou typů: společně dosáhnou zdroje jen na sjednocení svých dílů. */
     public function testManualOverlapOnDividedLine(): void
     {

@@ -139,7 +139,7 @@ final class FundingClaims
     {
         $table = $kind === 'income' ? 'nonprofit_funding_work_incomes x FORCE INDEX (idx_nfwi_source)' : 'nonprofit_funding_work_allocations x FORCE INDEX (idx_nfwa_source)';
         $snapshot = $kind === 'income' ? 'x.amount_cents' : 'x.line_amount_cents';
-        $current = 'ROUND(IF(l.is_red_storno = 1, -l.amount, l.amount) * 100)' . ($kind === 'income' ? " * IF(l.side = 'debit', -1, 1)" : '');
+        $current = 'ROUND(IF(l.is_red_storno = 1, -l.amount, l.amount) * 100)' . ($kind === 'income' ? " * IF(l.side = 'debit' AND EXISTS(SELECT 1 FROM nonprofit_funding_work_conditions sc WHERE sc.supplier_id = s.supplier_id AND sc.source_id = s.id), -1, 1)" : '');
         $marks = implode(',', array_fill(0, $count, '?'));
         $extra = $kind === 'income' ? 'NULL' : "CASE WHEN COALESCE(ov.used, 0) > $current THEN 'overallocated'
             WHEN " . FundingWorkLedger::creditNotesSql() . " > x.credit_notes_seen THEN 'credit_note' ELSE NULL END";

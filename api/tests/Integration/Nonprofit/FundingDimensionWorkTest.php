@@ -154,7 +154,8 @@ final class FundingDimensionWorkTest extends TestCase
     public function testCostOfferContinuesWhereItStopped(): void
     {
         $free = $this->post([['501', 5, ['B']]], '2026-02-01')[1];
-        $used = $this->post(array_fill(0, 4200, ['518', 10, ['A']]), '2026-03-01')[1];
+        $used = $this->post(array_merge(...array_fill(0, 2100, [['518', 10, ['A']], ['501', 10, ['A']]])), '2026-03-01')[1];
+        $this->pdo->prepare('UPDATE journal_entry_lines SET pair_no = 5000 - line_no WHERE id BETWEEN ? AND ?')->execute([min($used), max($used)]);
         array_push($free, ...$this->post(array_fill(0, 50, ['501', 5, ['B']]), '2026-04-01')[1]);
         $grant = $this->grant();
         $plain = $this->plain();
@@ -205,6 +206,33 @@ final class FundingDimensionWorkTest extends TestCase
         self::assertSame([], $locks);
         $this->withBrokenQueries($record, fn() => $this->grant(['B']));
         self::assertCount(1, $locks, 'Uložení období zamyká.');
+    }
+
+    /** Zmizí-li mezi náhledem a uložením všechny vazby, starý otisk neprojde, i když už není o čem rozhodovat. */
+    public function testStalePreviewIsRejectedEvenWithoutLinks(): void
+    {
+        [, [$line]] = $this->post([['518', 100, ['A']]]);
+        $source = $this->plain();
+        $this->allocate($source, $line, 50);
+        $input = $this->input(['conditions' => $this->conditions(['A'])]);
+        $version = fn(): int => $this->detail($source)['source']['row_version'];
+        $hash = $this->work->preview($this->supplier, $this->periods[2026], $source, $input, $version(), [], $this->actor)['preview_hash'];
+        $link = $this->detail($source)['allocations'][0];
+        $this->work->removeAllocation($this->supplier, $this->periods[2026], $link['id'], $link['row_version'], 'Synthetic', $this->actor);
+        $this->expectError(fn() => $this->work->update($this->supplier, $this->periods[2026], $source, $input, $version(), '', $this->actor, [], $hash), 'funding_work_version_conflict');
+        $hash = $this->work->preview($this->supplier, $this->periods[2026], $source, $input, $version(), [], $this->actor)['preview_hash'];
+        $this->work->update($this->supplier, $this->periods[2026], $source, $input, $version(), '', $this->actor, [], $hash);
+        self::assertSame(10000, $this->outcome($source)['claimed_cents']);
+    }
+
+    /** Podmínky se vypínají jen výslovně: chybějící nebo prázdná role je chyba, ne prázdný seznam. */
+    public function testIncompleteConditionsAreRejected(): void
+    {
+        $source = $this->grant(['A']);
+        foreach ([['conditions' => ['funded' => []]], ['conditions' => ['action' => null, 'funded' => []]], ['conditions' => []], ['action_account_prefixes' => null]] as $override) {
+            $this->expectError(fn() => $this->work->update($this->supplier, $this->periods[2026], $source, $this->input($override), 1, '', $this->actor), 'funding_work_invalid');
+        }
+        self::assertSame(1, $this->detail($source)['source']['row_version']);
     }
 
     /** Změna zdroje, po které nedosáhne na doklad s ruční částkou: náhled ji vypíše a uložení čeká na rozhodnutí o každé. */

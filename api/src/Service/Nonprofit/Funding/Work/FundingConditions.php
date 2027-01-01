@@ -22,9 +22,9 @@ final class FundingConditions
         $out = [];
         if (array_key_exists('conditions', $input)) {
             $conditions = $input['conditions'];
-            if (!is_array($conditions) || array_diff(array_keys($conditions), ['action', 'funded']) !== []) self::invalid('Neplatné podmínky zdroje.');
+            if (!is_array($conditions) || count($conditions) !== 2 || !isset($conditions['action'], $conditions['funded'])) self::invalid('Neplatné podmínky zdroje.');
             foreach (['action', 'funded'] as $role) {
-                $items = $conditions[$role] ?? [];
+                $items = $conditions[$role];
                 if (!is_array($items) || !array_is_list($items) || count($items) > self::MAX_VALUES) self::invalid('Neplatné podmínky zdroje.');
                 $values = [];
                 foreach ($items as $item) {
@@ -35,7 +35,7 @@ final class FundingConditions
                 $out['conditions'][$role] = $values;
             }
         }
-        if (array_key_exists('action_account_prefixes', $input)) $out['action_account_prefixes'] = self::prefixes($input['action_account_prefixes'] ?? []);
+        if (array_key_exists('action_account_prefixes', $input)) $out['action_account_prefixes'] = self::prefixes($input['action_account_prefixes']);
         if (array_key_exists('action_budget_cents', $input)) {
             $budget = $input['action_budget_cents'];
             if ($budget !== null && (!is_int($budget) || $budget <= 0 || $budget > $maxCents)) self::invalid('Rozpočet akce musí být kladná částka v haléřích.');

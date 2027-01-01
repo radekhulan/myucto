@@ -75,7 +75,7 @@ final class FundingWorkAction
         return $this->write($request, $response, function (int $s, array $body, int $actor) use ($args) {
             [$version, $reason] = [$this->version($body), $this->text($body, 'reason')];
             $decisions = $this->decisions($body, 'review_links', 'allocation_id');
-            [$hash, $exceptions] = [$this->text($body, 'preview_hash'), $this->decisions($body, 'review_exceptions', 'exception_id')];
+            [$hash, $exceptions] = [$this->text($body, 'preview_hash') ?: null, $this->decisions($body, 'review_exceptions', 'exception_id')];
             unset($body['expected_version'], $body['reason'], $body['review_links'], $body['review_exceptions'], $body['preview_hash']);
             return $this->service->update($s, (int) $args['id'], (int) $args['sid'], $body, $version, $reason, $actor, $decisions, $hash, $exceptions);
         });

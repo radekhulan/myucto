@@ -154,11 +154,12 @@ final class FundingWorkLedger
         $offset = max(0, $page - 1) * $limit;
         // Řazení jen podle sloupců zápisu: idx_je_supplier_entry_date (supplier_id, entry_date, id) pak čte
         // v pořadí indexu a skončí po naplnění stránky. Sloupec řádku (l.id) v ORDER BY vynutí filesort přes
-        // celé období (100 tis. zápisů: 2,4 s proti setinám). Řádky jednoho zápisu jdou v pořadí idx_jel_entry.
+        // celé období (100 tis. zápisů: 2,4 s proti setinám). Řádky jednoho zápisu jdou v pořadí čísel, které dá vynucený
+        // idx_jel_supplier_entry; spoléhá na ně pozice `$after`.
         $q = $this->db->pdo()->prepare('SELECT ' . self::LINE_COLUMNS . ', ' . self::allocatedSql('l.id') . ' AS allocated_cents
             FROM nonprofit_funding_work_sources s
             JOIN journal_entries e FORCE INDEX (idx_je_supplier_entry_date) ON e.supplier_id = s.supplier_id
-            JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
+            JOIN journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
             JOIN chart_of_accounts a FORCE INDEX (PRIMARY) ON a.id = l.account_id AND a.supplier_id = l.supplier_id
             LEFT JOIN dimension_types t ON t.supplier_id = l.supplier_id AND t.system_key = \'activity_kind\'
             LEFT JOIN journal_entry_line_dimensions d ON d.line_id = l.id AND d.dimension_type_id = t.id
