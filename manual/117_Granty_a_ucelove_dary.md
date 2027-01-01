@@ -129,6 +129,8 @@ Převezme se uznatelná dotace, nejvýše však přijatá částka. U zdroje s r
 
 Jakmile je posouzení období potvrzené, souhrn zdroje ukáže řádek **Převzato do J6** s částkou. Upozorní také, že posouzení má jinou částku než dnešní čerpání, nebo že už není aktuální, protože se od něj změnilo účetnictví. Samotné čerpání se tím nemění.
 
+Liší-li se částka, uvidíte rozdíl i u jednotlivých nákladů: pod nákladem je částka z potvrzeného posouzení, nebo poznámka, že v něm není. Náklady, které má posouzení navíc a zdroj je v Grantech už nenese, jsou vypsané pod souhrnem. Je-li uznatelná dotace nižší než přiřazené náklady, má posouzení u nákladu méně i jen proto, že se dotace na náklady rozdělila.
+
 ## 117.7 Soupiska dokladů zdroje
 
 Tlačítko **Soupiska dokladů** stáhne XLSX se seznamem dokladů, jejichž náklady zdroj nese. V záložce **Průběžné čerpání** je v detailu zdroje, v záložce **Potvrzené zdroje (J6)** u každého zdroje. Doklady jsou seskupené stejně jako v [soupisce z Účetního deníku](52_Ucetni_denik.md): faktura s více řádky nebo zápisy je jeden doklad a sloupce mají stejný význam. Stáhnout ji může každý, kdo smí číst účetnictví.

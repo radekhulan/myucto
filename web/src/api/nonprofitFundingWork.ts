@@ -52,6 +52,8 @@ export interface FundingWorkGroup {
  net_cents: number; dimension_cents: number; claimed_cents: number; action_cents: number; origin: 'dimension' | 'manual'; later_cents: number; unresolved_cents: number
  exception: FundingManualAmount | null; reasons: Partial<Record<FundingReasonCode, number>> | []; overlap_sources: Array<{ id: number; title: string }>
  lines: Array<{ line_id: number; entry_id: number }>
+ /** Čerpání nákladu v potvrzeném J6, jen když se součet zdroje liší; 0 = v posouzení není. */
+ assessed_cents?: number
 }
 interface FundingWorkLink {
  id: number; source_id: number; line_id: number | null; linked_line_id: number; entry_id: number; account_id: number; account_code: string | null
@@ -59,7 +61,7 @@ interface FundingWorkLink {
  review_reason: string | null; document_no: string | null; line: FundingWorkLine | null; relink_candidates?: FundingWorkLine[]; confirmed_source_key?: string | null
 }
 export type FundingWorkIncome = FundingWorkLink
-export interface FundingWorkAllocation extends FundingWorkLink { line_amount_cents: number; note: string | null; payment_state?: 'paid' | 'partial' | 'unpaid' | null }
+export interface FundingWorkAllocation extends FundingWorkLink { line_amount_cents: number; note: string | null; payment_state?: 'paid' | 'partial' | 'unpaid' | null; assessed_cents?: number }
 export interface FundingWorkHistory { id: number; income_id: number | null; allocation_id: number | null; action: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null; reason: string | null; created_at: string; actor: string | null }
 export interface FundingWorkOverview { period: FundingWorkPeriod; editable: boolean; totals_batch?: number; sources: Array<FundingWorkSource & { totals: FundingWorkTotals; costs_pending?: boolean }> }
 export interface FundingWorkSourceTotals { period_id: number; sources: Array<{ id: number; row_version: number; totals: FundingWorkTotals }> }
@@ -68,8 +70,10 @@ export interface FundingWorkDetail {
  incomes: FundingWorkIncome[]; allocations: FundingWorkAllocation[]; allocations_page: number; allocations_more: boolean
  costs_pending?: boolean; groups?: FundingWorkGroup[]; groups_more?: boolean; history: FundingWorkHistory[]
  /** Čerpání zdroje v posledním potvrzeném posouzení J6; `cents` null = posouzení nejde ověřit. */
- assessed?: { state: 'same' | 'different' | 'outdated'; cents: number | null; expected_cents: number } | null
+ assessed?: { state: 'same' | 'different' | 'outdated'; cents: number | null; expected_cents: number; extra?: FundingAssessedExtra } | null
 }
+/** Náklady, které potvrzené posouzení ze zdroje čerpá a v Grantech u něj nejsou; `rows` jen prvních 50. */
+export interface FundingAssessedExtra { count: number; cents: number; rows: Array<{ line_id: number; date: string; document_no: string | null; account_code: string; description: string | null; cents: number }> }
 export interface FundingWorkChoices {
  providers: Array<{ id: number; label: string }>; providers_more: boolean; activities: Array<{ id: number; label: string }>
  accounts: Array<{ code: string; label: string }>; confirmed_sources: Array<{ key: string; label: string }>

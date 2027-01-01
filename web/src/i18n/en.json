@@ -53687,6 +53687,9 @@
     },
     "work": {
       "assessed": "Taken over into J6",
+      "assessedCost": "{amount} in the confirmed assessment.",
+      "assessedCostNone": "Not in the confirmed assessment.",
+      "assessedExtra": "The assessment also has expenses this source does not carry here ({count}, {amount} in total):",
       "assessed_same": "Matches the confirmed assessment of the period.",
       "assessed_different": "The confirmed assessment has a different amount than the current drawdown ({amount}).",
       "assessed_outdated": "The confirmed assessment is out of date, the accounting has changed since.",

@@ -288,6 +288,20 @@ describe('Funding work panel (#403)', () => {
   expect(row.text().replace(/\s/g, ' ').includes('5 678,00')).toBe(state === 'different')
  })
 
+ it('shows at each cost how the confirmed assessment differs and which costs it has on top', async () => {
+  const flat = (value: string) => value.replace(/\s/g, ' ')
+  const extra = { count: 1, cents: 60000, rows: [{ line_id: 80, date: '2026-03-04', document_no: 'PF-9', account_code: '518', description: 'Synthetic cost', cents: 60000 }] }
+  const rows = [{ ...removed, id: 3, assessed_cents: 0 }, { ...removed, id: 4, assessed_cents: removed.amount_cents }, { ...removed, id: 5, assessed_cents: 12300 }]
+  api.overview.mockResolvedValue(overview([{ ...source, totals }]))
+  api.detail.mockResolvedValue({ ...detail(rows), assessed: { state: 'different', cents: 123400, expected_cents: 567800, extra } })
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.get('[data-allocation="3"] [data-note="assessed"]').text()).toBe(cs.nonprofitFunding.work.assessedCostNone)
+  expect(w.find('[data-allocation="4"] [data-note="assessed"]').exists()).toBe(false)
+  expect(flat(w.get('[data-allocation="5"] [data-note="assessed"]').text())).toContain('123,00')
+  expect(flat(w.get('[data-section="assessed-extra"]').text())).toContain('PF-9 · 518 · Synthetic cost · 600,00')
+ })
+
  it('does not mention J6 for a source without an assessment', async () => {
   api.overview.mockResolvedValue(overview([{ ...source, totals }]))
   const w = mounted(); await flushPromises()

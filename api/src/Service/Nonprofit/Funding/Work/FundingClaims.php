@@ -279,6 +279,12 @@ final class FundingClaims
         })()];
     }
 
+    /** Nákladové nároky jednoho zdroje ve tvaru {@see self::handover()}, bez hlavičky. @param array<string,mixed> $source @return \Generator<int,array<string,mixed>> */
+    public function costs(int $supplier, array $period, array $source, ?FundingDimensionClaims $dimension): \Generator
+    {
+        return $dimension !== null && FundingWorkSources::fromDimensions($source) ? $dimension->claims([$source['id']]) : $this->linkClaims($supplier, $period, $source['id']);
+    }
+
     /** Vazby zdroje ve tvaru nároku {@see FundingDimensionClaims::page()}, se stejným klíčem dokladu jako zdroje z dimenzí. */
     private function linkClaims(int $supplier, array $period, int $source): \Generator
     {

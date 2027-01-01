@@ -50153,6 +50153,9 @@
     },
     "work": {
       "assessed": "Převzato do J6",
+      "assessedCost": "V potvrzeném posouzení {amount}.",
+      "assessedCostNone": "V potvrzeném posouzení není.",
+      "assessedExtra": "V posouzení jsou navíc náklady, které tu zdroj nemá ({count}, celkem {amount}):",
       "assessed_same": "Odpovídá potvrzenému posouzení období.",
       "assessed_different": "Potvrzené posouzení má jinou částku než dnešní čerpání ({amount}).",
       "assessed_outdated": "Potvrzené posouzení není aktuální, účetnictví se od něj změnilo.",

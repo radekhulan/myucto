@@ -62,6 +62,7 @@ final class FundingWorkService
         private readonly FundingService $confirmedUse,
         private readonly FundingAssessmentEvidence $assessments,
         private readonly JournalEntryRepository $journal,
+        private readonly FundingWorkCosts $costs,
     ) {}
 
     // ---------------------------------------------------------------- čtení
@@ -144,6 +145,13 @@ final class FundingWorkService
                 'after' => $r['after_json'] === null ? null : json_decode($r['after_json'], true),
                 'reason' => $r['reason'], 'created_at' => $r['created_at'], 'actor' => $r['actor_name'],
             ], $history->fetchAll(PDO::FETCH_ASSOC));
+            $groups = $dimension === null || $groups === [] ? [] : $this->withOverlaps($supplier, $sourceId, $this->withEntries($supplier, $dimension->page($sourceId, $groups)));
+            $assessed = $costs ? $this->assessed($supplier, $periodRow, $source, $dimension, $incomes, $totals) : null;
+            if (isset($assessed['costs'])) {
+                foreach ($groups as &$group) $group['assessed_cents'] = $assessed['costs'][$group['key']] ?? 0;
+                foreach ($allocations as &$allocation) $allocation['assessed_cents'] = $assessed['costs']['allocation:' . $allocation['id']] ?? 0;
+                unset($group, $allocation, $assessed['costs']);
+            }
             return [
                 'period' => $periodRow,
                 'editable' => !AccountingPeriodStatus::isClosed($periodRow['status']) && $source['status'] === 'active',
@@ -154,32 +162,34 @@ final class FundingWorkService
                 'allocations' => $allocations,
                 'allocations_page' => max(1, $page),
                 'allocations_more' => $more,
-                'groups' => $dimension === null || $groups === [] ? [] : $this->withOverlaps($supplier, $sourceId, $this->withEntries($supplier, $dimension->page($sourceId, $groups))),
+                'groups' => $groups,
                 'groups_more' => count($index) > max(1, $page) * FundingClaims::PAGE,
                 'history' => $rows,
-                'assessed' => $costs ? $this->assessed($supplier, $period, $incomes, $totals) : null,
+                'assessed' => $assessed,
             ];
         });
     }
 
     /**
      * Kolik ze zdroje čerpá poslední potvrzené posouzení J6 období a jestli to sedí s dnešní uznatelnou dotací, nejvýš přijatou
-     * (u zdroje jen s vazbami s vazbami v pořádku). Evidenci nemění.
+     * (u zdroje jen s vazbami s vazbami v pořádku). Liší-li se, přidá částky posouzení po nákladech a náklady navíc. Evidenci nemění.
      *
-     * @param list<array<string,mixed>> $incomes @param array<string,mixed> $totals
-     * @return ?array{state:'same'|'different'|'outdated',cents:?int,expected_cents:int} null = zdroj v potvrzeném posouzení není
+     * @param array<string,mixed> $source @param list<array<string,mixed>> $incomes @param array<string,mixed> $totals
+     * @return ?array{state:'same'|'different'|'outdated',cents:?int,expected_cents:int,costs?:array<string,int>,extra?:array<string,mixed>} null = zdroj v potvrzeném posouzení není
      */
-    private function assessed(int $supplier, int $period, array $incomes, array $totals): ?array
+    private function assessed(int $supplier, array $period, array $source, ?FundingDimensionClaims $dimension, array $incomes, array $totals): ?array
     {
         $expected = max(0, min($totals['received_cents'], ($totals['dimension'] ?? $totals['eligible'] ?? [])['eligible_cents'] ?? $totals['documented_cents']));
         try {
-            $used = $this->assessments->drawdown($supplier, $period, array_map(static fn(array $income): string => 'line:' . $income['linked_line_id'], $incomes));
+            $used = $this->assessments->drawdown($supplier, $period['id'], array_map(static fn(array $income): string => 'line:' . $income['linked_line_id'], $incomes));
         } catch (NonprofitTaxAssessmentException) {
             // Posouzení, které nejde přečíst nebo ověřit, aktuální není; důvod ukáže J6.
             return ['state' => 'outdated', 'cents' => null, 'expected_cents' => $expected];
         }
         if ($used === null) return null;
-        return ['state' => !$used['current'] ? 'outdated' : ($used['cents'] === $expected ? 'same' : 'different'), 'cents' => $used['cents'], 'expected_cents' => $expected];
+        $state = !$used['current'] ? 'outdated' : ($used['cents'] === $expected ? 'same' : 'different');
+        return ['state' => $state, 'cents' => $used['cents'], 'expected_cents' => $expected]
+            + ($state === 'different' ? $this->costs->compare($supplier, $period, $source, $dimension, $used['costs']) : []);
     }
 
     /** Ke skupinám první zápis dokladu v období: číslo, popis a zdroj pro odkaz. @param list<array<string,mixed>> $groups @return list<array<string,mixed>> */

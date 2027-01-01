@@ -13,6 +13,12 @@ export function useFundingMoney() {
  return (cents: number | null | undefined) => cents == null ? '—' : new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'CZK' }).format(cents / 100)
 }
 
+/** Čím se náklad liší v potvrzeném posouzení J6; prázdné = neliší se, nebo se nesrovnává. */
+export function useAssessedNote() {
+ const { t } = useI18n(), money = useFundingMoney()
+ return (assessed: number | undefined, cents: number) => assessed === undefined || assessed === cents ? '' : assessed === 0 ? t('nonprofitFunding.work.assessedCostNone') : t('nonprofitFunding.work.assessedCost', { amount: money(assessed) })
+}
+
 export function amountText(cents: number): string { return (cents / 100).toFixed(2) }
 
 /** Důvody dokladu; prázdný seznam posílá server jako pole. */

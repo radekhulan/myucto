@@ -20,7 +20,7 @@ import {
  type FundingWorkGroup, type FundingWorkIncome, type FundingWorkLine, type FundingWorkManualState, type FundingWorkOverview, type FundingWorkPreview, type FundingWorkSourceInput, type FundingWorkState,
 } from '@/api/nonprofitFundingWork'
 import { fundingCents, fundingCentsOrZero } from './fundingMoney'
-import { amountText, groupDocument, groupReasons, hasShare, reviewCount, useFundingMoney } from './fundingDimensions'
+import { amountText, groupDocument, groupReasons, hasShare, reviewCount, useAssessedNote, useFundingMoney } from './fundingDimensions'
 import { conditionsForm, conditionsInput, type ConditionsForm } from './fundingConditions'
 import { itemsForm, itemsInput, type ItemForm } from './fundingItems'
 import FundingChangePreview from './FundingChangePreview.vue'
@@ -36,6 +36,7 @@ import { errorBox, loudBadge, quietBadge } from '../membership/membershipFormat'
 const props = defineProps<{ supplier: number; canManage: boolean }>()
 const { t } = useI18n()
 const money = useFundingMoney()
+const assessedNote = useAssessedNote()
 const root = ref<HTMLElement | null>(null)
 const periods = ref<AccountingPeriod[]>([]), period = ref(0)
 const overview = ref<FundingWorkOverview | null>(null), detail = ref<FundingWorkDetail | null>(null), selected = ref(0), detailPage = ref(1)
@@ -736,6 +737,8 @@ defineExpose({ reload })
      <FundingEligible v-if="detail.totals.dimension || detail.totals.eligible" :editable="canManage && detailEditable" :source="detail.source" :totals="detail.totals" :busy="busy || costs === 'loading'" @reason="showReason" />
      <p v-if="detail.assessed" class="mt-4 border-t border-neutral-100 pt-3 text-sm" data-section="assessed" :data-state="detail.assessed.state"><span class="text-neutral-500">{{ t('nonprofitFunding.work.assessed') }}</span><span v-if="detail.assessed.cents !== null" class="ml-2 font-mono tabular-nums">{{ money(detail.assessed.cents) }}</span>
       <span class="ml-2" :class="detail.assessed.state === 'same' ? 'text-neutral-600' : 'text-warning-700'">{{ t(`nonprofitFunding.work.assessed_${detail.assessed.state}`, { amount: money(detail.assessed.expected_cents) }) }}</span></p>
+     <div v-if="detail.assessed?.extra?.count" class="mt-2 text-sm text-warning-700" data-section="assessed-extra"><p>{{ t('nonprofitFunding.work.assessedExtra', { count: detail.assessed.extra.count, amount: money(detail.assessed.extra.cents) }) }}</p>
+      <ul class="list-disc pl-5"><li v-for="row in detail.assessed.extra.rows" :key="row.line_id">{{ [formatDate(row.date), row.document_no, row.account_code, row.description].filter(Boolean).join(' · ') }} · <span class="whitespace-nowrap font-mono tabular-nums">{{ money(row.cents) }}</span></li></ul></div>
     </section>
 
     <section :class="card" data-section="work-incomes-card">
@@ -800,6 +803,7 @@ defineExpose({ reload })
            <span v-if="a.note" class="block text-xs text-neutral-500">{{ a.note }}</span>
            <span v-if="a.payment_state" class="block text-xs text-neutral-500">{{ t(`nonprofitFunding.work.payment_${a.payment_state}`) }}</span>
            <span v-if="a.state === 'changed' && a.review_reason" class="block text-xs text-warning-700" data-reason="review">{{ t(`nonprofitFunding.work.reason_${a.review_reason}`) }}</span>
+           <span v-if="assessedNote(a.assessed_cents, a.amount_cents)" class="block text-xs text-neutral-600" data-note="assessed">{{ assessedNote(a.assessed_cents, a.amount_cents) }}</span>
            <span v-if="a.confirmed_source_key" class="block text-xs text-warning-700" data-warning="confirmed">{{ t('nonprofitFunding.work.costInConfirmed') }}</span>
           </td>
           <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono font-medium tabular-nums">{{ money(a.amount_cents) }}</td>
@@ -818,6 +822,7 @@ defineExpose({ reload })
         <p v-if="a.note" class="text-xs text-neutral-500">{{ a.note }}</p>
         <p v-if="a.payment_state" class="text-xs text-neutral-500">{{ t(`nonprofitFunding.work.payment_${a.payment_state}`) }}</p>
         <p v-if="a.state === 'changed' && a.review_reason" class="text-xs text-warning-700">{{ t(`nonprofitFunding.work.reason_${a.review_reason}`) }}</p>
+        <p v-if="assessedNote(a.assessed_cents, a.amount_cents)" class="text-xs text-neutral-600" data-note="assessed">{{ assessedNote(a.assessed_cents, a.amount_cents) }}</p>
         <p v-if="a.confirmed_source_key" class="text-xs text-warning-700">{{ t('nonprofitFunding.work.costInConfirmed') }}</p>
         <div v-if="rowActions(a, false).length" class="flex flex-wrap gap-2"><button v-for="b in rowActions(a, false)" :key="b.key" type="button" :class="[b.cls, 'whitespace-nowrap']" :disabled="busy" @click="b.run"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS[b.icon]" /></svg>{{ b.label }}</button></div>
        </li>

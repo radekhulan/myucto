@@ -113,9 +113,43 @@ final class J6FundingTakeoverTest extends TestCase
         $this->confirmed($plan);
         self::assertSame(['state' => 'same', 'cents' => 4700000, 'expected_cents' => 4700000], $assessed());
         $this->share($source, '50');
-        self::assertSame(['state' => 'different', 'cents' => 4700000, 'expected_cents' => 4000000], $assessed());
+        $extra = ['count' => 0, 'cents' => 0, 'rows' => []];
+        self::assertSame(['state' => 'different', 'cents' => 4700000, 'expected_cents' => 4000000, 'extra' => $extra], $assessed());
         $this->post([['602', 100]]);
         self::assertSame('outdated', $assessed()['state']);
+    /** Liší-li se součet, detail ukáže částku posouzení u každého nákladu a náklad, který zdroj v Grantech už nenese. */
+    public function testSourceDetailShowsWhichCostsDiffer(): void
+    {
+        $lines = [];
+        foreach ([10000, 6000, 4000] as $amount) $lines[] = $this->post([['518', $amount]], $this->purchase())[0];
+        $source = $this->source([], false);
+        $detail = fn (): array => $this->work()->detail($this->supplier, $this->period, $source);
+        $this->work()->allocate($this->supplier, $this->period, $source, [['line_id' => $lines[0], 'amount_cents' => 1000000], ['line_id' => $lines[1], 'amount_cents' => 600000]], $this->actor);
+        $this->grant($source, 50000);
+        $this->confirmed($this->plan([$source]));
+        self::assertSame('same', $detail()['assessed']['state']);
+        self::assertArrayNotHasKey('assessed_cents', $detail()['allocations'][0]);
+
+        $gone = array_column($detail()['allocations'], null, 'linked_line_id')[$lines[1]];
+        $this->work()->removeAllocation($this->supplier, $this->period, $gone['id'], $gone['row_version'], 'Synthetic change', $this->actor);
+        $this->work()->allocate($this->supplier, $this->period, $source, [['line_id' => $lines[2], 'amount_cents' => 300000]], $this->actor);
+        $after = $detail();
+        self::assertSame([$lines[0] => 1000000, $lines[2] => 0], array_column($after['allocations'], 'assessed_cents', 'linked_line_id'));
+        self::assertSame(['different', 1, 600000, [[$lines[1], '518', 600000]]], [$after['assessed']['state'], $after['assessed']['extra']['count'], $after['assessed']['extra']['cents'],
+            array_map(static fn (array $row): array => [$row['line_id'], $row['account_code'], $row['cents']], $after['assessed']['extra']['rows'])]);
+    }
+
+    /** U zdroje z dimenzí je částka posouzení u dokladu a účtu. */
+    public function testDimensionDetailShowsWhichCostsDiffer(): void
+    {
+        [$source] = $this->example(30000);
+        $this->grant($source, 60000);
+        $this->confirmed($this->plan([$source]));
+        $this->share($source, '50');
+        $groups = $this->work()->detail($this->supplier, $this->period, $source)['groups'];
+        self::assertSame([[1200000, 1028571], [900000, 771429], [2000000, 2000000], [900000, 900000], [0, 0]], array_map(static fn (array $group): array => [$group['claimed_cents'], $group['assessed_cents']], $groups));
+    }
+
     /** Ruční zdroj, jehož náklad byl přeúčtován: převzetí vazbu na stornovaný řádek vynechá a po navázání na nový řádek převezme nový. */
     public function testRepostedCostOfManualSourceIsTakenAfterRelink(): void
     {
