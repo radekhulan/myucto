@@ -65224,7 +65224,18 @@ components:
           items:
             type: object
             properties:
-              code: { type: string, enum: [transactions_skipped_as_duplicate, transactions_skipped_as_migrated, processing_failed, imported_balances_rebased, imported_balances_rebase_held, imported_balances_rebase_mixed] }
+              code: { type: string, enum: [transactions_skipped_as_duplicate, transactions_skipped_as_migrated, processing_failed, imported_balances_rebased, imported_balances_rebase_held, imported_balances_rebase_mixed, booking_dates_corrected, booking_date_held] }
+              items:
+                type: array
+                description: Pohyby, jejichž datum banka uvádí jinak (`booking_dates_corrected` opraveno, `booking_date_held` opravit nešlo).
+                items:
+                  type: object
+                  properties:
+                    amount: { type: number }
+                    currency: { type: string }
+                    from: { type: string, format: date }
+                    to: { type: string, format: date }
+              reason: { type: string, description: Proč datum pohybu zůstalo beze změny. }
               message: { type: string }
               error: { type: string, description: "Jen u `processing_failed`: text chyby, kterou zpracování skončilo." }
               parsed: { type: integer }

@@ -631,6 +631,13 @@ async function onFileSelected(e: Event) {
       for (const w of r.warnings ?? []) {
         if (w.code === 'transactions_skipped_as_duplicate') skippedDuplicateCount += w.skipped ?? 0
         if (w.code === 'transactions_skipped_as_migrated') skippedMigratedCount += w.skipped ?? 0
+        if (w.code === 'booking_dates_corrected' || w.code === 'booking_date_held') {
+          const items = (w.items ?? []).map(i => t('bank.warning.booking_date_item', {
+            amount: formatMoney(i.amount, i.currency), from: formatDate(i.from), to: formatDate(i.to),
+          })).join(', ')
+          if (w.code === 'booking_dates_corrected') toast.info(t('bank.warning.booking_dates_corrected', { items }))
+          else toast.warning(t('bank.warning.booking_date_held', { items, reason: w.reason ?? '' }))
+        }
       }
       if (r.processing_failed) processingFailedCount++
     }

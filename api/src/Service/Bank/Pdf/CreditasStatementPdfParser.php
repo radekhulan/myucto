@@ -26,6 +26,16 @@ use Psr\Log\LoggerInterface;
  */
 final class CreditasStatementPdfParser implements BankStatementPdfParserInterface
 {
+    /** Opakované záhlaví tabulky a patička stránky nového vzhledu. */
+    private const CURRENT_SKIP_LINES = [
+        '/^(?:Datum zaúčtování|Datum valuty|Transakce|Reference|Název protiúčtu|Protiúčet|Identifikace protistrany|Detail transakce|Částka původní)$/u',
+        '/^Identifikace transakce\h+Částka transakce$/u',
+        '/^Banka CREDITAS a\.s\.,/u',
+        '/^OR:\h/u',
+        '/^Volejte zdarma/u',
+        '/^CSTM-ACC-/u',
+    ];
+
     private const SKIP_LINE_PATTERNS = [
         '/^VÝPIS Z BĚŽNÉHO ÚČTU$/u',
         '/^CURRENT ACCOUNT STATEMENT$/u',
@@ -75,8 +85,23 @@ final class CreditasStatementPdfParser implements BankStatementPdfParserInterfac
         'SAVINGS ACCOUNT STATEMENT',
     ];
 
+    /** Nadpis výpisu z nového bankovnictví (od prosince 2026), společný běžnému i spořicímu účtu. */
+    private const CURRENT_TITLE = 'VÝPIS Z ÚČTU';
+
+    private static function isCurrentLayout(string $text): bool
+    {
+        // Nadpis je obecný, ostatní banky ho mají také, a „Banka CREDITAS" může být
+        // protistrana. Rozhoduje BIC vlastního účtu a patička banky.
+        return preg_match('/^' . self::CURRENT_TITLE . '\h*$/mu', $text) === 1
+            && str_contains($text, 'CTASCZ22') && str_contains($text, 'Banka CREDITAS a.s.,')
+            && str_contains($text, 'Datum zaúčtování');
+    }
+
     public function supports(string $text): bool
     {
+        if (self::isCurrentLayout($text)) {
+            return true;
+        }
         // Creditas umí vygenerovat výpis i anglicky (uživatel má EN jako preferovaný
         // jazyk internetbankingu) — nadpis i labely hlavičky se pak přeloží, patička
         // (Banka CREDITAS a.s. / IČO / creditas.cz) zůstává vždy česky. Spořicí účet
@@ -135,7 +160,7 @@ final class CreditasStatementPdfParser implements BankStatementPdfParserInterfac
         }
         $accountNumber = $m[1];
 
-        if (!preg_match('/(?:Období výpisu|Statement period):\s*\d{1,2}\.\d{1,2}\.\d{4}\s*-\s*(\d{1,2}\.\d{1,2}\.\d{4})/u', $text, $m)) {
+        if (!preg_match('/(?:Období výpisu|Statement period):\s*\d{1,2}\.\h?\d{1,2}\.\h?\d{4}\s*-\s*(\d{1,2}\.\h?\d{1,2}\.\h?\d{4})/u', $text, $m)) {
             throw new \RuntimeException('Creditas PDF: chybí "Období výpisu:" v hlavičce.');
         }
         $statementDate = $this->parseDateCz($m[1]) ?? date('Y-m-d');
@@ -179,6 +204,9 @@ final class CreditasStatementPdfParser implements BankStatementPdfParserInterfac
      */
     public function parseTransactionsFromText(string $text): array
     {
+        if (self::isCurrentLayout($text)) {
+            return $this->parseCurrentLayout($text);
+        }
         $lines = preg_split('/\r\n|\n|\r/', $text) ?: [];
 
         // Zpracovávat začneme až ZA prvním sloupcovým záhlavím tabulky ("Částka v CZK")
@@ -211,6 +239,126 @@ final class CreditasStatementPdfParser implements BankStatementPdfParserInterfac
             $row = $this->parseSlice($slice);
             if ($row !== null) $rows[] = $row;
         }
+        return $rows;
+    }
+
+    /**
+     * Nové bankovnictví: buňky jsou na samostatných řádcích a pohyby dělí prázdný řádek.
+     *
+     *   datum zaúčtování [typ] / datum valuty (jen liší-li se) / typ / reference /
+     *   název protiúčtu / protiúčet / detail a symboly / [identifikace TAB] částka / původní částka
+     *
+     * @return list<array<string,mixed>>
+     */
+    private function parseCurrentLayout(string $text): array
+    {
+        $date = '\d{1,2}\.\h?\d{1,2}\.\h?\d{4}';
+        $money = '-?\d{1,3}(?:\h\d{3})*,\d{2}\h[A-Z]{3}';
+        $currency = preg_match('/Měna:\s*([A-Z]{3})/u', $text, $m) === 1 ? $m[1] : 'CZK';
+        $start = mb_strpos($text, 'Částka původní');
+        if ($start === false) {
+            return [];
+        }
+        $slices = [[]];
+        foreach (preg_split('/\r\n|\n|\r/', mb_substr($text, $start)) ?: [] as $raw) {
+            $line = trim(str_replace("\u{00A0}", ' ', $raw), " \r\n");
+            if ($line === '') {
+                $slices[] = [];
+                continue;
+            }
+            foreach (self::CURRENT_SKIP_LINES as $pattern) {
+                if (preg_match($pattern, $line) === 1) continue 2;
+            }
+            $slices[array_key_last($slices)][] = $line;
+        }
+        // Pohyb rozdělený koncem stránky pokračuje úsekem, který nezačíná datem.
+        $blocks = [];
+        foreach (array_filter($slices) as $slice) {
+            $last = array_key_last($blocks);
+            if (preg_match("/^{$date}(?:\h|$)/u", $slice[0]) === 1) {
+                $blocks[] = $slice;
+            } elseif ($last !== null && preg_grep("/(?:^|\t){$money}$/u", $blocks[$last]) === []) {
+                array_push($blocks[$last], ...$slice);
+            }
+        }
+
+        $rows = [];
+        foreach ($blocks as $block) {
+            preg_match("/^({$date})\h*(.*)$/u", array_shift($block), $m);
+            $postedAt = $this->parseDateCz($m[1]);
+            $type = trim($m[2]) === '' ? [] : [trim($m[2])];
+            if ($type === [] && preg_match("/^{$date}$/u", $block[0] ?? '') === 1) {
+                array_shift($block); // datum valuty
+            }
+            while ($block !== [] && preg_match('/^(?:\d{6,}|\d{3}[A-Z0-9]{8,})$/D', $block[0]) !== 1
+                && preg_match("/(?:^|\t){$money}$/u", $block[0]) !== 1) {
+                $type[] = array_shift($block);
+            }
+            $reference = preg_match('/^[A-Z0-9]+$/D', $block[0] ?? '') === 1 ? array_shift($block) : null;
+
+            $amounts = [];
+            $symbols = ['VS' => null, 'KS' => null, 'SS' => null];
+            $account = $bank = $card = null;
+            $texts = [];
+            $details = [];
+            // Symbol může stát i za protiúčtem na témže řádku.
+            $cells = array_merge(...array_map(static fn (string $line): array =>
+                preg_split('/\h+(?=(?:VS|KS|SS):)/u', $line) ?: [$line], $block ?: ['']));
+            foreach ($cells as $line) {
+                if (preg_match("/^(?:(.*)\t)?({$money})$/u", $line, $am) === 1) {
+                    $amounts[] = [$this->num(mb_substr($am[2], 0, -4)), mb_substr($am[2], -3)];
+                    $line = trim($am[1]);
+                }
+                $line = trim(str_replace("\t", ' ', $line));
+                if ($line === '') continue;
+                if (preg_match('/^(VS|KS|SS):\h*(\S*)$/u', $line, $sm) === 1) {
+                    $symbols[$sm[1]] = ltrim($sm[2], '0') ?: null;
+                } elseif (preg_match('/^(\d{6})\*+(\d{4})$/D', $line, $cm) === 1) {
+                    $card = $cm[2];
+                } elseif ($account === null && preg_match('#^((?:\d{1,6}-)?\d{2,10})/(\d{4})(?:\h+(.+))?$#Du', $line, $acm) === 1) {
+                    [$account, $bank] = [$acm[1], $acm[2]];
+                    if (isset($acm[3])) $texts[] = $acm[3]; // inkaso: jméno za číslem účtu
+                } elseif (preg_match('/^(?:PM\d{6,}|\d{6,16})$/D', $line) === 1 && $line !== '' && $account === null && $texts === []) {
+                    continue; // vlastní účet u úroku
+                } elseif (preg_match('/^PM\d{6,}$/D', $line) === 1) {
+                    continue; // identifikace převodu
+                } elseif ($account === null) {
+                    $texts[] = $line;
+                } else {
+                    $details[] = $line;
+                }
+            }
+            if ($postedAt === null || $amounts === []) {
+                $this->logger->warning('Creditas PDF parser: transakce bez rozpoznané částky, přeskočeno');
+                continue;
+            }
+            // Poslední částka v jiné měně je původní částka nákupu, před ní stojí částka na účtu.
+            $original = count($amounts) > 1 && $amounts[array_key_last($amounts)][1] !== $currency ? array_pop($amounts) : null;
+            $amount = $amounts[array_key_last($amounts)][0];
+            // U karty protiúčet chybí: první řádek je obchodník, zbytek detail.
+            if ($account === null && $texts !== []) {
+                $details = array_slice($texts, 1);
+                $texts = [$texts[0]];
+            }
+            $typeText = implode(' ', $type);
+            $name = $texts === [] ? null : mb_substr(implode(' ', $texts), 0, 190);
+            // Typ je popisem jen tehdy, když něco říká (úrok, převod); „domácí platba" ne.
+            $description = $details !== [] ? implode(' ', $details) : (str_contains($typeText, 'platba') ? '' : $typeText);
+            $rows[] = [
+                'posted_at'            => $postedAt,
+                'amount'               => round($amount, 2),
+                'variable_symbol'      => $symbols['VS'],
+                'constant_symbol'      => $symbols['KS'],
+                'specific_symbol'      => $symbols['SS'],
+                'counterparty_account' => $account,
+                'counterparty_bank'    => $bank,
+                'counterparty_name'    => $name,
+                'description'          => $description === '' ? null : mb_substr($description, 0, 255),
+                'bank_ref'             => $reference,
+            ] + ($card === null ? [] : ['card_last4' => $card])
+              + ($original === null ? [] : ['original_amount' => $original[0], 'original_currency' => $original[1]]);
+        }
+
         return $rows;
     }
 
@@ -353,7 +501,7 @@ final class CreditasStatementPdfParser implements BankStatementPdfParserInterfac
     /** "1.9.2025" → "2025-09-01", nebo null když formát nesedí. */
     private function parseDateCz(string $d): ?string
     {
-        if (!preg_match('/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/', $d, $m)) return null;
+        if (!preg_match('/^(\d{1,2})\.\h?(\d{1,2})\.\h?(\d{4})$/u', $d, $m)) return null;
         $day = (int) $m[1]; $month = (int) $m[2]; $year = (int) $m[3];
         if ($month < 1 || $month > 12 || $day < 1 || $day > 31) return null;
         return sprintf('%04d-%02d-%02d', $year, $month, $day);

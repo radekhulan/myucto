@@ -16,11 +16,11 @@ final class AuthoritativeTransactionReconciler
         return in_array($source, ['gpc', 'bank_api'], true);
     }
 
-    public function candidates(array $transactions, int $supplierId, string $account, string $bank, string $currency, string $source, array $confirmations = [], array $fingerprints = [], array $fingerprintCandidates = []): array
+    public function candidates(array $transactions, int $supplierId, string $account, string $bank, string $currency, string $source, array $confirmations = [], array $fingerprints = [], array $fingerprintCandidates = [], array $aligned = []): array
     {
-        if ($transactions === [] || $supplierId <= 0 || !self::coversSource($source)) return [];
+        if ($transactions === [] || $supplierId <= 0 || !self::coversSource($source)) return $aligned;
         $accountKey = self::account($account, $bank);
-        if ($accountKey === null || $currency === '') return [];
+        if ($accountKey === null || $currency === '') return $aligned;
         $dates = array_column($transactions, 'posted_at');
         // Výpisy převzaté z jiného programu (source 'import') nesou tytéž pohyby banky,
         // jen s referencí podle dokladu původního programu. Bez nich by stažení z banky
@@ -41,7 +41,8 @@ final class AuthoritativeTransactionReconciler
             $byDateAmount[self::dateAmount($row)][] = $row;
             $byId[(int) $row['id']] = $row;
         }
-        $known = [];
+        // Pohyby, které podle data zaúčtování přiřadil BookingDateAligner.
+        $known = $aligned;
         if ($fingerprints !== []) {
             $alias = $this->pdo->prepare(
                 'SELECT DISTINCT link.bank_transaction_id FROM bank_transaction_imports link
@@ -49,6 +50,7 @@ final class AuthoritativeTransactionReconciler
                  WHERE link.import_fingerprint = ? AND imported.supplier_id = ? AND imported.source = ?'
             );
             foreach ($fingerprints as $index => $fingerprint) {
+                if (isset($known[$index])) continue;
                 $ids = [];
                 foreach ($fingerprintCandidates[$index] ?? [$fingerprint] as $candidate) {
                     $alias->execute([$candidate, $supplierId, $source]);
@@ -249,7 +251,9 @@ final class AuthoritativeTransactionReconciler
         $descriptionA = self::descriptionParts((string) ($a['description'] ?? ''));
         $descriptionB = self::descriptionParts((string) ($b['description'] ?? ''));
         return isset($descriptionA[0], $descriptionB[0])
-            && (in_array($descriptionA[0], $descriptionB, true) || in_array($descriptionB[0], $descriptionA, true));
+            && (in_array($descriptionA[0], $descriptionB, true) || in_array($descriptionB[0], $descriptionA, true)
+                // GPC zkracuje text na 20 znaků, jiný zdroj nese celý.
+                || str_starts_with($descriptionA[0], $descriptionB[0]) || str_starts_with($descriptionB[0], $descriptionA[0]));
     }
 
     private static function descriptionParts(string $description): array

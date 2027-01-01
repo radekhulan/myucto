@@ -244,6 +244,7 @@ final class StatementImporter
      */
     public function importParsedPdf(array $parsed, string $pdfBytes, string $fileName, ?int $userId, ?int $currencyId = null, ?int $supplierId = null, ?array $ignoreDecision = null): array
     {
+        [$parsed, $dateWarnings] = $this->alignPdfBookingDates($parsed, $currencyId, $supplierId, $userId);
         $alreadyRecorded = $this->statementAlreadyCoveringPdf($parsed, $currencyId, $supplierId);
         if ($alreadyRecorded !== null) {
             return [
@@ -254,7 +255,7 @@ final class StatementImporter
                 'ignored_transferred' => 0,
                 'parsed_transactions' => count($parsed['transactions']),
                 'skipped_duplicates' => count($parsed['transactions']),
-                'warnings' => [],
+                'warnings' => $dateWarnings,
             ];
         }
         // Denní výpis („výpis při pohybu") se v přehledu nezobrazuje samostatně —
@@ -270,6 +271,70 @@ final class StatementImporter
             }
         }
         return $this->persist($parsed, $pdfBytes, $fileName, $userId, $currencyId, 'pdf', false, null, [], $supplierId);
+    }
+
+    /**
+     * Opraví data a doplní popisy pohybů z API podle PDF výpisu. Pohyb, jehož datum opravit
+     * nejde (uzavřené období), dostane ve vráceném výpisu datum z evidence, aby ho import
+     * poznal a nezaložil podruhé.
+     *
+     * @param array{header:array,transactions:list<array>} $parsed
+     * @return array{0:array{header:array,transactions:list<array>},1:list<array{code:string,message:string}>}
+     */
+    public function alignPdfBookingDates(array $parsed, ?int $currencyId, ?int $supplierId, ?int $userId): array
+    {
+        $accountNumber = (string) ($parsed['header']['account_number'] ?? '');
+        $account = $currencyId !== null ? $this->loadCurrencyById($currencyId) : $this->lookupAccount($accountNumber);
+        $owner = $supplierId ?? (int) ($account['supplier_id'] ?? 0);
+        $pdo = $this->db->pdo();
+        if ($parsed['transactions'] === [] || $owner <= 0 || $accountNumber === '' || empty($account['code']) || $pdo->inTransaction()
+            || $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql') {
+            return [$parsed, []];
+        }
+        $name = \MyInvoice\Infrastructure\Database\NamedLockName::for($this->db, 'bank-import', (string) $owner);
+        $lock = $pdo->prepare('SELECT GET_LOCK(?, 30)');
+        $lock->execute([$name]);
+        if ((int) $lock->fetchColumn() !== 1) throw new \RuntimeException('Probíhá jiný import bankovních pohybů této firmy. Opakujte načtení později.');
+        try {
+            $pdo->beginTransaction();
+            $alignment = (new BookingDateAligner($pdo, $this->bankPosting))->align(
+                $parsed['transactions'], $owner, $accountNumber, (string) ($account['bank_code'] ?? ''), (string) $account['code'], 'pdf', $userId,
+            );
+            foreach ($alignment['held'] as $index => $held) {
+                $parsed['transactions'][$index]['posted_at'] = $held['from'];
+            }
+            (new StatementDetailFill($pdo))->fillByDateAndAmount($parsed['transactions'], $owner, $accountNumber);
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        } finally {
+            $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$name]);
+        }
+
+        return [$parsed, self::bookingDateWarnings($alignment)];
+    }
+
+    /** @return list<array{code:string,message:string,items:list<array<string,mixed>>,reason?:string}> */
+    private static function bookingDateWarnings(array $alignment): array
+    {
+        $describe = static fn (array $change): string => number_format($change['amount'], 2, ',', ' ') . ' ' . ($change['currency'] === 'CZK' ? 'Kč' : $change['currency']);
+        $day = static fn (string $date): string => date('j. n. Y', (int) strtotime($date));
+        $item = static fn (array $change): array => array_intersect_key($change, array_flip(['amount', 'currency', 'from', 'to']));
+        $warnings = [];
+        if ($alignment['moved'] !== []) {
+            $warnings[] = ['code' => 'booking_dates_corrected', 'message' => 'Datum pohybu opraveno podle banky, včetně zápisu v deníku: '
+                . implode('; ', array_map(static fn (array $c): string => $describe($c) . ' z ' . $day($c['from']) . ' na ' . $day($c['to']), $alignment['moved'])) . '.',
+                'items' => array_map($item, $alignment['moved'])];
+        }
+        foreach ($alignment['held'] as $change) {
+            $warnings[] = ['code' => 'booking_date_held', 'message' => sprintf(
+                'Pohyb %s banka zaúčtovala k %s, v evidenci zůstává k %s. %s',
+                $describe($change), $day($change['to']), $day($change['from']), $change['reason'],
+            ), 'items' => [$item($change)], 'reason' => $change['reason']];
+        }
+
+        return $warnings;
     }
 
     /**
@@ -442,13 +507,18 @@ final class StatementImporter
 
         $identities = $this->transactionIdentities($parsed['transactions'], (string) $h['account_number'], $accountBankCode, $accountCurrency, $statementCurrency, $statementSupplierId);
 
+        $alignment = $deferProcessing && $statementSupplierId !== null && AuthoritativeTransactionReconciler::coversSource($source)
+            ? (new BookingDateAligner($pdo, $this->bankPosting))->align(
+                $parsed['transactions'], $statementSupplierId, (string) $h['account_number'],
+                (string) $accountBankCode, (string) $statementCurrency, $source, $userId,
+            ) : ['matches' => [], 'moved' => [], 'held' => []];
         $crossSourceReconciled = $deferProcessing && $statementSupplierId !== null && AuthoritativeTransactionReconciler::coversSource($source);
         $crossSource = $crossSourceReconciled
             ? (new AuthoritativeTransactionReconciler($pdo))->candidates(
                 $parsed['transactions'], $statementSupplierId, (string) $h['account_number'],
                 (string) $accountBankCode, (string) $statementCurrency, $source,
                 $reconciliationConfirmations, array_column($identities, 'fingerprint'),
-                array_column($identities, 'candidates'),
+                array_column($identities, 'candidates'), $alignment['matches'],
             ) : [];
 
         // Evidované pohyby a převzaté otisky pro všechny kandidáty souboru se načtou
@@ -557,6 +627,7 @@ final class StatementImporter
             'UPDATE bank_transactions SET original_amount = ?, original_currency = ?
               WHERE id = ? AND original_amount IS NULL'
         );
+        $details = new StatementDetailFill($pdo);
         foreach ($parsed['transactions'] as $index => $tx) {
             if (!isset($tx['original_amount'])) {
                 $tx += OriginalAmountText::fromDescription(
@@ -585,6 +656,7 @@ final class StatementImporter
             }
             if ($duplicateId !== false) {
                 $this->fillOriginal($fillOriginal, (int) $duplicateId, $tx);
+                $details->fill((int) $duplicateId, $tx);
                 $touched->linked((int) $duplicateId);
                 if (!$this->isRepeatedDownload($ownFingerprint, $aliasMap, (int) $duplicateId, $fingerprint)) {
                     $this->linkImport($linkImport, $aliasMap, $statementId, (int) $duplicateId, $fingerprint);
@@ -596,6 +668,7 @@ final class StatementImporter
                 $duplicateId = $storedIds[$candidate] ?? false;
                 if ($duplicateId !== false) {
                     $this->fillOriginal($fillOriginal, (int) $duplicateId, $tx);
+                    $details->fill((int) $duplicateId, $tx);
                     $touched->linked((int) $duplicateId);
                     $alreadyStored = true;
                     break;
@@ -671,7 +744,7 @@ final class StatementImporter
         // tohle skrývalo tichou ztrátu dat, protože jediný způsob, jak si toho všimnout,
         // bylo ručně přepočítat 075 řádky proti databázi.
         $parsedCount = count($parsed['transactions']);
-        $warnings = [];
+        $warnings = self::bookingDateWarnings($alignment);
         if ($skipped > 0) {
             $warnings[] = [
                 'code'     => 'transactions_skipped_as_duplicate',

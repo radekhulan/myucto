@@ -45,6 +45,24 @@ final class CreditasTransactionParserTest extends TestCase
         self::assertSame('Synthetic invoice', $parsed['transactions'][0]['description']);
     }
 
+    /** Úrok nese v effectiveDate datum valuty, den zaúčtování je v druhém datu (i s příponou Z). */
+    public function testInterestUsesBookingDateAndHasDescription(): void
+    {
+        $raw = [
+            'transactionId' => 'TX-INTEREST', 'category' => 'OTHER', 'type' => 'CREDIT', 'code' => 'UC2',
+            'amount' => ['value' => '12.34', 'currency' => 'CZK'],
+            'effectiveDate' => '2027-01-01', 'cardAuthorizationDate' => '2026-12-31Z',
+        ];
+        $parse = static fn (array $over): array => (new CreditasTransactionParser())->parse([$over + $raw], '1000000005', '2027-01-01')['transactions'][0];
+
+        self::assertSame(['2026-12-31', 'Úrok'], [$parse([])['posted_at'], $parse([])['description']]);
+        self::assertSame('2027-01-01', $parse(['cardAuthorizationDate' => '2027-01-01'])['posted_at']);
+        self::assertSame('2027-01-01', $parse(['cardAuthorizationDate' => '2026-11-30'])['posted_at'], 'Vzdálené datum není den zaúčtování.');
+        self::assertSame('Úrok z kreditního zůstatku', $parse(['remittanceInfo' => 'Úrok z kreditního zůstatku'])['description']);
+        $card = $parse(['category' => 'CARD', 'code' => '205']);
+        self::assertSame(['2027-01-01', null], [$card['posted_at'], $card['description']], 'Platba kartou si datum zaúčtování nechává.');
+    }
+
     public function testKeepsShortBankReferenceAndAppliesCreditSign(): void
     {
         $raw = [

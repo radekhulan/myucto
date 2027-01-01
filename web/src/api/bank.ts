@@ -472,8 +472,10 @@ export interface BankTransactionsParams {
  */
 export interface ImportWarning {
   code: 'transactions_skipped_as_duplicate' | 'transactions_skipped_as_migrated' | 'processing_failed' | 'imported_balances_rebased'
-    | 'imported_balances_rebase_held' | 'imported_balances_rebase_mixed'
+    | 'imported_balances_rebase_held' | 'imported_balances_rebase_mixed' | 'booking_dates_corrected' | 'booking_date_held'
   message?: string
+  items?: { amount: number; currency: string; from: string; to: string }[]
+  reason?: string
   error?: string
   parsed?: number
   inserted?: number

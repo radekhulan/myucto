@@ -370,4 +370,117 @@ final class CreditasStatementPdfParserTest extends TestCase
         $result = $this->parser()->parse('%PDF-fake', $text);
         self::assertCount(1, $result['transactions']);
     }
+
+    /** Vzhled výpisu z nového bankovnictví, text tak, jak ho vrací čtečka PDF (vymyšlené údaje). */
+    private const CURRENT_LAYOUT = <<<TXT
+        Banka CREDITAS a.s., Sokolovská 675/9, Karlín, 186 00 Praha 8
+        CSTM-ACC-261111 | strana 1 / 2
+        Připsáno:\t1 023,45 CZK
+        Odepsáno:\t-623,45 CZK
+        Počáteční zůstatek:\t10 000,00 CZK
+        Konečný zůstatek:\t10 400,00 CZK
+        Název produktu: Běžný účet
+        Měna:\tCZK
+        BIC:\tCTASCZ22
+        Číslo účtu: 1234567890/2250
+        Období výpisu: 1. 12. 2026 - 31. 12. 2026
+        Číslo výpisu: 12
+
+        VÝPIS Z ÚČTU
+
+        Datum zaúčtování
+        Datum valuty
+        Transakce
+        Reference
+        Název protiúčtu
+        Protiúčet
+        Identifikace protistrany
+        Detail transakce
+        Identifikace transakce\tČástka transakce
+        Částka původní
+        1. 12. 2026 okamžitá domácí platba
+        4151000001
+        Syntetická odběratelka
+        s dlouhým názvem
+        107-1000000005/0100
+        Faktura 2099001
+        VS: 2099001
+        KS: 308
+        1 000,00 CZK
+
+        2. 12. 2026
+        1. 12. 2026
+        platba kartou
+        111C20526000TEST
+        TESTOVACI OBCHOD
+        Dublin, IE
+        kurz 25,00 CZK/EUR
+        535499******1234\t-250,00 CZK
+        -10,00 EUR
+
+        Banka CREDITAS a.s., Sokolovská 675/9, Karlín, 186 00 Praha 8
+        CSTM-ACC-261111 | strana 2 / 2
+        Datum zaúčtování
+        Datum valuty
+        Transakce
+        Reference
+        Název protiúčtu
+        Protiúčet
+        Identifikace protistrany
+        Detail transakce
+        Identifikace transakce\tČástka transakce
+        Částka původní
+        7. 12. 2026 domácí platba
+        111PPD1260000001
+        713-0000000019/0710 VS: 2099002
+        SS: 0
+        KS: 1148
+        PM01250000001
+        -300,00 CZK
+
+        9. 12. 2026 Inkaso
+        111PCD0260000002
+        1000000013/5500 DODAVATEL
+        VS: 2099003
+        273400000\t-73,45 CZK
+
+        31. 12. 2026
+        1. 1. 2027
+        Úrok z kreditního zůstatku na
+        účtu
+        111IS03CZK000001
+        1234567890\t23,45 CZK
+
+        Tento výpis je zároveň informací o zůstatku na Vašem účtu k 31. 12. 2026.
+        TXT;
+
+    public function testCurrentLayoutUsesBookingDateAndReadsAllFields(): void
+    {
+        $text = (string) preg_replace('/^        /m', '', self::CURRENT_LAYOUT);
+        $parser = $this->parser();
+
+        self::assertTrue($parser->supports($text));
+        $parsed = $parser->parse('', $text);
+
+        self::assertSame(['1234567890', '2026-12-31', '12', 10000.0, 10400.0], [
+            $parsed['header']['account_number'], $parsed['header']['statement_date'], $parsed['header']['statement_number'],
+            $parsed['header']['prev_balance'], $parsed['header']['curr_balance'],
+        ]);
+        $fields = static fn (array $tx): array => [$tx['posted_at'], $tx['amount'], $tx['counterparty_account'], $tx['counterparty_name'], $tx['variable_symbol'], $tx['description'], $tx['bank_ref']];
+        self::assertSame([
+            ['2026-12-01', 1000.0, '107-1000000005', 'Syntetická odběratelka s dlouhým názvem', '2099001', 'Faktura 2099001', '4151000001'],
+            ['2026-12-02', -250.0, null, 'TESTOVACI OBCHOD', null, 'Dublin, IE kurz 25,00 CZK/EUR', '111C20526000TEST'],
+            ['2026-12-07', -300.0, '713-0000000019', null, '2099002', null, '111PPD1260000001'],
+            ['2026-12-09', -73.45, '1000000013', 'DODAVATEL', '2099003', '273400000', '111PCD0260000002'],
+            ['2026-12-31', 23.45, null, null, null, 'Úrok z kreditního zůstatku na účtu', '111IS03CZK000001'],
+        ], array_map($fields, $parsed['transactions']));
+        self::assertSame(['1234', -10.0, 'EUR'], [
+            $parsed['transactions'][1]['card_last4'], $parsed['transactions'][1]['original_amount'], $parsed['transactions'][1]['original_currency'],
+        ]);
+    }
+
+    public function testStatementOfOtherBankWithSameTitleIsNotClaimed(): void
+    {
+        self::assertFalse($this->parser()->supports("VÝPIS Z ÚČTU\nDatum zaúčtování\nBIC: GIBACZPX\nPlatba pro Banka CREDITAS a.s., Praha"));
+    }
 }

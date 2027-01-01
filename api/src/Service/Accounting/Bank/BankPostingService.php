@@ -5433,6 +5433,44 @@ final class BankPostingService
         );
     }
 
+    /**
+     * Přesune živý zápis pohybu na opravené datum zaúčtování, účty a částky nemění.
+     * Uzavřené nebo zamčené období (původní i nové) skončí {@see PostingException}.
+     */
+    public function moveEntryToBookingDate(int $supplierId, int $txId, string $date, ?int $userId = null): void
+    {
+        $live = $this->journal->findBySource($supplierId, 'bank', $txId);
+        if ($live === null || ($live['reversed_by'] ?? null) !== null || (string) $live['entry_date'] === $date) {
+            return;
+        }
+        if ($this->hasTakenOverBankEntry($supplierId, $txId)) {
+            throw new PostingException('taken_over', 'Zápis převzatý z jiného účetního programu se automaticky nepřepisuje.');
+        }
+        $entryId = (int) $live['id'];
+        $codes = $this->db->pdo()->prepare('SELECT id, account_code FROM chart_of_accounts WHERE supplier_id = ?');
+        $codes->execute([$supplierId]);
+        $codes = $codes->fetchAll(PDO::FETCH_KEY_PAIR);
+        $lines = array_map(static fn (array $line): array => ['account_code' => (string) $codes[$line['account_id']]]
+            + array_intersect_key($line, array_flip(['side', 'amount', 'is_red_storno', 'currency_code', 'fx_rate', 'amount_foreign', 'cost_center', 'project_id', 'pair_no', 'line_text'])),
+            $this->journal->linesForEntry($entryId, $supplierId, true));
+        if (array_any($lines, static fn (array $line): bool => ($line['currency_code'] ?? null) !== null)) {
+            throw new PostingException('foreign_currency', 'Zápis v cizí měně se musí přepočítat kurzem nového dne, opravte ho ručně.');
+        }
+        $this->posting->postDocument($supplierId, 'bank', $txId, $lines, [
+            'entry_date' => $date,
+            'document_date' => $date,
+            'posted' => ($live['posted_at'] ?? null) !== null,
+            'posted_at' => $live['posted_at'] ?? null,
+            'posted_by' => isset($live['posted_by']) ? (int) $live['posted_by'] : null,
+            'user_id' => $userId,
+            'inherit_line_trace_from' => [$entryId],
+            'carry_dimensions_from' => [$entryId],
+            'explicit_repost' => true,
+        ]);
+        $this->activity->log('bank_posting.booking_date_moved', $userId, 'bank_transaction', $txId,
+            ['entry_id' => $entryId, 'from' => $live['entry_date'], 'to' => $date], null, null, $supplierId);
+    }
+
     private function repostMatchedInPlaceLocked(int $supplierId, int $txId, ?int $userId = null): int
     {
         $tx = $this->lockTransaction($supplierId, $txId);

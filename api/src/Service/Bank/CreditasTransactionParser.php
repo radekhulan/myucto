@@ -6,6 +6,9 @@ namespace MyInvoice\Service\Bank;
 
 final class CreditasTransactionParser
 {
+    /** Připsaný úrok: starší a současný kód typu pohybu. */
+    private const INTEREST_CODES = ['9', 'UC2'];
+
     /**
      * @param list<array<string,mixed>> $transactions
      * @return array{header:array<string,mixed>,transactions:list<array<string,mixed>>}
@@ -66,6 +69,10 @@ final class CreditasTransactionParser
             throw new \InvalidArgumentException('Neplatná transakce CREDITAS.');
         }
         $value = $this->amount($amount['value']);
+        $bankOperation = ($transaction['category'] ?? null) === 'OTHER';
+        if ($bankOperation) {
+            $date = $this->bookingDate($date, $transaction['cardAuthorizationDate'] ?? null);
+        }
         $partner = isset($transaction['partnerAccount']) && is_array($transaction['partnerAccount'])
             ? $transaction['partnerAccount']
             : [];
@@ -79,11 +86,29 @@ final class CreditasTransactionParser
             'counterparty_account' => $this->optional($partner, 'number', 42),
             'counterparty_bank' => $this->optional($partner, 'bankCode', 11),
             'counterparty_name' => $this->optional($partner, 'partnerName', 190),
-            'description' => $this->description($transaction),
+            'description' => $this->description($transaction)
+                ?? ($bankOperation && $type === 'CREDIT' && in_array($transaction['code'] ?? null, self::INTEREST_CODES, true) ? 'Úrok' : null),
             'bank_ref' => strlen($id) <= 40 ? $id : 'creditas:' . substr(hash('sha256', $id), 0, 32),
             ...$this->original($transaction, $amount['currency'], $type === 'DEBIT'),
             'metadata' => $transaction,
         ];
+    }
+
+    /**
+     * U vlastních operací banky (úroky) je `effectiveDate` datum valuty: úrok za prosinec
+     * zaúčtovaný 31. 12. má valutu 1. 1. Den zaúčtování nese druhé datum, někdy s příponou
+     * „Z". Dokud ho banka nedoplní, jsou obě data stejná a den opraví až další stažení nebo
+     * výpis ({@see BookingDateAligner}).
+     */
+    private function bookingDate(string $effective, mixed $other): string
+    {
+        $other = is_string($other) ? rtrim($other, 'Z') : '';
+        if (!$this->isDate($other) || $other >= $effective) {
+            return $effective;
+        }
+        $limit = (new \DateTimeImmutable($effective))->modify('-' . BookingDateAligner::MAX_SHIFT_DAYS . ' days')->format('Y-m-d');
+
+        return $other >= $limit ? $other : $effective;
     }
 
     /**

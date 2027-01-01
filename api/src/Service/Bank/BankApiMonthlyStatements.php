@@ -105,6 +105,34 @@ final class BankApiMonthlyStatements
         return $result;
     }
 
+    /**
+     * Pohyb s opraveným datem zaúčtování přesune do měsíčního výpisu nového data.
+     * Účet, který se do měsíců neskládá, zůstává beze změny.
+     */
+    public function moveTransaction(int $transactionId, int $supplierId, string $account, string $bank, string $currency, string $postedAt, ?int $userId = null): void
+    {
+        if (!$this->pdo->inTransaction()) throw new \LogicException('Moving a monthly transaction requires a transaction.');
+        $key = AuthoritativeTransactionReconciler::account($account, $bank);
+        if ($key === null) return;
+        $target = substr($postedAt, 0, 7) . '-01';
+        $query = $this->pdo->prepare('SELECT bti.statement_id, bti.import_fingerprint, bti.original_statement_id, m.month_start
+            FROM bank_transaction_imports bti JOIN bank_api_months m ON m.statement_id = bti.statement_id
+            WHERE bti.bank_transaction_id = ? AND m.supplier_id = ? AND m.account_key = ? AND m.currency = ?');
+        $query->execute([$transactionId, $supplierId, $key, $currency]);
+        $links = $query->fetchAll(PDO::FETCH_ASSOC);
+        $stale = array_values(array_filter($links, static fn (array $link): bool => (string) $link['month_start'] !== $target));
+        if ($stale === []) return;
+        $monthId = $this->month($supplierId, $key, $account, $bank, $currency, $target, $userId);
+        $delete = $this->pdo->prepare('DELETE FROM bank_transaction_imports WHERE statement_id = ? AND bank_transaction_id = ?');
+        foreach ($stale as $link) $delete->execute([$link['statement_id'], $transactionId]);
+        if (count($stale) === count($links)) {
+            $this->pdo->prepare('INSERT INTO bank_transaction_imports (statement_id, bank_transaction_id, import_fingerprint, supplier_id, original_statement_id) VALUES (?, ?, ?, ?, ?)')
+                ->execute([$monthId, $transactionId, $stale[0]['import_fingerprint'], $supplierId, $stale[0]['original_statement_id']]);
+        }
+        $this->pdo->prepare('UPDATE bank_statements SET statement_date = ? WHERE id = ? AND statement_date < ?')->execute([$postedAt, $monthId, $postedAt]);
+        $this->refreshMonths([$monthId, ...array_map('intval', array_column($stale, 'statement_id'))], $supplierId);
+    }
+
     /** Přepočte souhrny měsíčních výpisů a jejich doklad banky po změně zdrojových výpisů. */
     public function refreshMonths(array $monthIds, int $supplierId): void
     {

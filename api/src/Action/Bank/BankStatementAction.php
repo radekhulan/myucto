@@ -439,7 +439,9 @@ final class BankStatementAction
         // Týž výpis už je v systému z GPC/ABO — PDF je jen jeho oficiální podoba,
         // ne druhý výpis. Přiložíme ho k němu (transakce už tam jsou; zakládat je
         // znovu by navíc rozešlo párování mezi dva doklady téhož období).
+        $dateWarnings = [];
         try {
+            [$parsed, $dateWarnings] = $this->importer->alignPdfBookingDates($parsed, $resolved['currency_id'], $sid, (int) ($user['id'] ?? 0) ?: null);
             $target = $this->findStatementForPdfAttachment($sid, $parsed, $resolved['currency_id'], $accountNumber);
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'statement_overlap', $e->getMessage(), 409);
@@ -460,6 +462,7 @@ final class BankStatementAction
                 'duplicate'            => false,
                 'attached_to_existing' => true,
                 'pdf_name'             => $name,
+                'warnings'             => $dateWarnings,
             ], $sid));
         }
 
@@ -471,6 +474,7 @@ final class BankStatementAction
             return Json::error($response, 'parse_failed', 'Nelze parsovat: ' . $e->getMessage(), 400);
         }
 
+        $r['warnings'] = [...$dateWarnings, ...($r['warnings'] ?? [])];
         $this->logger->log('bank.statement_pdf_imported', $user['id'] ?? null, 'bank_statement', $r['statement_id'], $r + ['parser' => $parsed['parser'] ?? null], $ip, $request->getHeaderLine('User-Agent'), $sid);
 
         return Json::ok($response, $this->withTargetSupplier($request, $r, $sid));

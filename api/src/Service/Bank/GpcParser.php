@@ -213,7 +213,7 @@ final class GpcParser
      */
     private function parseTransaction(string $line): array
     {
-        $pad = str_pad($line, 160, ' ');
+        $pad = str_pad(self::withFixedCounterparty($line), 160, ' ');
         $counterpartyAccount = trim(substr($pad, 19, 16));
         // Číslo dokladu (pozice 36-48) = ID pohybu, které banka pohybu přidělila (Fio,
         // ČSOB, KB i Air Bank ho sem plní). Je to JEDINÁ bankovní identita pohybu, kterou
@@ -264,6 +264,22 @@ final class GpcParser
             'description'          => $description ?: null,
             'bank_ref'             => $documentNumber,
         ];
+    }
+
+    /**
+     * CREDITAS píše protiúčet s předčíslím s pomlčkou na 20 znaků (`000000107-8287660247`)
+     * místo 16 číslic, takže se zbytek řádku posune a částka, datum i symboly se čtou z cizích
+     * pozic. Pole se vrátí na 16 číslic (předčíslí 6 + číslo 10). Platný šestnáctiznakový
+     * zápis zůstává beze změny.
+     */
+    private static function withFixedCounterparty(string $line): string
+    {
+        if (preg_match('/^(.{19})(\d+)-(\d{10})(?=\d)/s', $line, $m) !== 1
+            || strlen($m[2]) + 11 <= 16 || strlen(ltrim($m[2], '0')) > 6) {
+            return $line;
+        }
+
+        return $m[1] . str_pad(ltrim($m[2], '0'), 6, '0', STR_PAD_LEFT) . $m[3] . substr($line, strlen($m[0]));
     }
 
     /**

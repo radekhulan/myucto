@@ -463,4 +463,22 @@ final class GpcParserTest extends TestCase
         self::assertNull($parsed['transactions'][1]['counterparty_account']);
         self::assertSame('CZ0001000000001000000005', $parsed['transactions'][2]['counterparty_account']);
     }
+
+    /** CREDITAS píše protiúčet s předčíslím na 20 znaků, zbytek řádku se tím posune o čtyři. */
+    public function testOverlongCounterpartyWithPrefixDoesNotShiftTheRow(): void
+    {
+        $head = '0740000000001234567SYNTETICKA FIRMA    01122600000000000000+00000002607550+00000000000000000000002607550012311226';
+        $row = static fn (string $account): string => '0750000000001234567' . $account . '0004151691927' . '000002607550' . '2' . '0002099001'
+            . '00' . '0100' . '0308' . '0000000000' . '011226' . str_pad('SYNTETICKA S.R.O.', 20) . '00203' . '011226';
+        $parse = static fn (string $account): array => (new GpcParser())->parse($head . "\n" . $row($account))['transactions'][0];
+
+        $tx = $parse('000000107-1000000005');
+
+        self::assertSame('2026-12-01', $tx['posted_at']);
+        self::assertSame(26075.50, $tx['amount']);
+        self::assertSame('2099001', $tx['variable_symbol']);
+        self::assertSame('0100', $tx['counterparty_bank']);
+        self::assertSame('0001071000000005', $tx['counterparty_account']);
+        self::assertSame($parse('0001071000000005'), $tx, 'Oba zápisy téhož účtu dají stejný pohyb.');
+    }
 }
