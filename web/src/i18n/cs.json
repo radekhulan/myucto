@@ -40500,14 +40500,7 @@
       "ai": "🤖 AI návrh",
       "document": "📄 Doklad"
     },
-    "forget": "Zrušit volby u zdroje",
-      "why": {
-        "skipped_exceeded": "I s vazbami, které převzetí nechá v konceptu beze změny, by zdroj dal {amount}, přijato je {free}. Snižte nebo odeberte je v záložce Použití prostředků:",
-        "incomes_confirmed": "Potvrzené posouzení čerpá z více výnosů zdroje. Založte v konceptu fond výnosů se všemi výnosy zdroje, převzetí pak použije jeho kotvu:",
-        "pool_overcovered": "Ve fondu nákladů by bylo čerpáno {amount}, po opravách v něm zbývá {free}. Doplňte do fondu další náklady zdroje, nebo snižte čerpání:",
-        "cost_blocked_unlinked": "Náklad je na dobropisu bez vazby na fakturu. Doplňte původní fakturu a dobropis znovu zaúčtujte.",
-        "cost_blocked_without_cost": "Faktura má dobropis, který není zaúčtovaný na nákladový účet. Přeúčtujte ho do nákladů, nebo doklad v Grantech vyřaďte nulou s důvodem.",
-        "cost_blocked_document": "Financovat jde jen náklad z přijaté faktury nebo účtenky. Opravte zaúčtování, nebo doklad v Grantech vyřaďte nulou s důvodem.",
+    "why": {
       "matched": "Platba byla spárována s fakturou.",
       "rule": "Kontaci určilo nastavené pravidlo automatiky.",
       "rule_named": "Kontaci určilo pravidlo „{name}“.",
@@ -52201,7 +52194,14 @@
       "nothing": "Není co převzít. Koncept už čerpání odpovídá, nebo převzetí zdrojů něco brání.",
       "run": "Převzít do konceptu",
       "done": "Čerpání je převzaté do konceptu.",
+      "forget": "Zrušit volby u zdroje",
       "why": {
+        "skipped_exceeded": "I s vazbami, které převzetí nechá v konceptu beze změny, by zdroj dal {amount}, přijato je {free}. Snižte nebo odeberte je v záložce Použití prostředků:",
+        "incomes_confirmed": "Potvrzené posouzení čerpá z více výnosů zdroje. Založte v konceptu fond výnosů se všemi výnosy zdroje, převzetí pak použije jeho kotvu:",
+        "pool_overcovered": "Ve fondu nákladů by bylo čerpáno {amount}, po opravách v něm zbývá {free}. Doplňte do fondu další náklady zdroje, nebo snižte čerpání:",
+        "cost_blocked_unlinked": "Náklad je na dobropisu bez vazby na fakturu. Doplňte původní fakturu a dobropis znovu zaúčtujte.",
+        "cost_blocked_without_cost": "Faktura má dobropis, který není zaúčtovaný na nákladový účet. Přeúčtujte ho do nákladů, nebo doklad v Grantech vyřaďte nulou s důvodem.",
+        "cost_blocked_document": "Financovat jde jen náklad z přijaté faktury nebo účtenky. Opravte zaúčtování, nebo doklad v Grantech vyřaďte nulou s důvodem.",
         "work": "Zdroj nebo náklad v Grantech vyžaduje kontrolu.",
         "no_income": "Zdroj nemá kladný přijatý výnos. Přiřaďte ho v Grantech.",
         "income_missing": "Výnos zdroje není v podkladech konceptu.",

@@ -40500,14 +40500,7 @@
       "ai": "🤖 AI suggestion",
       "document": "📄 Document"
     },
-    "forget": "Clear the choices for this source",
-      "why": {
-        "skipped_exceeded": "With the links the takeover leaves unchanged in the draft, the source would total {amount}, {free} was received. Reduce or remove them on the Funding usage tab:",
-        "incomes_confirmed": "The confirmed assessment draws on several revenues of the source. Create a revenue pool with all revenues of the source in the draft; the takeover then uses its anchor:",
-        "pool_overcovered": "The expense pool would be drawn by {amount}, {free} is left in it after corrections. Add more expenses of the source to the pool, or reduce the drawdown:",
-        "cost_blocked_unlinked": "The expense is on a credit note with no link to an invoice. Add the original invoice and post the credit note again.",
-        "cost_blocked_without_cost": "The invoice has a credit note that is not posted to an expense account. Repost it to expenses, or exclude the document in Grants with zero and a reason.",
-        "cost_blocked_document": "Only an expense from a received invoice or receipt can be funded. Correct the posting, or exclude the document in Grants with zero and a reason.",
+    "why": {
       "matched": "The payment was matched to an invoice.",
       "rule": "The posting was selected by an automation rule.",
       "rule_named": "The posting was selected by rule “{name}”.",
@@ -49161,7 +49154,14 @@
       "nothing": "There is nothing to take over. The draft already matches the drawdown, or something prevents the takeover.",
       "run": "Take over into the draft",
       "done": "The drawdown has been taken over into the draft.",
+      "forget": "Clear the choices for this source",
       "why": {
+        "skipped_exceeded": "With the links the takeover leaves unchanged in the draft, the source would total {amount}, {free} was received. Reduce or remove them on the Funding usage tab:",
+        "incomes_confirmed": "The confirmed assessment draws on several revenues of the source. Create a revenue pool with all revenues of the source in the draft; the takeover then uses its anchor:",
+        "pool_overcovered": "The expense pool would be drawn by {amount}, {free} is left in it after corrections. Add more expenses of the source to the pool, or reduce the drawdown:",
+        "cost_blocked_unlinked": "The expense is on a credit note with no link to an invoice. Add the original invoice and post the credit note again.",
+        "cost_blocked_without_cost": "The invoice has a credit note that is not posted to an expense account. Repost it to expenses, or exclude the document in Grants with zero and a reason.",
+        "cost_blocked_document": "Only an expense from a received invoice or receipt can be funded. Correct the posting, or exclude the document in Grants with zero and a reason.",
         "work": "The source or an expense in Grants needs to be checked.",
         "no_income": "The source has no positive received revenue. Assign it in Grants.",
         "income_missing": "The source revenue is not in the draft sources.",

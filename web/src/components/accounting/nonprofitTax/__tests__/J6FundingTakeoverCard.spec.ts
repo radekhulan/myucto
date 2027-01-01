@@ -161,5 +161,9 @@ describe('takeover of the drawdown into the draft', () => {
   it('translates every reason in both languages', async () => {
     const en = (await import('@/i18n/en.json')).default
     expect(Object.keys(en.nonprofitTaxJ6.takeover.why).sort()).toEqual(Object.keys(cs.nonprofitTaxJ6.takeover.why).sort())
+    // Důvody, které vrací J6FundingTakeover a J6TakeoverCosts.
+    expect(Object.keys(cs.nonprofitTaxJ6.takeover.why)).toEqual(expect.arrayContaining(['work', 'no_income', 'income_missing', 'income_not_owned', 'incomes_differ', 'incomes_in_pools', 'incomes_shared', 'incomes_linked', 'incomes_confirmed',
+      'not_fitting', 'manual_split', 'lines_missing', 'source_exceeded', 'skipped_exceeded', 'line_overcovered', 'document_overcovered', 'pool_overcovered', 'cost_blocked', 'cost_missing', 'correction_missing', 'correction_activity',
+      'costs_in_pools', 'joined_activities']))
   })
 })
