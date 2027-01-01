@@ -95,13 +95,15 @@ final class DocumentSeriesService
 
     /**
      * Vydá další číslo řady, např. `UZ-2026-0001`. Vyžaduje transakci
-     * volajícího — atomicita výdeje s INSERTem zápisu (R13).
+     * volajícího — atomicita výdeje s INSERTem zápisu (R13). Nový rok převezme prefix
+     * a tvar čísla z předchozího roku řady ({@see self::settingsForYear()}).
      */
     public function next(int $supplierId, string $seriesCode, int $fiscalYear, int $registerId = 0): string
     {
         $fiscalYear = FiscalPeriodKey::year($fiscalYear); // druhé období téhož roku pokračuje v číslování
-        $defaultPrefix = self::DEFAULT_PREFIXES[$seriesCode]
-            ?? throw new ClosingException('unknown_series', 'Neznámá číselná řada "' . $seriesCode . '".');
+        if (!isset(self::DEFAULT_PREFIXES[$seriesCode])) {
+            throw new ClosingException('unknown_series', 'Neznámá číselná řada "' . $seriesCode . '".');
+        }
         if (!$this->db->pdo()->inTransaction()) {
             throw new ClosingException(
                 'series_transaction_required',
@@ -110,7 +112,7 @@ final class DocumentSeriesService
             );
         }
 
-        $this->series->ensure($supplierId, $seriesCode, $fiscalYear, $defaultPrefix, $registerId);
+        $this->ensureYear($supplierId, $seriesCode, $fiscalYear, $registerId);
         $row = $this->series->lockRow($supplierId, $seriesCode, $fiscalYear, $registerId);
         if ($row === null) {
             throw new ClosingException(
@@ -119,9 +121,66 @@ final class DocumentSeriesService
                 500,
             );
         }
-        $this->series->bumpNextNumber($row['id']);
+        $number = $this->continuedNumber($supplierId, $seriesCode, $fiscalYear, $registerId, $row);
+        if ($number === $row['next_number']) {
+            $this->series->bumpNextNumber($row['id']);
+        } else {
+            $this->series->setNextNumber($row['id'], $number + 1);
+        }
 
-        return self::format($row['prefix'], $fiscalYear, $row['next_number'], $row['number_format']);
+        return self::format($row['prefix'], $fiscalYear, $number, $row['number_format']);
+    }
+
+    /**
+     * Prefix, tvar a příští číslo řady v roce bez zápisu: řádek roku, jinak nastavení
+     * nejbližšího dřívějšího roku s čítačem od jedné, jinak vestavěný prefix a tvar.
+     *
+     * @return array{prefix:string, number_format:string|null, next_number:int}
+     */
+    public function settingsForYear(int $supplierId, string $seriesCode, int $fiscalYear, int $registerId = 0): array
+    {
+        $fiscalYear = FiscalPeriodKey::year($fiscalYear);
+        $row = $this->series->findYear($supplierId, $seriesCode, $fiscalYear, $registerId);
+        if ($row === null) {
+            $previous = $this->series->findLatestBefore($supplierId, $seriesCode, $fiscalYear, $registerId);
+            $row = [
+                'prefix'        => $previous['prefix'] ?? self::DEFAULT_PREFIXES[$seriesCode] ?? '',
+                'number_format' => $previous['number_format'] ?? null,
+                'next_number'   => 1,
+            ];
+        }
+        $row['next_number'] = $this->continuedNumber($supplierId, $seriesCode, $fiscalYear, $registerId, $row);
+        return $row;
+    }
+
+    private function ensureYear(int $supplierId, string $seriesCode, int $fiscalYear, int $registerId): void
+    {
+        $previous = $this->series->findLatestBefore($supplierId, $seriesCode, $fiscalYear, $registerId);
+        $this->series->ensure(
+            $supplierId,
+            $seriesCode,
+            $fiscalYear,
+            $previous['prefix'] ?? self::DEFAULT_PREFIXES[$seriesCode],
+            $registerId,
+            $previous['number_format'] ?? null,
+        );
+    }
+
+    /**
+     * Tvar bez roku by po lednovém návratu čítače na jedničku vydal čísla loňských dokladů,
+     * proto taková řada pokračuje za nejvyšším číslem téhož prefixu a tvaru v ostatních letech.
+     *
+     * @param array{prefix:string, number_format:string|null, next_number:int} $row
+     */
+    private function continuedNumber(int $supplierId, string $seriesCode, int $fiscalYear, int $registerId, array $row): int
+    {
+        $format = $row['number_format'];
+        if ($format === null || str_contains($format, '{YYYY}') || str_contains($format, '{YY}')) {
+            return $row['next_number'];
+        }
+        return max($row['next_number'], $this->series->highestNextInOtherYears(
+            $supplierId, $seriesCode, $fiscalYear, $registerId, $row['prefix'], $format,
+        ));
     }
 
     /**
@@ -275,6 +334,9 @@ final class DocumentSeriesService
                 $this->assertPrefixFree($supplierId, $patch['prefix'], $seriesCode, $fiscalYear, $registerId);
             }
 
+            // Řádek nového roku vzniká s nastavením z předchozího roku i tehdy, když se mění
+            // jen část (třeba příští číslo).
+            $this->ensureYear($supplierId, $seriesCode, $fiscalYear, $registerId);
             $changed = $this->series->upsert(
                 $supplierId,
                 $seriesCode,

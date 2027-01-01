@@ -937,6 +937,10 @@ názvem pokladny nebo druhu ([§ 32.11.1](32_Pokladna.md#32111-ciselnik-pokladen
 v tabulce se nezobrazuje; zobrazí se **zatím nevydáno**). Čísla se vydávají vzestupně a mezery po smazaných nebo
 stornovaných zápisech se nikdy nedorovnávají (§ 11 zákona o účetnictví, jedinečné označení dokladu).
 
+Nový rok převezme **Prefix** i **Tvar čísla** z předchozího roku řady a čísluje znovu od jedné. Řada, jejíž tvar
+rok neobsahuje (například `{PREFIX}{CCCC}`), pokračuje v číslech dál, aby se neopakovala. Máte-li rok zapsaný
+přímo v prefixu (například `26HP`), změňte ho v novém roce ručně.
+
 **Tvar čísla** je nepovinná šablona; prázdné pole znamená vestavěné `PREFIX-YYYY-CCCC` (například `UZ-2026-0001`).
 Placeholdery se píší do složených závorek: `PREFIX` prefix řady, `YYYY` rok čtyřmístně, `YY` rok dvoumístně a `C+`
 čítač, kde počet písmen C určuje odsazení nulami.

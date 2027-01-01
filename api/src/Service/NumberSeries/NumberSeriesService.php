@@ -573,20 +573,20 @@ final class NumberSeriesService
             $register = (int) $parts[2];
             $year = (int) $today->format('Y');
             $stmt = $this->db->pdo()->prepare(
-                'SELECT fiscal_year, prefix, number_format, next_number FROM accounting_document_series
-                  WHERE supplier_id = ? AND series_code = ? AND register_id = ? ORDER BY (fiscal_year = ?) DESC, fiscal_year DESC LIMIT 1'
+                'SELECT 1 FROM accounting_document_series WHERE supplier_id = ? AND series_code = ? AND register_id = ? LIMIT 1'
             );
-            $stmt->execute([$supplierId, $code, $register, $year]);
-            $r = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
-            if ($r === null && $orphanCashSeries) {
+            $stmt->execute([$supplierId, $code, $register]);
+            $exists = $stmt->fetchColumn() !== false;
+            if (!$exists && $orphanCashSeries) {
                 return $none;
             }
-            $prefix = $r !== null ? (string) $r['prefix'] : (DocumentSeriesService::DEFAULT_PREFIXES[$code] ?? '');
-            $template = ($r['number_format'] ?? null) ?: DocumentSeriesService::DEFAULT_TEMPLATE;
-            $next = $r !== null && (int) $r['fiscal_year'] === $year ? (int) $r['next_number'] : 1;
+            $settings = $this->documentSeries->settingsForYear($supplierId, $code, $year, $register);
+            $prefix = $settings['prefix'];
+            $template = $settings['number_format'] ?: DocumentSeriesService::DEFAULT_TEMPLATE;
+            $next = $settings['next_number'];
             return ['template' => $template, 'prefix' => $prefix, 'period' => 'year',
                 'preview' => DocumentSeriesService::format($prefix, $year, $next, $template), 'next_number' => $next,
-                'can_set_next' => $register === 0 || $r !== null, 'edit_target' => 'document_series'];
+                'can_set_next' => $register === 0 || $exists, 'edit_target' => 'document_series'];
         }
         if ($parts[0] === 'bank') {
             $prefix = (string) $row['prefix'];

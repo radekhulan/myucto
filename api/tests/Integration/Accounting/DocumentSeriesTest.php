@@ -150,6 +150,45 @@ final class DocumentSeriesTest extends TestCase
         self::assertSame('26HP-2098-0013', $this->series->next($this->supplierId, 'cash_in', self::YEAR));
     }
 
+    public function testNewYearKeepsCustomPrefixAndFormat(): void
+    {
+        $this->series->updateSeries($this->supplierId, 'offset', self::YEAR,
+            ['prefix' => 'VL', 'number_format' => '{PREFIX}/{YY}/{CCC}', 'next_number' => 58]);
+        self::assertSame('VL/98/058', $this->series->next($this->supplierId, 'offset', self::YEAR));
+
+        $settings = $this->series->settingsForYear($this->supplierId, 'offset', self::YEAR + 1);
+        self::assertSame(['VL', '{PREFIX}/{YY}/{CCC}', 1],
+            [$settings['prefix'], $settings['number_format'], $settings['next_number']]);
+        self::assertSame('VL/99/001', $this->series->next($this->supplierId, 'offset', self::YEAR + 1));
+        self::assertSame('VL/98/059', $this->series->next($this->supplierId, 'offset', self::YEAR));
+        // Rok před prvním nastavením řady vlastní prefix nezná.
+        self::assertSame('ZAP-2097-0001', $this->series->next($this->supplierId, 'offset', self::YEAR - 1));
+    }
+
+    public function testNextNumberSetForNewYearKeepsCustomPrefixAndFormat(): void
+    {
+        $this->series->updateSeries($this->supplierId, 'cash_in', self::YEAR,
+            ['prefix' => 'VL', 'number_format' => '{PREFIX}{YY}{CCC}']);
+        $this->series->updateSeries($this->supplierId, 'cash_in', self::YEAR + 1, ['next_number' => 7]);
+        self::assertSame('VL99007', $this->series->next($this->supplierId, 'cash_in', self::YEAR + 1));
+    }
+
+    public function testFormatWithoutYearContinuesAcrossYears(): void
+    {
+        $this->series->updateSeries($this->supplierId, 'cash_out', self::YEAR,
+            ['prefix' => 'VL', 'number_format' => '{PREFIX}{CCCC}', 'next_number' => 58]);
+        self::assertSame('VL0058', $this->series->next($this->supplierId, 'cash_out', self::YEAR));
+        self::assertSame(59, $this->series->settingsForYear($this->supplierId, 'cash_out', self::YEAR + 1)['next_number']);
+        self::assertSame('VL0059', $this->series->next($this->supplierId, 'cash_out', self::YEAR + 1));
+        // Doklad doplněný zpětně do starého roku nesmí dostat číslo už vydané v novém.
+        self::assertSame('VL0060', $this->series->next($this->supplierId, 'cash_out', self::YEAR));
+        self::assertSame('VL0061', $this->series->next($this->supplierId, 'cash_out', self::YEAR + 1));
+
+        // Nový prefix začíná vlastní řadu od jedné.
+        $this->series->updateSeries($this->supplierId, 'cash_out', self::YEAR + 2, ['prefix' => 'VN']);
+        self::assertSame('VN0001', $this->series->next($this->supplierId, 'cash_out', self::YEAR + 2));
+    }
+
     public function testSeriesCounterAndFormatAreValidated(): void
     {
         try {

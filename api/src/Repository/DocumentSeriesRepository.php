@@ -75,6 +75,62 @@ final class DocumentSeriesRepository
         )->execute([$id]);
     }
 
+    /** Nastaví čítač zamčeného řádku (řada bez roku v čísle navazuje napříč roky). */
+    public function setNextNumber(int $id, int $nextNumber): void
+    {
+        $this->db->pdo()->prepare(
+            'UPDATE accounting_document_series SET next_number = ? WHERE id = ?'
+        )->execute([$nextNumber, $id]);
+    }
+
+    /** @return array{prefix:string, number_format:string|null, next_number:int}|null řádek řady v daném roce */
+    public function findYear(int $supplierId, string $seriesCode, int $fiscalYear, int $registerId = 0): ?array
+    {
+        return $this->settingsRow('fiscal_year = ?', $supplierId, $seriesCode, $fiscalYear, $registerId);
+    }
+
+    /** @return array{prefix:string, number_format:string|null, next_number:int}|null nejbližší dřívější rok řady */
+    public function findLatestBefore(int $supplierId, string $seriesCode, int $fiscalYear, int $registerId = 0): ?array
+    {
+        return $this->settingsRow('fiscal_year < ?', $supplierId, $seriesCode, $fiscalYear, $registerId);
+    }
+
+    /** @return array{prefix:string, number_format:string|null, next_number:int}|null */
+    private function settingsRow(string $yearCondition, int $supplierId, string $seriesCode, int $fiscalYear, int $registerId): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT prefix, number_format, next_number
+               FROM accounting_document_series
+              WHERE supplier_id = ? AND series_code = ? AND {$yearCondition} AND register_id = ?
+              ORDER BY fiscal_year DESC LIMIT 1"
+        );
+        $stmt->execute([$supplierId, $seriesCode, $fiscalYear, $registerId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row === false ? null : [
+            'prefix'        => (string) $row['prefix'],
+            'number_format' => $row['number_format'] !== null ? (string) $row['number_format'] : null,
+            'next_number'   => (int) $row['next_number'],
+        ];
+    }
+
+    /** Nejvyšší příští číslo téže řady se stejným prefixem a tvarem v ostatních letech (0 = žádné). */
+    public function highestNextInOtherYears(
+        int $supplierId,
+        string $seriesCode,
+        int $fiscalYear,
+        int $registerId,
+        string $prefix,
+        string $numberFormat,
+    ): int {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT MAX(next_number) FROM accounting_document_series
+              WHERE supplier_id = ? AND series_code = ? AND fiscal_year <> ? AND register_id = ?
+                AND prefix = ? AND number_format = ?'
+        );
+        $stmt->execute([$supplierId, $seriesCode, $fiscalYear, $registerId, $prefix, $numberFormat]);
+        return (int) $stmt->fetchColumn();
+    }
+
     /**
      * Řady firmy (všechny roky) pro správu prefixů.
      *
