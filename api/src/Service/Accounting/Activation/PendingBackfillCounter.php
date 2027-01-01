@@ -54,6 +54,9 @@ final class PendingBackfillCounter
                        AND NOT EXISTS (SELECT 1 FROM journal_entries je
                                         WHERE je.supplier_id = ? AND je.source_type = 'bank'
                                           AND je.source_id = bt.id AND je.reversed_by IS NULL)
+                       -- Platbu mezd a odvodů účtuje párování v modulu Mzdy vlastním zápisem.
+                       AND NOT EXISTS (SELECT 1 FROM payroll_payment_matches ppm
+                                        WHERE ppm.supplier_id = ? AND ppm.bank_transaction_id = bt.id)
                        AND (
                            " . \MyInvoice\Repository\BankStatementOwnershipResolver::sql() . "
                            OR EXISTS (SELECT 1 FROM invoice_payments ip
@@ -65,9 +68,9 @@ final class PendingBackfillCounter
                        )";
         $params = [];
         if ($from !== null) $params[] = $from;
-        // Pořadí: je.supplier_id, resolver (2×), ip, pm, i — SEC-01 nahradil
+        // Pořadí: je.supplier_id, ppm, resolver (2×), ip, pm, i — SEC-01 nahradil
         // jeden „EXISTS currencies" placeholder dvěma z resolveru.
-        $params[] = $supplierId;
+        array_push($params, $supplierId, $supplierId);
         array_push($params, ...\MyInvoice\Repository\BankStatementOwnershipResolver::params($supplierId));
         array_push($params, $supplierId, $supplierId, $supplierId);
         $stmt = $pdo->prepare($bankSql);

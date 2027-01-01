@@ -875,6 +875,28 @@ final class LedgerReportRepository
     }
 
     /**
+     * Zaúčtovaný výsledek předchozího období, které ještě není uzavřené. Do jeho uzavření chybí
+     * v počátečních stavech dalšího roku na účtu 431, takže rozvahové účty o něj nebilancují.
+     *
+     * @return array{fiscal_year:int, amount:float}|null
+     */
+    public function openPreviousResult(int $supplierId, string $startsOn): ?array
+    {
+        $previous = $this->previousPeriod($supplierId, $startsOn);
+        if ($previous === null || !in_array((string) $previous['status'], ['open', 'closing'], true)) {
+            return null;
+        }
+        $profit = 0.0;
+        foreach ($this->syntheticBalances($supplierId, (string) $previous['ends_on'], (string) $previous['starts_on']) as $balance) {
+            if (in_array((string) $balance['account_type'], ['revenue', 'expense'], true)) {
+                $profit += (float) $balance['d'] - (float) $balance['md'];
+            }
+        }
+
+        return ['fiscal_year' => (int) $previous['fiscal_year'], 'amount' => round($profit, 2)];
+    }
+
+    /**
      * Zůstatky per SYNTETIKA pro výkazy: kumulativně k `asOf`; u revenue/expense
      * jen pohyby od `plFrom` (start fiskálního roku). Vylučuje offbalance účty a
      * JEN close_books zápis (source_id < STOCK_SLOT_BASE, R2); slotované skladové

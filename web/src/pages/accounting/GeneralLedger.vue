@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ReportPeriodHint from '@/components/accounting/ReportPeriodHint.vue'
+import { appIsoDate } from '@/utils/date'
 import AiAssistantContextButton from '@/components/ai/AiAssistantContextButton.vue'
 import { assistantOrigin } from '@/utils/aiAssistantContext'
 import { ref, onMounted, reactive, computed, nextTick, watch, useId } from 'vue'
@@ -33,7 +35,7 @@ import { errorResponseData } from '@/utils/downloadFile'
 import ActivationBanner from '@/components/settings/activation/ActivationBanner.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { usePaneDom } from '@/composables/usePaneDom'
-import { allAccountingPeriodsRange, findAccountingPeriod, fiscalPeriodLabel } from '@/utils/accountingPeriod'
+import { allAccountingPeriodsRange, findAccountingPeriod, fiscalPeriodLabel, defaultReportPeriod } from '@/utils/accountingPeriod'
 import DateInput from '@/components/ui/DateInput.vue'
 import DimensionReportFilters from '@/components/dimensions/DimensionReportFilters.vue'
 import { dimensionValueIdsParam, parseDimensionValueIds } from '@/utils/dimensionFilter'
@@ -633,10 +635,7 @@ onMounted(async () => {
   accountingApi.listAccounts({ includeInactive: true }).then(list => { chartAccounts.value = list }).catch(() => { chartAccounts.value = [] })
     .finally(() => { chartAccountsLoading.value = false })
   if (Object.keys(route.query).length === 0 && await saved.applyDefaultIfAny()) return
-  const open = periods.value.filter(p => p.status === 'open')
-  const def = open.length
-    ? open.reduce((a, b) => (b.starts_on > a.starts_on ? b : a))
-    : periods.value[0]
+  const def = defaultReportPeriod(periods.value, appIsoDate(), 'running')
   // Drill-down z karty účtu / jiné sestavy — období, rozsah i rozpad analytik
   // z URL mají přednost před výchozím otevřeným obdobím.
   const q = route.query
@@ -731,6 +730,7 @@ onMounted(async () => {
       </button>
     </div>
 
+    <ReportPeriodHint :periods="periods" :period-id="filters.period_id" @switch="id => { filters.period_id = id; onPeriodChange() }" />
     <!-- Filtry -->
     <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 mb-4">
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

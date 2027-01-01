@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { addMonthsIso, appIsoDate } from '@/utils/date'
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
@@ -30,8 +31,8 @@ const accrualSpreadOn = accrualSpread.enabled
 const inventoryValuation = useInventoryValuation()
 const inventoryValuationOn = inventoryValuation.enabled
 
-const today = new Date()
-const period = ref(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`)
+// Zpráva se posílá za ukončený měsíc, rozběhnutý ještě nemá co říct.
+const period = ref(addMonthsIso(`${appIsoDate().slice(0, 7)}-01`, -1).slice(0, 7))
 const comment = ref('')
 
 const report = ref<MonthlyReportData | null>(null)

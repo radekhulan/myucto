@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ReportPeriodHint from '@/components/accounting/ReportPeriodHint.vue'
+import { appIsoDate } from '@/utils/date'
 import AiAssistantContextButton from '@/components/ai/AiAssistantContextButton.vue'
 import { assistantOrigin } from '@/utils/aiAssistantContext'
 import { ref, onMounted, reactive, computed } from 'vue'
@@ -20,7 +22,7 @@ import { ensurePrefsLoaded } from '@/composables/useUserPrefs'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import ActivationBanner from '@/components/settings/activation/ActivationBanner.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
-import { findAccountingPeriod, fiscalPeriodLabel } from '@/utils/accountingPeriod'
+import { findAccountingPeriod, fiscalPeriodLabel, defaultReportPeriod } from '@/utils/accountingPeriod'
 import DateInput from '@/components/ui/DateInput.vue'
 import DimensionReportFilters from '@/components/dimensions/DimensionReportFilters.vue'
 import { dimensionValueIdsParam, parseDimensionValueIds } from '@/utils/dimensionFilter'
@@ -174,10 +176,7 @@ onMounted(async () => {
   await ensurePrefsLoaded()
   filters.analytics = tbl.flag('analytics')
   try { periods.value = await accountingApi.listPeriods() } catch { periods.value = [] }
-  const open = periods.value.filter(p => p.status === 'open')
-  const def = open.length
-    ? open.reduce((a, b) => (b.starts_on > a.starts_on ? b : a))
-    : periods.value[0]
+  const def = defaultReportPeriod(periods.value, appIsoDate(), 'running')
   const q = route.query
   const fromQuery = typeof q.from === 'string' ? q.from : ''
   const toQuery = typeof q.to === 'string' ? q.to : ''
@@ -226,6 +225,7 @@ onMounted(async () => {
       </div>
     </div>
 
+    <ReportPeriodHint :periods="periods" :period-id="filters.period_id" @switch="id => { filters.period_id = id; onPeriodChange() }" />
     <!-- Filtry -->
     <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 mb-4">
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -307,6 +307,9 @@ onMounted(async () => {
           {{ t('accounting.trial_balance.check_continuity') }}
         </div>
       </div>
+      <p v-if="report.checks.open_previous_result" class="mt-2 text-sm text-primary-900" data-test="trial-open-previous">
+        {{ t('accounting.period_hint.open_previous_result', { year: fiscalPeriodLabel(report.checks.open_previous_result.fiscal_year), amount: formatMoney(report.checks.open_previous_result.amount) }) }}
+      </p>
     </div>
 
     <div v-if="loading" class="text-center text-neutral-500 py-12 text-sm">{{ t('common.loading') }}</div>

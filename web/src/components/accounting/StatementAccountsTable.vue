@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { StatementAccountsReport, StatementColumnAccount, StatementColumnAmounts, YearEndProfitBridge } from '@/api/accounting'
@@ -128,12 +129,19 @@ const cards = computed(() => STATEMENT_SIDES.map(side => {
   }
 }))
 
-/** Rozdíl VH do konce období proti VH k datu výkazu = zápisy s datem po dni výkazu. */
+/**
+ * Rozdíl VH do konce období proti VH k datu výkazu. Tvoří ho zápisy s pozdějším datem, průběžné úpravy, které
+ * deník k datu nenese, nebo obojí: úprava může předjímat právě pozdější zápis, proto se částky nerozdělují.
+ */
 const laterPosted = computed(() => {
   const b = props.bridge
   if (!b) return null
-  const cents = Math.round(b.vh_posted * 100) - Math.round(b.vh_as_of * 100)
-  return cents === 0 ? null : cents / 100
+  const cents = (value: number) => Math.round(value * 100)
+  const difference = cents(b.vh_posted) - cents(b.vh_as_of)
+  if (difference === 0) return null
+  const posted = cents(b.vh_as_of_posted ?? b.vh_as_of)
+  const label = cents(b.vh_posted) === posted ? 'profit_off_ledger' : posted === cents(b.vh_as_of) ? 'profit_later_posted' : 'profit_later_mixed'
+  return { amount: difference / 100, label }
 })
 
 /** Blok výsledku hospodaření: u výsledovky vždy, u rozvahy jen zápisy s pozdějším datem (VH je v pasivech). */
@@ -144,9 +152,10 @@ const resultRows = computed<StatementFootRow[]>(() => {
     ? data.results.map(r => r.key === 'profit_row' ? profitRow(r.amounts, 'final') : { label: t(key(r.key)), amounts: r.amounts, kind: 'plain' })
     : []
   if (data.result && laterPosted.value !== null && props.bridge) {
-    const period = Math.round((data.result.ks + laterPosted.value) * 100) / 100
+    const { amount, label } = laterPosted.value
+    const period = Math.round((data.result.ks + amount) * 100) / 100
     rows.push(
-      { label: t(key('profit_later_posted'), { date: asOfLabel.value }), amounts: { ks: laterPosted.value }, kind: 'muted', test: 'accounts-profit-later' },
+      { label: t(key(label), { date: asOfLabel.value }), amounts: { ks: amount }, kind: 'muted', test: 'accounts-profit-later' },
       { label: t(key('profit_period'), { date: formatDate(props.bridge.ends_on) }), amounts: { ks: period }, kind: 'plain', tone: period >= 0 ? 'profit' : 'loss', test: 'accounts-profit-period' },
     )
   }
@@ -225,6 +234,12 @@ const layouts = ['side', 'stack'] as const
       {{ t('accounting.statement_accounts.profit_mismatch_dimension', {
         balance: format(report.checks.profit_balance),
         pl: format(report.checks.profit_loss),
+      }) }}
+    </div>
+    <div v-else-if="report.checks.open_previous_result"
+      class="bg-primary-50 border border-primary-200 rounded-lg p-3 mb-4 text-sm text-primary-900" data-test="accounts-open-previous">
+      {{ t('accounting.period_hint.open_previous_result', {
+        year: fiscalPeriodLabel(report.checks.open_previous_result.fiscal_year), amount: format(report.checks.open_previous_result.amount),
       }) }}
     </div>
     <div v-else-if="!report.checks.profit_matches"

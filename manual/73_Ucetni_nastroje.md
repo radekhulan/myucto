@@ -384,6 +384,27 @@ může platit pro období nebo celou firmu a uchovává důvod a spisovou značk
 i po uplynutí běžné lhůty. Zadržení období platí pro celé účetní období, i když začalo v předchozím kalendářním
 roce: kryje přiznání za toto období i výkazy DPH z jeho měsíců. Uvolnění je ruční a auditované; historický záznam nezmizí.
 
+### 73.11.8 Na kterém roce se sestavy otevírají
+
+Sestava se otevře na období, které právě potřebujete. Jiné zvolíte ve filtru **Období**.
+
+<!-- cols: 46 54 -->
+| Sestavy | Výchozí období |
+|---|---|
+| Hlavní kniha, obratová předvaha, rozvaha, výsledovky, přeúčtování a doúčtování | Běžící rok. V lednu minulý rok, dokud není uzavřený |
+| Inventarizace účtů, peněžní toky, časové rozlišení, úpravy základu daně, mapování účtů | Minulý rok, dokud není uzavřený, potom běžící |
+| Spojené osoby | V první polovině roku minulý rok, potom běžící |
+| Koeficient krácení odpočtu, kontrola číselných řad, audit kurzů ČNB | Rok posledního ukončeného měsíce |
+| Měsíční přehled | Poslední ukončený měsíc |
+| Saldokonto | Běžící rok, ukazuje dnešní stav pohledávek a závazků |
+
+Dokud minulý rok není uzavřený, ukazují hlavní sestavy nad filtrem, který rok vidíte, a tlačítko
+**Zobrazit rok**, kterým přejdete na druhý.
+
+V neuzavřeném minulém roce zůstává jeho výsledek hospodaření na účtech nákladů a výnosů. V počátečních
+stavech dalšího roku proto chybí a rozvaha ani předvaha nového roku o tuto částku nebilancují. Sestavy
+to vysvětlí i s částkou. Rozdíl zmizí uzavřením knih a otevřením dalšího roku.
+
 ## 73.12 Související kapitoly
 
 - [Šablony a pravidla](65_Sablony.md)

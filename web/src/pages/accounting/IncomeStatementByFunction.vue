@@ -13,6 +13,8 @@
  * Pod výkazem je tentýž blok odhadu do konce roku jako u výsledovky po účtech (můstek od
  * data výkazu); u uzavřeného období nebo bez práva k odhadu se blok neukáže.
  */
+import ReportPeriodHint from '@/components/accounting/ReportPeriodHint.vue'
+import { appIsoDate } from '@/utils/date'
 import { ref, onMounted, reactive, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -39,7 +41,7 @@ import StatementChecksNote from '@/components/accounting/StatementChecksNote.vue
 import YearEndTaxEstimate from '@/components/accounting/YearEndTaxEstimate.vue'
 import { useAccrualSpread } from '@/composables/useAccrualSpread'
 import { useInventoryValuation } from '@/composables/useInventoryValuation'
-import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
+import { fiscalPeriodLabel, defaultReportPeriod } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -195,7 +197,7 @@ onMounted(async () => {
   try {
     periods.value = await accountingApi.listPeriods()
     if (periods.value.length > 0) {
-      filters.period_id = periods.value[0].id
+      filters.period_id = (defaultReportPeriod(periods.value, appIsoDate(), 'running') ?? periods.value[0]).id
       await load()
     }
   } catch {
@@ -206,6 +208,7 @@ onMounted(async () => {
 
 <template>
   <div class="max-w-full">
+    <ReportPeriodHint :periods="periods" :period-id="filters.period_id" @switch="id => { filters.period_id = id; filters.as_of = ''; load() }" />
     <div class="flex items-center justify-between mb-4 gap-3 flex-wrap">
       <div>
         <h1 class="text-2xl font-semibold">{{ t('accounting.statements.byFunction.title') }}</h1>

@@ -74,7 +74,7 @@ function queryString(key: string): string {
   return typeof v === 'string' ? v : ''
 }
 
-const accountingYear = useAccountingYearRange()
+const accountingYear = useAccountingYearRange({ openPreviousFirst: true })
 const form = reactive<JournalRebookForm>({
   from_account: queryString('from_account'),
   to_account: queryString('to_account'),

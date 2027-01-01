@@ -49,6 +49,26 @@ export function fallbackPeriod(periods: readonly AccountingPeriod[], today: stri
   return runningPeriod(periods, today) ?? lastEndedPeriod(periods, today) ?? newest(periods)
 }
 
+/** `closing` = podklad k uzávěrce, `running` = průběžný přehled hospodaření. */
+export type ReportPurpose = 'closing' | 'running'
+
+/** Kolik dní po konci roku se průběžné přehledy otevírají ještě na něm: běžící rok v tu dobu nemá co ukázat. */
+const RUNNING_GRACE_DAYS = 31
+
+/**
+ * Období, na kterém se sestava otevře. Podklad k uzávěrce drží poslední ukončené období, dokud není
+ * uzavřené. Průběžný přehled ho drží jen první měsíc nového roku, pak patří běžícímu období.
+ */
+export function defaultReportPeriod(periods: readonly AccountingPeriod[], today: string, purpose: ReportPurpose): AccountingPeriod | undefined {
+  const ended = lastEndedPeriod(periods, today)
+  const running = runningPeriod(periods, today)
+  if (ended && (ended.status === 'open' || ended.status === 'closing')) {
+    const days = (Date.parse(today) - Date.parse(ended.ends_on)) / 86_400_000
+    if (!running || purpose === 'closing' || days <= RUNNING_GRACE_DAYS) return ended
+  }
+  return running ?? newest(periods.filter(period => period.status === 'open')) ?? newest(periods)
+}
+
 export function calendarYearRange(date: string | null | undefined): { from?: string; to?: string } {
   const year = date?.match(/^(\d{4})-/)?.[1]
   return year ? { from: `${year}-01-01`, to: `${year}-12-31` } : {}

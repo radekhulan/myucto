@@ -29,6 +29,14 @@ const bridge = computed(() => props.estimate.bridge ?? null)
 const asOfDate = computed(() => formatDate(bridge.value?.as_of ?? props.asOf))
 const endsOn = computed(() => formatDate(props.estimate.period.ends_on))
 const vhAsOf = computed(() => bridge.value ? bridge.value.vh_as_of : (props.vhTable ?? props.estimate.vh_posted ?? null))
+// Rozdíl obou čísel: zápisy s pozdějším datem, průběžné úpravy mimo deník, nebo obojí.
+const noteKey = computed(() => {
+  const b = bridge.value
+  const cents = (value: number) => Math.round(value * 100)
+  if (!b || cents(b.vh_posted) === cents(b.vh_as_of)) return null
+  const posted = cents(b.vh_as_of_posted ?? b.vh_as_of)
+  return cents(b.vh_posted) === posted ? 'note_off_ledger' : posted === cents(b.vh_as_of) ? 'note' : 'note_mixed'
+})
 const hasTax = computed(() => props.estimate.tax !== undefined && props.estimate.tax !== null)
 
 function tone(value: number | null | undefined): string {
@@ -62,8 +70,9 @@ function tone(value: number | null | undefined): string {
         <div class="text-lg font-semibold font-mono whitespace-nowrap" :class="tone(estimate.vh_after_tax)">{{ format(estimate.vh_after_tax) }}</div>
       </div>
     </div>
-    <p v-if="bridge" class="mt-2 text-xs text-neutral-500" data-test="accounts-summary-note">
-      {{ t('accounting.statement_accounts.summary.note', { date: asOfDate, end: endsOn }) }}
+    <p v-if="noteKey" class="mt-2 text-xs text-neutral-500" data-test="accounts-summary-note">
+      {{ t(`accounting.statement_accounts.summary.${noteKey}`, { date: asOfDate, end: endsOn }) }}
     </p>
+    <p class="mt-1 text-xs text-neutral-500" data-test="accounts-summary-estimate-note">{{ t('accounting.statement_accounts.summary.estimate_note') }}</p>
   </section>
 </template>

@@ -2,7 +2,7 @@ import { computed, onActivated, ref, watch, type ComputedRef } from 'vue'
 import { accountingApi, type AccountingPeriod } from '@/api/accounting'
 import { useSupplierStore } from '@/stores/supplier'
 import { appIsoDate } from '@/utils/date'
-import { accountingYearRange } from '@/utils/accountingPeriod'
+import { accountingYearRange, defaultReportPeriod } from '@/utils/accountingPeriod'
 
 export interface DateRange { from: string; to: string }
 
@@ -11,13 +11,18 @@ export interface DateRange { from: string; to: string }
  *
  * Do načtení období (a bez práva k nim) platí měsíc začátku účetního roku z nastavení firmy. `load` volá
  * stránka po otevření; po návratu na stránku drženou v `<KeepAlive>` se období načtou znovu samy.
+ * `openPreviousFirst` v prvním měsíci nového roku nabídne minulý, dokud není uzavřený (hromadné opravy dokladů).
  * `untilToday` končí rozsah dneškem (sestavy s průběžným zůstatkem).
  */
-export function useAccountingYearRange(options: { untilToday?: boolean } = {}) {
+export function useAccountingYearRange(options: { untilToday?: boolean; openPreviousFirst?: boolean } = {}) {
   const supplierStore = useSupplierStore()
   const periods = ref<AccountingPeriod[]>([])
   const today = ref(appIsoDate())
   const range: ComputedRef<DateRange> = computed(() => {
+    if (options.openPreviousFirst) {
+      const period = defaultReportPeriod(periods.value, today.value, 'running')
+      if (period && period.ends_on < today.value) return { from: period.starts_on, to: period.ends_on }
+    }
     const year = accountingYearRange(periods.value, supplierStore.currentSupplier?.fiscal_year_start_month ?? 1, today.value)
     return options.untilToday ? { from: year.from, to: today.value } : year
   })

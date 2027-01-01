@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ReportPeriodHint from '@/components/accounting/ReportPeriodHint.vue'
+import { appIsoDate } from '@/utils/date'
 import { ref, onMounted, reactive, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -25,7 +27,7 @@ import { formatMoney } from '@/composables/useFormat'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import ActivationBanner from '@/components/settings/activation/ActivationBanner.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
-import { findAccountingPeriod, fiscalPeriodLabel } from '@/utils/accountingPeriod'
+import { findAccountingPeriod, fiscalPeriodLabel, defaultReportPeriod } from '@/utils/accountingPeriod'
 import DateInput from '@/components/ui/DateInput.vue'
 import DimensionReportFilters from '@/components/dimensions/DimensionReportFilters.vue'
 import { dimensionValueIdsParam, parseDimensionValueIds } from '@/utils/dimensionFilter'
@@ -222,7 +224,9 @@ function onPeriodChange() {
   rangeAdjusted.value = false
   const period = findAccountingPeriod(periods.value, filters.period_id)
   if (!period) return
-  filters.as_of = period.ends_on
+  // Běžící období k dnešku (den doplní server), ostatní ke svému konci.
+  const today = appIsoDate()
+  filters.as_of = period.starts_on <= today && period.ends_on >= today ? '' : period.ends_on
   void load()
 }
 
@@ -272,10 +276,7 @@ function downloadBlob(blob: Blob, filename: string) {
 onMounted(async () => {
   await Promise.all([accrualSpread.restore(), inventoryValuation.restore()])
   try { periods.value = await accountingApi.listPeriods() } catch { periods.value = [] }
-  const open = periods.value.filter(p => p.status === 'open')
-  const def = open.length
-    ? open.reduce((a, b) => (b.starts_on > a.starts_on ? b : a))
-    : periods.value[0]
+  const def = defaultReportPeriod(periods.value, appIsoDate(), 'running')
   const q = route.query
   const fromQuery = typeof q.from === 'string' ? q.from : ''
   const toQuery = typeof q.to === 'string' ? q.to : ''
@@ -343,6 +344,7 @@ onMounted(async () => {
       </button>
     </div>
 
+    <ReportPeriodHint :periods="periods" :period-id="filters.period_id" @switch="id => { filters.period_id = id; onPeriodChange() }" />
     <!-- Filtry -->
     <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 mb-4">
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -431,8 +433,8 @@ onMounted(async () => {
       </div>
 
       <div v-if="report.prev_period && report.checks.open_previous_result != null"
-        class="bg-warning-50 text-warning-800 border border-warning-200 rounded-lg p-3 mb-4 text-sm" role="status">
-        {{ t('accounting.balance_sheet.open_previous_result', { amount: formatMoney(report.checks.open_previous_result), year: fiscalPeriodLabel(report.prev_period.fiscal_year) }) }}
+        class="bg-primary-50 border border-primary-200 rounded-lg p-3 mb-4 text-sm text-primary-900" data-test="balance-open-previous">
+        {{ t('accounting.period_hint.open_previous_result', { amount: formatMoney(report.checks.open_previous_result), year: fiscalPeriodLabel(report.prev_period.fiscal_year) }) }}
       </div>
       <div v-if="report.checks.negative_net_rows?.length"
         class="bg-warning-50 border border-warning-200 rounded-lg p-3 mb-4 text-sm" data-test="negative-net-warning">

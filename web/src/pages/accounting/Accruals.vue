@@ -11,7 +11,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { useToast } from '@/composables/useToast'
 import { formatDate, formatMoney } from '@/composables/useFormat'
-import { isCalendarIsoDate } from '@/utils/date'
+import { appIsoDate, isCalendarIsoDate } from '@/utils/date'
 import { accrualStatusClass } from '@/utils/accrualStatus'
 import { accrualPrefillQuery, accrualSourceRoute } from '@/utils/accrualSource'
 import { useRowLink } from '@/composables/useRowLink'
@@ -34,7 +34,8 @@ import DensityToggle from '@/components/ui/DensityToggle.vue'
 import SavedFiltersMenu from '@/components/ui/SavedFiltersMenu.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
-import { fiscalPeriodLabel, compareFiscalPeriods } from '@/utils/accountingPeriod'
+import { accountingApi, type AccountingPeriod } from '@/api/accounting'
+import { fiscalPeriodLabel, compareFiscalPeriods, defaultReportPeriod } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -430,18 +431,46 @@ function projectedFor(accountCode: string): number | null {
   const hit = PROJECTION_KINDS.find(k => kinds[k].account === accountCode)
   return hit ? kinds[hit].totals.deferred : null
 }
+let projectionRequest = 0
 async function loadProjection() {
+  const request = ++projectionRequest
   projectionLoading.value = true
   try {
-    projection.value = await accrualsApi.projection(asOf.value || undefined)
-    const kinds = projection.value.kinds
+    const result = await accrualsApi.projection(asOf.value || undefined)
+    if (request !== projectionRequest) return
+    projection.value = result
+    const kinds = result.kinds
     if (!projectionKindChosen && !kinds.prepaid_expense.count && kinds.deferred_revenue.count) projectionKind.value = 'deferred_revenue'
   } catch (error: any) {
+    if (request !== projectionRequest) return
     projection.value = null
     toast.error(error?.response?.data?.error?.message || t('common.error'))
   } finally {
-    projectionLoading.value = false
+    if (request === projectionRequest) projectionLoading.value = false
   }
+}
+
+// ─── Rok ───
+// Celá stránka se počítá k datu: běžící rok k dnešku, minulý ke svému poslednímu dni. Bez přepínače
+// by v lednu zmizely odklady právě uzavíraného roku.
+const periods = ref<AccountingPeriod[]>([])
+const yearTabs = computed(() => periods.value.filter(p => p.starts_on <= appIsoDate())
+  .sort((a, b) => b.starts_on.localeCompare(a.starts_on)))
+const activeYearId = computed(() => {
+  const date = asOf.value || appIsoDate()
+  return yearTabs.value.find(p => p.starts_on <= date && p.ends_on >= date)?.id ?? null
+})
+const defaultAsOf = computed(() => {
+  const period = defaultReportPeriod(periods.value, appIsoDate(), 'closing')
+  return period && period.ends_on < appIsoDate() ? period.ends_on : ''
+})
+function chooseYear(period: AccountingPeriod) {
+  if (period.id === activeYearId.value) return
+  // Prázdné datum znamená výchozí rok; když jím je neuzavřený minulý, nese dnešek adresa.
+  asOf.value = period.ends_on < appIsoDate() ? period.ends_on : (defaultAsOf.value ? appIsoDate() : '')
+}
+async function loadPeriods() {
+  try { periods.value = await accountingApi.listPeriods() } catch { periods.value = [] }
 }
 
 // ─── Export a akce ───
@@ -524,9 +553,11 @@ const { activeIndex } = useListKeyboard({
 })
 
 onMounted(async () => {
-  await ensurePrefsLoaded()
+  await Promise.all([loadPeriods(), ensurePrefsLoaded()])
   if (Object.keys(route.query).length === 0 && await saved.applyDefaultIfAny()) return
-  applyQuery(route.query)
+  const query = route.query
+  applyQuery(Object.keys(query).length === 0 && defaultAsOf.value ? { as_of: defaultAsOf.value } : query)
+  writeUrl()
 })
 // V KeepAlive se seznam po návratu z detailu (zaúčtování, ukončení) načte znovu.
 let mounted = false
@@ -564,6 +595,13 @@ onActivated(() => { if (mounted) reloadAll(); mounted = true })
           {{ t('accruals.new') }}
         </RouterLink>
       </div>
+    </div>
+
+    <div v-if="yearTabs.length > 1" role="tablist" class="mb-4 flex gap-1 overflow-x-auto border-b border-neutral-200" :aria-label="t('accruals.year_label')" data-test="accruals-years">
+      <button v-for="period in yearTabs" :key="period.id" type="button" role="tab" :aria-selected="period.id === activeYearId" :data-test="`year-${period.fiscal_year}`"
+        class="inline-flex cursor-pointer items-center whitespace-nowrap border-b-2 px-4 py-2 text-sm transition"
+        :class="period.id === activeYearId ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'"
+        @click="chooseYear(period)">{{ fiscalPeriodLabel(period.fiscal_year) }}</button>
     </div>
 
     <!-- Odsouhlasení agendy s hlavní knihou po účtech 381–385 (sjednocený box jako inventarizace). -->

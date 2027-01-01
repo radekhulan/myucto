@@ -42,7 +42,7 @@ Kontrolní blok vyhodnocuje částky na haléře:
 |---|---|
 | **Σ obrat MD = Σ obrat Dal** | Všechny pohyby ve výběru dodržují podvojnost. |
 | **Obrat předvahy = obrat deníku** | MD i Dal předvahy odpovídají nezávislému součtu všech zaúčtovaných řádků deníku za stejný rozsah. |
-| **Bilanční kontinuita PS (Σ PS MD = Σ PS Dal)** | Netto počáteční stavy všech účtů jsou v rovnováze. |
+| **Bilanční kontinuita PS (Σ PS MD = Σ PS Dal)** | Netto počáteční stavy všech účtů jsou v rovnováze. Dokud není minulý rok uzavřený, chybí v nich jeho výsledek hospodaření. Sestava to pod kontrolami vysvětlí i s částkou, chyba to není. |
 
 ## 56.5 Když něco nejde
 

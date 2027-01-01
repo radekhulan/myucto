@@ -30,7 +30,7 @@ vi.mock('@/composables/useToast', () => ({
 }))
 
 vi.mock('@/composables/useFormat', () => ({
-  formatMoney: (v: number) => String(v),
+  formatDate: (v: string) => v, formatMoney: (v: number) => String(v),
 }))
 
 vi.mock('@/stores/auth', () => ({

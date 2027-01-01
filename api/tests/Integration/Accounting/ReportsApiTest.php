@@ -299,6 +299,14 @@ final class ReportsApiTest extends TestCase
         self::assertSame(200, $bs['status']);
         self::assertFalse($bs['body']['checks']['balanced']);
         self::assertSame(1000.0, (float) $bs['body']['checks']['open_previous_result']);
+        $accounts = $this->call($this->financialStatementAction, 'accountView', 'GET', 'readonly', ['period_id' => (string) $next, 'as_of' => "$year-12-31"]);
+        self::assertSame(200, $accounts['status']);
+        self::assertFalse($accounts['body']['checks']['profit_matches']);
+        self::assertEquals(['fiscal_year' => self::YEAR, 'amount' => 1000.0], $accounts['body']['checks']['open_previous_result']);
+        $report = (new \MyInvoice\Service\Accounting\Reports\TrialBalanceService(new \MyInvoice\Repository\LedgerReportRepository($this->db), $periods))
+            ->build($this->supplierId, $next, null, null);
+        self::assertFalse($report['checks']['opening_balanced']);
+        self::assertEquals(['fiscal_year' => self::YEAR, 'amount' => 1000.0], $report['checks']['open_previous_result']);
         $this->db->pdo()->prepare("UPDATE accounting_periods SET status = 'closed' WHERE id = ?")->execute([$this->periodId]);
         $bs = $this->call($this->financialStatementAction, 'balanceSheet', 'GET', 'readonly', $query);
         self::assertSame(200, $bs['status']);

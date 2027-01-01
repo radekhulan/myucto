@@ -974,6 +974,24 @@ final class ClosingDeferredRevenueAccrualTest extends TestCase
         self::assertEqualsWithDelta(-18200.00, $projection['total'], 0.001);
     }
 
+    public function testPriorReleaseProjectionUsesProposalOfOpenPriorYear(): void
+    {
+        $invoiceId = $this->invoice('20910008', 54800.00, self::YEAR . '-07-01');
+        $this->item($invoiceId, 54800.00, '2091-07-01', '2093-06-30');
+        $this->postInvoice($invoiceId, 54800.00, self::YEAR . '-07-01');
+        $nextId = $this->periods->create($this->supplierId, self::YEAR + 1, (self::YEAR + 1) . '-01-01', (self::YEAR + 1) . '-12-31');
+
+        $schedule = $this->closing->deferredRevenueAccrualPreview($this->supplierId, $this->periodId)['items'][0]['release_schedule'];
+        self::assertCount(2, $schedule);
+        $projection = $this->closing->priorDeferralReleaseProjection($this->supplierId, $nextId);
+        self::assertEqualsWithDelta($schedule[0]['amount'], $projection['deferred_revenue'], 0.001, 'Započte se jen část, kterou rozpustí tento rok.');
+
+        $this->closing->start($this->supplierId, $this->periodId, $this->rv(), $this->meta());
+        $this->db->pdo()->prepare("INSERT INTO accounting_closing_steps (supplier_id, period_id, step_key, status) VALUES (?, ?, 'deferrals', 'skipped')
+            ON DUPLICATE KEY UPDATE status = 'skipped'")->execute([$this->supplierId, $this->periodId]);
+        self::assertFalse($this->closing->priorDeferralReleaseProjection($this->supplierId, $nextId)['applicable']);
+    }
+
     // ── helpers ────────────────────────────────────────────────────────────────
 
     private function invoice(string $number, float $base, string $date, string $type = 'invoice', ?int $parentId = null): int

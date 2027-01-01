@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
   reconciliation: vi.fn(),
   unallocated: vi.fn(),
   projection: vi.fn(),
+  listPeriods: vi.fn(),
   addLink: vi.fn(),
   canWrite: vi.fn(),
   replace: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock('@/api/accruals', async (importOriginal) => {
     },
   }
 })
+vi.mock('@/api/accounting', () => ({ accountingApi: { listPeriods: m.listPeriods } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: m.canWrite, canRead: () => true }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1, currentSupplier: { accounting_mode: 'double_entry' } }) }))
 vi.mock('@/composables/useUserPrefs', () => ({
@@ -100,6 +102,7 @@ describe('Accruals', () => {
     vi.clearAllMocks()
     m.prefs = ref({})
     m.canWrite.mockReturnValue(true)
+    m.listPeriods.mockResolvedValue([])
     m.list.mockResolvedValue({ items: [item()], total: 1, totals: { basis_amount: 1200, balance: 600 }, totals_by_kind: { prepaid_expense: { count: 1, basis_amount: 1200, balance: 600 } }, page: 1, per_page: 50, as_of: '2099-06-30' })
     m.reconciliation.mockResolvedValue(reconciliation())
     m.replace.mockImplementation(({ query }: { query: Record<string, string> }) => { m.route.query = query })
@@ -195,5 +198,34 @@ describe('Accruals', () => {
     expect(wrapper.get('[data-test="projection-summary-deferred"]').text()).toContain('600')
     await wrapper.get('[data-test="projection-kind-deferred_revenue"]').trigger('click')
     expect(wrapper.findAll('[data-test="projection-row"]')).toHaveLength(0)
+  })
+
+  it('v lednu se otevře na neuzavřeném minulém roce a záložkou přejde na běžící', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T12:00:00') })
+    const years = (status: string) => [2026, 2027, 2028].map((year, i) => ({ id: i + 1, fiscal_year: year, starts_on: `${year}-01-01`, ends_on: `${year}-12-31`, status: year === 2026 ? status : 'open' }))
+    try {
+      m.listPeriods.mockResolvedValue(years('open'))
+      const wrapper = mountList()
+      await flushPromises()
+      expect(wrapper.get('[data-test="year-2026"]').attributes('aria-selected')).toBe('true')
+      expect(wrapper.find('[data-test="year-2028"]').exists()).toBe(false)
+      expect(m.projection).toHaveBeenLastCalledWith('2026-12-31')
+      expect(m.reconciliation).toHaveBeenLastCalledWith('2026-12-31')
+      expect(m.route.query.as_of).toBe('2026-12-31')
+
+      await wrapper.get('[data-test="year-2027"]').trigger('click')
+      await flushPromises()
+      expect(m.projection).toHaveBeenLastCalledWith('2027-01-01')
+      expect(wrapper.get('[data-test="year-2027"]').attributes('aria-selected')).toBe('true')
+      wrapper.unmount()
+
+      m.listPeriods.mockResolvedValue(years('closed'))
+      const closed = mountList()
+      await flushPromises()
+      expect(closed.get('[data-test="year-2027"]').attributes('aria-selected')).toBe('true')
+      expect(m.route.query.as_of).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

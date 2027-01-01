@@ -138,7 +138,7 @@ final class FinancialStatementService
         $difference = self::cents($assetsNet) - self::cents($liabilitiesTotal);
         $matchesOpenResult = $difference !== 0 && $dimension === null && !$ctx['unmapped']
             && ($ctx['prev_period']['status'] ?? null) === 'open'
-            && $difference === self::cents($ctx['previous_profit']);
+            && $difference === self::cents($ctx['previous_profit_posted']);
 
         return [
             'statement_type' => 'balance_sheet',
@@ -158,7 +158,7 @@ final class FinancialStatementService
                 'assets_net'        => $assetsNet,
                 'liabilities_total' => $liabilitiesTotal,
                 'balanced'          => self::cents($assetsNet) === self::cents($liabilitiesTotal),
-                ...($matchesOpenResult ? ['open_previous_result' => $ctx['previous_profit']] : []),
+                ...($matchesOpenResult ? ['open_previous_result' => $ctx['previous_profit_posted']] : []),
                 'profit_current'    => $profitFromBalances,
                 'profit_matches'    => self::cents($profitInBalanceSheet) === self::cents($profitFromBalances),
                 'unmapped_accounts' => $ctx['unmapped'],
@@ -608,6 +608,7 @@ final class FinancialStatementService
         $profitLoss  = $afterTax + $result['transfer'];
 
         $money = static fn (int $c): float => $c / 100;
+        $openPrevious = $profitBalance === $profitLoss || $dimension !== null ? null : $this->ledger->openPreviousResult($supplierId, $from);
 
         return [
             'version_code' => (string) $version['version_code'],
@@ -646,6 +647,7 @@ final class FinancialStatementService
                 'profit_balance'     => $money($profitBalance),
                 'profit_loss'        => $money($profitLoss),
                 'profit_matches'     => $profitBalance === $profitLoss,
+                ...($openPrevious !== null && self::cents($openPrevious['amount']) === $profitBalance - $profitLoss ? ['open_previous_result' => $openPrevious] : []),
                 'technical_residual' => $money($technicalCents),
                 'unassigned_count'   => count($sections['unassigned']['expenses']) + count($sections['unassigned']['revenues']),
                 'later_entries'      => $this->laterEntries($supplierId, $period, $asOf),
@@ -982,7 +984,10 @@ final class FinancialStatementService
         return [
             'period'      => $period,
             'prev_period' => $prevPeriod,
-            'previous_profit' => $type === 'balance_sheet' && isset($balancesPrev) ? $this->profitFromBalances($balancesPrev) : null,
+            // Jen zaúčtovaný výsledek: průběžné úpravy minulého sloupce v deníku nejsou, takže do počátečních stavů nepřešly.
+            'previous_profit_posted' => $type === 'balance_sheet' && isset($balancesPrev)
+                ? round($this->profitFromBalances($balancesPrev) - self::spreadProfitEffect(self::mergeDeltas($spreadPrev['deltas'] ?? [], $inventoryPrev['deltas'] ?? [])), 2)
+                : null,
             'version'     => $version,
             'as_of'       => $asOf,
             'scope'       => $resolvedScope,

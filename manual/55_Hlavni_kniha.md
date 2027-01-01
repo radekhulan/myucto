@@ -17,7 +17,7 @@ Hlavní kniha zahrnuje rozvahové, výsledkové, uzávěrkové i podrozvahové �
 ## 55.2 Než začnete
 
 1. **Zaúčtované doklady.** Sestava čte jen zaúčtované řádky deníku. Koncepty se nezapočítají. Počet konceptů v rozsahu uvidíte ve varování nad tabulkou. Nezaúčtované doklady dořešte v [K doúčtování](54_Rucni_fronta_doctovani.md).
-2. **Účetní období.** Nejnovější otevřené období se předvyplní samo. Starší období zvolíte v poli **Období**.
+2. **Účetní období.** Předvyplní se samo, pravidlo popisuje [§ 73.11.8](73_Ucetni_nastroje.md#73118-na-kterem-roce-se-sestavy-oteviraji). Jiné období zvolíte v poli **Období**.
 3. **Oprávnění k účetnictví.** Párování otevřených položek vyžaduje oprávnění k zápisu.
 
 ## 55.3 Krok za krokem: zobrazení zůstatků účtů
@@ -152,7 +152,7 @@ majetku, mezd, uzávěrky nebo ručního zápisu. Hlavní kniha mezi těmito zdr
 
 ### 55.8.2 Období, rozsah a filtry
 
-- **Období** určuje fiskální rok. Předvyplní se nejnovější otevřené období,
+- **Období** určuje fiskální rok. Předvyplní se běžící období, v lednu ještě neuzavřený minulý rok,
   jinak první dostupné. Při změně období se **Od / Do** nastaví na jeho hranice;
   ostatní filtry i rozbalený účet zůstanou zachované. Volba **Vše** spojí všechna
   účetní období firmy do jednoho víceletého rozsahu. Ve výchozím pohledu přitom

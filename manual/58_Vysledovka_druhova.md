@@ -235,11 +235,13 @@ dimenze proto stránka ukazuje:
 
 - **nad tabulkou souhrn**: **Výsledek hospodaření k** datu výkazu (se štítkem
   průběžného rozlišení, je-li volba zapnutá), zvýrazněný **Zaúčtovaný VH do** konce
-  období, **Odhad před zdaněním** a **Odhad po zdanění** a pod nimi větu, že rozdíl
-  tvoří zápisy s datem po dni výkazu. Čísla jsou z bloku odhadu
+  období, **Odhad před zdaněním** a **Odhad po zdanění** a pod nimi větu, čím je rozdíl
+  tvořený: zápisy s datem po dni výkazu, průběžnými úpravami, které v deníku nejsou, nebo obojím. Odhad zná jen
+  zaúčtované doklady, celoroční odpisy a návrhy uzávěrky, včetně odkladů z ještě neuzavřeného minulého roku.
+  Budoucí tržby a náklady nepředpovídá. Čísla jsou z bloku odhadu
   ([§ 58.7.6.1](#58761-odhad-do-konce-roku-nezauctovano)), nic se nepočítá znovu;
 - **v bloku Výsledek hospodaření** pod řádkem **Výsledek hospodaření k** datu výkazu ještě řádky
-  **Zaúčtováno s datem po** dni výkazu a **Výsledek hospodaření do** konce období,
+  **Zaúčtováno s datem po** dni výkazu (nebo **Průběžné úpravy mimo deník**) a **Výsledek hospodaření do** konce období,
   když se liší.
 
 Souhrn je i nahoře v PDF. Uzavřené období a rámec 504 souhrn ani tyto řádky nemají.

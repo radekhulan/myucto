@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ReportPeriodHint from '@/components/accounting/ReportPeriodHint.vue'
+import { appIsoDate } from '@/utils/date'
 import { ref, onMounted, reactive, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
@@ -11,13 +13,13 @@ import {
 } from '@/api/accounting'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
-import { formatMoney } from '@/composables/useFormat'
+import { formatDate, formatMoney } from '@/composables/useFormat'
 import { ICONS, btnOutline, btnFilled } from '@/components/ui/buttonStyles'
 import ActivationBanner from '@/components/settings/activation/ActivationBanner.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import OpenItemsListPanel from '@/components/accounting/OpenItemsListPanel.vue'
-import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
+import { fiscalPeriodLabel, defaultReportPeriod } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -280,10 +282,8 @@ function downloadBlob(blob: Blob, filename: string) {
 
 onMounted(async () => {
   try { periods.value = await accountingApi.listPeriods() } catch { periods.value = [] }
-  const open = periods.value.filter(p => p.status === 'open' || p.status === 'closing')
-  const def = periods.value.find(p => p.id === Number(route.query.period_id)) ?? (open.length
-    ? open.reduce((a, b) => (b.starts_on > a.starts_on ? b : a))
-    : periods.value[0])
+  const def = periods.value.find(p => p.id === Number(route.query.period_id))
+    ?? defaultReportPeriod(periods.value, appIsoDate(), 'closing')
   if (def) {
     filters.period_id = def.id
     await load()
@@ -311,6 +311,7 @@ onMounted(async () => {
       </div>
     </div>
 
+    <ReportPeriodHint :periods="periods" :period-id="filters.period_id" @switch="id => { filters.period_id = id; load() }" />
     <!-- Filtry -->
     <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 mb-4">
       <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
@@ -325,7 +326,7 @@ onMounted(async () => {
     </div>
 
     <div v-if="report" class="mb-4 px-3 py-2 rounded-md bg-neutral-50 border border-neutral-200 text-neutral-600 text-sm space-y-1">
-      <div>{{ t('accounting.balance_inventory.as_of_hint', { date: report.as_of }) }}</div>
+      <div>{{ t('accounting.balance_inventory.as_of_hint', { date: formatDate(report.as_of) }) }}</div>
       <div>{{ t('accounting.balance_inventory.sign_hint') }}</div>
     </div>
 

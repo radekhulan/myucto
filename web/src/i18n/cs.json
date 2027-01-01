@@ -1547,6 +1547,7 @@
     }
   },
   "accruals": {
+    "year_label": "Účetní období",
     "title": "Časové rozlišení",
     "subtitle": "Náklady a výnosy příštích období (381, 384) s plánem rozpouštění",
     "summary_count": "žádná položka | 1 položka | {count} položky | {count} položek",
@@ -23106,6 +23107,12 @@
     }
   },
   "accounting": {
+    "period_hint": {
+      "ended": "Sestava ukazuje rok {year}, který ještě není uzavřený.",
+      "running": "Sestava ukazuje rok {year}. Rok {other} ještě není uzavřený.",
+      "switch": "Zobrazit rok {year}",
+      "open_previous_result": "Rok {year} ještě není uzavřený. Jeho výsledek {amount} proto zatím chybí v počátečních stavech. Rozdíl zmizí, až rok uzavřete a otevřete další, není to chyba."
+    },
     "ai_assistant": {
       "batch": {
         "title": "Kontrola konceptů před uložením",
@@ -25431,7 +25438,6 @@
       "acc_col_amount": "Částka",
       "target_correction": "korekce",
       "check_balanced": "Aktiva = Pasiva",
-      "open_previous_result": "Rozdíl mezi aktivy a pasivy ({amount}) odpovídá výsledku hospodaření za dosud otevřené období {year}. Zkontrolujte uzávěrku tohoto období a převod počátečních stavů.",
       "check_assets": "Aktiva netto",
       "check_liabilities": "Pasiva celkem",
       "version": "Verze mapování",
@@ -25553,6 +25559,8 @@
       "spread_note": "Označené účty obsahují úpravu průběžného časového rozlišení a odpisů nebo průběžného ocenění zásob. Úprava není zaúčtovaná v deníku; v obratech a konečném stavu je, jako by byla zaúčtovaná k datu výkazu.",
       "profit_row_as_of": "Výsledek hospodaření k {date}",
       "profit_later_posted": "Zaúčtováno s datem po {date}",
+      "profit_off_ledger": "Průběžné úpravy mimo deník",
+      "profit_later_mixed": "Zápisy po {date} a průběžné úpravy",
       "profit_period": "Výsledek hospodaření do {date}",
       "layout": "Rozložení",
       "layout_side": "Vedle sebe",
@@ -25584,7 +25592,10 @@
         "vh_posted": "Zaúčtovaný výsledek hospodaření do {date}",
         "before_tax": "Odhad před zdaněním",
         "after_tax": "Odhad po zdanění",
-        "note": "Rozdíl mezi výsledkem hospodaření k {date} a zaúčtovaným výsledkem do {end} tvoří zápisy s datem po {date}; rozpad je v bloku Odhad do konce roku níže."
+        "note": "Rozdíl mezi výsledkem hospodaření k {date} a zaúčtovaným výsledkem do {end} tvoří zápisy s datem po {date}; rozpad je v bloku Odhad do konce roku níže.",
+        "note_mixed": "Rozdíl mezi výsledkem hospodaření k {date} a zaúčtovaným výsledkem do {end} tvoří zápisy s datem po {date} a průběžné úpravy (časové rozlišení, odpisy, ocenění zásob), které deník k {date} nenese; rozpad je v bloku Odhad do konce roku níže.",
+        "note_off_ledger": "Rozdíl mezi výsledkem hospodaření k {date} a zaúčtovaným výsledkem do {end} tvoří průběžné úpravy (časové rozlišení, odpisy, ocenění zásob). V deníku zaúčtované nejsou.",
+        "estimate_note": "Odhad vychází jen ze zaúčtovaných dokladů, celoročních odpisů a návrhů uzávěrky. Budoucí tržby a náklady nezná."
       }
     },
     "income_statement": {
@@ -30552,6 +30563,7 @@
     },
     "open_list": "Otevřít v seznamu",
     "field": {
+      "amount": "částka",
       "111": "účet 111",
       "131": "účet 131",
       "314": "účet 314",
@@ -30598,7 +30610,7 @@
       "quarterly": "čtvrtletní",
       "unresolved": "inventarizace má nevyřešené inventurní rozdíly",
       "not_completed": "inventarizace je rozpracovaná, chybí ji dokončit",
-      "not_started": "inventarizace není založená - založte ji v Účetnictví → Inventarizace účtů",
+      "not_started": "inventarizace není založená - založte ji v Nástrojích → Inventarizace účtů",
       "approved": "schváleno",
       "closed": "uzavřeno",
       "open": "otevřeno",

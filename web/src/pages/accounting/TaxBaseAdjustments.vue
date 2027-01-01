@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appIsoDate } from '@/utils/date'
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
@@ -7,7 +8,7 @@ import { taxBaseApi, type TaxBaseAdjustments } from '@/api/closing'
 import { useToast } from '@/composables/useToast'
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { ICONS, btnFilled } from '@/components/ui/buttonStyles'
-import { compareFiscalPeriods, fiscalPeriodLabel } from '@/utils/accountingPeriod'
+import { compareFiscalPeriods, fiscalPeriodLabel, defaultReportPeriod } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -45,7 +46,7 @@ onMounted(async () => {
   if (queryYear > 0) {
     fiscalYear.value = queryYear
   } else if (availableYears.value.length) {
-    fiscalYear.value = availableYears.value[0]
+    fiscalYear.value = defaultReportPeriod(periods.value, appIsoDate(), 'closing')?.fiscal_year ?? availableYears.value[0]
   }
   if (fiscalYear.value) load()
 })

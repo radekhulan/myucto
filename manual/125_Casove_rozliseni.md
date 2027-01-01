@@ -43,6 +43,9 @@ MyÚčto rozlišuje náklady a výnosy příštích období dvěma způsoby. Ka�
 | Rozpouštění | Řádky plánu agendy (měsíčně či ročně) | Otevření dalšího roku |
 | Vhodné pro | Smlouvy, které chcete sledovat a rozpouštět průběžně | Jednorázové doklady, kde stačí roční odklad |
 
+Rok přepnete záložkami nahoře na stránce: běžící rok se počítá k dnešnímu dni, minulý ke svému
+poslednímu dni. V lednu tak jedním kliknutím zobrazíte odklady roku, který právě uzavíráte.
+
 Záložka **Spravuje uzávěrka** v agendě jen zobrazuje řádky dokladů s obdobím, které odkládá uzávěrka,
 a jejich budoucí část k datu. Nic se tam neukládá ani neúčtuje. Postup uzávěrky popisuje
 [§ 72.4.4](72_Uzaverka.md#7244-kroky-4-a-5-dohadne-polozky-a-casove-rozliseni).

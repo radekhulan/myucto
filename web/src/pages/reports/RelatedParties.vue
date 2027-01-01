@@ -21,7 +21,7 @@ import { reportsApi, type RelatedPartyOverview, type RelatedPartyAdjustments } f
 import { apiErrorMessage } from '@/api/errors'
 import { useYearOptions } from '@/composables/useYearOptions'
 import { useFiscalYearParts } from '@/composables/useFiscalYearParts'
-import { currentAppYear, useYearQuery } from '@/composables/useTaxYear'
+import { useYearQuery, taxReturnAppYear } from '@/composables/useTaxYear'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { useRejectedFields } from '@/composables/useRejectedFields'
@@ -34,7 +34,7 @@ const { t, locale } = useI18n()
 const auth = useAuthStore()
 const toast = useToast()
 
-const year = useYearQuery({ fallback: () => currentAppYear(), periods: true })
+const year = useYearQuery({ fallback: () => taxReturnAppYear(), periods: true })
 const yearOptions = useFiscalYearParts(useYearOptions('combined', year))
 
 const overview = ref<RelatedPartyOverview | null>(null)

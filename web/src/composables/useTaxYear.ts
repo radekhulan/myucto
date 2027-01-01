@@ -14,6 +14,18 @@ export function currentAppYear(now = new Date()): number {
   return Number(appIsoDate(now).slice(0, 4))
 }
 
+/** Rok posledního ukončeného měsíce: kontrolní přehledy v lednu patří ještě minulému roku. */
+export function lastMonthAppYear(now = new Date()): number {
+  const today = appIsoDate(now)
+  return Number(today.slice(0, 4)) - (today.slice(5, 7) === '01' ? 1 : 0)
+}
+
+/** Rok, za který se v první polovině roku podává přiznání k dani z příjmů, potom běžný rok. */
+export function taxReturnAppYear(now = new Date()): number {
+  const today = appIsoDate(now)
+  return Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) <= 6 ? 1 : 0)
+}
+
 function storageKey(group: string, scope: string): string {
   return `${PREFIX}${group}.${scope}`
 }

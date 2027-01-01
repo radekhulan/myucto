@@ -4,12 +4,12 @@ import { useI18n } from 'vue-i18n'
 import { reportsApi, type CnbRateAuditResult, type CnbRateAuditItem } from '@/api/reports'
 import { apiErrorMessage } from '@/api/errors'
 import { useYearOptions } from '@/composables/useYearOptions'
-import { currentAppYear, useYearQuery } from '@/composables/useTaxYear'
+import { useYearQuery, lastMonthAppYear } from '@/composables/useTaxYear'
 import EmptyState from '@/components/ui/EmptyState.vue'
 
 const { t, locale } = useI18n()
 
-const year = useYearQuery({ fallback: () => currentAppYear() })
+const year = useYearQuery({ fallback: () => lastMonthAppYear() })
 const threshold = ref(0.5)
 
 const result = ref<CnbRateAuditResult | null>(null)

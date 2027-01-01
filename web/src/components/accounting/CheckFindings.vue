@@ -313,7 +313,9 @@ const scalars = computed<[string, unknown][]>(() => {
   if (!v) return []
   // Vyloučené i klíče STARÉHO tvaru, jinak by se u historických payloadů vypsalo
   // „items: [object Object]" — přesně ten šum, kvůli kterému tahle komponenta vznikla.
-  const skip = ['findings', 'truncated', 'kind', 'count', 'items', 'documents', 'accounts', 'ids', 'groups']
+  const skip = ['findings', 'truncated', 'kind', 'count', 'items', 'documents', 'accounts', 'ids', 'groups',
+    // Vnitřní údaje pro tlačítko nápravy, uživateli nic neříkají.
+    'period_id', 'transfers_pl', 'relabel_ids']
   return Object.entries(v).filter(([k, val]) =>
     !skip.includes(k) && (typeof val === 'number' || typeof val === 'string'))
 })

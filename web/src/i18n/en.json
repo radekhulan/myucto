@@ -1547,6 +1547,7 @@
     }
   },
   "accruals": {
+    "year_label": "Accounting period",
     "title": "Accruals and deferrals",
     "subtitle": "Prepaid expenses and deferred revenue (381, 384) with a release schedule",
     "summary_count": "no items | 1 item | {count} items",
@@ -23106,6 +23107,12 @@
     }
   },
   "accounting": {
+    "period_hint": {
+      "ended": "The report shows {year}, which is not closed yet.",
+      "running": "The report shows {year}. {other} is not closed yet.",
+      "switch": "Show {year}",
+      "open_previous_result": "{year} is not closed yet, so its result {amount} is still missing from the opening balances. The difference disappears once you close the year and open the next one; it is not an error."
+    },
     "ai_assistant": {
       "batch": {
         "title": "Review drafts before saving",
@@ -25431,7 +25438,6 @@
       "acc_col_amount": "Amount",
       "target_correction": "correction",
       "check_balanced": "Assets = Liabilities",
-      "open_previous_result": "The difference between assets and liabilities ({amount}) matches the result for the open period {year}. Check the closing of that period and the opening balances.",
       "check_assets": "Assets net",
       "check_liabilities": "Liabilities total",
       "version": "Mapping version",
@@ -25553,6 +25559,8 @@
       "spread_note": "Marked accounts include an interim accruals and depreciation or interim inventory valuation adjustment. It is not posted to the journal; turnovers and closing balances show it as if it were posted as of the reporting date.",
       "profit_row_as_of": "Profit or loss as of {date}",
       "profit_later_posted": "Posted with a date after {date}",
+      "profit_off_ledger": "Interim adjustments outside the journal",
+      "profit_later_mixed": "Entries after {date} and interim adjustments",
       "profit_period": "Profit or loss up to {date}",
       "layout": "Layout",
       "layout_side": "Side by side",
@@ -25584,7 +25592,10 @@
         "vh_posted": "Posted profit or loss up to {date}",
         "before_tax": "Estimate before tax",
         "after_tax": "Estimate after tax",
-        "note": "The difference between the profit or loss as of {date} and the posted result up to {end} consists of entries dated after {date}; see the breakdown in the Year-end estimate block below."
+        "note": "The difference between the profit or loss as of {date} and the posted result up to {end} consists of entries dated after {date}; see the breakdown in the Year-end estimate block below.",
+        "note_mixed": "The difference between the result as of {date} and the posted result to {end} consists of entries dated after {date} and interim adjustments (accruals, depreciation, inventory valuation) that the journal does not carry as of {date}; see the Year-end estimate block below.",
+        "note_off_ledger": "The difference between the result as of {date} and the posted result to {end} consists of interim adjustments (accruals, depreciation, inventory valuation). They are not posted in the journal.",
+        "estimate_note": "The estimate uses only posted documents, full-year depreciation and closing proposals. It does not know future revenue and costs."
       }
     },
     "income_statement": {
@@ -30552,6 +30563,7 @@
     },
     "open_list": "Open in list",
     "field": {
+      "amount": "amount",
       "111": "account 111",
       "131": "account 131",
       "314": "account 314",
@@ -30598,7 +30610,7 @@
       "quarterly": "quarterly",
       "unresolved": "stocktaking has unresolved differences",
       "not_completed": "stocktaking is in progress and needs to be completed",
-      "not_started": "stocktaking has not been started — start it in Accounting → Account inventory",
+      "not_started": "stocktaking has not been started — start it in Tools → Account inventory",
       "approved": "approved",
       "closed": "closed",
       "open": "open",

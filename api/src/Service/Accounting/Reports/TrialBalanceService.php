@@ -75,6 +75,9 @@ final class TrialBalanceService
         // stavem ani u uzavřeného roku v pohledu před uzavřením knih.
         $journal = $this->ledger->journalTotals($supplierId, $from, $to, !$afterClosing, $dimension);
 
+        $openPrevious = $totals['ps_md'] === $totals['ps_d'] || $dimension !== null ? null
+            : $this->ledger->openPreviousResult($supplierId, (string) $period['starts_on']);
+
         return [
             'period' => [
                 'id'          => (int) $period['id'],
@@ -96,6 +99,7 @@ final class TrialBalanceService
                 'matches_journal'     => $totals['turnover_md'] === self::cents($journal['md'])
                                       && $totals['turnover_d'] === self::cents($journal['d']),
                 'opening_balanced'    => $totals['ps_md'] === $totals['ps_d'],
+                ...($openPrevious !== null && self::cents($openPrevious['amount']) === $totals['ps_md'] - $totals['ps_d'] ? ['open_previous_result' => $openPrevious] : []),
             ],
         ];
     }

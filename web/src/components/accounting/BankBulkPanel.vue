@@ -69,7 +69,7 @@ const {
   i18nPrefix: P,
 })
 
-const accountingYear = useAccountingYearRange()
+const accountingYear = useAccountingYearRange({ openPreviousFirst: true })
 const form = reactive<BankBulkForm>({
   action: 'post',
   date_from: accountingYear.range.value.from,

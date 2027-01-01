@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDate, formatDateTime } from '@/composables/useFormat'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -301,14 +302,14 @@ watch(page, () => { void load() })
       <p class="mt-1 text-sm text-primary-700">{{ t('automation.recommendations.description') }}</p>
       <p class="mt-1 text-xs text-primary-700">{{ t('automation.recommendations.rules_safety_hint') }}</p>
       <p v-if="result" class="mt-2 text-sm text-primary-800">{{ t('automation.recommendations.coverage', result.summary) }}</p>
-      <p v-if="oldestSnapshot" class="mt-2 text-xs text-primary-800">{{ t('automation.recommendations.last_updated', { date: oldestSnapshot }) }}</p>
+      <p v-if="oldestSnapshot" class="mt-2 text-xs text-primary-800">{{ t('automation.recommendations.last_updated', { date: formatDateTime(oldestSnapshot) }) }}</p>
       <p class="mt-1 text-xs text-primary-700">{{ t('automation.recommendations.background_hint') }}</p>
       <p v-if="pending && !jobRunning && job?.status !== 'failed'" role="status" class="mt-2 text-sm text-primary-800">{{ t(missing ? 'automation.recommendations.waiting_first' : 'automation.recommendations.refresh_pending') }}</p>
       <ImportJobProgress v-if="jobRunning" class="mt-3" :job="jobProgress" :percent="jobPercent" :cancelling="false"
         :show-cancel="false"
         :counts-key="'automation.recommendations.job_counts'" :background-hint-key="'automation.recommendations.job_hint'"
         :running-key="'automation.recommendations.job_running'" />
-      <p v-if="job?.status === 'completed'" role="status" class="mt-3 text-sm text-success-700">{{ t('automation.recommendations.job_completed', { n: job.created_count, date: job.finished_at }) }}</p>
+      <p v-if="job?.status === 'completed'" role="status" class="mt-3 text-sm text-success-700">{{ t('automation.recommendations.job_completed', { n: job.created_count, date: formatDateTime(job.finished_at) }) }}</p>
       <div v-if="job?.status === 'failed' || jobError" role="alert" class="mt-3 flex flex-wrap items-center gap-2 text-sm text-danger-700">
         <span>{{ jobErrorText }}</span>
         <button v-if="!jobRunning" type="button" :class="btnOutline('danger')" :disabled="refreshing" @click="requestRefresh()"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.search" /></svg>{{ t('automation.recommendations.job_retry') }}</button>
@@ -347,7 +348,7 @@ watch(page, () => { void load() })
       <article v-for="item in visibleItems" :key="item.id" class="flex min-w-0 flex-col gap-2 rounded-lg border border-neutral-200 bg-surface p-4">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-2 text-xs text-neutral-500"><input v-if="selectable(item)" type="checkbox" class="h-4 w-4 rounded border-neutral-300" :checked="selected.has(item.id)" :aria-label="t('automation.recommendations.select')" data-test="recommendation-select" @change="toggle(item)"><span v-if="item.is_good" class="rounded bg-success-50 px-2 py-0.5 text-success-700">{{ t('automation.recommendations.good') }}</span><span v-if="suppliers.length > 1">{{ item.supplier_name }}</span><span>{{ item.date }}</span><span>{{ item.document_no }}</span><span class="rounded bg-primary-50 px-2 py-0.5 text-primary-700">{{ t(item.action === 'edit_expense_rule' ? 'automation.recommendations.existing_expense_rule' : item.action === 'create_expense_rule' ? 'automation.recommendations.new_expense_rule' : `automation.recommendations.${item.type}`) }}</span></div>
+            <div class="flex flex-wrap items-center gap-2 text-xs text-neutral-500"><input v-if="selectable(item)" type="checkbox" class="h-4 w-4 rounded border-neutral-300" :checked="selected.has(item.id)" :aria-label="t('automation.recommendations.select')" data-test="recommendation-select" @change="toggle(item)"><span v-if="item.is_good" class="rounded bg-success-50 px-2 py-0.5 text-success-700">{{ t('automation.recommendations.good') }}</span><span v-if="suppliers.length > 1">{{ item.supplier_name }}</span><span>{{ formatDate(item.date) }}</span><span>{{ item.document_no }}</span><span class="rounded bg-primary-50 px-2 py-0.5 text-primary-700">{{ t(item.action === 'edit_expense_rule' ? 'automation.recommendations.existing_expense_rule' : item.action === 'create_expense_rule' ? 'automation.recommendations.new_expense_rule' : `automation.recommendations.${item.type}`) }}</span></div>
             <h3 class="mt-2 break-words font-semibold">{{ item.group ? t(`automation.recommendations.group_${item.group.kind}`, { n: item.group.members.length }) : (item.description || item.document_no) }}</h3>
             <p v-if="item.action !== 'edit_expense_rule'" class="text-sm text-neutral-500">{{ item.counterparty }}</p>
           </div>
@@ -373,7 +374,7 @@ watch(page, () => { void load() })
         <p v-if="item.type === 'bank_rule'" class="text-xs text-neutral-500">{{ t('automation.recommendations.future_rule') }}</p>
         <details v-if="item.samples?.length" class="text-sm">
           <summary class="cursor-pointer text-primary-700">{{ t(item.action === 'edit_expense_rule' ? 'automation.recommendations.existing_evidence' : 'automation.recommendations.evidence') }}</summary>
-          <ul class="mt-2 space-y-1 text-neutral-600"><li v-for="(sample, index) in item.samples" :key="index">{{ sample.date }} {{ sample.description }}</li></ul>
+          <ul class="mt-2 space-y-1 text-neutral-600"><li v-for="(sample, index) in item.samples" :key="index">{{ formatDate(sample.date) }} {{ sample.description }}</li></ul>
         </details>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <span v-if="item.expense_kind" class="rounded bg-neutral-50 px-2 py-0.5 text-xs text-neutral-600">{{ t(`automation.recommendations.kind_${item.expense_kind}`) }}</span>

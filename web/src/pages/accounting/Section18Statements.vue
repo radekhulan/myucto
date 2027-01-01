@@ -14,6 +14,8 @@
  *     v datech (typicky pohyb, jehož protiúčet nejde zařadit) a výkaz se takhle
  *     odevzdat nedá.
  */
+import ReportPeriodHint from '@/components/accounting/ReportPeriodHint.vue'
+import { appIsoDate } from '@/utils/date'
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { accountingApi, type AccountingPeriod, type Section18Statements } from '@/api/accounting'
@@ -23,7 +25,7 @@ import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useToast } from '@/composables/useToast'
 import ActivationBanner from '@/components/settings/activation/ActivationBanner.vue'
-import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
+import { fiscalPeriodLabel, defaultReportPeriod } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -106,10 +108,7 @@ function downloadBlob(blob: Blob, filename: string): void {
 
 onMounted(async () => {
   try { periods.value = await accountingApi.listPeriods() } catch { periods.value = [] }
-  const open = periods.value.filter(p => p.status === 'open' || p.status === 'closing')
-  const def = open.length
-    ? open.reduce((a, b) => (b.starts_on > a.starts_on ? b : a))
-    : periods.value[0]
+  const def = defaultReportPeriod(periods.value, appIsoDate(), 'closing')
   if (def) {
     periodId.value = def.id
     await load()
@@ -127,6 +126,7 @@ onMounted(async () => {
       </div>
     </div>
 
+    <ReportPeriodHint :periods="periods" :period-id="periodId" @switch="id => { periodId = id; load() }" />
     <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 mb-4">
       <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
         <div>

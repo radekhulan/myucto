@@ -24,12 +24,13 @@ import {
   type StatementOverrideType,
 } from '@/api/accounting'
 import { useToast } from '@/composables/useToast'
-import { formatMoney } from '@/composables/useFormat'
+import { appIsoDate } from '@/utils/date'
+import { formatDate, formatMoney } from '@/composables/useFormat'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { btnFilled, btnOutline, btnIconSm, ICONS } from '@/components/ui/buttonStyles'
 import { useAuthStore } from '@/stores/auth'
-import { fiscalPeriodLabel, fiscalPeriodYear } from '@/utils/accountingPeriod'
+import { fiscalPeriodLabel, fiscalPeriodYear, defaultReportPeriod } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -170,7 +171,7 @@ async function loadPeriods() {
   const requested = Number(route.query.period_id)
   if (periods.value.some(p => p.id === requested)) periodId.value = requested
   if (periods.value.length > 0 && !periodId.value) {
-    periodId.value = periods.value[0].id
+    periodId.value = (defaultReportPeriod(periods.value, appIsoDate(), 'closing') ?? periods.value[0]).id
   }
 }
 
@@ -540,7 +541,7 @@ onMounted(async () => {
               @click="switchType(tp.key)">
         {{ t(tp.label) }}
       </button>
-      <span v-if="overview" class="text-xs text-neutral-500">{{ overview.version.version_code }} · {{ overview.as_of }}</span>
+      <span v-if="overview" class="text-xs text-neutral-500">{{ overview.version.version_code }} · {{ formatDate(overview.as_of) }}</span>
     </div>
 
     <!-- Uložené výjimky, se kterými se výkaz některých let nesestaví -->

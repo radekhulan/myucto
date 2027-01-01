@@ -3382,6 +3382,15 @@ final class ClosingService
             $deferredRevenue = round($deferredRevenue - $agenda->managedDeferredAmount($supplierId, $this->snapshotRowsOf($supplierId, 'deferred_revenue_accrual', $priorId), $priorEnds), 2);
         }
 
+        // Neuzavřený minulý rok odklad ještě nezaúčtoval: jeho část, která připadá na toto období,
+        // se vezme z náhledu uzávěrky. Jinak by odhad v lednu počítal jen s odklady směrem ven.
+        $prior = $this->periods->findById($supplierId, $priorId);
+        if (in_array((string) ($prior['status'] ?? ''), ['open', 'closing'], true)) {
+            $fiscalYear = (int) $period['fiscal_year'];
+            $prepaid = $prepaid ?: $this->unpostedDeferralRelease($supplierId, 'prepaid_expense_accrual', ClosingSourceId::prepaidExpenseAccrual($priorId), $priorId, $fiscalYear);
+            $deferredRevenue = $deferredRevenue ?: $this->unpostedDeferralRelease($supplierId, 'deferred_revenue_accrual', ClosingSourceId::deferredRevenueAccrual($priorId), $priorId, $fiscalYear);
+        }
+
         $total = round($small + $prepaid - $deferredRevenue, 2);
         return [
             'applicable' => (int) round($total * 100) !== 0 || (int) round($deferredRevenue * 100) !== 0,
@@ -3500,6 +3509,38 @@ final class ClosingService
             }
         }
         return $rows;
+    }
+
+    /**
+     * Část odkladu předchozího, ještě neuzavřeného období, kterou rozpustí toto období. Zaúčtovaný
+     * odklad řeší {@see pendingDeferralRelease()}, tady je pak nula.
+     */
+    private function unpostedDeferralRelease(int $supplierId, string $sourceType, int $deferSourceId, int $priorId, int $fiscalYear): float
+    {
+        if ($this->journal->findBySource($supplierId, $sourceType, $deferSourceId) !== null) {
+            return 0.0;
+        }
+        // Vědomě přeskočený krok nic neodloží.
+        foreach ($this->closing->steps($priorId) as $step) {
+            if ($step['step_key'] === 'deferrals' && $step['status'] === 'skipped') {
+                return 0.0;
+            }
+        }
+        try {
+            $data = $sourceType === 'prepaid_expense_accrual'
+                ? $this->prepaidExpenseAccrualData($supplierId, $priorId)
+                : $this->deferredRevenueAccrualData($supplierId, $priorId);
+        } catch (ClosingException) {
+            return 0.0;
+        }
+        $amount = 0.0;
+        foreach ($data['items'] as $item) {
+            foreach ($item['release_schedule'] ?? [] as $part) {
+                $amount += (int) $part['fiscal_year'] === $fiscalYear ? (float) $part['amount'] : 0.0;
+            }
+        }
+
+        return round($amount, 2);
     }
 
     /**

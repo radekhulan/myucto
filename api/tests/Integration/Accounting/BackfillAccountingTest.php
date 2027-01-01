@@ -16,6 +16,7 @@ use MyInvoice\Service\Accounting\DocumentPostingGroup;
 use MyInvoice\Service\Accounting\PostingBackfillJobService;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Tests\Support\InsertsPayrollPaymentMatch;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -32,6 +33,8 @@ use PHPUnit\Framework\TestCase;
 #[Group('integration')]
 final class BackfillAccountingTest extends TestCase
 {
+    use InsertsPayrollPaymentMatch;
+
     private const YEAR = 2098;
 
     private Connection $db;
@@ -589,5 +592,27 @@ final class BackfillAccountingTest extends TestCase
              VALUES (?, "Test položka", 1, "ks", ?, ?, ?, ?, ?, ?, 0, "40")'
         )->execute([$id, $base, $this->vatRateId, $rate, $base, $vat, $with]);
         return $id;
+    }
+
+    public function testPendingCounterSkipsBankPaymentMatchedInPayroll(): void
+    {
+        $pdo = $this->db->pdo();
+        $account = $pdo->query("SELECT account_number, bank_code FROM currencies WHERE id = {$this->currencyId}")->fetch(PDO::FETCH_ASSOC);
+        $before = $this->pending->count($this->supplierId)['bank_transactions'];
+        $pdo->prepare("INSERT INTO bank_statements (supplier_id, source, file_name, file_hash, account_number, bank_code, currency, statement_date)
+            VALUES (?, 'gpc', 'mzdy.gpc', ?, ?, ?, 'CZK', '2099-01-31')")
+            ->execute([$this->supplierId, hash('sha256', random_bytes(8)), $account['account_number'] ?: '1', $account['bank_code'] ?: '0100']);
+        $statementId = (int) $pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO bank_transactions (statement_id, source, posted_at, amount, currency, match_status) VALUES (?, 'statement', '2099-01-20', 100, 'CZK', 'unmatched')")->execute([$statementId]);
+        $transactionId = (int) $pdo->lastInsertId();
+        self::assertSame($before + 1, $this->pending->count($this->supplierId)['bank_transactions']);
+
+        $pdo->exec('SET foreign_key_checks = 0');
+        try {
+            $this->insertPayrollPaymentMatch($pdo, $this->supplierId, $transactionId, 987000001, '2099-01-20');
+            self::assertSame($before, $this->pending->count($this->supplierId)['bank_transactions'], 'Platbu účtuje modul Mzdy.');
+        } finally {
+            $pdo->exec('SET foreign_key_checks = 1');
+        }
     }
 }

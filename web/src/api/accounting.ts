@@ -1336,6 +1336,7 @@ export interface TrialBalanceChecks {
   journal_turnover_d: number
   matches_journal: boolean
   opening_balanced: boolean
+  open_previous_result?: { fiscal_year: number; amount: number }
 }
 
 export interface TrialBalanceReport {
@@ -2243,6 +2244,8 @@ export interface StatementAccountsReport {
   }
   checks: {
     profit_balance: number
+    /** Výsledek minulého, ještě neuzavřeného období, který vysvětluje celý rozdíl. */
+    open_previous_result?: { fiscal_year: number; amount: number }
     profit_loss: number
     profit_matches: boolean
     technical_residual: number

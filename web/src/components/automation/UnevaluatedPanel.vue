@@ -72,7 +72,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer) })
     :class="highlight ? 'border-warning-500 bg-warning-50' : 'border-warning-200 bg-warning-50/60'" data-test="unevaluated-panel">
     <div class="min-w-0">
       <h2 class="text-sm font-semibold text-warning-800">{{ t('automation.unevaluated.title', { n: count }) }}</h2>
-      <p class="text-sm text-warning-700">{{ t('automation.unevaluated.description') }}<template v-if="row?.unevaluated_oldest"> {{ t('automation.unevaluated.oldest', { date: d(new Date(row.unevaluated_oldest)) }) }}</template></p>
+      <p class="text-sm text-warning-700">{{ t('automation.unevaluated.description') }}<template v-if="row?.unevaluated_oldest">{{ ' ' }}{{ t('automation.unevaluated.oldest', { date: d(new Date(row.unevaluated_oldest)) }) }}</template></p>
       <p v-if="running" role="status" class="mt-1 text-sm text-warning-800">{{ t('automation.unevaluated.running') }}</p>
       <p v-if="report" role="status" class="mt-1 text-sm text-warning-800">{{ t('automation.unevaluated.result', report) }}</p>
       <p v-if="error" role="alert" class="mt-1 text-sm text-danger-700">{{ error }}</p>

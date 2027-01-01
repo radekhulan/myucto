@@ -399,7 +399,8 @@ async function removeEmployee(e: PayrollEmployee) {
 
 // ── Mzdový list (§38j ZDP) — PDF stažení za zaměstnance a rok ───────────────
 const sheetEmployeeId = ref<number | null>(null)
-const sheetYear = ref(now.getFullYear())
+// Mzdový list je roční: v lednu se vydává za minulý rok, běžící ještě nemá zpracovaný měsíc.
+const sheetYear = ref(prev.getFullYear())
 const sheetDownloading = ref(false)
 
 async function downloadPayrollSheet() {
