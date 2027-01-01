@@ -9592,6 +9592,14 @@ paths:
         - in: query
           name: direction
           schema: { type: string, enum: [asc, desc], default: asc }
+        - { in: query, name: q, schema: { type: string, maxLength: 100 }, description: 'Protistrana, popis, číslo účtu protistrany, VS nebo přesná částka.' }
+        - $ref: '#/components/parameters/DocumentListAdvancedFilter'
+        - $ref: '#/components/parameters/DocumentListSummaryField'
+        - $ref: '#/components/parameters/DocumentListSummarySelection'
+        - $ref: '#/components/parameters/DocumentListFilterOptions'
+        - $ref: '#/components/parameters/DocumentListFilterOptionSearch'
+        - $ref: '#/components/parameters/DocumentListGlobalDimension'
+        - $ref: '#/components/parameters/DocumentListGlobalDimensionDescendants'
       responses:
         '200':
           description: OK
@@ -35121,6 +35129,7 @@ paths:
         - { in: query, name: year, schema: { type: integer }, description: Kalendářní rok pohybu. }
         - { in: query, name: account, schema: { type: string }, description: Náš účet (číslo účtu bez ohledu na formát). }
         - { in: query, name: q, schema: { type: string, maxLength: 100 }, description: 'Protistrana, popis, číslo účtu protistrany, VS nebo přesná částka.' }
+        - { in: query, name: statement_id, schema: { type: integer, format: int64, minimum: 1 }, description: 'Jen pohyby jednoho výpisu.' }
         - { in: query, name: status, schema: { type: string, enum: [unmatched, auto_exact, auto_partial, manual, ignored] }, description: Stav párování s doklady. }
         - { in: query, name: posting_status, schema: { type: string, enum: [unposted, posted] }, description: Jen podvojné účetnictví. }
         - { in: query, name: sort, schema: { type: string, enum: [posted_at, amount, account, variable_symbol, counterparty, invoice, status, posting] } }

@@ -74,3 +74,9 @@ function invoiceText(tx: BankTransaction, canRead: (permission: PermissionKey) =
   if (!canRead('other_items')) return ''
   return tx.matched_other_items?.map(i => i.document_no || `#${i.other_item_id}`).join(', ') ?? ''
 }
+
+/** Pole podmínkového filtru seznamu, které odpovídá sloupci. */
+export const BANK_TRANSACTION_COLUMN_FILTER: Partial<Record<BankTransactionColumnKey, string>> = {
+  date: 'booked', amount: 'amount', variable_symbol: 'variable_symbol', counterparty: 'partner',
+  account: 'own_account', message: 'description', status: 'status',
+}

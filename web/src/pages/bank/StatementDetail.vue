@@ -2,6 +2,15 @@
 import AiAssistantContextModal from '@/components/ai/AiAssistantContextModal.vue'
 import { useAssistantEntry } from '@/composables/useAssistantEntry'
 import FilterBar from '@/components/ui/FilterBar.vue'
+import { useDocumentListFilters, type FetchDocumentListInsights } from '@/composables/useDocumentListFilters'
+import { useSavedFilters } from '@/composables/useSavedFilters'
+import SavedFiltersMenu from '@/components/ui/SavedFiltersMenu.vue'
+import DocumentListFilterPanel from '@/components/document-list/DocumentListFilterPanel.vue'
+import DocumentListFilterActions from '@/components/document-list/DocumentListFilterActions.vue'
+import DocumentListFilterFooter from '@/components/document-list/DocumentListFilterFooter.vue'
+import DocumentListColumnFilter from '@/components/document-list/DocumentListColumnFilter.vue'
+import BankMovementBulkActions from '@/components/bank/BankMovementBulkActions.vue'
+import { useBankMovementSelection } from '@/composables/useBankMovementSelection'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { ref, computed, onMounted, onUnmounted, provide, watch, nextTick } from 'vue'
@@ -48,7 +57,7 @@ import { useBankFilterMemory } from '@/composables/useBankFilterMemory'
 import { usePaneDom } from '@/composables/usePaneDom'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import ColumnDragHandle from '@/components/ui/ColumnDragHandle.vue'
-import { bankTransactionCellText, BANK_TRANSACTION_COLUMN_SORT } from '@/components/bank/bankTransactionColumns'
+import { bankTransactionCellText, BANK_TRANSACTION_COLUMN_FILTER, BANK_TRANSACTION_COLUMN_SORT } from '@/components/bank/bankTransactionColumns'
 import { useDocumentWorkColumns } from '@/composables/useDocumentWorkColumns'
 import { useBankTransactionColumns } from '@/composables/useBankTransactionColumns'
 import BankTransactionSortSelect from '@/components/bank/BankTransactionSortSelect.vue'
@@ -178,6 +187,11 @@ function statusLabel(s: string): string {
 }
 const statusFilter = ref<string>('')
 const postingFilter = ref<PostingFilter | ''>(route.query.posting_status === 'unposted' ? 'unposted' : '')
+const search = ref('')
+const appliedSearch = ref('')
+const documentFilters = useDocumentListFilters('bank')
+const companyFilterOpen = ref(false)
+const summaryOpen = ref(false)
 // Řazení podle sloupce — řadí server přes všechny stránky (stránkuje se tam).
 const txSort = useBankTransactionSort(['posted_at', 'amount', 'variable_symbol', 'counterparty', 'invoice', 'status'])
 const { tbl: txColumns, columnDrag, visibleKeys: txColumnKeys, labelKey: txColumnLabel } = useBankTransactionColumns('bank-statement-transactions', {
@@ -185,12 +199,46 @@ const { tbl: txColumns, columnDrag, visibleKeys: txColumnKeys, labelKey: txColum
 })
 useBankFilterMemory(() => `${supplierStore.currentSupplierId}:statement:${route.params.id}`, () => ({
   status: statusFilter.value, posting: postingFilter.value, sort: txSort.selectValue.value,
+  search: search.value, advanced_filter: documentFilters.serialized.value,
 }), value => {
+  search.value = typeof value.search === 'string' ? value.search : ''
+  appliedSearch.value = search.value.trim()
+  documentFilters.setFromQuery(value.advanced_filter)
   statusFilter.value = STATUS_OPTIONS.includes(value.status as never) ? value.status! : ''
   postingFilter.value = route.query.posting_status === 'unposted' ? 'unposted'
     : value.posting === 'unposted' || value.posting === 'posted' ? value.posting : ''
   txSort.selectValue.value = typeof value.sort === 'string' ? value.sort : ''
 })
+const saved = useSavedFilters('bank_statement', {
+  getQuery: () => Object.fromEntries(Object.entries({ q: search.value.trim(), status: statusFilter.value, posting: postingFilter.value,
+    sort: txSort.selectValue.value, advanced_filter: documentFilters.serialized.value }).filter(([, value]) => value)),
+  applyQuery: query => {
+    search.value = query.q ?? ''
+    appliedSearch.value = search.value.trim()
+    statusFilter.value = STATUS_OPTIONS.find(status => status === query.status) ?? ''
+    postingFilter.value = query.posting === 'unposted' || query.posting === 'posted' ? query.posting : ''
+    txSort.selectValue.value = query.sort ?? ''
+    documentFilters.setFromQuery(query.advanced_filter)
+  },
+})
+/** Filtr a řazení pohybů tak, jak jdou na server (bez stránkování). */
+function listFilterParams() {
+  return {
+    status: statusFilter.value ? (statusFilter.value as MatchStatus) : undefined,
+    posting_status: postingFilter.value || undefined,
+    ...(appliedSearch.value ? { q: appliedSearch.value } : {}),
+    ...documentFilters.queryParams(),
+    ...txSort.params.value,
+  }
+}
+function filterKey(): string {
+  return JSON.stringify(listFilterParams())
+}
+const activeFilterCount = computed(() => [appliedSearch.value, statusFilter.value, postingFilter.value,
+  documentFilters.dimension.value?.ids.length].filter(Boolean).length + documentFilters.conditionCount.value)
+const fetchDocumentInsights: FetchDocumentListInsights = options =>
+  bankApi.get(Number(route.params.id), { ...listFilterParams(), page: 1, per_page: 1, ...options }).then(result => result.insights)
+const documentInsightContext = computed(() => JSON.stringify([route.params.id, listFilterParams()]))
 useScrollLoadMore(loadMoreTarget, () => workTable.value && !loading.value && !loadingMore.value && !refreshing.value && txPage.value < txPages.value, () => load(false))
 function onListScroll(event: Event) {
   const el = event.currentTarget as HTMLElement
@@ -199,6 +247,15 @@ function onListScroll(event: Event) {
 
 // Aktuálně načtené (a serverem filtrované) transakce — název ponechán kvůli šabloně.
 const filteredTransactions = computed<BankTransaction[]>(() => statement.value?.transactions ?? [])
+const selection = useBankMovementSelection({
+  items: filteredTransactions, total: txTotal, summaryOpen,
+  listQuery: () => ({ ...JSON.parse(filterKey()), statement_id: Number(route.params.id), scope: 'all' }),
+  batchMatch: () => !isVirtual.value,
+  // Avíza nejsou pohyby účtu, hromadné změny nad nimi server neprovádí.
+  bulkActions: () => !isVirtual.value,
+})
+const { selectedIds, bulk, bulkAvailable, showSelection, allLoadedSelected, toggleSelected, toggleAllLoaded, loadBulkAvailability } = selection
+const txColspan = computed(() => txColumnKeys.value.length + 1 + (showSelection.value ? 1 : 0))
 const { record: linkedWorkMovement, pending: workMovementLoading, refresh: refreshWorkMovement } = useDocumentWorkRecord<BankTransaction>(
   filteredTransactions,
   async id => {
@@ -254,25 +311,22 @@ async function loadPage(reset: boolean) {
   }
   try {
     const statementId = Number(route.params.id)
-    const status = statusFilter.value
-    const posting = postingFilter.value
-    const sort = txSort.sort.value
+    const filters = filterKey()
     const [res, suggestionsResult] = await Promise.all([
       bankApi.get(statementId, {
         page: requestedPage,
-        status: statusFilter.value ? (statusFilter.value as MatchStatus) : undefined,
-        posting_status: postingFilter.value || undefined,
-        ...txSort.params.value,
+        ...listFilterParams(),
       }),
       reset
         ? bankApi.matchSuggestions(statementId)
         : Promise.resolve(null),
     ])
-    if (generation !== loadGeneration || statementId !== Number(route.params.id) || status !== statusFilter.value || posting !== postingFilter.value || sort !== txSort.sort.value) return
+    if (generation !== loadGeneration || statementId !== Number(route.params.id) || filters !== filterKey()) return
     const transactions = reset || !statement.value
       ? res.transactions
       : [...statement.value.transactions, ...res.transactions]
     statement.value = { ...res, transactions }
+    if (reset) selection.syncSelection(false)
     txPage.value = requestedPage
     if (suggestionsResult) {
       const map = new Map(suggestionsResult.suggestions
@@ -293,11 +347,9 @@ async function refreshTransactions() {
   const generation = ++loadGeneration
   refreshing.value = true
   const statementId = Number(route.params.id)
-  const status = statusFilter.value
-  const posting = postingFilter.value
+  const filters = filterKey()
   const requestedPage = txPage.value
-  const sort = txSort.sort.value
-  const params = { status: status ? status as MatchStatus : undefined, posting_status: posting || undefined, ...txSort.params.value }
+  const params = listFilterParams()
   try {
     const [first, suggestions] = await Promise.all([
       bankApi.get(statementId, { ...params, page: 1 }), bankApi.matchSuggestions(statementId),
@@ -306,8 +358,9 @@ async function refreshTransactions() {
     const lastPage = Math.max(1, Math.min(requestedPage, first.transactions_meta.pages))
     const remaining = await Promise.all(Array.from({ length: lastPage - 1 }, (_, index) =>
       bankApi.get(statementId, { ...params, page: index + 2 })))
-    if (generation !== loadGeneration || statementId !== Number(route.params.id) || status !== statusFilter.value || posting !== postingFilter.value || sort !== txSort.sort.value) return
+    if (generation !== loadGeneration || statementId !== Number(route.params.id) || filters !== filterKey()) return
     statement.value = { ...first, transactions: [first, ...remaining].flatMap(result => result.transactions) }
+    selection.syncSelection(true)
     txPage.value = lastPage
     txTotal.value = first.transactions_meta.total
     txPages.value = first.transactions_meta.pages
@@ -346,8 +399,11 @@ async function loadLinkedStatement(): Promise<void> {
   bankActions.textDetail.value = null
   // Odkaz na konkrétní pohyb musí fungovat i s dříve zapamatovaným filtrem.
   if (wantsLinkedTxDetail()) {
+    search.value = ''
+    appliedSearch.value = ''
     statusFilter.value = ''
     postingFilter.value = ''
+    documentFilters.setFromQuery('')
   }
   try {
     await load(true)
@@ -374,7 +430,8 @@ onMounted(() => { void loadLinkedStatement() })
 watch([() => route.params.id, () => route.query.tx, () => route.query.detail,
   () => supplierStore.currentSupplierId], () => {
   const sameStatement = statement.value !== null && linkedStatementKey === currentStatementKey()
-  const filtersHideDetail = wantsLinkedTxDetail() && (statusFilter.value !== '' || postingFilter.value !== '')
+  const filtersHideDetail = wantsLinkedTxDetail() && (statusFilter.value !== '' || postingFilter.value !== ''
+    || appliedSearch.value !== '' || documentFilters.conditionCount.value > 0)
   if (sameStatement && !filtersHideDetail) void focusLinkedTx()
   else void loadLinkedStatement()
 })
@@ -399,6 +456,11 @@ async function highlightLinkedTx(): Promise<void> {
     if (!isCurrent() || txPage.value <= previousPage) return
     tx = statement.value?.transactions.find(tx => tx.id === id)
   }
+  // Střediskový filtr platí pro celou firmu, odkaz ho nemění: skrytý pohyb se dočte samostatně.
+  if (!tx && detail === '1' && documentFilters.dimension.value?.ids.length) {
+    const movement = await bankPostingApi.getMovement(id).catch(() => null)
+    if (movement?.statement_id === Number(statementId)) tx = movement
+  }
   await nextTick()
   if (!isCurrent() || !tx) return
   if (detail === '1') bankActions.textDetail.value = tx
@@ -411,11 +473,21 @@ async function highlightLinkedTx(): Promise<void> {
 }
 
 // Změna filtru stavu spárování → reset na 1. stránku (server-side filtr).
-watch([statusFilter, postingFilter, txSort.sort, () => route.params.id, () => supplierStore.currentSupplierId], () => { loadGeneration++ }, { flush: 'sync' })
+watch([statusFilter, postingFilter, appliedSearch, documentFilters.requestKey, txSort.sort, () => route.params.id, () => supplierStore.currentSupplierId], () => { loadGeneration++ }, { flush: 'sync' })
 onUnmounted(() => { disposed = true; loadGeneration++; linkedTxGeneration++ })
-watch([statusFilter, postingFilter, txSort.sort], () => {
+watch([statusFilter, postingFilter, appliedSearch, documentFilters.requestKey, txSort.sort], () => {
   if (statement.value) load(true)
 })
+
+// --- Hledání a hromadné akce ---
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+watch(search, value => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => { appliedSearch.value = value.trim() }, 300)
+})
+onUnmounted(() => clearTimeout(searchTimer))
+onMounted(() => { void loadBulkAvailability() })
+watch(() => supplierStore.currentSupplierId, () => { void loadBulkAvailability() })
 
 // --- PDF příloha (nahrání / smazání) ---
 const uploadingPdf = ref(false)
@@ -544,6 +616,9 @@ const statementActions = computed<ActionItem[]>(() => {
       title: t('bank.advances_from_payments.action_hint'),
       run: () => { advancesOpen.value = true },
     },
+    { ...bulk.menuItem.value, show: bulkAvailable.value },
+    { key: 'bank-bulk-link', label: t('bulk_actions.bank_link'), icon: 'table', tier: 'overflow', variant: 'primary',
+      show: isDoubleEntry.value && !isVirtual.value && auth.canRead('accounting'), to: { name: 'accounting-posting-backfill' } },
     {
       key: 'unmatched_export',
       show: !auth.isClientRole,
@@ -645,7 +720,7 @@ provide(bankAppearanceKey, densityControl)
 
 <template>
   <AiAssistantContextModal v-if="assistantEntry" :entry="assistantEntry" @close="closeAssistant" />
-  <div v-if="loading" class="text-center text-neutral-500 py-12 text-sm">{{ t('common.loading') }}</div>
+  <div v-if="loading && !statement" class="text-center text-neutral-500 py-12 text-sm">{{ t('common.loading') }}</div>
 
   <div v-else-if="statement" :data-document-density="documentDensity">
     <RouterLink to="/bank" class="text-sm text-neutral-600 hover:text-neutral-900">{{ t('bank.back') }}</RouterLink>
@@ -779,7 +854,7 @@ provide(bankAppearanceKey, densityControl)
       <header class="px-4 md:px-5 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-3">
         <h2 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 flex flex-wrap items-center gap-2">
           {{ t('bank.transactions') }}
-          ({{ txTotal }}<span v-if="statusFilter || postingFilter"> / {{ statement.transaction_count }}</span>)
+          ({{ txTotal }}<span v-if="activeFilterCount > 0"> / {{ statement.transaction_count }}</span>)
           <span v-if="isDoubleEntry && pendingPostingCount > 0"
             class="inline-flex items-center bg-warning-50 text-warning-600 rounded-full px-2 py-0.5 text-xs normal-case font-medium">
             {{ t('bank.posting.pending_chip', { count: pendingPostingCount }) }}
@@ -790,7 +865,18 @@ provide(bankAppearanceKey, densityControl)
             {{ t('bank.notice_superseded_chip', { count: statement.superseded_count }) }}
           </span>
         </h2>
-        <FilterBar embedded inline-mobile-actions :active-count="Number(Boolean(statusFilter)) + Number(Boolean(postingFilter))">
+        <FilterBar embedded inline-mobile-actions :active-count="activeFilterCount" class="relative w-full">
+          <template #primary>
+            <div class="relative min-w-48 flex-1 max-md:min-w-0 max-md:basis-full">
+              <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
+                fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.search" />
+              </svg>
+              <input v-model="search" type="search" maxlength="100" data-test="statement-search"
+                :placeholder="t('bank.posting.search_placeholder')" :aria-label="t('bank.posting.search_placeholder')"
+                class="h-9 w-full min-w-0 rounded-md border border-neutral-300 bg-surface pl-9 pr-3 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20" />
+            </div>
+          </template>
           <select v-model="statusFilter"
             :title="t('bank.filter_status')" :aria-label="t('bank.filter_status')"
             class="h-9 max-w-full rounded-md border border-neutral-300 bg-surface px-2 text-sm text-neutral-700">
@@ -806,16 +892,22 @@ provide(bankAppearanceKey, densityControl)
           </select>
           <!-- Mobilní karty nemají hlavičku tabulky — řazení přes výběr. -->
           <BankTransactionSortSelect v-model="txSort.selectValue.value" class="max-w-full" :class="{ 'md:hidden': workTable }" :keys="txSort.keys" />
+          <DocumentListFilterActions :controller="documentFilters" v-model:company-open="companyFilterOpen" />
           <template #actions>
+            <SavedFiltersMenu :ctrl="saved" compact-mobile />
             <DocumentWorkMenu page="bank-statement" :work-columns="workColumns" compact-trigger :appearance="densityControl" :columns="txColumns" :table-mode="workTable"
               :current-mode="workView?.mode" @change="workView?.changeMode($event)" />
             <ActionBar :actions="statementActions" />
             <input ref="pdfInput" type="file" accept=".pdf,application/pdf" class="hidden" @change="onPdfSelected" />
           </template>
+          <template #below>
+            <DocumentListFilterPanel :controller="documentFilters" :fetch-insights="fetchDocumentInsights"
+              :show-actions="false" v-model:company-open="companyFilterOpen" />
+          </template>
         </FilterBar>
       </header>
       <p v-if="!filteredTransactions.length" role="status" class="px-4 py-8 text-center text-sm text-neutral-500" data-test="statement-movements-empty">
-        {{ t(statusFilter || postingFilter ? 'bank.statement_no_matching_movements' : 'bank.statement_no_movements') }}
+        {{ t(activeFilterCount > 0 ? 'bank.statement_no_matching_movements' : 'bank.statement_no_movements') }}
       </p>
       <DocumentWorkView v-show="filteredTransactions.length > 0 || !workTable" ref="workView" page="bank-statement" :columns="workColumns" :get-rows="() => workRows" :loading="loading || workMovementLoading"
         :preferred-row-id="preferredWorkRowId" :next-page="txPage < txPages ? () => load(false) : undefined"
@@ -833,22 +925,30 @@ provide(bankAppearanceKey, densityControl)
       <table v-column-labels="txColumns" class="w-full text-sm table-sticky-first">
         <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide sticky top-0 z-20 shadow-sm">
           <tr>
+            <th v-if="showSelection" class="pl-3 py-2 w-6">
+              <input type="checkbox" class="h-4 w-4 cursor-pointer" :checked="allLoadedSelected"
+                :aria-label="t('common.select_all')" data-test="bank-select-all" @change="toggleAllLoaded" />
+            </th>
             <template v-for="key in txColumnKeys" :key="key">
               <SortableTh v-if="BANK_TRANSACTION_COLUMN_SORT[key]" v-bind="columnDrag.headerAttrs(key)" reorderable
                 :label="t(txColumnLabel(key))" :sort-key="BANK_TRANSACTION_COLUMN_SORT[key]!"
-                :sort="txSort.sort.value" :align="key === 'amount' ? 'right' : 'left'" @toggle="txSort.toggle" />
+                :sort="txSort.sort.value" :align="key === 'amount' ? 'right' : 'left'" @toggle="txSort.toggle">
+                <template v-if="BANK_TRANSACTION_COLUMN_FILTER[key]" #trailing><DocumentListColumnFilter :controller="documentFilters" :field="BANK_TRANSACTION_COLUMN_FILTER[key]!" /></template>
+              </SortableTh>
               <th v-else scope="col" class="px-3 py-2 text-left font-medium whitespace-nowrap" v-bind="columnDrag.headerAttrs(key)">
                 <ColumnDragHandle /> {{ t(txColumnLabel(key)) }}
+                <DocumentListColumnFilter v-if="BANK_TRANSACTION_COLUMN_FILTER[key]" :controller="documentFilters" :field="BANK_TRANSACTION_COLUMN_FILTER[key]!" class="align-middle" />
               </th>
             </template>
             <th class="px-3 py-2 w-32" data-column-key="actions"></th>
           </tr>
         </thead>
         <tbody class="divide-y divide-neutral-100">
-          <BankTransactionRow v-for="tx in filteredTransactions" :key="tx.id"
+          <BankTransactionRow v-for="tx in filteredTransactions" :key="tx.id" :filter-controller="documentFilters"
+            :selectable="showSelection" :selection-disabled="selection.selectionDisabled(tx)" :selected="selectedIds.includes(tx.id)"
             layout="desktop" :tx="tx" :is-double-entry="isDoubleEntry" :columns="txColumnKeys"
-            :fallback-currency="statement.currency" :show-counter-account="isDoubleEntry" :colspan="txColumnKeys.length + 1" :actions="bankActions" :ask-assistant="canAskAssistant ? askAboutTransaction : undefined"
-            @posted="onTxPosted" @changed="refreshTransactions" />
+            :fallback-currency="statement.currency" :show-counter-account="isDoubleEntry" :colspan="txColspan" :actions="bankActions" :ask-assistant="canAskAssistant ? askAboutTransaction : undefined"
+            @posted="onTxPosted" @changed="refreshTransactions" @toggle-select="toggleSelected" />
         </tbody>
       </table>
       </div>
@@ -856,9 +956,10 @@ provide(bankAppearanceKey, densityControl)
       <!-- Mobile: stack karet -->
       <div class="md:hidden divide-y divide-neutral-100">
         <BankTransactionRow v-for="tx in filteredTransactions" :key="`m-${tx.id}`"
+          :selectable="showSelection" :selection-disabled="selection.selectionDisabled(tx)" :selected="selectedIds.includes(tx.id)"
           layout="mobile" :tx="tx" :is-double-entry="isDoubleEntry"
           :fallback-currency="statement.currency" :show-counter-account="isDoubleEntry" :actions="bankActions" :ask-assistant="canAskAssistant ? askAboutTransaction : undefined"
-          @posted="onTxPosted" @changed="refreshTransactions" />
+          @posted="onTxPosted" @changed="refreshTransactions" @toggle-select="toggleSelected" />
       </div>
 
       <div v-if="txPage < txPages" ref="loadMoreTarget" class="text-center border-t border-neutral-200 pointer-fine-hidden">
@@ -868,7 +969,11 @@ provide(bankAppearanceKey, densityControl)
         </button>
       </div>
       </div>
+      <DocumentListFilterFooter v-if="workTable && txTotal > 0" v-model:expanded="summaryOpen" :controller="documentFilters" :fetch-insights="fetchDocumentInsights"
+        :context-key="documentInsightContext" :selected-ids="selectedIds" />
     </div>
+
+    <BankMovementBulkActions v-if="workTable" :selection="selection" @changed="refreshTransactions" />
 
     <BankTransactionDialogs :actions="bankActions" :fallback-currency="statement.currency" :own-account="statement.account_number" :own-bank-code="statement.bank_code" />
     <BankMatchModal v-if="workTable" :actions="bankActions" :fallback-currency="statement.currency" />

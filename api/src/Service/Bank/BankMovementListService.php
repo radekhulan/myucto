@@ -108,6 +108,7 @@ final class BankMovementListService
             'sort' => isset($query['sort']) && is_string($query['sort'])
                 && ($doubleEntry || $query['sort'] !== 'posting') ? $query['sort'] : null,
             'direction' => isset($query['direction']) && is_string($query['direction']) ? $query['direction'] : null,
+            'statement_id' => isset($query['statement_id']) && (int) $query['statement_id'] > 0 ? (int) $query['statement_id'] : null,
             'id' => isset($query['id']) && (int) $query['id'] > 0 ? (int) $query['id'] : null,
         ];
     }

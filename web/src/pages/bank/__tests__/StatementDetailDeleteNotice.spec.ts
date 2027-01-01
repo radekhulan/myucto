@@ -20,7 +20,7 @@ function deleteAction(statement: Record<string, unknown>, auth: Record<string, u
   ).outputText
   const stmt = ref(statement)
   const context = {
-    computed, statement: stmt, auth,
+    computed, statement: stmt, auth, isDoubleEntry: ref(false), bulk: { menuItem: ref({ key: 'bulk-actions' }) }, bulkAvailable: ref(false),
     isVirtual: computed(() => stmt.value.source === 'email_notice' || stmt.value.source === 'idoklad'),
     t: (key: string) => key, rematching: ref(false), sendingUnmatched: ref(false), uploadingPdf: ref(false),
     deletingStatement: ref(false), bankDownloads: ref([]), bankDownloadsOpen: ref(false), pdfInput: ref(null), bankApi: { unmatchedExportUrl: () => '', pdfUrl: () => '' },
@@ -32,10 +32,10 @@ function deleteAction(statement: Record<string, unknown>, auth: Record<string, u
   return actions.find(a => a.key === 'statement_delete')!
 }
 
-const writer = { isClientRole: false, isCompanyAdminRole: false, canWrite: (p: string) => p === 'bank' }
-const reader = { isClientRole: false, isCompanyAdminRole: false, canWrite: () => false }
-const client = { isClientRole: true, isCompanyAdminRole: false, canWrite: () => true }
-const admin = { isClientRole: false, isCompanyAdminRole: true, canWrite: () => true }
+const writer = { isClientRole: false, isCompanyAdminRole: false, canRead: () => true, canWrite: (p: string) => p === 'bank' }
+const reader = { isClientRole: false, isCompanyAdminRole: false, canRead: () => true, canWrite: () => false }
+const client = { isClientRole: true, isCompanyAdminRole: false, canRead: () => true, canWrite: () => true }
+const admin = { isClientRole: false, isCompanyAdminRole: true, canRead: () => true, canWrite: () => true }
 
 describe('StatementDetail — mazání avízového výpisu podle pravidla backendu', () => {
   it('nabídne smazání avíza každému s bankou k zápisu, ne klientovi ani čtenáři', () => {

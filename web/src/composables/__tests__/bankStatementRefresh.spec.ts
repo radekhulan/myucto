@@ -8,10 +8,12 @@ import { expect, it, vi } from 'vitest'
 function setup() {
   const start = source.indexOf('async function load(reset = true)')
   const end = source.indexOf('\nonMounted(', start)
-  const code = ts.transpileModule(source.slice(start, end), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const code = ts.transpileModule(source.slice(source.indexOf('function listFilterParams()'), source.indexOf('const activeFilterCount')) + source.slice(start, end), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   const context = {
     route: { params: { id: '7' } }, statusFilter: ref('unmatched'), postingFilter: ref(''),
     txSort: { sort: ref(null), params: ref({}) },
+    search: ref(''), appliedSearch: ref(''), selection: { syncSelection: vi.fn() },
+    documentFilters: { queryParams: () => ({}), requestKey: ref(''), conditionCount: ref(0), dimension: ref<{ ids: number[] } | undefined>(undefined), setFromQuery: vi.fn() },
     txPage: ref(3), txTotal: ref(120), txPages: ref(3), loading: ref(false), loadingMore: ref(false),
     loadGeneration: 0, refreshing: ref(false), pendingLoadMore: null,
     statement: ref({ transactions: [{ id: 99 }], matched_count: 0 }),

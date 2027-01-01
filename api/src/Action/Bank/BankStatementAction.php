@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Bank;
 
+use MyInvoice\Service\DocumentList\DocumentListInsights;
+use MyInvoice\Service\DocumentList\DocumentListQuery;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Infrastructure\Database\Connection;
@@ -152,6 +154,7 @@ final class BankStatementAction
         private readonly \MyInvoice\Security\CrossSupplierAuthorization $crossSupplier,
         private readonly ClientBankAccess $clientAccess,
         private readonly \MyInvoice\Service\Bank\TransactionRematcher $rematcher,
+        private readonly \MyInvoice\Service\Accounting\Dimension\DimensionService $dimensions,
         private readonly ?SubsetSumSolver $subsetSolver = null,
     ) {}
 
@@ -1889,15 +1892,35 @@ final class BankStatementAction
             }
         }
 
+        [$searchSql, $searchParams] = \MyInvoice\Service\Bank\BankTransactionSearch::sql($qp['q'] ?? null);
+        if ($searchSql !== '') {
+            $txWhere .= ' AND ' . $searchSql;
+            array_push($txParams, ...$searchParams);
+        }
+        try {
+            $documentQuery = DocumentListQuery::fromRequest($request, DocumentListQuery::BANK, $this->dimensions);
+        } catch (\InvalidArgumentException $e) {
+            return Json::error($response, 'validation_failed', $e->getMessage(), 422);
+        }
+        if ($documentQuery !== null) {
+            [$filterSql, $filterParams] = $documentQuery->predicate($sid);
+            if ($filterSql !== '') {
+                $txWhere .= ' AND ' . $filterSql;
+                array_push($txParams, ...$filterParams);
+            }
+        }
+
         $sort = \MyInvoice\Service\Bank\BankTransactionSort::fromQuery(
             $qp,
             ['posted_at', 'amount', 'variable_symbol', 'counterparty', 'invoice', 'status', 'posting'],
         );
         $orderBy = \MyInvoice\Service\Bank\BankTransactionSort::orderBySql($sort['key'], $sort['dir'], $sid);
 
-        $txCountStmt = $this->db->pdo()->prepare("SELECT COUNT(*) FROM bank_transactions bt WHERE $txWhere");
+        $txCountStmt = $this->db->pdo()->prepare("SELECT COUNT(*) FROM bank_transactions bt JOIN bank_statements bs ON bs.id = bt.statement_id WHERE $txWhere");
         $txCountStmt->execute($txParams);
         $txTotal = (int) $txCountStmt->fetchColumn();
+        $insights = $documentQuery === null ? [] : DocumentListInsights::read($this->db->pdo(), $documentQuery,
+            'bank_transactions bt JOIN bank_statements bs ON bs.id = bt.statement_id', $txWhere, $txParams, $sid);
 
         // LIMIT/OFFSET inlinujeme jako validované inty (vzor StockItemRepository::list) —
         // native prepared statements neumí LIMIT/OFFSET s parametrem typu string.
@@ -1909,6 +1932,7 @@ final class BankStatementAction
                     COALESCE(NULLIF(p.vendor_invoice_number, \'\'), p.varsymbol) AS matched_purchase_ref,
                     vc.company_name AS matched_vendor_name
                FROM bank_transactions bt
+               JOIN bank_statements bs ON bs.id = bt.statement_id
           LEFT JOIN invoices i ON i.id = bt.matched_invoice_id AND i.supplier_id = ' . $sid . '
           LEFT JOIN clients c ON c.id = i.client_id AND c.supplier_id = i.supplier_id
           LEFT JOIN (SELECT bank_transaction_id, MIN(id) AS min_id
@@ -2016,6 +2040,9 @@ final class BankStatementAction
         // Stránkování transakcí — FE dělá „Načíst další" (viz `transactions_meta.pages`).
         // `transaction_count` v hlavičce zůstává CELKOVÝ počet transakcí výpisu (bez filtru).
         $s['transactions_meta'] = Pagination::meta($txTotal, $p['page'], $p['per_page']);
+        if ($insights !== []) {
+            $s['insights'] = $insights;
+        }
         // Souhrny počítané přes VŠECHNY transakce výpisu (ne jen aktuálně načtenou stránku),
         // ať zůstanou správně i po zapnutí stránkování (dřív FE počítal z plného pole).
         $s['pending_posting_count'] = $this->statementPendingPostingCount($sid, $id);

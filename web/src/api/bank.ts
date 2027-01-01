@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { DocumentListFilterParams, DocumentListInsights } from './documentList'
 import { requestSupplierId } from '@/workspace/supplierContext'
 
 export type { BankReconciliationCandidate } from '@/types/bankReconciliation'
@@ -438,6 +439,7 @@ export interface BankStatementDetail extends BankStatement {
   /** Aktuálně načtená stránka transakcí (dle `transactions_meta` + filtru `status`). */
   transactions: BankTransaction[]
   transactions_meta: PageMeta
+  insights?: DocumentListInsights
   /** Počet transakcí VÝPISU (ne jen načtené stránky) čekajících na návrh zaúčtování. */
   pending_posting_count: number
   notice_summary: BankStatementNoticeSummary | null
@@ -445,7 +447,8 @@ export interface BankStatementDetail extends BankStatement {
   processing_error?: string | null
 }
 
-export interface BankTransactionsParams {
+export interface BankTransactionsParams extends DocumentListFilterParams {
+  q?: string
   page?: number
   per_page?: number
   status?: MatchStatus | ''
@@ -657,13 +660,14 @@ export const bankApi = {
       ...(params.posting_status ? { 'filter[posting_status]': params.posting_status } : {}),
     } }).then(r => r.data),
   /** Detail výpisu + STRÁNKOVANÁ transakce (`transactions_meta`). Volitelný filtr `status`. */
-  get: (id: number, params: BankTransactionsParams = {}) =>
+  get: (id: number, { page, per_page, status, posting_status, sort, direction, ...filters }: BankTransactionsParams = {}) =>
     api.get<BankStatementDetail>(`/bank-statements/${id}`, { params: {
-      page: params.page ?? 1,
-      ...(params.per_page ? { per_page: params.per_page } : {}),
-      ...(params.status ? { status: params.status } : {}),
-      ...(params.posting_status ? { posting_status: params.posting_status } : {}),
-      ...(params.sort ? { sort: params.sort, direction: params.direction ?? 'asc' } : {}),
+      ...filters,
+      page: page ?? 1,
+      ...(per_page ? { per_page } : {}),
+      ...(status ? { status } : {}),
+      ...(posting_status ? { posting_status } : {}),
+      ...(sort ? { sort, direction: direction ?? 'asc' } : {}),
     } }).then(r => r.data),
   /** Přehled zůstatků na účtech dle GPC výpisů (tabulka + měsíční vývoj + CZK součet). */
   accountBalances: () =>

@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest'
 function setup(query: Record<string, string> = { tx: '42', detail: '1' }) {
   const start = source.indexOf('async function load(reset = true)')
   const end = source.indexOf('// --- PDF příloha', start)
-  const code = ts.transpileModule(source.slice(start, end), {
+  const code = ts.transpileModule(source.slice(source.indexOf('function listFilterParams()'), source.indexOf('const activeFilterCount')) + source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText
   const mounted: (() => void)[] = []
@@ -20,13 +20,16 @@ function setup(query: Record<string, string> = { tx: '42', detail: '1' }) {
   const context = {
     route: { params: { id: '7' }, query }, supplierStore: { currentSupplierId: 1 },
     statusFilter: ref(''), postingFilter: ref(''), txSort: { sort: ref(null), params: ref({}) },
+    search: ref(''), appliedSearch: ref(''), selection: { syncSelection: vi.fn() },
+    documentFilters: { queryParams: () => ({}), requestKey: ref(''), conditionCount: ref(0), dimension: ref<{ ids: number[] } | undefined>(undefined), setFromQuery: vi.fn() },
+    bankPostingApi: { getMovement: vi.fn() },
     txPage: ref(1), txTotal: ref(0), txPages: ref(1), loading: ref(false), loadingMore: ref(false),
     loadGeneration: 0, refreshing: ref(false), pendingLoadMore: null,
     statement: ref<{ transactions: { id: number }[] } | null>(null),
     bankActions: { setSuggestions: vi.fn(), textDetail: ref<{ id: number } | null>(null) },
     bankApi: { get: vi.fn(), matchSuggestions: vi.fn().mockResolvedValue({ suggestions: [] }) },
     paneDom: { querySelectorAll: vi.fn(() => [row]) }, toast: { error: vi.fn() },
-    apiErrorMessage: (error: Error) => error.message, nextTick, setTimeout: vi.fn(),
+    apiErrorMessage: (error: Error) => error.message, nextTick, setTimeout: vi.fn(), clearTimeout: vi.fn(),
     onMounted: (callback: () => void) => mounted.push(callback),
     onUnmounted: (callback: () => void) => unmounted.push(callback),
     watch: (_source: unknown, callback: () => void) => watchers.push(callback),
@@ -90,6 +93,26 @@ describe('statement transaction deep link', () => {
     await settle()
     expect(page.bankApi.get).toHaveBeenCalledWith(7, { page: 1, status: undefined, posting_status: undefined })
     expect(page.bankActions.textDetail.value?.id).toBe(42)
+  })
+  it('clears remembered search and conditions for explicit detail', async () => {
+    const page = setup()
+    page.search.value = 'nájem'
+    page.appliedSearch.value = 'nájem'
+    page.mount()
+    await settle()
+    expect(page.search.value).toBe('')
+    expect(page.documentFilters.setFromQuery).toHaveBeenCalledWith('')
+    expect(page.bankApi.get).toHaveBeenCalledWith(7, { page: 1, status: undefined, posting_status: undefined })
+  })
+  it('opens a detail hidden by the company dimension filter without changing the filter', async () => {
+    const page = setup()
+    page.documentFilters.dimension.value = { ids: [5] }
+    page.bankApi.get.mockResolvedValue(page.respond([1]))
+    page.bankPostingApi.getMovement.mockResolvedValue({ id: 42, statement_id: 7 })
+    page.mount()
+    await settle()
+    expect(page.bankActions.textDetail.value?.id).toBe(42)
+    expect(page.documentFilters.dimension.value).toEqual({ ids: [5] })
   })
   it('preserves filters for a tx-only link', async () => {
     const page = setup({ tx: '42' })

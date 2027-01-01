@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Bank;
 
 use MyInvoice\Action\Accounting\Bank\BankPostingSuggestionAction;
+use MyInvoice\Action\Bank\BankStatementAction;
 use MyInvoice\Action\Bank\BankTransactionListAction;
 use MyInvoice\Action\Bank\BankTransactionOriginalAmountAction;
 use MyInvoice\Bootstrap;
@@ -37,6 +38,8 @@ final class BankTransactionListTest extends TestCase
 
     private Connection $db;
     private BankTransactionListAction $list;
+    private BankStatementAction $statements;
+    private int $statementId = 0;
     private BankTransactionOriginalAmountAction $original;
     private BankPostingSuggestionAction $accounting;
     private JournalEntryRepository $journal;
@@ -65,6 +68,7 @@ final class BankTransactionListTest extends TestCase
         }
         // Akce mimo try: chybějící endpoint musí test shodit, ne tiše přeskočit.
         $this->list       = $container->get(BankTransactionListAction::class);
+        $this->statements = $container->get(BankStatementAction::class);
         $this->original   = $container->get(BankTransactionOriginalAmountAction::class);
         $this->accounting = $container->get(BankPostingSuggestionAction::class);
         $this->journal    = $container->get(JournalEntryRepository::class);
@@ -81,7 +85,7 @@ final class BankTransactionListTest extends TestCase
         $pdo->beginTransaction();
         $this->inTx = true;
 
-        $statementId = $this->addStatement($this->supplierId, self::ACCOUNT);
+        $statementId = $this->statementId = $this->addStatement($this->supplierId, self::ACCOUNT);
         $this->tx['income'] = $this->addTx($statementId, self::YEAR . '-04-01', 1200.0, 'Odběratel');
         $this->tx['expense'] = $this->addTx($statementId, self::YEAR . '-05-02', -300.0, 'Dodavatel');
         $this->db->pdo()->prepare("UPDATE bank_transactions SET match_status = 'ignored' WHERE id = ?")
@@ -208,6 +212,58 @@ final class BankTransactionListTest extends TestCase
         self::assertSame([2], array_column($insights['filtered'], 'count'));
         self::assertSame(['900.00'], array_column($insights['filtered'], 'sum'));
         self::assertSame(['1200.00'], array_column($insights['selected'], 'sum'));
+    }
+
+    public function testStatementDetailFiltersMovementsLikeTheMovementList(): void
+    {
+        $this->setMode('tax_evidence');
+        $other = $this->addTx($this->addStatement($this->supplierId, self::ACCOUNT), self::YEAR . '-06-01', 1200.0, 'Odběratel');
+
+        foreach ([['q' => 'Odběratel'], ['q' => '1 200,00'], ['advanced_filter' => $this->amountOver('950')]] as $query) {
+            $res = $this->statementDetail($query);
+            self::assertSame(200, $res['status'], json_encode($res['body']));
+            self::assertSame([$this->tx['income']], array_column($res['body']['transactions'], 'id'));
+            self::assertSame(1, $res['body']['transactions_meta']['total']);
+
+            // Hromadná akce „všech N podle filtru" z detailu musí vybrat tytéž pohyby, ne celou firmu.
+            $list = $this->movements($query + ['statement_id' => (string) $this->statementId]);
+            self::assertSame([$this->tx['income']], array_column($list['body']['items'], 'id'));
+            self::assertNotContains($other, array_column($list['body']['items'], 'id'));
+        }
+
+        self::assertSame(2, $this->statementDetail([])['body']['transactions_meta']['total']);
+        self::assertSame(0, $this->statementDetail(['q' => '100%'])['body']['transactions_meta']['total']);
+        self::assertSame(422, $this->statementDetail(['advanced_filter' => '{"join":"or","rules":[{"field":"nic","op":"eq","value":"1"}]}'])['status']);
+    }
+
+    public function testStatementDetailInsightsCoverOnlyTheStatement(): void
+    {
+        $this->setMode('tax_evidence');
+        $other = $this->addTx($this->addStatement($this->supplierId, self::ACCOUNT), self::YEAR . '-06-01', 7000.0, 'Jiný výpis');
+        $res = $this->statementDetail([
+            'per_page' => '1', 'summary_field' => 'amount', 'filter_options' => 'partner',
+            'summary_selection' => $this->tx['income'] . ',' . $other . ',' . $this->foreignTx,
+        ]);
+        self::assertSame(200, $res['status'], json_encode($res['body']));
+        $insights = $res['body']['insights'];
+        self::assertSame(['Dodavatel', 'Odběratel'], $insights['options']);
+        self::assertSame(['900.00'], array_column($insights['filtered'], 'sum'));
+        self::assertSame(['1200.00'], array_column($insights['selected'], 'sum'));
+        self::assertArrayNotHasKey('insights', $this->statementDetail([])['body']);
+    }
+
+    private function amountOver(string $amount): string
+    {
+        return json_encode(['join' => 'or', 'rules' => [['field' => 'amount', 'op' => 'gt', 'value' => $amount]]], JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param array<string,string> $query
+     * @return array{status:int, body:array<string,mixed>}
+     */
+    private function statementDetail(array $query): array
+    {
+        return $this->decode($this->statements->detail($this->request($query), new Psr7Response(), ['id' => (string) $this->statementId]));
     }
 
     public function testDetailReturnsOneOwnMovementAndHidesForeign(): void

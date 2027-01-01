@@ -1450,6 +1450,7 @@
     "bank-detail": [
       "activation",
       "automation",
+      "bulk_actions",
       "company_message_context",
       "dimensions",
       "document_list_filter",
@@ -1463,6 +1464,7 @@
       "payment_method",
       "purchase_invoice",
       "settings",
+      "vat_classifications",
       "vendor"
     ],
     "activity-log": [

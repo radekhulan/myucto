@@ -741,7 +741,8 @@ final class BankPostingSuggestionRepository
      *   account   — náš zdrojový účet (bs.account_number, normalizováno stejně jako u BankStatementAction::list).
      *   sort      — sloupec řazení z whitelistu {@see BankTransactionSort::KEYS} (jinak datum),
      *   direction — asc | desc (výchozí desc, nejnovější nahoře).
-     *   id        — jediný pohyb (detail `GET /bank-transactions/{id}`).
+     *   id        — jediný pohyb (detail `GET /bank-transactions/{id}`),
+     *   statement_id — jen pohyby jednoho výpisu (hromadná akce z jeho detailu).
      */
     public function paginateUnposted(int $supplierId, int $limit, int $offset, array $filters = []): array
     {
@@ -1067,18 +1068,13 @@ final class BankPostingSuggestionRepository
                               = TRIM(LEADING '0' FROM REGEXP_REPLACE(?, '[^0-9]', ''))";
             $scopeParams[] = $account;
         }
-        $q = isset($filters['q']) ? trim((string) $filters['q']) : '';
-        if ($q !== '') {
-            // Escape wildcardů, ať uživatelský vstup nedělá slow-query ani nečekanou shodu.
-            $like = '%' . addcslashes($q, '%_\\') . '%';
-            $amount = \MyInvoice\Service\Bank\BankAmountSearch::normalize($q);
-            $scopeSql .= " AND (bt.counterparty_name LIKE ? OR bt.description LIKE ?
-                             OR bt.counterparty_account LIKE ? OR bt.variable_symbol LIKE ?"
-                . ($amount !== null ? ' OR ABS(bt.amount) = CAST(? AS DECIMAL(18,2))' : '') . ')';
-            array_push($scopeParams, $like, $like, $like, $like);
-            if ($amount !== null) {
-                $scopeParams[] = $amount;
-            }
+        [$searchSql, $searchParams] = \MyInvoice\Service\Bank\BankTransactionSearch::sql($filters['q'] ?? null);
+        if ($searchSql !== '') {
+            $scopeSql .= ' AND ' . $searchSql;
+            array_push($scopeParams, ...$searchParams);
+        }
+        if (isset($filters['statement_id']) && (int) $filters['statement_id'] > 0) {
+            $scopeSql .= ' AND ' . \MyInvoice\Service\Bank\StatementTransactionScope::sql((int) $filters['statement_id']);
         }
         $documentQuery = $filters['document_list_query'] ?? null;
         if ($documentQuery instanceof DocumentListQuery) {

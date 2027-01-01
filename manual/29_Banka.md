@@ -29,7 +29,7 @@ Klient potřebuje pro párování i jeho zrušení čtení všech dotčených do
 |---|---|---|
 | denně nebo týdně | Nahrát nový výpis (nebo nechat stáhnout přes API) | **Nahrát GPC/ABO nebo PDF**, [§ 29.3](#293-krok-za-krokem-nahrani-vypisu) |
 | po každém importu | Projít nespárované platby | filtr **Nespárováno** v detailu výpisu nebo záložka **Všechny pohyby**, [§ 29.4](#294-krok-za-krokem-parovani-plateb-s-fakturami) |
-| když plátci nezadali VS | Opravit variabilní symbol u mnoha pohybů najednou | **Všechny pohyby** → **…** → **Hromadné akce**, [§ 29.13.3.1](#291331-hromadna-oprava-variabilniho-symbolu) |
+| když plátci nezadali VS | Opravit variabilní symbol u mnoha pohybů najednou | **Všechny pohyby** nebo detail výpisu → **…** → **Hromadné akce**, [§ 29.13.3.1](#291331-hromadna-oprava-variabilniho-symbolu) |
 | po importu (podvojné účetnictví) | Schválit návrhy zaúčtování | záložka **K zaúčtování**, [§ 29.8](#298-krok-za-krokem-zauctovani-pohybu-podvojne-ucetnictvi) |
 | při opakované platbě bez faktury | Založit účtovací pravidlo | **…** u pohybu → **Vytvořit účtovací pravidlo**, [§ 29.9](#299-krok-za-krokem-pravidlo-pro-opakovane-platby) |
 | před uzávěrkou | Zkontrolovat, že nezbývají nezaúčtované pohyby | filtr **Výpisy s nezaúčtovanými pohyby** |
@@ -108,7 +108,7 @@ Párování můžete zahájit i z detailu vydané či přijaté faktury akcí **
 
 **Více plateb na jednu fakturu** můžete spárovat v daňové evidenci i v podvojném účetnictví.
 
-1. Na vydané či přijaté faktuře otevřete **Spárovat s bankou**, klikněte na **Vybrat více pohybů**, označte platby a zvolte **Zkontrolovat výběr**. V **Banka → Všechny pohyby** můžete nejprve označit platby, v liště hromadných akcí zvolit **Spárovat s fakturou** a vyhledat doklad.
+1. Na vydané či přijaté faktuře otevřete **Spárovat s bankou**, klikněte na **Vybrat více pohybů**, označte platby a zvolte **Zkontrolovat výběr**. V **Banka → Všechny pohyby** nebo v detailu výpisu můžete nejprve označit platby, v liště hromadných akcí zvolit **Spárovat s fakturou** a vyhledat doklad.
 2. Zkontrolujte pohyby, součet, dosud uhrazenou část a zůstatek. Vybrat lze 2 až 100 volných pohybů z výpisu ve stejné měně jako faktura. Pokud součet převyšuje zůstatek, vraťte se k výběru a upravte ho.
 3. Potvrďte spárování. Každá úhrada si ponechá datum původního pohybu. V podvojném účetnictví výsledek u každého pohybu ukáže i stav zaúčtování. Pokud potřebujete opravit přiřazení, použijte **Zrušit spárování** u příslušného pohybu.
 
@@ -239,7 +239,7 @@ U už zaúčtovaného pohybu máte dvojici **Přeúčtovat** a **Zrušit zaúčt
 | **Přeúčtovat** | otevře řádky existujícího zápisu k opravě a zapíše opravenou kontaci; pohyb zůstane zaúčtovaný | i v zamčeném nebo uzavřeném období (tam vznikne storno a nový zápis) |
 | **Zrušit zaúčtování** | zápis stornuje a pohyb vrátí nezaúčtovaný do fronty | jen když je období původního zápisu otevřené a nezamčené |
 
-Nad transakcemi v detailu výpisu můžete filtrovat **Zaúčtování: vše / Nezaúčtované / Zaúčtované** pohyby, filtr se kombinuje s filtrem stavu párování. V detailu výpisu i na záložkách **Všechny pohyby** a **K zaúčtování** seřadíte pohyby klikem na hlavičku sloupce (datum, částka, náš účet, VS, protistrana, faktura, stav). První klik řadí vzestupně, druhý sestupně, třetí vrátí výchozí pořadí. Řadí se celý seznam, ne jen načtená stránka, a pohyby bez hodnoty (bez VS, bez faktury) jsou vždy na konci. Na mobilu otevřete **Filtry** a použijte **Řadit podle**.
+Nad transakcemi v detailu výpisu můžete filtrovat **Zaúčtování: vše / Nezaúčtované / Zaúčtované** pohyby, filtr se kombinuje s filtrem stavu párování a s hledáním (viz [§ 29.13.1.1](#291311-filtry-razeni-a-export-nesparovanych)). V detailu výpisu i na záložkách **Všechny pohyby** a **K zaúčtování** seřadíte pohyby klikem na hlavičku sloupce (datum, částka, náš účet, VS, protistrana, faktura, stav). První klik řadí vzestupně, druhý sestupně, třetí vrátí výchozí pořadí. Řadí se celý seznam, ne jen načtená stránka, a pohyby bez hodnoty (bez VS, bez faktury) jsou vždy na konci. Na mobilu otevřete **Filtry** a použijte **Řadit podle**.
 
 > [!TIP]
 > Poznámku k zaúčtovanému pohybu přidáte v nabídce **…** u pohybu volbou **Poznámka**. Ukládá se k zápisu v účetním deníku (viz [§ 29.13.13](#291313-automaticke-zauctovani-sparovanych-plateb-jen-podvojne-ucetnictvi)).
@@ -344,6 +344,8 @@ Pohyby převzaté převodem z jiného programu nesou referenci podle dokladu pů
 
 V záložce **Všechny pohyby** lze kombinovat hledání, rok, vlastní účet a stav spárování, v podvojném účetnictví také stav zaúčtování. Částku lze zadat i jako `1 234,50`; hledá se přesná částka bez ohledu na znaménko. Po návratu z deníku se filtry a řazení obnoví, pro každou firmu zvlášť. U zaúčtovaných pohybů se zobrazuje i protiúčet.
 
+Detail výpisu nabízí nad svými pohyby totéž: hledání, podmínkové filtry (i z hlavičky sloupce), uložené filtry, součty vyfiltrovaných nebo zaškrtnutých pohybů, hromadné párování a hromadné akce. Vše se týká jen otevřeného výpisu. Rok a vlastní účet se tu nevybírají, protože je určuje výpis. U výpisu z avíz hromadné akce nejsou, pohyby se zpracují až na řádném výpisu.
+
 Při posouvání tabulky zůstávají filtry a názvy sloupců viditelné. Další pohyby se načítají automaticky při přiblížení ke konci seznamu. Na počítači tlačítko **Další** nezabírá místo pod výpisem; na dotykovém zařízení je dostupné i ruční načtení.
 
 **Stáhnout nespárované (XLSX)** v záložce **Všechny pohyby** exportuje všechny nespárované pohyby odpovídající zvolenému roku, hledání, účtu a zaúčtování, včetně dosud nenačtených stránek a poznámek z deníku. Každý řádek nese vlastní bankovní účet. Směr platby vyjadřuje znaménko a barva částky. Filtr nespárovaných i export zahrnují platby kartou, které čekají na doklad na mezičlenu, například `378.101`. Uzavřené platby bez dokladu, daně, poplatky, mzdy a vlastní převody se mezi pohyby čekající na spárování nepočítají.
@@ -396,7 +398,7 @@ Akce jsou stejné jako v detailu konkrétního výpisu: otevření nebo zrušen�
 
 #### 29.13.3.1 Hromadná oprava variabilního symbolu
 
-Na záložkách **Všechny pohyby** a **K zaúčtování** jde opravit variabilní symbol mnoha nespárovaných pohybů najednou, například když plátci psali číslo faktury do zprávy pro příjemce místo do VS.
+Na záložkách **Všechny pohyby** a **K zaúčtování** i v detailu výpisu jde opravit variabilní symbol mnoha nespárovaných pohybů najednou, například když plátci psali číslo faktury do zprávy pro příjemce místo do VS.
 
 1. Nastavte filtr tak, aby seznam ukazoval jen pohyby, které chcete opravit, například stav **Nespárováno** a hledaný text. Případně pohyby zaškrtněte v prvním sloupci; políčko v záhlaví zaškrtne všechny načtené řádky.
 2. V nabídce **…** zvolte **Hromadné akce** a v ní **Opravit variabilní symbol**. Zvolte **Vybrané (N)**, nebo **Všech N podle filtru** (nejvýš 500 pohybů).

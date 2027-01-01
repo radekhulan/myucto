@@ -30,25 +30,22 @@ import { useToast } from '@/composables/useToast'
 import { apiErrorMessage } from '@/api/errors'
 import { downloadApiFile } from '@/utils/downloadFile'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
-import BulkActionBar from '@/components/ui/BulkActionBar.vue'
-import BulkActionsDialog from '@/components/bulk/BulkActionsDialog.vue'
-import { useListBulkActions } from '@/components/bulk/useListBulkActions'
-import { bulkActionsApi } from '@/api/bulkActions'
-import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
+import { ICONS } from '@/components/ui/buttonStyles'
 import BankTransactionRow from '@/components/bank/BankTransactionRow.vue'
 import BankTransactionDialogs from '@/components/bank/BankTransactionDialogs.vue'
 import BankMatchModal from '@/components/bank/BankMatchModal.vue'
-import BankBatchMatchModal from '@/components/bank/BankBatchMatchModal.vue'
+import BankMovementBulkActions from '@/components/bank/BankMovementBulkActions.vue'
+import { useBankMovementSelection } from '@/composables/useBankMovementSelection'
 import BankCreatePurchaseModal from '@/components/bank/BankCreatePurchaseModal.vue'
 import BankRequestDocModal from '@/components/bank/BankRequestDocModal.vue'
 import { bankPostingApi, type UnpostedBankTransaction } from '@/api/bankPosting'
-import { BANK_BATCH_MATCH_LIMIT, bankApi, type BankAccountOption, type BankTransactionSortKey, type MatchSuggestion } from '@/api/bank'
+import { bankApi, type BankAccountOption, type BankTransactionSortKey, type MatchSuggestion } from '@/api/bank'
 import { useBankTransactionActions } from '@/composables/useBankTransactionActions'
 import { useBankTransactionSort } from '@/composables/useBankTransactionSort'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import ColumnDragHandle from '@/components/ui/ColumnDragHandle.vue'
-import { bankTransactionCellText, BANK_TRANSACTION_COLUMN_SORT, type BankTransactionColumnKey } from '@/components/bank/bankTransactionColumns'
+import { bankTransactionCellText, BANK_TRANSACTION_COLUMN_FILTER, BANK_TRANSACTION_COLUMN_SORT, type BankTransactionColumnKey } from '@/components/bank/bankTransactionColumns'
 import { useDocumentWorkColumns } from '@/composables/useDocumentWorkColumns'
 import { useBankTransactionColumns } from '@/composables/useBankTransactionColumns'
 import BankTransactionSortSelect from '@/components/bank/BankTransactionSortSelect.vue'
@@ -126,11 +123,8 @@ function columnSortKey(key: BankTransactionColumnKey): BankTransactionSortKey | 
 function columnHeaderLabel(key: BankTransactionColumnKey): string {
   return t(key === 'status' && isDoubleEntry.value ? 'bank.posting_state' : txColumnLabel(key))
 }
-const COLUMN_FILTER_FIELDS: Partial<Record<BankTransactionColumnKey, string>> = { date: 'booked', amount: 'amount', variable_symbol: 'variable_symbol', counterparty: 'partner',
-  account: 'own_account', message: 'description' }
 function columnFilterField(key: BankTransactionColumnKey): string | undefined {
-  if (key === 'status') return isDoubleEntry.value ? undefined : 'status'
-  return COLUMN_FILTER_FIELDS[key]
+  return key === 'status' && isDoubleEntry.value ? undefined : BANK_TRANSACTION_COLUMN_FILTER[key]
 }
 // Řazení podle sloupce — seznam je stránkovaný na serveru, řadí se tam (výchozí = nejnovější nahoře).
 const txSort = useBankTransactionSort(['posted_at', 'amount', 'account', 'variable_symbol', 'counterparty', 'invoice', 'posting', 'status'])
@@ -172,67 +166,13 @@ function onListScroll(event: Event) {
   const el = event.currentTarget as HTMLElement
   if (el.scrollTop + el.clientHeight >= el.scrollHeight - 240) void loadMore()
 }
-// ── Výběr pohybů a hromadné akce (oprava variabilního symbolu) ───────────────
-// Tabulka nepoužívá useAdaptiveTableRows (žádné ovládací buňky na krajích), takže
-// zaškrtávátko má vlastní úzký první sloupec jako ostatní seznamy s výběrem.
-const selectedIds = ref<number[]>([])
-const bulk = useListBulkActions({
-  target: 'bank_transaction',
-  selectedIds,
+const selection = useBankMovementSelection({
+  items, total, summaryOpen,
   // Týž filtr jako načtení seznamu, bez stránkování; scope odliší „Všechny pohyby" od „K zaúčtování".
   listQuery: () => ({ ...listFilterParams(), scope: props.scope }),
-  total,
+  batchMatch: () => props.scope === 'all',
 })
-/** Výběr a položku v „…" ukáže jen server: oprava VS potřebuje hromadné změny i párování pohybů. */
-const bulkAvailable = ref(false)
-const canBatchMatch = computed(() => props.scope === 'all' && !auth.isClientRole && auth.canRead('bank') && auth.canWrite('bank.match')
-  && (auth.canRead('invoices') || auth.canRead('purchase_invoices')))
-const batchMatchIds = ref<number[] | null>(null)
-function isBatchMatchable(tx: UnpostedBankTransaction) {
-  return tx.source === 'statement' && tx.match_status === 'unmatched' && tx.match_available !== false
-    && !tx.resolution && !tx.matched_other_items?.length && !tx.matched_membership_claims?.length
-    && tx.amount !== 0 && auth.canRead(tx.amount > 0 ? 'invoices' : 'purchase_invoices')
-}
-const selectableItems = computed(() => bulkAvailable.value || summaryOpen.value ? items.value : items.value.filter(isBatchMatchable))
-const showSelection = computed(() => summaryOpen.value || bulkAvailable.value || (canBatchMatch.value && selectableItems.value.length > 0))
-const batchSelectionError = computed(() => {
-  const ids = new Set(selectedIds.value)
-  const selected = items.value.filter(tx => ids.has(tx.id))
-  if (selected.length < 2) return t('bank.batch_match.needs_multiple')
-  if (selected.length > BANK_BATCH_MATCH_LIMIT) return t('bank.batch_match.limit', { limit: BANK_BATCH_MATCH_LIMIT })
-  if (selected.some(tx => !isBatchMatchable(tx)) || new Set(selected.map(tx => Math.sign(tx.amount))).size > 1) {
-    return t('bank.batch_match.incompatible_selection')
-  }
-  if (new Set(selected.map(tx => tx.currency?.toUpperCase() ?? 'CZK')).size > 1) return t('bank.batch_match.currency')
-  return ''
-})
-function openBatchMatch() {
-  if (canBatchMatch.value && selectedIds.value.length > 1 && !batchSelectionError.value) {
-    batchMatchIds.value = [...selectedIds.value]
-  }
-}
-watch(canBatchMatch, allowed => { if (!allowed) batchMatchIds.value = null })
-let bulkGeneration = 0
-async function loadBulkAvailability() {
-  const generation = ++bulkGeneration
-  try {
-    if (!bulk.canUse.value) { bulkAvailable.value = false; return }
-    const status = await bulkActionsApi.status('bank_transaction')
-    if (generation !== bulkGeneration) return
-    bulkAvailable.value = status.operations.some(o => o.key === 'set_variable_symbol' && o.available)
-  } catch {
-    if (generation === bulkGeneration) bulkAvailable.value = false
-  }
-}
-const allLoadedSelected = computed(() => selectableItems.value.length > 0 && selectableItems.value.every(tx => selectedIds.value.includes(tx.id)))
-function toggleSelected(id: number) {
-  selectedIds.value = selectedIds.value.includes(id)
-    ? selectedIds.value.filter(x => x !== id)
-    : [...selectedIds.value, id]
-}
-function toggleAllLoaded() {
-  selectedIds.value = allLoadedSelected.value ? [] : selectableItems.value.map(tx => tx.id)
-}
+const { selectedIds, bulk, bulkAvailable, showSelection, allLoadedSelected, toggleSelected, toggleAllLoaded, loadBulkAvailability } = selection
 const toolbarActions = computed<ActionItem[]>(() => [
   { key: 'export', label: t('bank.unmatched_export.download'), icon: 'download', tier: 'overflow', show: props.scope === 'all' && !auth.isClientRole, run: exportUnmatched },
   { ...bulk.menuItem.value, show: bulkAvailable.value },
@@ -351,10 +291,7 @@ async function load(silent = false, append = false) {
     const previousItems = items.value
     items.value = append ? [...items.value, ...result.items] : [...preceding.flatMap(part => part.items), ...result.items]
     // Nové načtení (filtr, hromadná akce) výběr zruší; tiché obnovení jen vyřadí pohyby, které ze seznamu zmizely.
-    if (!append) {
-      const loaded = new Set(items.value.map(tx => tx.id))
-      selectedIds.value = silent ? selectedIds.value.filter(id => loaded.has(id)) : []
-    }
+    if (!append) selection.syncSelection(silent)
     if (append) { internalPageChange = true; page.value = params.page }
     total.value = result.total
     perPage.value = result.per_page
@@ -520,6 +457,7 @@ const workRows = computed<DocumentWorkRow[]>(() => items.value.map(tx => ({
                 </SortableTh>
                 <th v-else scope="col" class="px-3 py-2 text-left font-medium whitespace-nowrap" v-bind="columnDrag.headerAttrs(key)">
                   <ColumnDragHandle /> {{ columnHeaderLabel(key) }}
+                  <DocumentListColumnFilter v-if="columnFilterField(key)" :controller="documentFilters" :field="columnFilterField(key)!" class="align-middle" />
                 </th>
               </template>
               <th class="px-3 py-2 w-32" data-column-key="actions"></th>
@@ -530,7 +468,7 @@ const workRows = computed<DocumentWorkRow[]>(() => items.value.map(tx => ({
               layout="desktop" :tx="tx" :is-double-entry="isDoubleEntry" :columns="txColumnKeys"
               fallback-currency="CZK" :show-account="scope === 'all'" :show-statement-link="true" :show-counter-account="isDoubleEntry"
               :colspan="colspan" :actions="bankActions" :ask-assistant="canAskAssistant ? askAboutTransaction : undefined"
-              :selectable="showSelection" :selection-disabled="!summaryOpen && !bulkAvailable && !isBatchMatchable(tx)" :selected="selectedIds.includes(tx.id)"
+              :selectable="showSelection" :selection-disabled="selection.selectionDisabled(tx)" :selected="selectedIds.includes(tx.id)"
               @changed="changed" @toggle-select="toggleSelected" />
           </tbody>
         </table>
@@ -541,7 +479,7 @@ const workRows = computed<DocumentWorkRow[]>(() => items.value.map(tx => ({
           layout="mobile" :tx="tx" :is-double-entry="isDoubleEntry"
           fallback-currency="CZK" :show-account="scope === 'all'" :show-statement-link="true" :show-counter-account="isDoubleEntry"
           :actions="bankActions" :ask-assistant="canAskAssistant ? askAboutTransaction : undefined"
-          :selectable="showSelection" :selection-disabled="!summaryOpen && !bulkAvailable && !isBatchMatchable(tx)" :selected="selectedIds.includes(tx.id)"
+          :selectable="showSelection" :selection-disabled="selection.selectionDisabled(tx)" :selected="selectedIds.includes(tx.id)"
           @changed="changed" @toggle-select="toggleSelected" />
       </div>
     </div>
@@ -555,27 +493,7 @@ const workRows = computed<DocumentWorkRow[]>(() => items.value.map(tx => ({
     <BankMatchModal v-if="workTable" :actions="bankActions" fallback-currency="CZK" />
     </div>
 
-
-    <BulkActionBar v-if="workTable && (bulkAvailable || canBatchMatch)" :count="selectedIds.length" @clear="selectedIds = []">
-      <button v-if="canBatchMatch && selectedIds.length > 0" type="button" :class="btnOutline('primary')" class="whitespace-nowrap"
-        data-test="bank-review-batch" :disabled="!!batchSelectionError" :title="batchSelectionError || undefined" @click="openBatchMatch">
-        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
-        {{ t('bank.batch_match.action') }}
-      </button>
-      <p v-if="canBatchMatch && selectedIds.length > 0 && batchSelectionError" class="max-w-56 px-2 text-xs"
-        :class="selectedIds.length === 1 ? 'text-neutral-600' : 'text-danger-700'">
-        {{ batchSelectionError }}
-      </p>
-      <button v-if="bulkAvailable" type="button" :class="btnOutline('warning')" class="whitespace-nowrap" data-test="bank-bulk-open" @click="bulk.open">
-        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.table" /></svg>
-        {{ t('bulk_actions.menu') }}
-      </button>
-    </BulkActionBar>
-    <BankBatchMatchModal v-if="batchMatchIds" :ids="batchMatchIds" @close="batchMatchIds = null" @done="changed()" />
-    <BulkActionsDialog v-if="bulk.dialog.value" target="bank_transaction"
-      :selection="bulk.dialog.value.selection" :selection-count="bulk.dialog.value.selectionCount"
-      :filter-selection="bulk.dialog.value.filterSelection" :filter-count="bulk.dialog.value.filterCount"
-      @close="bulk.close" @changed="changed()" />
+    <BankMovementBulkActions v-if="workTable" :selection="selection" @changed="changed()" />
 
     <BankTransactionDialogs :actions="bankActions" fallback-currency="CZK" />
     <BankCreatePurchaseModal :actions="bankActions" />
