@@ -884,20 +884,22 @@ describe('Funding source with costs from dimensions (#403)', () => {
  })
 
  it('recalculates the prefilled amount of an offered line after a conflict, but keeps an amount the user changed', async () => {
-  const manual = { net_cents: 50000, dimension_cents: 0, claimed_cents: 0, action_cents: 0, available_cents: 50000, unresolved_cents: 0, exception: null }
-  const current = { ...manual, available_cents: 30000 }
-  for (const [typed, expected] of [[null, '300.00'], ['450', '450']] as const) {
+  const manual = { net_cents: 90000, dimension_cents: 0, claimed_cents: 0, action_cents: 0, available_cents: 90000, unresolved_cents: 0, exception: null }
+  // Kolega mezitím z vybraného řádku zaplatil 300: k hrazenému se přičte jen to, co je na řádku ještě volné.
+  const current = { ...manual, net_cents: 90000, available_cents: 90000, claimed_cents: 30000 }
+  for (const [typed, expected] of [[null, '500.00'], ['450', '450']] as const) {
    const w = await opened([])
    api.costCandidates.mockResolvedValue({ rows: [{ ...line(99), amount_cents: 50000, capacity_cents: 50000, manual }], more: false, next: null, searched_to: null })
    await click(w, 'add-costs'); await click(w, 'pick-line')
    const value = () => (w.get('[data-field="amount"]').element as HTMLInputElement).value
    expect(value()).toBe('500.00')
    if (typed) await w.get('[data-field="amount"]').setValue(typed)
-   api.saveManual.mockRejectedValue(failure('funding_work_version_conflict', { unresolved_cents: 0, current }))
+   api.saveManual.mockRejectedValue(failure('funding_work_version_conflict', { unresolved_cents: 0, current, line_capacity_cents: 20000 }))
    await click(w, 'save')
    expect(value()).toBe(expected)
+   expect(w.get('[data-section="dialog-error"]').text()).toBe(typed ? cs.nonprofitFunding.dim.documentChanged : cs.nonprofitFunding.dim.documentChangedAmount)
    // Druhý konflikt počítá znovu z nových údajů.
-   api.saveManual.mockRejectedValue(failure('funding_work_version_conflict', { unresolved_cents: 0, current: { ...current, available_cents: 20000 } }))
+   api.saveManual.mockRejectedValue(failure('funding_work_version_conflict', { unresolved_cents: 0, current: { ...current, claimed_cents: 20000 }, line_capacity_cents: 0 }))
    await click(w, 'save')
    expect(value()).toBe(typed ? expected : '200.00')
    w.unmount()
@@ -956,14 +958,17 @@ describe('Budget items of a funding source (#403)', () => {
   const problem = () => w.get('[data-field="item-problem"]').text()
   expect(save().attributes('disabled')).toBeDefined()
   expect(problem()).toBe(cs.nonprofitFunding.items.problem_incomplete)
+  expect(w.get('[data-field="items-incomplete"]').element.closest('[data-section="source-items"]')).toBeNull()
   await w.get('[data-field="item-title"]').setValue(' Synthetic material ')
   w.findAllComponents(MultiSelectFilter).find(c => c.attributes('data-field') === 'item-accounts')!.vm.$emit('update:modelValue', ['501']); await flushPromises()
   expect(save().attributes('disabled')).toBeDefined()
   await w.get('[data-field="item-cents"]').setValue('0'); expect(problem()).toBe(cs.nonprofitFunding.items.problem_cents)
   await w.get('[data-field="item-cents"]').setValue(''); await w.get('[data-field="item-percent"]').setValue('101'); expect(problem()).toBe(cs.nonprofitFunding.items.problem_percent)
+  expect(['item-cents', 'item-percent'].map(f => w.get(`[data-field="${f}"]`).attributes('aria-invalid'))).toEqual([undefined, 'true'])
   expect(save().attributes('disabled')).toBeDefined()
   await w.get('[data-field="item-percent"]').setValue('33,5'); await w.get('[data-field="item-cents"]').setValue('180,50')
   expect(problem()).toBe('')
+  expect(w.find('[data-field="items-incomplete"]').exists()).toBe(false)
   await save().trigger('click'); await flushPromises()
   expect(api.update).not.toHaveBeenCalled()
   expect(api.preview.mock.calls[0]![2]).toMatchObject({ conditions: { action: [], funded: [] }, budget_items: [{ title: 'Synthetic material', account_prefixes: ['501'], limit_cents: 18050, limit_percent: '33.5' }] })

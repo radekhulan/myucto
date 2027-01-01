@@ -55,7 +55,7 @@ const card = 'rounded-lg border border-neutral-200 bg-surface shadow-sm'
 const cardTitle = 'px-5 pb-2 pt-4 text-sm font-semibold uppercase tracking-wide text-neutral-500'
 const th = 'whitespace-nowrap px-4 py-2 text-left font-medium'
 const thRight = 'whitespace-nowrap px-4 py-2 text-right font-medium'
-interface ApiFailure { code?: string; message?: string; unresolved_cents?: number; capacity_cents?: number; current?: FundingWorkManualState; document_key?: string; account_id?: number }
+interface ApiFailure { code?: string; message?: string; unresolved_cents?: number; capacity_cents?: number; line_capacity_cents?: number; current?: FundingWorkManualState; document_key?: string; account_id?: number }
 /** Poslední chyba serveru i s údaji, podle kterých se dialog rozhoduje dál. */
 let failure: ApiFailure = {}
 function message(e: unknown) {
@@ -446,7 +446,10 @@ async function saveManual() {
  if (failure.code !== 'funding_work_version_conflict') return
  // Doklad se mezitím změnil: okno dostane nové údaje z odpovědi, zadané hodnoty zůstanou, předvyplněná částka se spočítá znovu.
  error.value = ''; conflict.value = t('nonprofitFunding.dim.documentChanged')
- if (failure.current) { const before = manualPrevious(); manualBase(failure.current); manualBefore.value = before; if (d.line && amount.value === manualFilled) fillManualLine(failure.current, d.line) }
+ if (failure.current) { const before = manualPrevious(); manualBase(failure.current); manualBefore.value = before; if (d.line && failure.line_capacity_cents !== undefined && amount.value === manualFilled) {
+   fillManualLine(failure.current, { ...d.line, capacity_cents: failure.line_capacity_cents })
+   conflict.value = t('nonprofitFunding.dim.documentChangedAmount')
+  } }
  if (await loadCosts() && dialog.value === d && d.group) {
   const group = detail.value?.groups?.find(g => g.key === d.group!.key)
   if (group) dialog.value = { kind: 'manual', group, line: null }

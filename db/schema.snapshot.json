@@ -10591,16 +10591,16 @@
             "columns": {
                 "account_prefixes": "longtext NOT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "item_order": "smallint(5) unsigned NOT NULL",
                 "limit_cents": "bigint(20) unsigned NULL DEFAULT NULL",
                 "limit_percent": "decimal(7,4) NULL DEFAULT NULL",
-                "position": "smallint(5) unsigned NOT NULL",
                 "source_id": "bigint(20) unsigned NOT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "title": "varchar(255) NOT NULL"
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
-                "uq_nfwb_position": "UNIQUE BTREE (supplier_id, source_id, position)"
+                "uq_nfwb_order": "UNIQUE BTREE (supplier_id, source_id, item_order)"
             },
             "foreign_keys": {
                 "fk_nfwb_source": "(supplier_id, source_id) -> nonprofit_funding_work_sources (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",

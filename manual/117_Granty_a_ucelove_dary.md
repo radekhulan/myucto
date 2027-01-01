@@ -82,7 +82,7 @@ Dokud některý doklad čeká na rozhodnutí, je uznatelná dotace označená **
 
 #### Ruční částka dokladu
 
-Kde zdroj hradí jinou částku, než plyne z dimenzí, zvolte u dokladu **Upravit částku**. Tlačítkem **Přidat náklady** zadáte ruční částku i u dokladu, který podmínkám neodpovídá. Ruční částka platí pro jeden doklad a účet a nahradí výpočet z dimenzí. Nula s důvodem doklad vyřadí. Pole **Náklady akce** nechte prázdné, mají-li se dál počítat z dimenzí. **Zrušit ruční částku** vrátí výpočet z dimenzí. Změní-li se doklad, než ruční částku uložíte, uložení se zastaví. Zadané hodnoty zůstanou a u změněných údajů uvidíte i původní částku.
+Kde zdroj hradí jinou částku, než plyne z dimenzí, zvolte u dokladu **Upravit částku**. Tlačítkem **Přidat náklady** zadáte ruční částku i u dokladu, který podmínkám neodpovídá. Ruční částka platí pro jeden doklad a účet a nahradí výpočet z dimenzí. Nula s důvodem doklad vyřadí. Pole **Náklady akce** nechte prázdné, mají-li se dál počítat z dimenzí. **Zrušit ruční částku** vrátí výpočet z dimenzí. Změní-li se doklad, než ruční částku uložíte, uložení se zastaví. Zadané hodnoty zůstanou a u změněných údajů uvidíte i původní částku. Částku, kterou předvyplnilo **Přidat náklady** a vy jste ji nezměnili, aplikace spočítá znovu.
 
 *Mzda opravená po konci platnosti: dotace platí do 30. 6. a hradí červnovou mzdu 30 000 Kč. V červenci se mzda opraví o −2 000 Kč. Oprava mzdy je samostatný zápis s vlastním datem, které je mimo platnost zdroje, proto zdroj ukazuje dál 30 000 Kč. U červnové mzdy zadejte ruční částku 28 000 Kč a důvod.*
 

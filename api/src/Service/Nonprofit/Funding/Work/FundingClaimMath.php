@@ -45,7 +45,7 @@ final class FundingClaimMath
         foreach ($items as $i => $item) {
             $limit = min(array_filter([$item['limit_cents'], $item['limit_percent'] === null ? null : self::percentOf($budget, $item['limit_percent'])], static fn(?int $cents): bool => $cents !== null));
             $rows[] = ['title' => $item['title'], 'account_prefixes' => $item['account_prefixes'], 'limit_cents' => $limit, 'claimed_cents' => $claimed[$i], 'counted_cents' => min($limit, $claimed[$i]),
-                'remaining_cents' => max(0, $limit - $claimed[$i]), 'over_cents' => max(0, $claimed[$i] - $limit)];
+                'remaining_cents' => min($limit, max(0, $limit - $claimed[$i])), 'over_cents' => max(0, $claimed[$i] - $limit)];
         }
         return ['limited_cents' => array_sum(array_column($rows, 'counted_cents')) + $outside, 'outside_cents' => $outside, 'items' => $rows];
     }

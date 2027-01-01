@@ -117,6 +117,22 @@ final class FundingClaims
         return $out;
     }
 
+    /** Přiřazené náklady zdroje na smazaných řádcích, jejichž účet už v osnově není, podle čísla účtu z historie. @return array<int|string,int> */
+    private function deletedAccounts(int $supplier, int $sourceId): array
+    {
+        $q = $this->db->pdo()->prepare("SELECT x.id, x.amount_cents FROM nonprofit_funding_work_allocations x
+            LEFT JOIN journal_entry_lines l ON l.id = x.line_id AND l.supplier_id = x.supplier_id LEFT JOIN chart_of_accounts a ON a.supplier_id = x.supplier_id AND a.id = x.account_id
+            WHERE x.supplier_id = ? AND x.source_id = ? AND x.status = 'active' AND l.id IS NULL AND a.id IS NULL");
+        $q->execute([$supplier, $sourceId]);
+        $snapshots = $this->linkSnapshots($supplier, $sourceId);
+        $out = [];
+        foreach ($q->fetchAll(PDO::FETCH_KEY_PAIR) as $id => $cents) {
+            $code = (string) ($snapshots[$id]['account_code'] ?? '');
+            $out[$code] = ($out[$code] ?? 0) + (int) $cents;
+        }
+        return $out;
+    }
+
     /**
      * Poslední snímek navázaného řádku z historie zdroje (číslo zápisu a doklad), podle id přiřazení.
      *
@@ -346,7 +362,7 @@ final class FundingClaims
             $out[$id] = ['budget_cents' => $source['budget_cents'], 'received_cents' => 0, 'allocated_cents' => 0, 'documented_cents' => 0, 'remaining_cents' => $source['budget_cents'],
                 'review_count' => 0, 'review_cents' => 0, 'income_count' => 0, 'allocation_count' => 0];
         }
-        $incomeReview = $accounts = [];
+        $incomeReview = $accounts = $unknown = [];
         if ($ids === []) return ['totals' => $out, 'review' => [], 'accounts' => []];
         // Zapnutí podmínek vazby na náklady odebere, upravený zdroj z dimenzí proto žádné nemá.
         foreach ($draft !== null && FundingWorkSources::fromDimensions($draft) ? ['income'] : ['income', 'cost'] as $kind) {
@@ -362,7 +378,8 @@ final class FundingClaims
                     $t['received_cents'] = (int) $r['ok_cents'];
                     if ((int) $r['review_cnt'] > 0) $incomeReview[(int) $r['source_id']]['income_review'] = ['count' => (int) $r['review_cnt'], 'cents' => (int) $r['review_cents']];
                 } else {
-                    $accounts[(int) $r['source_id']][$r['code']] = (int) $r['total'];
+                    if ($r['code'] !== null) $accounts[(int) $r['source_id']][$r['code']] = (int) $r['total'];
+                    elseif ($sources[(int) $r['source_id']]['budget_items'] !== []) $unknown[] = (int) $r['source_id'];
                     $t['allocation_count'] += (int) $r['cnt'];
                     $t['allocated_cents'] += (int) $r['total'];
                     $t['documented_cents'] += (int) $r['ok_cents'];
@@ -373,6 +390,7 @@ final class FundingClaims
                 unset($t);
             }
         }
+        foreach ($unknown as $source) foreach ($this->deletedAccounts($supplier, $source) as $code => $cents) $accounts[$source][$code] = ($accounts[$source][$code] ?? 0) + $cents;
         return ['totals' => $out, 'review' => $incomeReview, 'accounts' => $accounts];
     }
 

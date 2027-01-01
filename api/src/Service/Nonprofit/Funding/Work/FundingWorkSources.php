@@ -89,14 +89,14 @@ final class FundingWorkSources
     {
         $this->db->pdo()->prepare('DELETE FROM nonprofit_funding_work_items WHERE supplier_id = ? AND source_id = ?')->execute([$supplier, $source]);
         $params = [];
-        foreach ($items as $position => $item) array_push($params, $supplier, $source, $position, $item['title'], json_encode($item['account_prefixes']), $item['limit_cents'], $item['limit_percent']);
-        if ($items !== []) $this->db->pdo()->prepare('INSERT INTO nonprofit_funding_work_items (supplier_id, source_id, position, title, account_prefixes, limit_cents, limit_percent) VALUES ' . implode(', ', array_fill(0, count($items), '(?, ?, ?, ?, ?, ?, ?)')))->execute($params);
+        foreach ($items as $order => $item) array_push($params, $supplier, $source, $order, $item['title'], json_encode($item['account_prefixes']), $item['limit_cents'], $item['limit_percent']);
+        if ($items !== []) $this->db->pdo()->prepare('INSERT INTO nonprofit_funding_work_items (supplier_id, source_id, item_order, title, account_prefixes, limit_cents, limit_percent) VALUES ' . implode(', ', array_fill(0, count($items), '(?, ?, ?, ?, ?, ?, ?)')))->execute($params);
     }
 
     /** @param non-empty-list<int> $sources @return array<int,list<array{title:string,account_prefixes:list<string>,limit_cents:?int,limit_percent:?string}>> */
     private function items(int $supplier, array $sources): array
     {
-        $q = $this->db->pdo()->prepare('SELECT source_id, title, account_prefixes, limit_cents, limit_percent FROM nonprofit_funding_work_items WHERE supplier_id = ? AND source_id IN (' . self::marks($sources) . ') ORDER BY source_id, position');
+        $q = $this->db->pdo()->prepare('SELECT source_id, title, account_prefixes, limit_cents, limit_percent FROM nonprofit_funding_work_items WHERE supplier_id = ? AND source_id IN (' . self::marks($sources) . ') ORDER BY source_id, item_order');
         $q->execute([$supplier, ...$sources]);
         $out = [];
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $out[(int) $r['source_id']][] = ['title' => $r['title'], 'account_prefixes' => array_map('strval', json_decode($r['account_prefixes'], true) ?: []),

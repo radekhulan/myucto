@@ -125,6 +125,7 @@ final class FundingBudgetItemsTest extends TestCase
         self::assertSame([70000, 10000, 120000], [$this->outcome($source)['items'][0]['counted_cents'], $this->outcome($source)['items'][0]['remaining_cents'], $this->outcome($source)['eligible_cents']]);
         $this->note($invoice, [['501', -900, ['A']]]);
         $result = $this->outcome($source);
+        self::assertSame(80000, $result['items'][0]['remaining_cents'], 'Zbývat nemůže víc než limit.');
         self::assertSame([-20000, -20000, 30000, 30000], [$result['items'][0]['claimed_cents'], $result['items'][0]['counted_cents'], $result['limited_cents'], $result['eligible_cents']]);
     }
 
@@ -165,6 +166,25 @@ final class FundingBudgetItemsTest extends TestCase
         $this->pdo->prepare('DELETE FROM journal_entry_lines WHERE id = ?')->execute([$line]);
         $result = $this->linked($source);
         self::assertSame([90000, 60000, 0, ['cost_review']], [$result['items'][0]['claimed_cents'], $result['limited_cents'], $result['outside_cents'], array_column($result['reasons'], 'code')]);
+        // Účet, který na smazaném řádku zbyl jako jediný, jde z osnovy odebrat; číslo zná historie vazby.
+        $this->pdo->prepare('DELETE FROM chart_of_accounts WHERE id = ?')->execute([$this->accounts['501']]);
+        self::assertSame($result, $this->linked($source));
+    }
+
+    /** Konflikt ruční částky z nabídky vrátí i volnou část řádku: co už zdroj z řádku hradí, v ní není. */
+    public function testConflictReturnsFreePartOfTheLine(): void
+    {
+        [, , [$first, $second]] = $this->bill([['501', 600], ['501', 400]]);
+        $source = $this->grant(['A']);
+        $this->allocate($this->plain(), $second, 50);
+        $input = ['amount_cents' => 60000, 'action_cents' => null, 'unresolved_cents' => 0, 'seen_claimed_cents' => 0, 'seen_action_cents' => 0, 'reason' => null, 'expected_version' => null];
+        $save = fn(int $line) => $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line] + $input, $this->actor);
+        $offer = fn(): array => array_column($this->work->costCandidates($this->supplier, $this->periods[2026], $source, '', 1)['rows'], 'capacity_cents', 'id');
+        self::assertSame([$first => 60000, $second => 35000], $offer());
+        $this->dimensions($first, ['A']);
+        self::assertSame([$second => 35000], $offer());
+        $this->expectError(fn() => $save($first), 'funding_work_version_conflict', ['line_capacity_cents' => 0]);
+        $this->expectError(fn() => $save($second), 'funding_work_version_conflict', ['line_capacity_cents' => 35000]);
     }
 
     /** Zdroj bez položek nemá v souhrnu nic navíc a uložení bez pole položky nemění. */

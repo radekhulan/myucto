@@ -354,6 +354,15 @@ final class FundingWorkService
         return $out;
     }
 
+    /** Volná částka řádku, jak ji ukáže nabídka nákladů. */
+    private function lineCapacity(int $supplier, int $line, array $document, array $group): int
+    {
+        $q = $this->db->pdo()->prepare('SELECT ' . FundingWorkLedger::LINE_COLUMNS . ' FROM journal_entry_lines l ' . FundingWorkLedger::LINE_JOINS . ' WHERE l.supplier_id = ? AND l.id = ?');
+        $q->execute([$supplier, $line]);
+        $free = FundingWorkLedger::line($q->fetch(PDO::FETCH_ASSOC))['amount_cents'] - ($this->ledger->allocatedOnLines($supplier, [$line])[$line] ?? 0);
+        return max(0, min($free, self::dimensionRoom([$line => [$document, $group]])[$line] ?? $free));
+    }
+
     /** Doklad a jeho účet, kam řádek patří. @param list<array<string,mixed>> $lines @return array<int,array{0:array<string,mixed>,1:array<string,mixed>}> podle řádku */
     private function lineDocuments(array $period, ?FundingDimensionClaims $dimension, array $lines): array
     {
@@ -996,7 +1005,8 @@ final class FundingWorkService
             // I bez změny ruční částky mohla jiná dimenze na dokladu změnit, co zdroj hradí; uložení by to tiše přepsalo.
             if (($existing['row_version'] ?? 0) !== ($version ?? 0) || ($seen ?? 0) !== $unresolved || [$input['seen_claimed_cents'], $input['seen_action_cents']] !== [$current['claimed_cents'], $current['action_cents']]) {
                 // Doklad nemusí být na stránce, kterou má uživatel načtenou, proto odpověď nese aktuální podklady.
-                throw new FundingWorkException('funding_work_version_conflict', 'Doklad se mezitím změnil. Načtěte aktuální stav.', 409, ['unresolved_cents' => $unresolved, 'current' => $current]);
+                throw new FundingWorkException('funding_work_version_conflict', 'Doklad se mezitím změnil. Načtěte aktuální stav.', 409, ['unresolved_cents' => $unresolved, 'current' => $current]
+                    + (isset($input['line_id']) ? ['line_capacity_cents' => $this->lineCapacity($supplier, $input['line_id'], $document, $group)] : []));
             }
             if ($existing !== null && [$existing['amount_cents'], $existing['action_cents'], $existing['unresolved_cents'], $existing['reason']] === [$amount, $action, $unresolved, $reason]) return;
             if (!$dimension->eligible($sourceId, $group['code'])) throw new FundingWorkException('funding_work_account_not_eligible', 'Účet nepatří mezi způsobilé účty zdroje. Má-li ho zdroj hradit, upravte účty v nastavení zdroje. Účet: ' . $group['code'], 422, ['account_code' => $group['code']]);
