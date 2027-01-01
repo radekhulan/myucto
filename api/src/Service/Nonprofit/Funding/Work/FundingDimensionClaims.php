@@ -388,7 +388,7 @@ final class FundingDimensionClaims
         for ($next = array_keys($found), $step = 0; $next !== [] && $step < self::CHAIN; ++$step) {
             $by = [];
             foreach ($this->reversals($next, true) as $link) {
-                $links[$link['id'] . '/' . $link['by']] ??= $link;
+                $links[$link['id'] . '/' . $link['by'] . '/' . (int) $link['whole']] ??= $link;
                 $by[$link['by']] = true;
             }
             $next = array_keys(array_diff_key($by, $found));

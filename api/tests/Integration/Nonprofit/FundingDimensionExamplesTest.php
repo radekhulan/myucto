@@ -349,8 +349,79 @@ final class FundingDimensionExamplesTest extends TestCase
         self::assertSame([5, 5, 5], $this->state($this->grant(['A'])));
     }
 
+    /** Úprava stornovaného dokladu už neplatí: ruční nula u vratky na sklad čeká na zrušení a nic neodečítá. */
+    public function testAdjustmentOfReversedStockDocumentIsNotLive(): void
+    {
+        $source = $this->grant(['A']);
+        $this->stockIssue(true, '2026-09-10', -100, function (int $line) use ($source): void {
+            $this->exception($source, $line, 0);
+        });
+        self::assertSame([[0, 0], ['exception_stale' => 0]], [$this->sums($source), $this->reasonCents($source)]);
+    }
+
+    /** Storno celého zápisu, u kterého je zapsaná i oprava dvojice, je pořád celé storno: stornovaný doklad neplatí. */
+    public function testWholeReversalHasPrecedenceOverPairReversal(): void
+    {
+        [, $entry, [$line]] = $this->bill([['518', -300, ['A']]]);
+        $source = $this->grant(['A']);
+        $this->exception($source, $line, 0);
+        self::assertSame(['unlinked_correction'], $this->reasons($source));
+        $this->pdo->prepare('INSERT INTO journal_pair_reversals(supplier_id, entry_id, pair_no, reversal_entry_id, reversal_pair_no) VALUES (?, ?, 1, ?, 1)')->execute([$this->supplier, $entry, $this->reverse($entry, '2026-09-01')]);
+        self::assertSame(['exception_stale' => 0], $this->reasonCents($source));
+    }
+
+    /** Ruční nula u faktury, kterou dobropis vynuloval, nahradí celý díl i se zápornou částí. */
+    public function testManualZeroOfFullyCreditedInvoice(): void
+    {
+        [$invoice, , [$line]] = $this->bill([['518', 1000, ['A']]]);
+        $source = $this->grant(['A']);
+        $this->exception($source, $line, 0);
+        $this->note($invoice, [['518', -1000, ['A']]]);
+        self::assertSame([0, 0], $this->sums($source));
+    }
+
+    /** Dva zdroje s různými typy podmínek se na rozděleném řádku potkají jen společným dílem. */
+    public function testOverlapOnDividedLine(): void
+    {
+        $this->bill([['518', 1000, ['A' => 0.6, 'B' => 0.4, 'S' => 0.5, 'T' => 0.5]]]);
+        [$a, $s] = [$this->grant(['A']), $this->grant(['S'])];
+        self::assertSame([[600, ['overclaimed' => 300]], [500, ['overclaimed' => 300]]], [[$this->sums($a)[1], $this->reasonCents($a)], [$this->sums($s)[1], $this->reasonCents($s)]]);
+    }
+
+    /** P9: storno loňského nákladu vedle letošního zaúčtování téhož dokladu není k dořešení. */
+    public function testCorrectionOfEarlierCostBesideCurrentOne(): void
+    {
+        [$invoice, $entry] = $this->bill([['518', 1000, ['A']]]);
+        $source = $this->grant(['A']);
+        $this->reverse($entry, '2027-02-01');
+        $this->pdo->prepare('UPDATE journal_entries SET source_id = NULL WHERE id = ?')->execute([$entry]);
+        $this->attach($invoice, $entry);
+        $this->attach($invoice, $this->post([['518', 100, ['A']]], '2027-03-01')[0]);
+        $next = $this->work->create($this->supplier, $this->periods[2027], $this->input(['valid_from' => '2027-01-01', 'valid_to' => '2027-12-31', 'conditions' => $this->conditions(['A'])]), $this->actor)['source']['id'];
+        $totals = $this->work->detail($this->supplier, $this->periods[2027], $next)['totals']['dimension'];
+        self::assertSame([-90000, ['earlier_correction' => -100000]], [$totals['claimed_cents'], array_column($totals['reasons'], 'cents', 'code')]);
+        // Nové zaúčtování v dalším roce není oprava loňského nákladu: rok 2026 ukazuje jen storno.
+        self::assertSame(['later_correction' => -1000], $this->reasonCents($source));
+    }
+
+    /** Středisko zadané jen textem je vyplněná hodnota i u opravy: dobropis jiného střediska zdroj nezpochybní. */
+    public function testCreditNoteWithTextualCostCenter(): void
+    {
+        foreach (['S', 'T'] as $code) {
+            $this->pdo->prepare('INSERT INTO cost_centers(supplier_id, code, name) VALUES (?, ?, ?)')->execute([$this->supplier, $code, 'Synthetic ' . $code]);
+            $this->pdo->prepare('UPDATE dimension_values SET cost_center_id = ? WHERE id = ?')->execute([(int) $this->pdo->lastInsertId(), $this->values[$code]]);
+        }
+        $this->pdo->prepare("UPDATE dimension_types SET kind = 'cost_center' WHERE id = ?")->execute([$this->types['stredisko']]);
+        [$invoice] = $this->bill([['518', 1000, ['A', 'S']]]);
+        [, [$note]] = $this->note($invoice, [['518', -300, ['A']]]);
+        $source = $this->grant(['A', 'S']);
+        self::assertSame(300, $this->state($source)[2]);
+        $this->pdo->prepare("UPDATE journal_entry_lines SET cost_center = 'T' WHERE id = ?")->execute([$note]);
+        self::assertSame([1000, 1000, 0], $this->state($source));
+    }
+
     /** Skladová výdejka na A 100. @return array{0:int,1:int} doklad a nákladový řádek */
-    private function stockIssue(bool $adjusted, ?string $reversed): array
+    private function stockIssue(bool $adjusted, ?string $reversed, int $amount = 100, ?\Closure $before = null): array
     {
         $this->pdo->prepare('INSERT IGNORE INTO warehouses(supplier_id, code, name) VALUES (?, ?, ?)')->execute([$this->supplier, 'SYN', 'Synthetic warehouse']);
         $q = $this->pdo->prepare("SELECT id FROM warehouses WHERE supplier_id = ? AND code = 'SYN'");
@@ -363,9 +434,10 @@ final class FundingDimensionExamplesTest extends TestCase
             $this->pdo->prepare('UPDATE stock_documents SET journal_entry_id = ? WHERE id = ?')->execute([$entry, $id]);
             return [$id, $line];
         };
-        [$id, $line] = $document('issue', '2026-06-01', 100);
+        [$id, $line] = $document('issue', '2026-06-01', $amount);
         if ($adjusted) $this->stockAdjustment($id, 1, 20, '2026-08-01');
-        if ($reversed !== null) $this->pdo->prepare("UPDATE stock_documents SET status = 'reversed', reversal_document_id = ? WHERE id = ?")->execute([$document('receipt', $reversed, $adjusted ? -120 : -100)[0], $id]);
+        if ($before !== null) $before($line);
+        if ($reversed !== null) $this->pdo->prepare("UPDATE stock_documents SET status = 'reversed', reversal_document_id = ? WHERE id = ?")->execute([$document('receipt', $reversed, -$amount - ($adjusted ? 20 : 0))[0], $id]);
         return [$id, $line];
     }
 
