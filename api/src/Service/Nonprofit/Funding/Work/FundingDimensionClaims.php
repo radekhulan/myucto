@@ -516,7 +516,7 @@ final class FundingDimensionClaims
         foreach ($entries as $entry) if ($original($entry)) $first[$entry['period']] = min($first[$entry['period']] ?? $entry['date'], $entry['date']);
         // Kolikrát za sebou je zápis v témže období stornovaný; lichý počet = neplatí.
         $undone = static function (int $id) use ($entries, $reversedBy): int {
-            for ($by = $reversedBy[$id] ?? null, $count = 0; isset($entries[$by]) && $entries[$by]['period'] === $entries[$id]['period'] && $count < self::CHAIN; ++$count) $by = $reversedBy[$by] ?? null;
+            for ($by = $reversedBy[$id] ?? null, $count = 0; $by !== null && isset($entries[$by]) && $entries[$by]['period'] === $entries[$id]['period'] && $count < self::CHAIN; ++$count) $by = $reversedBy[$by] ?? null;
             return $count;
         };
         $vacant = $posted = [];
