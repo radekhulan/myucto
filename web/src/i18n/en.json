@@ -53619,7 +53619,7 @@
       "relinkHelp": "The line changed after reposting or a correction. Choose the current line of the same entry with the same account.",
       "removeHelp": "The link is removed from the drawdown records; it stays in the history with the reason.",
       "cancelHelp": "A source without assigned costs is cancelled and its revenue released. The history is kept.",
-      "staleNotLoaded": "Another user has changed the record in the meantime, your change was not saved. The current state could not be loaded, refresh the page.",
+      "staleNotLoaded": "The record has changed in the meantime and the current state could not be loaded. Refresh the page and check whether your change was saved.",
       "stale": "Another user changed this record. The current state has been loaded, please try again.",
       "saved": "Saved.",
       "allocatedDone": "Costs assigned.",

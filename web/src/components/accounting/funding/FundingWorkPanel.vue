@@ -195,7 +195,7 @@ function applied(data: FundingWorkDetail, text: string) {
 async function reloadStale() {
  const target = selected.value
  const loaded = await loadDetail()
- if (alive && selected.value === target) error.value = t(loaded ? 'nonprofitFunding.work.stale' : 'nonprofitFunding.work.staleNotLoaded')
+ if (alive && selected.value === target) error.value = t(loaded || !error.value ? 'nonprofitFunding.work.stale' : 'nonprofitFunding.work.staleNotLoaded')
 }
 /**
  * Konflikt verze: dialog se zavře (drží starou verzi i rozepsané hodnoty nad starým stavem) a načte se
@@ -335,10 +335,10 @@ async function confirmSource() {
  if (!body || !previewReady.value) return
  const ok = await run(() => d ? api.update(props.supplier, period.value, d.id, { ...body, expected_version: d.row_version, reason: reason.value, preview_hash: preview.value!.preview_hash, ...decisionBody() })
   : api.create(props.supplier, period.value, body), data => applied(data, t('nonprofitFunding.work.saved')))
- if (ok || !d) return
+ if (ok) return
  // Změna podkladů se může ohlásit i jiným kódem než konfliktem, proto se před dalším potvrzením vždy počítá znovu.
  previewedWith.value = ''
- if (['funding_work_version_conflict', 'funding_work_review_links', 'funding_work_review_exceptions'].includes(failure.code || '')) await refreshPreview()
+ if (d && ['funding_work_version_conflict', 'funding_work_review_links', 'funding_work_review_exceptions'].includes(failure.code || '')) await refreshPreview()
 }
 
 // Ruční částka dokladu u zdroje z dimenzí
@@ -347,9 +347,8 @@ type ManualFacts = Omit<FundingWorkManualState, 'available_cents'>
 const manualFacts = computed(() => {
  const now = manualNow.value, before = manualBefore.value
  const fields = [['net', 'net_cents'], ['byDimensions', 'dimension_cents'], ['claimedSoFar', 'claimed_cents'], ['actionSoFar', 'action_cents'], ['unresolvedSoFar', 'unresolved_cents']] as const
- const line = dialog.value?.kind === 'manual' ? dialog.value.line : null
- // U řádku, ke kterému server podklady dokladu neposlal, čistý náklad dokladu neznáme.
- return now ? fields.filter(([label, key]) => label === 'unresolvedSoFar' ? !!before && before[key] !== now[key] : label !== 'net' || !line || !!line.manual).map(([label, key]) => ({ label, cents: now[key], before: before && before[key] !== now[key] ? before[key] : null })) : []
+ const known = manualGuessed.value ? null : before
+ return now ? fields.filter(([label, key]) => label === 'unresolvedSoFar' ? !!known && known[key] !== now[key] : label !== 'net' || !manualGuessed.value || !!before).map(([label, key]) => ({ label, cents: now[key], before: known && known[key] !== now[key] ? known[key] : null })) : []
 })
 /** Uložené náklady akce, které mezitím změnil někdo jiný; ve výsledné částce to vidět být nemusí. */
 const manualOtherAction = computed(() => {
@@ -359,6 +358,8 @@ const manualOtherAction = computed(() => {
 /** Uložený důvod, který mezitím změnil někdo jiný; dalším uložením by se přepsal. */
 const manualOtherReason = computed(() => { const before = manualBefore.value, now = manualNow.value?.exception?.reason || ''; return before && now !== (before.exception?.reason || '') ? now || '—' : '' })
 const actionAmount = ref(''), manualOpen = ref(0), manualMax = ref<number | null>(null), manualNow = ref<ManualFacts | null>(null), manualBefore = ref<ManualFacts | null>(null), manualVersion = ref<number | null>(null)
+/** Řádek z nabídky, ke kterému server podklady dokladu neposlal: částky okna jsou do odpovědi serveru jen odhad. */
+const manualGuessed = ref(false)
 const manualCode = computed(() => dialog.value?.kind === 'manual' ? dialog.value.group?.account_code || dialog.value.line?.account_code || '' : '')
 /** Podíl by se bez nákladů akce počítal z nejisté částky. */
 const actionRequired = computed(() => {
@@ -374,6 +375,7 @@ function manualBase(now: FundingWorkManualState) { manualOpen.value = now.unreso
 /** Předvyplní se jen částka, která jde uložit a dosavadní hrazené nesníží; jinak ji musí zadat uživatel. */
 function manualOffer(now: FundingWorkManualState, cents: number) { return now.claimed_cents > now.available_cents ? '' : amountText(Math.min(now.available_cents, Math.max(0, cents))) }
 function openManual(group: FundingWorkGroup) {
+ manualGuessed.value = false
  const x = group.exception, now = { net_cents: group.net_cents, dimension_cents: group.dimension_cents, claimed_cents: group.claimed_cents, action_cents: group.action_cents, available_cents: Math.max(0, group.net_cents), unresolved_cents: group.unresolved_cents, exception: x }
  manualBase(now)
  amount.value = x ? amountText(x.amount_cents) : manualOffer(now, group.claimed_cents); actionAmount.value = x?.action_cents != null ? amountText(x.action_cents) : ''; note.value = x?.reason || ''
@@ -381,7 +383,7 @@ function openManual(group: FundingWorkGroup) {
 }
 /** Ruční částka nahradí všechno, co zdroj z dokladu a účtu hradí, proto se volná část řádku k dosavadní částce přičte. */
 function openManualLine(line: FundingWorkCandidate) {
- stopOffer()
+ stopOffer(); manualGuessed.value = !line.manual
  const now = line.manual || { net_cents: line.amount_cents, dimension_cents: 0, claimed_cents: 0, action_cents: 0, available_cents: line.amount_cents, unresolved_cents: 0, exception: null }, x = now.exception
  manualBase(now)
  amount.value = manualOffer(now, Math.max(0, now.claimed_cents) + (line.capacity_cents ?? line.amount_cents)); actionAmount.value = x?.action_cents != null ? amountText(x.action_cents) : ''; note.value = x?.reason || ''
@@ -399,7 +401,7 @@ async function saveManual() {
  if (failure.code !== 'funding_work_version_conflict') return
  // Doklad se mezitím změnil: okno dostane nové údaje z odpovědi, zadané hodnoty zůstanou.
  error.value = t('nonprofitFunding.dim.documentChanged')
- if (failure.current) { const before = manualBefore.value || manualNow.value; manualBase(failure.current); if (d.group || d.line?.manual || manualBefore.value) manualBefore.value = before }
+ if (failure.current) { const before = manualBefore.value || manualNow.value; manualBase(failure.current); manualBefore.value = before }
  if (await loadCosts() && dialog.value === d && d.group) {
   const group = detail.value?.groups?.find(g => g.key === d.group!.key)
   if (group) dialog.value = { kind: 'manual', group, line: null }
@@ -797,8 +799,8 @@ defineExpose({ reload })
      <p v-if="previewNotice" role="status" class="text-sm text-warning-700" data-section="preview-notice">{{ previewNotice }}</p>
      <p v-if="previewing" role="status" class="flex items-center gap-2 text-sm text-neutral-500" data-section="preview-loading"><svg class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitFunding.dim.previewing') }}</p>
      <p v-if="preview" class="text-xs text-neutral-500" data-section="preview-time">{{ t('nonprofitFunding.dim.previewMoment') }}</p>
-     <!-- Při obnově náhledu by nové kliknutí zahodilo dosavadní rozhodnutí. -->
-     <fieldset v-if="preview" :disabled="refreshing"><FundingChangePreview :preview="preview" :decisions="decisions" :blocked="blockedLink" @decide="decide" /></fieldset>
+     <!-- Při obnově náhledu by nové kliknutí zahodilo dosavadní rozhodnutí, při ukládání by se už neuložilo. -->
+     <fieldset v-if="preview" :disabled="refreshing || busy"><FundingChangePreview :preview="preview" :decisions="decisions" :blocked="blockedLink" @decide="decide" /></fieldset>
      <p v-if="undecided" class="text-sm text-warning-700" data-section="undecided">{{ t('nonprofitFunding.dim.undecided', { count: undecided }) }}</p>
      <button v-else-if="preview && !previewing && !previewReady" type="button" :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']" data-action="retry-preview" @click="decide(decisions)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitFunding.dim.retry') }}</button>
     </div>

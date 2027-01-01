@@ -457,14 +457,32 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(blocked()).toEqual([true, true])
  })
 
+ it('a new source whose saving failed is calculated again; choices are locked while saving', async () => {
+  const w = mounted(); await flushPromises(); await click(w, 'new')
+  await w.get('[data-field="provider"]').setValue('21'); await w.get('[data-field="title"]').setValue('Synthetic new'); await w.get('[data-field="budget"]').setValue('600')
+  w.findAllComponents({ name: 'DimensionReportFilters' })[0]!.vm.$emit('update:valueIds', [31]); await flushPromises()
+  api.preview.mockResolvedValue(preview({ before: null })); await click(w, 'save')
+  const late = deferred<FundingWorkDetail>(); api.create.mockReturnValueOnce(late.promise)
+  await click(w, 'save')
+  expect(w.get('[data-section="source-preview"] > fieldset').attributes('disabled')).toBeDefined()
+  late.reject(failure('funding_work_busy')); await flushPromises()
+  expect(w.get('[data-action="save"]').attributes('disabled')).toBeDefined()
+  await click(w, 'retry-preview')
+  expect(w.get('[data-action="save"]').attributes('disabled')).toBeUndefined()
+ })
+
+ it('an answer overtaken by a newer load is not reported as a failed one', async () => {
+  const w = await opened(); await editing(w)
+  const late = deferred<FundingWorkDetail>()
+  api.preview.mockRejectedValue(failure('funding_work_version_conflict')); api.detail.mockReturnValueOnce(late.promise)
+  await click(w, 'save')
+  await (w.vm as unknown as { reload: () => Promise<void> }).reload(); late.resolve(quick()); await flushPromises()
+  expect(w.get('[data-section="work-error"]').text()).toBe(cs.nonprofitFunding.work.stale)
+ })
+
  it('a source without conditions is saved directly against the version it was opened with', async () => {
   const own = { ...source, conditions: { action: [], funded: [] } }
   const w = await opened([group()], { source: own })
-  api.detail.mockResolvedValue(detail([group()], { source: own })); await w.vm.$nextTick()
-  const late = deferred<FundingWorkDetail>(); api.detail.mockReturnValueOnce(late.promise)
-  const reload = (w.vm as unknown as { reload: () => Promise<void> }).reload()
-  await flushPromises()
-  late.resolve(detail([group()], { source: own })); await reload; await flushPromises()
   await editing(w)
   api.detail.mockResolvedValue(detail([group()], { source: { ...own, row_version: 5 } }))
   await (w.vm as unknown as { reload: () => Promise<void> }).reload(); await flushPromises()
@@ -498,7 +516,9 @@ describe('Funding source with costs from dimensions (#403)', () => {
   await click(other, 'add-costs'); await click(other, 'pick-line'); await click(other, 'save')
   expect(other.get('[data-section="dialog-error"]').text()).toBe(cs.nonprofitFunding.dim.documentChanged)
   expect(other.find('[data-field="fact-before"]').exists()).toBe(false)
-  expect(other.find('[data-field="other-action"]').exists()).toBe(false)
+  expect(other.get('[data-fact="net"]').text()).toContain('1\u00a0000,00')
+  expect(other.get('[data-field="other-action"]').text()).toContain('800,00')
+  expect(other.get('[data-field="other-reason"]').text()).toContain('Synthetic')
  })
 
  it('asks before an edited window is thrown away, an untouched one closes at once', async () => {

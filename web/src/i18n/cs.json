@@ -50177,7 +50177,7 @@
       "relinkHelp": "Řádek se po přeúčtování nebo opravě změnil. Vyberte aktuální řádek téhož zápisu se stejným účtem.",
       "removeHelp": "Vazba se odebere z evidence čerpání; v historii zůstane i s důvodem.",
       "cancelHelp": "Zdroj bez přiřazených nákladů se zruší a jeho výnosy se uvolní. Historie zůstane.",
-      "staleNotLoaded": "Záznam mezitím změnil jiný uživatel, vaše úprava se neuložila. Aktuální stav se nepodařilo načíst, obnovte stránku.",
+      "staleNotLoaded": "Záznam se mezitím změnil a aktuální stav se nepodařilo načíst. Obnovte stránku a ověřte, zda se vaše úprava uložila.",
       "stale": "Záznam mezitím změnil jiný uživatel. Načetli jsme aktuální stav, zkuste akci znovu.",
       "saved": "Uloženo.",
       "allocatedDone": "Náklady přiřazeny.",
