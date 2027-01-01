@@ -40,7 +40,7 @@ const overview = ref<FundingWorkOverview | null>(null), detail = ref<FundingWork
 const busy = ref(false), error = ref(''), notice = ref('')
 /** Cizí změna zastavila uložení. Další načítání zprávu nesmaže, jinak by úprava vypadala uložená. */
 const conflict = ref('')
-const alertText = computed(() => error.value || conflict.value)
+const alertText = computed(() => [conflict.value, error.value].filter(Boolean).join(' '))
 let alive = true, generation = 0, held = false, missed = false, mounted = false
 
 const editable = computed(() => props.canManage && !!overview.value?.editable)
@@ -145,7 +145,11 @@ async function loadDetail(hold = false): Promise<boolean> {
  ++costsRun
  if (!selected.value || !period.value) { detail.value = null; return false }
  const target = selected.value, page = detailPage.value
- return run(() => api.detail(props.supplier, period.value, target, page, false), data => { if (selected.value === target) show(data) }, hold)
+ return run(() => api.detail(props.supplier, period.value, target, page, false), data => {
+  if (selected.value !== target) return
+  show(data)
+  if (conflict.value === t('nonprofitFunding.work.staleNotLoaded')) conflict.value = t('nonprofitFunding.work.stale')
+ }, hold)
 }
 function show(data: FundingWorkDetail) { detail.value = data; costs.value = 'idle'; if (data.costs_pending) void loadCosts() }
 
@@ -210,9 +214,10 @@ async function reloadStale() {
  const loaded = await loadDetail(true)
  if (!alive || selected.value !== target) return
  error.value = ''; conflict.value = t(loaded ? 'nonprofitFunding.work.stale' : 'nonprofitFunding.work.staleNotLoaded')
+ if (missed) void reload()
 }
 /** Každý zápis jde tudy. */
-function save(work: () => Promise<FundingWorkDetail>, text: string): Promise<boolean> { conflict.value = ''; return run(work, data => applied(data, text), true) }
+function save(work: () => Promise<FundingWorkDetail>, text: string): Promise<boolean> { conflict.value = ''; notice.value = ''; return run(work, data => applied(data, text), true) }
 /**
  * Konflikt verze: dialog se zavře (drží starou verzi i rozepsané hodnoty nad starým stavem) a načte se
  * aktuální detail. Uživatel akci otevře znovu nad novými daty, nic tiše nepřepíše.
@@ -284,6 +289,8 @@ async function saveSource() {
 // Náhled změny: server spočítá dopad, uloží se až potvrzení stejného výsledku.
 const preview = ref<FundingWorkPreview | null>(null), previewing = ref(false), refreshing = ref(false), previewNotice = ref(''), decisions = ref<Record<string, FundingDecision>>({}), previewedWith = ref('')
 let previewRun = 0
+/** Server náhled odmítl a nový se ještě nespočítal: rozhodnutí je potřeba porovnat se změněnými řádky. */
+let outdated = false
 const decisionKey = (d: Record<string, FundingDecision>) => JSON.stringify(Object.entries(d).sort(([a], [b]) => a.localeCompare(b)))
 const wanted = (p: FundingWorkPreview) => [...p.links.filter(l => l.review_reason).map(l => `l${l.allocation_id}`), ...p.exceptions.map(x => `x${x.exception_id}`)]
 const undecided = computed(() => preview.value ? wanted(preview.value).filter(k => !decisions.value[k]).length : 0)
@@ -294,7 +301,7 @@ function decisionBody(): FundingDecisions {
  const of = (kind: string) => Object.entries(decisions.value).filter(([k]) => k.startsWith(kind)).map(([k, decision]) => ({ id: Number(k.slice(1)), decision }))
  return { review_links: of('l').map(({ id, decision }) => ({ allocation_id: id, decision })), review_exceptions: of('x').map(({ id, decision }) => ({ exception_id: id, decision })) }
 }
-function resetPreview() { ++previewRun; previewing.value = false; preview.value = null; previewNotice.value = ''; decisions.value = {}; previewedWith.value = ''; refreshing.value = false; blockedLink.value = null }
+function resetPreview() { ++previewRun; outdated = false; previewing.value = false; preview.value = null; previewNotice.value = ''; decisions.value = {}; previewedWith.value = ''; refreshing.value = false; blockedLink.value = null }
 /** Potvrdit jde jen výsledek posledního výpočtu. Opuštěný výpočet („left“) se okna už netýká: `failure` mezitím mohla nastavit jiná akce. */
 async function computePreview(): Promise<'ok' | 'failed' | 'left'> {
  const body = sourceBody(), d = edited.value
@@ -321,6 +328,7 @@ async function startPreview() {
 async function staleSource() { resetDialog(); dialog.value = null; await reloadStale() }
 async function decide(next: Record<string, FundingDecision>) {
  decisions.value = next; previewNotice.value = ''
+ if (outdated) return refreshPreview()
  if (undecided.value || await computePreview() !== 'failed') return
  if (failure.code === 'funding_work_version_conflict') await staleSource()
  // Chyba u jednoho dokladu neznamená změnu podkladů: rozhodnutí u něj nejde provést a hláška říká proč.
@@ -331,11 +339,12 @@ async function refreshPreview() {
  const same = (p: FundingWorkPreview | null) => new Map<string, string>([...(p?.links || []).map(l => [`l${l.allocation_id}`, `${l.review_reason}|${l.amount_cents}`] as const), ...(p?.exceptions || []).map(x => [`x${x.exception_id}`, `${x.before_cents}|${x.amount_cents}|${x.keep_blocked}`] as const)])
  const before = same(preview.value), chosen = decisions.value
  // Nedopočítaný náhled o rozhodnutí nepřipraví a výpočet jde zopakovat.
- decisions.value = {}; refreshing.value = true
+ decisions.value = {}; refreshing.value = true; outdated = true
  const fail = async () => { refreshing.value = false; if (failure.code === 'funding_work_version_conflict') await staleSource() }
  const first = await computePreview()
  if (first === 'left') return
  if (first === 'failed') { decisions.value = chosen; return fail() }
+ outdated = false
  const now = same(preview.value)
  previewNotice.value = t('nonprofitFunding.dim.previewChanged')
  decisions.value = Object.fromEntries(Object.entries(chosen).filter(([k]) => now.has(k) && now.get(k) === before.get(k)))
@@ -605,7 +614,7 @@ const dialogTitle = computed(() => {
 })
 const kinds: FundingKind[] = ['operating_grant', 'investment_grant', 'gift']
 
-watch(period, () => { stopTotals(); ++costsRun; selected.value = 0; detail.value = null; overview.value = null; void loadOverview() })
+watch(period, () => { conflict.value = ''; stopTotals(); ++costsRun; selected.value = 0; detail.value = null; overview.value = null; void loadOverview() })
 watch(() => props.supplier, () => { packageSource.value = null; generation++; held = false; conflict.value = ''; stopTotals(); ++costsRun; resetDialog(); dialog.value = null; selected.value = 0; detail.value = null; void reload() })
 onMounted(() => { void reload().then(() => { mounted = true }) })
 // Po návratu na stránku (KeepAlive) načíst znovu: řádky deníku mohl mezitím přeúčtovat nebo stornovat jiný doklad.
@@ -720,7 +729,7 @@ defineExpose({ reload })
           <td class="whitespace-nowrap px-4 py-2.5 font-mono">{{ i.account_code }}</td>
           <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums">{{ money(i.amount_cents) }}</td>
           <td class="px-4 py-2.5"><span :class="stateClass(i.state)" :data-state="i.state">{{ t(`nonprofitFunding.work.state_${i.state}`) }}</span></td>
-          <td class="px-4 py-2"><div class="flex justify-end gap-2"><button v-for="b in rowActions(i, true)" :key="b.key" type="button" :class="[b.cls, 'whitespace-nowrap']" :data-action="b.key" @click="b.run"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS[b.icon]" /></svg>{{ b.label }}</button></div></td>
+          <td class="px-4 py-2"><div class="flex justify-end gap-2"><button v-for="b in rowActions(i, true)" :key="b.key" type="button" :class="[b.cls, 'whitespace-nowrap']" :disabled="busy" :data-action="b.key" @click="b.run"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS[b.icon]" /></svg>{{ b.label }}</button></div></td>
          </tr>
         </tbody>
        </table>
@@ -731,7 +740,7 @@ defineExpose({ reload })
         <div class="font-mono tabular-nums">{{ money(i.amount_cents) }}</div>
         <p v-if="i.confirmed_source_key" class="text-xs text-neutral-500">{{ t('nonprofitFunding.work.inConfirmed') }}</p>
         <p v-if="i.state === 'changed' && i.review_reason" class="text-xs text-warning-700">{{ t(`nonprofitFunding.work.reason_${i.review_reason}`) }}</p>
-        <div v-if="rowActions(i, true).length" class="flex flex-wrap gap-2"><button v-for="b in rowActions(i, true)" :key="b.key" type="button" :class="[b.cls, 'whitespace-nowrap']" @click="b.run"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS[b.icon]" /></svg>{{ b.label }}</button></div>
+        <div v-if="rowActions(i, true).length" class="flex flex-wrap gap-2"><button v-for="b in rowActions(i, true)" :key="b.key" type="button" :class="[b.cls, 'whitespace-nowrap']" :disabled="busy" @click="b.run"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS[b.icon]" /></svg>{{ b.label }}</button></div>
        </li>
       </ul>
      </template>
@@ -770,7 +779,7 @@ defineExpose({ reload })
           <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono font-medium tabular-nums">{{ money(a.amount_cents) }}</td>
           <td class="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-neutral-500">{{ money(a.line_amount_cents) }}</td>
           <td class="px-4 py-2.5"><span :class="stateClass(a.state)" :data-state="a.state">{{ t(`nonprofitFunding.work.state_${a.state}`) }}</span></td>
-          <td class="px-4 py-2"><div class="flex justify-end gap-2"><button v-for="b in rowActions(a, false)" :key="b.key" type="button" :class="[b.cls, 'whitespace-nowrap']" :data-action="b.key" @click="b.run"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS[b.icon]" /></svg>{{ b.label }}</button></div></td>
+          <td class="px-4 py-2"><div class="flex justify-end gap-2"><button v-for="b in rowActions(a, false)" :key="b.key" type="button" :class="[b.cls, 'whitespace-nowrap']" :disabled="busy" :data-action="b.key" @click="b.run"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS[b.icon]" /></svg>{{ b.label }}</button></div></td>
          </tr>
         </tbody>
        </table>
@@ -784,7 +793,7 @@ defineExpose({ reload })
         <p v-if="a.payment_state" class="text-xs text-neutral-500">{{ t(`nonprofitFunding.work.payment_${a.payment_state}`) }}</p>
         <p v-if="a.state === 'changed' && a.review_reason" class="text-xs text-warning-700">{{ t(`nonprofitFunding.work.reason_${a.review_reason}`) }}</p>
         <p v-if="a.confirmed_source_key" class="text-xs text-warning-700">{{ t('nonprofitFunding.work.costInConfirmed') }}</p>
-        <div v-if="rowActions(a, false).length" class="flex flex-wrap gap-2"><button v-for="b in rowActions(a, false)" :key="b.key" type="button" :class="[b.cls, 'whitespace-nowrap']" @click="b.run"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS[b.icon]" /></svg>{{ b.label }}</button></div>
+        <div v-if="rowActions(a, false).length" class="flex flex-wrap gap-2"><button v-for="b in rowActions(a, false)" :key="b.key" type="button" :class="[b.cls, 'whitespace-nowrap']" :disabled="busy" @click="b.run"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS[b.icon]" /></svg>{{ b.label }}</button></div>
        </li>
       </ul>
      </template>
