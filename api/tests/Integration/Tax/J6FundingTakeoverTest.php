@@ -116,6 +116,30 @@ final class J6FundingTakeoverTest extends TestCase
         self::assertSame(['state' => 'different', 'cents' => 4700000, 'expected_cents' => 4000000], $assessed());
         $this->post([['602', 100]]);
         self::assertSame('outdated', $assessed()['state']);
+    /** Ruční zdroj, jehož náklad byl přeúčtován: převzetí vazbu na stornovaný řádek vynechá a po navázání na nový řádek převezme nový. */
+    public function testRepostedCostOfManualSourceIsTakenAfterRelink(): void
+    {
+        $invoice = $this->purchase();
+        [$old] = $this->post([['518', 10000]], $invoice);
+        [$other] = $this->post([['501', 5000]], $this->purchase());
+        $source = $this->source([], false);
+        $this->work()->allocate($this->supplier, $this->period, $source, [['line_id' => $old, 'amount_cents' => 1000000], ['line_id' => $other, 'amount_cents' => 200000]], $this->actor);
+        $this->reverse($old);
+        [$new] = $this->post([['518', 8000]], $invoice);
+        $this->grant($source, 20000);
+        $plan = $this->plan([$source]);
+        $this->assertLinks([$other => 200000], $plan);
+        self::assertSame([['work', 'reversed', 1000000]], array_map(static fn (array $skip): array => [$skip['reason'], $skip['code'], $skip['cents']], $plan['sources'][0]['skipped']));
+
+        $row = array_column($this->work()->detail($this->supplier, $this->period, $source)['allocations'], null, 'linked_line_id')[$old];
+        self::assertSame([$new], array_column($row['relink_candidates'], 'id'));
+        $this->work()->relinkAllocation($this->supplier, $this->period, $row['id'], $new, 800000, $row['row_version'], $this->actor);
+        $plan = $this->compute([$source]);
+        $this->assertLinks([$other => 200000, $new => 800000], $plan);
+        self::assertSame([], $plan['sources'][0]['skipped']);
+        $this->confirmed($plan);
+    }
+
     }
 
     /** Zdroj bez kladného čistého výnosu převzít nejde. */
