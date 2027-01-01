@@ -14,6 +14,8 @@ Ve výběru nového zdroje jsou aktuálně potvrzené provozní dotace a dary. Z
 
 Vyberte otevřené účetní období a zvolte **Nový účelový zdroj**. Vyberte konkrétní účetní zdroj a poskytovatele nebo dárce. Poskytovatele můžete vyhledat podle názvu či jména.
 
+Vedete-li zdroj už v záložce **Průběžné čerpání**, vyberte ho v poli **Předvyplnit z průběžného čerpání**. Aplikace vyplní název, druh, poskytovatele, rozpočet, období a smlouvu, podle výnosů zdroje najde potvrzený účetní zdroj a činnosti i účty převezme z přiřazených nákladů. Zdroj bez nákladů použije své podmínky. Účel a důvod revize doplňte sami a předvyplněné údaje zkontrolujte. Nabízejí se aktivní zdroje období, které ještě nejsou přiřazené k potvrzenému zdroji. Jsou-li výnosy v posouzení jako více účetních zdrojů, nebo v něm chybí, vyberte účetní zdroj ručně.
+
 Vyplňte název, účel, odkaz na smlouvu nebo rozhodnutí, schválený rozpočet, časové rozmezí způsobilých nákladů, druhy činností a nákladové účty. Podmínky musí odpovídat doloženému titulu. Uveďte důvod revize a otevřete náhled.
 
 Náhled ukazuje účetně doloženou částku, rozpočet, potvrzené použití a nevyčerpaný rozpočet. Rozpočet může zahrnovat i dosud nečerpanou část schváleného titulu. Ověřte podklady a výslovně potvrďte revizi. Potvrzování podmínek vyžaduje oprávnění k účetní uzávěrce a přihlášenou

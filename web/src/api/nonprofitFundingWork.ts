@@ -74,6 +74,11 @@ export interface FundingWorkDetail {
 }
 /** Náklady, které potvrzené posouzení ze zdroje čerpá a v Grantech u něj nejsou; `rows` jen prvních 50. */
 export interface FundingAssessedExtra { count: number; cents: number; rows: Array<{ line_id: number; date: string; document_no: string | null; account_code: string; description: string | null; cents: number }> }
+/** Údaje průběžného zdroje pro formulář potvrzeného zdroje. */
+export interface FundingWorkPrefill {
+ id: number; kind: FundingKind; title: string; contract_ref: string | null; provider_id: number; provider_label: string; budget_cents: number; valid_from: string; valid_to: string
+ account_prefixes: string[]; income_line_ids: number[]; account_codes: string[]; activity_kind_ids: number[]
+}
 export interface FundingWorkChoices {
  providers: Array<{ id: number; label: string }>; providers_more: boolean; activities: Array<{ id: number; label: string }>
  accounts: Array<{ code: string; label: string }>; confirmed_sources: Array<{ key: string; label: string }>
@@ -107,6 +112,7 @@ export const fundingWorkApi = {
  costCandidates: (supplier: number, period: number, source: number, search: string, page: number, after?: string) => api.get<FundingWorkCandidates>(`${base(period)}/sources/${source}/cost-candidates`, { ...options(supplier), params: { search, page, ...(after ? { after } : {}) } }).then(r => r.data),
  /** `costs = false` náklady z dimenzí nepočítá, detail je hned a částky jsou null. */
  detail: (supplier: number, period: number, source: number, page = 1, costs = true) => api.get<FundingWorkDetail>(`${base(period)}/sources/${source}`, { ...options(supplier), params: { page, ...(costs ? {} : { costs: 0 }) } }).then(r => r.data),
+ prefill: (supplier: number, period: number, source: number) => api.get<FundingWorkPrefill>(`${base(period)}/sources/${source}/confirmed-prefill`, options(supplier)).then(r => r.data),
  documentList: (supplier: number, period: number, source: number) => downloadApiFile(`${base(period)}/sources/${source}/document-list`, 'soupiska-dokladu.xlsx', options(supplier).headers),
  startPackage: (supplier: number, period: number, source: number, body: PackageOptions) => api.post<PackageStarted>(`${base(period)}/sources/${source}/document-package/start`, body, options(supplier)).then(r => r.data),
  create: (supplier: number, period: number, body: FundingWorkSourceInput) => api.post<FundingWorkDetail>(`${base(period)}/sources`, body, options(supplier)).then(r => r.data),

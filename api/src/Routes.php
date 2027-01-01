@@ -3616,6 +3616,7 @@ final class Routes
             $g->get('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/income-candidates', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'incomeCandidates']);
             $g->post('/periods/{id:[0-9]+}/funding-work/sources', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'create']);
             $g->get('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'detail']);
+            $g->get('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/confirmed-prefill', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'prefill']);
             $g->get('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/document-list', [\MyInvoice\Action\Nonprofit\FundingDocumentListAction::class, 'work']);
             $g->post('/periods/{id:[0-9]+}/funding-work/sources/{sid:[0-9]+}/document-package/start', [\MyInvoice\Action\Accounting\JournalDocumentPackageAction::class, 'startFundingWork']);
             $g->post('/periods/{id:[0-9]+}/funding-work/sources/preview', [\MyInvoice\Action\Nonprofit\FundingWorkAction::class, 'preview']);

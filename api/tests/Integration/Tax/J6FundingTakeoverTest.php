@@ -117,6 +117,8 @@ final class J6FundingTakeoverTest extends TestCase
         self::assertSame(['state' => 'different', 'cents' => 4700000, 'expected_cents' => 4000000, 'extra' => $extra], $assessed());
         $this->post([['602', 100]]);
         self::assertSame('outdated', $assessed()['state']);
+    }
+
     /** Liší-li se součet, detail ukáže částku posouzení u každého nákladu a náklad, který zdroj v Grantech už nenese. */
     public function testSourceDetailShowsWhichCostsDiffer(): void
     {
@@ -174,6 +176,25 @@ final class J6FundingTakeoverTest extends TestCase
         $this->confirmed($plan);
     }
 
+    /** Podklad pro potvrzený zdroj: údaje zdroje, jeho výnosy a činnosti i účty přiřazených nákladů; bez nákladů platí podmínky zdroje. */
+    public function testPrefillsConfirmedSourceFromDrawdown(): void
+    {
+        $source = $this->source(['account_prefixes' => ['50', '51']], false);
+        $income = $this->grant($source, 20000);
+        $prefill = fn (): array => $this->ok($this->http('GET', '/api/accounting/periods/' . $this->period . '/funding-work/sources/' . $source . '/confirmed-prefill'));
+        $empty = $prefill();
+        self::assertSame([[], ['50', '51'], [], [$income]], [$empty['account_codes'], $empty['account_prefixes'], $empty['activity_kind_ids'], $empty['income_line_ids']]);
+
+        [$first] = $this->post([['518', 1000]], $this->purchase());
+        [$second] = $this->post([['501', 1000]], $this->purchase());
+        $this->work()->allocate($this->supplier, $this->period, $source, [['line_id' => $first, 'amount_cents' => 50000], ['line_id' => $second, 'amount_cents' => 50000]], $this->actor);
+        $filled = $prefill();
+        self::assertSame(['operating_grant', $this->vendor, 10000000, '2025-07-01', '2026-06-30'], [$filled['kind'], $filled['provider_id'], $filled['budget_cents'], $filled['valid_from'], $filled['valid_to']]);
+        self::assertSame([['501', '518'], [$this->property('kind')], [$income]], [$filled['account_codes'], $filled['activity_kind_ids'], $filled['income_line_ids']]);
+
+        $other = $this->source([], false);
+        $this->work()->cancel($this->supplier, $this->period, $other, $this->work()->detail($this->supplier, $this->period, $other, costs: false)['source']['row_version'], 'Synthetic change', $this->actor);
+        $this->assertRefused([404, 'funding_work_not_found'], $this->http('GET', '/api/accounting/periods/' . $this->period . '/funding-work/sources/' . $other . '/confirmed-prefill'));
     }
 
     /** Zdroj bez kladného čistého výnosu převzít nejde. */

@@ -170,6 +170,17 @@ final class FundingWorkService
         });
     }
 
+    /** Údaje aktivního zdroje pro formulář potvrzeného zdroje; nic nezapisuje. @return array<string,mixed> */
+    public function prefill(int $supplier, int $period, int $sourceId): array
+    {
+        return ReadOnlySnapshot::run($this->db->pdo(), function () use ($supplier, $period, $sourceId): array {
+            $periodRow = $this->period($supplier, $period, false);
+            $source = $this->source($supplier, $period, $sourceId, false);
+            if ($source['status'] !== 'active') throw new FundingWorkException('funding_work_not_found', 'Zdroj je zrušený.', 404);
+            return $this->costs->prefill($supplier, $periodRow, $source, $this->dimension($supplier, $periodRow, [$source]));
+        });
+    }
+
     /**
      * Kolik ze zdroje čerpá poslední potvrzené posouzení J6 období a jestli to sedí s dnešní uznatelnou dotací, nejvýš přijatou
      * (u zdroje jen s vazbami s vazbami v pořádku). Liší-li se, přidá částky posouzení po nákladech a náklady navíc. Evidenci nemění.

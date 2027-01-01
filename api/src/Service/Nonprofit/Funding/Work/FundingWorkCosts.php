@@ -48,6 +48,49 @@ final class FundingWorkCosts
         return ['costs' => $costs, 'extra' => ['count' => count($used), 'cents' => array_sum($used), 'rows' => $this->described($supplier, $used)]];
     }
 
+    /**
+     * Údaje zdroje pro formulář potvrzeného zdroje. Činnosti a účty jsou z přiřazených nákladů; nemá-li je zdroj, platí jeho podmínky.
+     *
+     * @param array{id:int,starts_on:string,ends_on:string} $period @param array<string,mixed> $source
+     * @return array<string,mixed>
+     */
+    public function prefill(int $supplier, array $period, array $source, ?FundingDimensionClaims $dimension): array
+    {
+        $lines = $accounts = [];
+        foreach ($this->claims->costs($supplier, $period, $source, $dimension) as $claim) {
+            if ($claim['claimed_cents'] <= 0) continue;
+            if ($claim['account_code'] !== null) $accounts[$claim['account_code']] = true;
+            foreach ($claim['lines'] as $line) if ($line['signed_cents'] > 0 && $line['period_id'] === $period['id']) $lines[$line['line_id']] = true;
+        }
+        $assessed = [];
+        if ($lines !== []) {
+            $corrections = CostCorrections::forLines($this->db, $supplier, array_keys($lines), $period, false);
+            foreach (array_keys($lines) as $line) foreach ($corrections->assessed($line) ?: [$line] as $id) $assessed[$id] = true;
+        }
+        $activities = $this->activities($supplier, array_keys($assessed));
+        $accounts = array_map(strval(...), array_keys($accounts));
+        sort($accounts, SORT_STRING);
+        $incomes = [];
+        foreach ($this->claims->links($supplier, 'income', [$source['id']], null) as $income) if ($income['line_id'] !== null) $incomes[] = (int) $income['line_id'];
+        return array_intersect_key($source, array_flip(['id', 'kind', 'title', 'contract_ref', 'provider_id', 'provider_label', 'budget_cents', 'valid_from', 'valid_to', 'account_prefixes']))
+            + ['income_line_ids' => $incomes, 'account_codes' => $accounts, 'activity_kind_ids' => $activities ?: $source['activity_kind_ids']];
+    }
+
+    /** @param list<int> $lines @return list<int> druhy činnosti řádků */
+    private function activities(int $supplier, array $lines): array
+    {
+        $out = [];
+        foreach (array_chunk($lines, self::BATCH) as $batch) {
+            $q = $this->db->pdo()->prepare("SELECT DISTINCT d.dimension_value_id FROM journal_entry_line_dimensions d
+                JOIN dimension_types t ON t.id = d.dimension_type_id AND t.supplier_id = ? AND t.system_key = 'activity_kind'
+                WHERE d.line_id IN (" . self::marks($batch) . ')');
+            $q->execute([$supplier, ...$batch]);
+            foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $id) $out[(int) $id] = true;
+        }
+        ksort($out);
+        return array_keys($out);
+    }
+
     /** @param array<int,int> $used @return list<array<string,mixed>> */
     private function described(int $supplier, array $used): array
     {
