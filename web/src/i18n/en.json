@@ -53478,6 +53478,8 @@
       "actionOptional": "Optional. Empty = by dimensions, at least the paid amount.",
       "zeroHelp": "The document will not count towards the paid amount. Give a reason.",
       "unresolvedHelp": "The correction {amount} has no dimensions and it is not known whether it belongs to the source. By saving you confirm that your amount takes it into account.",
+      "unresolvedSoFar": "Unresolved amount",
+      "otherReason": "The saved reason has been changed in the meantime to: {reason}",
       "factBefore": "Previously {amount}",
       "documentChanged": "The document has changed in the meantime. Check the new figures and save again.",
       "section": "Costs from dimensions",

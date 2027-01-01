@@ -373,6 +373,72 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(w.find('[data-section="work-error"]').exists()).toBe(false)
  })
 
+ it('the form and the cancellation keep the version they were opened with', async () => {
+  const newer = detail([group()], { source: { ...source, row_version: 5, budget_cents: 8000000 } })
+  for (const action of ['edit', 'cancel-source']) {
+   vi.clearAllMocks()
+   const late = deferred<FundingWorkDetail>()
+   api.detail.mockResolvedValueOnce(quick()).mockReturnValueOnce(late.promise)
+   const w = mounted(); await flushPromises()
+   await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+   await click(w, action)
+   late.resolve(newer); await flushPromises()
+   api.preview.mockResolvedValue(preview()); api.update.mockResolvedValue(quick()); api.cancel.mockResolvedValue(quick())
+   if (action === 'edit') {
+    await click(w, 'save'); await click(w, 'save')
+    expect([api.preview.mock.calls[0]![2].expected_version, api.update.mock.calls[0]![3].expected_version]).toEqual([4, 4])
+   } else {
+    await w.get('[data-field="reason"]').setValue('Synthetic'); await click(w, 'save')
+    expect(api.cancel.mock.calls[0]!.slice(2, 4)).toEqual([7, 4])
+   }
+   w.unmount()
+  }
+ })
+
+ it('shows a changed unresolved amount and a changed saved reason, also after another conflict', async () => {
+  const saved = { id: 3, amount_cents: 50000, action_cents: null, unresolved_cents: 20000, reason: 'Synthetic first', row_version: 2 }
+  const g = group({ unresolved_cents: 20000, exception: saved }), w = await opened([g])
+  await w.get('[data-section="work-groups"] [data-action="manual"]').trigger('click')
+  const now = (unresolved: number, reason: string, row_version: number) => failure('funding_work_version_conflict', { unresolved_cents: unresolved, current: { net_cents: g.net_cents, dimension_cents: g.dimension_cents, claimed_cents: g.claimed_cents, action_cents: g.action_cents, available_cents: 100000, unresolved_cents: unresolved, exception: { ...saved, reason, row_version } } })
+  api.saveManual.mockRejectedValueOnce(now(30000, 'Synthetic first', 3)).mockRejectedValueOnce(now(0, 'Synthetic second', 4))
+  await w.get('[data-field="action-amount"]').setValue('900')
+  await click(w, 'save')
+  expect(w.findAll('[data-field="fact-before"]')).toHaveLength(1)
+  expect(w.get('[data-fact="unresolvedSoFar"]').text()).toMatch(/300,00[\s\S]*Dřív 200,00/)
+  expect(w.find('[data-field="other-reason"]').exists()).toBe(false)
+  await click(w, 'save')
+  expect(w.get('[data-fact="unresolvedSoFar"]').text()).toMatch(/0,00[\s\S]*Dřív 200,00/)
+  expect(w.get('[data-field="other-reason"]').text()).toContain('Synthetic second')
+ })
+
+ it('an abandoned preview does not close another window', async () => {
+  const w = await opened(); await editing(w)
+  const late = deferred<FundingWorkPreview>(); api.preview.mockReturnValueOnce(late.promise)
+  await click(w, 'save'); w.getComponent(Modal).vm.$emit('close'); await flushPromises()
+  await w.get('[data-section="work-groups"] [data-action="manual"]').trigger('click')
+  await w.get('[data-field="amount"]').setValue('400')
+  api.saveManual.mockRejectedValueOnce(failure('funding_work_version_conflict', { unresolved_cents: 0 }))
+  await click(w, 'save')
+  late.resolve(preview()); await flushPromises()
+  expect((w.get('[data-field="amount"]').element as HTMLInputElement).value).toBe('400')
+ })
+
+ it('a refused preview cannot be confirmed when its refresh fails', async () => {
+  const w = await opened(); await editing(w)
+  api.preview.mockResolvedValueOnce(preview()).mockRejectedValueOnce(failure('funding_work_busy'))
+  api.update.mockRejectedValueOnce(failure('funding_work_version_conflict'))
+  await click(w, 'save'); await click(w, 'save')
+  expect(w.get('[data-action="save"]').attributes('disabled')).toBeDefined()
+  expect(w.find('[data-action="retry-preview"]').exists()).toBe(true)
+ })
+
+ it('does not claim the current state was loaded when loading it failed', async () => {
+  const w = await opened(); await editing(w)
+  api.preview.mockRejectedValue(failure('funding_work_version_conflict')); api.detail.mockRejectedValueOnce(failure('synthetic_network'))
+  await click(w, 'save')
+  expect(w.get('[data-section="work-error"]').text()).toBe('Synthetic synthetic_network')
+ })
+
  it('asks before an edited window is thrown away, an untouched one closes at once', async () => {
   const w = await opened(); await editing(w)
   expect(w.get('[role="dialog"]').attributes('data-dirty')).toBe('false')
