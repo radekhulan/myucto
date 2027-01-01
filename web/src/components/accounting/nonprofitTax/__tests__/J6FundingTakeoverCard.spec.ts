@@ -19,7 +19,7 @@ const draft = { id: 11, revision_no: 4 } as J6Draft
 const KEY = 'line:1|line:7'
 const link = (over: Partial<TakeoverLink> = {}): TakeoverLink => ({ key: KEY, state: 'new', choice: null, cents: 1028571, draft_cents: null, final_cents: 1028571, deductible: null, ...over })
 const source = (over: Partial<TakeoverSource> = {}): TakeoverSource => ({ id: 5, title: 'Syntetická dotace', contract_ref: 'SYN-1', state: 'ready', received_cents: 6000000, eligible_cents: 4700000, cents: 4700000, final_cents: 4700000, unused_cents: 1300000,
-  blocks: [], notices: [], skipped: [], affects_base: false, unlinked: [], joined: false, links: [link()], ...over })
+  blocks: [], notices: [], skipped: [], affects_base: false, unlinked: [], joined: false, unpooled: false, links: [link()], ...over })
 const plan = (over: Partial<TakeoverPlan> = {}): TakeoverPlan => ({ sources: [source()], pools: [], corrections: { count: 0, rows: [] }, entries: { 'line:7': { document_no: 'PF-7', description: 'Syntetický nákup' } } as never, hash: 'h1', revision: 4, ...over })
 const at = (name: string) => `[data-test="${name}"]`
 const text = (value: string) => value.replace(/\s/g, ' ')
@@ -183,9 +183,22 @@ describe('takeover of the drawdown into the draft', () => {
     } finally { i18n.global.locale.value = 'cs' }
   })
 
+  it('does not call a correction outside the pools resolved', async () => {
+    const notices = [{ code: 'unlinked_correction', cents: -300000 }, { code: 'earlier_correction', cents: -100000 }]
+    const w = await card(plan({ sources: [source({ notices, unlinked: [9], unpooled: true })] }))
+    expect(w.get(at('takeover-notices')).text()).toContain('není v konceptu ve fondu')
+    expect(w.get(at('takeover-notices')).text()).toContain('zařaďte ji v záložce Fondy a skupiny')
+    expect(w.get(at('takeover-notices')).text()).not.toContain('nic řešit nemusíte')
+    takeover.plan.mockResolvedValue(plan({ sources: [source({ notices: notices.slice(0, 1), unlinked: [9], joined: true })] }))
+    await w.get(at('takeover-join')).setValue(true)
+    await flushPromises()
+    expect(w.get(at('takeover-notices')).text()).toContain('Je započtené, nic řešit nemusíte.')
+  })
+
   it('translates every reason in both languages', async () => {
     const en = (await import('@/i18n/en.json')).default
     expect(Object.keys(en.nonprofitTaxJ6.takeover.why).sort()).toEqual(Object.keys(cs.nonprofitTaxJ6.takeover.why).sort())
+    expect(Object.keys(en.nonprofitTaxJ6.takeover.notice)).toEqual(Object.keys(cs.nonprofitTaxJ6.takeover.notice))
     // Důvody, které vrací J6FundingTakeover a J6TakeoverCosts.
     expect(Object.keys(cs.nonprofitTaxJ6.takeover.why)).toEqual(expect.arrayContaining(['work', 'no_income', 'income_missing', 'income_not_owned', 'incomes_differ', 'incomes_in_pools', 'incomes_shared', 'incomes_linked', 'incomes_confirmed',
       'not_fitting', 'manual_split', 'lines_missing', 'source_exceeded', 'skipped_exceeded', 'line_overcovered', 'document_overcovered', 'pool_overcovered', 'cost_blocked', 'cost_missing', 'correction_missing', 'correction_activity',

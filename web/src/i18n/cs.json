@@ -50156,7 +50156,7 @@
       "assessed_same": "Odpovídá potvrzenému posouzení období.",
       "assessed_different": "Potvrzené posouzení má jinou částku než dnešní čerpání ({amount}).",
       "assessed_outdated": "Potvrzené posouzení není aktuální, účetnictví se od něj změnilo.",
-      "help": "Pracovní evidence: průběžně přiřazujte výnosy a náklady z deníku k dotaci nebo účelovému daru. Daňový výpočet J6 z ní nečte; potvrzené zdroje zůstávají na druhé záložce.",
+      "help": "Pracovní evidence: průběžně přiřazujte výnosy a náklady z deníku k dotaci nebo účelovému daru. Daňový výpočet J6 z ní sám nečte, do konceptu daňového posouzení ji ale můžete převzít. Potvrzené zdroje zůstávají na druhé záložce.",
       "readOnly": "Evidenci čerpání můžete jen prohlížet.",
       "newSource": "Nový zdroj",
       "editSource": "Upravit zdroj",
@@ -52198,6 +52198,10 @@
       "run": "Převzít do konceptu",
       "done": "Čerpání je převzaté do konceptu.",
       "forget": "Zrušit volby u zdroje",
+      "notice": {
+        "unlinked_correction": "Snížení {amount} bez vazby na původní doklad není v konceptu ve fondu. Zaškrtněte společný fond níže, nebo doplňte vazbu na fakturu.",
+        "earlier_correction": "Oprava {amount} nákladu z dřívějšího období. Není-li v konceptu ve fondu, zařaďte ji v záložce Fondy a skupiny, jinak náhled J6 financování odmítne."
+      },
       "why": {
         "skipped_exceeded": "I s vazbami, které převzetí nechá v konceptu beze změny, by zdroj dal {amount}, přijato je {free}. Snižte nebo odeberte je v záložce Použití prostředků:",
         "incomes_confirmed": "Potvrzené posouzení čerpá z více výnosů zdroje. Založte v konceptu fond výnosů se všemi výnosy zdroje, převzetí pak použije jeho kotvu:",

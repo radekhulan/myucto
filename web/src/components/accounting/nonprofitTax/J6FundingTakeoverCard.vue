@@ -61,6 +61,12 @@ function reasonText(reason: TakeoverReason): string {
   const key = 'nonprofitTaxJ6.takeover.why.' + reason.reason
   return t(reason.code && te(`${key}_${reason.code}`) ? `${key}_${reason.code}` : key, { amount: amount(reason.cents), free: amount(reason.free_cents), code: reason.code ?? '' })
 }
+/** Upozornění z Grantů. Opravu, která není v konceptu ve fondu, J6 nepřijme, i když ji Granty už započetly. */
+function noticeText(source: TakeoverSource, notice: { code: string; cents: number }): string {
+  const own = 'nonprofitTaxJ6.takeover.notice.' + notice.code
+  const key = te(own) && (notice.code !== 'unlinked_correction' || source.unpooled) ? own : 'nonprofitFunding.dim.info_' + notice.code
+  return te(key) ? t(key, { amount: amount(notice.cents) }) : notice.code
+}
 /** Řádek, kterého se důvod týká: náklad, u chybějící opravy oprava. */
 function reasonLine(reason: TakeoverReason & { key?: string }): string {
   const line = reason.correction_line_id ?? reason.line_id
@@ -201,7 +207,7 @@ async function run() {
           <p>{{ t('nonprofitTaxJ6.takeover.skipped') }}</p>
           <ul class="list-disc space-y-0.5 pl-4 text-neutral-700"><li v-for="reason in source.skipped" :key="reason.key">{{ reasonLine(reason) }}<span class="font-mono">{{ amount(reason.cents) }}</span> · {{ reasonText(reason) }}</li></ul>
         </div>
-        <ul v-if="source.notices.length" class="space-y-0.5 text-xs text-neutral-600"><li v-for="notice in source.notices" :key="notice.code">{{ te('nonprofitFunding.dim.info_' + notice.code) ? t('nonprofitFunding.dim.info_' + notice.code, { amount: amount(notice.cents) }) : notice.code }}</li></ul>
+        <ul v-if="source.notices.length" data-test="takeover-notices" class="space-y-0.5 text-xs text-neutral-600"><li v-for="notice in source.notices" :key="notice.code">{{ noticeText(source, notice) }}</li></ul>
         <label v-if="source.unlinked.length" class="flex items-start gap-2"><input type="checkbox" class="mt-0.5" data-test="takeover-join" :checked="source.joined || choices.pools.includes(source.id)" :disabled="locked || source.joined && !choices.pools.includes(source.id)" @change="join(source, ($event.target as HTMLInputElement).checked)" />
           <span>{{ t('nonprofitTaxJ6.takeover.join') }}</span></label>
 

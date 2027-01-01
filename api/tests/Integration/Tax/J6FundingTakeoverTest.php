@@ -259,9 +259,9 @@ final class J6FundingTakeoverTest extends TestCase
         $this->grant($source, 50000);
         $plan = $this->plan([$source]);
         $this->assertLinks([$first => 866667, $second => 1733333], $plan);
-        self::assertSame([1, []], [$plan['corrections']['count'], $plan['pools']]);
+        self::assertSame([1, [], true], [$plan['corrections']['count'], $plan['pools'], $plan['sources'][0]['unpooled']]);
         $plan = $this->compute([$source], ['pools' => [$source]]);
-        self::assertSame([0, 1], [$plan['corrections']['count'], count($plan['pools'])]);
+        self::assertSame([0, 1, false], [$plan['corrections']['count'], count($plan['pools']), $plan['sources'][0]['unpooled']]);
         self::assertSame(200000, $this->confirmed($plan, ['pools' => [$source]]));
     }
 

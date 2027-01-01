@@ -235,7 +235,10 @@ final readonly class J6FundingTakeover
             self::capacity($facts, $pools, $changed, $links, $plans, $excluded);
         } while (self::stops($plans, $excluded) !== $before);
 
+        $pooled = array_merge(...array_column($pools, 'members'), ...array_column($changed, 'members'));
         foreach ($plans as &$plan) {
+            // Dobropis bez vazby, který ani po převzetí nebude ve fondu: J6 kvůli němu financování odmítne.
+            $plan['unpooled'] = array_diff(array_map(static fn (int $line): string => 'line:' . $line, $plan['unlinked']), $pooled) !== [];
             // Zastavený zdroj v konceptu nic nezmění, ani své dřívější vazby.
             if ($plan['blocks'] !== []) $plan['links'] = [];
             foreach ($plan['links'] as $line => &$row) $row['deductible'] = $row['state'] === 'gone' ? null : self::missing($facts->deductible($line, $row['final_cents']), $row, $drafted[$row['key']] ?? []);

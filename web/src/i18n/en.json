@@ -49158,6 +49158,10 @@
       "run": "Take over into the draft",
       "done": "The drawdown has been taken over into the draft.",
       "forget": "Clear the choices for this source",
+      "notice": {
+        "unlinked_correction": "The reduction {amount} without a link to the original document is not in any pool of the draft. Tick the joint pool below, or add the link to the invoice.",
+        "earlier_correction": "Correction {amount} of a cost from an earlier period. If it is not in a pool of the draft, add it on the Pools and groups tab, otherwise the J6 preview refuses the funding."
+      },
       "why": {
         "skipped_exceeded": "With the links the takeover leaves unchanged in the draft, the source would total {amount}, {free} was received. Reduce or remove them on the Funding usage tab:",
         "incomes_confirmed": "The confirmed assessment draws on several revenues of the source. Create a revenue pool with all revenues of the source in the draft; the takeover then uses its anchor:",
@@ -53685,7 +53689,7 @@
       "assessed_same": "Matches the confirmed assessment of the period.",
       "assessed_different": "The confirmed assessment has a different amount than the current drawdown ({amount}).",
       "assessed_outdated": "The confirmed assessment is out of date, the accounting has changed since.",
-      "help": "Working records: assign revenue and costs from the journal to a grant or earmarked gift as you go. The J6 tax calculation does not read them; confirmed sources stay on the other tab.",
+      "help": "Working records: assign revenue and costs from the journal to a grant or earmarked gift as you go. The J6 tax calculation does not read them by itself, but you can take them over into the tax assessment draft. Confirmed sources stay on the other tab.",
       "readOnly": "You can only view the drawdown records.",
       "newSource": "New source",
       "editSource": "Edit source",

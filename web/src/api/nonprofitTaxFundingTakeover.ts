@@ -27,8 +27,8 @@ export interface TakeoverSource {
   blocks: TakeoverReason[]; notices: { code: string; cents: number }[]; skipped: (TakeoverReason & { key: string })[]
   /** Rozdělení uznatelné dotace na náklady mění základ daně. */
   affects_base: boolean
-  /** Řádky oprav bez vazby na původní doklad a zda jdou do společného fondu. */
-  unlinked: number[]; joined: boolean
+  /** Řádky oprav bez vazby na původní doklad, zda jdou do společného fondu a zda některý zůstane mimo fondy. */
+  unlinked: number[]; joined: boolean; unpooled: boolean
   links: TakeoverLink[]
 }
 export interface TakeoverPlan {
