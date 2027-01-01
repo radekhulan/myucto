@@ -61,6 +61,22 @@ final readonly class FundingAssessmentEvidence
     }
 
     /**
+     * Kolik z výnosů čerpá poslední revize období, je-li potvrzená. Vazby v posouzení stojí na jednom z výnosů zdroje.
+     *
+     * @param list<string> $incomes
+     * @return ?array{cents:int,current:bool} null = potvrzené posouzení není, nebo z výnosů nečerpá
+     */
+    public function drawdown(int $supplier, int $period, array $incomes): ?array
+    {
+        $row = $incomes === [] ? null : $this->legacy->latest($supplier, $period);
+        if ($row === null || $row['status'] !== 'confirmed') return null;
+        $known = array_fill_keys($incomes, true);
+        $cents = 0;
+        foreach ($this->projection->links($row, $incomes, []) as $link) if (isset($known[$link['source_id']])) $cents += $link['amount_cents'];
+        return $cents === 0 ? null : ['cents' => $cents, 'current' => $this->receipt($supplier, $row, false)['current']];
+    }
+
+    /**
      * Omezená projekce potvrzeného posouzení pro vybrané zdroje (J6FundingProjection, legacy i stránkované).
      *
      * @param list<string> $anchors kotvy zdrojů
