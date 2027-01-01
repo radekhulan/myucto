@@ -201,6 +201,9 @@ async function mountPage(value = settings()) {
     offices: [],
     collective_agreement_types: [],
     ownership_forms: [],
+    suggestion: {
+      average_headcount_hundredths: 0, employees: 0, other_relations: 0, headcount_reported: false, previous_year: null,
+    },
   })
   m.saveEmployerSettings.mockResolvedValue(value)
   m.officeRegistrations.mockResolvedValue([])
