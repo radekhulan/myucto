@@ -277,4 +277,21 @@ describe('Funding work panel (#403)', () => {
   await w.get('[data-action="allocations-next"]').trigger('click'); await flushPromises()
   expect(api.detail).toHaveBeenLastCalledWith(5, 11, 7, 2, false)
  })
+ it.each(['same', 'different', 'outdated'] as const)('shows the amount taken over into J6: %s', async state => {
+  api.overview.mockResolvedValue(overview([{ ...source, totals }]))
+  api.detail.mockResolvedValue({ ...detail([]), assessed: { state, cents: state === 'outdated' ? null : 123400, expected_cents: 567800 } })
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  const row = w.get('[data-section="assessed"]')
+  expect(row.attributes('data-state')).toBe(state)
+  expect(row.text().replace(/\s/g, ' ').includes('1 234,00')).toBe(state !== 'outdated')
+  expect(row.text().replace(/\s/g, ' ').includes('5 678,00')).toBe(state === 'different')
+ })
+
+ it('does not mention J6 for a source without an assessment', async () => {
+  api.overview.mockResolvedValue(overview([{ ...source, totals }]))
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.find('[data-section="assessed"]').exists()).toBe(false)
+ })
 })

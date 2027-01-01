@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   patchFundingPools: vi.fn(), patchFundingLinks: vi.fn(), patchFundingMembers: vi.fn(), patchActivities: vi.fn(),
 }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
+vi.mock('@/api/nonprofitFundingWork', () => ({ fundingWorkApi: { overview: () => Promise.resolve({ sources: [] }) } }))
 vi.mock('@/api/nonprofitTaxPeriodFunding', () => ({ nonprofitTaxPeriodFundingApi: { missing: () => Promise.resolve({ count: 0, hash: null, rows: [], entries: [], next: null, head: 0 }) } }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
@@ -77,6 +78,20 @@ beforeEach(() => {
 })
 
 describe('J6 funding and activities without typed identifiers', () => {
+  it('offers the takeover from the drawdown on both tabs and only in an editable draft', async () => {
+    for (const section of ['pools', 'links'] as const) {
+      const w = funding(section)
+      await flushPromises()
+      expect(w.find('[data-test=funding-takeover]').exists()).toBe(false)
+      await w.get('[data-test=takeover-open-card]').trigger('click')
+      expect(w.find('[data-test=funding-takeover]').exists()).toBe(true)
+      await w.get('[data-test=takeover-close]').trigger('click')
+      expect(w.find('[data-test=funding-takeover]').exists()).toBe(false)
+      await w.setProps({ editable: false })
+      expect(w.find('[data-test=takeover-open-card]').exists()).toBe(false)
+    }
+  })
+
   it('chooses the fund anchor from the source table and sends the prior period adjustment in cents', async () => {
     const w = funding('pools')
     await flushPromises()
