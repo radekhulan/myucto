@@ -145,7 +145,8 @@ function onPosted(payload: { result: PostResult; debit: string; credit: string }
 </script>
 
 <template>
-  <div v-if="!payrollPostingBlocked" class="inline-flex flex-col items-end gap-1">
+  <!-- Návrh má tři tlačítka: řadí se přímo do pruhu akcí řádku, aby s „…" zabrala nejvýš dva řádky. -->
+  <div v-if="!payrollPostingBlocked" :class="!canPost && posting?.status === 'suggested' ? 'contents' : 'inline-flex flex-col items-end gap-1'">
     <!-- Zaúčtovat… -->
     <button v-if="canPost" @click="showModal = true" :disabled="busy" :class="btnFilledSm('primary')">
       <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.coin"/></svg>
@@ -154,7 +155,7 @@ function onPosted(payload: { result: PostResult; debit: string; credit: string }
 
     <!-- Návrh: Schválit / Odmítnout -->
     <template v-else-if="posting?.status === 'suggested' && auth.canWrite('bank.post')">
-      <div class="inline-flex flex-wrap items-center justify-end gap-1">
+      <div class="contents">
         <button @click="approve" :disabled="busy || periodClosed"
           :title="periodClosed ? t('bank.posting.period_closed_badge') : undefined"
           :class="btnFilledSm('success')">
@@ -170,7 +171,7 @@ function onPosted(payload: { result: PostResult; debit: string; credit: string }
           {{ t('bank.posting.override_accounts') }}
         </button>
       </div>
-      <div v-if="overrideOpen" class="inline-flex items-center gap-1 mt-1">
+      <div v-if="overrideOpen" class="order-last flex w-full items-center justify-end gap-1">
         <input v-model="overrideDebit" :list="accountListId" type="text" :placeholder="t('bank.posting.debit')"
           class="w-20 h-7 px-1.5 border border-neutral-300 rounded text-xs font-mono" />
         <span class="text-neutral-400">/</span>
