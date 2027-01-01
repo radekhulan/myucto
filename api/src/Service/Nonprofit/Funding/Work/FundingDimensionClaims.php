@@ -27,7 +27,7 @@ use PDO;
 final class FundingDimensionClaims
 {
     /** Nic se nepřekrývá ({@see FundingClaimFlow::solve()}). */
-    private const FITS = ['over' => [], 'disputed' => 0, 'named' => 0, 'free' => []];
+    private const FITS = ['over' => [], 'disputed' => 0, 'named' => 0, 'tolerance' => 0, 'free' => []];
 
     /** Účty zdroje podle role. */
     private const PREFIXES = ['action' => 'action_account_prefixes', 'funded' => 'account_prefixes'];
@@ -75,17 +75,18 @@ final class FundingDimensionClaims
     /** @var array<string,bool> */
     private array $matched = [];
 
-    /** @param array{id:int,starts_on:string,ends_on:string} $period */
-    private function __construct(private readonly Connection $db, private readonly int $supplier, private readonly array $period, private readonly bool $lock) {}
+    /** @param array{id:int,starts_on:string,ends_on:string} $period @param array<int,list<array<string,mixed>>> $manual viz {@see self::open()} */
+    private function __construct(private readonly Connection $db, private readonly int $supplier, private readonly array $period, private readonly bool $lock, private readonly array $manual) {}
 
     /**
      * @param array<int,array<string,mixed>> $sources všechny aktivní zdroje období s podmínkami (kvůli souběhu nároků), podle id
      * @param array{id:int,starts_on:string,ends_on:string} $period
      * @param bool $lock zamykací čtení souvislostí; volající pak drží zámek období od začátku transakce
+     * @param array<int,list<array<string,mixed>>> $manual zdroj z náhledu => jeho ruční částky místo uložených (sloupce tabulky a `account_code`); uložené vazby takového zdroje neplatí
      */
-    public static function open(Connection $db, DimensionService $dimensions, int $supplier, array $period, array $sources, bool $lock = false): self
+    public static function open(Connection $db, DimensionService $dimensions, int $supplier, array $period, array $sources, bool $lock = false, array $manual = []): self
     {
-        $self = new self($db, $supplier, $period, $lock);
+        $self = new self($db, $supplier, $period, $lock, $manual);
         $sets = $keys = [];
         foreach ($sources as $id => $source) {
             $conditions = $source['conditions'];
@@ -686,7 +687,6 @@ final class FundingDimensionClaims
             foreach ($this->column('SELECT DISTINCT l.entry_id FROM journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) JOIN chart_of_accounts a FORCE INDEX (PRIMARY) ON a.id = l.account_id AND ' . self::costAccount('a') . '
                 WHERE l.supplier_id = ? AND l.entry_id IN (' . self::marks($chunk) . ") AND (l.side = 'credit' OR l.is_red_storno = 1)", [$this->supplier, ...$chunk]) as $entry) $full[$current[$entry]] = $valued[$current[$entry]] = true;
         }
-        foreach ($docs as $key => $doc) if (!isset($valued[$key]) && array_any($doc['lines'], fn(array $line, int $id): bool => $this->divided($doc['shares'][$id] ?? [], abs($line[2])))) $valued[$key] = true;
         $laterLines = [];
         foreach ($later === [] ? [] : $this->stream(array_keys($later)) as $data) $laterLines += $data['shares'];
         // Souběh s ruční částkou nebo vazbou sčítá nároky všech zdrojů; zápisy, na které čtené zdroje nedosáhly, proud nevydal.
@@ -694,6 +694,8 @@ final class FundingDimensionClaims
         $missing = array_filter($current, static fn(string $key): bool => isset($checked[$key]));
         foreach (array_intersect_key($docs, $checked) as $doc) foreach ($doc['lines'] as [$entry]) unset($missing[$entry]);
         if ($missing !== []) foreach ($this->stream(array_keys($missing)) as $entry => $data) self::attach($docs[$missing[$entry]], $entry, $data);
+        // Až s připojenými zápisy: rozdělený řádek bez hodnot by vypadal, že na něj nikdo nedosáhne.
+        foreach ($docs as $key => $doc) if (!isset($valued[$key]) && array_any($doc['lines'], fn(array $line, int $id): bool => $this->divided($doc['shares'][$id] ?? [], abs($line[2])))) $valued[$key] = true;
         $entries = array_filter($current, static fn(string $key): bool => isset($full[$key])) + $later;
         foreach (array_chunk(array_keys($entries), self::LOOKUP) as $chunk) {
             $stmt = $this->db->pdo()->prepare("SELECT l.id, l.entry_id, l.account_id, a.account_code, ROUND(l.signed_amount * 100) * IF(l.side = 'debit', 1, -1) FROM journal_entries e FORCE INDEX (uq_je_supplier_id) JOIN journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) ON l.supplier_id = e.supplier_id AND l.entry_id = e.id
@@ -757,25 +759,30 @@ final class FundingDimensionClaims
         if ($this->links !== null) return;
         $this->links = [];
         $stmt = $this->db->pdo()->prepare("SELECT l.entry_id, l.id, SUM(x.amount_cents) FROM nonprofit_funding_work_sources s JOIN nonprofit_funding_work_allocations x ON x.supplier_id = s.supplier_id AND x.source_id = s.id AND x.status = 'active' AND x.line_id IS NOT NULL
-            JOIN journal_entry_lines l FORCE INDEX (PRIMARY) ON l.id = x.linked_line_id AND l.supplier_id = x.supplier_id WHERE s.supplier_id = ? AND s.period_id = ? AND s.status = 'active' GROUP BY l.entry_id, l.id");
-        $stmt->execute([$this->supplier, $this->period['id']]);
+            JOIN journal_entry_lines l FORCE INDEX (PRIMARY) ON l.id = x.linked_line_id AND l.supplier_id = x.supplier_id WHERE s.supplier_id = ? AND s.period_id = ? AND s.status = 'active'" . ($this->manual === [] ? '' : ' AND s.id NOT IN (' . self::marks($this->manual) . ')') . ' GROUP BY l.entry_id, l.id');
+        $stmt->execute([$this->supplier, $this->period['id'], ...array_keys($this->manual)]);
         foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$entry, $line, $cents]) $this->links[(int) $entry][(int) $line] = (int) $cents;
     }
 
     private function loadExceptions(): void
     {
-        if ($this->sources === []) return;
+        foreach ($this->manual as $rows) foreach ($rows as $row) $this->addException($row);
+        $stored = array_diff_key($this->sources, $this->manual);
+        if ($stored === []) return;
         $stmt = $this->db->pdo()->prepare("SELECT x.id, x.source_id, x.doc_type, x.doc_id, x.account_id, x.amount_cents, x.action_cents, x.unresolved_cents, x.reason, x.row_version, COALESCE(a.account_code, '') AS account_code
             FROM nonprofit_funding_work_exceptions x FORCE INDEX (idx_nfwe_source) LEFT JOIN chart_of_accounts a ON a.id = x.account_id AND a.supplier_id = x.supplier_id
-            WHERE x.supplier_id = ? AND x.source_id IN (" . self::marks($this->sources) . ") AND x.status = 'active'");
-        $stmt->execute([$this->supplier, ...array_keys($this->sources)]);
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $account = &$this->exceptions[$row['doc_type'] . ':' . $row['doc_id']][(int) $row['account_id']];
-            $account['code'] = $row['account_code'];
-            $account['sources'][(int) $row['source_id']] = ['id' => (int) $row['id'], 'row_version' => (int) $row['row_version'], 'amount_cents' => (int) $row['amount_cents'],
-                'action_cents' => $row['action_cents'] === null ? null : (int) $row['action_cents'], 'unresolved_cents' => (int) $row['unresolved_cents'], 'reason' => $row['reason']];
-            unset($account);
-        }
+            WHERE x.supplier_id = ? AND x.source_id IN (" . self::marks($stored) . ") AND x.status = 'active'");
+        $stmt->execute([$this->supplier, ...array_keys($stored)]);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $this->addException($row);
+    }
+
+    /** @param array<string,mixed> $row */
+    private function addException(array $row): void
+    {
+        $account = &$this->exceptions[$row['doc_type'] . ':' . $row['doc_id']][(int) $row['account_id']];
+        $account['code'] = $row['account_code'];
+        $account['sources'][(int) $row['source_id']] = ['id' => (int) $row['id'], 'row_version' => (int) $row['row_version'], 'amount_cents' => (int) $row['amount_cents'],
+            'action_cents' => $row['action_cents'] === null ? null : (int) $row['action_cents'], 'unresolved_cents' => (int) $row['unresolved_cents'], 'reason' => $row['reason']];
     }
 
     // ---------------------------------------------------------------- výpočet dokladu
@@ -893,9 +900,8 @@ final class FundingDimensionClaims
         foreach ($accounts as $account => &$group) {
             // Nárok nad čistou částku se hlídá, jen je-li v dokladu částka zadaná ručně; součet dílů z dimenzí ji dá vždy sám.
             $over = array_sum(array_column($group['sources'], 'claimed_cents')) + ($linked[$account] ?? 0) - $group['net_cents'];
-            $tolerance = FundingClaimFlow::tolerance(array_sum($rounded[$account] ?? []));
             $manual = isset($exceptions[$account]) || ($linked[$account] ?? 0) > 0;
-            ['over' => $overlaps, 'disputed' => $disputed, 'named' => $named, 'free' => $group['free']] = $unreadable ? self::FITS : $this->overlaps($group['sources'], $spread[$account] ?? [], $rounded[$account] ?? [], $manual, $whole);
+            ['over' => $overlaps, 'disputed' => $disputed, 'named' => $named, 'tolerance' => $tolerance, 'free' => $group['free']] = $unreadable ? self::FITS : $this->overlaps($group['sources'], $spread[$account] ?? [], $rounded[$account] ?? [], $manual, $whole);
             $group['room_cents'] = $over - $disputed > 0 && $over - $disputed <= $tolerance ? 0 : $disputed - $over;
             foreach ($group['free'] as &$free) $free = min($free, $group['room_cents']);
             unset($free);
@@ -970,12 +976,12 @@ final class FundingDimensionClaims
      * Překryv zdrojů, ručních částek a vazeb na účtu a volný zbytek řádků. Bez ruční částky a vazby bere každý zdroj přesně svůj díl.
      *
      * @param array<int,array<string,mixed>> $claims nároky na účet podle zdroje @param array<int,array{0:array<int,array{0:int,1:int}>,1:int,2:array<int,array<int,int>>,3:int}> $spread řádky účtu: zdroj => [filtr, díl], částka, hodnoty, navázáno
-     * @param array<int,int> $divided zdroj => počet zaokrouhlených dílů @return array{over:array<int,int>,disputed:int,named:int,free:array<int,int>} viz {@see FundingClaimFlow::solve()}
+     * @param array<int,int> $divided zdroj => počet zaokrouhlených dílů @return array{over:array<int,int>,disputed:int,named:int,tolerance:int,free:array<int,int>} viz {@see FundingClaimFlow::solve()}
      */
     private function overlaps(array $claims, array $spread, array $divided, bool $manual, bool $whole): array
     {
         $claims = array_filter(array_map(static fn(array $row): int => $row['claimed_cents'], $claims), static fn(int $cents): bool => $cents > 0);
-        if (!$whole && (!$manual || count($claims) + count(array_filter(array_column($spread, 3))) < 2)) return self::FITS;
+        if (!$whole && (!$manual || count($claims) + count(array_filter(array_column($spread, 3))) < 2)) return ['tolerance' => FundingClaimFlow::tolerance(array_sum(array_intersect_key($divided, $claims)))] + self::FITS;
         $lines = [];
         foreach ($spread as $line => [$on, $cents, $values, $link]) $lines[$line] = ['parts' => $this->reachedParts(array_intersect_key($on, $claims), $cents, $values), 'cents' => $cents, 'link' => $link];
         if ($manual) return FundingClaimFlow::solve($claims, $lines, $divided, $whole);

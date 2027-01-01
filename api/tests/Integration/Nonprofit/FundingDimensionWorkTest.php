@@ -236,6 +236,53 @@ final class FundingDimensionWorkTest extends TestCase
         self::assertSame(70000, $this->outcome($source)['claimed_cents']);
     }
 
+    /** Souhrn každého zdroje se rovná dávce všech i stránce dokladů také u faktur s více zápisy, rozpady a ručními částkami, na které zdroj nedosáhne. */
+    public function testSummaryMatchesBatchOnDocumentsWithManyEntries(): void
+    {
+        mt_srand(403);
+        // První zápis patří jednomu zdroji, další jsou rozpady, na které často nedosáhne.
+        $plain = [['A'], ['B'], ['S'], []];
+        $splits = [[], ['C'], ['A' => 0.6, 'B' => 0.4], ['B' => 0.6, 'C' => 0.4, 'S' => 0.5, 'T' => 0.5], ['B' => 0.6, 'C' => 0.4, 'S' => 0.5, 'T' => 0.5], ['B' => 0.3, 'C' => 0.7, 'S' => 0.8, 'T' => 0.2]];
+        $this->value('akce', 'C');
+        $sources = [$this->grant(['A']), $this->grant(['B']), $this->grant(['S']), $this->grant(['A', 'B']), $this->grant(['T'])];
+        $manual = 0;
+        for ($i = 0; $i < 80; ++$i) {
+            $invoice = $this->invoice();
+            $lines = [];
+            for ($n = mt_rand(2, 3); $n > 0; --$n) {
+                [$entry, $ids] = $this->post(array_map(static fn(): array => ['518', mt_rand(1, 9) * 100, $lines === [] ? $plain[array_rand($plain)] : $splits[array_rand($splits)]], range(1, mt_rand(1, 2))), '2026-06-0' . $n, $lines === [] ? ['purchase_invoice', $invoice] : ['manual', null]);
+                if ($lines !== []) $this->attach($invoice, $entry);
+                $lines = [...$lines, ...$ids];
+            }
+            foreach ($sources as $source) if (mt_rand(0, 2) === 0) try {
+                $this->exception($source, $lines[0], mt_rand(1, 6) * 100);
+                ++$manual;
+            } catch (\MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkException) {
+            }
+        }
+        self::assertGreaterThan(20, $manual);
+        $claims = $this->claims();
+        $all = $claims->totals($sources, $index);
+        self::assertGreaterThan(5, array_sum(array_map(static fn(array $row): int => $row['reasons']['overclaimed']['count'] ?? 0, $all)));
+        foreach ($sources as $source) {
+            self::assertEquals($all[$source], $claims->totals([$source])[$source]);
+            $paged = array_sum(array_map(static fn(array $row): int => $row['reasons']['overclaimed'] ?? 0, $claims->page($source, $index[$source])));
+            self::assertSame($all[$source]['reasons']['overclaimed']['cents'] ?? 0, $paged);
+        }
+    }
+
+    /** Na ruční částku mimo podmínku zdroje se změna, která nic neubere, neptá; neptá se ani po dřívějším „ponechat“. */
+    public function testManualAmountOutsideTheSourceIsNotAskedAgain(): void
+    {
+        [, [$line]] = $this->post([['518', 1000, ['B']]], '2026-06-01');
+        $source = $this->grant(['A']);
+        $this->exception($source, $line, 500);
+        $asks = fn(array $change): array => array_column($this->work->preview($this->supplier, $this->periods[2026], $source, $this->input($change + ['conditions' => $this->conditions(['A'])]),
+            $this->detail($source)['source']['row_version'], [], $this->actor)['exceptions'], 'after_cents');
+        self::assertSame([], $asks(['action_account_prefixes' => ['518']]));
+        self::assertSame([0], $asks(['valid_to' => '2026-05-31']), 'Pokles se ptá i mimo podmínku.');
+    }
+
     /** Ptá se i na ruční částku, kterou změna jen sníží, a ukáže, kolik se započítá před ní a po ní. */
     public function testPartlyLostManualAmountAsks(): void
     {

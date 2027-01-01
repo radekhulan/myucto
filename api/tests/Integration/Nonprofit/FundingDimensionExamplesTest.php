@@ -443,6 +443,49 @@ final class FundingDimensionExamplesTest extends TestCase
         $this->expectError(fn() => $this->exception($s, $lines[40], 0.4, version: $this->group($s)['exception']['row_version']), 'funding_work_capacity_exceeded', ['capacity_cents' => 30]);
     }
 
+    /** Rozpady cizích zdrojů neomluví ruční částku nad náklad; haléř z vlastních rozpadů projde. */
+    public function testRoundingOfOtherSourcesDoesNotRaiseTheLimit(): void
+    {
+        $this->value('akce', 'C');
+        [, , $lines] = $this->bill([...array_fill(0, 100, ['518', 10, ['A' => 0.5, 'B' => 0.5]]), ['518', 10, ['C']]]);
+        foreach (['A', 'B'] as $value) $this->grant([$value], [], ['account_prefixes' => ['518']]);
+        $c = $this->grant(['C']);
+        $this->expectError(fn() => $this->exception($c, $lines[100], 10.9), 'funding_work_capacity_exceeded', ['capacity_cents' => 1000]);
+        $this->exception($c, $lines[100], 10);
+        self::assertSame([], $this->reasons($c));
+
+        // Zdroj, který sám sčítá čtyři rozpůlené řádky, smí být o haléř výš.
+        [, , $lines] = $this->bill([...array_fill(0, 4, ['501', 33.33, ['A' => 0.5, 'B' => 0.5]])]);
+        [$a, $b] = [$this->grant(['A'], [], ['account_prefixes' => ['501']]), $this->grant(['B'], [], ['account_prefixes' => ['501']])];
+        $own = $this->outcome($a)['claimed_cents'];
+        $sum = $own + $this->outcome($b)['claimed_cents'];
+        self::assertSame(13332, $sum);
+        $this->exception($a, $lines[0], $own / 100 + 0.01);
+        self::assertSame([[], []], [$this->reasons($a), $this->reasons($b)]);
+    }
+
+    /** Souhrn jednoho zdroje dá totéž co všech i u dokladu, na jehož další zápis s rozpadem zdroj nedosáhne. */
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testSummaryOfOneSourceKnowsDividedLinesItDoesNotReach(bool $fits): void
+    {
+        $this->value('akce', 'C');
+        $invoice = $this->invoice();
+        [, [$first]] = $this->post([['518', 1000, ['A']]], '2026-06-01', ['purchase_invoice', $invoice]);
+        $this->attach($invoice, $this->post([['518', 1000, ['B' => 0.6, 'C' => 0.4, 'S' => 0.5, 'T' => 0.5]], ...($fits ? [['518', 1000]] : [])], '2026-06-02')[0]);
+        $sources = [$this->grant(['A']), $this->grant($fits ? ['A', 'B'] : ['B']), $this->grant(['S'])];
+        // Nároky 900 + 700 + 200 se rovnají tomu, na co zdroje dohromady dosáhnou; 600 + 500 mají společných 300.
+        foreach ($fits ? [2 => 200, 0 => 900, 1 => 700] : [1 => 600] as $i => $amount) $this->exception($sources[$i], $first, $amount);
+        $claims = $this->claims();
+        $all = $claims->totals($sources, $index);
+        $over = static fn(array $row): int => $row['reasons']['overclaimed'] ?? 0;
+        self::assertSame($fits ? [0, 0, 0] : [0, 30000, 30000], array_map(static fn(array $row): int => $row['reasons']['overclaimed']['cents'] ?? 0, array_values($all)));
+        foreach ($sources as $source) {
+            self::assertEquals($all[$source], $claims->totals([$source])[$source]);
+            self::assertSame($all[$source]['reasons']['overclaimed']['cents'] ?? 0, array_sum(array_map($over, $claims->page($source, $index[$source]))));
+        }
+    }
+
     /** Ruční částka a překryv na řádku rozděleném podle dvou typů: společně dosáhnou zdroje jen na sjednocení svých dílů. */
     public function testManualOverlapOnDividedLine(): void
     {

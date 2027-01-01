@@ -34,8 +34,10 @@ final class FundingWorkLedger
      * v období zdroje, v rozsahu způsobilosti, na způsobilém účtu a druhu činnosti (rozpad druhu = nesplňuje).
      * Výnos: Dal na výnosovém účtu třídy 6 v období zdroje. Zdroj z dimenzí počítá i vratku, přijme proto i Má dáti
      * (zaúčtovanou vratku dotace), a to jako záporný výnos.
+     *
+     * @param ?string $dimensioned podmínka, že zdroj bere náklady z dimenzí; jen u náhledu, jinak podle uložených podmínek
      */
-    public static function problemSql(string $kind): string
+    public static function problemSql(string $kind, ?string $dimensioned = null): string
     {
         $excluded = "'" . implode("','", NativeCostCoverage::EXCLUDED_INCOME_SOURCES) . "'";
         $common = "WHEN e.posted_at IS NULL THEN 'not_posted'
@@ -44,8 +46,9 @@ final class FundingWorkLedger
             WHEN l.is_red_storno = 1 OR l.amount <= 0 THEN 'amount'
             WHEN e.source_type IN ($excluded) THEN 'not_" . $kind . "'";
         if ($kind === 'income') {
+            $dimensioned ??= 'EXISTS(SELECT 1 FROM nonprofit_funding_work_conditions fc WHERE fc.supplier_id = s.supplier_id AND fc.source_id = s.id)';
             return "CASE $common
-                WHEN (l.side <> 'credit' AND NOT EXISTS(SELECT 1 FROM nonprofit_funding_work_conditions fc WHERE fc.supplier_id = s.supplier_id AND fc.source_id = s.id)) OR a.account_type <> 'revenue' OR a.account_code NOT LIKE '6%' THEN 'not_income'
+                WHEN (l.side <> 'credit' AND NOT $dimensioned) OR a.account_type <> 'revenue' OR a.account_code NOT LIKE '6%' THEN 'not_income'
                 ELSE NULL END";
         }
         return "CASE $common
@@ -77,17 +80,17 @@ final class FundingWorkLedger
      * a typu dimenze; účetní cesty zamykají nejdřív období, které evidence drží také, takže s nimi se pořadí
      * nekříží. Souběžná úprava účtu nebo dimenze mimo zámek období může skončit uváznutím, akce ho vrátí
      * jako 409 funding_work_busy (opakovatelné).
-     * @param list<int> $ids @return array<int,array<string,mixed>>
+     * @param list<int> $ids @param ?array<string,mixed> $draft neuložený zdroj z náhledu; řádky se pak čtou bez zámku @return array<int,array<string,mixed>>
      */
-    public function linesFor(int $supplier, int $sourceId, string $kind, array $ids): array
+    public function linesFor(int $supplier, int $sourceId, string $kind, array $ids, ?array $draft = null): array
     {
         $ids = self::ids($ids);
         if ($ids === []) return [];
-        $q = $this->db->pdo()->prepare('SELECT ' . self::LINE_COLUMNS . ', ' . self::problemSql($kind) . ' AS problem, ' . self::creditNotesSql() . ' AS credit_notes
+        $q = $this->db->pdo()->prepare('SELECT ' . self::LINE_COLUMNS . ', ' . self::problemSql($kind, $draft === null ? null : (FundingWorkSources::fromDimensions($draft) ? 'TRUE' : 'FALSE')) . ' AS problem, ' . self::creditNotesSql() . ' AS credit_notes
             FROM journal_entry_lines l ' . self::LINE_JOINS . '
-            JOIN nonprofit_funding_work_sources s ON s.supplier_id = l.supplier_id AND s.id = ?
-            WHERE l.supplier_id = ? AND l.id IN (' . self::marks($ids) . ') LOCK IN SHARE MODE');
-        $q->execute([$sourceId, $supplier, ...$ids]);
+            JOIN ' . ($draft === null ? 'nonprofit_funding_work_sources' : FundingWorkSources::DRAFT_SQL) . ' s ON s.supplier_id = l.supplier_id AND s.id = ?
+            WHERE l.supplier_id = ? AND l.id IN (' . self::marks($ids) . ')' . ($draft === null ? ' LOCK IN SHARE MODE' : ''));
+        $q->execute([...($draft === null ? [] : FundingWorkSources::draftParams($supplier, $draft)), $sourceId, $supplier, ...$ids]);
         $out = [];
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $line = self::line($row, $kind);

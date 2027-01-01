@@ -56,6 +56,15 @@ final class FundingWorkSources
         return array_filter($this->rows($supplier, "s.period_id = ? AND s.status = 'active' AND EXISTS (SELECT 1 FROM nonprofit_funding_work_conditions c WHERE c.supplier_id = s.supplier_id AND c.source_id = s.id)", [$period]), self::fromDimensions(...));
     }
 
+    /** Neuložený zdroj z náhledu místo tabulky zdrojů, se sloupci pro {@see FundingWorkLedger::problemSql()}. */
+    public const DRAFT_SQL = '(SELECT CAST(? AS UNSIGNED) AS supplier_id, CAST(? AS UNSIGNED) AS id, CAST(? AS UNSIGNED) AS period_id, CAST(? AS DATE) AS valid_from, CAST(? AS DATE) AS valid_to, ? AS account_prefixes, ? AS activity_kind_ids)';
+
+    /** Parametry k {@see self::DRAFT_SQL}. @param array<string,mixed> $draft @return list<mixed> */
+    public static function draftParams(int $supplier, array $draft): array
+    {
+        return [$supplier, $draft['id'], $draft['period_id'], $draft['valid_from'], $draft['valid_to'], json_encode($draft['account_prefixes']), json_encode($draft['activity_kind_ids'])];
+    }
+
     public static function fromDimensions(array $source): bool
     {
         return $source['conditions']['action'] !== [];

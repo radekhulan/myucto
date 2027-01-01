@@ -73,8 +73,9 @@ final class FundingClaimFlow
     /**
      * @param array<int,int> $claims @param array<int,array{parts:array<string,int>,cents:int,link:int}> $lines @param array<int,int> $divided viz konstruktor
      * @param bool $whole i volný zbytek řádků
-     * @return array{over:array<int,int>,disputed:int,named:int,free:array<int,int>} `over` zdroj => společný přesah, nejvýš jeho nárok,
+     * @return array{over:array<int,int>,disputed:int,named:int,tolerance:int,free:array<int,int>} `over` zdroj => společný přesah, nejvýš jeho nárok,
      *     `disputed` o kolik se přetahují samotné zdroje, `named` přesah jmenovaných zdrojů bez vazeb (co přidá vazba, patří celému účtu),
+     *     `tolerance` zaokrouhlení jen těch zdrojů, kterým se nárok nevešel, a těch, se kterými se o díly přetahují,
      *     `free` řádek => kolik na něj jde ještě navázat (záporné = o kolik je přečerpaný)
      */
     public static function solve(array $claims, array $lines, array $divided, bool $whole): array
@@ -84,7 +85,9 @@ final class FundingClaimFlow
         $groups = $flow->conflicts();
         foreach ($groups as [$ids, $cents]) foreach ($ids as $id => $_) $over[$id] = max($over[$id] ?? 0, min($cents, $claims[$id]));
         ksort($over);
-        return ['over' => $over, 'disputed' => array_sum(array_intersect_key($flow->short, $claims)), 'named' => array_sum(array_map(static fn(array $group): int => $group[1] - array_sum(array_diff_key(array_intersect_key($flow->short, $group[2]), $claims)), $groups)), 'free' => $whole ? $flow->free() : []];
+        $near = array_filter($flow->beyond);
+        foreach (array_keys(array_filter($flow->short)) as $node) $near += $flow->send($node, 1)[1];
+        return ['over' => $over, 'disputed' => array_sum(array_intersect_key($flow->short, $claims)), 'named' => array_sum(array_map(static fn(array $group): int => $group[1] - array_sum(array_diff_key(array_intersect_key($flow->short, $group[2]), $claims)), $groups)), 'tolerance' => $flow->rounding($near), 'free' => $whole ? $flow->free() : []];
     }
 
     /** Dvojice zdrojů, které se potkají a podle součtu dílů se do nich nevejdou. @param array<int|string,int> $sums @param array<int|string,array<int,mixed>> $groups */

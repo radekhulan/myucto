@@ -30,12 +30,13 @@ final class FundingClaims
     /**
      * Výpočet zdrojů z dimenzí za období, null = v období žádný není. Bere vždy všechny, protože se o tentýž náklad dělí.
      *
-     * @param array{id:int,starts_on:string,ends_on:string} $period @param array<int,array<string,mixed>> $draft zdroj z náhledu, který uložený není
+     * @param array{id:int,starts_on:string,ends_on:string} $period @param array<int,array<string,mixed>> $draft zdroj z náhledu, který uložený není nebo se mění
+     * @param array<int,list<array<string,mixed>>> $manual ruční částky zdroje z náhledu, viz {@see FundingDimensionClaims::open()}
      */
-    public function dimension(int $supplier, array $period, bool $lock = false, array $draft = []): ?FundingDimensionClaims
+    public function dimension(int $supplier, array $period, bool $lock = false, array $draft = [], array $manual = []): ?FundingDimensionClaims
     {
         $sources = $draft + $this->sources->dimensioned($supplier, $period['id']);
-        return $sources === [] ? null : FundingDimensionClaims::open($this->db, $this->dimensions, $supplier, $period, $sources, $lock);
+        return $sources === [] ? null : FundingDimensionClaims::open($this->db, $this->dimensions, $supplier, $period, $sources, $lock, $manual);
     }
 
     /**
@@ -134,12 +135,16 @@ final class FundingClaims
      * removed (řádek smazán přeúčtováním), reversed (storno), line_changed (zápis, účet, datum nebo částka),
      * důvod nezpůsobilosti z FundingWorkLedger::problemSql (např. zúžené podmínky zdroje), overallocated
      * (řádek nese víc, než má) a credit_note (nový dobropis k přijaté faktuře).
+     *
+     * @param ?array<string,mixed> $draft neuložený zdroj ({@see FundingWorkSources::draftParams()}), jinak platí uložené zdroje
      */
-    private static function linksSql(string $kind, int $count): string
+    private static function linksSql(string $kind, int $count, ?array $draft = null): string
     {
         $table = $kind === 'income' ? 'nonprofit_funding_work_incomes x FORCE INDEX (idx_nfwi_source)' : 'nonprofit_funding_work_allocations x FORCE INDEX (idx_nfwa_source)';
+        $dimensioned = $draft === null ? null : (FundingWorkSources::fromDimensions($draft) ? 'TRUE' : 'FALSE');
+        $source = $draft === null ? 'nonprofit_funding_work_sources' : FundingWorkSources::DRAFT_SQL;
         $snapshot = $kind === 'income' ? 'x.amount_cents' : 'x.line_amount_cents';
-        $current = 'ROUND(IF(l.is_red_storno = 1, -l.amount, l.amount) * 100)' . ($kind === 'income' ? " * IF(l.side = 'debit' AND EXISTS(SELECT 1 FROM nonprofit_funding_work_conditions sc WHERE sc.supplier_id = s.supplier_id AND sc.source_id = s.id), -1, 1)" : '');
+        $current = 'ROUND(IF(l.is_red_storno = 1, -l.amount, l.amount) * 100)' . ($kind === 'income' ? " * IF(l.side = 'debit' AND " . ($dimensioned ?? 'EXISTS(SELECT 1 FROM nonprofit_funding_work_conditions sc WHERE sc.supplier_id = s.supplier_id AND sc.source_id = s.id)') . ', -1, 1)' : '');
         $marks = implode(',', array_fill(0, $count, '?'));
         $extra = $kind === 'income' ? 'NULL' : "CASE WHEN COALESCE(ov.used, 0) > $current THEN 'overallocated'
             WHEN " . FundingWorkLedger::creditNotesSql() . " > x.credit_notes_seen THEN 'credit_note' ELSE NULL END";
@@ -154,9 +159,9 @@ final class FundingClaims
             CASE WHEN l.id IS NULL THEN 'removed'
                 WHEN e.reversed_by IS NOT NULL OR EXISTS(SELECT 1 FROM journal_entries r3 WHERE r3.supplier_id = e.supplier_id AND r3.reversed_by = e.id) THEN 'reversed'
                 WHEN l.entry_id <> x.entry_id OR l.account_id <> x.account_id OR e.entry_date <> x.entry_date OR $current <> $snapshot THEN 'line_changed'
-                ELSE COALESCE((" . FundingWorkLedger::problemSql($kind) . "), $extra) END AS review_reason
+                ELSE COALESCE((" . FundingWorkLedger::problemSql($kind, $dimensioned) . "), $extra) END AS review_reason
             FROM $table
-            JOIN nonprofit_funding_work_sources s ON s.supplier_id = x.supplier_id AND s.id = x.source_id
+            JOIN $source s ON s.supplier_id = x.supplier_id AND s.id = x.source_id
             LEFT JOIN chart_of_accounts xa ON xa.supplier_id = x.supplier_id AND xa.id = x.account_id
             LEFT JOIN journal_entry_lines l ON l.id = x.line_id AND l.supplier_id = x.supplier_id
             LEFT JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
@@ -316,10 +321,10 @@ final class FundingClaims
     /**
      * Souhrny z ručních vazeb a výnosů, bez nákladů z dimenzí.
      *
-     * @param array<int,array<string,mixed>> $sources
+     * @param array<int,array<string,mixed>> $sources @param ?array<string,mixed> $draft jediný čtený zdroj, není-li uložený nebo se mění
      * @return array{totals:array<int,array<string,mixed>>,review:array<int,array<string,array{count:int,cents:int}>>}
      */
-    public function linkTotals(int $supplier, array $sources): array
+    public function linkTotals(int $supplier, array $sources, ?array $draft = null): array
     {
         $ids = array_keys($sources);
         $out = [];
@@ -329,11 +334,12 @@ final class FundingClaims
         }
         $incomeReview = [];
         if ($ids === []) return ['totals' => $out, 'review' => []];
-        foreach (['income', 'cost'] as $kind) {
+        // Zapnutí podmínek vazby na náklady odebere, upravený zdroj z dimenzí proto žádné nemá.
+        foreach ($draft !== null && FundingWorkSources::fromDimensions($draft) ? ['income'] : ['income', 'cost'] as $kind) {
             $q = $this->db->pdo()->prepare('SELECT z.source_id, COUNT(*) AS cnt, SUM(z.amount_cents) AS total, SUM(IF(z.review_reason IS NULL, z.amount_cents, 0)) AS ok_cents,
                 SUM(z.review_reason IS NOT NULL) AS review_cnt, SUM(IF(z.review_reason IS NULL, 0, z.amount_cents)) AS review_cents
-                FROM (' . self::linksSql($kind, count($ids)) . ') z GROUP BY z.source_id');
-            $q->execute(self::linksParams($kind, $supplier, $ids));
+                FROM (' . self::linksSql($kind, count($ids), $draft) . ') z GROUP BY z.source_id');
+            $q->execute([...($draft === null ? [] : FundingWorkSources::draftParams($supplier, $draft)), ...self::linksParams($kind, $supplier, $ids)]);
             foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
                 $t = &$out[(int) $r['source_id']];
                 if ($kind === 'income') {

@@ -70,7 +70,7 @@ final class FundingConditions
      *
      * @param array<string,mixed> $data úplná data zdroje @param ?array<string,mixed> $existing
      */
-    public function assert(int $supplier, array $data, ?array $existing): void
+    public function assert(int $supplier, array $data, ?array $existing, bool $lock = true): void
     {
         ['action' => $action, 'funded' => $funded] = $data['conditions'];
         if ($action === []) {
@@ -86,7 +86,7 @@ final class FundingConditions
         if (count(array_unique(array_column($all, 'type_id'))) > DimensionFilter::MAX_TYPES) self::invalid('Podmínky zdroje mohou kombinovat nejvýše ' . DimensionFilter::MAX_TYPES . ' typy dimenzí.');
         // Zamykací čtení: souběžné smazání hodnoty počká, místo aby uložení spadlo na cizím klíči.
         $ids = array_values(array_unique(array_column($all, 'value_id')));
-        $q = $this->db->pdo()->prepare('SELECT id, type_id FROM dimension_values WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') LOCK IN SHARE MODE');
+        $q = $this->db->pdo()->prepare('SELECT id, type_id FROM dimension_values WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')' . ($lock ? ' LOCK IN SHARE MODE' : ''));
         $q->execute($ids);
         $types = $q->fetchAll(PDO::FETCH_KEY_PAIR);
         foreach ($all as $condition) if ((int) ($types[$condition['value_id']] ?? 0) !== $condition['type_id']) self::invalid('Hodnota dimenze v podmínkách zdroje nebyla nalezena.');

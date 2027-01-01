@@ -185,12 +185,19 @@ final class FundingWorkConcurrencyTest extends TestCase
         $workB->saveException($supplier, $period, $grant, ['line_id' => $line, 'amount_cents' => 4000, 'reason' => 'Synthetic', 'expected_version' => null], $actor);
         self::assertSame(4000, $workA->detail($supplier, $period, $grant)['totals']['dimension']['claimed_cents']);
 
-        // Náhled nového zdroje počítá náklady bez zámku období, i bez sdíleného z cizího klíče: účtování mezitím nečeká.
+        // Náhled nového i měněného zdroje, detail, souhrny a nabídka počítají náklady bez zámků: druhé spojení mezitím zamkne období i firmu,
+        // zaúčtuje doklad a uloží týž i jiný zdroj.
         $free = 0;
-        $probe = new class($pdo, function () use ($b, $period, &$free): void {
-            $b->pdo()->beginTransaction();
-            $b->pdo()->query("SELECT id FROM accounting_periods WHERE id = $period FOR UPDATE")->fetchAll();
-            $b->pdo()->rollBack();
+        $probe = new class($pdo, function () use ($b, $workB, $supplier, $period, $accounts, $grant, $other, $line, $lines, $actor, &$free): void {
+            $second = $b->pdo();
+            $second->beginTransaction();
+            foreach (['accounting_periods' => $period, 'supplier' => $supplier, 'clients' => (int) $second->query("SELECT provider_id FROM nonprofit_funding_work_sources WHERE id = $grant")->fetchColumn()] as $table => $id) $second->query("SELECT id FROM $table WHERE id = $id FOR UPDATE")->fetchAll();
+            $second->prepare("INSERT INTO journal_entries(supplier_id, period_id, entry_date, source_type, posted_at) VALUES (?, ?, '2026-05-02', 'manual', NOW())")->execute([$supplier, $period]);
+            $entry = (int) $second->lastInsertId();
+            $second->prepare("INSERT INTO journal_entry_lines(supplier_id, entry_id, line_no, account_id, side, amount) VALUES (?, ?, 1, ?, 'credit', 10), (?, ?, 0, ?, 'debit', 10)")->execute([$supplier, $entry, $accounts['221'], $supplier, $entry, $accounts['518']]);
+            $workB->saveException($supplier, $period, $grant, ['line_id' => $line, 'amount_cents' => 3000, 'reason' => 'Synthetic', 'expected_version' => 1], $actor);
+            $workB->allocate($supplier, $period, $other, [['line_id' => $lines[1], 'amount_cents' => 100]], $actor);
+            $second->rollBack();
             ++$free;
         }) extends PDO {
             public function __construct(private readonly PDO $inner, private readonly \Closure $check) {}
@@ -239,12 +246,27 @@ final class FundingWorkConcurrencyTest extends TestCase
         $property = new \ReflectionProperty(Connection::class, 'pdo');
         $property->setValue($a, $probe);
         try {
-            $preview = $workA->preview($supplier, $period, null, ['title' => 'Synthetic preview', 'conditions' => ['action' => [['type_id' => $type, 'value_id' => $value]], 'funded' => []]] + $input, null, [], $actor);
+            $conditions = ['action' => [['type_id' => $type, 'value_id' => $value]], 'funded' => []];
+            $preview = $workA->preview($supplier, $period, null, ['title' => 'Synthetic preview', 'conditions' => $conditions] + $input, null, [], $actor);
+            $version = $workA->detail($supplier, $period, $grant, costs: false)['source']['row_version'];
+            $reads = [
+                'zúžení zdroje' => fn(): array => $workA->preview($supplier, $period, $grant, ['valid_to' => '2026-04-30', 'conditions' => $conditions] + $input, $version, [], $actor),
+                'zapnutí podmínek' => fn(): array => $workA->preview($supplier, $period, $source, ['conditions' => $conditions] + $input, 1, [], $actor),
+                'detail' => fn(): array => $workA->detail($supplier, $period, $grant),
+                'souhrny' => fn(): array => $workA->sourceTotals($supplier, $period, [$grant]),
+                'nabídka' => fn(): array => $workA->costCandidates($supplier, $period, $other, '', 1),
+            ];
+            $checked = [$free];
+            foreach ($reads as $name => $read) {
+                $free = 0;
+                $read();
+                $checked[$name] = $free;
+            }
         } finally {
             $property->setValue($a, $pdo);
         }
         self::assertSame(10000, $preview['after']['dimension']['claimed_cents']);
-        self::assertGreaterThan(0, $free);
+        self::assertGreaterThan(0, min($checked), (string) json_encode($checked));
         self::assertFalse($pdo->inTransaction());
     }
 

@@ -110,4 +110,16 @@ final class FundingClaimFlowTest extends TestCase
         }
         return [$worst, $names];
     }
+
+    /**
+     * Známá mez: záporný díl, který se nemá s čím vyrušit u týchž zdrojů, ubere nejbližšímu dílu. U čtyř a víc zdrojů tak může přesah
+     * zůstat bez hlášení (zdroje 1, 2 a 3 chtějí 6 a dosáhnou na 5), částky se tím nemění. Ohlásí-li ho přesnější výpočet, test se změní.
+     */
+    public function testNegativePartOfFourSourcesIsAnApproximation(): void
+    {
+        $line = static fn(string $part, int $cents): array => ['parts' => [$part => $cents], 'cents' => $cents, 'link' => 0];
+        $lines = [$line('1,2,3', 5), $line('1,2', -5), $line('1,2,4', 5), $line('4', 4)];
+        self::assertSame([], FundingClaimFlow::solve([1 => 4, 2 => 1, 3 => 1, 4 => 2], $lines, [], false)['over']);
+        self::assertSame([1 => 3, 3 => 3], FundingClaimFlow::solve([1 => 5, 3 => 3], $lines, [], false)['over'], 'Dvojice se pozná vždy.');
+    }
 }
