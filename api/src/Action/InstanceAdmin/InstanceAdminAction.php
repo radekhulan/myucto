@@ -18,6 +18,7 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\InstanceAdmin\InstanceSmtpRepository;
 use MyInvoice\Service\InstanceAdmin\NeutralSmtpTestSender;
 use MyInvoice\Service\InstanceAdmin\SmtpTarget;
+use MyInvoice\Service\Mail\SmtpGreeting;
 use MyInvoice\Service\System\EnvironmentCheckService;
 use MyInvoice\Service\System\ManagedModeGuard;
 use PDO;
@@ -161,7 +162,7 @@ final class InstanceAdminAction
         // Záměr se zapíše před síťovou operací, aby audit zůstal i po přerušení requestu.
         $this->atomic(fn () => $this->record($request, 'instance_admin.smtp_test', $supplierId, 'started'));
         try {
-            $this->sender->send($settings);
+            $this->sender->send([...$settings, 'local_domain' => SmtpGreeting::domain($this->config)]);
         } catch (\Throwable $e) {
             if (TransactionFailure::aborted($e)) throw $e;
             $this->completeTestAudit($request, $supplierId, 'failed');

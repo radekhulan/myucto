@@ -41,6 +41,7 @@ final class InstanceAdminTechnicalTest extends TestCase
     {
         $base = Config::load(Bootstrap::rootDir())->all();
         $base['app']['managed'] = false;
+        $base['app']['url'] = 'https://ucto.example.test';
         $base['app']['pepper'] = 'synthetic-instance-admin-test-pepper';
         $base['app']['secret_encryption_key'] = base64_encode(str_repeat('k', 32));
         $base['smtp'] = ['host' => 'legacy.example.test', 'user' => 'legacy-user', 'pass' => 'synthetic-legacy-password',
@@ -139,6 +140,7 @@ final class InstanceAdminTechnicalTest extends TestCase
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('receiver@example.test', $this->json($response)['test_recipient']);
         self::assertSame('receiver@example.test', $this->sender->sent[0]['test_recipient']);
+        self::assertSame('ucto.example.test', $this->sender->sent[0]['local_domain']);
         self::assertNotSame($this->request([])->getAttribute(AuthMiddleware::ATTR_USER)['email'], $this->sender->sent[0]['test_recipient']);
         self::assertSame(429, $this->action->testSmtp($this->request([]), new Response())->getStatusCode());
     }

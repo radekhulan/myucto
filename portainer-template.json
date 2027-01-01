@@ -148,6 +148,12 @@
           "default": ""
         },
         {
+          "name": "MYINVOICE_SMTP_LOCAL_DOMAIN",
+          "label": "Jméno aplikace pro SMTP server (volitelné)",
+          "description": "Doména pro EHLO, např. ucto.example.cz. Prázdné = doména z adresy aplikace.",
+          "default": ""
+        },
+        {
           "name": "TZ",
           "label": "Časové pásmo",
           "default": "Europe/Prague"

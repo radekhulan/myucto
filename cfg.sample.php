@@ -58,7 +58,7 @@ return [
     'app' => [
         'env'    => 'production',                    // 'development' | 'production' (řídí debug výpisy, error reporting). Nikdy nedávat 'development' na veřejně dostupný server.
         'debug'  => false,                           // false v produkci — skryje stack trace v API odpovědích
-        'url'    => 'https://dev.example.com',       // veřejná URL aplikace, používá se v emailech (odkazy na faktury, reset hesla)
+        'url'    => 'https://dev.example.com',       // veřejná URL aplikace, používá se v emailech (odkazy na faktury, reset hesla) a její doménou se aplikace představuje SMTP serveru (EHLO)
         'pepper' => 'CHANGE-ME',                     // doplňková sůl k password_hash, 32B base64: openssl rand -base64 32
         'secret_encryption_key' => '',               // 32B base64 pro AES-256-GCM (TOTP secrets); openssl rand -base64 32. Pokud prázdné, fallback HKDF z pepperu.
         'secret_encryption_previous_keys' => [],      // při rotaci sem dočasně vlož staré 32B base64 klíče; nové zápisy používají pouze aktuální klíč
@@ -375,6 +375,7 @@ return [
         'host'           => 'smtp.example.com',
         'port'           => 587,                     // 25 plain | 465 SSL | 587 STARTTLS
         'encryption'     => 'tls',                   // 'ssl' | 'tls' | '' (žádné, jen lokální dev nebo plain relay)
+        'local_domain'   => '',                      // jméno aplikace pro SMTP server (EHLO), např. 'ucto.example.cz'; prázdné = doména z app.url
 
         // Authentication
         'auth_enabled'   => false,                    // false pro plain relay (např. interní MTA bez auth)

@@ -620,6 +620,7 @@ final class Config
             'MYINVOICE_SMTP_PASS'       => ['smtp.pass', 'string'],
             'MYINVOICE_SMTP_FROM_EMAIL' => ['smtp.from_email', 'string'],
             'MYINVOICE_SMTP_FROM_NAME'  => ['smtp.from_name', 'string'],
+            'MYINVOICE_SMTP_LOCAL_DOMAIN' => ['smtp.local_domain', 'string'],
 
             'MYINVOICE_PURCHASE_CLOUD_INBOX_ENABLED' => ['purchase_invoice.cloud_inbox.enabled', 'bool'],
             'MYINVOICE_PURCHASE_CLOUD_MICROSOFT_CLIENT_ID' => ['purchase_invoice.cloud_inbox.microsoft.client_id', 'string'],
