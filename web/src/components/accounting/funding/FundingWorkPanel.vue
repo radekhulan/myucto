@@ -38,7 +38,7 @@ const root = ref<HTMLElement | null>(null)
 const periods = ref<AccountingPeriod[]>([]), period = ref(0)
 const overview = ref<FundingWorkOverview | null>(null), detail = ref<FundingWorkDetail | null>(null), selected = ref(0), detailPage = ref(1)
 const busy = ref(false), error = ref(''), notice = ref('')
-let alive = true, generation = 0, mounted = false
+let alive = true, generation = 0, held = false, mounted = false
 
 const editable = computed(() => props.canManage && !!overview.value?.editable)
 const detailEditable = computed(() => props.canManage && !!detail.value?.editable)
@@ -62,7 +62,13 @@ function message(e: unknown) {
  return response?.data?.error?.message || t('nonprofitFunding.error')
 }
 
-async function run<T>(work: () => Promise<T>, done?: (result: T) => void): Promise<boolean> {
+/**
+ * Novější požadavek zahodí odpověď staršího. Zápis (`hold`) předběhnout nejde: jeho výsledek se musí zpracovat,
+ * jinak by okno zůstalo otevřené a další uložení by záznam založilo podruhé.
+ */
+async function run<T>(work: () => Promise<T>, done?: (result: T) => void, hold = false): Promise<boolean> {
+ if (held) return false
+ held = hold
  const ticket = ++generation; busy.value = true; error.value = ''; failure = {}
  try {
   const result = await work()
@@ -72,7 +78,7 @@ async function run<T>(work: () => Promise<T>, done?: (result: T) => void): Promi
  } catch (e) {
   if (alive && ticket === generation) error.value = message(e)
   return false
- } finally { if (alive && ticket === generation) busy.value = false }
+ } finally { if (alive && ticket === generation) { busy.value = false; held = false } }
 }
 
 async function loadPeriods() {
@@ -131,11 +137,11 @@ async function loadTotals() {
 /** Částka z dimenzí v přehledu: než se dočte, text místo čísla. */
 function pendingText(s: { id: number; costs_pending?: boolean }) { return !s.costs_pending ? '' : failedTotals.value.includes(s.id) ? '—' : t('nonprofitFunding.dim.counting') }
 
-async function loadDetail(): Promise<boolean> {
+async function loadDetail(hold = false): Promise<boolean> {
  ++costsRun
  if (!selected.value || !period.value) { detail.value = null; return false }
  const target = selected.value, page = detailPage.value
- return run(() => api.detail(props.supplier, period.value, target, page, false), data => { if (selected.value === target) show(data) })
+ return run(() => api.detail(props.supplier, period.value, target, page, false), data => { if (selected.value === target) show(data) }, hold)
 }
 function show(data: FundingWorkDetail) { detail.value = data; costs.value = 'idle'; if (data.costs_pending) void loadCosts() }
 
@@ -177,6 +183,7 @@ async function showReason(code: FundingReasonCode) {
  row?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
 async function reload() {
+ if (held) return
  const before = period.value
  await loadPeriods()
  // Změnu období obslouží watch(period); jinak by se přehled stahoval dvakrát.
@@ -194,15 +201,15 @@ function applied(data: FundingWorkDetail, text: string) {
 /** Hláška o souběžné změně patří ke zdroji, který uživatel ještě má otevřený. */
 async function reloadStale() {
  const target = selected.value
- const loaded = await loadDetail()
- if (alive && selected.value === target) error.value = t(loaded || !error.value ? 'nonprofitFunding.work.stale' : 'nonprofitFunding.work.staleNotLoaded')
+ const loaded = await loadDetail(true)
+ if (alive && selected.value === target) error.value = t(loaded ? 'nonprofitFunding.work.stale' : 'nonprofitFunding.work.staleNotLoaded')
 }
 /**
  * Konflikt verze: dialog se zavře (drží starou verzi i rozepsané hodnoty nad starým stavem) a načte se
  * aktuální detail. Uživatel akci otevře znovu nad novými daty, nic tiše nepřepíše.
  */
 async function guarded(work: () => Promise<FundingWorkDetail>, text: string) {
- const ok = await run(work, data => applied(data, text))
+ const ok = await run(work, data => applied(data, text), true)
  if (!ok && error.value === t('nonprofitFunding.work.stale')) { dialog.value = null; await reloadStale() }
 }
 
@@ -261,7 +268,7 @@ async function saveSource() {
  if (d) {
   await guarded(() => api.update(props.supplier, period.value, d.id, { ...body, expected_version: d.row_version, reason: reason.value }), t('nonprofitFunding.work.saved'))
  } else {
-  await run(() => api.create(props.supplier, period.value, body), data => applied(data, t('nonprofitFunding.work.saved')))
+  await run(() => api.create(props.supplier, period.value, body), data => applied(data, t('nonprofitFunding.work.saved')), true)
  }
 }
 
@@ -334,7 +341,7 @@ async function confirmSource() {
  const body = sourceBody(), d = edited.value
  if (!body || !previewReady.value) return
  const ok = await run(() => d ? api.update(props.supplier, period.value, d.id, { ...body, expected_version: d.row_version, reason: reason.value, preview_hash: preview.value!.preview_hash, ...decisionBody() })
-  : api.create(props.supplier, period.value, body), data => applied(data, t('nonprofitFunding.work.saved')))
+  : api.create(props.supplier, period.value, body), data => applied(data, t('nonprofitFunding.work.saved')), true)
  if (ok) return
  // Změna podkladů se může ohlásit i jiným kódem než konfliktem, proto se před dalším potvrzením vždy počítá znovu.
  previewedWith.value = ''
@@ -389,19 +396,25 @@ function openManualLine(line: FundingWorkCandidate) {
  amount.value = manualOffer(now, Math.max(0, now.claimed_cents) + (line.capacity_cents ?? line.amount_cents)); actionAmount.value = x?.action_cents != null ? amountText(x.action_cents) : ''; note.value = x?.reason || ''
  dialog.value = { kind: 'manual', group: null, line }
 }
+/** S čím se nové údaje porovnají. Odhad u řádku bez podkladů nahradí první skutečné částky ze serveru. */
+function manualPrevious(): ManualFacts | null {
+ if (!manualBefore.value || !manualGuessed.value) return manualBefore.value || manualNow.value
+ manualGuessed.value = false
+ return { ...manualNow.value!, exception: manualBefore.value.exception }
+}
 async function saveManual() {
  const d = dialog.value, source = detail.value?.source.id
  if (d?.kind !== 'manual' || !source || !manualValid.value) return
  const target = d.group ? { document_key: d.group.document_key, account_id: d.group.account_id } : { line_id: d.line!.id }
  const ok = await run(() => api.saveManual(props.supplier, period.value, source, { ...target, amount_cents: fundingCentsOrZero(amount.value)!, action_cents: actionAmount.value.trim() ? fundingCentsOrZero(actionAmount.value) : null,
-  unresolved_cents: manualOpen.value, seen_claimed_cents: manualNow.value!.claimed_cents, seen_action_cents: manualNow.value!.action_cents, reason: note.value.trim() || null, expected_version: manualVersion.value }), data => applied(data, t('nonprofitFunding.work.saved')))
+  unresolved_cents: manualOpen.value, seen_claimed_cents: manualNow.value!.claimed_cents, seen_action_cents: manualNow.value!.action_cents, reason: note.value.trim() || null, expected_version: manualVersion.value }), data => applied(data, t('nonprofitFunding.work.saved')), true)
  if (ok) return
  if (failure.capacity_cents !== undefined) manualMax.value = failure.capacity_cents
  if (failure.unresolved_cents !== undefined) manualOpen.value = failure.unresolved_cents
  if (failure.code !== 'funding_work_version_conflict') return
  // Doklad se mezitím změnil: okno dostane nové údaje z odpovědi, zadané hodnoty zůstanou.
  error.value = t('nonprofitFunding.dim.documentChanged')
- if (failure.current) { const before = manualBefore.value || manualNow.value; manualBase(failure.current); manualBefore.value = before }
+ if (failure.current) { const before = manualPrevious(); manualBase(failure.current); manualBefore.value = before }
  if (await loadCosts() && dialog.value === d && d.group) {
   const group = detail.value?.groups?.find(g => g.key === d.group!.key)
   if (group) dialog.value = { kind: 'manual', group, line: null }
@@ -473,9 +486,9 @@ async function savePicked() {
  stopOffer()
  if (dialog.value?.kind === 'costs') {
   const items = Object.entries(picked.value).map(([line, value]) => ({ line_id: Number(line), amount_cents: fundingCents(value)! }))
-  await run(() => api.allocate(props.supplier, period.value, source, items), data => applied(data, t('nonprofitFunding.work.allocatedDone')))
+  await run(() => api.allocate(props.supplier, period.value, source, items), data => applied(data, t('nonprofitFunding.work.allocatedDone')), true)
  } else {
-  await run(() => api.addIncomes(props.supplier, period.value, source, Object.keys(picked.value).map(Number)), data => applied(data, t('nonprofitFunding.work.saved')))
+  await run(() => api.addIncomes(props.supplier, period.value, source, Object.keys(picked.value).map(Number)), data => applied(data, t('nonprofitFunding.work.saved')), true)
  }
 }
 
@@ -584,7 +597,7 @@ const dialogTitle = computed(() => {
 const kinds: FundingKind[] = ['operating_grant', 'investment_grant', 'gift']
 
 watch(period, () => { stopTotals(); ++costsRun; selected.value = 0; detail.value = null; overview.value = null; void loadOverview() })
-watch(() => props.supplier, () => { packageSource.value = null; generation++; stopTotals(); ++costsRun; resetDialog(); dialog.value = null; selected.value = 0; detail.value = null; void reload() })
+watch(() => props.supplier, () => { packageSource.value = null; generation++; held = false; stopTotals(); ++costsRun; resetDialog(); dialog.value = null; selected.value = 0; detail.value = null; void reload() })
 onMounted(() => { void reload().then(() => { mounted = true }) })
 // Po návratu na stránku (KeepAlive) načíst znovu: řádky deníku mohl mezitím přeúčtovat nebo stornovat jiný doklad.
 onActivated(() => { if (mounted) void reload() })

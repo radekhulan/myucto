@@ -471,13 +471,37 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(w.get('[data-action="save"]').attributes('disabled')).toBeUndefined()
  })
 
- it('an answer overtaken by a newer load is not reported as a failed one', async () => {
+ it('returning to the page does not take away the message about a change by somebody else', async () => {
   const w = await opened(); await editing(w)
   const late = deferred<FundingWorkDetail>()
   api.preview.mockRejectedValue(failure('funding_work_version_conflict')); api.detail.mockReturnValueOnce(late.promise)
   await click(w, 'save')
-  await (w.vm as unknown as { reload: () => Promise<void> }).reload(); late.resolve(quick()); await flushPromises()
+  await (w.vm as unknown as { reload: () => Promise<void> }).reload(); await flushPromises()
+  late.resolve(quick()); await flushPromises()
   expect(w.get('[data-section="work-error"]').text()).toBe(cs.nonprofitFunding.work.stale)
+ })
+
+ it('no other request overtakes a running save', async () => {
+  const w = mounted(); await flushPromises(); await click(w, 'new')
+  await w.get('[data-field="provider"]').setValue('21'); await w.get('[data-field="title"]').setValue('Synthetic new'); await w.get('[data-field="budget"]').setValue('600')
+  api.detail.mockResolvedValue(detail())
+  const late = deferred<FundingWorkDetail>(); api.create.mockReturnValueOnce(late.promise)
+  await click(w, 'save')
+  await w.get('[data-field="provider-search"]').trigger('keydown', { key: 'Enter' }); await (w.vm as unknown as { reload: () => Promise<void> }).reload(); await flushPromises()
+  expect(w.get('[data-action="save"]').attributes('disabled')).toBeDefined()
+  late.resolve(quick()); await flushPromises()
+  expect(api.create).toHaveBeenCalledTimes(1)
+  expect(w.find('[role="dialog"]').exists()).toBe(false)
+  expect(w.find('[data-section="work-detail"]').exists()).toBe(true)
+ })
+
+ it('a save left by changing the company does not block the next one', async () => {
+  const w = await opened([group()]); await editing(w)
+  api.preview.mockResolvedValue(preview()); api.update.mockReturnValueOnce(new Promise(() => {}))
+  await click(w, 'save'); await click(w, 'save')
+  await w.setProps({ supplier: 6 }); await flushPromises()
+  expect(api.overview.mock.calls.at(-1)![0]).toBe(6)
+  expect(w.find('[data-source="7"]').exists()).toBe(true)
  })
 
  it('a source without conditions is saved directly against the version it was opened with', async () => {
@@ -519,6 +543,15 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(other.get('[data-fact="net"]').text()).toContain('1\u00a0000,00')
   expect(other.get('[data-field="other-action"]').text()).toContain('800,00')
   expect(other.get('[data-field="other-reason"]').text()).toContain('Synthetic')
+  // Druhý konflikt už porovnává se skutečnými částkami, doklad otevřený potom s vlastními.
+  api.saveManual.mockRejectedValue(failure('funding_work_version_conflict', { unresolved_cents: 0, current: { ...current, claimed_cents: 90000 } }))
+  await click(other, 'save')
+  expect(other.get('[data-fact="claimedSoFar"]').text()).toMatch(/900,00[\s\S]*Dřív 800,00/)
+  expect(other.get('[data-field="other-reason"]').text()).toContain('Synthetic')
+  const both = await opened([g])
+  await click(both, 'add-costs'); await click(both, 'pick-line'); await click(both, 'close')
+  await both.get('[data-section="work-groups"] [data-action="manual"]').trigger('click')
+  expect(both.find('[data-fact="net"]').exists()).toBe(true)
  })
 
  it('asks before an edited window is thrown away, an untouched one closes at once', async () => {
