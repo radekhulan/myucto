@@ -391,6 +391,58 @@ final class FundingDimensionExamplesTest extends TestCase
         self::assertSame([[], [], []], [$this->reasons($both), $this->reasons($first), $this->reasons($second)]);
     }
 
+    /** Náklad, který na nákladový účet dostala až oprava dvojice, je původní náklad: dobropis bez hodnoty je k dořešení a ruční částka platí. */
+    public function testReplacementInsideAPairCorrectionIsACost(): void
+    {
+        $this->pdo->prepare("INSERT INTO chart_of_accounts(supplier_id, account_code, name, account_type) VALUES (?, '042', 'Synthetic', 'asset')")->execute([$this->supplier]);
+        $this->accounts['042'] = (int) $this->pdo->lastInsertId();
+        [$invoice, $entry] = $this->bill([['042', 1000, ['A']]], '2026-06-10');
+        $this->attach($invoice, $fix = $this->post([['042', -1000, ['A']], ['518', 1000, ['A']]], '2026-09-01')[0]);
+        $this->pdo->prepare('INSERT INTO journal_pair_reversals(supplier_id, entry_id, pair_no, reversal_entry_id, reversal_pair_no, replacement_pair_no) VALUES (?, ?, 1, ?, 1, 2)')->execute([$this->supplier, $entry, $fix]);
+        $this->note($invoice, [['518', -300]]);
+        $source = $this->grant(['A'], [], ['max_share_percent' => '60']);
+        self::assertSame([1000, 1000, 300], $this->state($source));
+        $line = (int) $this->pdo->query("SELECT l.id FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id = l.account_id WHERE l.entry_id = $fix AND a.account_code = '518'")->fetchColumn();
+        $this->exception($source, $line, 700, action: 700);
+        self::assertSame([[700, 700, 0], 42000], [$this->state($source), $this->outcome($source)['eligible_cents']]);
+    }
+
+    /** Dobropis s jiným střediskem nevyruší překryv s původním střediskem. */
+    public function testOverlapsWithDifferentSourcesDoNotCancelOut(): void
+    {
+        [$invoice] = $this->bill([['518', 500, ['A', 'S']], ['518', 500, ['A']]]);
+        $this->note($invoice, [['518', -500, ['A', 'T']]]);
+        [$a, $s, $t] = [$this->grant(['A']), $this->grant(['S']), $this->grant(['T'])];
+        self::assertSame([['overclaimed' => 500], ['overclaimed' => 500]], [$this->reasonCents($a), $this->reasonCents($s)]);
+        self::assertArrayNotHasKey('overclaimed', $this->reasonCents($t));
+    }
+
+    /** Pět zdrojů do kruhu se pozná už při uložení poslední ruční částky. */
+    public function testRingOfManualAmountsIsRefused(): void
+    {
+        foreach (range(1, 5) as $i) $this->value('akce', "R$i");
+        [, , $lines] = $this->bill([...array_map(static fn(int $i): array => ['518', 100, ["R$i"]], range(1, 5)), ['518', 1000]]);
+        $sources = array_map(fn(array $pair): int => $this->grant(["R$pair[0]", "R$pair[1]"]), [[5, 1], [1, 2], [2, 3], [3, 4], [4, 5]]);
+        foreach ([150, 60, 150, 60, 80] as $i => $amount) $this->exception($sources[$i], $lines[0], $amount);
+        foreach ($sources as $source) self::assertSame([], $this->reasons($source));
+        $version = $this->group($sources[4])['exception']['row_version'];
+        $this->expectError(fn() => $this->exception($sources[4], $lines[0], 90, version: $version), 'funding_work_capacity_exceeded', ['capacity_cents' => 8000]);
+    }
+
+    /** Haléře rozdělených řádků jiných zdrojů neskryjí skutečný překryv. */
+    public function testRoundingOfOtherSourcesDoesNotHideAnOverlap(): void
+    {
+        $this->value('akce', 'C');
+        [, , $lines] = $this->bill([...array_fill(0, 40, ['518', 33.33, ['A' => 0.5, 'B' => 0.5]]), ['518', 1000, ['C', 'S']], ['518', 50]]);
+        [$c, $s] = [$this->grant(['C']), $this->grant(['S'])];
+        foreach (['A', 'B'] as $value) $this->grant([$value]);
+        $this->exception($s, $lines[40], 0.3);
+        self::assertSame([['overclaimed' => 0.3], ['overclaimed' => 0.3]], [$this->reasonCents($c), $this->reasonCents($s)]);
+        $this->exception($c, $lines[40], 999.7);
+        self::assertSame([[], []], [$this->reasons($c), $this->reasons($s)]);
+        $this->expectError(fn() => $this->exception($s, $lines[40], 0.4, version: $this->group($s)['exception']['row_version']), 'funding_work_capacity_exceeded', ['capacity_cents' => 30]);
+    }
+
     /** Ruční částka a překryv na řádku rozděleném podle dvou typů: společně dosáhnou zdroje jen na sjednocení svých dílů. */
     public function testManualOverlapOnDividedLine(): void
     {

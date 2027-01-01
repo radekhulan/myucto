@@ -26,6 +26,9 @@ use PDO;
  */
 final class FundingDimensionClaims
 {
+    /** Nic se nepřekrývá ({@see FundingClaimFlow::solve()}). */
+    private const FITS = ['over' => [], 'disputed' => 0, 'named' => 0, 'free' => []];
+
     /** Účty zdroje podle role. */
     private const PREFIXES = ['action' => 'action_account_prefixes', 'funded' => 'account_prefixes'];
     /** Po tolika zápisech a dokladech se hledají vazby a čtou řádky dokladů. */
@@ -796,13 +799,14 @@ final class FundingDimensionClaims
         // Součty: účet => čistá částka; zdroj => účet => díly.
         $net = $linked = $rounded = $live = $parts = $reached = $twice = $common = $spread = $order = [];
         $cost = 0;
-        $undone = $exceptions === [] ? [] : self::undoneLines($entries, $lines, $shares);
+        $undone = self::undoneLines($entries, $lines, $shares);
         $tied = array_any($entries, fn(array $entry, int $id): bool => isset($this->links[$id]));
         foreach ($lines as $line => [$entry, $account, $cents]) {
             $head = $entries[$entry];
             $net[$account] = ($net[$account] ?? 0) + $cents;
             $linked[$account] = ($linked[$account] ?? 0) + ($this->links[$entry][$line] ?? 0);
-            if ($head['corrects'] === null && $head['credit_note'] === null) $cost += $cents;
+            // Náhrada uvnitř opravy dvojice je nové zaúčtování nákladu.
+            if ($head['credit_note'] === null && ($head['corrects'] === null || $head['pair'] && $head['live'] && !$head['earlier'] && !isset($undone[$line]))) $cost += $cents;
             if ($head['live']) $live[$account] = true;
             $on = [];
             foreach ($shares[$line] ?? [] as $filter => $share) if ($share !== 0) foreach ($this->use[$filter] ?? [] as $role => $sources) foreach ($sources as $id) {
@@ -823,11 +827,11 @@ final class FundingDimensionClaims
             }
             if ($whole || $tied || isset($exceptions[$account])) $spread[$account][$line] = [$on, $cents, $doc['values'][$line] ?? [], $this->links[$entry][$line] ?? 0];
             if (count($on) > 1) foreach ($on as $id => [$filter, $share]) {
-                if (abs($share) < abs($cents)) $rounded[$account] = ($rounded[$account] ?? 0) + 1;
+                if (abs($share) < abs($cents)) $rounded[$account][$id] = ($rounded[$account][$id] ?? 0) + 1;
                 foreach ($on as $other => [$with, $otherShare]) if ($other !== $id && !isset($exceptions[$account]['sources'][$id]) && !isset($exceptions[$account]['sources'][$other])) {
                     $both = $this->shared($filter, $share, $with, $otherShare, $cents, $doc['values'][$line] ?? []);
-                    $twice[$id][$account] = ($twice[$id][$account] ?? 0) + $both;
-                    if ($both !== 0 && abs($both) < abs($cents)) $common[$id][$account] = ($common[$id][$account] ?? 0) + 1;
+                    $twice[$id][$account][$other] = ($twice[$id][$account][$other] ?? 0) + $both;
+                    if ($both !== 0 && abs($both) < abs($cents)) $common[$id][$account][$other] = ($common[$id][$account][$other] ?? 0) + 1;
                 }
             }
         }
@@ -866,7 +870,9 @@ final class FundingDimensionClaims
                 $empty = $unsettled === 0 && ($net[$account] ?? 0) === 0 && ($cost > 0 || !isset($live[$account]));
                 if ($manual !== null && ($empty || !isset($within[$id][$account]))) $reasons['exception_stale'] = $manual['amount_cents'];
                 if ($manual !== null && !self::matches($code, $source['account_prefixes'])) $reasons['exception_account'] = $manual['amount_cents'];
-                if (($twice[$id][$account] ?? 0) > self::tolerance($common[$id][$account] ?? 0)) $reasons['overclaimed'] = min($twice[$id][$account], $part['positive']);
+                // Překryv se počítá s každým zdrojem zvlášť, oprava u jednoho ho u druhého nevyruší.
+                $overlap = array_sum(array_filter($twice[$id][$account] ?? [], static fn(int $both, int $other): bool => $both > FundingClaimFlow::tolerance($common[$id][$account][$other] ?? 0), ARRAY_FILTER_USE_BOTH));
+                if ($overlap > 0) $reasons['overclaimed'] = min($overlap, $part['positive']);
                 if (isset($open[$account])) $reasons['unresolved_correction'] = $open[$account];
                 if (($laterCents[$account] ?? 0) !== 0) $reasons['later_correction'] = $laterCents[$account];
                 $earlier = $part['earlier_funded'] !== 0 ? $part['earlier_funded'] : $part['earlier_action'];
@@ -887,15 +893,15 @@ final class FundingDimensionClaims
         foreach ($accounts as $account => &$group) {
             // Nárok nad čistou částku se hlídá, jen je-li v dokladu částka zadaná ručně; součet dílů z dimenzí ji dá vždy sám.
             $over = array_sum(array_column($group['sources'], 'claimed_cents')) + ($linked[$account] ?? 0) - $group['net_cents'];
-            $tolerance = self::tolerance($rounded[$account] ?? 0);
+            $tolerance = FundingClaimFlow::tolerance(array_sum($rounded[$account] ?? []));
             $manual = isset($exceptions[$account]) || ($linked[$account] ?? 0) > 0;
-            [$overlaps, $explained, $group['free']] = $unreadable ? [[], 0, []] : $this->overlaps($group['sources'], $spread[$account] ?? [], $tolerance);
-            $group['room_cents'] = $over - $explained > 0 && $over - $explained <= $tolerance ? 0 : $explained - $over;
+            ['over' => $overlaps, 'disputed' => $disputed, 'named' => $named, 'free' => $group['free']] = $unreadable ? self::FITS : $this->overlaps($group['sources'], $spread[$account] ?? [], $rounded[$account] ?? [], $manual, $whole);
+            $group['room_cents'] = $over - $disputed > 0 && $over - $disputed <= $tolerance ? 0 : $disputed - $over;
             foreach ($group['free'] as &$free) $free = min($free, $group['room_cents']);
             unset($free);
             if ($manual) foreach ($overlaps as $id => $cents) $group['sources'][$id]['reasons']['overclaimed'] = max($cents, $group['sources'][$id]['reasons']['overclaimed'] ?? 0);
             // Co vysvětlí překryv jmenovaných zdrojů, se ostatních netýká.
-            if (!$unreadable && $group['room_cents'] < 0 && $manual) foreach ($group['sources'] as &$row) {
+            if (!$unreadable && $over - $named > $tolerance && $manual) foreach ($group['sources'] as &$row) {
                 if ($row['claimed_cents'] > 0 || $cost <= 0 && $row['positive'] > 0 && $row['exception'] === null) $row['reasons']['overclaimed'] = max($over, $row['reasons']['overclaimed'] ?? 0);
             }
             unset($row);
@@ -923,8 +929,8 @@ final class FundingDimensionClaims
     }
 
     /**
-     * Řádky, které zrušila oprava dvojice, i s jejich protějšky v opravném zápisu. Zápis po ní platí dál, proto se hledají podle účtu
-     * a dílů. @return array<int,true>
+     * Řádky, které zrušila oprava dvojice, i s jejich protějšky v opravném zápisu. Zápis po ní platí dál, proto se hledají podle účtu,
+     * částky a dílů. @return array<int,true>
      */
     private static function undoneLines(array $entries, array $lines, array $shares): array
     {
@@ -933,18 +939,12 @@ final class FundingDimensionClaims
         $of = $out = [];
         foreach ($lines as $line => [$entry]) $of[$entry][] = $line;
         foreach ($pairs as $id => $entry) foreach ($of[$id] ?? [] as $line) foreach ($of[$entry['corrects']] ?? [] as $original) {
-            if (isset($out[$original]) || $lines[$original][1] !== $lines[$line][1]) continue;
+            if (isset($out[$original]) || $lines[$original][1] !== $lines[$line][1] || $lines[$original][2] !== -$lines[$line][2]) continue;
             if (array_map(static fn(int $share): int => -$share, $shares[$line] ?? []) != ($shares[$original] ?? [])) continue;
             $out[$original] = $out[$line] = true;
             break;
         }
         return $out;
-    }
-
-    /** Kolik haléřů může dát samotné zaokrouhlení: nejvýš půl za každý sčítaný díl rozděleného řádku. Mění jen hlášení, ne částky. */
-    private static function tolerance(int $divided): int
-    {
-        return intdiv($divided, 2);
     }
 
     /** Účet a datum patří zdroji v dané roli. */
@@ -967,163 +967,80 @@ final class FundingDimensionClaims
     }
 
     /**
-     * Překryv zdrojů na účtu: dohromady nárokují víc, než na kolik jejich podmínky společně dosáhnou.
-     * Skupina začíná dvojicí, která se na některém řádku potká, přibere zdroje, které přesah zvětší, a vypustí ty, bez kterých není menší. Nulový nárok se nepočítá.
-     * Vazba na řádek je ruční částka, která dosáhne jen na svůj řádek.
+     * Překryv zdrojů, ručních částek a vazeb na účtu a volný zbytek řádků. Bez ruční částky a vazby bere každý zdroj přesně svůj díl.
      *
      * @param array<int,array<string,mixed>> $claims nároky na účet podle zdroje @param array<int,array{0:array<int,array{0:int,1:int}>,1:int,2:array<int,array<int,int>>,3:int}> $spread řádky účtu: zdroj => [filtr, díl], částka, hodnoty, navázáno
-     * @return array{0:array<int,int>,1:int,2:array<int,int>} zdroj => přesah, nejvýš jeho nárok; přesah všech těchto zdrojů dohromady; řádek => kolik na něj jde ještě navázat (záporné = o kolik je přečerpaný)
+     * @param array<int,int> $divided zdroj => počet zaokrouhlených dílů @return array{over:array<int,int>,disputed:int,named:int,free:array<int,int>} viz {@see FundingClaimFlow::solve()}
      */
-    private function overlaps(array $claims, array $spread, int $tolerance): array
+    private function overlaps(array $claims, array $spread, array $divided, bool $manual, bool $whole): array
     {
-        $claims = array_filter($claims, static fn(array $row): bool => $row['claimed_cents'] > 0);
-        ksort($claims);
-        // Řádky, které celé patří týmž zdrojům, se sčítají jednou.
-        $merged = [];
-        foreach ($spread as $line => [$on, $cents, $values]) if ($on !== []) {
-            $key = array_any($on, static fn(array $part): bool => abs($part[1]) !== abs($cents)) ? $line : 'z' . implode(',', array_keys($on));
-            $merged[$key] ??= [$on, 0, $values];
-            $merged[$key][1] += $cents;
-        }
-        // Zdroj => jeho řádky; potkat se můžou jen zdroje téhož řádku, jejichž podmínky si neodporují.
-        $rowsOf = $near = [];
-        foreach ($merged as $line => [$on]) foreach ($on = array_intersect_key($on, $claims) as $a => [$filter]) {
-            $rowsOf[$a][$line] = true;
-            foreach ($on as $b => [$with]) if ($a !== $b && !isset($near[$a][$b]) && $this->meet($filter, $with)) $near[$a][$b] = true;
-        }
-        $cache = [];
-        $reach = function (array $ids) use ($merged, $rowsOf, &$cache): int {
-            ksort($ids);
-            $key = implode(',', array_keys($ids));
-            if (isset($cache[$key])) return $cache[$key];
-            $sum = 0;
-            foreach (array_replace([], ...array_values(array_intersect_key($rowsOf, $ids))) as $line => $_) {
-                [$on, $cents, $values] = $merged[$line];
-                $sum += is_string($line) ? $cents : $this->reach(array_column(array_intersect_key($on, $ids), 1, 0), $cents, $values);
-            }
-            return $cache[$key] = $sum;
-        };
-        $own = [];
-        foreach ($claims as $id => $_) $own[$id] = $reach([$id => true]);
-        $meets = static fn(int $a, int $b): bool => isset($near[$a][$b]) && $own[$a] + $own[$b] - $reach([$a => true, $b => true]) > $tolerance;
-        $excess = static fn(array $ids): int => array_sum(array_column(array_intersect_key($claims, $ids), 'claimed_cents')) - $reach($ids);
-        $out = $groups = [];
-        foreach ($claims as $a => $_) foreach ($near[$a] ?? [] as $b => $_) {
-            if ($b <= $a || array_any($groups, static fn(array $ids): bool => isset($ids[$a], $ids[$b])) || !$meets($a, $b)) continue;
-            $ids = [$a => true, $b => true];
-            $over = $excess($ids);
-            foreach ($claims as $id => $_) if (!isset($ids[$id]) && array_any(array_keys($ids), static fn(int $in): bool => $meets($in, $id)) && ($more = $excess($ids + [$id => true])) > $over) {
-                $ids[$id] = true;
-                $over = $more;
-            }
-            foreach (array_keys($ids) as $id) if (count($ids) > 2 && ($less = $excess(array_diff_key($ids, [$id => true]))) >= $over) {
-                unset($ids[$id]);
-                $over = $less;
-            }
-            if ($over <= $tolerance) continue;
-            $groups[] = $ids;
-            foreach ($ids as $id => $_) $out[$id] = max($out[$id] ?? 0, min($over, $claims[$id]['claimed_cents']));
-        }
-        $explained = $out === [] ? 0 : $excess($out);
-
-        // Řádek omezuje jeho vlastní částka a nejtěsnější skupina zdrojů, která na něj dosáhne, i s vazbami na jejich ostatní řádky.
-        // Překryv samotných zdrojů, který je tu i bez vazeb, řádku na volném zbytku neubírá.
-        $links = array_filter($spread, static fn(array $row): bool => $row[3] > 0);
-        $part = fn(array $row, array $ids): int => $this->reach(array_column(array_intersect_key($row[0], $ids), 1, 0), $row[1], $row[2]);
-        $tied = static fn(array $row, array $ids): int => max(0, $row[3] - $row[1] + $part($row, $ids));
-        $foreign = [];
-        if ($out !== []) foreach ($claims as $id => $_) if (!isset($foreign[$id])) {
-            $least = array_map(static fn(int $in): int => self::tightest($in, $near, static fn(array $ids): int => -$excess($ids))[0], array_keys($met = self::met($id, $near)));
-            $foreign += array_fill_keys(array_keys($met), min(0, ...$least));
-        }
-        $left = $free = $same = [];
-        foreach ($spread as $line => $row) {
-            if ($row[1] <= 0) continue;
-            $free[$line] = $row[1] - $row[3];
-            // Řádkům bez vazby, které celé patří svým zdrojům, zbývá stejně.
-            $plain = $row[3] === 0 && !array_any($row[0], static fn(array $part): bool => abs($part[1]) !== $row[1]);
-            $rest = static function (array $ids) use ($row, $plain, &$left, $excess, $part, $tied, $links): int {
-                ksort($ids);
-                $key = implode(',', array_keys($ids));
-                $left[$key] ??= -$excess($ids) - array_sum(array_map(static fn(array $link): int => $tied($link, $ids), $links));
-                return $plain ? $left[$key] : $left[$key] + $tied($row, $ids) + $row[1] - $part($row, $ids) - $row[3];
-            };
-            foreach (array_intersect_key($row[0], $claims) as $in => $_) {
-                [$room, $ids] = $plain ? $same[$in] ??= self::tightest($in, $near, $rest) : self::tightest($in, $near, $rest);
-                $over = ($foreign[$in] ?? 0) - $room;
-                $free[$line] = min($free[$line], $over > 0 && $over <= $tolerance ? 0 : -$over);
-                if ($row[3] > 0 && $over > $tolerance) foreach ($ids as $id => $_) $out[$id] = max($out[$id] ?? 0, min(-$room, $claims[$id]['claimed_cents']));
-            }
-        }
-        return [$out, $explained, $free];
-    }
-
-    /** Zdroj a všechny, s kterými se může potkat, i přes jiné zdroje. @param array<int,array<int,bool>> $near @return array<int,true> */
-    private static function met(int $source, array $near): array
-    {
-        for ($all = [$source => true], $next = [$source]; $next !== [];) foreach ($near[array_pop($next)] ?? [] as $id => $_) if (!isset($all[$id])) {
-            $all[$id] = true;
-            $next[] = $id;
-        }
-        return $all;
+        $claims = array_filter(array_map(static fn(array $row): int => $row['claimed_cents'], $claims), static fn(int $cents): bool => $cents > 0);
+        if (!$whole && (!$manual || count($claims) + count(array_filter(array_column($spread, 3))) < 2)) return self::FITS;
+        $lines = [];
+        foreach ($spread as $line => [$on, $cents, $values, $link]) $lines[$line] = ['parts' => $this->reachedParts(array_intersect_key($on, $claims), $cents, $values), 'cents' => $cents, 'link' => $link];
+        if ($manual) return FundingClaimFlow::solve($claims, $lines, $divided, $whole);
+        $blank = array_map(static fn(array $line): int => $line['parts'][''] ?? 0, $lines);
+        return ['disputed' => array_sum($claims) - array_sum(array_column($lines, 'cents')) + array_sum($blank), 'free' => array_filter($blank, static fn(int $cents, int $line): bool => $lines[$line]['cents'] > 0, ARRAY_FILTER_USE_BOTH)] + self::FITS;
     }
 
     /**
-     * Skupina zdrojů s daným zdrojem, které zbývá nejmíň. Čím víc zdrojů skupina má, tím víc další zdroj ubere; zdroj, který nic neubere
-     * ani té největší, proto do ní nepatří, a zdroj, který ubere i té nejmenší, ano. Zkoušet obojí je potřeba jen u zbylých.
+     * Rozdělí řádek na díly podle toho, které zdroje na ně dosáhnou ({@see FundingClaimFlow}).
      *
-     * @param array<int,array<int,bool>> $near s kým se zdroj může potkat @param \Closure(array<int,true>):int $rest kolik skupině zbývá
-     * @param ?array<int,true> $in @param ?array<int,true> $all @return array{0:int,1:array<int,true>}
+     * @param array<int,array{0:int,1:int}> $on zdroj => [filtr, díl] @param array<int,array<int,int>> $values @return array<string,int>
      */
-    private static function tightest(int $source, array $near, \Closure $rest, ?array $in = null, ?array $all = null): array
+    private function reachedParts(array $on, int $cents, array $values): array
     {
-        $in ??= [$source => true];
-        $all ??= self::met($source, $near);
-        $least = $rest($in);
-        $most = $rest($all);
-        for ($changed = true; $changed;) {
-            $changed = false;
-            foreach (array_diff_key($all, $in) as $id => $_) {
-                if (($without = $rest(array_diff_key($all, [$id => true]))) <= $most) {
-                    unset($all[$id]);
-                    $most = $without;
-                } elseif (($with = $rest($in + [$id => true])) <= $least) {
-                    $in[$id] = true;
-                    $least = $with;
-                } else continue;
-                $changed = true;
+        ksort($on);
+        $full = array_filter($on, static fn(array $part): bool => abs($part[1]) === abs($cents));
+        if (count($full) === count($on)) return [implode(',', array_keys($on)) => $cents];
+        $sources = $shares = [];
+        foreach ($on as $id => [$filter, $share]) {
+            $sources[$filter][$id] = true;
+            $shares[$filter] = $share;
+        }
+        $out = [];
+        $left = $cents;
+        $apart = true;
+        foreach (array_keys($shares) as $i => $a) foreach (array_slice(array_keys($shares), $i + 1) as $b) $apart = $apart && !$this->meet($a, $b);
+        if ($apart) $cells = array_map(static fn(int $share, int $filter): array => [[$filter => true], $share], $shares, array_keys($shares));
+        else {
+            $cells = [];
+            $before = $share = 0.0;
+            foreach (self::cells(array_map($this->criteria(...), array_combine(array_keys($shares), array_keys($shares))), $values, abs($cents)) as [$filters, $fraction]) {
+                $share += $fraction;
+                $cells[] = [$filters, (int) (round($share * $cents) - round($before * $cents))];
+                $before = $share;
             }
         }
-        $open = array_key_first(array_diff_key($all, $in));
-        if ($open === null) return [$least, $in];
-        $with = self::tightest($source, $near, $rest, $in + [$open => true], $all);
-        $without = self::tightest($source, $near, $rest, $in, array_diff_key($all, [$open => true]));
-        return $with[0] < $without[0] ? $with : $without;
+        foreach ($cells as [$filters, $part]) {
+            if ($filters === [] || $part === 0) continue;
+            $ids = array_replace([], ...array_values(array_intersect_key($sources, $filters)));
+            ksort($ids);
+            $key = implode(',', array_keys($ids));
+            $out[$key] = ($out[$key] ?? 0) + $part;
+            $left -= $part;
+        }
+        return $left === 0 || $left < 0 !== $cents < 0 ? $out : $out + ['' => $left];
     }
 
-    /** Na kolik z řádku dosáhne aspoň jeden z filtrů, se znaménkem řádku. @param array<int,int> $shares filtr => díl @param array<int,array<int,int>> $values */
-    private function reach(array $shares, int $cents, array $values): int
+    /**
+     * Kombinace hodnot řádku podle toho, kterým podmínkám vyhoví. @param array<int,array<int,array<int,int>>> $sets filtr => typ => hodnoty
+     * @param array<int,array<int,int>> $values @return list<array{0:array<int,mixed>,1:float}> filtry a podíl řádku
+     */
+    private static function cells(array $sets, array $values, int $amount): array
     {
-        if (array_any($shares, static fn(int $share): bool => abs($share) === abs($cents))) return $cents;
-        $filters = array_keys($shares);
-        foreach ($filters as $i => $a) foreach (array_slice($filters, $i + 1) as $b) if ($this->meet($a, $b)) return (int) round(self::union(array_map($this->criteria(...), $filters), $values, abs($cents)) * $cents);
-        return array_sum($shares);
-    }
-
-    /** Podíl řádku, který splní aspoň jednu sadu podmínek. @param list<array<int,array<int,int>>> $sets @param array<int,array<int,int>> $values */
-    private static function union(array $sets, array $values, int $amount): float
-    {
-        if ($sets === []) return 0.0;
-        if (in_array([], $sets, true)) return 1.0;
-        $type = array_key_first($sets[0]);
-        $sum = 0.0;
+        $type = array_key_first(array_replace([], ...array_values($sets)));
+        if ($type === null) return [[$sets, 1.0]];
+        $alive = [];
         foreach (($values[$type] ?? []) + [0 => $amount - array_sum($values[$type] ?? [])] as $value => $cents) {
             if ($cents === 0) continue;
-            $rest = [];
-            foreach ($sets as $set) if (!isset($set[$type]) || isset($set[$type][$value])) $rest[] = array_diff_key($set, [$type => true]);
-            $sum += $cents / $amount * self::union($rest, $values, $amount);
+            $rest = array_map(static fn(array $set): array => array_diff_key($set, [$type => true]), array_filter($sets, static fn(array $set): bool => !isset($set[$type]) || isset($set[$type][$value])));
+            $key = implode(',', array_keys($rest));
+            $alive[$key] = [$rest, ($alive[$key][1] ?? 0) + $cents];
         }
-        return $sum;
+        $out = [];
+        foreach ($alive as [$rest, $cents]) foreach (self::cells($rest, $values, $amount) as [$filters, $fraction]) $out[] = [$filters, $fraction * $cents / $amount];
+        return $out;
     }
 
     /**
@@ -1164,12 +1081,12 @@ final class FundingDimensionClaims
                 $missing[$account] = ($missing[$account] ?? 0) + $open * ($cents < 0 ? -1 : 1);
                 if ($open !== 0 && $open !== abs($cents)) $divided[$account] = ($divided[$account] ?? 0) + 1;
             }
-            foreach ($missing as $account => $cents) if ($cents < -self::tolerance($divided[$account] ?? 0)) $out[$account] = max($out[$account] ?? 0, -$cents);
+            foreach ($missing as $account => $cents) if ($cents < -FundingClaimFlow::tolerance($divided[$account] ?? 0)) $out[$account] = max($out[$account] ?? 0, -$cents);
         }
         $below = [];
         foreach (self::PREFIXES as $role => $_) {
             $sums = array_map(static fn(array $part): int => $part[$role] - $part['earlier_' . $role], $parts);
-            if (array_sum($sums) < min(-self::tolerance(array_sum(array_column($parts, 'divided_' . $role))), array_sum($below))) $below = $sums;
+            if (array_sum($sums) < min(-FundingClaimFlow::tolerance(array_sum(array_column($parts, 'divided_' . $role))), array_sum($below))) $below = $sums;
         }
         if ($below !== []) {
             $account = array_search(min($below), $below, true);

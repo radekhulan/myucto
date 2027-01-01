@@ -410,15 +410,17 @@ final class FundingWorkService
         } elseif (!FundingWorkSources::fromDimensions($source)) {
             $links = $this->claims->links($supplier, 'cost', [$sourceId], null);
         }
+        $changed = FundingWorkSources::fromDimensions($source) && FundingWorkSources::fromDimensions($data)
+            && array_any(['conditions', 'valid_from', 'valid_to', 'account_prefixes', 'action_account_prefixes'], static fn(string $field): bool => $data[$field] !== $source[$field]);
+        $manual = $changed ? $this->manualAmounts($supplier, $sourceId, !$preview) : [];
+        $before = $this->manualEffects($supplier, $period, $sourceId, $manual)[1];
         $this->db->pdo()->prepare('UPDATE nonprofit_funding_work_sources SET provider_id = ?, kind = ?, title = ?, contract_ref = ?, budget_cents = ?, valid_from = ?, valid_to = ?, activity_kind_ids = ?, account_prefixes = ?, legacy_source_key = ?,
             action_account_prefixes = ?, action_budget_cents = ?, max_share_percent = ?, row_version = row_version + 1, updated_by = ?, updated_at = NOW() WHERE supplier_id = ? AND id = ?')
             ->execute([...$this->sourceColumns($data), $actor, $supplier, $sourceId]);
         if ($data['conditions'] !== $source['conditions']) $this->sources->saveConditions($supplier, $sourceId, $data['conditions']);
         $this->history($supplier, $sourceId, [['source_updated', null, null, $this->sourceAudit($supplier, $source), $this->sourceAudit($supplier, $data)]], $reason, $actor);
-        $narrowed = FundingWorkSources::fromDimensions($source) && FundingWorkSources::fromDimensions($data)
-            && array_any(['conditions', 'valid_from', 'valid_to', 'account_prefixes', 'action_account_prefixes'], static fn(string $field): bool => $data[$field] !== $source[$field]);
         return ['links' => $links === [] ? [] : $this->convertAllocations($supplier, $period, $sourceId, $links, $decisions, $preview, $actor),
-            'exceptions' => $narrowed ? $this->lostExceptions($supplier, $period, $sourceId, $exceptions, $preview, $actor) : []];
+            'exceptions' => $changed ? $this->lostExceptions($supplier, $period, $sourceId, $manual, $before, $exceptions, $preview, $actor) : []];
     }
 
     /** Hodnoty sloupců zdroje v pořadí společném pro vložení i úpravu. @return list<mixed> */
@@ -489,24 +491,49 @@ final class FundingWorkService
             'outcome' => $row['review_reason'] !== null && $row['decision'] !== 'keep' ? ($row['decision'] === null ? 'undecided' : 'removed') : $groups[$row['document_key'] . '|' . $row['account_id']]['outcome']], $rows);
     }
 
+    /** Ruční částky zdroje. @return array<int,array<string,mixed>> */
+    private function manualAmounts(int $supplier, int $sourceId, bool $lock): array
+    {
+        $q = $this->db->pdo()->prepare("SELECT x.id, x.*, a.account_code FROM nonprofit_funding_work_exceptions x LEFT JOIN chart_of_accounts a ON a.id = x.account_id AND a.supplier_id = x.supplier_id
+            WHERE x.supplier_id = ? AND x.source_id = ? AND x.status = 'active' ORDER BY x.id" . ($lock ? ' FOR UPDATE' : ''));
+        $q->execute([$supplier, $sourceId]);
+        return $q->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
+    }
+
+    /** @param array<int,array<string,mixed>> $manual @return array{0:array<string,array<string,mixed>>,1:array<int,array{0:int,1:int}>} doklady; ruční částka => započtené hrazeno a náklady akce */
+    private function manualEffects(int $supplier, array $period, int $sourceId, array $manual): array
+    {
+        if ($manual === []) return [[], []];
+        $documents = $this->claims->dimension($supplier, $period)->documentsOf(array_values(array_unique(array_map(self::documentKey(...), $manual))));
+        return [$documents, array_map(static function (array $row) use ($documents, $sourceId): array {
+            $claim = $documents[self::documentKey($row)]['accounts'][$row['account_id']]['sources'][$sourceId] ?? null;
+            return [$claim['claimed_cents'] ?? 0, $claim['action_cents'] ?? 0];
+        }, $manual)];
+    }
+
+    /** @param array<string,mixed> $row ruční částka */
+    private static function documentKey(array $row): string
+    {
+        return $row['doc_type'] . ':' . $row['doc_id'];
+    }
+
     /**
-     * Ruční částky na dokladu a účtu, které změněný zdroj podmínkou „hrazeno“, účty nebo platností nehradí. O každé rozhodne uživatel:
-     * `keep` ji nechá, `remove` ji zruší; bez rozhodnutí se neuloží nic a náhled ji ukáže zvlášť.
+     * Ruční částky, kterým změna zdroje ubere: podmínka „hrazeno“, účty nebo platnost na doklad už nedosáhnou, nebo se z částky či z ručně
+     * zadaných nákladů akce započte míň než dosud. O každé rozhodne uživatel: `keep` ji nechá, `remove` ji zruší; bez rozhodnutí se neuloží
+     * nic a náhled ukáže, kolik se započítalo před změnou a kolik po ní.
      *
+     * @param array<int,array<string,mixed>> $manual ruční částky zdroje @param array<int,array{0:int,1:int}> $before účinek před změnou
      * @param array<int,string> $decisions ruční částka => remove | keep @return list<array<string,mixed>>
      */
-    private function lostExceptions(int $supplier, array $period, int $sourceId, array $decisions, bool $preview, int $actor): array
+    private function lostExceptions(int $supplier, array $period, int $sourceId, array $manual, array $before, array $decisions, bool $preview, int $actor): array
     {
-        $q = $this->db->pdo()->prepare("SELECT x.*, a.account_code FROM nonprofit_funding_work_exceptions x LEFT JOIN chart_of_accounts a ON a.id = x.account_id AND a.supplier_id = x.supplier_id
-            WHERE x.supplier_id = ? AND x.source_id = ? AND x.status = 'active' ORDER BY x.id" . ($preview ? '' : ' FOR UPDATE'));
-        $q->execute([$supplier, $sourceId]);
-        $rows = $q->fetchAll(PDO::FETCH_ASSOC);
-        $key = static fn(array $row): string => $row['doc_type'] . ':' . $row['doc_id'];
-        $documents = $rows === [] ? [] : $this->claims->dimension($supplier, $period)->documentsOf(array_values(array_unique(array_map($key, $rows))));
-        $rows = array_column(array_filter($rows, static fn(array $row): bool => !isset($documents[$key($row)]['accounts'][$row['account_id']]['reached'][$sourceId])), null, 'id');
+        $key = self::documentKey(...);
+        [$documents, $after] = $this->manualEffects($supplier, $period, $sourceId, $manual);
+        $rows = array_filter($manual, static fn(array $row, int $id): bool => !isset($documents[$key($row)]['accounts'][$row['account_id']]['reached'][$sourceId])
+            || $after[$id][0] < $before[$id][0] || $row['action_cents'] !== null && $after[$id][1] < $before[$id][1], ARRAY_FILTER_USE_BOTH);
         $open = array_diff_key($rows, $decisions);
         if (array_diff_key($decisions, $rows) !== [] || ($open !== [] && !$preview)) {
-            throw new FundingWorkException('funding_work_review_exceptions', 'Zdroj má ruční částky u dokladů, na které už nedosáhne. Rozhodněte u každé, zda ji ponechat, nebo zrušit.', 409, ['exception_ids' => array_keys($rows)]);
+            throw new FundingWorkException('funding_work_review_exceptions', 'Změna zdroje ubere ručním částkám u dokladů. Rozhodněte u každé, zda ji ponechat, nebo zrušit.', 409, ['exception_ids' => array_keys($rows)]);
         }
         $entries = array_filter(array_map(static fn(array $row): int => $documents[$key($row)]['entry_id'] ?? 0, $rows));
         $owners = $entries === [] ? [] : $this->journal->documentOwners($supplier, array_values(array_unique($entries)));
@@ -514,14 +541,15 @@ final class FundingWorkService
         foreach ($rows as $id => $row) {
             $audit = ['account_code' => $row['account_code']] + $this->exceptionAudit($supplier, $documents[$key($row)] ?? null, $key($row), (int) $row['account_id'], (int) $row['amount_cents'],
                 $row['action_cents'] === null ? null : (int) $row['action_cents'], (int) $row['unresolved_cents'], $owners);
-            $out[] = ['exception_id' => $id, 'reason' => $row['reason'], 'decision' => $decisions[$id] ?? null] + $audit;
+            $out[] = ['exception_id' => $id, 'reason' => $row['reason'], 'decision' => $decisions[$id] ?? null, 'before_cents' => $before[$id][0], 'after_cents' => $after[$id][0],
+                'action_before_cents' => $before[$id][1], 'action_after_cents' => $after[$id][1]] + $audit;
             if (($decisions[$id] ?? null) === 'remove') $events[] = ['exception_removed', null, null, $audit, null, $id];
         }
         if ($events === []) return $out;
         $ids = array_column($events, 5);
         $this->db->pdo()->prepare("UPDATE nonprofit_funding_work_exceptions SET status = 'removed', row_version = row_version + 1, updated_by = ?, updated_at = NOW() WHERE supplier_id = ? AND id IN (" . implode(', ', array_fill(0, count($ids), '?')) . ')')
             ->execute([$actor, $supplier, ...$ids]);
-        $this->history($supplier, $sourceId, $events, 'Změněný zdroj na doklad nedosáhne.', $actor);
+        $this->history($supplier, $sourceId, $events, 'Změna zdroje ruční částce ubrala.', $actor);
         return $out;
     }
 

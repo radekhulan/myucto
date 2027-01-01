@@ -236,6 +236,32 @@ final class FundingDimensionWorkTest extends TestCase
         self::assertSame(70000, $this->outcome($source)['claimed_cents']);
     }
 
+    /** Ptá se i na ruční částku, kterou změna jen sníží, a ukáže, kolik se započítá před ní a po ní. */
+    public function testPartlyLostManualAmountAsks(): void
+    {
+        $invoice = $this->invoice();
+        [, [$line]] = $this->post([['518', 600, ['A']]], '2026-06-01', ['purchase_invoice', $invoice]);
+        $this->attach($invoice, $this->post([['518', 400, ['A']]], '2026-09-01')[0]);
+        $source = $this->grant(['A'], [], ['max_share_percent' => '60']);
+        $this->exception($source, $line, 500, action: 900);
+        $ask = function (string $until) use ($source): array {
+            $input = $this->input(['conditions' => $this->conditions(['A']), 'max_share_percent' => '60', 'valid_to' => $until]);
+            return array_map(static fn(array $row): array => [$row['before_cents'], $row['after_cents'], $row['action_before_cents'], $row['action_after_cents']],
+                $this->work->preview($this->supplier, $this->periods[2026], $source, $input, $this->detail($source)['source']['row_version'], [], $this->actor)['exceptions']);
+        };
+        self::assertSame([[50000, 50000, 90000, 60000]], $ask('2026-06-30'), 'Ubude jen z ručních nákladů akce.');
+        $this->exception($source, $line, 900, version: 1);
+        self::assertSame([[90000, 60000, 100000, 60000]], $ask('2026-06-30'));
+        self::assertSame([], $ask('2026-09-30'));
+        $input = $this->input(['conditions' => $this->conditions(['A']), 'max_share_percent' => '60', 'valid_to' => '2026-06-30']);
+        $version = $this->detail($source)['source']['row_version'];
+        $id = $this->group($source)['exception']['id'];
+        $this->expectError(fn() => $this->work->update($this->supplier, $this->periods[2026], $source, $input, $version, '', $this->actor), 'funding_work_review_exceptions', ['exception_ids' => [$id]]);
+        $hash = $this->work->preview($this->supplier, $this->periods[2026], $source, $input, $version, [], $this->actor, [$id => 'keep'])['preview_hash'];
+        $this->work->update($this->supplier, $this->periods[2026], $source, $input, $version, '', $this->actor, [], $hash, [$id => 'keep']);
+        self::assertSame(60000, $this->outcome($source)['claimed_cents']);
+    }
+
     /** Zmizí-li mezi náhledem a uložením všechny vazby, starý otisk neprojde, i když už není o čem rozhodovat. */
     public function testStalePreviewIsRejectedEvenWithoutLinks(): void
     {
