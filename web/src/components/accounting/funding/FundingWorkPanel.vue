@@ -194,7 +194,8 @@ function applied(data: FundingWorkDetail, text: string) {
 /** Hláška o souběžné změně patří ke zdroji, který uživatel ještě má otevřený. */
 async function reloadStale() {
  const target = selected.value
- if (await loadDetail() && alive && selected.value === target) error.value = t('nonprofitFunding.work.stale')
+ const loaded = await loadDetail()
+ if (alive && selected.value === target) error.value = t(loaded ? 'nonprofitFunding.work.stale' : 'nonprofitFunding.work.staleNotLoaded')
 }
 /**
  * Konflikt verze: dialog se zavře (drží starou verzi i rozepsané hodnoty nad starým stavem) a načte se
@@ -224,6 +225,9 @@ const formValid = computed(() => {
 /** Zdroj ve stavu, ze kterého formulář vznikl. Detail se pod otevřeným oknem může načíst znovu a novější verze by zakryla cizí změnu. */
 const edited = ref<FundingWorkDetail['source'] | null>(null)
 const editingSource = computed(() => edited.value !== null)
+/** Popisek vybraného poskytovatele; hledání ho může z nabídky vyřadit. */
+const providerLabel = ref('')
+watch(() => form.value?.provider_id, id => { providerLabel.value = choices.value?.providers.find(p => p.id === id)?.label ?? (edited.value?.provider_id === id ? edited.value?.provider_label ?? '' : '') })
 async function loadChoices() { await run(() => api.choices(props.supplier, period.value, providerSearch.value), data => { choices.value = data }) }
 async function newSource() {
  const p = periods.value.find(x => x.id === period.value)
@@ -275,12 +279,12 @@ function decisionBody(): FundingDecisions {
  return { review_links: of('l').map(({ id, decision }) => ({ allocation_id: id, decision })), review_exceptions: of('x').map(({ id, decision }) => ({ exception_id: id, decision })) }
 }
 function resetPreview() { ++previewRun; previewing.value = false; preview.value = null; previewNotice.value = ''; decisions.value = {}; previewedWith.value = ''; refreshing.value = false; blockedLink.value = null }
-/** Opuštěný výpočet („left“) se okna už netýká: `failure` mezitím mohla nastavit jiná akce. */
+/** Potvrdit jde jen výsledek posledního výpočtu. Opuštěný výpočet („left“) se okna už netýká: `failure` mezitím mohla nastavit jiná akce. */
 async function computePreview(): Promise<'ok' | 'failed' | 'left'> {
  const body = sourceBody(), d = edited.value
  if (!body) return 'left'
  const ticket = ++previewRun, key = decisionKey(decisions.value)
- previewing.value = true; error.value = ''; failure = {}; blockedLink.value = null
+ previewing.value = true; previewedWith.value = ''; error.value = ''; failure = {}; blockedLink.value = null
  try {
   const data = await api.preview(props.supplier, period.value, { ...body, source_id: d?.id ?? null, ...(d ? { expected_version: d.row_version } : {}), ...decisionBody() })
   if (!alive || ticket !== previewRun) return 'left'
@@ -310,8 +314,8 @@ async function decide(next: Record<string, FundingDecision>) {
 async function refreshPreview() {
  const same = (p: FundingWorkPreview | null) => new Map<string, string>([...(p?.links || []).map(l => [`l${l.allocation_id}`, `${l.review_reason}|${l.amount_cents}`] as const), ...(p?.exceptions || []).map(x => [`x${x.exception_id}`, `${x.before_cents}|${x.amount_cents}|${x.keep_blocked}`] as const)])
  const before = same(preview.value), chosen = decisions.value
- // Dosavadní náhled server odmítl, potvrdit ho už nejde. Nedopočítaný nový o rozhodnutí nepřipraví a výpočet jde zopakovat.
- decisions.value = {}; previewedWith.value = ''; refreshing.value = true
+ // Nedopočítaný náhled o rozhodnutí nepřipraví a výpočet jde zopakovat.
+ decisions.value = {}; refreshing.value = true
  const fail = async () => { refreshing.value = false; if (failure.code === 'funding_work_version_conflict') await staleSource() }
  const first = await computePreview()
  if (first === 'left') return
@@ -331,7 +335,10 @@ async function confirmSource() {
  if (!body || !previewReady.value) return
  const ok = await run(() => d ? api.update(props.supplier, period.value, d.id, { ...body, expected_version: d.row_version, reason: reason.value, preview_hash: preview.value!.preview_hash, ...decisionBody() })
   : api.create(props.supplier, period.value, body), data => applied(data, t('nonprofitFunding.work.saved')))
- if (!ok && d && ['funding_work_version_conflict', 'funding_work_review_links', 'funding_work_review_exceptions'].includes(failure.code || '')) await refreshPreview()
+ if (ok || !d) return
+ // Změna podkladů se může ohlásit i jiným kódem než konfliktem, proto se před dalším potvrzením vždy počítá znovu.
+ previewedWith.value = ''
+ if (['funding_work_version_conflict', 'funding_work_review_links', 'funding_work_review_exceptions'].includes(failure.code || '')) await refreshPreview()
 }
 
 // Ruční částka dokladu u zdroje z dimenzí
@@ -342,7 +349,12 @@ const manualFacts = computed(() => {
  const fields = [['net', 'net_cents'], ['byDimensions', 'dimension_cents'], ['claimedSoFar', 'claimed_cents'], ['actionSoFar', 'action_cents'], ['unresolvedSoFar', 'unresolved_cents']] as const
  const line = dialog.value?.kind === 'manual' ? dialog.value.line : null
  // U řádku, ke kterému server podklady dokladu neposlal, čistý náklad dokladu neznáme.
- return now ? fields.filter(([label, key]) => label === 'unresolvedSoFar' ? !!before && before[key] !== now[key] : label !== 'net' || !line || !!line.manual || !!before).map(([label, key]) => ({ label, cents: now[key], before: before && before[key] !== now[key] ? before[key] : null })) : []
+ return now ? fields.filter(([label, key]) => label === 'unresolvedSoFar' ? !!before && before[key] !== now[key] : label !== 'net' || !line || !!line.manual).map(([label, key]) => ({ label, cents: now[key], before: before && before[key] !== now[key] ? before[key] : null })) : []
+})
+/** Uložené náklady akce, které mezitím změnil někdo jiný; ve výsledné částce to vidět být nemusí. */
+const manualOtherAction = computed(() => {
+ const before = manualBefore.value, now = manualNow.value?.exception?.action_cents ?? null
+ return !before || now === (before.exception?.action_cents ?? null) ? '' : now === null ? t('nonprofitFunding.dim.otherActionNone') : t('nonprofitFunding.dim.otherAction', { amount: money(now) })
 })
 /** Uložený důvod, který mezitím změnil někdo jiný; dalším uložením by se přepsal. */
 const manualOtherReason = computed(() => { const before = manualBefore.value, now = manualNow.value?.exception?.reason || ''; return before && now !== (before.exception?.reason || '') ? now || '—' : '' })
@@ -387,7 +399,7 @@ async function saveManual() {
  if (failure.code !== 'funding_work_version_conflict') return
  // Doklad se mezitím změnil: okno dostane nové údaje z odpovědi, zadané hodnoty zůstanou.
  error.value = t('nonprofitFunding.dim.documentChanged')
- if (failure.current) { const before = manualBefore.value || manualNow.value; manualBase(failure.current); manualBefore.value = before }
+ if (failure.current) { const before = manualBefore.value || manualNow.value; manualBase(failure.current); if (d.group || d.line?.manual || manualBefore.value) manualBefore.value = before }
  if (await loadCosts() && dialog.value === d && d.group) {
   const group = detail.value?.groups?.find(g => g.key === d.group!.key)
   if (group) dialog.value = { kind: 'manual', group, line: null }
@@ -793,7 +805,7 @@ defineExpose({ reload })
 
     <div v-else-if="dialog.kind === 'source' && form" class="grid gap-3 sm:grid-cols-2">
      <label :class="formLabel">{{ t('nonprofitFunding.providerSearch') }}<span class="flex gap-2"><input v-model="providerSearch" :class="input" data-field="provider-search" @keydown.enter.prevent="loadChoices" /><button type="button" :class="btnOutlineSm('neutral')" @click="loadChoices"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.search" /></svg>{{ t('nonprofitFunding.search') }}</button></span></label>
-     <label :class="formLabel">{{ t('nonprofitFunding.provider') }}<select v-model.number="form.provider_id" :class="input" data-field="provider"><option :value="0">{{ t('nonprofitFunding.choose') }}</option><option v-if="editingSource && !choices?.providers.some(p => p.id === form!.provider_id)" :value="form.provider_id">{{ detail?.source.provider_label }}</option><option v-for="p in choices?.providers || []" :key="p.id" :value="p.id">{{ p.label }}</option></select><span v-if="choices?.providers_more" class="text-xs text-neutral-500">{{ t('nonprofitFunding.narrowSearch') }}</span></label>
+     <label :class="formLabel">{{ t('nonprofitFunding.provider') }}<select v-model.number="form.provider_id" :class="input" data-field="provider"><option :value="0">{{ t('nonprofitFunding.choose') }}</option><option v-if="form.provider_id && !choices?.providers.some(p => p.id === form!.provider_id)" :value="form.provider_id">{{ providerLabel }}</option><option v-for="p in choices?.providers || []" :key="p.id" :value="p.id">{{ p.label }}</option></select><span v-if="choices?.providers_more" class="text-xs text-neutral-500">{{ t('nonprofitFunding.narrowSearch') }}</span></label>
      <label :class="formLabel">{{ t('nonprofitFunding.name') }}<input v-model="form.title" :class="input" maxlength="255" data-field="title" /></label>
      <label :class="formLabel">{{ t('nonprofitFunding.work.kind') }}<select v-model="form.kind" :class="input" data-field="kind"><option v-for="k in kinds" :key="k" :value="k">{{ t(`nonprofitFunding.kind_${k}`) }}</option></select></label>
      <label :class="formLabel">{{ t('nonprofitFunding.work.contract') }}<input v-model="form.contract_ref" :class="input" maxlength="100" data-field="contract" /></label>
@@ -834,7 +846,7 @@ defineExpose({ reload })
      <p v-if="manualOpen > 0" class="rounded-lg border border-warning-500/30 bg-warning-50 p-3 text-sm text-warning-700" data-section="manual-unresolved">{{ t('nonprofitFunding.dim.unresolvedHelp', { amount: money(-manualOpen) }) }}</p>
      <div class="grid gap-3 sm:grid-cols-2">
       <label :class="formLabel">{{ t('nonprofitFunding.dim.funded') }}<input v-model="amount" inputmode="decimal" :class="input" data-field="amount" /><span v-if="manualMax !== null" class="text-xs" :class="(fundingCentsOrZero(amount) ?? 0) > manualMax ? 'text-danger-600' : 'text-neutral-500'" data-field="manual-max">{{ t('nonprofitFunding.dim.max', { amount: money(manualMax) }) }}</span></label>
-      <label :class="formLabel">{{ t('nonprofitFunding.dim.action') }}<input v-model="actionAmount" inputmode="decimal" :class="input" :required="actionRequired" data-field="action-amount" /><span v-if="actionTooLow" class="text-xs text-danger-600" data-field="action-error">{{ t('nonprofitFunding.dim.actionTooLow') }}</span><span v-else class="text-xs" :class="actionRequired ? 'text-warning-700' : 'text-neutral-500'">{{ t(actionRequired ? 'nonprofitFunding.dim.actionRequired' : 'nonprofitFunding.dim.actionOptional') }}</span></label>
+      <label :class="formLabel">{{ t('nonprofitFunding.dim.action') }}<input v-model="actionAmount" inputmode="decimal" :class="input" :required="actionRequired" data-field="action-amount" /><span v-if="actionTooLow" class="text-xs text-danger-600" data-field="action-error">{{ t('nonprofitFunding.dim.actionTooLow') }}</span><span v-else class="text-xs" :class="actionRequired ? 'text-warning-700' : 'text-neutral-500'">{{ t(actionRequired ? 'nonprofitFunding.dim.actionRequired' : 'nonprofitFunding.dim.actionOptional') }}</span><span v-if="manualOtherAction" class="block text-xs text-warning-700" data-field="other-action">{{ manualOtherAction }}</span></label>
      </div>
      <p v-if="fundingCentsOrZero(amount) === 0" class="text-sm text-neutral-600" data-section="manual-zero">{{ t('nonprofitFunding.dim.zeroHelp') }}</p>
      <label :class="formLabel">{{ t('nonprofitFunding.reason') }}<input v-model="note" :class="input" maxlength="500" data-field="manual-reason" /><span v-if="manualOtherReason" class="text-xs text-warning-700" data-field="other-reason">{{ t('nonprofitFunding.dim.otherReason', { reason: manualOtherReason }) }}</span></label>

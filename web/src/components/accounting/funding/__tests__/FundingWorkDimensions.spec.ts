@@ -436,7 +436,69 @@ describe('Funding source with costs from dimensions (#403)', () => {
   const w = await opened(); await editing(w)
   api.preview.mockRejectedValue(failure('funding_work_version_conflict')); api.detail.mockRejectedValueOnce(failure('synthetic_network'))
   await click(w, 'save')
-  expect(w.get('[data-section="work-error"]').text()).toBe('Synthetic synthetic_network')
+  expect(w.get('[data-section="work-error"]').text()).toBe(cs.nonprofitFunding.work.staleNotLoaded)
+ })
+
+ it('a preview can be confirmed only after the last calculation succeeded', async () => {
+  const w = await opened(); await editing(w)
+  const blocked = () => [w.get('[data-action="save"]').attributes('disabled') !== undefined, w.find('[data-action="retry-preview"]').exists()]
+  api.preview.mockResolvedValue(preview({ exceptions: [lost(1)] }))
+  await click(w, 'save')
+  const choose = async (d: string) => { await w.get(`[data-exception="1"] [data-decision="${d}"]`).trigger('change'); await flushPromises() }
+  await choose('remove')
+  expect(blocked()).toEqual([false, false])
+  api.preview.mockRejectedValueOnce(failure('funding_work_review_links', { document_key: 'purchase_invoice:1' })).mockRejectedValueOnce(failure('funding_work_busy'))
+  await choose('keep'); await choose('remove')
+  expect(blocked()).toEqual([true, true])
+  await click(w, 'retry-preview')
+  expect(blocked()).toEqual([false, false])
+  api.update.mockRejectedValueOnce(failure('funding_work_capacity_exceeded'))
+  await click(w, 'save')
+  expect(blocked()).toEqual([true, true])
+ })
+
+ it('a source without conditions is saved directly against the version it was opened with', async () => {
+  const own = { ...source, conditions: { action: [], funded: [] } }
+  const w = await opened([group()], { source: own })
+  api.detail.mockResolvedValue(detail([group()], { source: own })); await w.vm.$nextTick()
+  const late = deferred<FundingWorkDetail>(); api.detail.mockReturnValueOnce(late.promise)
+  const reload = (w.vm as unknown as { reload: () => Promise<void> }).reload()
+  await flushPromises()
+  late.resolve(detail([group()], { source: own })); await reload; await flushPromises()
+  await editing(w)
+  api.detail.mockResolvedValue(detail([group()], { source: { ...own, row_version: 5 } }))
+  await (w.vm as unknown as { reload: () => Promise<void> }).reload(); await flushPromises()
+  api.update.mockResolvedValue(quick())
+  await w.get('[data-field="reason"]').setValue('Synthetic'); await click(w, 'save')
+  expect(api.preview).not.toHaveBeenCalled()
+  expect(api.update.mock.calls[0]![3].expected_version).toBe(4)
+ })
+
+ it('the chosen provider keeps its name when the search leaves it out', async () => {
+  const all = { providers: [{ id: 21, label: 'Synthetic provider' }, { id: 22, label: 'Synthetic chosen' }], providers_more: false, activities: [], accounts: [], confirmed_sources: [] }
+  api.choices.mockResolvedValueOnce(all).mockResolvedValue({ ...all, providers: [{ id: 23, label: 'Synthetic found' }] })
+  const w = await opened(); await editing(w)
+  await w.get('[data-field="provider"]').setValue('22')
+  await w.get('[data-field="provider-search"]').trigger('keydown', { key: 'Enter' }); await flushPromises()
+  const select = w.get('[data-field="provider"]').element as HTMLSelectElement
+  expect([select.value, select.selectedOptions[0]!.text]).toEqual(['22', 'Synthetic chosen'])
+ })
+
+ it('names changed saved project costs and invents no previous amounts for a line without document data', async () => {
+  const g = group({ net_cents: 100000, claimed_cents: 80000, action_cents: 80000 }), w = await opened([g])
+  await w.get('[data-section="work-groups"] [data-action="manual"]').trigger('click')
+  const current = { net_cents: g.net_cents, dimension_cents: g.dimension_cents, claimed_cents: 80000, action_cents: 80000, available_cents: 100000, unresolved_cents: 0, exception: { id: 3, amount_cents: 80000, action_cents: 80000, unresolved_cents: 0, reason: 'Synthetic', row_version: 1 } }
+  api.saveManual.mockRejectedValue(failure('funding_work_version_conflict', { unresolved_cents: 0, current }))
+  await click(w, 'save')
+  expect(w.get('[data-field="other-action"]').text()).toContain('800,00')
+  await click(w, 'save')
+  expect(w.get('[data-field="other-reason"]').text()).toContain('Synthetic')
+  const other = await opened([])
+  api.costCandidates.mockResolvedValue({ rows: [line(99)], more: false, next: null, searched_to: null })
+  await click(other, 'add-costs'); await click(other, 'pick-line'); await click(other, 'save')
+  expect(other.get('[data-section="dialog-error"]').text()).toBe(cs.nonprofitFunding.dim.documentChanged)
+  expect(other.find('[data-field="fact-before"]').exists()).toBe(false)
+  expect(other.find('[data-field="other-action"]').exists()).toBe(false)
  })
 
  it('asks before an edited window is thrown away, an untouched one closes at once', async () => {
