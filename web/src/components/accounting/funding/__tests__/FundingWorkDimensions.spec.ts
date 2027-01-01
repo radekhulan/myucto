@@ -479,6 +479,34 @@ describe('Funding source with costs from dimensions (#403)', () => {
   await (w.vm as unknown as { reload: () => Promise<void> }).reload(); await flushPromises()
   late.resolve(quick()); await flushPromises()
   expect(w.get('[data-section="work-error"]').text()).toBe(cs.nonprofitFunding.work.stale)
+  // Ani návrat až po načtení; zprávu zavře teprve další krok uživatele.
+  await (w.vm as unknown as { reload: () => Promise<void> }).reload(); await flushPromises()
+  expect(w.get('[data-section="work-error"]').text()).toBe(cs.nonprofitFunding.work.stale)
+  await editing(w)
+  expect(w.find('[data-section="dialog-error"]').exists()).toBe(false)
+ })
+
+ it('a changed manual amount keeps its message when the user returns to the page', async () => {
+  const w = await opened()
+  await w.get('[data-section="work-groups"] [data-action="manual"]').trigger('click')
+  await w.get('[data-field="amount"]').setValue('400')
+  api.saveManual.mockRejectedValueOnce(failure('funding_work_version_conflict', { unresolved_cents: 0 }))
+  await click(w, 'save')
+  await (w.vm as unknown as { reload: () => Promise<void> }).reload(); await flushPromises()
+  expect(w.get('[data-section="dialog-error"]').text()).toBe(cs.nonprofitFunding.dim.documentChanged)
+ })
+
+ it('data refused while saving are loaded after the unsuccessful window is closed', async () => {
+  const w = mounted(); await flushPromises(); await click(w, 'new')
+  await w.get('[data-field="provider"]').setValue('21'); await w.get('[data-field="title"]').setValue('Synthetic new'); await w.get('[data-field="budget"]').setValue('600')
+  const late = deferred<FundingWorkDetail>(); api.create.mockReturnValueOnce(late.promise)
+  await click(w, 'save')
+  await (w.vm as unknown as { reload: () => Promise<void> }).reload()
+  late.reject(failure('synthetic_refused')); await flushPromises()
+  expect(w.get('[data-section="dialog-error"]').text()).toBe('Synthetic synthetic_refused')
+  expect(api.overview).toHaveBeenCalledTimes(1)
+  confirmDiscard.mockResolvedValueOnce(true); await click(w, 'close')
+  expect(api.overview).toHaveBeenCalledTimes(2)
  })
 
  it('no other request overtakes a running save', async () => {
