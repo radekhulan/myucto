@@ -55,7 +55,7 @@ const card = 'rounded-lg border border-neutral-200 bg-surface shadow-sm'
 const cardTitle = 'px-5 pb-2 pt-4 text-sm font-semibold uppercase tracking-wide text-neutral-500'
 const th = 'whitespace-nowrap px-4 py-2 text-left font-medium'
 const thRight = 'whitespace-nowrap px-4 py-2 text-right font-medium'
-interface ApiFailure { code?: string; message?: string; unresolved_cents?: number; capacity_cents?: number; line_capacity_cents?: number; current?: FundingWorkManualState; document_key?: string; account_id?: number }
+interface ApiFailure { code?: string; message?: string; unresolved_cents?: number; capacity_cents?: number; current?: FundingWorkManualState; document_key?: string; account_id?: number }
 /** Poslední chyba serveru i s údaji, podle kterých se dialog rozhoduje dál. */
 let failure: ApiFailure = {}
 function message(e: unknown) {
@@ -396,8 +396,8 @@ const manualOtherReason = computed(() => { const before = manualBefore.value, no
 const actionAmount = ref(''), manualOpen = ref(0), manualMax = ref<number | null>(null), manualNow = ref<ManualFacts | null>(null), manualBefore = ref<ManualFacts | null>(null), manualVersion = ref<number | null>(null)
 /** Řádek z nabídky, ke kterému server podklady dokladu neposlal: částky okna jsou do odpovědi serveru jen odhad. */
 const manualGuessed = ref(false)
-/** Částka předvyplněná u řádku z nabídky; dokud ji uživatel nezmění, po změně dokladu se spočítá znovu. */
-let manualFilled: string | null = null
+/** Částka u řádku z nabídky se po změně dokladu vyprázdnila. */
+const manualCleared = ref(false)
 const manualCode = computed(() => dialog.value?.kind === 'manual' ? dialog.value.group?.account_code || dialog.value.line?.account_code || '' : '')
 /** Podíl by se bez nákladů akce počítal z nejisté částky. */
 const actionRequired = computed(() => {
@@ -413,19 +413,21 @@ function manualBase(now: FundingWorkManualState) { manualOpen.value = now.unreso
 /** Předvyplní se jen částka, která jde uložit a dosavadní hrazené nesníží; jinak ji musí zadat uživatel. */
 function manualOffer(now: FundingWorkManualState, cents: number) { return now.claimed_cents > now.available_cents ? '' : amountText(Math.min(now.available_cents, Math.max(0, cents))) }
 function openManual(group: FundingWorkGroup) {
- manualGuessed.value = false; manualFilled = null
+ manualGuessed.value = false
  const x = group.exception, now = { net_cents: group.net_cents, dimension_cents: group.dimension_cents, claimed_cents: group.claimed_cents, action_cents: group.action_cents, available_cents: Math.max(0, group.net_cents), unresolved_cents: group.unresolved_cents, exception: x }
  manualBase(now)
  amount.value = x ? amountText(x.amount_cents) : manualOffer(now, group.claimed_cents); actionAmount.value = x?.action_cents != null ? amountText(x.action_cents) : ''; note.value = x?.reason || ''
  dialog.value = { kind: 'manual', group, line: null }
 }
-/** Ruční částka nahradí všechno, co zdroj z dokladu a účtu hradí, proto se volná část řádku k dosavadní částce přičte. */
-function fillManualLine(now: FundingWorkManualState, line: FundingWorkCandidate) { amount.value = manualFilled = manualOffer(now, Math.max(0, now.claimed_cents) + (line.capacity_cents ?? line.amount_cents)) }
+/**
+ * Ruční částka nahradí všechno, co zdroj z dokladu a účtu hradí, a nejde z ní poznat, které řádky obsahuje. Částku proto zadá uživatel,
+ * volná část vybraného řádku se k hrazenému nepřičítá.
+ */
 function openManualLine(line: FundingWorkCandidate) {
  stopOffer(); manualGuessed.value = !line.manual
  const now = line.manual || { net_cents: line.amount_cents, dimension_cents: 0, claimed_cents: 0, action_cents: 0, available_cents: line.amount_cents, unresolved_cents: 0, exception: null }, x = now.exception
  manualBase(now)
- fillManualLine(now, line); actionAmount.value = x?.action_cents != null ? amountText(x.action_cents) : ''; note.value = x?.reason || ''
+ amount.value = ''; manualCleared.value = false; actionAmount.value = x?.action_cents != null ? amountText(x.action_cents) : ''; note.value = x?.reason || ''
  dialog.value = { kind: 'manual', group: null, line }
 }
 /** S čím se nové údaje porovnají. Odhad u řádku bez podkladů nahradí první skutečné částky ze serveru. */
@@ -444,15 +446,10 @@ async function saveManual() {
  if (failure.capacity_cents !== undefined) manualMax.value = failure.capacity_cents
  if (failure.unresolved_cents !== undefined) manualOpen.value = failure.unresolved_cents
  if (failure.code !== 'funding_work_version_conflict') return
- // Doklad se mezitím změnil: okno dostane nové údaje z odpovědi, zadané hodnoty zůstanou, předvyplněná částka se spočítá znovu nebo vyprázdní.
+ // Doklad se mezitím změnil: okno dostane nové údaje z odpovědi, zadané hodnoty zůstanou, jen u řádku z nabídky se částka vyprázdní.
  error.value = ''; conflict.value = t('nonprofitFunding.dim.documentChanged')
- if (failure.current) { const seen = manualNow.value?.exception, now = failure.current, before = manualPrevious(); manualBase(now); manualBefore.value = before; if (d.line && failure.line_capacity_cents !== undefined && amount.value === manualFilled) {
-   // Ruční částka patří celému účtu dokladu. Nejde z ní poznat, zda už vybraný řádek obsahuje, proto částku musí zadat uživatel.
-   const manualChanged = !!now.exception && (now.exception.id !== seen?.id || now.exception.row_version !== seen?.row_version)
-   if (manualChanged) { amount.value = ''; manualFilled = null }
-   else fillManualLine(now, { ...d.line, capacity_cents: failure.line_capacity_cents })
-   conflict.value = t(manualChanged ? 'nonprofitFunding.dim.documentChangedManual' : 'nonprofitFunding.dim.documentChangedAmount')
-  } }
+ if (failure.current) { const before = manualPrevious(); manualBase(failure.current); manualBefore.value = before }
+ if (d.line) { amount.value = ''; manualCleared.value = true }
  if (await loadCosts() && dialog.value === d && d.group) {
   const group = detail.value?.groups?.find(g => g.key === d.group!.key)
   if (group) dialog.value = { kind: 'manual', group, line: null }
@@ -899,7 +896,7 @@ defineExpose({ reload })
      </dl>
      <p v-if="manualOpen > 0" class="rounded-lg border border-warning-500/30 bg-warning-50 p-3 text-sm text-warning-700" data-section="manual-unresolved">{{ t('nonprofitFunding.dim.unresolvedHelp', { amount: money(-manualOpen) }) }}</p>
      <div class="grid gap-3 sm:grid-cols-2">
-      <label :class="formLabel">{{ t('nonprofitFunding.dim.funded') }}<input v-model="amount" inputmode="decimal" :class="input" data-field="amount" /><span v-if="manualMax !== null" class="text-xs" :class="(fundingCentsOrZero(amount) ?? 0) > manualMax ? 'text-danger-600' : 'text-neutral-500'" data-field="manual-max">{{ t('nonprofitFunding.dim.max', { amount: money(manualMax) }) }}</span></label>
+      <label :class="formLabel">{{ t('nonprofitFunding.dim.funded') }}<input v-model="amount" inputmode="decimal" :class="input" data-field="amount" /><span v-if="manualMax !== null" class="text-xs" :class="(fundingCentsOrZero(amount) ?? 0) > manualMax ? 'text-danger-600' : 'text-neutral-500'" data-field="manual-max">{{ t('nonprofitFunding.dim.max', { amount: money(manualMax) }) }}</span><span v-if="dialog.line" class="block text-xs" :class="manualCleared ? 'text-warning-700' : 'text-neutral-500'" data-field="manual-total">{{ t(manualCleared ? 'nonprofitFunding.dim.totalAgain' : 'nonprofitFunding.dim.totalHelp') }}</span></label>
       <label :class="formLabel">{{ t('nonprofitFunding.dim.action') }}<input v-model="actionAmount" inputmode="decimal" :class="input" :required="actionRequired" data-field="action-amount" /><span v-if="actionTooLow" class="text-xs text-danger-600" data-field="action-error">{{ t('nonprofitFunding.dim.actionTooLow') }}</span><span v-else class="text-xs" :class="actionRequired ? 'text-warning-700' : 'text-neutral-500'">{{ t(actionRequired ? 'nonprofitFunding.dim.actionRequired' : 'nonprofitFunding.dim.actionOptional') }}</span><span v-if="manualOtherAction" class="block text-xs text-warning-700" data-field="other-action">{{ manualOtherAction }}</span></label>
      </div>
      <p v-if="fundingCentsOrZero(amount) === 0" class="text-sm text-neutral-600" data-section="manual-zero">{{ t('nonprofitFunding.dim.zeroHelp') }}</p>

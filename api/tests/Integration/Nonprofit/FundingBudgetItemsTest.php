@@ -172,42 +172,6 @@ final class FundingBudgetItemsTest extends TestCase
         self::assertSame($result, $this->linked($source));
     }
 
-    /** Konflikt ruční částky z nabídky vrátí i volnou část řádku: co už zdroj z řádku hradí, v ní není. */
-    public function testConflictReturnsFreePartOfTheLine(): void
-    {
-        [, , [$first, $second]] = $this->bill([['501', 600], ['501', 400]]);
-        $source = $this->grant(['A']);
-        $this->allocate($this->plain(), $second, 50);
-        $input = ['amount_cents' => 60000, 'action_cents' => null, 'unresolved_cents' => 0, 'seen_claimed_cents' => 0, 'seen_action_cents' => 0, 'reason' => null, 'expected_version' => null];
-        $save = fn(int $line) => $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line] + $input, $this->actor);
-        $offer = fn(): array => array_column($this->work->costCandidates($this->supplier, $this->periods[2026], $source, '', 1)['rows'], 'capacity_cents', 'id');
-        self::assertSame([$first => 60000, $second => 35000], $offer());
-        // Doklad, který žádný zdroj z dimenzí nečerpá: od řádku se odečte jen přiřazená částka.
-        $this->expectError(fn() => $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $second, 'seen_claimed_cents' => 100] + $input, $this->actor), 'funding_work_version_conflict', ['line_capacity_cents' => 35000]);
-        $this->dimensions($first, ['A']);
-        self::assertSame([$second => 35000], $offer());
-        $this->expectError(fn() => $save($first), 'funding_work_version_conflict', ['line_capacity_cents' => 0]);
-        $this->expectError(fn() => $save($second), 'funding_work_version_conflict', ['line_capacity_cents' => 35000]);
-    }
-
-    /** Ruční částka patří účtu dokladu, ne řádku: volná část řádku ji neodečítá, konflikt proto vždy vrátí i ji samotnou. */
-    public function testConflictReturnsManualAmountSavedMeanwhile(): void
-    {
-        [, , [$first, $second]] = $this->bill([['501', 600], ['501', 400]]);
-        $source = $this->grant(['A']);
-        $input = ['line_id' => $first, 'amount_cents' => 60000, 'action_cents' => null, 'unresolved_cents' => 0, 'seen_claimed_cents' => 0, 'seen_action_cents' => 0, 'reason' => null, 'expected_version' => null];
-        foreach ([[$first, 600, 40000], [$first, 300, 60000], [$second, 400, 60000]] as $i => [$line, $amount, $free]) {
-            $this->exception($source, $line, $amount, version: $i ?: null);
-            try {
-                $this->work->saveException($this->supplier, $this->periods[2026], $source, $input, $this->actor);
-                self::fail('Očekáván konflikt.');
-            } catch (FundingWorkException $e) {
-                self::assertSame(['funding_work_version_conflict', $free, $amount * 100, $amount * 100, $i + 1],
-                    [$e->errorCode, $e->extra['line_capacity_cents'], $e->extra['current']['claimed_cents'], $e->extra['current']['exception']['amount_cents'], $e->extra['current']['exception']['row_version']]);
-            }
-        }
-    }
-
     /** Náhled nového zdroje s položkami a výnosem ukáže totéž, co uložený zdroj. */
     public function testPreviewOfNewSourceMatchesCreatedOne(): void
     {
