@@ -17,7 +17,9 @@ final readonly class J6TakeoverCosts
      * @param array<int,int> $outside krytí mimo J6 i s přímým krytím v zápisu
      * @param array<int,int> $modules krytí mimo J6 bez přímého; to má strop dokladu zvlášť
      */
-    public function __construct(private CostCorrections $corrections, private array $rows, private array $decided, private array $released, private array $outside, private array $modules) {}
+    public function __construct(private CostCorrections $corrections, private array $rows, private array $decided, private array $released, private array $outside, private array $modules,
+        /** Složení fondů podle skupiny a činnosti: faktura o stovkách řádků by ho jinak počítala pro každý řádek znovu. */
+        private \ArrayObject $pools = new \ArrayObject()) {}
 
     public function group(int $line): ?string
     {
@@ -119,6 +121,8 @@ final readonly class J6TakeoverCosts
         $state = $this->corrections->of($line);
         if ($state['required'] === [] && $state['original'] === null) return null;
         $activity = $this->rows[$line]['activity_kind_id'] ?? null;
+        $key = $state['group'] . '|' . $activity;
+        if ($this->valid($line) && isset($this->pools[$key])) return $this->pools[$key];
         $costs = array_values(array_filter($this->corrections->limits($state['group'])[0]['costs'],
             fn (int $id): bool => $this->valid($id) && ($this->rows[$id]['activity_kind_id'] ?? null) === $activity));
         $corrections = $state['required'];
@@ -127,7 +131,9 @@ final readonly class J6TakeoverCosts
         sort($costs);
         $corrections = array_values(array_unique(array_diff($corrections, $costs)));
         sort($corrections);
-        return [...$costs, ...$corrections];
+        $pool = [...$costs, ...$corrections];
+        if ($this->valid($line)) $this->pools[$key] = $pool;
+        return $pool;
     }
 
     /**

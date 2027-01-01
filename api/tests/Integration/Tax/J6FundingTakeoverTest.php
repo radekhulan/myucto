@@ -490,6 +490,149 @@ final class J6FundingTakeoverTest extends TestCase
         self::assertSame($before, [$this->stored(), $this->revision()]);
     }
 
+    /** Ve společném fondu dvou zdrojů nejde poznat, čí vazba je: zdroj mimo výběr by se smazal a vazby na tentýž náklad přepsaly. */
+    public function testPoolSharedByTwoSourcesIsStopped(): void
+    {
+        [$cost] = $this->post([['518', 10000]], $this->purchase());
+        $sources = $incomes = [];
+        foreach ([6000, 4000] as $amount) {
+            $sources[] = $source = $this->source([], false);
+            $this->work()->allocate($this->supplier, $this->period, $source, [['line_id' => $cost, 'amount_cents' => $amount * 100]], $this->actor);
+            $incomes[] = $this->grant($source, $amount);
+        }
+        self::assertSame([], $this->blocks($this->plan($sources)));
+        $this->enterPool('revenue|line:' . $incomes[0], $this->ids($incomes));
+        $this->enterLinks($incomes[0], [$cost => 600000]);
+        $before = $this->stored();
+        $choices = ['sources' => [$sources[1] => 'use']];
+        $plan = $this->compute([$sources[1]], $choices);
+        self::assertSame([['incomes_shared', null]], $this->blocks($plan));
+        $this->ok($this->takeover($plan, $choices));
+        self::assertSame($before, $this->stored());
+        self::assertSame([['incomes_shared', null], ['incomes_shared', null]], $this->blocks($this->compute($sources)));
+    }
+
+    /** Zastavený zdroj nechá v konceptu původní částku; ostatním zdrojům ubírá ona, ne nižší čerpání. */
+    public function testStoppedSourceKeepsItsDraftAmountInCoverage(): void
+    {
+        [$shared] = $this->post([['518', 10000, 'A']], $this->purchase());
+        [$covered] = $this->post([['518', 10000, 'A']], $this->purchase());
+        $this->release($covered, 7000);
+        $first = $this->source();
+        $this->work()->saveException($this->supplier, $this->period, $first, ['line_id' => $shared, 'unresolved_cents' => 0, 'seen_claimed_cents' => 1000000, 'seen_action_cents' => 1000000,
+            'amount_cents' => 500000, 'action_cents' => null, 'reason' => 'Synthetic reason', 'expected_version' => null], $this->actor);
+        $income = $this->grant($first, 15000);
+        $second = $this->source([], false);
+        $this->work()->allocate($this->supplier, $this->period, $second, [['line_id' => $shared, 'amount_cents' => 400000]], $this->actor);
+        $this->grant($second, 4000);
+        $this->plan([$first, $second]);
+        $this->enterLinks($income, [$shared => 900000]);
+        $plan = $this->compute([$first, $second], ['sources' => [$first => 'use']]);
+        self::assertSame([['line_overcovered', null]], $this->blocks($plan));
+        self::assertSame([['key' => 'line:' . $shared, 'cents' => 400000, 'reason' => 'line_overcovered', 'free_cents' => 100000]], $plan['sources'][1]['skipped']);
+        self::assertSame([], $plan['sources'][1]['links']);
+    }
+
+    /** Vynechaná vazba uvolní přijatou částku ostatním; zůstává-li v konceptu, z přijaté částky naopak ubírá. */
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testSkippedLinkChangesShareOfOthers(bool $drafted): void
+    {
+        [$free] = $this->post([['518', 30000]], $this->purchase());
+        [$covered] = $this->post([['518', 30000]], $this->purchase());
+        $this->release($covered, 30000);
+        $source = $this->source([], false);
+        $this->work()->allocate($this->supplier, $this->period, $source, [['line_id' => $free, 'amount_cents' => 3000000], ['line_id' => $covered, 'amount_cents' => 3000000]], $this->actor);
+        $income = $this->grant($source, 30000);
+        $plan = $this->plan([$source]);
+        if (!$drafted) {
+            $this->assertLinks([$free => 3000000], $plan);
+            return;
+        }
+        $this->enterLinks($income, [$covered => 2000000]);
+        self::assertSame([['reason' => 'source_exceeded', 'cents' => 5000000, 'free_cents' => 3000000]], $this->compute([$source])['sources'][0]['blocks']);
+    }
+
+    /** Vazba ke kontrole čerpání nezmizela: v konceptu zůstane i s volbou Použít čerpání pro celý zdroj. */
+    public function testReviewedLinkStaysInDraft(): void
+    {
+        [$first] = $this->post([['518', 20000]], $this->purchase());
+        [$second] = $this->post([['501', 20000]], $this->purchase());
+        $source = $this->source([], false);
+        $this->work()->allocate($this->supplier, $this->period, $source, [['line_id' => $first, 'amount_cents' => 2000000], ['line_id' => $second, 'amount_cents' => 1000000]], $this->actor);
+        $this->work()->update($this->supplier, $this->period, $source, $this->input(['account_prefixes' => ['518']], false), $this->work()->detail($this->supplier, $this->period, $source, costs: false)['source']['row_version'], 'Synthetic change', $this->actor);
+        $income = $this->grant($source, 50000);
+        $this->plan([$source]);
+        $this->enterLinks($income, [$second => 1000000]);
+        $choices = ['sources' => [$source => 'use']];
+        $this->ok($this->takeover($this->compute([$source], $choices), $choices));
+        self::assertEqualsCanonicalizing(['line:' . $income . '|line:' . $first => 2000000, 'line:' . $income . '|line:' . $second => 1000000], $this->stored()['links']);
+    }
+
+    /** Zdroj jen s výnosem a vratkou dostane fond i s dokladem, jinak by vratka zastavila financování celého konceptu. */
+    public function testPoolWithoutCostsHasEvidence(): void
+    {
+        $source = $this->source();
+        $income = $this->grant($source, 60000);
+        $this->grant($source, -13000);
+        $this->ok($this->takeover($this->plan([$source])));
+        $payload = json_decode((string) $this->pdo->query("SELECT payload_json FROM nonprofit_tax_draft_funding_pools WHERE draft_id={$this->draft['id']} AND anchor='line:{$income}'")->fetchColumn(), true);
+        self::assertStringStartsWith('Průběžné čerpání: Synthetic grant, smlouva SYN-1, stav k ', $payload['evidence']);
+    }
+
+    /** Rozdělení opravy na řádky faktury je návrh programu: mění-li základ daně, náhled to řekne, i když dotace stačí na všechno. */
+    #[\PHPUnit\Framework\Attributes\TestWith([500000, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([1000000, false])]
+    public function testSplitOfCorrectionTellsItAffectsTaxBase(int $deductible, bool $affects): void
+    {
+        $invoice = $this->purchase();
+        [, $second] = $this->post([['518', 10000, 'A'], ['518', 10000, 'A']], $invoice);
+        $this->post([['518', -4000, 'A']], $this->purchase($invoice));
+        $source = $this->source();
+        $this->grant($source, 50000);
+        $plan = $this->plan([$source], [$second => $deductible]);
+        self::assertSame([[], 1600000, $affects], [$this->blocks($plan), $plan['sources'][0]['cents'], $plan['sources'][0]['affects_base']]);
+    }
+
+    /** Kotvou je výnos, na kterém stojí potvrzené posouzení, i když je v novém konceptu starší. */
+    public function testConfirmedIncomeIsAnchor(): void
+    {
+        [$cost] = $this->post([['518', 10000, 'A']], $this->purchase());
+        $source = $this->source();
+        $later = $this->grant($source, 20000, '2025-10-01');
+        $older = $this->grant($source, 5000, '2025-07-02', false);
+        $this->confirmed($this->plan([$source]));
+        $this->assign($source, $older);
+        $plan = $this->plan([$source]);
+        self::assertSame(['pools' => [], 'links' => []], $this->stored());
+        self::assertSame($later, $plan['sources'][0]['anchor']);
+        $this->assertLinks([$cost => 1000000], $plan);
+    }
+
+    /** Náhodné faktury s dobropisy: součet vazeb je na haléř částka zdroje a J6 převzetí přijme. */
+    public function testRandomCorrectedInvoicesAreAccepted(): void
+    {
+        mt_srand(403);
+        $net = 0;
+        for ($i = 0; $i < 8; $i++) {
+            $invoice = $this->purchase();
+            $rows = [];
+            for ($n = mt_rand(1, 3); $n > 0; $n--) $rows[] = [mt_rand(0, 1) ? '518' : '501', mt_rand(1000, 9000), 'A'];
+            $this->post($rows, $invoice);
+            $net += $total = array_sum(array_column($rows, 1));
+            if (mt_rand(0, 2) === 0) continue;
+            $credit = mt_rand(1, intdiv($total, 2));
+            $this->post([[$rows[0][0], -$credit, 'A']], $this->purchase($invoice));
+            $net -= $credit;
+        }
+        $source = $this->source();
+        $received = intdiv($net * 2, 3);
+        $this->grant($source, $received);
+        $plan = $this->plan([$source]);
+        self::assertSame($received * 100, array_sum($this->links($plan)));
+        self::assertSame(200000 - $net + $received, $this->confirmed($plan));
+    }
+
     /** Převzetí smí jen ten, kdo smí koncept upravovat: přihlášená relace s právem uzavírat období, ve vlastní firmě a otevřeném období. */
     public function testRights(): void
     {

@@ -338,7 +338,7 @@ final readonly class J6PeriodFundingService
     }
 
     /** Doklady řádků, o kterých odpověď mluví. @return array<string,array{document_no:?string, description:?string}> */
-    private function entries(int $supplierId, array $items): array
+    public function entries(int $supplierId, array $items): array
     {
         $ids = [];
         foreach ($items as $item) {
