@@ -1,0 +1,138 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
+
+use MyInvoice\Service\Accounting\Funding\CostCorrections;
+use MyInvoice\Service\Nonprofit\Funding\Work\FundingShare;
+
+/** Nákladové řádky plánu převzetí ({@see J6FundingTakeover}): opravy, řádky v podkladech J6 a krytí mimo vazby konceptu. */
+final readonly class J6TakeoverCosts
+{
+    /**
+     * @param array<int,array<string,mixed>> $rows řádky podkladů J6
+     * @param array<int,int> $released čerpání modulu fondů na řádek
+     * @param array<int,int> $outside krytí mimo J6 i s přímým krytím v zápisu
+     * @param array<int,int> $modules krytí mimo J6 bez přímého; to má strop dokladu zvlášť
+     */
+    public function __construct(private CostCorrections $corrections, private array $rows, private array $released, private array $outside, private array $modules) {}
+
+    public function group(int $line): ?string
+    {
+        return $this->corrections->of($line)['group'];
+    }
+
+    public function amount(int $line): int
+    {
+        return $this->rows[$line]['amount_cents'] ?? 0;
+    }
+
+    /** @return list<int> řádky, kterými náklad vstupuje do podkladů J6 */
+    public function assessed(int $line): array
+    {
+        return $this->corrections->assessed($line);
+    }
+
+    /** Kladný náklad v podkladech J6 platný ke konci období, který ještě nepřevzala společná alokace. */
+    public function valid(int $line): bool
+    {
+        if ($this->amount($line) <= 0 || $this->rows[$line]['kind'] !== 'expense' || $this->corrections->moved($line) || $this->assessed($line) !== [$line]) return false;
+        $state = $this->corrections->of($line);
+        return !$state['reversed'] && !$state['restored'];
+    }
+
+    /** Částka řádku převzatého společnou alokací přejde na její cíle podle jejich částek. @return array<int,int> */
+    public function passed(int $line, int $cents): array
+    {
+        $targets = $this->assessed($line);
+        if ($targets === [$line]) return [$line => $cents];
+        $weights = [];
+        foreach ($targets as $target) $weights[$target] = max(0, $this->amount($target));
+        ksort($weights);
+        return FundingShare::split($cents, $weights) ?? [$line => $cents];
+    }
+
+    /**
+     * Díly zdroje na řádcích podkladů. Mají-li cíle společné alokace vlastní díl zdroje, řádek, který převzaly, se nepočítá podruhé.
+     *
+     * @param array<int,int> $shares kladné díly zdroje na řádcích deníku @return array<int,int>
+     */
+    public function own(array $shares): array
+    {
+        $out = array_filter($shares, $this->valid(...), ARRAY_FILTER_USE_KEY);
+        foreach ($shares as $line => $cents) {
+            $targets = $this->assessed($line);
+            if ($targets === [$line] || array_intersect_key($shares, array_flip($targets)) !== []) continue;
+            foreach ($this->passed($line, $cents) as $target => $part) if ($this->valid($target)) $out[$target] = ($out[$target] ?? 0) + $part;
+        }
+        return $out;
+    }
+
+    /** Proč na řádek čerpat nejde, i kdyby se částka vešla. @return ?array<string,mixed> */
+    public function unfit(int $line): ?array
+    {
+        $blocked = $this->corrections->of($line)['blocked'];
+        if ($blocked !== null) return ['reason' => 'cost_blocked', 'code' => $blocked];
+        if (!$this->valid($line)) return ['reason' => 'cost_missing'];
+        $activity = $this->rows[$line]['activity_kind_id'] ?? null;
+        foreach ($this->corrections->of($line)['required'] as $correction) {
+            if (!isset($this->rows[$correction])) return ['reason' => 'correction_missing', 'correction_line_id' => $correction];
+            if (($this->rows[$correction]['activity_kind_id'] ?? null) !== $activity) return ['reason' => 'correction_activity', 'allocated' => $this->corrections->fullyAllocated($line)];
+        }
+        return null;
+    }
+
+    /**
+     * Fond, bez kterého J6 opravený náklad odmítne: opravy a všechny platné kladné řádky dokladu v téže činnosti, první je kotva.
+     *
+     * @return ?list<int> null = náklad opravu nemá a fond nepotřebuje
+     */
+    public function pool(int $line): ?array
+    {
+        $state = $this->corrections->of($line);
+        if ($state['required'] === [] && $state['original'] === null) return null;
+        $activity = $this->rows[$line]['activity_kind_id'] ?? null;
+        $costs = array_values(array_filter($this->corrections->limits($state['group'])[0]['costs'],
+            fn (int $id): bool => $this->valid($id) && ($this->rows[$id]['activity_kind_id'] ?? null) === $activity));
+        $corrections = $state['required'];
+        foreach ($costs as $id) array_push($corrections, ...$this->corrections->of($id)['required']);
+        $corrections = array_filter($corrections, fn (int $id): bool => ($this->rows[$id]['activity_kind_id'] ?? null) === $activity);
+        sort($costs);
+        $corrections = array_values(array_unique(array_diff($corrections, $costs)));
+        sort($corrections);
+        return [...$costs, ...$corrections];
+    }
+
+    /**
+     * Řádky, na kterých by součet vazeb a ostatního krytí převýšil částku řádku, fondu oprav nebo celého dokladu.
+     *
+     * @param array<int,int> $uses řádek => součet vazeb @param list<int> $lines posuzované řádky
+     * @return array<int,array{reason:string,cents:int,free_cents:int}>
+     */
+    public function overcovered(array $uses, array $lines): array
+    {
+        $use = fn (int $line): int => ($uses[$line] ?? 0) + ($this->released[$line] ?? 0) + ($this->modules[$line] ?? 0);
+        $out = [];
+        foreach ($lines as $line) {
+            $other = ($this->released[$line] ?? 0) + ($this->outside[$line] ?? 0);
+            if ($uses[$line] + $other > $this->amount($line)) {
+                $out[$line] = ['reason' => 'line_overcovered', 'cents' => $uses[$line], 'free_cents' => max(0, $this->amount($line) - $other)];
+                continue;
+            }
+            $pool = $this->pool($line);
+            if ($pool !== null) {
+                $net = array_sum(array_map($this->amount(...), $pool));
+                $total = array_sum(array_map(fn (int $id): int => ($uses[$id] ?? 0) + ($this->released[$id] ?? 0) + ($this->outside[$id] ?? 0), $pool));
+                if ($total > $net) $out[$line] = ['reason' => 'document_overcovered', 'cents' => $uses[$line], 'free_cents' => max(0, $net - $total + $uses[$line])];
+            }
+            $state = $this->corrections->of($line);
+            if (isset($out[$line]) || !$state['corrected']) continue;
+            foreach ($this->corrections->limits($state['group']) as $limit) {
+                $total = $limit['direct_cents'] + array_sum(array_map($use, $limit['costs']));
+                if ($total > $limit['net_cents']) $out[$line] = ['reason' => 'document_overcovered', 'cents' => $uses[$line], 'free_cents' => max(0, $limit['net_cents'] - $total + $uses[$line])];
+            }
+        }
+        return $out;
+    }
+}
