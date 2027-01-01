@@ -264,7 +264,7 @@ final class ManualJournalEntryService
                     && ($alwaysNumber || !empty($this->settings->get($supplierId)['manual_doc_series']))) {
                     $meta['document_no'] = $this->nextNumber($supplierId, $entryDate);
                 }
-                $entryId = $this->posting->postDocument($supplierId, 'manual', null, $lines, $meta);
+                $entryId = $this->posting->postDocument($supplierId, 'manual', null, $lines, $meta + ['vat_free_in_lock' => true]);
                 foreach ($links as $link) {
                     $this->documentLinks->add(
                         $entryId,

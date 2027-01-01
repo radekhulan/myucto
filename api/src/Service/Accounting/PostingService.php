@@ -719,7 +719,14 @@ final class PostingService
                 && $sourceType === Vat\VatClearingService::SOURCE_TYPE
                 && !empty($meta['vat_clearing_filed_lock'])
                 && (new Vat\FiledVatClearingLock($this->db))->allows($supplierId, $entryDate);
-            if ($dateLocked && !$taxNeutralRewrite && !$closingStepInLock && !$vatClearingInLock) {
+            // Čtvrtá výjimka: zápis bez vlivu na DPH v datu, které zamklo podané DPH. Flag nastavuje
+            // ruční zápis, interní doklad a oprava data bankovního pohybu, řádky se ověří níž.
+            // Zámek nastavený ručně k jinému datu platí bez výjimky.
+            $vatFreeInLock = $dateLocked && !$taxNeutralRewrite && !$closingStepInLock && !$vatClearingInLock
+                && !empty($meta['vat_free_in_lock']) && $rewriteEntryId === null
+                && in_array($sourceType, ['manual', 'bank'], true)
+                && $this->lockedByFiledVat($supplierId, (string) $lockedUntil);
+            if ($dateLocked && !$taxNeutralRewrite && !$closingStepInLock && !$vatClearingInLock && !$vatFreeInLock) {
                 throw self::dateLockedException($entryDate, (string) $lockedUntil);
             }
 
@@ -740,6 +747,17 @@ final class PostingService
                     repost: !empty($meta['explicit_repost']),
                     carryFrom: $carryFrom === null ? null : array_map('intval', (array) $carryFrom));
                 $pairOutcome = $this->pairOutcome;
+            }
+
+            if ($vatFreeInLock) {
+                $violation = TaxNeutralReclassification::newEntryViolation(
+                    $resolved,
+                    $this->accounts->idToAccountMap($supplierId, $entryDate, true),
+                    $this->incomeTaxFiledForDate($supplierId, $entryDate),
+                );
+                if ($violation !== null) {
+                    throw self::dateLockedException($entryDate, (string) $lockedUntil, TaxNeutralReclassification::describe($violation));
+                }
             }
 
             // Přeúčtování ručními řádky přebírá aktuální stopu i ze stornovaného zdroje.
@@ -5044,14 +5062,23 @@ final class PostingService
     }
 
     /** Odmítnutí zápisu do zamčeného data; text sdílí ostrý zápis i kontrola nanečisto. */
-    public static function dateLockedException(string $entryDate, string $lockedUntil): PostingException
+    public static function dateLockedException(string $entryDate, string $lockedUntil, ?string $reason = null): PostingException
     {
         return new PostingException(
             'date_locked',
             'Datum účetního případu ' . $entryDate . ' je uzamčené k ' . $lockedUntil
                 . ' (podané daňové přiznání / ruční zámek období) — do zamčeného data nelze účtovat. '
+                . ($reason === null ? '' : 'Projde jen zápis bez vlivu na podanou daň, ale ' . $reason . '. ')
                 . 'Zámek posuňte v Měsíční kontrole tlačítkem Uzamknout k datu (smí správce nebo role s právem posunout zámek).',
         );
+    }
+
+    /** Vznikl zámek podáním DPH? Podání ho posouvá na poslední den svého období. */
+    private function lockedByFiledVat(int $supplierId, string $lockedUntil): bool
+    {
+        return (new \DateTimeImmutable($lockedUntil))->format('Y-m-t') === $lockedUntil
+            && (new \MyInvoice\Service\Vat\FiledVatPeriodLookup(new \MyInvoice\Repository\TaxSubmissionRepository($this->db)))
+                ->describe($supplierId, $lockedUntil, includeSummaryReport: true, currentRead: true) !== null;
     }
 
     private function lockedUntilForUpdate(int $supplierId): ?string

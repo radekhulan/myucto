@@ -1684,6 +1684,15 @@ rozsahu skončí chybou, že datum je zamčené. Storno zaúčtovaného zápisu,
 je zamčené, samo o sobě projde, ale protizápis se automaticky zaúčtuje k dnešnímu
 (otevřenému) datu, ne k datu originálu.
 
+**Zápis bez vlivu na DPH projde i do zamčeného data.** Zamklo-li datum podané DPH, ruční zápis
+i interní doklad se do něj zaúčtuje, pokud nemá žádný účet daní (34x). Patří sem například převod
+odměny společníka 331 → 365 nebo odpis drobného přeplatku. Stejně projde oprava data úroku podle
+bankovního výpisu. Zámek přitom zůstane, kde je. Neplatí to, když:
+
+- účetní období je v uzávěrce nebo uzavřené,
+- zámek jste nastavili ručně k datu, které s podaným DPH nesouvisí,
+- za rok je podané přiznání k dani z příjmů a zápis mění náklady nebo výnosy.
+
 **Ruční nastavení a posun.** Zámek nastavuje, posouvá dopředu i vrací zpátky
 uživatel s právem **„Spravovat období"** nebo interní role s právem **„Posunout zámek účtování
 k datu"**, které správce přidělí v editoru rolí třeba roli hlavní účetní. Slouží k tomu

@@ -12,8 +12,8 @@ return array (
   'bank.cross_currency_payment' => 
   array (
     'manual_hash' => '9ea7b8aaf8e7258c70ccf70f8e3f29790d0989d6b5e1b1b6db6e92981789bbae',
-    'runtime_hash' => 'd248f2b81d3f5571b7c60e5c5775f961b1f1dbaf8e7d41251ff2315c7163d009',
-    'review_hash' => '9c2a58071c14bbbac7fcbb3015af32ab4005047112645c4344d53d1a671fbae8',
+    'runtime_hash' => '42e25bab1cecba33586447df547a682a671ee1d9cdcdb2a22d677c9ab4650630',
+    'review_hash' => '0aa5a113db03617b2dfb96503cda6bff97be8e9b1501372ce3aa9ec43b9a61b3',
   ),
   'bank.cross_currency_own_transfer' => 
   array (

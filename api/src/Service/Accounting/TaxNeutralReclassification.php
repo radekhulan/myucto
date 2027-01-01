@@ -41,6 +41,7 @@ final class TaxNeutralReclassification
     public const AMOUNTS_CHANGED = 'amounts_changed';
     public const ACCOUNT_CLASS_CHANGED = 'account_class_changed';
     public const TAX_DEDUCTIBILITY_CHANGED = 'tax_deductibility_changed';
+    public const PROFIT_CHANGED = 'profit_changed';
 
     /** Strop haléřového dorovnání úhrady; týž jako BankPostingService::ROUNDING_TOLERANCE_CENTS. */
     public const ROUNDING_TOLERANCE_CENTS = 100;
@@ -52,6 +53,7 @@ final class TaxNeutralReclassification
         self::AMOUNTS_CHANGED           => 'oprava mění částku peněz, pohledávek nebo závazků',
         self::ACCOUNT_CLASS_CHANGED     => 'oprava přesouvá částku do jiné účtové třídy',
         self::TAX_DEDUCTIBILITY_CHANGED => 'oprava mění daňovou uznatelnost',
+        self::PROFIT_CHANGED            => 'zápis mění výsledek roku, za který je podané přiznání k dani z příjmů',
     ];
 
     /**
@@ -138,6 +140,38 @@ final class TaxNeutralReclassification
         foreach ($perDeductibility as $cents) {
             if ($cents !== 0) {
                 return self::TAX_DEDUCTIBILITY_CHANGED;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Smí NOVÝ zápis vzniknout v datu zamčeném podaným DPH? DPH se počítá z dokladů, ne
+     * z deníku, takže zápis bez daňového účtu (převod 331 → 365, odpis přeplatku) podané
+     * přiznání nemění. Po podání daně z příjmů nesmí měnit ani výsledek.
+     *
+     * @param list<array{account_id:int, side:string, amount:float|int|string, is_red_storno?:bool}> $lines
+     * @param array<int, array{code:string, account_type?:string, tax_deductibility?:string}> $accounts
+     *
+     * @return ?string NULL = zápis DPH nemění, jinak kód důvodu
+     */
+    public static function newEntryViolation(array $lines, array $accounts, bool $incomeTaxFiled): ?string
+    {
+        foreach ($lines as $line) {
+            $account = $accounts[(int) $line['account_id']] ?? null;
+            if ($account === null) {
+                return self::UNKNOWN_ACCOUNT;
+            }
+            $code = (string) $account['code'];
+            if (in_array($account['account_type'] ?? '', ['closing', 'offbalance'], true)) {
+                return self::SPECIAL_ACCOUNT;
+            }
+            if (str_starts_with($code, '34')) {
+                return self::TAX_ACCOUNT_CHANGED;
+            }
+            if ($incomeTaxFiled && in_array($code[0] ?? '', ['5', '6'], true)) {
+                return self::PROFIT_CHANGED;
             }
         }
 

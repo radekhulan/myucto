@@ -76,7 +76,7 @@ Soubor má typicky příponu `.gpc` nebo `.abo`, někdy `.txt`, a velikost řád
 
 **Výpis k pohybům staženým z banky.** Nahraný výpis (GPC i PDF) pohyby nezdvojí, propojí se s těmi, které už aplikace stáhla přes napojení. Doplní jim chybějící popis a protistranu. Údaje, které už pohyb má, nepřepisuje.
 
-**Datum úroků u Banky CREDITAS.** Banka přes napojení posílá u úroků datum valuty. Prosincový úrok tak může přijít s datem 1. 1., přestože ho banka zaúčtovala 31. 12. Po nahrání výpisu aplikace opraví datum pohybu i jeho zápisu v deníku a oznámí to. Je-li období uzavřené nebo zamčené, datum nechá a vypíše důvod. Odemkněte období a nahrajte PDF výpis znovu, nebo úrok časově rozlište přes účet 385. Výpis za prosinec proto nahrajte dřív, než uzavřete rok nebo zamknete prosinec po podání DPH.
+**Datum úroků u Banky CREDITAS.** Banka přes napojení posílá u úroků datum valuty. Prosincový úrok tak může přijít s datem 1. 1., přestože ho banka zaúčtovala 31. 12. Po nahrání výpisu aplikace opraví datum pohybu i jeho zápisu v deníku a oznámí to. Je-li období uzavřené nebo ručně zamčené, datum nechá a vypíše důvod. Zámek po podání DPH opravě nebrání, úrok DPH nemění. Odemkněte období a nahrajte PDF výpis znovu, nebo úrok časově rozlište přes účet 385. Výpis za prosinec proto nahrajte dřív, než uzavřete rok.
 
 Co aplikace při importu udělá, popisuje [§ 29.13.1](#29131-import-vypisu-kontroly-a-vysledek). Vypisuje-li aplikace po nahrání varování, že se párování nepodařilo dokončit, postupujte podle [§ 29.10](#2910-krok-za-krokem-vypis-s-nezpracovanymi-pohyby).
 

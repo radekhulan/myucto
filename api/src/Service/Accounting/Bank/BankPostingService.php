@@ -5465,6 +5465,7 @@ final class BankPostingService
             'user_id' => $userId,
             'inherit_line_trace_from' => [$entryId],
             'carry_dimensions_from' => [$entryId],
+            'vat_free_in_lock' => true,
             'explicit_repost' => true,
         ]);
         $this->activity->log('bank_posting.booking_date_moved', $userId, 'bank_transaction', $txId,

@@ -95,6 +95,25 @@ final class BookingDateAlignerTest extends BankPostingTestCase
         self::assertSame(self::VALUED, $this->row("SELECT entry_date FROM journal_entries WHERE id = $entryId")['entry_date']);
     }
 
+    /** Úrok DPH nemění, zámek z podaného DPH proto opravě data nebrání. */
+    public function testDateLockedByFiledVatDoesNotStopInterest(): void
+    {
+        $txId = $this->apiMovement('OTHER', self::INTEREST, self::VALUED);
+        $entryId = $this->post($txId, self::VALUED);
+        $pdo = $this->db->pdo();
+        $pdo->prepare('INSERT INTO accounting_supplier_settings (supplier_id, locked_until) VALUES (?, ?)
+            ON DUPLICATE KEY UPDATE locked_until = VALUES(locked_until)')->execute([$this->supplierId, self::BOOKED]);
+        $pdo->prepare("INSERT INTO tax_submissions (supplier_id, form_code, period_year, period_month, form_variant, xml_content,
+                xml_size_bytes, xml_sha256, validation_status, status, submitted_at, summary_json)
+            VALUES (?, 'dphkh1', ?, 12, 'B', '<test/>', 7, ?, 'passed', 'submitted', NOW(), '{}')")
+            ->execute([$this->supplierId, self::YEAR, hash('sha256', 'booking-date')]);
+
+        $result = $this->align([$this->incoming(self::INTEREST, self::BOOKED)], 'gpc');
+
+        self::assertSame([], $result['held']);
+        self::assertSame(self::BOOKED, $this->row("SELECT entry_date FROM journal_entries WHERE id = $entryId")['entry_date']);
+    }
+
     /** Stejná částka kartou den po dni jsou dva pohyby, i když jeden z nich API ještě nemá. */
     public function testOrdinaryPaymentOfSameAmountOnNextDayIsNotMoved(): void
     {

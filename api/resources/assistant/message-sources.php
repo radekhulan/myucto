@@ -3,8 +3,8 @@
 declare(strict_types=1);
 
 return array (
-  'Accounting/PostingService.php' => '486a0af37706c459c69a0aeb2d4ec602f29e528f694de968e0d24dfb5ed95cf5',
-  'Accounting/Bank/BankPostingService.php' => '9a5daf4fa867419629dd87bfb90ac7e327b205aad168bf43bbc9e962f562cdae',
+  'Accounting/PostingService.php' => '35375bb2f7b858b7738411632b7551f5e74d2257a8f5601c59c3592ef9f2df2b',
+  'Accounting/Bank/BankPostingService.php' => 'e8bb09f3fab8565d07a81785e4b391f4feef8de638782ff6d0302ecef0f40301',
   'Accounting/Closing/ClosingService.php' => 'bc888463dd0541f975a538a4a4aaca4cfef47a5b533529515cf0c396c670d3d2',
   'Accounting/Cash/CashReceiptConversionService.php' => 'abca34d9ef295154f53056443ca89920a6d0d73b41fe99e1123d519018cda7f6',
   'Stock/StockPurchaseMatchingService.php' => 'd994a041632c30e953c01ae9e1f6ebd7708ed1870c3a85b3bd9adaaa264c79f1',

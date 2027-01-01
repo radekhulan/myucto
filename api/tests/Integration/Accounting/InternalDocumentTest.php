@@ -78,6 +78,67 @@ final class InternalDocumentTest extends TestCase
         if (isset($this->db)) $this->db->close();
     }
 
+    /** Zámek z podaného DPH chrání DPH: převod závazku a nedaňový odpis ho nemění, zápis na 343 ano. */
+    public function testEntryWithoutVatPostsIntoDateLockedByFiledVat(): void
+    {
+        $this->lockByVat('-04-30', 4);
+
+        foreach ([['331', '365'], ['548', '336']] as [$debit, $credit]) {
+            $posted = $this->postInternal($debit, $credit);
+            self::assertSame(self::YEAR . '-03-31', $this->entry((int) $posted['journal_entry_id'])['entry_date']);
+        }
+        self::assertSame(self::YEAR . '-04-30', $this->pdo->query("SELECT locked_until FROM accounting_supplier_settings WHERE supplier_id = {$this->supplierId}")->fetchColumn());
+        $this->assertLocked('343', '648', '34x');
+    }
+
+    /** Ručně nastavený zámek platí bez výjimky, podané přiznání k dani z příjmů chrání výsledek. */
+    public function testManualLockAndFiledIncomeTaxStayProtected(): void
+    {
+        $this->pdo->prepare('INSERT INTO accounting_supplier_settings (supplier_id, locked_until) VALUES (?, ?)
+            ON DUPLICATE KEY UPDATE locked_until = VALUES(locked_until)')->execute([$this->supplierId, self::YEAR . '-04-30']);
+        $this->assertLocked('331', '365', 'nelze účtovat');
+
+        $this->lockByVat('-04-30', 4);
+        $this->submission('dppdp9', null);
+        $this->assertLocked('548', '336', 'výsledek');
+        self::assertSame('posted', $this->postInternal('331', '365')['status']);
+    }
+
+    private function postInternal(string $debit, string $credit): array
+    {
+        $draft = $this->service->create($this->supplierId, [
+            'kind' => 'other', 'title' => 'Syntetický zápis', 'document_date' => self::YEAR . '-03-31', 'entry_date' => self::YEAR . '-03-31',
+            'lines' => [['account_code' => $debit, 'side' => 'debit', 'amount' => 7], ['account_code' => $credit, 'side' => 'credit', 'amount' => 7]],
+        ], $this->userId ?: null);
+
+        return $this->service->post($this->supplierId, (int) $draft['id'], $this->audit());
+    }
+
+    private function assertLocked(string $debit, string $credit, string $message): void
+    {
+        try {
+            $this->postInternal($debit, $credit);
+            self::fail('Zápis ' . $debit . '/' . $credit . ' do zamčeného data musí skončit chybou.');
+        } catch (PostingException|InternalDocumentException $e) {
+            self::assertStringContainsString($message, $e->getMessage());
+        }
+    }
+
+    private function lockByVat(string $day, int $month): void
+    {
+        $this->pdo->prepare('INSERT INTO accounting_supplier_settings (supplier_id, locked_until) VALUES (?, ?)
+            ON DUPLICATE KEY UPDATE locked_until = VALUES(locked_until)')->execute([$this->supplierId, self::YEAR . $day]);
+        $this->submission('dphkh1', $month);
+    }
+
+    private function submission(string $form, ?int $month): void
+    {
+        $this->pdo->prepare("INSERT INTO tax_submissions (supplier_id, form_code, period_year, period_month, form_variant, xml_content,
+                xml_size_bytes, xml_sha256, validation_status, status, submitted_at, summary_json)
+            VALUES (?, ?, ?, ?, 'B', '<test/>', 7, ?, 'passed', 'submitted', NOW(), '{}')")
+            ->execute([$this->supplierId, $form, self::YEAR, $month, hash('sha256', $form . $month)]);
+    }
+
     public function testDraftPostsBalancedManualEntryWithLinkAndSharedIdSeries(): void
     {
         $draft = $this->service->create($this->supplierId, $this->input(), $this->userId ?: null);
