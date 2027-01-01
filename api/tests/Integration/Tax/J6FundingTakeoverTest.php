@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Tax;
 
+use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\CsrfMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
@@ -244,11 +246,13 @@ final class J6FundingTakeoverTest extends TestCase
     }
 
     /** Příklad 8: dobropis bez vazby na fakturu sníží všechny náklady zdroje. */
-    public function testUnlinkedCreditNoteLowersAllCosts(): void
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testUnlinkedCreditNoteLowersAllCosts(bool $document): void
     {
         [$first] = $this->post([['518', 10000, 'A']], $this->purchase());
         [$second] = $this->post([['518', 20000, 'A']], $this->purchase());
-        $this->post([['518', -4000, 'A']]);
+        $this->post([['518', -4000, 'A']], $document ? $this->purchase(null, true) : null);
         $source = $this->source();
         $this->grant($source, 50000);
         $plan = $this->plan([$source]);
@@ -633,6 +637,96 @@ final class J6FundingTakeoverTest extends TestCase
         self::assertSame(200000 - $net + $received, $this->confirmed($plan));
     }
 
+    /** Faktura s dobropisem jen na výnosovém účtu nemá v J6 fond, do kterého by šla; oprávněný protějšek je dobropis na 518. */
+    public function testCreditNoteOnRevenueAccountStopsSource(): void
+    {
+        $invoice = $this->purchase();
+        [$cost] = $this->post([['518', 10000, 'A']], $invoice);
+        $this->post([['648', 1000]], $this->purchase($invoice));
+        $source = $this->source();
+        $this->grant($source, 20000);
+        $plan = $this->plan([$source]);
+        self::assertSame([['line_id' => $cost, 'reason' => 'cost_blocked', 'code' => 'without_cost']], $plan['sources'][0]['blocks']);
+        self::assertSame([[], []], [$plan['sources'][0]['links'], $plan['pools']]);
+    }
+
+    /**
+     * Ruční částka dokladu s více zápisy: po stornu a novém zaúčtování patří novému zápisu, dva platné zápisy rozdělit nejde. Druhý zápis
+     * téhož dokladu bez storna vzniká jen převodem dat, aplikace sama ho nezaúčtuje.
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    public function testManualAmountOfDocumentWithMoreEntries(bool $reversed): void
+    {
+        [$old] = $this->post([['518', 1000, 'A']], 5000001, type: 'cash');
+        if ($reversed) $this->reverse($old);
+        [$new] = $this->post([['518', 800, 'A']], $reversed ? 5000001 : 5000002, '2025-09-02', 'cash');
+        if (!$reversed) $this->pdo->exec("UPDATE journal_entries e JOIN journal_entry_lines l ON l.entry_id=e.id SET e.source_id=5000001 WHERE l.id={$new}");
+        $total = $reversed ? 80000 : 180000;
+        $source = $this->source();
+        $this->work()->saveException($this->supplier, $this->period, $source, ['line_id' => $new, 'unresolved_cents' => 0, 'seen_claimed_cents' => $total, 'seen_action_cents' => $total,
+            'amount_cents' => 50000, 'action_cents' => null, 'reason' => 'Synthetic reason', 'expected_version' => null], $this->actor);
+        $this->grant($source, 2000);
+        $plan = $this->plan([$source]);
+        if ($reversed) $this->assertLinks([$new => 50000], $plan);
+        else self::assertSame([['reason' => 'manual_split', 'code' => '518', 'cents' => 50000]], $plan['sources'][0]['blocks']);
+    }
+
+    /** Zápis čeká na rozpracovanou změnu v Grantech z druhého spojení a po jejím potvrzení starý náhled odmítne. */
+    public function testWriteWaitsForChangeInGrants(): void
+    {
+        [$source] = $this->example(30000);
+        $this->grant($source, 60000);
+        $plan = $this->plan([$source]);
+        $before = [$this->stored(), $this->revision()];
+        $this->pdo->commit();
+        $other = Connection::withoutSharedTestConnection(static fn (): \Psr\Container\ContainerInterface => \MyInvoice\Bootstrap::buildContainer());
+        $writer = Connection::withoutSharedTestConnection(static fn (): PDO => $other->get(Connection::class)->pdo());
+        try {
+            self::assertNotSame($this->pdo->query('SELECT CONNECTION_ID()')->fetchColumn(), $writer->query('SELECT CONNECTION_ID()')->fetchColumn());
+            $writer->beginTransaction();
+            $this->share($source, '50', $other->get(FundingWorkService::class));
+            $this->pdo->exec('SET SESSION innodb_lock_wait_timeout=1');
+            try {
+                $this->takeover($plan);
+                self::fail('Zápis musí čekat na zámek období.');
+            } catch (\PDOException $e) {
+                self::assertTrue(TransactionFailure::lockConflict($e), $e->getMessage());
+            }
+            self::assertSame($before, [$this->stored(), $this->revision()]);
+            $writer->commit();
+            $this->assertRefused([409, 'nonprofit_tax_funding_takeover_changed'], $this->takeover($plan));
+            self::assertSame($before, [$this->stored(), $this->revision()]);
+        } finally {
+            if ($writer->inTransaction()) $writer->rollBack();
+            if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+            $this->pdo->exec('SET SESSION innodb_lock_wait_timeout=50');
+            $this->pdo->prepare('DELETE FROM journal_entries WHERE supplier_id=?')->execute([$this->supplier]);
+            \MyInvoice\Tests\Support\SupplierCascadeCleanup::delete($this->pdo, $this->supplier);
+        }
+    }
+
+    /** Zdroje s ruční částkou nesmí přidávat dotaz za každý z nich. */
+    public function testQueriesDoNotGrowWithSources(): void
+    {
+        $counts = [];
+        $sources = [];
+        foreach ([2, 20] as $size) {
+            while (count($sources) < $size) {
+                [$cost] = $this->post([['518', 1000]], $this->purchase());
+                $sources[] = $source = $this->source(['conditions' => ['action' => [['type_id' => $this->action['type'], 'value_id' => $this->action['B']]], 'funded' => []]]);
+                $this->work()->saveException($this->supplier, $this->period, $source, ['line_id' => $cost, 'unresolved_cents' => 0, 'seen_claimed_cents' => 0, 'seen_action_cents' => 0,
+                    'amount_cents' => 50000, 'action_cents' => null, 'reason' => 'Synthetic reason', 'expected_version' => null], $this->actor);
+                $this->grant($source, 500);
+            }
+            $this->plan($sources);
+            $before = $this->questions();
+            self::assertCount($size, $this->compute($sources)['sources']);
+            $counts[] = $this->questions() - $before;
+        }
+        self::assertLessThanOrEqual($counts[0] + 10, $counts[1]);
+    }
+
     /** Převzetí smí jen ten, kdo smí koncept upravovat: přihlášená relace s právem uzavírat období, ve vlastní firmě a otevřeném období. */
     public function testRights(): void
     {
@@ -667,10 +761,11 @@ final class J6FundingTakeoverTest extends TestCase
     }
 
     /** Změní podíl dotace na nákladech akce u zdroje z příkladu. */
-    private function share(int $source, string $percent): void
+    private function share(int $source, string $percent, ?FundingWorkService $work = null): void
     {
-        $version = $this->work()->detail($this->supplier, $this->period, $source, costs: false)['source']['row_version'];
-        $this->work()->update($this->supplier, $this->period, $source, $this->input($this->terms($percent)), $version, 'Synthetic change', $this->actor);
+        $work ??= $this->work();
+        $version = $work->detail($this->supplier, $this->period, $source, costs: false)['source']['row_version'];
+        $work->update($this->supplier, $this->period, $source, $this->input($this->terms($percent)), $version, 'Synthetic change', $this->actor);
     }
 
     private function reverse(int $line): void
@@ -705,6 +800,11 @@ final class J6FundingTakeoverTest extends TestCase
         $response = $this->http('POST', $this->path() . '/funding-takeover', ['revision' => $revision ?? $this->draft['revision_no'], 'sources' => array_column($plan['sources'], 'id'), 'choices' => $choices, 'hash' => $plan['hash']]);
         if ($response[0] === 200) $this->draft['revision_no'] = $response[1]['revision'];
         return $response;
+    }
+
+    private function questions(): int
+    {
+        return (int) $this->pdo->query("SHOW SESSION STATUS LIKE 'Questions'")->fetchColumn(1);
     }
 
     private function revision(): int
@@ -787,15 +887,15 @@ final class J6FundingTakeoverTest extends TestCase
         $this->work()->addIncomes($this->supplier, $this->period, $source, [$line], $this->actor);
     }
 
-    private function purchase(?int $parent = null): int
+    private function purchase(?int $parent = null, bool $credit = false): int
     {
         $this->pdo->prepare("INSERT INTO purchase_invoices(supplier_id,vendor_id,vendor_invoice_number,document_kind,parent_purchase_invoice_id,issue_date,due_date,received_at,currency_id,vendor_snapshot,created_by)
-            VALUES(?,?,?,?,?,'2025-08-01','2025-08-15','2025-08-01',?,'{}',?)")->execute([$this->supplier, $this->vendor, 'SYNTHETIC-' . bin2hex(random_bytes(4)), $parent === null ? 'invoice' : 'credit_note', $parent, $this->currency, $this->actor]);
+            VALUES(?,?,?,?,?,'2025-08-01','2025-08-15','2025-08-01',?,'{}',?)")->execute([$this->supplier, $this->vendor, 'SYNTHETIC-' . bin2hex(random_bytes(4)), $parent === null && !$credit ? 'invoice' : 'credit_note', $parent, $this->currency, $this->actor]);
         return (int) $this->pdo->lastInsertId();
     }
 
     /** Zápis proti 221, záporný náklad je červené storno, záporný výnos vratka na straně Má dáti. @param list<array{0:string,1:int,2?:string}> $rows účet, Kč, akce @return list<int> */
-    private function post(array $rows, ?int $document = null, string $date = '2025-08-01'): array
+    private function post(array $rows, ?int $document = null, string $date = '2025-08-01', string $type = 'purchase_invoice'): array
     {
         $catalog = $this->property('catalog');
         $lines = [];
@@ -807,7 +907,7 @@ final class J6FundingTakeoverTest extends TestCase
             $side = $expense || $amount < 0 ? 'debit' : 'credit';
             array_push($lines, ['account_code' => $account, 'side' => $side] + $shared, ['account_code' => '221', 'side' => $side === 'debit' ? 'credit' : 'debit'] + $shared);
         }
-        $entry = (int) $this->property('container')->get(PostingService::class)->postDocument($this->supplier, $document === null ? 'manual' : 'purchase_invoice', $document, $lines,
+        $entry = (int) $this->property('container')->get(PostingService::class)->postDocument($this->supplier, $document === null ? 'manual' : $type, $document, $lines,
             ['entry_date' => $date, 'posted_by' => $this->actor, 'description' => 'Synthetic entry']);
         $ids = array_map('intval', $this->pdo->query("SELECT l.id FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id=l.account_id WHERE l.entry_id={$entry} AND a.account_code<>'221' ORDER BY l.line_no")->fetchAll(PDO::FETCH_COLUMN));
         self::assertCount(count($rows), $ids);

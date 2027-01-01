@@ -466,12 +466,13 @@ final readonly class J6FundingTakeover
             }
             $account = $claim['account_id'];
             $codes[$account] = $claim['account_code'];
-            $groups = [];
+            $groups = $live = [];
             foreach ($claim['lines'] as $line) {
                 $group = $facts->group($line['line_id']);
                 if ($group === null) continue;
                 $groups[$group] = true;
                 if ($claim['origin'] === 'manual') {
+                    if (array_any($facts->assessed($line['line_id']), $facts->valid(...))) $live[$group] = true;
                     $manual[$source][$group][$account][$line['line_id']] = true;
                     continue;
                 }
@@ -479,7 +480,9 @@ final readonly class J6FundingTakeover
                 if ($line['funded_share_cents'] > 0) $basis[$source][$group][$account][$line['line_id']] = $line['funded_share_cents'];
             }
             if ($claim['origin'] !== 'manual' || $claim['claimed_cents'] === 0) continue;
-            // Ruční částka platí za doklad a účet; u dokladu s více skupinami oprav nejde poznat, ke které patří.
+            // Ruční částka platí za doklad a účet; u dokladu s více skupinami oprav nejde poznat, ke které patří. Stornovaný zápis
+            // dokladu, který je zaúčtovaný znovu, už náklad nemá a nerozhoduje.
+            $groups = $live ?: $groups;
             if (count($groups) !== 1) $stop($source, ['reason' => 'manual_split', 'code' => $claim['account_code'], 'cents' => $claim['claimed_cents']]);
             else $net[$source][array_key_first($groups)][$account] = $claim['claimed_cents'];
         }
