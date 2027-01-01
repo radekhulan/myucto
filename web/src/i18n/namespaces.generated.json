@@ -1064,6 +1064,9 @@
     "accounting-joint-allocations": [
       "dimensions"
     ],
+    "accounting-nonprofit-funding": [
+      "dimensions"
+    ],
     "accounting-nonprofit-membership": [
       "dimensions",
       "errors",

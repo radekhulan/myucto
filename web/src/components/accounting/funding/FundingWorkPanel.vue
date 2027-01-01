@@ -15,7 +15,7 @@ import type { AccountingPeriod } from '@/api/accounting'
 import type { FundingKind } from '@/api/nonprofitFunding'
 import {
  fundingWorkApi as api, type FundingDecision, type FundingDecisions, type FundingReasonCode, type FundingWorkAllocation, type FundingWorkCandidate, type FundingWorkChoices, type FundingWorkDetail,
- type FundingWorkGroup, type FundingWorkIncome, type FundingWorkLine, type FundingWorkOverview, type FundingWorkPreview, type FundingWorkSourceInput, type FundingWorkState, type FundingWorkTotals,
+ type FundingWorkGroup, type FundingWorkIncome, type FundingWorkLine, type FundingWorkOverview, type FundingWorkPreview, type FundingWorkSourceInput, type FundingWorkState,
 } from '@/api/nonprofitFundingWork'
 import { fundingCents, fundingCentsOrZero } from './fundingMoney'
 import { amountText, groupDocument, groupReasons, hasShare, reviewCount, useFundingMoney } from './fundingDimensions'
@@ -286,7 +286,7 @@ async function staleSource() { const keep = t('nonprofitFunding.work.stale'); re
 function decide(next: Record<string, FundingDecision>) { decisions.value = next; previewNotice.value = ''; if (!undecided.value) void computePreview() }
 /** Podklady náhledu se změnily: spočítá se znovu a rozhodnutí zůstanou u řádků, které jsou stejné. */
 async function refreshPreview() {
- const same = (p: FundingWorkPreview | null) => new Map([...(p?.links || []).map(l => [`l${l.allocation_id}`, `${l.review_reason}|${l.amount_cents}`] as const), ...(p?.exceptions || []).map(x => [`x${x.exception_id}`, `${x.before_cents}|${x.amount_cents}|${x.keep_blocked}`] as const)])
+ const same = (p: FundingWorkPreview | null) => new Map<string, string>([...(p?.links || []).map(l => [`l${l.allocation_id}`, `${l.review_reason}|${l.amount_cents}`] as const), ...(p?.exceptions || []).map(x => [`x${x.exception_id}`, `${x.before_cents}|${x.amount_cents}|${x.keep_blocked}`] as const)])
  const before = same(preview.value), chosen = decisions.value
  decisions.value = {}
  if (!await computePreview()) { if (failure.code === 'funding_work_version_conflict') await staleSource(); return }
@@ -495,9 +495,7 @@ const dialogActions = computed<DialogAction[]>(() => {
    return [closeAction, primary(t(needsPreview.value ? 'nonprofitFunding.dim.showPreview' : 'nonprofitFunding.work.save'), formValid.value, () => { void saveSource() })]
   case 'manual': return [closeAction, primary(t('nonprofitFunding.work.save'), manualValid.value, () => { void saveManual() })]
   case 'remove-manual': return [closeAction, primary(t('nonprofitFunding.dim.removeManual'), !!reason.value.trim(), () => { void saveRemoveManual() }, 'danger', 'trash')]
-  case 'costs': if (fromDimensions.value) return [closeAction]
-  // falls through
-  case 'incomes': return [closeAction, primary(t('nonprofitFunding.work.assign', { count: pickedCount.value }), pickedValid.value, () => { void savePicked() })]
+  case 'costs': case 'incomes': return d.kind === 'costs' && fromDimensions.value ? [closeAction] : [closeAction, primary(t('nonprofitFunding.work.assign', { count: pickedCount.value }), pickedValid.value, () => { void savePicked() })]
   case 'amount': return [closeAction, primary(t('nonprofitFunding.work.save'), fundingCents(amount.value) !== null, () => { void saveAmount() })]
   case 'remove': return [closeAction, primary(t('nonprofitFunding.work.remove'), !!reason.value.trim(), () => { void saveRemove() }, 'danger', 'trash')]
   case 'relink': return [closeAction, primary(t('nonprofitFunding.work.relink'), !!relinkLine.value && (d.income || fundingCents(amount.value) !== null), () => { void saveRelink() }, 'primary', 'link')]
