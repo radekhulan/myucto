@@ -50,24 +50,38 @@ final class FundingShare
     }
 
     /**
-     * Částka zdroje na řádky: nejdřív na položky rozpočtu a náklady mimo ně, pak v položce na řádky. Položka má váhu částky, kterou
-     * do uznatelné dotace započetly Granty: dobropis bez vazby tak snižuje jen svou položku a záporná položka nedostane nic. Kladné řádky
-     * položky mohou mít nároků méně (dobropis na účtu jiné položky sníží fakturu), víc než ony položka nedostane.
+     * Záporný zbytek dokladu, který {@see self::net()} nemá čím srovnat (dobropis bez vazby), poměrně na jeho záporné účty.
+     *
+     * @param array<int|string,int> $accounts účet => nárok se znaménkem @return array<int|string,int> účet => záporná částka
+     */
+    public static function rest(array $accounts): array
+    {
+        $negative = array_map(abs(...), array_filter($accounts, static fn(int $cents): bool => $cents < 0));
+        ksort($negative);
+        return array_map(static fn(int $cents): int => -$cents, array_filter(self::split(max(0, -array_sum($accounts)), $negative) ?? throw new \LogicException('Zbytek dokladu převyšuje jeho záporné účty.')));
+    }
+
+    /**
+     * Částka zdroje na řádky: nejdřív na položky rozpočtu a náklady mimo ně, pak v položce na řádky. Váha položky je její čistý nárok
+     * nejvýš do limitu, tedy částka, kterou do uznatelné dotace započetly Granty; záporná položka nedostane nic. Dobropis s vazbou
+     * zaúčtovaný v jiné položce už snížil svou fakturu, tady se proto znovu neodečítá.
      * Null = částka se do vah nevejde, zdroj se převzít nedá.
      *
-     * @param list<int> $counted započteno podle položek, poslední jsou náklady mimo položky; prázdné = zdroj položky nemá
+     * @param list<int> $limits limity položek rozpočtu v pořadí položek
      * @param array<int,array{item:?int,cents:int}> $lines řádek nákladu => položka rozpočtu (null = mimo položky) a nárok zdroje
+     * @param list<array{item:?int,cents:int}> $credits záporné zbytky dokladů podle položek
      * @return ?array<int,int> řádek nákladu => částka
      */
-    public static function lines(int $cents, array $counted, array $lines): ?array
+    public static function lines(int $cents, array $limits, array $lines, array $credits = []): ?array
     {
         ksort($lines);
-        $outside = max(0, count($counted) - 1);
+        $outside = count($limits);
         $groups = array_fill(0, $outside + 1, []);
         foreach ($lines as $line => ['item' => $item, 'cents' => $claim]) $groups[$item ?? $outside][$line] = $claim;
         $weights = array_map(array_sum(...), $groups);
-        foreach ($counted as $item => $limit) $weights[$item] = min(max(0, $limit), $weights[$item]);
-        $shares = self::split($cents, $weights);
+        foreach ($credits as ['item' => $item, 'cents' => $credit]) $weights[$item ?? $outside] += $credit;
+        foreach ($limits as $item => $limit) $weights[$item] = min($limit, $weights[$item]);
+        $shares = self::split($cents, array_map(static fn(int $weight): int => max(0, $weight), $weights));
         if ($shares === null) return null;
         $out = [];
         foreach ($groups as $item => $group) $out += self::split($shares[$item], $group) ?? throw new \LogicException('Díl položky převyšuje její nároky.');

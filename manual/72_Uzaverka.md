@@ -1308,7 +1308,7 @@ Převzetí můžete zopakovat, například po další faktuře. Co už v koncept
 - Je-li v konceptu více nebo vazba v čerpání už není, musíte zvolit **Ponechat koncept**, nebo **Použít čerpání** (u chybějící vazby **Odebrat vazbu**).
 - Změní-li převzetí částku vazby, smaže její uznatelnou část. Zadejte ji znovu.
 
-Dobropis bez vazby na původní fakturu sníží všechny náklady zdroje. Má-li zdroj položky rozpočtu, sníží jen náklady své položky, stejně jako v Grantech. Nejlepší je vazbu doplnit. Když to nejde, zaškrtněte v náhledu, že se má zařadit do společného fondu s převzatými náklady zdroje. Při dalším převzetí se do tohoto fondu nové náklady zdroje doplní samy.
+Dobropis bez vazby na původní fakturu sníží všechny náklady zdroje. Má-li zdroj položky rozpočtu, sníží jen náklady své položky, stejně jako v Grantech. Nejlepší je vazbu doplnit. Když to nejde, zaškrtněte v náhledu, že se má zařadit do společného fondu s převzatými náklady zdroje. Při dalším převzetí se do fondu s takovým dobropisem další náklady zdroje doplní samy, jen když jeho částka na čerpání nestačí.
 
 Náhled také vypíše opravy a vratky, které nejsou v žádném fondu. Dokud je nezařadíte do fondu s původním řádkem, náhled J6 odmítne každé použití prostředků.
 

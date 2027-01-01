@@ -275,11 +275,31 @@ final class J6FundingTakeoverTest extends TestCase
         $this->post([['501', -$credit, 'A']], $this->purchase(null, true));
         $source = $this->source(['budget_items' => [['title' => 'Synthetic material', 'account_prefixes' => ['501'], 'limit_cents' => 1800000, 'limit_percent' => null]]]);
         $this->grant($source, 60000);
-        $plan = $this->plan([$source]);
+        $this->plan([$source]);
+        $plan = $this->compute([$source], $joined = ['pools' => [$source]]);
         self::assertSame([], $this->blocks($plan));
         $this->assertLinks(array_filter(array_combine($costs, $cents)), $plan);
         self::assertSame($eligible * 100, array_sum($cents));
-        self::assertSame(200000, $this->confirmed($plan));
+        // Fond drží i náklady, na které po dobropisu nic nepřipadlo, jinak by jeho čistá částka na čerpání nestačila.
+        self::assertSame([4, 0], [count($plan['pools'][0]['members']), $plan['corrections']['count']]);
+        self::assertSame(200000, $this->confirmed($plan, $joined));
+    }
+
+    /** Dobropis s vazbou zaúčtovaný v jiné položce sníží svou fakturu, a podruhé už ne. */
+    #[\PHPUnit\Framework\Attributes\TestWith([50000, 600000, 2000000, 200000])]
+    #[\PHPUnit\Framework\Attributes\TestWith([15000, 346154, 1153846, 189000])]
+    public function testLinkedCreditNoteInOtherBudgetItemCountsOnce(int $received, int $first, int $second, int $base): void
+    {
+        $invoice = $this->purchase();
+        [$food] = $this->post([['501', 10000, 'A']], $invoice);
+        $this->post([['518', -4000, 'A']], $this->purchase($invoice));
+        [$service] = $this->post([['518', 20000, 'A']], $this->purchase());
+        $source = $this->source(['budget_items' => [['title' => 'Synthetic material', 'account_prefixes' => ['501'], 'limit_cents' => 1800000, 'limit_percent' => null]]]);
+        $this->grant($source, $received);
+        $plan = $this->plan([$source]);
+        self::assertSame([], $this->blocks($plan));
+        $this->assertLinks([$food => $first, $service => $second], $plan);
+        self::assertSame($base, $this->confirmed($plan));
     }
 
     /** Příklad 9: dobropis zaúčtovaný na jiném účtu sníží svou fakturu, ne ostatní náklady zdroje. */
@@ -826,6 +846,23 @@ final class J6FundingTakeoverTest extends TestCase
         $this->ok($this->takeover($plan, $choices));
         self::assertSame(3600000, array_sum($this->stored()['links']));
         self::assertSame(200000, $this->confirmDraft());
+    }
+
+    /** Fond, ve kterém účetní spároval dobropis s jednou fakturou, převzetí nerozšíří, dokud na čerpání stačí. */
+    public function testSufficientPoolOfDraftIsNotExtended(): void
+    {
+        [$first] = $this->post([['518', 10000, 'A']], $this->purchase());
+        [$second] = $this->post([['518', 20000, 'A']], $this->purchase());
+        [$credit] = $this->post([['518', -4000, 'A']]);
+        $source = $this->source();
+        $this->grant($source, 12000);
+        $this->plan([$source]);
+        $this->enterPool('expense|line:' . $first, $this->ids([$first, $credit]));
+        $plan = $this->compute([$source]);
+        $this->assertLinks([$first => 400000, $second => 800000], $plan);
+        self::assertSame([[], false], [$plan['pools'], $plan['sources'][0]['joined']]);
+        $this->ok($this->takeover($plan));
+        self::assertSame(186000, $this->confirmDraft());
     }
 
     /** Fond sestavený ručně jen z části nákladů: čerpání nad jeho čistou částku náhled zastaví dřív než J6. */
