@@ -5046,6 +5046,13 @@ export interface PayrollJmhzEmployerAnnualEvidenceView {
   offices: Array<{ id: number; code: string; name: string }>
   collective_agreement_types: PayrollJmhzCodebookEntry[]
   ownership_forms: PayrollJmhzCodebookEntry[]
+  suggestion: {
+    average_headcount_hundredths: number
+    employees: number
+    other_relations: number
+    headcount_reported: boolean
+    previous_year: { report_year: number; ownership_form: string; collective_agreement_types: string[] } | null
+  }
 }
 
 export interface PayrollJmhzEmployerAnnualEvidencePayload {

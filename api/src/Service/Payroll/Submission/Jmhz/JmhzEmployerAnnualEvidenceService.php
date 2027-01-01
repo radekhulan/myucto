@@ -16,6 +16,7 @@ final readonly class JmhzEmployerAnnualEvidenceService
         private JmhzEmployerAnnualEvidenceRepository $repository,
         private JmhzSpecPackageCatalog $specification,
         private SupportMatrix $support,
+        private AverageHeadcountEstimator $headcount,
     ) {}
 
     /** @return array<string,mixed> */
@@ -28,6 +29,28 @@ final readonly class JmhzEmployerAnnualEvidenceService
             'offices' => $this->repository->activeOffices($supplierId),
             'collective_agreement_types' => $codebooks->entries('kolektivni_smlouva'),
             'ownership_forms' => $codebooks->entries('hospodarska_a_financni_kont'),
+            'suggestion' => $this->suggestion($supplierId, $reportYear),
+        ];
+    }
+
+    /**
+     * Návrh k potvrzení: počet zaměstnanců z mzdové evidence, vlastnictví a kolektivní
+     * smlouvy z předchozího roku, kdy se obvykle nemění.
+     *
+     * @return array<string,mixed>
+     */
+    private function suggestion(int $supplierId, int $reportYear): array
+    {
+        $previous = $this->repository->latest($supplierId, $reportYear - 1);
+        $headcount = $this->headcount->estimate($supplierId, $reportYear);
+
+        return $headcount + [
+            'headcount_reported' => $headcount['average_headcount_hundredths'] > AverageHeadcountEstimator::REPORTED_ABOVE_HUNDREDTHS,
+            'previous_year' => $previous === null ? null : [
+                'report_year' => $reportYear - 1,
+                'ownership_form' => $previous['ownership_form'],
+                'collective_agreement_types' => $previous['collective_agreement_types'],
+            ],
         ];
     }
 

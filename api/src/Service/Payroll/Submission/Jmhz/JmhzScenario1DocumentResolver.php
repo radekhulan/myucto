@@ -3439,7 +3439,7 @@ final class JmhzScenario1DocumentResolver
             'report_year' => $reportYear,
             'ownership_form' => $ownership,
             'collective_agreement_types' => $types,
-            'ozp' => $total > 2_500
+            'ozp' => $total > AverageHeadcountEstimator::REPORTED_ABOVE_HUNDREDTHS
                 && ($selectedOfficeId === null || $selectedOfficeId === $officeId)
                     ? [
                         'average_headcount_hundredths' => $total,

@@ -13401,6 +13401,13 @@
         "all_offices": "All registered payroll offices",
         "office_hint": "With no selection, the December JMHZ includes the disabled-employee section for every registered office; select one to limit it.",
         "reference": "Approved annual source reference (optional)",
+        "suggestion": {
+          "headcount": "Payroll data gives an average headcount of {value}. Only staff with an employment contract count (people: {employees}).",
+          "other": "Directors, partners and work agreements are not counted (people: {count}).",
+          "not_reported": "Up to 25 employees, the headcount is not sent in the report.",
+          "prefilled": "The headcount is prefilled. Check it, complete the other fields and save.",
+          "prefilled_previous": "The headcount is prefilled from payroll, ownership and collective agreements from {year}. Check the data and save."
+        },
         "validation": {
           "title": "Fill in before saving:",
           "collective_types": "Select at least one collective agreement type.",

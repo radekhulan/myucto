@@ -13401,6 +13401,13 @@
         "all_offices": "Všechny registrované mzdové účtárny",
         "office_hint": "Bez výběru vytvoří prosincové JMHZ OZP část za všechny registrované účtárny; výběrem ji omezíte na jednu.",
         "reference": "Reference schváleného ročního podkladu (volitelné)",
+        "suggestion": {
+          "headcount": "Podle mezd vychází průměrný počet {value}. Počítají se jen zaměstnanci v pracovním poměru (osob: {employees}).",
+          "other": "Jednatelé, společníci a dohody se nezapočítávají (osob: {count}).",
+          "not_reported": "Do 25 zaměstnanců se počty do hlášení neposílají.",
+          "prefilled": "Počet je předvyplněný. Zkontrolujte ho, doplňte ostatní údaje a uložte.",
+          "prefilled_previous": "Počet je předvyplněný z mezd, vlastnictví a kolektivní smlouvy z roku {year}. Zkontrolujte údaje a uložte."
+        },
         "validation": {
           "title": "Před uložením doplňte:",
           "collective_types": "Vyberte alespoň jeden druh kolektivní smlouvy.",

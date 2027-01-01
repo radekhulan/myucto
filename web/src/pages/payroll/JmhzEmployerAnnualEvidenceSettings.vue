@@ -136,12 +136,16 @@ function decimal(hundredths: number): string {
 function fill(response: PayrollJmhzEmployerAnnualEvidenceView): void {
   view.value = response
   const evidence = response.evidence
-  collectiveTypes.value = evidence?.collective_agreement_types ?? []
-  ownershipForm.value = evidence?.ownership_form ?? ''
-  averageHeadcount.value = evidence ? decimal(evidence.average_headcount_hundredths) : ''
+  // Rok bez uložených údajů se předvyplní návrhem; uloží ho až uživatel.
+  const suggestion = response.suggestion
+  collectiveTypes.value = evidence?.collective_agreement_types
+    ?? suggestion.previous_year?.collective_agreement_types ?? []
+  ownershipForm.value = evidence?.ownership_form ?? suggestion.previous_year?.ownership_form ?? ''
+  averageHeadcount.value = decimal(evidence?.average_headcount_hundredths ?? suggestion.average_headcount_hundredths)
+  // Nad 25 zaměstnanců se počet OZP vykazuje, proto ho musí zadat člověk.
   averageDisabledHeadcount.value = evidence
     ? decimal(evidence.average_disabled_headcount_hundredths)
-    : ''
+    : suggestion.headcount_reported ? '' : decimal(0)
   officeId.value = evidence?.ozp_reporting_office_id ?? null
   evidenceReference.value = evidence?.evidence_reference ?? ''
 }
@@ -269,6 +273,29 @@ onMounted(load)
         <span>{{ t('payroll.employer.jmhz_annual.revision', { revision: view.evidence.revision_no }) }}</span>
         <span>{{ createdAt(view.evidence.created_at) }}</span>
         <span>{{ t('payroll.employer.jmhz_annual.disabled_share', { value: decimal(view.evidence.disabled_share_hundredths) }) }}</span>
+      </div>
+
+      <div
+        class="mt-4 rounded-md border border-primary-500/30 bg-primary-50 px-3 py-2 text-sm text-neutral-700"
+        data-test="jmhz-annual-suggestion"
+      >
+        <p>
+          {{ t('payroll.employer.jmhz_annual.suggestion.headcount', {
+            value: decimal(view.suggestion.average_headcount_hundredths).replace('.', ','),
+            employees: view.suggestion.employees,
+          }) }}
+          <template v-if="view.suggestion.other_relations > 0">
+            {{ t('payroll.employer.jmhz_annual.suggestion.other', { count: view.suggestion.other_relations }) }}
+          </template>
+        </p>
+        <p v-if="!view.suggestion.headcount_reported" class="mt-1">
+          {{ t('payroll.employer.jmhz_annual.suggestion.not_reported') }}
+        </p>
+        <p v-if="!view.evidence" class="mt-1">
+          {{ view.suggestion.previous_year
+            ? t('payroll.employer.jmhz_annual.suggestion.prefilled_previous', { year: view.suggestion.previous_year.report_year })
+            : t('payroll.employer.jmhz_annual.suggestion.prefilled') }}
+        </p>
       </div>
 
       <fieldset ref="collectiveField" class="mt-4" tabindex="-1">

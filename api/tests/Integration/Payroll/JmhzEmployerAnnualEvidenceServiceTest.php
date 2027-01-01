@@ -27,6 +27,55 @@ final class JmhzEmployerAnnualEvidenceServiceTest extends TestCase
         $service->view(1, 2099);
     }
 
+    /** § 15 vyhlášky č. 518/2004 Sb.: jen pracovní poměr, podle úvazku a bez neplaceného volna. */
+    public function testSuggestedHeadcountCountsOnlyEmploymentContracts(): void
+    {
+        $container = \MyInvoice\Tests\Support\PayrollTestContainer::build();
+        $db = $container->get(Connection::class);
+        $service = $container->get(JmhzEmployerAnnualEvidenceService::class);
+        self::assertInstanceOf(Connection::class, $db);
+        self::assertInstanceOf(JmhzEmployerAnnualEvidenceService::class, $service);
+        $pdo = $db->pdo();
+        $pdo->beginTransaction();
+        try {
+            $supplierId = $this->createIsolatedSupplier($pdo, (int) $pdo->query('SELECT MIN(id) FROM supplier')->fetchColumn());
+            $hire = static function (string $relation, string $start, ?string $end = null, string $hours = '40.00') use ($pdo, $supplierId): int {
+                static $sequence = 0;
+                $sequence++;
+                $pdo->prepare("INSERT INTO payroll_employees (supplier_id, full_name) VALUES (?, ?)")
+                    ->execute([$supplierId, 'Syntetická osoba ' . $sequence]);
+                $employeeId = (int) $pdo->lastInsertId();
+                $pdo->prepare("INSERT INTO payroll_employments (supplier_id, employee_id, code, relation_type, status, start_date, actual_start_date, end_date)
+                    VALUES (?, ?, ?, ?, 'active', ?, ?, ?)")->execute([$supplierId, $employeeId, 'SYN-' . $sequence, $relation, $start, $start, $end]);
+                $id = (int) $pdo->lastInsertId();
+                $pdo->prepare('INSERT INTO payroll_employment_terms (supplier_id, employment_id, effective_from, planned_start_on, weekly_hours) VALUES (?, ?, ?, ?, ?)')
+                    ->execute([$supplierId, $id, $start, $start, $hours]);
+
+                return $id;
+            };
+            $suggestion = static fn (): array => $service->view($supplierId, 2026)['suggestion'];
+
+            $hire('partner_dependent', '2025-01-01');
+            self::assertSame([0, 0, 1, false], array_values(array_slice($suggestion(), 0, 4)), 'Jednatel se nepočítá.');
+
+            $hire('dpp', '2026-01-01');
+            $hire('employment', '2025-01-01');
+            $hire('employment', '2026-01-01', null, '20.00');
+            self::assertSame([150, 2, 2], array_values(array_slice($suggestion(), 0, 3)));
+
+            // Druhé pololetí 2026: 126 z 250 pracovních dnů bez svátků.
+            $hire('employment', '2026-07-01');
+            self::assertSame(150 + (int) round(126 / 250 * 100), $suggestion()['average_headcount_hundredths']);
+
+            $service->save($supplierId, 2026, ['expected_revision_id' => null, 'collective_agreement_types' => ['0'], 'ownership_form' => '2',
+                'average_headcount' => '1.50', 'average_disabled_headcount' => '0', 'ozp_reporting_office_id' => null, 'evidence_reference' => null], null);
+            self::assertSame(['report_year' => 2026, 'ownership_form' => '2', 'collective_agreement_types' => ['0']],
+                $service->view($supplierId, 2027)['suggestion']['previous_year']);
+        } finally {
+            $pdo->rollBack();
+        }
+    }
+
     public function testRevisionsArePinnedIdempotentAndTenantScoped(): void
     {
         $container = \MyInvoice\Tests\Support\PayrollTestContainer::build();

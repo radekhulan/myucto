@@ -35,6 +35,9 @@ const emptyView = {
   ownership_forms: [
     { item_code: '2', label: 'soukromé', ordinal: 2 },
   ],
+  suggestion: {
+    average_headcount_hundredths: 0, employees: 0, other_relations: 1, headcount_reported: false, previous_year: null,
+  },
 }
 
 describe('JmhzEmployerAnnualEvidenceSettings', () => {
@@ -93,6 +96,8 @@ describe('JmhzEmployerAnnualEvidenceSettings', () => {
       props: { canWrite: true },
     })
     await flushPromises()
+    await wrapper.get('[data-test="jmhz-annual-headcount"]').setValue('')
+    await wrapper.get('[data-test="jmhz-annual-disabled-headcount"]').setValue('')
 
     // Zašedlé tlačítko bez věty byla slepá ulička: čtyři pole, žádná stopa
     // po tom, které z nich chybí.
@@ -193,5 +198,24 @@ describe('JmhzEmployerAnnualEvidenceSettings', () => {
     expect(wrapper.get('[data-test="jmhz-employer-annual-save"]').attributes('disabled'))
       .toBeDefined()
     expect(m.save).not.toHaveBeenCalled()
+  })
+
+  it('předvyplní počet z mezd a zbytek z minulého roku, nad 25 zaměstnanců nechá OZP na uživateli', async () => {
+    const value = (test: string) => (wrapper.get(`[data-test="${test}"]`).element as HTMLInputElement).value
+    let wrapper = mount(JmhzEmployerAnnualEvidenceSettings, { props: { canWrite: true } })
+    await flushPromises()
+    expect([value('jmhz-annual-headcount'), value('jmhz-annual-disabled-headcount'), value('jmhz-annual-ownership')]).toEqual(['0.00', '0.00', ''])
+    expect(wrapper.get('[data-test="jmhz-annual-suggestion"]').text()).toContain('suggestion.not_reported')
+    wrapper.unmount()
+
+    m.load.mockResolvedValue({ ...emptyView, suggestion: {
+      average_headcount_hundredths: 2650, employees: 30, other_relations: 0, headcount_reported: true,
+      previous_year: { report_year: 2026, ownership_form: '2', collective_agreement_types: ['0'] },
+    } })
+    wrapper = mount(JmhzEmployerAnnualEvidenceSettings, { props: { canWrite: true } })
+    await flushPromises()
+    expect([value('jmhz-annual-headcount'), value('jmhz-annual-disabled-headcount'), value('jmhz-annual-ownership')]).toEqual(['26.50', '', '2'])
+    expect((wrapper.get('[data-test="jmhz-annual-collective-0"]').element as HTMLInputElement).checked).toBe(true)
+    wrapper.unmount()
   })
 })

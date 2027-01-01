@@ -269,6 +269,13 @@ Změníte-li je, použijte **Obnovit podklady**. [Výklad MPSV k § 115 ZP](http
    k 31. 12.** a **Typy kolektivních smluv k 31. 12.**
 3. Případně omezte souhrn OZP na jednu účtárnu a uložte.
 
+Počet zaměstnanců aplikace předvyplní z mezd podle § 15 vyhlášky č. 518/2004 Sb. Počítá jen
+zaměstnance v pracovním poměru podle úvazku, bez neplaceného volna, mateřské a rodičovské.
+Jednatel, společník ani dohody se nezapočítávají, takže firma s jediným jednatelem má 0.
+Přesčasy, nepřítomnost na část dne a zaměstnance, kteří odešli před převodem mezd do aplikace,
+návrh nezná. Do 25 zaměstnanců se počty do hlášení neposílají. Vlastnictví a kolektivní
+smlouvy se předvyplní z předchozího roku.
+
 **Jak poznáte, že je hotovo:** U REGZEL profilu je **Naposledy potvrzeno**
 s datem, u ročních údajů nová **Revize**.
 
