@@ -147,10 +147,13 @@ async function loadDetail(hold = false): Promise<boolean> {
  ++costsRun
  if (!selected.value || !period.value) { detail.value = null; return false }
  const target = selected.value, page = detailPage.value
- return run(() => api.detail(props.supplier, period.value, target, page, false), data => {
+ const ok = await run(() => api.detail(props.supplier, period.value, target, page, false), data => {
   if (selected.value !== target) return
   show(data); stateLoaded()
  }, hold)
+ // Rozběhnutý výpočet nákladů se zahodil a nový nezačal; bez tlačítka k opakování by čekání neskončilo.
+ if (!ok && alive && selected.value === target && costs.value === 'loading') { costs.value = 'failed'; costsError.value = '' }
+ return ok
 }
 function show(data: FundingWorkDetail) { detail.value = data; costs.value = 'idle'; if (data.costs_pending) void loadCosts() }
 
@@ -290,6 +293,8 @@ async function saveSource() {
 // Náhled změny: server spočítá dopad, uloží se až potvrzení stejného výsledku.
 const preview = ref<FundingWorkPreview | null>(null), previewing = ref(false), refreshing = ref(false), previewNotice = ref(''), decisions = ref<Record<string, FundingDecision>>({}), previewedWith = ref('')
 let previewRun = 0
+/** Server poslední náhled nebo rozhodnutí odmítl; nejbližší úspěšný výpočet na to upozorní, i když řádky vyjdou stejně. */
+let refused = false
 const decisionKey = (d: Record<string, FundingDecision>) => JSON.stringify(Object.entries(d).sort(([a], [b]) => a.localeCompare(b)))
 const wanted = (p: FundingWorkPreview) => [...p.links.filter(l => l.review_reason).map(l => `l${l.allocation_id}`), ...p.exceptions.map(x => `x${x.exception_id}`)]
 const undecided = computed(() => preview.value ? wanted(preview.value).filter(k => !decisions.value[k]).length : 0)
@@ -300,11 +305,14 @@ function decisionBody(chosen = decisions.value): FundingDecisions {
  const of = (kind: string) => Object.entries(chosen).filter(([k]) => k.startsWith(kind)).map(([k, decision]) => ({ id: Number(k.slice(1)), decision }))
  return { review_links: of('l').map(({ id, decision }) => ({ allocation_id: id, decision })), review_exceptions: of('x').map(({ id, decision }) => ({ exception_id: id, decision })) }
 }
-function resetPreview() { ++previewRun; previewing.value = false; preview.value = null; previewNotice.value = ''; decisions.value = {}; previewedWith.value = ''; refreshing.value = false; blockedLink.value = null }
-/** Řádky náhledu v podobě, o které uživatel rozhoduje; na rozhodnutích samotných nezávisí. */
+function resetPreview() { ++previewRun; refused = false; previewing.value = false; preview.value = null; previewNotice.value = ''; decisions.value = {}; previewedWith.value = ''; refreshing.value = false; blockedLink.value = null }
+/**
+ * Řádky náhledu v podobě, o které uživatel rozhoduje; na rozhodnutích samotných nezávisí.
+ * Při vypnutí podmínek částky „po“ na rozhodnutí závisí, proto se tam neporovnávají.
+ */
 function previewRows(p: FundingWorkPreview) {
- return new Map<string, string>([...p.links.map(l => [`l${l.allocation_id}`, `${l.review_reason}|${l.amount_cents}`] as const),
-  ...p.exceptions.map(x => [`x${x.exception_id}`, `${x.before_cents}|${x.amount_cents}|${x.action_before_cents}|${x.action_cents}|${x.keep_blocked}`] as const)])
+ return new Map<string, string>([...p.links.map(l => [`l${l.allocation_id}`, JSON.stringify([l.review_reason, l.amount_cents, l.dimension_cents])] as const),
+  ...p.exceptions.map(x => [`x${x.exception_id}`, JSON.stringify([x.before_cents, x.amount_cents, x.action_before_cents, x.action_cents, x.keep_blocked, x.reason, ...(p.after.dimension ? [x.after_cents, x.action_after_cents] : [])])] as const)])
 }
 /** Potvrdit jde jen výsledek posledního výpočtu. Opuštěný výpočet („left“) se okna už netýká: `failure` mezitím mohla nastavit jiná akce. */
 async function computePreview(chosen = decisions.value): Promise<'ok' | 'failed' | 'left'> {
@@ -318,10 +326,9 @@ async function computePreview(chosen = decisions.value): Promise<'ok' | 'failed'
   const before = preview.value && previewRows(preview.value), now = previewRows(data)
   preview.value = data; previewedWith.value = key
   // Rozhodnutí platí jen pro řádek, jaký uživatel viděl. Podklady se mohly změnit, i když server nic neodmítl.
-  if (before && (now.size !== before.size || [...now].some(([k, row]) => before.get(k) !== row))) {
-   previewNotice.value = t('nonprofitFunding.dim.previewChanged')
-   decisions.value = Object.fromEntries(Object.entries(decisions.value).filter(([k]) => now.has(k) && now.get(k) === before.get(k)))
-  }
+  if (refused || (before && (now.size !== before.size || [...now].some(([k, row]) => before.get(k) !== row)))) previewNotice.value = t('nonprofitFunding.dim.previewChanged')
+  refused = false
+  if (before) decisions.value = Object.fromEntries(Object.entries(decisions.value).filter(([k]) => now.has(k) && now.get(k) === before.get(k)))
   return 'ok'
  } catch (e) {
   if (!alive || ticket !== previewRun) return 'left'
@@ -345,12 +352,9 @@ async function decide(next: Record<string, FundingDecision>) {
 }
 /** Server rozhodnutí odmítl: náhled se spočítá bez nich a znovu s těmi, která zůstala platná. Nepovedený výpočet jde zopakovat. */
 async function refreshPreview() {
- refreshing.value = true
+ refreshing.value = refused = true
  let done = await computePreview({})
- if (done === 'ok') {
-  previewNotice.value = t('nonprofitFunding.dim.previewChanged')
-  if (!undecided.value && Object.keys(decisions.value).length) done = await computePreview()
- }
+ if (done === 'ok' && !undecided.value && Object.keys(decisions.value).length) done = await computePreview()
  if (done === 'left') return
  refreshing.value = false
  if (done === 'failed' && failure.code === 'funding_work_version_conflict') await staleSource()

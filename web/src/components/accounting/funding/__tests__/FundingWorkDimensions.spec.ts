@@ -441,6 +441,9 @@ describe('Funding source with costs from dimensions (#403)', () => {
   ['the second calculation of the refresh failed', ['ok', 'ok', 'busy', 'changed'], 'funding_work_version_conflict', other],
   ['only project costs changed', ['ok', 'changed'], 'funding_work_busy', otherAction],
   ['the first decision met other amounts', ['changed'], null, other],
+  ['the amount after the change differs', ['changed'], null, { after_cents: 500 }],
+  ['project costs after the change differ', ['changed'], null, { action_after_cents: 500 }],
+  ['somebody changed the reason', ['changed'], null, { reason: 'Synthetic other' }],
  ] as const)('a decision made for other amounts is not kept: %s', async (_name, answers, refused, change) => {
   const w = await opened(); await editing(w)
   const rows = { exceptions: [lost(1), lost(2)] }, changed = { exceptions: [lost(1), lost(2, change)] }
@@ -456,6 +459,38 @@ describe('Funding source with costs from dimensions (#403)', () => {
   await w.get('[data-exception="2"] [data-decision="remove"]').trigger('change'); await flushPromises()
   expect(w.find('[data-section="preview-notice"]').exists()).toBe(false)
   expect(w.get('[data-action="save"]').attributes('disabled')).toBeUndefined()
+ })
+
+ it('with conditions switched off the amount after the change follows the decision', async () => {
+  const w = await opened(); await editing(w)
+  const off = { after: { ...totals, dimension: undefined } }
+  api.preview.mockResolvedValueOnce(preview({ ...off, exceptions: [lost(1)] })).mockResolvedValue(preview({ ...off, exceptions: [lost(1, { after_cents: 0, action_after_cents: 0 })] }))
+  await click(w, 'save'); await w.get('[data-exception="1"] [data-decision="remove"]').trigger('change'); await flushPromises()
+  expect(w.find('[data-section="preview-notice"]').exists()).toBe(false)
+  expect(w.get('[data-action="save"]').attributes('disabled')).toBeUndefined()
+ })
+
+ it.each([[100, 'funding_work_version_conflict'], [60, 'funding_work_busy']])('a repeated calculation after a refused confirmation says the data changed (%i, %s)', async (dimension_cents, code) => {
+  const w = await opened(); await editing(w)
+  const link = (cents: number) => ({ allocation_id: 5, document_key: 'purchase_invoice:5', account_id: 3, account_code: '518', document_no: 'SYN-5', date: '2026-05-01', amount_cents: 100, review_reason: null, decision: null, linked_cents: 100, dimension_cents: cents, outcome: 'matches' as const })
+  api.preview.mockResolvedValueOnce(preview({ links: [link(100)] })); api.update.mockRejectedValueOnce(failure(code))
+  await click(w, 'save')
+  if (code === 'funding_work_version_conflict') api.preview.mockRejectedValueOnce(failure('funding_work_busy'))
+  api.preview.mockResolvedValue(preview({ links: [link(dimension_cents)] }))
+  await click(w, 'save'); await click(w, 'retry-preview')
+  expect(w.get('[data-section="preview-notice"]').text()).toBe(cs.nonprofitFunding.dim.previewChanged)
+ })
+
+ it('costs interrupted by a failed load can be counted again', async () => {
+  const w = await opened([group()]), never = new Promise<FundingWorkDetail>(() => {})
+  api.detail.mockResolvedValueOnce(quick()).mockReturnValueOnce(never); await reloaded(w)
+  await editing(w)
+  api.preview.mockRejectedValue(failure('funding_work_version_conflict')); api.detail.mockReset(); api.detail.mockRejectedValueOnce(failure('synthetic_network')).mockResolvedValue(detail())
+  await click(w, 'save')
+  expect(w.get('[data-section="work-error"]').text()).toBe(cs.nonprofitFunding.work.staleNotLoaded)
+  await click(w, 'retry-costs')
+  expect(w.get('[data-section="work-error"]').text()).toBe(cs.nonprofitFunding.work.stale)
+  expect(w.find('[data-section="costs-error"]').exists()).toBe(false)
  })
 
  it('loading another page of documents corrects the message about a failed load', async () => {
@@ -542,6 +577,7 @@ describe('Funding source with costs from dimensions (#403)', () => {
   api.removeIncome.mockResolvedValueOnce(detail([], own)); await click(w, 'save')
   expect(w.find('[data-section="work-notice"]').exists()).toBe(true)
   await remove().trigger('click'); await w.get('[data-field="reason"]').setValue('Synthetic')
+  expect(w.find('[data-section="work-notice"]').exists()).toBe(false)
   const late = deferred<FundingWorkDetail>()
   api.removeIncome.mockRejectedValueOnce(failure('funding_work_version_conflict')); api.detail.mockReturnValueOnce(late.promise)
   await click(w, 'save')
