@@ -144,7 +144,7 @@ function pendingText(s: { id: number; costs_pending?: boolean }) { return !s.cos
 /** Zpráva o cizí změně po pozdějším úspěšném načtení. */
 function stateLoaded() { if (conflict.value === t('nonprofitFunding.work.staleNotLoaded')) conflict.value = t('nonprofitFunding.work.stale') }
 async function loadDetail(hold = false): Promise<boolean> {
- ++costsRun
+ const ticket = ++costsRun
  if (!selected.value || !period.value) { detail.value = null; return false }
  const target = selected.value, page = detailPage.value
  const ok = await run(() => api.detail(props.supplier, period.value, target, page, false), data => {
@@ -152,7 +152,7 @@ async function loadDetail(hold = false): Promise<boolean> {
   show(data); stateLoaded()
  }, hold)
  // Rozběhnutý výpočet nákladů se zahodil a nový nezačal; bez tlačítka k opakování by čekání neskončilo.
- if (!ok && alive && selected.value === target && costs.value === 'loading') { costs.value = 'failed'; costsError.value = '' }
+ if (!ok && alive && ticket === costsRun && costs.value === 'loading') { costs.value = 'failed'; costsError.value = '' }
  return ok
 }
 function show(data: FundingWorkDetail) { detail.value = data; costs.value = 'idle'; if (data.costs_pending) void loadCosts() }
@@ -311,7 +311,7 @@ function resetPreview() { ++previewRun; refused = false; previewing.value = fals
  * Při vypnutí podmínek částky „po“ na rozhodnutí závisí, proto se tam neporovnávají.
  */
 function previewRows(p: FundingWorkPreview) {
- return new Map<string, string>([...p.links.map(l => [`l${l.allocation_id}`, JSON.stringify([l.review_reason, l.amount_cents, l.dimension_cents])] as const),
+ return new Map<string, string>([...p.links.map(l => [`l${l.allocation_id}`, JSON.stringify([l.document_key, l.document_no, l.date, l.account_id, l.review_reason, l.amount_cents, l.dimension_cents])] as const),
   ...p.exceptions.map(x => [`x${x.exception_id}`, JSON.stringify([x.before_cents, x.amount_cents, x.action_before_cents, x.action_cents, x.keep_blocked, x.reason, ...(p.after.dimension ? [x.after_cents, x.action_after_cents] : [])])] as const)])
 }
 /** Potvrdit jde jen výsledek posledního výpočtu. Opuštěný výpočet („left“) se okna už netýká: `failure` mezitím mohla nastavit jiná akce. */
@@ -354,7 +354,11 @@ async function decide(next: Record<string, FundingDecision>) {
 async function refreshPreview() {
  refreshing.value = refused = true
  let done = await computePreview({})
- if (done === 'ok' && !undecided.value && Object.keys(decisions.value).length) done = await computePreview()
+ if (done === 'ok' && !undecided.value && Object.keys(decisions.value).length) {
+  done = await computePreview()
+  // Ani tenhle výpočet neprošel, upozornění má dostat až ten, který jde potvrdit.
+  refused = done === 'failed'
+ }
  if (done === 'left') return
  refreshing.value = false
  if (done === 'failed' && failure.code === 'funding_work_version_conflict') await staleSource()

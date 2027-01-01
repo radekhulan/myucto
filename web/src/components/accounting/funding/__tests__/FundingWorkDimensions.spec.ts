@@ -493,6 +493,43 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(w.find('[data-section="costs-error"]').exists()).toBe(false)
  })
 
+ it('an overtaken load does not report running costs as failed', async () => {
+  const w = mounted(); await flushPromises()
+  const late = deferred<FundingWorkDetail>()
+  api.detail.mockReturnValueOnce(late.promise).mockResolvedValueOnce(quick()).mockReturnValueOnce(new Promise<FundingWorkDetail>(() => {}))
+  await w.get('[data-source="7"]').trigger('click')
+  await reloaded(w)
+  expect(api.detail).toHaveBeenCalledTimes(3)
+  late.resolve(quick()); await flushPromises()
+  expect(w.find('[data-section="costs-error"]').exists()).toBe(false)
+ })
+
+ it('the notice survives a failed second calculation and ends with a new preview', async () => {
+  const w = await opened(); await editing(w)
+  const rows = preview({ exceptions: [lost(1)] }), busy = failure('funding_work_busy')
+  api.preview.mockResolvedValue(rows); await click(w, 'save')
+  await w.get('[data-exception="1"] [data-decision="remove"]').trigger('change'); await flushPromises()
+  api.update.mockRejectedValue(failure('funding_work_version_conflict'))
+  api.preview.mockResolvedValueOnce(rows).mockRejectedValueOnce(busy)
+  await click(w, 'save'); await click(w, 'retry-preview')
+  expect(w.get('[data-section="preview-notice"]').text()).toBe(cs.nonprofitFunding.dim.previewChanged)
+  api.preview.mockRejectedValueOnce(busy)
+  await click(w, 'save'); await click(w, 'back-to-form'); await click(w, 'save')
+  expect(w.find('[data-section="change-preview"]').exists()).toBe(true)
+  expect(w.find('[data-section="preview-notice"]').exists()).toBe(false)
+ })
+
+ it('a decision about a link does not survive a change of its document', async () => {
+  const w = await opened(); await editing(w)
+  const link = (id: number, date = '2026-05-01') => ({ allocation_id: id, document_key: `purchase_invoice:${id}`, account_id: 3, account_code: '518', document_no: `SYN-${id}`, date, amount_cents: 100, review_reason: 'account', decision: null, linked_cents: 100, dimension_cents: 0, outcome: 'undecided' as const })
+  api.preview.mockResolvedValueOnce(preview({ links: [link(5), link(6)] })).mockResolvedValue(preview({ links: [link(5, '2026-06-01'), link(6)] }))
+  await click(w, 'save')
+  for (const id of [5, 6]) await w.get(`[data-link="${id}"] [data-decision="keep"]`).trigger('change')
+  await flushPromises()
+  expect([5, 6].map(id => (w.get(`[data-link="${id}"] [data-decision="keep"]`).element as HTMLInputElement).checked)).toEqual([false, true])
+  expect(w.find('[data-section="preview-notice"]').exists()).toBe(true)
+ })
+
  it('loading another page of documents corrects the message about a failed load', async () => {
   const w = await opened([group()], { groups_more: true }); await editing(w)
   api.preview.mockRejectedValue(failure('funding_work_version_conflict')); api.detail.mockRejectedValueOnce(failure('synthetic_network'))
