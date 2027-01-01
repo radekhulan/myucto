@@ -149,6 +149,12 @@ Celý měsíc pro stovky lidí, včetně hromadných akcí v každém kroku,
 orientačních časů a kontrolního seznamu, popisuje kapitola
 [Mzdy pro stovky zaměstnanců a brigádníků](122_Mzdy_pro_stovky_zamestnancu.md).
 
+Na stránce **Mzdové běhy** uvidíte u měsíce, který ještě nemá běh, nahoře i panel **Předchozí měsíc**.
+Zobrazí se, jakmile jsou všechny mzdové běhy předchozího měsíce uzavřené: v lednu tak máte na očích
+prosinec. Panel ukazuje počet lidí, částku k výplatě, datum výplaty a stav jednotlivých kroků z průvodce.
+Zelený panel potvrzuje, že je hotové všechno včetně podání a plateb. Oranžový říká, který krok ještě
+zbývá nebo čeká na výsledek.
+
 ## 80.3 Krok za krokem: spočítat a schválit mzdy
 
 1. Otevřete `Mzdy → Mzdové běhy`. Stránka se otevře na rozpracovaném měsíci,

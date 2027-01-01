@@ -6248,6 +6248,15 @@
       "command_failed": "Payroll run command failed.",
       "payments_unsettled": "The run has not actually been paid in full yet. Under Payroll payment orders and settlement, match every amount to a bank transaction or posted cash document and resolve any refunds or reversals.",
       "incoming_refund_unresolved": "The run is not fully settled and contains at least one incoming correction refund. First match all ordinary outgoing payments under Payroll payment orders and settlement. The incoming refund cannot be added to an outgoing batch, and the current workflow cannot yet link it to the payroll liability without such a batch; do not create a false outgoing payment.",
+      "previous_month": {
+        "title": "Previous month: {period}",
+        "complete": "Everything is done: calculation, filings, payments and closing.",
+        "complete_partial": "The steps you have access to are done.",
+        "open_steps": "Payroll is closed. | Payroll is closed, 1 step remains. | Payroll is closed, {count} steps remain.",
+        "open_runs": "Open payroll run",
+        "people": "People",
+        "payable": "To pay out"
+      },
       "empty": "No payroll run for the selected period",
       "empty_hint": "Check the inputs and create the first run using the button above.",
       "run_label": "Payroll for {period}",

@@ -30,6 +30,7 @@ import PayrollRunPeopleTable from '@/components/payroll/PayrollRunPeopleTable.vu
 import PayrollRunComponentSummary from '@/components/payroll/PayrollRunComponentSummary.vue'
 import PayrollRunReadinessFindingRow from '@/components/payroll/PayrollRunReadinessFinding.vue'
 import PayrollMonthRollover from '@/components/payroll/PayrollMonthRollover.vue'
+import PayrollPreviousMonthCard from '@/components/payroll/PayrollPreviousMonthCard.vue'
 import { btnFilled, btnFilledSm, btnOutline, btnOutlineSm, btnOutlineSmWrap, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
 import { formatDate, formatDateTime, formatMoneyMinor as money, formatPeriod, formatPeriodNumeric } from '@/composables/useFormat'
@@ -2353,6 +2354,12 @@ onMounted(() => { void load() })
       :period="period"
       :environment="route.query.environment === 'test' ? 'test' : undefined"
       primary
+    />
+
+    <PayrollPreviousMonthCard
+      v-if="!loading && !loadFailed && showPreparation"
+      :period="period"
+      :environment="route.query.environment === 'test' ? 'test' : undefined"
     />
 
     <!--
