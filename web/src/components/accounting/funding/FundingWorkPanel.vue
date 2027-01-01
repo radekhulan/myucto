@@ -17,7 +17,7 @@ import type { AccountingPeriod } from '@/api/accounting'
 import type { FundingKind } from '@/api/nonprofitFunding'
 import {
  fundingWorkApi as api, type FundingDecision, type FundingDecisions, type FundingReasonCode, type FundingWorkAllocation, type FundingWorkCandidate, type FundingWorkChoices, type FundingWorkDetail,
- type FundingWorkGroup, type FundingWorkIncome, type FundingWorkLine, type FundingWorkOverview, type FundingWorkPreview, type FundingWorkSourceInput, type FundingWorkState,
+ type FundingWorkGroup, type FundingWorkIncome, type FundingWorkLine, type FundingWorkManualState, type FundingWorkOverview, type FundingWorkPreview, type FundingWorkSourceInput, type FundingWorkState,
 } from '@/api/nonprofitFundingWork'
 import { fundingCents, fundingCentsOrZero } from './fundingMoney'
 import { amountText, groupDocument, groupReasons, hasShare, reviewCount, useFundingMoney } from './fundingDimensions'
@@ -50,7 +50,7 @@ const card = 'rounded-lg border border-neutral-200 bg-surface shadow-sm'
 const cardTitle = 'px-5 pb-2 pt-4 text-sm font-semibold uppercase tracking-wide text-neutral-500'
 const th = 'whitespace-nowrap px-4 py-2 text-left font-medium'
 const thRight = 'whitespace-nowrap px-4 py-2 text-right font-medium'
-interface ApiFailure { code?: string; message?: string; unresolved_cents?: number; capacity_cents?: number }
+interface ApiFailure { code?: string; message?: string; unresolved_cents?: number; capacity_cents?: number; current?: FundingWorkManualState }
 /** Poslední chyba serveru i s údaji, podle kterých se dialog rozhoduje dál. */
 let failure: ApiFailure = {}
 function message(e: unknown) {
@@ -287,7 +287,11 @@ async function startPreview() {
 }
 /** Zdroj mezitím uložil někdo jiný: formulář drží starou verzi, proto se zavře a načte se aktuální detail. */
 async function staleSource() { const keep = t('nonprofitFunding.work.stale'); resetDialog(); dialog.value = null; await loadDetail(); error.value = keep }
-function decide(next: Record<string, FundingDecision>) { decisions.value = next; previewNotice.value = ''; if (!undecided.value) void computePreview() }
+async function decide(next: Record<string, FundingDecision>) {
+ decisions.value = next; previewNotice.value = ''
+ if (undecided.value || await computePreview()) return
+ if (['funding_work_review_links', 'funding_work_review_exceptions'].includes(failure.code || '')) await refreshPreview()
+}
 /** Podklady náhledu se změnily: spočítá se znovu a rozhodnutí zůstanou u řádků, které jsou stejné. */
 async function refreshPreview() {
  const same = (p: FundingWorkPreview | null) => new Map<string, string>([...(p?.links || []).map(l => [`l${l.allocation_id}`, `${l.review_reason}|${l.amount_cents}`] as const), ...(p?.exceptions || []).map(x => [`x${x.exception_id}`, `${x.before_cents}|${x.amount_cents}|${x.keep_blocked}`] as const)])
@@ -308,7 +312,7 @@ async function confirmSource() {
 }
 
 // Ruční částka dokladu u zdroje z dimenzí
-const actionAmount = ref(''), manualOpen = ref(0), manualMax = ref<number | null>(null)
+const actionAmount = ref(''), manualOpen = ref(0), manualMax = ref<number | null>(null), manualClaimed = ref(0), manualVersion = ref<number | null>(null)
 const manualCode = computed(() => dialog.value?.kind === 'manual' ? dialog.value.group?.account_code || dialog.value.line?.account_code || '' : '')
 /** Podíl by se bez nákladů akce počítal z nejisté částky. */
 const actionRequired = computed(() => {
@@ -319,17 +323,21 @@ const manualValid = computed(() => {
  const cents = fundingCentsOrZero(amount.value), blank = !actionAmount.value.trim(), action = blank ? null : fundingCentsOrZero(actionAmount.value)
  return cents !== null && (blank ? !actionRequired.value : action !== null && action >= cents) && (cents > 0 || !!note.value.trim())
 })
+function manualBase(now: FundingWorkManualState) { manualOpen.value = now.unresolved_cents; manualMax.value = now.available_cents; manualClaimed.value = now.claimed_cents; manualVersion.value = now.exception?.row_version ?? null }
+/** Předvyplní se jen částka, která jde uložit a dosavadní hrazené nesníží; jinak ji musí zadat uživatel. */
+function manualOffer(now: FundingWorkManualState, cents: number) { return now.claimed_cents > now.available_cents ? '' : amountText(Math.min(now.available_cents, Math.max(0, cents))) }
 function openManual(group: FundingWorkGroup) {
- const x = group.exception
- const max = Math.max(0, group.net_cents)
- // Nepotvrzená oprava může náklad snížit pod částku z dimenzí; nabídne se jen to, co půjde uložit.
- amount.value = amountText(x ? x.amount_cents : Math.min(max, Math.max(0, group.claimed_cents))); actionAmount.value = x?.action_cents != null ? amountText(x.action_cents) : ''; note.value = x?.reason || ''
- manualOpen.value = group.unresolved_cents; manualMax.value = max
+ const x = group.exception, now = { claimed_cents: group.claimed_cents, available_cents: Math.max(0, group.net_cents), unresolved_cents: group.unresolved_cents, exception: x }
+ manualBase(now)
+ amount.value = x ? amountText(x.amount_cents) : manualOffer(now, group.claimed_cents); actionAmount.value = x?.action_cents != null ? amountText(x.action_cents) : ''; note.value = x?.reason || ''
  dialog.value = { kind: 'manual', group, line: null }
 }
+/** Ruční částka nahradí všechno, co zdroj z dokladu a účtu hradí, proto se volná část řádku k dosavadní částce přičte. */
 function openManualLine(line: FundingWorkCandidate) {
  stopOffer()
- amount.value = amountText(line.capacity_cents ?? line.amount_cents); actionAmount.value = ''; note.value = ''; manualOpen.value = 0; manualMax.value = null
+ const now = line.manual || { claimed_cents: 0, available_cents: line.amount_cents, unresolved_cents: 0, exception: null }, x = now.exception
+ manualBase(now)
+ amount.value = manualOffer(now, Math.max(0, now.claimed_cents) + (line.capacity_cents ?? line.amount_cents)); actionAmount.value = x?.action_cents != null ? amountText(x.action_cents) : ''; note.value = x?.reason || ''
  dialog.value = { kind: 'manual', group: null, line }
 }
 async function saveManual() {
@@ -337,16 +345,17 @@ async function saveManual() {
  if (d?.kind !== 'manual' || !source || !manualValid.value) return
  const target = d.group ? { document_key: d.group.document_key, account_id: d.group.account_id } : { line_id: d.line!.id }
  const ok = await run(() => api.saveManual(props.supplier, period.value, source, { ...target, amount_cents: fundingCentsOrZero(amount.value)!, action_cents: actionAmount.value.trim() ? fundingCentsOrZero(actionAmount.value) : null,
-  unresolved_cents: manualOpen.value, reason: note.value.trim() || null, expected_version: d.group?.exception?.row_version ?? null }), data => applied(data, t('nonprofitFunding.work.saved')))
+  unresolved_cents: manualOpen.value, reason: note.value.trim() || null, expected_version: manualVersion.value }), data => applied(data, t('nonprofitFunding.work.saved')))
  if (ok) return
  if (failure.capacity_cents !== undefined) manualMax.value = failure.capacity_cents
  if (failure.unresolved_cents !== undefined) manualOpen.value = failure.unresolved_cents
  if (failure.code !== 'funding_work_version_conflict') return
- // Doklad se mezitím změnil: okno dostane nové údaje, zadané hodnoty zůstanou.
+ // Doklad se mezitím změnil: okno dostane nové údaje z odpovědi, zadané hodnoty zůstanou.
  const keep = t('nonprofitFunding.dim.documentChanged')
- if (await loadCosts() && dialog.value === d) {
-  const group = detail.value?.groups?.find(g => d.group ? g.key === d.group.key : g.lines.some(l => l.line_id === d.line!.id))
-  if (group) { dialog.value = { kind: 'manual', group, line: null }; manualOpen.value = group.unresolved_cents; manualMax.value = Math.max(0, group.net_cents) }
+ if (failure.current) manualBase(failure.current)
+ if (await loadCosts() && dialog.value === d && d.group) {
+  const group = detail.value?.groups?.find(g => g.key === d.group!.key)
+  if (group) dialog.value = { kind: 'manual', group, line: null }
  }
  error.value = keep
 }
@@ -741,6 +750,7 @@ defineExpose({ reload })
     <div v-if="dialog.kind === 'source' && (preview || previewing)" class="space-y-4" data-section="source-preview">
      <p v-if="previewNotice" role="status" class="text-sm text-warning-700" data-section="preview-notice">{{ previewNotice }}</p>
      <p v-if="previewing" role="status" class="flex items-center gap-2 text-sm text-neutral-500" data-section="preview-loading"><svg class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitFunding.dim.previewing') }}</p>
+     <p v-if="preview" class="text-xs text-neutral-500" data-section="preview-time">{{ t('nonprofitFunding.dim.previewMoment') }}</p>
      <FundingChangePreview v-if="preview" :preview="preview" :decisions="decisions" @decide="decide" />
      <p v-if="undecided" class="text-sm text-warning-700" data-section="undecided">{{ t('nonprofitFunding.dim.undecided', { count: undecided }) }}</p>
     </div>
@@ -784,6 +794,7 @@ defineExpose({ reload })
      <dl class="grid gap-3 text-sm sm:grid-cols-2" data-section="manual-facts">
       <div class="sm:col-span-2"><dt class="text-neutral-500">{{ t('nonprofitFunding.work.colDocument') }}</dt><dd>{{ dialog.group ? `${formatDate(dialog.group.date)} · ${groupDocument(dialog.group)} · ${dialog.group.account_code}` : lineLabel(dialog.line!) }}</dd></div>
       <template v-if="dialog.group"><div><dt class="text-neutral-500">{{ t('nonprofitFunding.dim.net') }}</dt><dd class="font-mono tabular-nums">{{ money(dialog.group.net_cents) }}</dd></div><div><dt class="text-neutral-500">{{ t('nonprofitFunding.dim.byDimensions') }}</dt><dd class="font-mono tabular-nums">{{ money(dialog.group.dimension_cents) }}</dd></div></template>
+      <div v-else><dt class="text-neutral-500">{{ t('nonprofitFunding.dim.claimedSoFar') }}</dt><dd class="font-mono tabular-nums" data-field="claimed-so-far">{{ money(manualClaimed) }}</dd></div>
      </dl>
      <p v-if="manualOpen > 0" class="rounded-lg border border-warning-500/30 bg-warning-50 p-3 text-sm text-warning-700" data-section="manual-unresolved">{{ t('nonprofitFunding.dim.unresolvedHelp', { amount: money(-manualOpen) }) }}</p>
      <div class="grid gap-3 sm:grid-cols-2">

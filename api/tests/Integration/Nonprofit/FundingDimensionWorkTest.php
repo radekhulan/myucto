@@ -132,6 +132,42 @@ final class FundingDimensionWorkTest extends TestCase
         self::assertSame(0, $capacity());
     }
 
+    /** „Doloženo“ nese jen doklady bez blokujícího důvodu, stejně jako soupiska; hrazeno se tím nemění. */
+    public function testDocumentedCostsLeaveOutDocumentsToReview(): void
+    {
+        $this->post([['518', 500, ['A']]]);
+        $invoice = $this->invoice();
+        $this->post([['518', 1000, ['A']]], '2026-06-01', ['purchase_invoice', $invoice]);
+        $this->post([['518', -300, []]], '2026-06-20', ['purchase_invoice', $this->invoice($invoice)]);
+        $source = $this->grant();
+        self::assertSame(['unresolved_correction'], $this->reasons($source));
+        $list = $this->c->get(FundingDocumentListService::class)->work($this->supplier, $this->periods[2026], $source);
+        $totals = $this->detail($source)['totals'];
+        self::assertSame([150000, 50000, 500.0, 1000.0], [$totals['allocated_cents'], $totals['documented_cents'], $list['totals']['amount'], $list['totals']['review']]);
+    }
+
+    /** Nabídka nese, co zdroj z dokladu už hradí: dosavadní a volná částka dohromady jdou uložit a hrazené neklesne. */
+    public function testOfferedLineCarriesWhatTheSourceAlreadyPays(): void
+    {
+        [, [$paid, $free]] = $this->post([['518', 1000, ['A']], ['518', 500, []]], '2026-06-01', ['purchase_invoice', $this->invoice()]);
+        $source = $this->grant();
+        $offer = fn(): array => array_column($this->work->costCandidates($this->supplier, $this->periods[2026], $source, '', 1)['rows'], null, 'id')[$free];
+        $row = $offer();
+        self::assertSame([50000, ['claimed_cents' => 100000, 'available_cents' => 150000, 'unresolved_cents' => 0, 'exception' => null]], [$row['capacity_cents'], $row['manual']]);
+        $this->exception($source, $free, ($row['manual']['claimed_cents'] + $row['capacity_cents'] - 10000) / 100);
+        self::assertSame(140000, $this->outcome($source)['claimed_cents']);
+        $now = $offer()['manual'];
+        self::assertSame([140000, 1], [$now['claimed_cents'], $now['exception']['row_version']]);
+        // Konflikt vrátí aktuální podklady, doklad se nemusí hledat po stránkách detailu.
+        try {
+            $this->exception($source, $paid, 1200);
+            self::fail('Čekal se konflikt verze.');
+        } catch (\MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkException $e) {
+            self::assertSame(['funding_work_version_conflict', $now], [$e->errorCode, $e->extra['current']]);
+        }
+        self::assertArrayNotHasKey('manual', array_column($this->work->costCandidates($this->supplier, $this->periods[2026], $this->plain(), '', 1)['rows'], null, 'id')[$free]);
+    }
+
     /** Řádky vyčerpané zdrojem z dimenzí nabídku nezaplní: volný náklad za nimi je vidět na první stránce. */
     public function testCostOfferSkipsExhaustedLines(): void
     {
@@ -396,6 +432,8 @@ final class FundingDimensionWorkTest extends TestCase
         $this->expectError(fn() => $update([$links[$reversed]['id'] => 'keep', $links[$credited]['id'] => 'keep']), 'funding_work_review_links');
         $decisions = [$links[$reversed]['id'] => 'remove', $links[$credited]['id'] => 'keep'];
         $this->expectError(fn() => $update($decisions + [PHP_INT_MAX => 'remove']), 'funding_work_review_links');
+        $fine = array_values(array_diff(array_column($links, 'id'), [$links[$reversed]['id'], $links[$credited]['id']]))[0];
+        $this->expectError(fn() => $update($decisions + [$fine => 'remove']), 'funding_work_review_links', ['allocation_ids' => [$fine]]);
         $parse = new \ReflectionMethod(FundingWorkAction::class, 'decisions');
         $this->expectError(fn() => $parse->invoke($this->c->get(FundingWorkAction::class), ['review_links' => 'x'], 'review_links', 'allocation_id'), 'funding_work_invalid');
         // Uloží se jen to, co uživatel viděl: bez náhledu, po změně vazby ani po změně dokladu uložení neprojde.
@@ -714,6 +752,15 @@ final class FundingDimensionWorkTest extends TestCase
             }
         }
         self::assertGreaterThan(8, $manual);
+        // „Doloženo“ přehledu i detailu = „K doložení“ soupisky, zbytek hrazeného je v ní „Ke kontrole“.
+        $review = 0;
+        foreach ($this->work->sourceTotals($this->supplier, $this->periods[2026], $sources)['sources'] as ['id' => $id, 'totals' => $row]) {
+            $list = $this->c->get(FundingDocumentListService::class)->work($this->supplier, $this->periods[2026], $id)['totals'];
+            self::assertSame([$row['documented_cents'], $row['allocated_cents'] - $row['documented_cents']], [(int) round($list['amount'] * 100), (int) round($list['review'] * 100)]);
+            self::assertSame($row, $this->detail($id)['totals']);
+            $review += abs($row['allocated_cents'] - $row['documented_cents']);
+        }
+        self::assertGreaterThan(0, $review);
         $claims = $this->claims();
         // Hledání zápisů nesmí žádný vynechat: náklad by chyběl bez hlášení. Středisko jen textem a rozpad s nulovým dílem jsou v datech.
         $filters = (new \ReflectionProperty(FundingDimensionClaims::class, 'filters'))->getValue($claims);
@@ -904,6 +951,7 @@ final class FundingDimensionWorkTest extends TestCase
                 self::assertSame([$amount, $review], [$list['totals']['amount'], $list['totals']['review']]);
                 self::assertEqualsWithDelta($this->outcome($source)['claimed_cents'] / 100, $amount + $review, 0.001);
                 self::assertSame($amount + $review, $list['funding']['drawdown']);
+                self::assertSame((int) round($amount * 100), $this->detail($source)['totals']['documented_cents']);
             }
             return $list;
         };

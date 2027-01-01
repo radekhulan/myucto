@@ -10,7 +10,9 @@ export interface FundingWorkLine {
  amount_cents: number; date: string; document_no: string | null; description: string | null; source_type: string; source_id: number | null
  posted: boolean; reversed: boolean; is_reversal: boolean; activity_kind_id: number | null
 }
-export interface FundingWorkCandidate extends FundingWorkLine { allocated_cents?: number; capacity_cents?: number; confirmed_source_key?: string | null; credit_notes?: number }
+/** Podklady okna ruční částky za doklad a účet, stejné, jaké ověří uložení. */
+export interface FundingWorkManualState { claimed_cents: number; available_cents: number; unresolved_cents: number; exception: FundingManualAmount | null }
+export interface FundingWorkCandidate extends FundingWorkLine { manual?: FundingWorkManualState; allocated_cents?: number; capacity_cents?: number; confirmed_source_key?: string | null; credit_notes?: number }
 export interface FundingCondition { type_id: number; value_id: number }
 export interface FundingConditions { action: FundingCondition[]; funded: FundingCondition[] }
 /** Náklady z dimenzí; starší rozhraní je neposílá a server je pak nemění. */

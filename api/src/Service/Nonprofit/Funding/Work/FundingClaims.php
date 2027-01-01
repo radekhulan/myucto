@@ -79,7 +79,7 @@ final class FundingClaims
         $out = $zeros = [];
         foreach ($dimension->claims([$sourceId]) as $claim) {
             $rules = self::rules($claim['reasons']);
-            $blocking = array_key_first(array_filter($rules, static fn(array $rule): bool => $rule['blocks']));
+            $blocking = self::blocking($claim['reasons']);
             if ($claim['entry_id'] === 0 || $claim['claimed_cents'] === 0 && $blocking === null) continue;
             $own = $claim['document_type'] !== 'entry';
             $entries = $claim['document_entries'];
@@ -218,6 +218,12 @@ final class FundingClaims
     public static function rules(array $reasons): array
     {
         return array_intersect_key(FundingDimensionClaims::REASONS, $reasons) + array_map(static fn(): array => ['blocks' => true, 'open' => true], $reasons);
+    }
+
+    /** První důvod, který brání převzetí do J6; takový doklad je „ke kontrole“ v soupisce a nepočítá se do „Doloženo“. @param array<string,mixed> $reasons */
+    public static function blocking(array $reasons): ?string
+    {
+        return array_key_first(array_filter(self::rules($reasons), static fn(array $rule): bool => $rule['blocks']));
     }
 
     private static function state(?string $reason): string
@@ -396,7 +402,7 @@ final class FundingClaims
         $rules = self::rules($reasons);
         $final = !in_array(true, array_column($rules, 'open'), true);
         $difference = $totals['received_cents'] - $current['eligible_cents'];
-        return array_replace($totals, ['allocated_cents' => $current['claimed_cents'], 'documented_cents' => $current['claimed_cents'], 'remaining_cents' => min($source['budget_cents'], max(0, $source['budget_cents'] - $current['claimed_cents'])),
+        return array_replace($totals, ['allocated_cents' => $current['claimed_cents'], 'documented_cents' => $current['claimed_cents'] - $computed['blocked_cents'], 'remaining_cents' => min($source['budget_cents'], max(0, $source['budget_cents'] - $current['claimed_cents'])),
             'allocation_count' => $computed['group_count'], 'dimension' => $current + [
                 'exceeded_cents' => max(0, $current['claimed_cents'] - $source['budget_cents']),
                 'return_cents' => $final ? max(0, $difference) : null, 'pay_cents' => $final ? max(0, -$difference) : null,

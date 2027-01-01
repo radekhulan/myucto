@@ -150,10 +150,11 @@ final class FundingDimensionClaims
     public function totals(array $ids, ?array &$index = null): array
     {
         $index = array_fill_keys($ids, []);
-        $totals = array_map(static fn(array $source): array => ['claimed_cents' => 0, 'action_cents' => 0, 'group_count' => 0, 'reasons' => array_map(static fn(): array => ['count' => 1, 'cents' => 0], $source['reasons'])],
+        $totals = array_map(static fn(array $source): array => ['claimed_cents' => 0, 'action_cents' => 0, 'blocked_cents' => 0, 'group_count' => 0, 'reasons' => array_map(static fn(): array => ['count' => 1, 'cents' => 0], $source['reasons'])],
             array_intersect_key($this->sources, $index));
         foreach ($this->read($ids, false) as $doc) foreach ($doc['accounts'] as $account => $group) foreach (array_intersect_key($group['sources'], $totals) as $id => $row) {
             foreach (['claimed_cents', 'action_cents'] as $field) $totals[$id][$field] += $row[$field];
+            if (FundingClaims::blocking($row['reasons']) !== null) $totals[$id]['blocked_cents'] += $row['claimed_cents'];
             ++$totals[$id]['group_count'];
             foreach ($row['reasons'] as $code => $cents) {
                 $reason = &$totals[$id]['reasons'][$code];

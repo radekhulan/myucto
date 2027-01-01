@@ -261,18 +261,20 @@ final class FundingWorkService
      */
     public function costCandidates(int $supplier, int $period, int $sourceId, string $search, int $page, ?string $after = null): array
     {
-        $source = $this->source($supplier, $period, $sourceId, false);
-        if (mb_strlen($search) > 100) self::invalid('Hledaný text je příliš dlouhý.');
-        $position = $after === null ? null : self::offerPosition($after);
-        $periodRow = $this->period($supplier, $period, false);
-        $dimension = $this->claims->dimension($supplier, $periodRow);
-        $result = $dimension === null && $position === null ? $this->ledger->candidates($supplier, $source, $periodRow, 'cost', $search, max(1, $page)) + ['next' => null, 'searched_to' => null]
-            : $this->freeCandidates($supplier, $source, $periodRow, $dimension, $search, $position);
-        $this->ledger->attachCreditNotes($supplier, $result['rows']);
-        $uses = $this->confirmedCostUses($supplier);
-        foreach ($result['rows'] as &$row) $row['confirmed_source_key'] = $uses[$row['id']] ?? null;
-        unset($row);
-        return $result;
+        return ReadOnlySnapshot::run($this->db->pdo(), function () use ($supplier, $period, $sourceId, $search, $page, $after): array {
+            $source = $this->source($supplier, $period, $sourceId, false);
+            if (mb_strlen($search) > 100) self::invalid('Hledaný text je příliš dlouhý.');
+            $position = $after === null ? null : self::offerPosition($after);
+            $periodRow = $this->period($supplier, $period, false);
+            $dimension = $this->claims->dimension($supplier, $periodRow);
+            $result = $dimension === null && $position === null ? $this->ledger->candidates($supplier, $source, $periodRow, 'cost', $search, max(1, $page)) + ['next' => null, 'searched_to' => null]
+                : $this->freeCandidates($supplier, $source, $periodRow, $dimension, $search, $position);
+            $this->ledger->attachCreditNotes($supplier, $result['rows']);
+            $uses = $this->confirmedCostUses($supplier);
+            foreach ($result['rows'] as &$row) $row['confirmed_source_key'] = $uses[$row['id']] ?? null;
+            unset($row);
+            return $result;
+        });
     }
 
     /**
@@ -288,11 +290,14 @@ final class FundingWorkService
         // Volný náklad bývá hned na začátku, proto je první čtení malé.
         foreach ([self::OFFER_FIRST, self::OFFER_LINES - self::OFFER_FIRST] as $limit) {
             $found = $this->ledger->candidates($supplier, $source, $period, 'cost', $search, 1, $limit, $position);
-            $room = $this->dimensionRoom($period, $dimension, $found['rows']);
+            $documents = $this->lineDocuments($period, $dimension, $found['rows']);
+            $room = self::dimensionRoom($documents);
             $last = array_key_last($found['rows']);
             foreach ($found['rows'] as $i => $row) {
                 $position = [$row['date'], $row['entry_id'], $row['id']];
                 $row['capacity_cents'] = min($row['capacity_cents'], $room[$row['id']] ?? $row['capacity_cents']);
+                // Ruční částka nahradí vše, co zdroj z dokladu a účtu hradí, nejen vybraný řádek.
+                if (isset($documents[$row['id']]) && FundingWorkSources::fromDimensions($source)) $row['manual'] = self::manualState(...$documents[$row['id']], sourceId: $source['id']);
                 if ($row['capacity_cents'] > 0) $rows[] = $row;
                 if (count($rows) === self::CANDIDATES && ($i !== $last || $found['more'])) break 2;
             }
@@ -317,30 +322,40 @@ final class FundingWorkService
     /** Rozpad nákladového řádku podle zdrojů (kolik z řádku nese který zdroj). */
     public function costLineAllocations(int $supplier, int $period, int $lineId): array
     {
-        $periodRow = $this->period($supplier, $period, false);
-        $q = $this->db->pdo()->prepare('SELECT ' . FundingWorkLedger::LINE_COLUMNS . ' FROM journal_entry_lines l ' . FundingWorkLedger::LINE_JOINS . ' WHERE l.supplier_id = ? AND l.id = ?');
-        $q->execute([$supplier, $lineId]);
-        $row = $q->fetch(PDO::FETCH_ASSOC);
-        $line = $row ? FundingWorkLedger::line($row) : null;
-        if ($line === null) throw new FundingWorkException('funding_work_line_not_found', 'Řádek deníku nebyl nalezen.', 404);
-        $q = $this->db->pdo()->prepare("SELECT x.id, x.source_id, x.amount_cents, x.note, s.title, s.status AS source_status, s.period_id
-            FROM nonprofit_funding_work_allocations x JOIN nonprofit_funding_work_sources s ON s.supplier_id = x.supplier_id AND s.id = x.source_id
-            WHERE x.supplier_id = ? AND x.linked_line_id = ? AND x.status = 'active' ORDER BY x.id");
-        $q->execute([$supplier, $lineId]);
-        $rows = array_map(static fn(array $r) => ['id' => (int) $r['id'], 'source_id' => (int) $r['source_id'], 'period_id' => (int) $r['period_id'], 'title' => $r['title'],
-            'source_status' => $r['source_status'], 'amount_cents' => (int) $r['amount_cents'], 'note' => $r['note']], $q->fetchAll(PDO::FETCH_ASSOC));
-        $room = $this->dimensionRoom($periodRow, $this->claims->dimension($supplier, $periodRow), [$line])[$line['id']] ?? null;
-        $allocated = array_sum(array_map(static fn(array $r) => $r['source_status'] === 'active' ? $r['amount_cents'] : 0, $rows));
-        return ['line' => $line, 'allocations' => $rows, 'allocated_cents' => $allocated, 'capacity_cents' => min($line['amount_cents'] - $allocated, $room ?? PHP_INT_MAX)];
+        return ReadOnlySnapshot::run($this->db->pdo(), function () use ($supplier, $period, $lineId): array {
+            $periodRow = $this->period($supplier, $period, false);
+            $q = $this->db->pdo()->prepare('SELECT ' . FundingWorkLedger::LINE_COLUMNS . ' FROM journal_entry_lines l ' . FundingWorkLedger::LINE_JOINS . ' WHERE l.supplier_id = ? AND l.id = ?');
+            $q->execute([$supplier, $lineId]);
+            $row = $q->fetch(PDO::FETCH_ASSOC);
+            $line = $row ? FundingWorkLedger::line($row) : null;
+            if ($line === null) throw new FundingWorkException('funding_work_line_not_found', 'Řádek deníku nebyl nalezen.', 404);
+            $q = $this->db->pdo()->prepare("SELECT x.id, x.source_id, x.amount_cents, x.note, s.title, s.status AS source_status, s.period_id
+                FROM nonprofit_funding_work_allocations x JOIN nonprofit_funding_work_sources s ON s.supplier_id = x.supplier_id AND s.id = x.source_id
+                WHERE x.supplier_id = ? AND x.linked_line_id = ? AND x.status = 'active' ORDER BY x.id");
+            $q->execute([$supplier, $lineId]);
+            $rows = array_map(static fn(array $r) => ['id' => (int) $r['id'], 'source_id' => (int) $r['source_id'], 'period_id' => (int) $r['period_id'], 'title' => $r['title'],
+                'source_status' => $r['source_status'], 'amount_cents' => (int) $r['amount_cents'], 'note' => $r['note']], $q->fetchAll(PDO::FETCH_ASSOC));
+            $room = self::dimensionRoom($this->lineDocuments($periodRow, $this->claims->dimension($supplier, $periodRow), [$line]))[$line['id']] ?? null;
+            $allocated = array_sum(array_map(static fn(array $r) => $r['source_status'] === 'active' ? $r['amount_cents'] : 0, $rows));
+            return ['line' => $line, 'allocations' => $rows, 'allocated_cents' => $allocated, 'capacity_cents' => min($line['amount_cents'] - $allocated, $room ?? PHP_INT_MAX)];
+        });
     }
 
     /**
      * Volná částka řádků po nárocích zdrojů z dimenzí na jejich doklad a účet, stejně jako při uložení ({@see self::assertSharedCapacity()}).
      * Řádek, který žádný zdroj z dimenzí nečerpá, ve výsledku není.
      *
-     * @param list<array<string,mixed>> $lines @return array<int,int> podle řádku
+     * @param array<int,array{0:array<string,mixed>,1:array<string,mixed>}> $documents {@see self::lineDocuments()} @return array<int,int> podle řádku
      */
-    private function dimensionRoom(array $period, ?FundingDimensionClaims $dimension, array $lines): array
+    private static function dimensionRoom(array $documents): array
+    {
+        $out = [];
+        foreach ($documents as $line => [, $group]) if (array_any($group['sources'], static fn(array $row): bool => $row['claimed_cents'] > 0)) $out[$line] = max(0, $group['free'][$line] ?? 0);
+        return $out;
+    }
+
+    /** Doklad a jeho účet, kam řádek patří. @param list<array<string,mixed>> $lines @return array<int,array{0:array<string,mixed>,1:array<string,mixed>}> podle řádku */
+    private function lineDocuments(array $period, ?FundingDimensionClaims $dimension, array $lines): array
     {
         $lines = array_filter($lines, static fn(array $line): bool => $line['period_id'] === $period['id']);
         if ($dimension === null || $lines === []) return [];
@@ -348,10 +363,21 @@ final class FundingWorkService
         $documents = $dimension->documentsOf(array_values(array_unique($keys)));
         $out = [];
         foreach ($lines as $line) {
-            $group = $documents[$keys[$line['entry_id']]]['accounts'][$line['account_id']] ?? null;
-            if (array_any($group['sources'] ?? [], static fn(array $row): bool => $row['claimed_cents'] > 0)) $out[$line['id']] = max(0, $group['free'][$line['id']] ?? 0);
+            $document = $documents[$keys[$line['entry_id']]] ?? null;
+            if (isset($document['accounts'][$line['account_id']])) $out[$line['id']] = [$document, $document['accounts'][$line['account_id']]];
         }
         return $out;
+    }
+
+    /**
+     * Podklady okna ruční částky, stejné, jaké ověří uložení: co zdroj z dokladu a účtu hradí, kolik nejvýš smí a kolik je k dořešení.
+     *
+     * @param array<string,mixed> $document @param array<string,mixed> $group @return array{claimed_cents:int,available_cents:int,unresolved_cents:int,exception:?array<string,mixed>}
+     */
+    private static function manualState(array $document, array $group, int $sourceId): array
+    {
+        $row = $group['sources'][$sourceId] ?? null;
+        return ['claimed_cents' => $row['claimed_cents'] ?? 0, 'available_cents' => max(0, $group['available'][$sourceId] ?? 0), 'unresolved_cents' => $document['unresolved'][$sourceId] ?? 0, 'exception' => $row['exception'] ?? null];
     }
 
     // ---------------------------------------------------------------- zdroj
@@ -532,6 +558,10 @@ final class FundingWorkService
             throw new FundingWorkException('funding_work_review_links', 'Zdroj má vazby ke kontrole. Rozhodněte u každé, zda ji odebrat, nebo zachovat její částku.', 409, ['allocation_ids' => array_column($open, 'id')]);
         }
         if (array_diff_key($decisions, array_column($links, null, 'id')) !== []) throw new FundingWorkException('funding_work_review_links', 'Vazby zdroje se mezitím změnily. Načtěte aktuální náhled.', 409, ['allocation_ids' => array_column($links, 'id')]);
+        // Odebrat jde jen vazbu ke kontrole; u vazby mezitím v pořádku by rozhodnutí jinak tiše propadlo.
+        foreach ($links as $link) if ($link['state'] === FundingClaims::STATE_OK && ($decisions[$link['id']] ?? null) === 'remove') {
+            throw new FundingWorkException('funding_work_review_links', 'Vazba už je v pořádku a rozhodnutí o odebrání neplatí. Načtěte aktuální náhled.', 409, ['allocation_ids' => [$link['id']]]);
+        }
         $dimension = $this->claims->dimension($supplier, $period, false, [$sourceId => $target], [$sourceId => []]);
         $keys = $dimension->keys(array_values(array_unique(array_column($links, 'entry_id'))));
         $lost = [];
@@ -665,7 +695,7 @@ final class FundingWorkService
         if (!$preview) $this->ledger->lockEntries($supplier, $this->ledger->entryIdsOf($supplier, $ids));
         $lines = array_filter($this->ledger->linesFor($supplier, $target['id'], 'cost', $ids, $target), static fn(array $line): bool => $line['problem'] === null);
         $used = $this->ledger->allocatedOnLines($supplier, $ids, null, !$preview);
-        $room = $this->dimensionRoom($period, $this->claims->dimension($supplier, $period, false, [$target['id'] => $target]), $lines);
+        $room = self::dimensionRoom($this->lineDocuments($period, $this->claims->dimension($supplier, $period, false, [$target['id'] => $target]), $lines));
         $blocked = $items = [];
         foreach ($manual as $id => $row) {
             $own = array_intersect_key($lines, array_flip($found[$id]));
@@ -956,9 +986,11 @@ final class FundingWorkService
             [$key, $account] = $this->exceptionTarget($supplier, $period, $dimension, $input);
             [$document, $group, $row] = self::group($dimension, $sourceId, $key, $account);
             $existing = $row['exception'] ?? null;
-            self::assertExceptionVersion($existing, $version);
             $unresolved = $document['unresolved'][$sourceId] ?? 0;
-            if (($seen ?? 0) !== $unresolved) throw new FundingWorkException('funding_work_version_conflict', 'Doklad se mezitím změnil. Načtěte aktuální stav.', 409, ['unresolved_cents' => $unresolved]);
+            if (($existing['row_version'] ?? 0) !== ($version ?? 0) || ($seen ?? 0) !== $unresolved) {
+                // Doklad nemusí být na stránce, kterou má uživatel načtenou, proto odpověď nese aktuální podklady.
+                throw new FundingWorkException('funding_work_version_conflict', 'Doklad se mezitím změnil. Načtěte aktuální stav.', 409, ['unresolved_cents' => $unresolved, 'current' => self::manualState($document, $group, $sourceId)]);
+            }
             if ($existing !== null && [$existing['amount_cents'], $existing['action_cents'], $existing['unresolved_cents'], $existing['reason']] === [$amount, $action, $unresolved, $reason]) return;
             if (!$dimension->eligible($sourceId, $group['code'])) throw new FundingWorkException('funding_work_account_not_eligible', 'Účet ' . $group['code'] . ' nepatří mezi způsobilé účty zdroje. Má-li ho zdroj hradit, upravte účty v nastavení zdroje.', 422, ['account_code' => $group['code']]);
             $available = max(0, $group['available'][$sourceId]);
@@ -1039,12 +1071,6 @@ final class FundingWorkService
     private static function unreadable(): never
     {
         throw new FundingWorkException('funding_work_document_unreadable', 'Opravy dokladu nejde spolehlivě určit, částku proto nejde změnit.', 409);
-    }
-
-    /** @param ?array{row_version:int} $existing */
-    private static function assertExceptionVersion(?array $existing, ?int $expected): void
-    {
-        self::assertVersion(['row_version' => $existing['row_version'] ?? 0], $expected ?? 0);
     }
 
     /** Nové ruční částky zdroje najednou. @param list<array<string,mixed>> $rows */

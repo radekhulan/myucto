@@ -346,6 +346,9 @@ trait FundingDimensionFixture
         $detail = $this->detail($source);
         $totals = $detail['totals'];
         self::assertSame($totals, $this->work->sourceTotals($this->supplier, $this->periods[2026], [$source])['sources'][0]['totals']);
+        // „Doloženo“ jsou tytéž doklady, které soupiska a balíček dávají do „K doložení“.
+        $links = $this->work->costLinks($this->supplier, $this->periods[2026], $source, 100000)['links'];
+        self::assertSame($totals['documented_cents'], array_sum(array_map(static fn(array $link): int => $link['review'] ? 0 : $link['amount_cents'], $links)));
         if (!$detail['groups_more'] && $detail['allocations_page'] === 1) {
             foreach (['claimed_cents', 'action_cents'] as $field) self::assertSame($totals['dimension'][$field], array_sum(array_column($detail['groups'], $field)));
             $claims = iterator_to_array($this->claims()->claims([$source]), false);
