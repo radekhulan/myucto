@@ -273,6 +273,7 @@ describe('Funding source with costs from dimensions (#403)', () => {
    .mockRejectedValueOnce(failure('funding_work_review_exceptions')).mockResolvedValueOnce(preview({ exceptions: [lost(1), lost(2, { before_cents: 800 })] }))
   await click(w, 'save'); await click(w, 'remove-all')
   expect(api.preview).toHaveBeenCalledTimes(3)
+  expect(api.preview.mock.calls[2]![2].review_exceptions).toEqual([])
   expect(w.get('[data-section="preview-notice"]').text()).toBe(cs.nonprofitFunding.dim.previewChanged)
   expect((w.get('[data-exception="1"] [data-decision="remove"]').element as HTMLInputElement).checked).toBe(true)
   expect(w.get('[data-section="undecided"]').text()).toContain('1')
@@ -433,20 +434,35 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(w.find('[data-action="retry-preview"]').exists()).toBe(true)
  })
 
- it('a decision made for other amounts does not survive a repeated refresh', async () => {
+ const other = { before_cents: 800 }, otherAction = { action_before_cents: 800 }
+ it.each([
+  ['saving failed, then repeated', ['ok', 'changed'], 'funding_work_busy', other],
+  ['saving was refused and the refresh failed', ['ok', 'busy', 'changed'], 'funding_work_version_conflict', other],
+  ['the second calculation of the refresh failed', ['ok', 'ok', 'busy', 'changed'], 'funding_work_version_conflict', other],
+  ['only project costs changed', ['ok', 'changed'], 'funding_work_busy', otherAction],
+  ['the first decision met other amounts', ['changed'], null, other],
+ ] as const)('a decision made for other amounts is not kept: %s', async (_name, answers, refused, change) => {
   const w = await opened(); await editing(w)
-  const rows = { exceptions: [lost(1), lost(2)] }, changed = { exceptions: [lost(1), lost(2, { before_cents: 800 })] }
-  api.preview.mockResolvedValueOnce(preview(rows)).mockResolvedValueOnce(preview(rows)).mockRejectedValueOnce(failure('funding_work_busy')).mockResolvedValue(preview(changed))
-  api.update.mockRejectedValueOnce(failure('funding_work_version_conflict'))
-  await click(w, 'save'); await click(w, 'remove-all'); await click(w, 'save')
-  await click(w, 'retry-preview')
+  const rows = { exceptions: [lost(1), lost(2)] }, changed = { exceptions: [lost(1), lost(2, change)] }
+  api.preview.mockResolvedValueOnce(preview(rows))
+  for (const a of answers) if (a === 'busy') api.preview.mockRejectedValueOnce(failure('funding_work_busy')); else api.preview.mockResolvedValueOnce(preview(a === 'ok' ? rows : changed))
+  api.preview.mockResolvedValue(preview(changed))
+  await click(w, 'save'); await click(w, 'remove-all')
+  if (refused) { api.update.mockRejectedValueOnce(failure(refused)); await click(w, 'save'); await click(w, 'retry-preview') }
+  const checked = (id: number) => (w.get(`[data-exception="${id}"] [data-decision="remove"]`).element as HTMLInputElement).checked
+  expect([checked(1), checked(2)]).toEqual([true, false])
   expect(w.get('[data-section="preview-notice"]').text()).toBe(cs.nonprofitFunding.dim.previewChanged)
-  expect((w.get('[data-exception="1"] [data-decision="remove"]').element as HTMLInputElement).checked).toBe(true)
-  expect((w.get('[data-exception="2"] [data-decision="remove"]').element as HTMLInputElement).checked).toBe(false)
-  // Přepočet je hotový, další rozhodnutí už jde běžnou cestou.
+  expect(w.get('[data-action="save"]').attributes('disabled')).toBeDefined()
   await w.get('[data-exception="2"] [data-decision="remove"]').trigger('change'); await flushPromises()
   expect(w.find('[data-section="preview-notice"]').exists()).toBe(false)
   expect(w.get('[data-action="save"]').attributes('disabled')).toBeUndefined()
+ })
+
+ it('loading another page of documents corrects the message about a failed load', async () => {
+  const w = await opened([group()], { groups_more: true }); await editing(w)
+  api.preview.mockRejectedValue(failure('funding_work_version_conflict')); api.detail.mockRejectedValueOnce(failure('synthetic_network'))
+  await click(w, 'save'); await click(w, 'allocations-next')
+  expect(w.get('[data-section="work-error"]').text()).toBe(cs.nonprofitFunding.work.stale)
  })
 
  it.each(['back', 'source', 'company', 'period', 'window'])('the message about a change by somebody else ends with the next step (%s)', async step => {
@@ -518,9 +534,10 @@ describe('Funding source with costs from dimensions (#403)', () => {
 
  it('a new save removes the earlier success and locks the actions of rows', async () => {
   const income = { id: 70, line_id: 71, entry_id: 72, entry_date: '2026-03-01', document_no: 'SYN-70', account_id: 4, account_code: '691', account_name: 'Grants', amount_cents: 100, state: 'ok', row_version: 1, review_reason: null, relink_candidates: [] } as unknown as FundingWorkDetail['incomes'][number]
-  const own = { source: { ...source, conditions: { action: [], funded: [] } }, totals: { ...totals, dimension: undefined }, incomes: [income] }
+  const own = { source: { ...source, conditions: { action: [], funded: [] } }, totals: { ...totals, dimension: undefined }, incomes: [income], allocations: [{ ...income, id: 80, line_amount_cents: 100, note: null } as FundingWorkDetail['allocations'][number]] }
   const w = await opened([], own)
   const remove = () => w.get('[data-action="remove-income"]')
+  const states = () => w.findAll('button').filter(b => b.text() === cs.nonprofitFunding.work.remove).map(b => b.attributes('disabled') !== undefined)
   await remove().trigger('click'); await w.get('[data-field="reason"]').setValue('Synthetic')
   api.removeIncome.mockResolvedValueOnce(detail([], own)); await click(w, 'save')
   expect(w.find('[data-section="work-notice"]').exists()).toBe(true)
@@ -529,9 +546,9 @@ describe('Funding source with costs from dimensions (#403)', () => {
   api.removeIncome.mockRejectedValueOnce(failure('funding_work_version_conflict')); api.detail.mockReturnValueOnce(late.promise)
   await click(w, 'save')
   expect(w.find('[data-section="work-notice"]').exists()).toBe(false)
-  expect(remove().attributes('disabled')).toBeDefined()
+  expect(states()).toEqual([true, true, true, true])
   late.resolve(detail([], own)); await flushPromises()
-  expect(remove().attributes('disabled')).toBeUndefined()
+  expect(states()).toEqual([false, false, false, false])
  })
 
  it('does not claim the current state was loaded when loading it failed', async () => {

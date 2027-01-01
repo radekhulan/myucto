@@ -141,14 +141,15 @@ async function loadTotals() {
 /** Částka z dimenzí v přehledu: než se dočte, text místo čísla. */
 function pendingText(s: { id: number; costs_pending?: boolean }) { return !s.costs_pending ? '' : failedTotals.value.includes(s.id) ? '—' : t('nonprofitFunding.dim.counting') }
 
+/** Zpráva o cizí změně po pozdějším úspěšném načtení. */
+function stateLoaded() { if (conflict.value === t('nonprofitFunding.work.staleNotLoaded')) conflict.value = t('nonprofitFunding.work.stale') }
 async function loadDetail(hold = false): Promise<boolean> {
  ++costsRun
  if (!selected.value || !period.value) { detail.value = null; return false }
  const target = selected.value, page = detailPage.value
  return run(() => api.detail(props.supplier, period.value, target, page, false), data => {
   if (selected.value !== target) return
-  show(data)
-  if (conflict.value === t('nonprofitFunding.work.staleNotLoaded')) conflict.value = t('nonprofitFunding.work.stale')
+  show(data); stateLoaded()
  }, hold)
 }
 function show(data: FundingWorkDetail) { detail.value = data; costs.value = 'idle'; if (data.costs_pending) void loadCosts() }
@@ -163,7 +164,7 @@ async function loadCosts(): Promise<boolean> {
  try {
   const data = await api.detail(props.supplier, period.value, target, detailPage.value)
   if (!alive || ticket !== costsRun || selected.value !== target) return false
-  detail.value = data; costs.value = 'idle'
+  detail.value = data; costs.value = 'idle'; stateLoaded()
   return true
  } catch (e) {
   if (alive && ticket === costsRun) { costs.value = 'failed'; costsError.value = message(e) }
@@ -217,7 +218,7 @@ async function reloadStale() {
  if (missed) void reload()
 }
 /** Každý zápis jde tudy. */
-function save(work: () => Promise<FundingWorkDetail>, text: string): Promise<boolean> { conflict.value = ''; notice.value = ''; return run(work, data => applied(data, text), true) }
+function save(work: () => Promise<FundingWorkDetail>, text: string): Promise<boolean> { conflict.value = ''; return run(work, data => applied(data, text), true) }
 /**
  * Konflikt verze: dialog se zavře (drží starou verzi i rozepsané hodnoty nad starým stavem) a načte se
  * aktuální detail. Uživatel akci otevře znovu nad novými daty, nic tiše nepřepíše.
@@ -289,29 +290,38 @@ async function saveSource() {
 // Náhled změny: server spočítá dopad, uloží se až potvrzení stejného výsledku.
 const preview = ref<FundingWorkPreview | null>(null), previewing = ref(false), refreshing = ref(false), previewNotice = ref(''), decisions = ref<Record<string, FundingDecision>>({}), previewedWith = ref('')
 let previewRun = 0
-/** Server náhled odmítl a nový se ještě nespočítal: rozhodnutí je potřeba porovnat se změněnými řádky. */
-let outdated = false
 const decisionKey = (d: Record<string, FundingDecision>) => JSON.stringify(Object.entries(d).sort(([a], [b]) => a.localeCompare(b)))
 const wanted = (p: FundingWorkPreview) => [...p.links.filter(l => l.review_reason).map(l => `l${l.allocation_id}`), ...p.exceptions.map(x => `x${x.exception_id}`)]
 const undecided = computed(() => preview.value ? wanted(preview.value).filter(k => !decisions.value[k]).length : 0)
 /** Vazba, u které zvolené rozhodnutí nejde provést. */
 const blockedLink = ref<{ document_key: string; account_id: number; text: string } | null>(null)
 const previewReady = computed(() => !!preview.value && !previewing.value && !undecided.value && previewedWith.value === decisionKey(decisions.value))
-function decisionBody(): FundingDecisions {
- const of = (kind: string) => Object.entries(decisions.value).filter(([k]) => k.startsWith(kind)).map(([k, decision]) => ({ id: Number(k.slice(1)), decision }))
+function decisionBody(chosen = decisions.value): FundingDecisions {
+ const of = (kind: string) => Object.entries(chosen).filter(([k]) => k.startsWith(kind)).map(([k, decision]) => ({ id: Number(k.slice(1)), decision }))
  return { review_links: of('l').map(({ id, decision }) => ({ allocation_id: id, decision })), review_exceptions: of('x').map(({ id, decision }) => ({ exception_id: id, decision })) }
 }
-function resetPreview() { ++previewRun; outdated = false; previewing.value = false; preview.value = null; previewNotice.value = ''; decisions.value = {}; previewedWith.value = ''; refreshing.value = false; blockedLink.value = null }
+function resetPreview() { ++previewRun; previewing.value = false; preview.value = null; previewNotice.value = ''; decisions.value = {}; previewedWith.value = ''; refreshing.value = false; blockedLink.value = null }
+/** Řádky náhledu v podobě, o které uživatel rozhoduje; na rozhodnutích samotných nezávisí. */
+function previewRows(p: FundingWorkPreview) {
+ return new Map<string, string>([...p.links.map(l => [`l${l.allocation_id}`, `${l.review_reason}|${l.amount_cents}`] as const),
+  ...p.exceptions.map(x => [`x${x.exception_id}`, `${x.before_cents}|${x.amount_cents}|${x.action_before_cents}|${x.action_cents}|${x.keep_blocked}`] as const)])
+}
 /** Potvrdit jde jen výsledek posledního výpočtu. Opuštěný výpočet („left“) se okna už netýká: `failure` mezitím mohla nastavit jiná akce. */
-async function computePreview(): Promise<'ok' | 'failed' | 'left'> {
+async function computePreview(chosen = decisions.value): Promise<'ok' | 'failed' | 'left'> {
  const body = sourceBody(), d = edited.value
  if (!body) return 'left'
- const ticket = ++previewRun, key = decisionKey(decisions.value)
+ const ticket = ++previewRun, key = decisionKey(chosen)
  previewing.value = true; previewedWith.value = ''; error.value = ''; failure = {}; blockedLink.value = null
  try {
-  const data = await api.preview(props.supplier, period.value, { ...body, source_id: d?.id ?? null, ...(d ? { expected_version: d.row_version } : {}), ...decisionBody() })
+  const data = await api.preview(props.supplier, period.value, { ...body, source_id: d?.id ?? null, ...(d ? { expected_version: d.row_version } : {}), ...decisionBody(chosen) })
   if (!alive || ticket !== previewRun) return 'left'
+  const before = preview.value && previewRows(preview.value), now = previewRows(data)
   preview.value = data; previewedWith.value = key
+  // Rozhodnutí platí jen pro řádek, jaký uživatel viděl. Podklady se mohly změnit, i když server nic neodmítl.
+  if (before && (now.size !== before.size || [...now].some(([k, row]) => before.get(k) !== row))) {
+   previewNotice.value = t('nonprofitFunding.dim.previewChanged')
+   decisions.value = Object.fromEntries(Object.entries(decisions.value).filter(([k]) => now.has(k) && now.get(k) === before.get(k)))
+  }
   return 'ok'
  } catch (e) {
   if (!alive || ticket !== previewRun) return 'left'
@@ -328,32 +338,22 @@ async function startPreview() {
 async function staleSource() { resetDialog(); dialog.value = null; await reloadStale() }
 async function decide(next: Record<string, FundingDecision>) {
  decisions.value = next; previewNotice.value = ''
- if (outdated) return refreshPreview()
  if (undecided.value || await computePreview() !== 'failed') return
  if (failure.code === 'funding_work_version_conflict') await staleSource()
  // Chyba u jednoho dokladu neznamená změnu podkladů: rozhodnutí u něj nejde provést a hláška říká proč.
  else if (!failure.document_key && ['funding_work_review_links', 'funding_work_review_exceptions'].includes(failure.code || '')) await refreshPreview()
 }
-/** Podklady náhledu se změnily: spočítá se znovu a rozhodnutí zůstanou u řádků, které jsou stejné. */
+/** Server rozhodnutí odmítl: náhled se spočítá bez nich a znovu s těmi, která zůstala platná. Nepovedený výpočet jde zopakovat. */
 async function refreshPreview() {
- const same = (p: FundingWorkPreview | null) => new Map<string, string>([...(p?.links || []).map(l => [`l${l.allocation_id}`, `${l.review_reason}|${l.amount_cents}`] as const), ...(p?.exceptions || []).map(x => [`x${x.exception_id}`, `${x.before_cents}|${x.amount_cents}|${x.keep_blocked}`] as const)])
- const before = same(preview.value), chosen = decisions.value
- // Nedopočítaný náhled o rozhodnutí nepřipraví a výpočet jde zopakovat.
- decisions.value = {}; refreshing.value = true; outdated = true
- const fail = async () => { refreshing.value = false; if (failure.code === 'funding_work_version_conflict') await staleSource() }
- const first = await computePreview()
- if (first === 'left') return
- if (first === 'failed') { decisions.value = chosen; return fail() }
- outdated = false
- const now = same(preview.value)
- previewNotice.value = t('nonprofitFunding.dim.previewChanged')
- decisions.value = Object.fromEntries(Object.entries(chosen).filter(([k]) => now.has(k) && now.get(k) === before.get(k)))
- if (!undecided.value && Object.keys(decisions.value).length) {
-  const second = await computePreview()
-  if (second === 'left') return
-  if (second === 'failed') return fail()
+ refreshing.value = true
+ let done = await computePreview({})
+ if (done === 'ok') {
+  previewNotice.value = t('nonprofitFunding.dim.previewChanged')
+  if (!undecided.value && Object.keys(decisions.value).length) done = await computePreview()
  }
+ if (done === 'left') return
  refreshing.value = false
+ if (done === 'failed' && failure.code === 'funding_work_version_conflict') await staleSource()
 }
 async function confirmSource() {
  const body = sourceBody(), d = edited.value
@@ -556,7 +556,7 @@ function resetDialog() { stopOffer(); offer.value = null; resetPreview() }
 function close() { if (!busy.value) { resetDialog(); dialog.value = null; error.value = ''; conflict.value = ''; if (missed) void reload() } }
 // Rozepsaný formulář se bez dotazu nezahodí, ať se okno zavírá křížkem, Escapem nebo tlačítkem. Výběr řádků v nabídce formulář není.
 const { dirty, reset: dirtyFromNow } = useFormBaseline(() => [form.value, budget.value, conditions.value, reason.value, amount.value, actionAmount.value, note.value, relinkLine.value, decisions.value], () => dialog.value !== null)
-watch(() => dialog.value?.kind, kind => { if (kind) conflict.value = ''; if (kind) void nextTick(dirtyFromNow) })
+watch(() => dialog.value?.kind, kind => { if (kind) conflict.value = notice.value = ''; if (kind) void nextTick(dirtyFromNow) })
 async function cancelDialog() { if (!dirty.value || await confirmDiscardChanges()) close() }
 /** Tlačítko je dole a hláška nahoře; v dlouhém okně by chyba zůstala mimo výhled. */
 watch(alertText, text => { if (text && dialog.value) void nextTick(() => document.querySelector('[data-section="dialog-error"]')?.scrollIntoView?.({ block: 'nearest' })) })
