@@ -529,7 +529,7 @@ final class J6FundingTakeoverTest extends TestCase
         $this->enterLinks($income, [$shared => 900000]);
         $plan = $this->compute([$first, $second], ['sources' => [$first => 'use']]);
         self::assertSame([['line_overcovered', null]], $this->blocks($plan));
-        self::assertSame([['key' => 'line:' . $shared, 'cents' => 400000, 'reason' => 'line_overcovered', 'free_cents' => 100000]], $plan['sources'][1]['skipped']);
+        self::assertSame([['key' => 'line:' . $shared, 'cents' => 400000, 'free_cents' => 100000, 'reason' => 'line_overcovered']], $plan['sources'][1]['skipped']);
         self::assertSame([], $plan['sources'][1]['links']);
     }
 

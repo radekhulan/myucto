@@ -618,7 +618,11 @@ final readonly class J6FundingTakeover
                 $plans[$id]['blocks'][] = ['line_id' => $line] + $block;
                 continue;
             }
-            $excluded[$id][$line] = ['key' => 'line:' . $line, 'cents' => $plans[$id]['links'][$line]['cents']] + $block;
+            // Volno pro tuto vazbu: bez toho, co na řádek dávají ostatní zdroje.
+            $cents = $plans[$id]['links'][$line]['cents'];
+            $others = $uses[$line] - $plans[$id]['links'][$line]['final_cents'];
+            $free = max(0, $block['free_cents'] - $others);
+            $excluded[$id][$line] = ['key' => 'line:' . $line, 'cents' => $cents, 'free_cents' => $free] + $block;
         }
     }
 }
