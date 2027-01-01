@@ -827,6 +827,39 @@ final class J6PeriodFundingHttpTest extends TestCase
         self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
     }
 
+    /**
+     * Fond hrazeného nákladu s opravou bez vazby: čerpání nad náklad po opravě a doklad s hrazeným i nehrazeným řádkem náhled vypíše s částkou a
+     * potvrzení nechá projít; vyšší uznatelný zbytek odmítne a řekne o kolik.
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith([1000000, -800000, -800000, 300000, 300000, false, 'funding_corrected_overdrawn', 100000])]
+    #[\PHPUnit\Framework\Attributes\TestWith([600000, -500000, -300000, 400000, 0, true, 'funding_corrected_rows', 200000])]
+    #[\PHPUnit\Framework\Attributes\TestWith([600000, -500000, -300000, 400000, 0, false, null, 200000])]
+    public function testCorrectedCostPoolIsCheckedByDocument(int $deductible, int $correction, int $corrected, int $drawn, int $overlap, bool $sibling, ?string $warning, int $cents): void
+    {
+        $this->grant = $this->line('648', bcdiv((string) $drawn, '100', 2));
+        $this->cost = $this->line('518', '10000.00', 'debit');
+        $this->credit = $this->line('518', bcdiv((string) -$correction, '100', 2));
+        $foreign = $this->line('518', '5000.00', 'debit');
+        if ($sibling) $this->pdo->prepare('UPDATE journal_entry_lines l JOIN journal_entry_lines c ON c.id=? SET l.entry_id=c.entry_id, l.line_no=l.line_no+2 WHERE l.entry_id=(SELECT entry_id FROM (SELECT entry_id FROM journal_entry_lines WHERE id=?) x)')->execute([$this->cost, $foreign]);
+        $draft = $this->patch($this->open(self::NARROW), 'activities', [$this->activity($this->kind)]);
+        $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $this->grant, 'payload' => $this->grantPayload()], ['source_id' => 'line:' . $this->cost, 'payload' => $this->cost($deductible)],
+            ['source_id' => 'line:' . $this->credit, 'payload' => $this->cost($corrected)], ['source_id' => 'line:' . $foreign, 'payload' => $this->cost(0)]]);
+        $anchor = 'line:' . $this->cost;
+        $draft = $this->patch($draft, 'funding-pools', [['pool_kind' => 'expense', 'anchor' => $anchor, 'payload' => ['evidence' => 'Syntetický fond']]]);
+        $draft = $this->patch($draft, 'funding-pools/expense/' . rawurlencode($anchor) . '/members', [$anchor, 'line:' . $this->credit, 'line:' . $foreign]);
+        $draft = $this->patch($draft, 'funding-links', [$this->drawdown($overlap, $drawn)]);
+        if ($warning === null) {
+            [$status, $body] = $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']]);
+            self::assertSame([422, 'nonprofit_tax_review_required', $anchor, $cents], [$status, $body['error']['code'], $body['error']['source_id'], $body['error']['correction_excess_cents']]);
+            return;
+        }
+        $preview = $this->preview($draft);
+        $listed = array_values(array_filter($preview['warnings'], static fn (array $row): bool => $row['code'] !== 'funding_zero_overlap'));
+        self::assertSame([['code' => $warning, 'account_code' => '518', 'count' => 1, 'amount_cents' => $cents, 'rows' => [['source_id' => $anchor, 'amount_cents' => $cents]]]], $listed);
+        [$status, $body] = $this->http('POST', $this->path($draft) . '/confirm', $this->confirmBody($draft, $preview, 'synthetic-corrected'));
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+    }
+
     /** Storno čerpání nese náklad jen přes původní událost; oporou vazby je i ono. */
     public function testReversedCapitalReleaseIsASupportToo(): void
     {

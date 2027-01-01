@@ -367,8 +367,10 @@ final class J6AuthoritativeCalculator
                     $corrections->assertNoEarlierCorrections();
                     $resolver->assertOverlapInput();
                 }
-                $groupCount = $resolver->resolveActivities();
-                if ($newAssessment && $hasFunding) $resolver->assertResolvedOverlap();
+                $groupCount = $resolver->resolveActivities($newAssessment && $hasFunding ? static function () use ($resolver, $corrections, $sink): void {
+                    $resolver->assertResolvedOverlap();
+                    foreach ($corrections->assertCorrectedCosts() as $code => $rows) self::noteCorrections($sink, $code, $rows);
+                } : null);
                 $lateFunded = [];
                 // Zúčtování po testu nese převzatý režim přijetí (J6FundingResolver::deferReceiptTests()).
                 $resolved = $resolver->resolvedRegimes(array_values(array_unique([...array_keys($pendingFunded), ...array_column($releaseTests, 'receipt')])));
@@ -378,7 +380,7 @@ final class J6AuthoritativeCalculator
                 }
                 if ($newAssessment && !$hasFunding) {
                     foreach ($lateFunded as $costId => $funded) if ($funded !== 0) $restrictedCosts[$costId] ??= $capitalCosts[$costId];
-                    self::noteCorrections($sink, $corrections->besideCapital(array_values($restrictedCosts)));
+                    self::noteCorrections($sink, J6CostCorrectionGuard::BESIDE_CAPITAL, $corrections->besideCapital(array_values($restrictedCosts)));
                 }
                 if ($hasFunding && $sink instanceof J6FundingNoticeSink) $sink->noteZeroOverlaps($resolver->zeroOverlaps());
                 if ($sink instanceof J6LegacyProjectionSink) {
@@ -430,7 +432,7 @@ final class J6AuthoritativeCalculator
                     $usageCount, $accounting, $excluded, $addedBack));
             }
 
-            if ($newAssessment) self::noteCorrections($sink, $corrections->besideCapital(array_values($restrictedCosts)));
+            if ($newAssessment) self::noteCorrections($sink, J6CostCorrectionGuard::BESIDE_CAPITAL, $corrections->besideCapital(array_values($restrictedCosts)));
             $rowsForResolution = $queues[] = new J6ExternalSortQueue();
             $groupsByActivity = $queues[] = new J6ExternalSortQueue();
             $group = null;
@@ -676,9 +678,9 @@ final class J6AuthoritativeCalculator
     }
 
     /** Starší náhled v celku upozornění nemá: účetnictví s modulem fondů odmítá celé (NonprofitTaxAssessmentService). */
-    private static function noteCorrections(J6CalculationSink $sink, array $rows): void
+    private static function noteCorrections(J6CalculationSink $sink, string $code, array $rows): void
     {
-        if ($sink instanceof J6FundingNoticeSink) $sink->noteCorrectionsBesideCapital($rows);
+        if ($sink instanceof J6FundingNoticeSink) $sink->noteCorrections($code, $rows);
     }
 
     /** @param array<string,int|null> $lateFunded */

@@ -1218,6 +1218,7 @@ async function confirmAssessment(retry = false) {
 function overlapText(value: unknown): string {
   const error = (value as { response?: { data?: { error?: Record<string, unknown> } } }).response?.data?.error
   const sum = error?.overlap_sum_cents, max = error?.overlap_max_cents, min = error?.overlap_min_cents, capital = error?.overlap_capital_cents
+  if (typeof error?.correction_excess_cents === 'number') return ' ' + t('nonprofitTaxJ6.errorCorrectionExcess', { excess: money(error.correction_excess_cents) })
   if (typeof sum !== 'number') return ''
   if (typeof min === 'number' && typeof capital === 'number') return ' ' + t('nonprofitTaxJ6.errorOverlapShort', { sum: money(sum), min: money(min), capital: money(capital) })
   if (typeof max !== 'number') return ''

@@ -13,6 +13,7 @@ use PHPUnit\Framework\TestCase;
 final class J6CostCorrectionGuardTest extends TestCase
 {
     private const EARLIER = 'k nákladu z jiného období';
+    private const EXCEEDED = 'zůstává z hrazeného nákladu uznatelná vyšší část';
 
     /** Oprava nákladu jiného období nesmí být ve fondu, na který se čerpá vazbou ani modulem fondů, ať zdroj náklad krátí, nebo ne. */
     public function testEarlierCorrectionIsRefusedOnlyInDrawnPool(): void
@@ -67,6 +68,165 @@ final class J6CostCorrectionGuardTest extends TestCase
         }
         // Cesta z hlášky projde: oprava jiného nákladu patří do fondu jen z oprav (1 000 − 600 + 300).
         self::assertSame(70000, $this->outcome($this->input($partial, [], $exempt, [[8]]), true, [])['assessed_result_cents']);
+    }
+
+    /**
+     * Mez po hrazených dokladech: uznatelný zbytek dokladu po čerpání a opravách nesmí převýšit jeho nezaplacenou částku. Základ uvádí, kolik
+     * vyjde po doplnění uznatelné části čerpání (nebo snížení uznatelné části nákladu); null = bez opravy zadání projde.
+     */
+    public function testDeductibleRestOfCorrectedDocumentIsLimited(): void
+    {
+        $linked = static fn (string $document): array => ['document' => $document, 'linked' => true, 'earlier' => false, 'offset' => false];
+        $own = static fn (int ...$lines): array => array_fill_keys($lines, ['document' => 'A', 'linked' => false, 'earlier' => false, 'offset' => false]);
+        $pair = [1 => [100000, 60000], 8 => [-50000, -30000]];
+        $energy = $paid = [];
+        for ($line = 1; $line <= 6; ++$line) [$energy[$line], $paid[]] = [[20000, 20000], [$line, 17500, 17500]];
+        $energy[8] = [-15000, -15000];
+        foreach ([
+            // název => [náklady, vazby, čerpání modulu, fond, původ, odmítne, základ po zadání]
+            'jediný náklad' => [$pair, [[1, 40000, 0]], [], [1, 8], [], true, null],
+            'jediný náklad, správná část' => [$pair, [[1, 40000, 20000]], [], [1, 8], [], false, 90000],
+            'cizí nehrazený náklad mez nezvyšuje' => [$pair + [2 => [50000, 0]], [[1, 40000, 0]], [], [1, 2, 8], [], true, null],
+            'cizí nehrazený náklad, správná část' => [$pair + [2 => [50000, 0]], [[1, 40000, 20000]], [], [1, 2, 8], [], false, 90000],
+            'čerpání modulu fondů' => [$pair, [[3, 1000, 1000]], [[1, 40000, 'exempt']], [1, 8], [], true, null],
+            'čerpání modulu, snížená uznatelná část' => [[1 => [100000, 40000], 8 => [-50000, -30000]], [[3, 1000, 1000]], [[1, 40000, 'exempt']], [1, 8], [], false, 90000],
+            'zdaněné čerpání modulu nekrátí' => [$pair, [[3, 1000, 1000]], [[1, 40000, 'taxed']], [1, 8], [], false, 110000],
+            'druhý hrazený náklad neuznatelný' => [$pair + [2 => [100000, 0]], [[1, 40000, 0], [2, 10000, 0]], [], [1, 2, 8], [], true, null],
+            'druhý hrazený náklad uznatelný zčásti' => [$pair + [2 => [100000, 60000]], [[1, 40000, 0], [2, 10000, 6000]], [], [1, 2, 8], [], true, null],
+            'nejhorší je jen část opravy' => [[1 => [100000, 60000], 2 => [100000, 100000], 8 => [-90000, -60000]], [[1, 40000, 0]], [], [1, 2, 8], [], true, null],
+            'oprava s vazbou na nehrazený náklad' => [$pair + [2 => [100000, 60000]], [[1, 40000, 0]], [], [1, 2, 8], [8 => $linked('doklad 2')], false, 10000],
+            'oprava s vazbou na druhý hrazený náklad' => [$pair + [2 => [100000, 60000]], [[1, 40000, 0], [2, 10000, 0]], [], [1, 2, 8], [8 => $linked('doklad 2')], false, 10000],
+            'plně uznatelné doklady s vyúčtováním' => [$energy, $paid, [], [1, 2, 3, 4, 5, 6, 8], [], false, 100000],
+        ] as $name => [$costs, $links, $releases, $pool, $origins, $refused, $base]) {
+            // Řádek 3 drží financování tam, kde na zkoumaný náklad čerpá jen modul fondů.
+            if ($links === [[3, 1000, 1000]]) $costs[3] = [1000, 1000];
+            $new = $this->outcome($this->input($costs, $links, $releases, [$pool]), true, $origins);
+            if ($refused) self::assertStringContainsString(self::EXCEEDED, is_string($new) ? $new : 'prošlo', $name);
+            else self::assertSame($base, is_array($new) ? $new['assessed_result_cents'] : $new, $name);
+        }
+        // Řádky jednoho dokladu se počítají spolu: nehrazený řádek téhož dokladu mez zvyšuje.
+        self::assertIsArray($this->outcome($this->input($pair + [2 => [50000, 0]], [[1, 40000, 0]], [], [[1, 2, 8]]), true, $own(1, 2)));
+        // Přepočet dřívějšího posouzení mez nepoužije.
+        self::assertSame(70000, $this->outcome($this->input($pair + [2 => [50000, 0]], [[1, 40000, 0]], [], [[1, 2, 8]]), false, [])['assessed_result_cents']);
+    }
+
+    /** Čerpání nad náklad po opravě, které kryje jen cizí nehrazený náklad ve fondu, základ jen zvýší a projde; v ročním testu by mohlo změnit výsledek činnosti, proto se odmítne. */
+    public function testOverdrawnCorrectedCostIsRefusedOnlyInAnnualTest(): void
+    {
+        $costs = static fn (string $title): array => [1 => [100000, 100000, $title], 2 => [50000, 0, $title], 8 => [-50000, -50000, $title]];
+        self::assertSame(110000, $this->outcome($this->input($costs('cost'), [[1, 60000, 60000]], [], [[1, 2, 8]]), true, [])['assessed_result_cents']);
+        $tested = $this->input($costs('nonbusiness_cost'), [[1, 60000, 60000]], [], [[1, 2, 8]]);
+        self::assertIsArray($this->outcome($tested, false, []));
+        $refused = $this->outcome($tested, true, []);
+        self::assertStringContainsString('činnost je v ročním testu', is_string($refused) ? $refused : 'prošlo');
+        self::assertIsArray($this->outcome($this->input($costs('nonbusiness_cost'), [[1, 50000, 50000]], [], [[1, 2, 8]]), true, []));
+    }
+
+    /**
+     * Čerpání nad náklad po opravě by otočilo roční test: činnost má dar 300, náklad 500 s opravou −300 a další náklad 400. Dotace 500 místo nejvýš 200
+     * dá činnosti zisk, dar se zdaní a náklad 500 jiné činnosti, který hradí, zůstane uznatelný celý. Základ je 700 místo správných 800.
+     */
+    public function testOverdrawnCorrectedCostCannotTurnAnnualTest(): void
+    {
+        $input = function (int $drawn): array {
+            [$facts, $assessment] = $this->input([1 => [50000, 50000, 'nonbusiness_cost'], 2 => [40000, 40000, 'nonbusiness_cost'], 3 => [50000, 50000, 'cost', 2], 8 => [-30000, -30000, 'nonbusiness_cost']],
+                [[1, $drawn, $drawn]], [], [[1, 2, 8]]);
+            $facts['sources'][] = ['id' => 'line:30', 'line_id' => 30, 'kind' => 'revenue', 'amount_cents' => 30000, 'activity' => 'main', 'activity_kind_id' => 1, 'tax_regime' => 'subject', 'account_code' => '682'];
+            $assessment['decisions']['line:30'] = ['title' => 'gift', 'evidence' => 'Syntetický dar', 'facts' => ['claim_exemption' => false, 'income_treatment' => 'nonbusiness_activity', 'income_attribution_evidence' => 'Syntetický doklad']];
+            $assessment['funding'][] = ['source_id' => 'line:30', 'cost_id' => 'line:3', 'amount_cents' => 30000, 'deductible_funded_cents' => 30000, 'evidence' => 'Syntetické použití daru'];
+
+            return [$facts, $assessment];
+        };
+        $before = $this->outcome($input(50000), false, []);
+        self::assertSame(70000, is_array($before) ? $before['assessed_result_cents'] : $before);
+        $refused = $this->outcome($input(50000), true, []);
+        self::assertStringContainsString('činnost je v ročním testu', is_string($refused) ? $refused : 'prošlo');
+        $allowed = $this->outcome($input(20000), true, []);
+        self::assertSame(80000, is_array($allowed) ? $allowed['assessed_result_cents'] : $allowed);
+    }
+
+    /**
+     * Oprava bez vazby k více zčásti uznatelným fakturám: společný fond nutí krátit obě faktury, jako by oprava patřila celá ke každé.
+     * Rady z hlášky projdou a vyšší daň nevynucují: s vazbou i po rozdělení na doklady stačí dohromady uznatelná část čerpání 200.
+     */
+    public function testAdviceForUnlinkedCorrectionOfMoreInvoicesCanBeFollowed(): void
+    {
+        $costs = [1 => [100000, 60000], 2 => [100000, 60000]];
+        $links = static fn (int $first, int $second): array => [[1, 40000, $first], [2, 40000, $second]];
+        $correction = [8 => [-50000, -30000]];
+        $correct = 100000 - (2 * 60000 - 30000 - 20000);
+        foreach ([[20000, 0], [0, 20000], [10000, 10000]] as [$first, $second]) {
+            $refused = $this->outcome($this->input($costs + $correction, $links($first, $second), [], [[1, 2, 8]]), true, []);
+            self::assertStringContainsString(self::EXCEEDED, is_string($refused) ? $refused : 'prošlo');
+            self::assertStringContainsString('rozdělte na řádky podle dokladů', (string) $refused);
+        }
+        // Vazba na první fakturu.
+        $linked = $this->outcome($this->input($costs + $correction, $links(20000, 0), [], [[1, 2, 8]]), true, [8 => ['document' => 'doklad 1', 'linked' => true, 'earlier' => false, 'offset' => false]]);
+        self::assertSame($correct, is_array($linked) ? $linked['assessed_result_cents'] : $linked);
+        // Rozdělení půl na půl, každá faktura se svou částí ve svém fondu.
+        $split = $this->outcome($this->input($costs + [7 => [-25000, -15000], 8 => [-25000, -15000]], $links(10000, 10000), [], [[1, 7], [2, 8]]), true, []);
+        self::assertSame($correct, is_array($split) ? $split['assessed_result_cents'] : $split);
+    }
+
+    /**
+     * Náhodné malé fondy: co pravidla pustí, nemá nižší základ, než jaký nejméně vyjde při skutečném rozdělení opravy mezi doklady. Nejnižší přípustný základ
+     * dokladu odečte nejvýš jeho uznatelnou část po opravě a u hrazeného nejvýš to, co z něj po opravě nezaplatily krátící zdroje. Nehrazený doklad mez neposuzuje.
+     */
+    public function testAcceptedPoolNeverGivesLowerBaseThanTrueSplit(): void
+    {
+        mt_srand(20270101);
+        $accepted = $refused = $lowerBefore = 0;
+        for ($round = 0; $round < 250; ++$round) {
+            $costs = $links = $releases = $truth = [];
+            $count = mt_rand(1, 3);
+            for ($line = 1; $line <= $count; ++$line) {
+                $amount = mt_rand(5, 10) * 10000;
+                $deductible = [0, $amount, intdiv($amount * mt_rand(1, 9), 10)][mt_rand(0, 2)];
+                $drawn = mt_rand(0, 3) === 0 ? 0 : intdiv($amount * mt_rand(1, 6), 10);
+                $costs[$line] = [$amount, $deductible];
+                $truth[$line] = [$amount - $drawn, $deductible];
+                if ($drawn === 0) continue;
+                if (mt_rand(0, 3) === 0) $releases[] = [$line, $drawn, 'exempt'];
+                else $links[] = [$line, $drawn, mt_rand(0, 1) === 0 ? max(0, $drawn + $deductible - $amount) : mt_rand(max(0, $drawn + $deductible - $amount), min($drawn, $deductible))];
+            }
+            $costs[5] = [10000, 10000];
+            $links[] = [5, 1000, 1000];
+            for ($line = 7; $line <= 8; ++$line) {
+                if ($line === 7 && mt_rand(0, 1) === 0) continue;
+                // Oprava nejvýš 40 % nejmenšího dokladu, aby dvě opravy žádný doklad nepřevýšily; u dokladu neklesne uznatelná část pod nulu.
+                $amount = mt_rand(1, 2) * 10000;
+                $deductible = intdiv($amount * mt_rand(0, 10), 10);
+                $costs[$line] = [-$amount, -$deductible];
+                $left = [$amount, $deductible];
+                foreach (range(1, $count) as $document) {
+                    $share = $document === $count ? $left : [0, 0];
+                    if ($document !== $count) {
+                        $tenths = mt_rand(0, 10);
+                        $share = [min($left[0], intdiv($amount * $tenths, 10)), min($left[1], intdiv($deductible * $tenths, 10))];
+                    }
+                    $left = [$left[0] - $share[0], $left[1] - $share[1]];
+                    $truth[$document] = [$truth[$document][0] - $share[0], $truth[$document][1] - $share[1]];
+                }
+            }
+            // Zadání, ve kterém by oprava snížila uznatelnou část dokladu pod nulu, neodpovídá žádné skutečnosti.
+            if (min(array_column($truth, 1)) < 0) continue;
+            $lowest = 100000 - 9000;
+            $funded = array_column([...$links, ...$releases], 0);
+            foreach ($truth as $line => [$unpaid, $deductible]) $lowest -= in_array($line, $funded, true) ? max(0, min($unpaid, $deductible)) : $deductible;
+            $input = $this->input($costs, $links, $releases, [array_values(array_diff(array_keys($costs), [5]))]);
+            $before = $this->outcome($input, false, []);
+            if (is_array($before) && $before['assessed_result_cents'] < $lowest) ++$lowerBefore;
+            $new = $this->outcome($input, true, []);
+            if (is_string($new)) {
+                ++$refused;
+                continue;
+            }
+            ++$accepted;
+            self::assertGreaterThanOrEqual($lowest, $new['assessed_result_cents'], json_encode([$costs, $links, $releases, $truth]));
+        }
+        self::assertGreaterThan(30, $accepted);
+        self::assertGreaterThan(30, $refused);
+        self::assertGreaterThan(10, $lowerBefore, 'Bez mezí by některé z fondů základ snížily.');
     }
 
     /** @param array<int,array{document:?string,linked:bool,earlier:bool,offset:bool}> $origins řádek => původ, ostatní řádky bez vazby */

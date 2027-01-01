@@ -99,10 +99,10 @@ final class J6PreviewSpoolSink implements J6CalculationSink, J6LegacyProjectionS
         $this->notice('funding_zero_overlap', $rows, J6InterestMismatch::MAX_ROWS);
     }
 
-    /** Upozornění `funding_correction_beside_capital` se všemi řádky: uživatel je před potvrzením projde. */
-    public function noteCorrectionsBesideCapital(iterable $rows): void
+    /** Upozornění na opravy se všemi řádky: uživatel je před potvrzením projde. */
+    public function noteCorrections(string $code, iterable $rows): void
     {
-        $this->notice('funding_correction_beside_capital', $rows, PHP_INT_MAX);
+        $this->notice($code, $rows, PHP_INT_MAX);
     }
 
     private function notice(string $code, iterable $rows, int $limit): void

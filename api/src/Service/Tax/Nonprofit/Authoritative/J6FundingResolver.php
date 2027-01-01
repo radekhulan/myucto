@@ -158,7 +158,7 @@ final readonly class J6FundingResolver
      * Uznatelné části vazeb na náklad dohromady nesmějí převýšit jeho uznatelnou část ani to, co z něj zbude po čerpání modulu fondů. Součet
      * platí stejně jako mez jednotlivé vazby v {@see links()}: před ročním testem a pro každou činnost. Počítá se zdroj, který náklad krátí,
      * i ten, o kterém teprve rozhodne test, ať rozhodne jakkoli. Fond nákladů s opravou jako celek se
-     * neomezuje: posouzení nezná vazbu opravy na původní náklad. Dolní mez hlídá {@see NonprofitTaxRules::cumulativeFundingOverlap()} a {@see assertResolvedOverlap()}.
+     * neomezuje. Opravy hlídá {@see J6CostCorrectionGuard::assertCorrectedCosts()}, dolní mez {@see NonprofitTaxRules::cumulativeFundingOverlap()} a {@see assertResolvedOverlap()}.
      * Volá se po {@see prepare()}, jen pro nové posouzení.
      */
     public function assertOverlapInput(): void
@@ -190,7 +190,8 @@ final readonly class J6FundingResolver
      * Náklad, na který čerpají všechny vazby a modul fondů dohromady víc než 100 %, se vynechá: přípustnou část nemá a v obou cestách potvrzení
      * ho odmítne {@see \MyInvoice\Service\Tax\Nonprofit\J6FundingCapacity}. Ta sčítá všechna čerpání bez ohledu na režim, proto je stejně sčítá i tato podmínka;
      * počítat jen krátící by u zdanitelného čerpání vedlo k mezi, která odporuje {@see assertOverlapInput()}.
-     * Volá se po {@see resolveActivities()}, jen pro nové posouzení; výsledek nemění.
+     * Volá se z {@see resolveActivities()} po ročním testu, jen pro nové posouzení; výsledek nemění. Nechá tabulku {resolved_capital} pro
+     * {@see J6CostCorrectionGuard::assertCorrectedCosts()}.
      */
     public function assertResolvedOverlap(): void
     {
@@ -222,7 +223,8 @@ final readonly class J6FundingResolver
             WHERE r.current_row=1 AND r.kind='revenue' AND JSON_VALUE(r.row_json,'$.fund_release.mode')='capital' GROUP BY 1";
     }
 
-    public function resolveActivities(): int
+    /** @param ?\Closure():void $beforePools kontrola zadání, když je znám výsledek testu a náklady samostatně vyhověly, před kontrolou fondů jako celku */
+    public function resolveActivities(?\Closure $beforePools = null): int
     {
         $id = self::ID;
         $this->receiptTakeoverTable();
@@ -281,7 +283,7 @@ final readonly class J6FundingResolver
             throw new \UnexpectedValueException('J6 activity result of fund receipt is missing.');
         }
         $this->assertRevenuePoolRegimes();
-        $this->resolvedFunding();
+        $this->resolvedFunding($beforePools);
         return $groups;
     }
 
@@ -976,7 +978,7 @@ final readonly class J6FundingResolver
             FROM {candidate_group_totals} g JOIN {candidate_activity_mix} m ON m.activity_kind_id=g.activity_kind_id");
     }
 
-    private function resolvedFunding(): void
+    private function resolvedFunding(?\Closure $beforePools = null): void
     {
         $costs = $this->store->stream("SELECT s.source_id,s.amount_cents,s.deductible_cents,
                 COALESCE(SUM(CASE WHEN src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ") THEN e.amount_cents ELSE 0 END),0) AS exempt_total,
@@ -985,6 +987,7 @@ final readonly class J6FundingResolver
             JOIN {sources} src ON src.source_id=e.source_anchor GROUP BY s.source_id,s.amount_cents,s.deductible_cents", [], 'source_id');
         foreach ($costs as $row) NonprofitTaxRules::cumulativeFundingOverlap(
             (int) $row['exempt_total'], (int) $row['excluded_total'], (int) $row['amount_cents'], (int) $row['deductible_cents']);
+        if ($beforePools !== null) $beforePools();
         $pools = $this->store->stream("SELECT p.anchor,p.amount_cents,p.deductible_cents,
                 COALESCE(SUM(CASE WHEN src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ") THEN e.amount_cents ELSE 0 END),0) AS exempt_total,
                 COALESCE(SUM(CASE WHEN src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ") THEN e.overlap_cents ELSE 0 END),0) AS excluded_total

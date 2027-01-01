@@ -387,9 +387,9 @@ export interface J6SourceGroupCheck {
   /** Doklad, datum a protistrana odmítnutých řádků (`errors[].source_id`) a řádků `opposite_sign`; prázdná mapa přichází jako pole. */
   lines?: Record<string, J6LineContext> | []
 }
-/** Upozornění náhledu: úrok a sražená daň na jednom účtu posouzené rozdílně (J6InterestMismatch), dobropis nebo storno financovaného nákladu z pozdějšího období (`funding_later_correction`), nulová uznatelná část čerpání u částečně uznatelného nákladu (`funding_zero_overlap`: náklad, zdroj a nejvyšší přípustná část `max_cents`), záporné řádky nákladů mimo fondy vedle nákladu, na který čerpá modul fondů (`funding_correction_beside_capital`), a ve fondech, na které se nečerpá (`funding_unfunded_correction`). Neblokuje; `rows` je nejvýš 20 řádků z `count`, u posledních dvou všechny. */
+/** Upozornění náhledu: úrok a sražená daň na jednom účtu posouzené rozdílně (J6InterestMismatch), dobropis nebo storno financovaného nákladu z pozdějšího období (`funding_later_correction`), nulová uznatelná část čerpání u částečně uznatelného nákladu (`funding_zero_overlap`: náklad, zdroj a nejvyšší přípustná část `max_cents`), záporné řádky nákladů mimo fondy vedle nákladu, na který čerpá modul fondů (`funding_correction_beside_capital`), a ve fondech, na které se nečerpá (`funding_unfunded_correction`), čerpání nad náklad po opravách (`funding_corrected_overdrawn`) a opravený doklad s hrazenými i nehrazenými řádky (`funding_corrected_rows`), obojí s částkou překročení. Neblokuje; `rows` je nejvýš 20 řádků z `count`, u upozornění na opravy všechny. */
 export interface J6PreviewWarning {
-  code: 'interest_tax_in_base' | 'interest_gross_in_base' | 'funding_later_correction' | 'funding_zero_overlap' | 'funding_correction_beside_capital' | 'funding_unfunded_correction'
+  code: 'interest_tax_in_base' | 'interest_gross_in_base' | 'funding_later_correction' | 'funding_zero_overlap' | 'funding_correction_beside_capital' | 'funding_corrected_overdrawn' | 'funding_corrected_rows' | 'funding_unfunded_correction'
   account_code: string
   count: number
   amount_cents: number
