@@ -28,7 +28,8 @@ final readonly class J6JournalCostOrigins implements J6CostOrigins
             foreach ($lineIds as $line) {
                 $original = $corrections->original($line);
                 $out[$line] = ['document' => $corrections->of($line)['group'], 'linked' => $corrections->linked($line),
-                    'earlier' => $original !== null && !in_array((int) $this->period['id'], array_column($original['lines'], 'period_id'), true)];
+                    'earlier' => $original !== null && !in_array((int) $this->period['id'], array_column($original['lines'], 'period_id'), true),
+                    'offset' => $corrections->offset($line)];
             }
 
             return $out;

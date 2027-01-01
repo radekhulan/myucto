@@ -143,7 +143,7 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
     const text = w.get('[data-test=preview-warning]').text()
     expect(text).toContain('nonprofitTaxJ6.previewWarnings.funding_unfunded_correction')
     expect(text).toContain('SYN-8')
-    for (const messages of [cs, en]) for (const part of ['{account}', '{count}', '{amount}']) expect(messages.nonprofitTaxJ6.previewWarnings.funding_unfunded_correction).toContain(part)
+    for (const messages of [cs, en]) for (const part of ['{account}', '{count}', '{amount}']) for (const code of ['funding_unfunded_correction', 'funding_correction_beside_capital'] as const) expect(messages.nonprofitTaxJ6.previewWarnings[code]).toContain(part)
     expect(w.find('[data-test=confirm]').exists()).toBe(true)
   })
 

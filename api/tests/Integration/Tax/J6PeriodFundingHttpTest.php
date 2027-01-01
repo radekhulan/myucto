@@ -798,6 +798,35 @@ final class J6PeriodFundingHttpTest extends TestCase
         self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
     }
 
+    /**
+     * Posouzení bez financování, náklad 70 000 krátí osvobozené čerpání modulu fondů 10 000 a mimo fondy je nenavázaná oprava −5 000.
+     * U plně uznatelného nákladu na ni náhled upozorní, u částečně uznatelného ji odmítne. Ve fondu jen z oprav projde.
+     */
+    public function testCorrectionBesideCapitalReleaseWarnsOrNeedsPool(): void
+    {
+        [$this->cost, $this->credit] = [$this->line('518', '70000.00', 'debit'), $this->line('518', '5000.00')];
+        [$receipt, $release] = $this->releaseThroughCapital(1000000);
+        $exempt = ['claim_exemption' => true, 'qualifying_purpose' => true, 'election_evidence' => 'Syntetická volba'];
+        $gift = ['title' => 'gift', 'evidence' => 'Syntetický dar'];
+        $decisions = fn (int $deductible): array => [['source_id' => 'line:' . $this->cost, 'payload' => $this->cost($deductible)], ['source_id' => 'line:' . $this->credit, 'payload' => $this->cost(-500000)],
+            ['source_id' => 'line:' . $receipt, 'payload' => $gift + ['facts' => $exempt]], ['source_id' => 'line:' . $release, 'payload' => $gift + ['facts' => $exempt + ['receipt' => ['line_id' => $receipt]]]]];
+        $draft = $this->patch($this->open(['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']), 'activities', [$this->activity($this->kind)]);
+        $preview = $this->preview($draft = $this->patch($draft, 'decisions', $decisions(7000000)));
+        $listed = ['account_code' => '518', 'count' => 1, 'amount_cents' => -500000, 'rows' => [['source_id' => 'line:' . $this->credit, 'amount_cents' => -500000]]];
+        self::assertSame([['code' => 'funding_correction_beside_capital'] + $listed], $preview['warnings']);
+        self::assertArrayHasKey('line:' . $this->credit, $preview['lines']);
+        $draft = $this->patch($draft, 'decisions', $decisions(4000000));
+        [$status, $refused] = $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame([422, 'nonprofit_tax_review_required', 'line:' . $this->credit], [$status, $refused['error']['code'], $refused['error']['source_id']]);
+        self::assertStringContainsString('není v žádném fondu nákladů', $refused['error']['message']);
+        $draft = $this->patch($draft, 'funding-pools', [['pool_kind' => 'expense', 'anchor' => 'line:' . $this->credit, 'payload' => ['evidence' => 'Syntetický fond oprav']]]);
+        $draft = $this->patch($draft, 'funding-pools/expense/' . rawurlencode('line:' . $this->credit) . '/members', ['line:' . $this->credit]);
+        $preview = $this->preview($draft);
+        self::assertSame([['code' => 'funding_unfunded_correction'] + $listed], $preview['warnings']);
+        [$status, $body] = $this->http('POST', $this->path($draft) . '/confirm', $this->confirmBody($draft, $preview, 'synthetic-capital'));
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+    }
+
     /** Storno čerpání nese náklad jen přes původní událost; oporou vazby je i ono. */
     public function testReversedCapitalReleaseIsASupportToo(): void
     {

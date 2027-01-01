@@ -26,6 +26,7 @@ final class NonprofitTaxAssessmentException extends \RuntimeException
 
     public const MSG_CAPITAL_REVERSAL = 'Řízené storno čerpání z modulu fondů musí mít stejný právní titul, daňové zařazení i skupinu činnosti jako čerpání, které ruší. Rušené čerpání má stejnou částku i náklad jako storno. Upravte rozhodnutí storna nebo čerpání, aby se shodovala.';
 
+    private const MSG_CORRECTION_BESIDE_CAPITAL = 'Na náklad ve stejné činnosti čerpá modul fondů, tento záporný řádek ale není v žádném fondu nákladů. Patří-li k hrazenému nákladu, dejte oba do jednoho fondu nákladů. Jinak založte fond nákladů jen ze záporných řádků téže činnosti a doložte, že na původní náklad letos nečerpáte.';
     private const MSG_EARLIER_CORRECTION = 'Oprava ve fondu patří podle vazby v účetnictví k nákladu z jiného období, ale na tento fond se letos čerpá. Snížila by letošní náklad, ke kterému nepatří. Přesuňte ji do fondu nákladů jen ze záporných řádků téže činnosti a doložte, že na původní náklad letos nečerpáte.';
     private const MSG_UNLINKED_COST = 'Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování. Patří-li záporný řádek k nákladu, na který letos čerpáte, přidejte ho do fondu s tímto nákladem. Jinak založte fond nákladů jen ze záporných řádků téže činnosti a doložte, že na původní náklad letos nečerpáte.';
 
@@ -46,6 +47,12 @@ final class NonprofitTaxAssessmentException extends \RuntimeException
         return new self('nonprofit_tax_review_required', $expense ? self::MSG_UNLINKED_COST
             : 'Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování. Přidejte vratku do fondu s původním řádkem.',
             sourceId: $sourceId);
+    }
+
+    /** Oprava mimo fondy nákladů vedle nákladu, který krátí modul fondů. */
+    public static function correctionBesideCapital(string $sourceId): self
+    {
+        return new self('nonprofit_tax_review_required', self::MSG_CORRECTION_BESIDE_CAPITAL, sourceId: $sourceId);
     }
 
     /** Oprava nákladu jiného období ve fondu, na který se čerpá. */

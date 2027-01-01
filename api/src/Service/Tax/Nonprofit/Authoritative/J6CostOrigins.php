@@ -10,10 +10,11 @@ interface J6CostOrigins
     /**
      * - `document`: skupina nákladu, tedy faktura se všemi opravami nebo zápis se svými storny; null = řádek není zaúčtovaný,
      * - `linked`: záporný řádek prokazatelně opravuje náklad své skupiny,
-     * - `earlier`: vazba prokazuje, že opravuje jen náklad z jiného než posuzovaného období.
+     * - `earlier`: vazba prokazuje, že opravuje jen náklad z jiného než posuzovaného období,
+     * - `offset`: kompenzace společné alokace, která jen vyrovnává svůj rozdělený náklad.
      *
      * @param list<int> $lineIds
-     * @return array<int,array{document:?string,linked:bool,earlier:bool}>
+     * @return array<int,array{document:?string,linked:bool,earlier:bool,offset:bool}>
      */
     public function of(array $lineIds): array;
 }

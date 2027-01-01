@@ -512,6 +512,14 @@ final class CostCorrections
         return false;
     }
 
+    /** Kompenzace rozděleného nákladu: jen vyrovnává svůj zdrojový řádek, náklad přešel na cíle alokace. */
+    public function offset(int $line): bool
+    {
+        $source = $this->sourceOf[$line] ?? null;
+
+        return $source !== null && isset($this->lines[$line], $this->lines[$source]) && $this->lines[$line]['cost_cents'] < 0 && $this->lines[$source]['cost_cents'] > 0;
+    }
+
     /** Řádek je cíl společné alokace a rozdělené jsou všechny náklady jeho faktury z tohoto období; dobropis pak jde rozdělit stejně. */
     public function fullyAllocated(int $line): bool
     {

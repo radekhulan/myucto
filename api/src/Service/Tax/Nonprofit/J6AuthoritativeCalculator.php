@@ -29,7 +29,7 @@ final class J6AuthoritativeCalculator
     /**
      * @param bool $newAssessment zadání nového posouzení (náhled a potvrzení): navíc ověří vstup podle {@see J6FundingResolver::assertOverlapInput()},
      *     {@see J6FundingResolver::assertResolvedOverlap()} a {@see J6FundingResolver::assertCapitalReversals()}.
-     *     Opravy nákladů, na které se čerpá, posoudí {@see J6CostCorrectionGuard} podle původu `$origins`.
+     *     Opravy nákladů, na které se čerpá vazbou nebo modulem fondů, posoudí {@see J6CostCorrectionGuard} podle původu `$origins`.
      *     Přepočet uloženého posouzení ho nepoužije, mohlo vzniknout dřív, než pravidlo platilo. Výsledek na něm nezávisí.
      */
     public function calculate(J6AuthoritativeSourceProvider $sources, J6AssessmentDecisionProvider $decisions, J6CalculationSink $sink,
@@ -319,6 +319,7 @@ final class J6AuthoritativeCalculator
             // Řízené storno čerpání (výnos se záporným znaménkem) je ve stejném období: stornované čerpání náklad nekryje.
             // Chyby vazby čerpání fondu na náklad (zde, applyLateFunded, exemptFundedCost) patří k vazbě zdroj–náklad,
             // ne k jednomu zpracovanému řádku: source_id záměrně nenesou (příčina je v modulu fondů, náklad nemusí být v podkladu).
+            $restrictedCosts = [];
             foreach ($exemptFunded as $costId => $funded) {
                 if ($funded === 0) {
                     unset($exemptFunded[$costId]);
@@ -326,6 +327,7 @@ final class J6AuthoritativeCalculator
                 }
                 $cost = $working->currentSource($costId);
                 if ($cost === null || $cost['kind'] !== 'expense') NonprofitTaxRules::invalid('Náklad hrazený z osvobozeného daru z fondu není součástí posouzení.');
+                $restrictedCosts[$costId] = $cost;
                 $working->replaceCurrentSource(self::exemptFundedCost($cost, $funded));
             }
 
@@ -346,6 +348,7 @@ final class J6AuthoritativeCalculator
                 $cost = $capitalCosts[$costId];
                 self::exemptFundedCost($cost, (int) ($cost['fund_exempt_cents'] ?? 0) + $funded);
             }
+            $corrections = new J6CostCorrectionGuard($working, $origins);
             if ($hasFunding || $pendingFunded !== []) {
                 $fundingDecisionPage = [];
                 foreach ($working->fundingDecisionRecords() as $record) {
@@ -360,7 +363,6 @@ final class J6AuthoritativeCalculator
 
                 $resolver->deferCapitalReleases($capitalReleases);
                 $resolver->prepare($hasFunding);
-                $corrections = new J6CostCorrectionGuard($working, $origins);
                 if ($newAssessment && $hasFunding) {
                     $corrections->assertNoEarlierCorrections();
                     $resolver->assertOverlapInput();
@@ -373,6 +375,10 @@ final class J6AuthoritativeCalculator
                 foreach ($pendingFunded as $releaseId => $pending) {
                     $regime = $resolved[$releaseId] ?? throw new \UnexpectedValueException('J6 activity result is missing.');
                     if (NonprofitTaxRules::restrictsFundedCost($regime)) self::addLateFunded($lateFunded, $pending);
+                }
+                if ($newAssessment && !$hasFunding) {
+                    foreach ($lateFunded as $costId => $funded) if ($funded !== 0) $restrictedCosts[$costId] ??= $capitalCosts[$costId];
+                    self::noteCorrections($sink, $corrections->besideCapital(array_values($restrictedCosts)));
                 }
                 if ($hasFunding && $sink instanceof J6FundingNoticeSink) $sink->noteZeroOverlaps($resolver->zeroOverlaps());
                 if ($sink instanceof J6LegacyProjectionSink) {
@@ -424,6 +430,7 @@ final class J6AuthoritativeCalculator
                     $usageCount, $accounting, $excluded, $addedBack));
             }
 
+            if ($newAssessment) self::noteCorrections($sink, $corrections->besideCapital(array_values($restrictedCosts)));
             $rowsForResolution = $queues[] = new J6ExternalSortQueue();
             $groupsByActivity = $queues[] = new J6ExternalSortQueue();
             $group = null;
@@ -666,6 +673,12 @@ final class J6AuthoritativeCalculator
         if (abs($row['deductible_cents']) < $overlap) NonprofitTaxRules::invalid('Čerpání daru z fondu a financování nákladu přesahují náklad, ke kterému patří.');
         $row['deductible_cents'] -= $sign * $overlap;
         return $row;
+    }
+
+    /** Starší náhled v celku upozornění nemá: účetnictví s modulem fondů odmítá celé (NonprofitTaxAssessmentService). */
+    private static function noteCorrections(J6CalculationSink $sink, array $rows): void
+    {
+        if ($sink instanceof J6FundingNoticeSink) $sink->noteCorrectionsBesideCapital($rows);
     }
 
     /** @param array<string,int|null> $lateFunded */
