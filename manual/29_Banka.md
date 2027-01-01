@@ -123,7 +123,7 @@ Pravidla skóre a hledání jsou v [§ 29.13.8](#29138-rucni-parovani-pravidla-a
 
 Platí-li odběratelé zálohy převodem s variabilním symbolem = číslo zákazníka (typicky dodavatel energií), nemá platba zálohovou fakturu, se kterou by se spárovala. Zálohy k takovým platbám vystavíte hromadně z výpisu:
 
-1. V detailu výpisu zvolte v liště akcí **Vystavit zálohy z plateb**.
+1. V detailu výpisu otevřete nabídku **…** v liště akcí a zvolte **Vystavit zálohy z plateb**.
 2. Okno ukáže náhled všech příchozích plateb výpisu na záložkách **K vystavení**, **Přeskočené** a **Vše**. U každé platby vidíte datum, částku, VS, odběratele a co vznikne (zálohová faktura s textem a sazbou DPH, u plátce DPH i daňový doklad k přijaté platbě), u přeskočené platby důvod.
 3. Zkontrolujte náhled a potvrďte **Vystavit zálohy (N)**. Platby se zpracují po dávkách, okno ukazuje průběh.
 

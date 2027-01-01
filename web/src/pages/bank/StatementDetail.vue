@@ -538,8 +538,7 @@ const statementActions = computed<ActionItem[]>(() => {
       key: 'advances_from_payments',
       label: t('bank.advances_from_payments.action'),
       icon: 'doc',
-      tier: 'secondary',
-      variant: 'primary',
+      tier: 'overflow',
       show: !auth.isClientRole && auth.canWrite('bank.match') && auth.canWrite('invoices.create')
         && auth.canWrite('invoices.issue') && !isVirtual.value,
       title: t('bank.advances_from_payments.action_hint'),
