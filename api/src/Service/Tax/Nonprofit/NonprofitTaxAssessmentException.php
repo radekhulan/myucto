@@ -24,6 +24,8 @@ final class NonprofitTaxAssessmentException extends \RuntimeException
 
     public const MSG_OVERLAP_SHORT = 'Uznatelné části čerpání jednotlivých zdrojů jsou dohromady příliš nízké. Na náklad čerpá i modul fondů, takže by z nákladu zůstalo uznatelné víc, než kolik nezaplatily zdroje osvobozené nebo mimo předmět daně. V záložce Použití prostředků uznatelné části u těchto zdrojů zvyšte. Zdanitelný dar se do součtu nepočítá. Změna může ovlivnit i výsledek ročního testu činnosti.';
 
+    public const MSG_CAPITAL_REVERSAL = 'Řízené storno čerpání z modulu fondů musí mít stejný právní titul, daňové zařazení i skupinu činnosti jako čerpání, které ruší. Rušené čerpání má stejnou částku i náklad jako storno. Upravte rozhodnutí storna nebo čerpání, aby se shodovala.';
+
     public function __construct(
         public readonly string $errorCode,
         string $message,
@@ -41,6 +43,11 @@ final class NonprofitTaxAssessmentException extends \RuntimeException
         return new self('nonprofit_tax_review_required',
             'Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování. Přidejte vratku do fondu s původním řádkem.',
             sourceId: $sourceId);
+    }
+
+    public static function capitalReversalMismatch(string $sourceId): self
+    {
+        return new self('nonprofit_tax_review_required', self::MSG_CAPITAL_REVERSAL, sourceId: $sourceId);
     }
 
     /** Uznatelné části čerpání krátících zdrojů dohromady převyšují uznatelnou část nákladu. `$capital` = kolik ze součtu je čerpání modulu fondů. */

@@ -315,7 +315,7 @@ final class J6FundingOverlapBoundHttpTest extends TestCase
 
     public function testMessageIsTranslated(): void
     {
-        foreach ([NonprofitTaxAssessmentException::MSG_OVERLAP_COST, NonprofitTaxAssessmentException::MSG_OVERLAP_SHORT] as $message) {
+        foreach ([NonprofitTaxAssessmentException::MSG_OVERLAP_COST, NonprofitTaxAssessmentException::MSG_OVERLAP_SHORT, NonprofitTaxAssessmentException::MSG_CAPITAL_REVERSAL] as $message) {
             self::assertNotSame($message, \MyInvoice\I18n\ErrorCatalog::lookup($message, 'en'));
         }
     }

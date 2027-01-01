@@ -154,6 +154,117 @@ final class J6FundingOverlapInputTest extends TestCase
         }
     }
 
+    /** Vratka dotace a vratka nákladu mimo fond se vedle financování dál zastaví, řízené storno čerpání modulu fondů ne. */
+    public function testOnlyReversedCapitalReleasePassesOutsideThePool(): void
+    {
+        $release = ['mode' => 'capital', 'receipt_line_id' => 9, 'cost_line_id' => 1, 'capital_endowment' => false];
+        $gift = ['title' => 'gift', 'evidence' => 'Syntetický dar', 'facts' => ['claim_exemption' => true, 'receipt' => ['line_id' => 9]]];
+        $grant = ['title' => 'public_operating_grant', 'evidence' => 'Syntetická dotace', 'facts' => ['public_budget' => true]];
+        $cases = ['vratka dotace' => ['revenue', [], $grant, false], 'vratka nákladu' => ['expense', [], self::cost('nonbusiness_cost', -10000), false],
+            'řízené storno' => ['revenue', ['fund_release' => $release + ['operation' => 'reverse']], $gift, true],
+            'záporné čerpání, které není storno' => ['revenue', ['fund_release' => $release + ['operation' => 'release']], $gift, false]];
+        foreach ($cases as $name => [$kind, $extra, $decision, $passes]) {
+            [$snapshot, $assessment] = $this->input([['grant', 20000], ['exempt-release', 20000], ['exempt-release', 10000]], [[20000, 20000]], 50000, 'revenue', 'nonbusiness');
+            $snapshot['sources'][] = self::source(40, $kind, -10000) + $extra;
+            $assessment['decisions']['line:40'] = $decision;
+            $outcome = self::outcome($snapshot, $assessment, true);
+            self::assertSame($passes, is_array($outcome), $name . ': ' . json_encode($outcome, JSON_UNESCAPED_UNICODE));
+            if ($passes) self::assertSame(20000, array_column($outcome['rows'], 'fund_exempt_cents', 'id')['line:1'], 'Náklad krátí jen nestornovaná část čerpání.');
+            else self::assertStringStartsWith('Vrácení zdroje nebo nákladu musí mít doloženou vazbu', (string) $outcome, $name);
+        }
+    }
+
+    /**
+     * Čerpání 70 000, jeho storno a nové čerpání 20 000 rozhodnuté ročním testem. Shodně posouzené storno čerpání vyrovná, výsledek i meze
+     * počítají jen 20 000. Storno posouzené jinak než čerpání by nechalo základ daně i test s výnosem jen z jedné strany, proto se odmítne.
+     */
+    public function testReversedCapitalReleaseNeedsTheDecisionOfTheRelease(): void
+    {
+        $build = function (int $part, string $treatment, string $kind, string $title): array {
+            [$snapshot, $assessment] = $this->input([['grant', 40000], ['tested-release', 70000], ['tested-release', 20000]], [[40000, $part]], 50000, $kind, $title);
+            $reversal = $snapshot['sources'][3];
+            self::assertSame(70000, $reversal['amount_cents']);
+            $decision = $assessment['decisions'][$reversal['id']];
+            $decision['facts']['income_treatment'] = $treatment;
+            $snapshot['sources'][] = ['id' => 'line:50', 'line_id' => 50, 'amount_cents' => -70000, 'fund_release' => $reversal['fund_release'] + ['operation' => 'reverse']] + $reversal;
+            $assessment['decisions']['line:50'] = $decision;
+            return [$snapshot, $assessment];
+        };
+        self::assertSame('line:1 9999 10000 20000 min', self::outcome(...[...$build(9999, 'nonbusiness_activity', 'expense', 'nonbusiness_cost'), true]));
+        $rows = self::outcome(...[...$build(10000, 'nonbusiness_activity', 'expense', 'nonbusiness_cost'), true]);
+        self::assertSame(20000, array_column($rows['rows'], 'fund_exempt_cents', 'id')['line:1']);
+        self::assertIsArray(self::outcome(...[...$build(0, 'nonbusiness_activity', 'revenue', 'nonbusiness'), true]), 'Zdaněné čerpání ani storno náklad nekrátí.');
+        foreach ([['expense', 'nonbusiness_cost'], ['revenue', 'nonbusiness']] as [$kind, $title]) {
+            self::assertSame(NonprofitTaxAssessmentException::MSG_CAPITAL_REVERSAL, self::outcome(...[...$build(40000, 'separate_taxable_income', $kind, $title), true]));
+            self::assertIsArray(self::outcome(...[...$build(40000, 'separate_taxable_income', $kind, $title), false]), 'Přepočet uloženého posouzení shodu neověřuje.');
+        }
+        // Jiný titul se pozná z obou stran, i když jeden z řádků není dar ani dotace. Přepočet uloženého posouzení shodu neověřuje.
+        foreach (['line:50', 'line:11'] as $changed) {
+            [$snapshot, $assessment] = $build(40000, 'nonbusiness_activity', 'revenue', 'nonbusiness');
+            $assessment['decisions'][$changed] = ['title' => 'nonbusiness', 'evidence' => 'Syntetický výnos'];
+            self::assertSame(NonprofitTaxAssessmentException::MSG_CAPITAL_REVERSAL, self::outcome($snapshot, $assessment, true), $changed);
+            self::assertNotSame(NonprofitTaxAssessmentException::MSG_CAPITAL_REVERSAL, self::outcome($snapshot, $assessment, false), $changed);
+        }
+    }
+
+    /** Ze dvou čerpání téže částky s různým rozhodnutím podklad nepozná, které storno ruší: přijme se storno posouzené podle kteréhokoli z nich. */
+    public function testReversalMayFollowEitherOfTwoEqualReleases(): void
+    {
+        foreach ([[11, null], [12, 30000]] as [$reversed, $funded]) {
+            [$snapshot, $assessment] = $this->input([['grant', 20000], ['exempt-release', 30000], ['taxed-release', 30000]], [[20000, 20000]], 50000, 'revenue', 'nonbusiness');
+            $release = $snapshot['sources'][$reversed - 8];
+            $snapshot['sources'][] = ['id' => 'line:50', 'line_id' => 50, 'amount_cents' => -30000, 'fund_release' => $release['fund_release'] + ['operation' => 'reverse']] + $release;
+            $assessment['decisions']['line:50'] = $assessment['decisions']['line:' . $reversed];
+            $outcome = self::outcome($snapshot, $assessment, true);
+            self::assertIsArray($outcome, json_encode($outcome, JSON_UNESCAPED_UNICODE));
+            self::assertSame($funded, array_column($outcome['rows'], 'fund_exempt_cents', 'id')['line:1'] ?? null);
+        }
+    }
+
+    /**
+     * Bez financování: čerpání 70 000 rozhodl roční test mimo předmět daně, jeho storno je samostatný zdanitelný příjem. Základ by vyšel o 70 000 nižší,
+     * nové posouzení to odmítne. Shodně posouzené storno projde se stejným výsledkem jako přepočet uloženého posouzení, i u dovybavení.
+     */
+    public function testReversedCapitalReleaseIsCheckedWithoutFunding(): void
+    {
+        foreach (['tested-release', 'taxed-release', 'exempt-release'] as $kind) foreach ([false, true] as $endowment) foreach ([['expense', 'nonbusiness_cost'], ['revenue', 'nonbusiness']] as [$other, $title]) {
+            [$snapshot, $assessment] = $this->input([[$kind, 70000]], [], 50000, $other, $title);
+            $snapshot['sources'][2]['fund_release']['capital_endowment'] = $endowment;
+            $snapshot['sources'][] = ['id' => 'line:50', 'line_id' => 50, 'amount_cents' => -70000, 'fund_release' => $snapshot['sources'][2]['fund_release'] + ['operation' => 'reverse']] + $snapshot['sources'][2];
+            $assessment['decisions']['line:50'] = $assessment['decisions']['line:10'];
+            $stored = self::outcome($snapshot, $assessment, false);
+            self::assertIsArray($stored, json_encode($stored, JSON_UNESCAPED_UNICODE));
+            self::assertSame($stored, self::outcome($snapshot, $assessment, true), $kind . $title);
+            if ($kind !== 'tested-release' || $other !== 'expense') continue;
+            $assessment['decisions']['line:50']['facts']['income_treatment'] = 'separate_taxable_income';
+            self::assertSame($stored['assessed_result_cents'] - 70000, self::outcome($snapshot, $assessment, false)['assessed_result_cents']);
+            self::assertSame(NonprofitTaxAssessmentException::MSG_CAPITAL_REVERSAL, self::outcome($snapshot, $assessment, true));
+        }
+    }
+
+    /**
+     * Bez financování a bez kráceného nákladu (dovybavení úzkého VPP): přijetí 70 000 je v ročním testu téhož posouzení a jeho výsledek uvádí jen čerpání,
+     * nebo jen storno. Obojí převezme týž výsledek testu, storno je tedy shodné a výsledek se neliší od přepočtu uloženého posouzení.
+     */
+    public function testReversalOfReceiptInAnnualTestMatchesWithoutFunding(): void
+    {
+        foreach (['line:10', 'line:50'] as $stated) {
+            [$snapshot, $assessment] = $this->input([['tested-release', 70000]], [], 50000, 'expense', 'nonbusiness_cost');
+            $snapshot['sources'][] = self::source(9, 'receipt', 70000);
+            $assessment['decisions']['line:9'] = ['title' => 'gift', 'evidence' => 'Syntetický dar', 'facts' => ['claim_exemption' => false, 'asset_purpose' => false,
+                'income_treatment' => 'nonbusiness_activity', 'income_attribution_evidence' => 'Syntetický doklad']];
+            $snapshot['sources'][2]['fund_release']['capital_endowment'] = true;
+            $snapshot['sources'][] = ['id' => 'line:50', 'line_id' => 50, 'amount_cents' => -70000, 'fund_release' => $snapshot['sources'][2]['fund_release'] + ['operation' => 'reverse']] + $snapshot['sources'][2];
+            foreach (['line:10', 'line:50'] as $id) $assessment['decisions'][$id] = ['title' => 'gift', 'evidence' => 'Syntetický dar',
+                'facts' => ['claim_exemption' => false, 'asset_purpose' => false, 'receipt' => ['line_id' => 9] + ($id === $stated ? ['regime' => 'out_of_scope'] : [])]];
+            $stored = self::outcome($snapshot, $assessment, false);
+            self::assertIsArray($stored, json_encode($stored, JSON_UNESCAPED_UNICODE));
+            $rows = array_column($stored['rows'], null, 'id');
+            self::assertSame(['out_of_scope', 'out_of_scope'], [$rows['line:10']['classification']['regime'], $rows['line:50']['classification']['regime']]);
+            self::assertSame($stored, self::outcome($snapshot, $assessment, true), $stated);
+        }
+    }
+
     /** @return array<string,mixed>|string výsledek, nebo „náklad součet maximum z modulu“ u horní meze a „náklad součet minimum z modulu min“ u dolní, jinak hláška */
     private static function outcome(array $snapshot, array $assessment, bool $new): array|string
     {

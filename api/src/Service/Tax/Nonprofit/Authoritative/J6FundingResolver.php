@@ -133,6 +133,28 @@ final readonly class J6FundingResolver
     }
 
     /**
+     * Storno čerpání modulu fondů se s čerpáním vyrovná ve výnosech, v ročním testu i v krácení nákladu, jen když mají stejný titul, zařazení
+     * a skupinu činnosti. U ručního zúčtování to hlídá fond příjmů ({@see assertPoolComposition()}), tady fond být nemůže. Podklad nenese
+     * číslo stornované události, každé storno proto musí mít ve shodné skupině svoje čerpání téže částky, zdroje a nákladu; ze dvou takových
+     * čerpání s různým rozhodnutím smí být storno posouzené podle kteréhokoli. Způsob zdanění zúčtování, které teprve převezme výsledek testu přijetí
+     * ({@see deferReceiptTests()}), je prozatímní a neporovnává se. Volá se před krácením nákladů, jen pro nové posouzení: storno s jiným titulem
+     * než dar a dotace procházelo i dřív a uložené posouzení ho může mít.
+     */
+    public function assertCapitalReversals(): void
+    {
+        $reversal = NonprofitTaxRules::capitalReversalSql('s.row_json');
+        $unmatched = $this->store->scalar("SELECT MAX(CASE WHEN c.reversal THEN c.source_id END) AS reversal_id
+            FROM (SELECT s.source_id,s.title,s.regime,CASE WHEN s.regime='" . self::RECEIPT_TEST . "' THEN '' ELSE s.method END AS method,
+                    s.activity_kind_id,s.group_id,ABS(s.amount_cents) AS amount_cents,$reversal AS reversal,
+                    COALESCE(JSON_VALUE(s.row_json,'$.fund_release.capital_source_id'),'') AS capital_source_id,
+                    COALESCE(JSON_VALUE(s.row_json,'$.fund_release.cost_line_id'),'') AS cost_line_id
+                FROM {sources} s WHERE s.current_row=1 AND s.kind='revenue' AND JSON_VALUE(s.row_json,'$.fund_release.mode')='capital') c
+            GROUP BY c.capital_source_id,c.cost_line_id,c.amount_cents,c.title,c.regime,c.method,c.activity_kind_id,c.group_id
+            HAVING SUM(c.reversal)*2>COUNT(*) ORDER BY reversal_id LIMIT 1");
+        if ($unmatched !== false) throw NonprofitTaxAssessmentException::capitalReversalMismatch((string) $unmatched);
+    }
+
+    /**
      * Uznatelné části vazeb na náklad dohromady nesmějí převýšit jeho uznatelnou část ani to, co z něj zbude po čerpání modulu fondů. Součet
      * platí stejně jako mez jednotlivé vazby v {@see links()}: před ročním testem a pro každou činnost. Počítá se zdroj, který náklad krátí,
      * i ten, o kterém teprve rozhodne test, ať rozhodne jakkoli. Fond nákladů s opravou jako celek se
@@ -516,13 +538,18 @@ final readonly class J6FundingResolver
             GROUP BY m.anchor HAVING COUNT(DISTINCT s.regime)>1 LIMIT 1"));
     }
 
+    /**
+     * Každý výnos a náklad mimo zadané fondy je fond sám o sobě. Záporný řádek mezi nimi zastaví posouzení: program neví, který zdroj
+     * nebo náklad snižuje. Výjimku má jen řízené storno čerpání modulu fondů ({@see NonprofitTaxRules::capitalReversalSql()}); že je
+     * posouzené stejně jako stornované čerpání, hlídá {@see assertCapitalReversals()}.
+     */
     private function implicitPools(): void
     {
         $revenue = "s.kind='revenue' AND s.title IN ('gift','public_operating_grant','public_investment_grant')";
         $negative = $this->store->scalar("SELECT s.source_id FROM {sources} s LEFT JOIN {funding_members} m
             ON m.pool_kind=s.kind AND m.member_id=s.source_id
             WHERE s.current_row=1 AND m.member_id IS NULL AND s.amount_cents<0
-                AND (s.kind='expense' OR $revenue) ORDER BY s.source_id LIMIT 1");
+                AND (s.kind='expense' OR $revenue AND NOT " . NonprofitTaxRules::capitalReversalSql('s.row_json') . ") ORDER BY s.source_id LIMIT 1");
         if ($negative !== false) throw NonprofitTaxAssessmentException::unlinkedFundingCorrection((string) $negative);
         $this->store->exec("INSERT INTO {resolved_pools}(pool_kind,anchor,amount_cents,deductible_cents,payload_json)
             SELECT s.kind,s.source_id,s.amount_cents,s.deductible_cents,'{}'

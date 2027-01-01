@@ -187,6 +187,23 @@ final class NonprofitTaxRules
         return !is_string($type) || in_array($type, self::FUNDING_SOURCE_ENTRY_TYPES, true);
     }
 
+    /**
+     * Řízené storno čerpání modulu fondů (`fund_release`: `mode` = `capital`, `operation` = `reverse`) nevyžaduje vazbu na původní řádek
+     * financování jako vratka zdroje. Zná své čerpání i náklad, je vždy ve stejném období jako čerpání (CapitalService) a krácení nákladu už
+     * o stornovanou částku snížil výpočet. Zdrojem financování čerpání modulu není ({@see fundingSourceOwned()}), fond s ním založit nejde.
+     */
+    public static function capitalReversal(array $row): bool
+    {
+        $release = $row['fund_release'] ?? null;
+        return is_array($release) && ($release['mode'] ?? null) === 'capital' && ($release['operation'] ?? null) === 'reverse';
+    }
+
+    /** {@see capitalReversal()} nad řádkem v JSON sloupci `$json`; řádek bez údaje stornem není (0, ne NULL). */
+    public static function capitalReversalSql(string $json): string
+    {
+        return "(COALESCE(JSON_VALUE($json,'$.fund_release.mode'),'')='capital' AND COALESCE(JSON_VALUE($json,'$.fund_release.operation'),'')='reverse')";
+    }
+
     /** Výnos zapojený do financování musí splnit {@see fundingSourceOwned()}; chyba je táž jako při potvrzení krytí. */
     public static function assertFundingSourceOwned(array $row): void
     {

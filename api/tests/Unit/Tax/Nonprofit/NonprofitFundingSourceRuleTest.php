@@ -54,4 +54,20 @@ final class NonprofitFundingSourceRuleTest extends TestCase
             self::assertSame('nonprofit_tax_review_required', $failure->errorCode);
         }
     }
+
+    /** Vazbu na původní řádek nepotřebuje jen řízené storno čerpání modulu fondů, ne každý záporný řádek modulu ani ruční zúčtování. */
+    public function testOnlyControlledReversalOfCapitalReleaseNeedsNoReview(): void
+    {
+        $passes = static function (array $release): bool {
+            $row = ['id' => 'line:1', 'kind' => 'revenue', 'amount_cents' => -1000, 'source_type' => 'nonprofit_capital', 'fund_release' => $release,
+                'activity_kind_id' => 1, 'decision' => ['title' => 'gift'], 'classification' => ['regime' => 'subject']];
+            try {
+                return J6CalculatorFactory::authoritative()->fundingIncomePools(['rows' => [$row]], [], []) === [];
+            } catch (NonprofitTaxAssessmentException) {
+                return false;
+            }
+        };
+        self::assertSame([true, false, false, false], array_map($passes, [['mode' => 'capital', 'operation' => 'reverse'], ['mode' => 'capital', 'operation' => 'release'],
+            ['mode' => 'capital'], ['mode' => 'manual', 'operation' => 'reverse']]));
+    }
 }

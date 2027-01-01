@@ -101,6 +101,17 @@ final class CapitalNativeTest extends TestCase
         $next=$this->depreciation->bookYear($this->supplier,2027,['posted_by'=>$this->actor,'user_id'=>$this->actor]);self::assertNotSame([],$next['errors']);self::assertSame(0,$next['booked']);
         $q=$this->pdo->prepare("SELECT COUNT(*) FROM depreciation_entries WHERE supplier_id=? AND fiscal_year=2027");$q->execute([$this->supplier]);self::assertSame(0,(int)$q->fetchColumn());self::assertSame(0,$this->capital->read($this->supplier)['sources'][0]['used_cents']);
     }
+    /** Řízené storno investičního čerpání (901/649) tvoří s čerpáním neutrální pár: v podkladech posouzení J6 není ani jeden řádek, fond příjmů tedy nechybí. */
+    public function testReversedInvestmentReleaseIsNeutralPairInJ6():void
+    {
+        $this->enroll('investment',$this->posted('901','300000.00'));$first=$this->depreciation->bookYear($this->supplier,2026,['posted_by'=>$this->actor,'user_id'=>$this->actor]);self::assertSame([],$first['errors']);
+        $event=$this->capital->read($this->supplier)['sources'][0]['events'][0];
+        $reader=Bootstrap::buildContainer()->get(\MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotBatchReader::class);
+        $revenues=fn():array=>array_column(array_filter($reader->page($this->supplier,$this->period,null,500)->rows,static fn(array $row):bool=>$row['kind']==='revenue'),'amount_cents');
+        self::assertSame([$event['amount_cents']],$revenues());
+        $preview=$this->capital->previewReverse($this->supplier,$event['id'],'2026-12-31');$this->capital->confirmReverse($this->supplier,$event['id'],'2026-12-31',$preview['input_hash'],'Synthetic controlled reversal','reverse-investment-j6',$this->actor);
+        self::assertSame([],$revenues());
+    }
     public function testSourceRegistrationIsImmutableTenantBoundAndIdempotent():void
     {
         $line=$this->posted('901','300000.00');$policy=$this->policy('investment',$line);$p=$this->capital->previewSource($this->supplier,$policy);$source=$this->capital->confirmSource($this->supplier,$policy,$p['input_hash'],'Synthetic approved registration','registered',$this->actor);
