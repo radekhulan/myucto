@@ -166,6 +166,40 @@ final class FundingDimensionWorkTest extends TestCase
         self::assertCount(1, $locks, 'Uložení období zamyká.');
     }
 
+    /** Změna zdroje, po které nedosáhne na doklad s ruční částkou: náhled ji vypíše a uložení čeká na rozhodnutí o každé. */
+    public function testChangedConditionsAskAboutManualAmounts(): void
+    {
+        [, [$a]] = $this->post([['518', 1000, ['A']]]);
+        [, [$also]] = $this->post([['518', 500, ['A']]]);
+        [, [$both]] = $this->post([['518', 600, ['A' => 0.5, 'B' => 0.5]]]);
+        $source = $this->grant(['A']);
+        foreach ([[$a, 700], [$also, 200], [$both, 100]] as [$line, $amount]) $this->exception($source, $line, $amount);
+        $input = $this->input(['conditions' => $this->conditions(['B'])]);
+        $version = fn(): int => $this->detail($source)['source']['row_version'];
+        $preview = fn(array $decisions, ?array $with = null): array => $this->work->preview($this->supplier, $this->periods[2026], $source, $with ?? $input, $version(), [], $this->actor, $decisions);
+        $update = fn(array $decisions, ?string $hash = null, ?array $with = null): array => $this->work->update($this->supplier, $this->periods[2026], $source, $with ?? $input, $version(), 'Synthetic change', $this->actor, [], $hash, $decisions);
+        self::assertSame([], $preview([], $this->input(['conditions' => $this->conditions(['A']), 'title' => 'Synthetic rename']))['exceptions'], 'Jiná úprava zdroje se na nic neptá.');
+        $open = $preview([]);
+        self::assertSame([[70000, null, '518'], [20000, null, '518']], array_map(static fn(array $row): array => [$row['amount_cents'], $row['decision'], $row['account_code']], $open['exceptions']));
+        $ids = array_column($open['exceptions'], 'exception_id');
+        $this->expectError(fn() => $update([], $open['preview_hash']), 'funding_work_review_exceptions', ['exception_ids' => $ids]);
+        $decisions = [$ids[0] => 'keep', $ids[1] => 'remove'];
+        $this->expectError(fn() => $update($decisions + [PHP_INT_MAX => 'keep']), 'funding_work_review_exceptions');
+        $this->expectError(fn() => $update($decisions, $open['preview_hash']), 'funding_work_version_conflict');
+        $stale = $preview($decisions)['preview_hash'];
+        $this->exception($source, $a, 650, version: 1);
+        $this->expectError(fn() => $update($decisions, $stale), 'funding_work_version_conflict');
+        self::assertSame(95000, $this->outcome($source)['claimed_cents']);
+        $expected = $preview($decisions);
+        $saved = $update($decisions, $expected['preview_hash']);
+        self::assertSame($expected['after'], $this->detail($source)['totals']);
+        self::assertSame(75000, $this->outcome($source)['claimed_cents']);
+        self::assertSame(['exception_removed', 'source_updated'], array_slice(array_column($saved['history'], 'action'), 0, 2));
+        self::assertSame(3, $update([], null, $this->input(['title' => 'Synthetic rename', 'conditions' => $this->conditions(['B'])]))['source']['row_version'], 'Ponechaná částka se při jiné úpravě znovu neřeší.');
+        $parse = new \ReflectionMethod(FundingWorkAction::class, 'decisions');
+        self::assertSame([5 => 'keep'], $parse->invoke($this->c->get(FundingWorkAction::class), ['review_exceptions' => [['exception_id' => 5, 'decision' => 'keep']]], 'review_exceptions', 'exception_id'));
+    }
+
     /** A22, A36 (R6, R36): zapnutí podmínek nahradí vazby; shodné se odeberou, odlišné se stanou ruční částkou, náhled souhlasí s uložením. */
     public function testTurningConditionsOnConvertsLinks(): void
     {
@@ -183,7 +217,7 @@ final class FundingDimensionWorkTest extends TestCase
         $input = $this->input(['conditions' => $this->conditions(['A'])]);
         $version = fn(): int => $this->detail($source)['source']['row_version'];
         $preview = fn(array $decisions): array => $this->work->preview($this->supplier, $this->periods[2026], $source, $input, $version(), $decisions, $this->actor);
-        $update = fn(array $decisions): array => $this->work->update($this->supplier, $this->periods[2026], $source, $input, $version(), 'Synthetic switch', $this->actor, $decisions);
+        $update = fn(array $decisions, ?string $hash = null): array => $this->work->update($this->supplier, $this->periods[2026], $source, $input, $version(), 'Synthetic switch', $this->actor, $decisions, $hash);
         $undecided = $preview([]);
         self::assertSame([[$first, 'matches'], [$second, 'matches'], [$partial, 'exception'], [$reversed, 'undecided'], [$credited, 'undecided']],
             array_map(static fn(array $row): array => [array_search($row['allocation_id'], array_map(static fn(array $l): int => $l['id'], $links), true), $row['outcome']], $undecided['links']));
@@ -193,9 +227,20 @@ final class FundingDimensionWorkTest extends TestCase
         $decisions = [$links[$reversed]['id'] => 'remove', $links[$credited]['id'] => 'keep'];
         $this->expectError(fn() => $update($decisions + [PHP_INT_MAX => 'remove']), 'funding_work_review_links');
         $parse = new \ReflectionMethod(FundingWorkAction::class, 'decisions');
-        $this->expectError(fn() => $parse->invoke($this->c->get(FundingWorkAction::class), ['review_links' => 'x']), 'funding_work_invalid');
+        $this->expectError(fn() => $parse->invoke($this->c->get(FundingWorkAction::class), ['review_links' => 'x'], 'review_links', 'allocation_id'), 'funding_work_invalid');
+        // Uloží se jen to, co uživatel viděl: bez náhledu, po změně vazby ani po změně dokladu uložení neprojde.
+        $stale = $preview($decisions)['preview_hash'];
+        $this->expectError(fn() => $update($decisions), 'funding_work_version_conflict');
+        $this->pdo->prepare('UPDATE nonprofit_funding_work_allocations SET amount_cents = 30000 WHERE id = ?')->execute([$links[$partial]['id']]);
+        $this->expectError(fn() => $update($decisions, $stale), 'funding_work_version_conflict');
+        $this->pdo->prepare('UPDATE nonprofit_funding_work_allocations SET amount_cents = 20000 WHERE id = ?')->execute([$links[$partial]['id']]);
+        $move = $this->pdo->prepare('UPDATE journal_entry_line_dimensions SET dimension_value_id = ? WHERE line_id = ?');
+        $move->execute([$this->values['B'], $partial]);
+        $this->expectError(fn() => $update($decisions, $stale), 'funding_work_version_conflict');
+        $move->execute([$this->values['A'], $partial]);
+        self::assertCount(5, $this->detail($source)['allocations']);
         $expected = $preview($decisions);
-        $saved = $update($decisions);
+        $saved = $update($decisions, $expected['preview_hash']);
         self::assertTrue($saved['costs_pending']);
         self::assertSame($expected['after'], $this->detail($source)['totals']);
         self::assertSame(38000, $this->outcome($source)['claimed_cents']);
@@ -693,8 +738,10 @@ final class FundingDimensionWorkTest extends TestCase
                 $this->allocate($source, $line, 5);
             }
             $count = fn(): int => array_sum(array_column($this->pdo->query("SHOW SESSION STATUS WHERE Variable_name IN ('Com_select', 'Com_insert', 'Com_update')")->fetchAll(\PDO::FETCH_ASSOC), 'Value'));
+            $input = $this->input(['conditions' => $this->conditions([$value])]);
+            $hash = $this->work->preview($this->supplier, $this->periods[2026], $source, $input, 1, [], $this->actor)['preview_hash'];
             $before = $count();
-            $this->work->update($this->supplier, $this->periods[2026], $source, $this->input(['conditions' => $this->conditions([$value])]), 1, 'Synthetic', $this->actor);
+            $this->work->update($this->supplier, $this->periods[2026], $source, $input, 1, 'Synthetic', $this->actor, [], $hash);
             $queries[] = $count() - $before;
             self::assertSame($size * 500, $this->outcome($source)['claimed_cents']);
             foreach ($this->pdo->query("SELECT id, row_version FROM nonprofit_funding_work_exceptions WHERE source_id = $source")->fetchAll(\PDO::FETCH_ASSOC) as $row) $this->remove(array_map(intval(...), $row));

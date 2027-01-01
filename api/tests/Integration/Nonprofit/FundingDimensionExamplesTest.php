@@ -156,6 +156,85 @@ final class FundingDimensionExamplesTest extends TestCase
         [$plain] = $this->bill([['518', 500, ['A']]], '2026-06-10');
         $this->attach($plain, $this->post([['518', 60, ['A']]], '2026-07-05')[0]);
         self::assertSame([[1500, 1500, 0], [60, 60, 0]], [$this->state($source), $this->state($after)]);
+        // Datum původního zápisu převezme za storno jen jeden zápis, další zápis dokladu už má vlastní.
+        $this->attach($invoice, $this->post([['518', 200, ['A']]], '2026-12-01')[0]);
+        self::assertSame([[1500, 1500, 0], [260, 260, 0]], [$this->state($source), $this->state($after)]);
+    }
+
+    /** Dva stornované a dva nové zápisy dostanou obě původní data; zrušené storno žádné datum neuvolní. */
+    public function testEveryReversalGivesItsDateToOneEntry(): void
+    {
+        [$invoice, $first] = $this->bill([['518', 1000, ['A']]], '2026-01-10');
+        $this->attach($invoice, $second = $this->post([['518', 300, ['A']]], '2026-03-10')[0]);
+        $sources = [$this->grant(['A'], [], ['valid_to' => '2026-01-31']), $this->grant(['A'], [], ['valid_from' => '2026-02-01', 'valid_to' => '2026-04-30']), $this->grant(['A'], [], ['valid_from' => '2026-05-01'])];
+        $sums = fn(): array => array_map(fn(int $source): float|int => $this->sums($source)[1], $sources);
+        $this->reverse($first, '2026-06-01');
+        $this->reverse($second, '2026-06-01');
+        foreach ([900, 250, 70] as $amount) $this->attach($invoice, $this->post([['518', $amount, ['A']]], '2026-06-02')[0]);
+        self::assertSame([900, 250, 70], $sums());
+        [$other, $entry] = $this->bill([['518', 100, ['A']]], '2026-01-10');
+        $this->reverse($this->reverse($entry, '2026-06-01'), '2026-06-03');
+        $this->attach($other, $this->post([['518', 5, ['A']]], '2026-06-04')[0]);
+        self::assertSame([1000, 250, 75], $sums());
+    }
+
+    /** Ruční částka překryv zdrojů nevyřídí; vyřídí ho nula nebo rozdělení, které se vejde do dosahu podmínek. */
+    public function testManualAmountDoesNotHideAnOverlap(): void
+    {
+        [, , [$line]] = $this->bill([['518', 1000, ['A']], ['518', 5000, ['B']]]);
+        [$a, $b, $c] = [$this->grant(['A']), $this->grant(['A']), $this->grant(['B'])];
+        $over = function (int ...$sources): array {
+            $batch = array_column($this->work->sourceTotals($this->supplier, $this->periods[2026], $sources)['sources'], null, 'id');
+            return array_map(function (int $source) use ($batch): float|int {
+                $cents = $this->reasonCents($source);
+                self::assertSame($this->work->detail($this->supplier, $this->periods[2026], $source)['totals'], $batch[$source]['totals']);
+                return $cents['overclaimed'] ?? 0;
+            }, $sources);
+        };
+        self::assertSame([1000, 1000, 0], $over($a, $b, $c));
+        foreach ([[1000, null, 1000], [0, null, 0], [400, 600, 0], [400, 700, 100]] as [$first, $second, $excess]) {
+            foreach ([[$a, $first], [$b, $second]] as [$source, $amount]) {
+                $exception = $this->group($source)['exception'] ?? null;
+                if ($exception !== null) $this->remove($exception);
+                if ($amount !== null) $this->exception($source, $line, $amount);
+            }
+            self::assertSame([$excess, $excess, 0], $over($a, $b, $c), "$first / $second");
+        }
+        $this->remove($this->group($b)['exception']);
+        $this->exception($b, $line, 500);
+        $third = $this->grant(['A']);
+        $this->exception($third, $line, 300);
+        self::assertSame([200, 200, 200, 0], $over($a, $b, $third, $c));
+        // Ruční částka nad vlastní podmínku: vedle zdroje s nulou v pořádku, jinak překryv nejvýš do výše nároku.
+        $this->pdo->prepare("UPDATE nonprofit_funding_work_sources SET status = 'cancelled' WHERE id IN (?, ?)")->execute([$third, $c]);
+        foreach ([[$b, 0, [0, 0]], [$a, 1500, [0, 0]], [$b, 100, [600, 100]]] as [$source, $amount, $expected]) {
+            $this->remove($this->group($source)['exception']);
+            $this->exception($source, $line, $amount);
+            self::assertSame($expected, $over($a, $b));
+        }
+        // Ruční částka nad vlastní podmínku a nad volný zbytek účtu se ohlásí dál u všech, koho se může týkat.
+        [, , [$line]] = $this->bill([['501', 1000, ['S']], ['501', 5000, ['T']]]);
+        $this->exception($beyond = $this->grant(['A1']), $line, 500);
+        [$rest, , ] = [$this->grant(['T']), $this->grant(['S']), $this->grant(['S'])];
+        self::assertSame([1500, 1500], $over($beyond, $rest));
+    }
+
+    /** Ruční částka a překryv na řádku rozděleném podle dvou typů: společně dosáhnou zdroje jen na sjednocení svých dílů. */
+    public function testManualOverlapOnDividedLine(): void
+    {
+        [, , [$line]] = $this->bill([['518', 1000, ['A' => 0.6, 'B' => 0.4, 'S' => 0.5, 'T' => 0.5]], ['518', 5000]]);
+        [$a, $s] = [$this->grant(['A']), $this->grant(['S'])];
+        $over = fn(int $source): float|int => $this->reasonCents($source)['overclaimed'] ?? 0;
+        // Projekt A 600 a středisko S 500 mají společných 300, dohromady dosáhnou na 800.
+        $this->exception($a, $line, 300);
+        self::assertSame([0, 0], [$over($a), $over($s)]);
+        // Projekt B se potkává jen se střediskem; ruční částky u projektu A se to netýká.
+        $b = $this->grant(['B']);
+        self::assertSame([0, 200, 200], [$over($a), $over($s), $over($b)]);
+        $this->pdo->prepare("UPDATE nonprofit_funding_work_sources SET status = 'cancelled' WHERE id = ?")->execute([$b]);
+        $this->remove($this->group($a)['exception']);
+        $this->exception($a, $line, 500);
+        self::assertSame([200, 200], [$over($a), $over($s)]);
     }
 
     /** P2: storno jedné dvojice po konci platnosti se započte jako storno zápisu a nový náklad v témže zápisu má datum původního. */

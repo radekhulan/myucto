@@ -74,9 +74,10 @@ final class FundingWorkAction
     {
         return $this->write($request, $response, function (int $s, array $body, int $actor) use ($args) {
             [$version, $reason] = [$this->version($body), $this->text($body, 'reason')];
-            $decisions = $this->decisions($body);
-            unset($body['expected_version'], $body['reason'], $body['review_links']);
-            return $this->service->update($s, (int) $args['id'], (int) $args['sid'], $body, $version, $reason, $actor, $decisions);
+            $decisions = $this->decisions($body, 'review_links', 'allocation_id');
+            [$hash, $exceptions] = [$this->text($body, 'preview_hash'), $this->decisions($body, 'review_exceptions', 'exception_id')];
+            unset($body['expected_version'], $body['reason'], $body['review_links'], $body['review_exceptions'], $body['preview_hash']);
+            return $this->service->update($s, (int) $args['id'], (int) $args['sid'], $body, $version, $reason, $actor, $decisions, $hash, $exceptions);
         });
     }
 
@@ -86,9 +87,10 @@ final class FundingWorkAction
         return $this->write($request, $response, function (int $s, array $body, int $actor) use ($args) {
             $source = $body['source_id'] ?? null;
             if ($source !== null && (!is_int($source) || $source <= 0)) throw new FundingWorkException('funding_work_invalid', 'Neplatný zdroj.');
-            [$version, $decisions] = [$source === null ? null : $this->version($body), $this->decisions($body)];
-            unset($body['source_id'], $body['expected_version'], $body['reason'], $body['review_links']);
-            return $this->service->preview($s, (int) $args['id'], $source, $body, $version, $decisions, $actor);
+            [$version, $decisions] = [$source === null ? null : $this->version($body), $this->decisions($body, 'review_links', 'allocation_id')];
+            $exceptions = $this->decisions($body, 'review_exceptions', 'exception_id');
+            unset($body['source_id'], $body['expected_version'], $body['reason'], $body['review_links'], $body['review_exceptions'], $body['preview_hash']);
+            return $this->service->preview($s, (int) $args['id'], $source, $body, $version, $decisions, $actor, $exceptions);
         });
     }
 
@@ -199,15 +201,15 @@ final class FundingWorkAction
         return $line;
     }
 
-    /** Rozhodnutí o vazbách ke kontrole při zapnutí podmínek. @return array<int,string> vazba => remove | keep */
-    private function decisions(array $body): array
+    /** Rozhodnutí o vazbách a ručních částkách z náhledu. @return array<int,string> id => remove | keep */
+    private function decisions(array $body, string $field, string $id): array
     {
-        $links = $body['review_links'] ?? [];
-        if (!is_array($links)) throw new FundingWorkException('funding_work_invalid', 'Neplatné rozhodnutí o vazbě ke kontrole.');
+        $items = $body[$field] ?? [];
+        if (!is_array($items)) throw new FundingWorkException('funding_work_invalid', 'Neplatné rozhodnutí o vazbě nebo ruční částce.');
         $out = [];
-        foreach ($links as $item) {
-            if (!is_array($item) || !is_int($item['allocation_id'] ?? null) || !in_array($item['decision'] ?? null, ['remove', 'keep'], true)) throw new FundingWorkException('funding_work_invalid', 'Neplatné rozhodnutí o vazbě ke kontrole.');
-            $out[$item['allocation_id']] = $item['decision'];
+        foreach ($items as $item) {
+            if (!is_array($item) || !is_int($item[$id] ?? null) || !in_array($item['decision'] ?? null, ['remove', 'keep'], true)) throw new FundingWorkException('funding_work_invalid', 'Neplatné rozhodnutí o vazbě nebo ruční částce.');
+            $out[$item[$id]] = $item['decision'];
         }
         return $out;
     }

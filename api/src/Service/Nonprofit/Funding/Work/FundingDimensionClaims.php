@@ -482,8 +482,8 @@ final class FundingDimensionClaims
     /**
      * Doplní zápisům jednoho dokladu:
      * - `corrects` = zápis, který stornuje, `pair` = jen jeho dvojici,
-     * - `effective` = datum pro platnost zdroje. Storno a dobropis téhož období mají datum původního zápisu, nové zaúčtování po stornu datum
-     *   nejstaršího stornovaného zápisu dokladu, vše ostatní datum vlastní,
+     * - `effective` = datum pro platnost zdroje. Storno a dobropis téhož období mají datum původního zápisu, za každé platné storno převezme
+     *   datum původního zápisu právě jeden pozdější zápis dokladu (nejdřív nejstarší datum), vše ostatní má datum vlastní,
      * - `earlier` = oprava nákladu z jiného období, `later` = přímo navázaná oprava z dalšího období,
      * - `live` = zápis v období platí (není stornem ani stornovaný), `reposted` = nové zaúčtování po stornu,
      * - `unsettled` = jen u skladového dokladu stornovaného v témže období: náklad, který jeho protidoklad neruší ({@see self::stockReversals()}),
@@ -507,10 +507,21 @@ final class FundingDimensionClaims
         $original = static fn(array $entry): bool => $entry['corrects'] === null && $entry['credit_note'] === null;
         $first = [];
         foreach ($entries as $entry) if ($original($entry)) $first[$entry['period']] = min($first[$entry['period']] ?? $entry['date'], $entry['date']);
-        $reversed = [];
-        foreach ($links as ['id' => $id, 'by' => $by]) if ($original($entries[$id]) && $entries[$id]['period'] === $entries[$by]['period']) $reversed[] = [$by, $entries[$id]['date'], $entries[$id]['period']];
+        // Kolikrát za sebou je zápis v témže období stornovaný; lichý počet = neplatí.
+        $undone = static function (int $id) use ($entries, $reversedBy): int {
+            for ($by = $reversedBy[$id] ?? null, $count = 0; isset($entries[$by]) && $entries[$by]['period'] === $entries[$id]['period'] && $count < self::CHAIN; ++$count) $by = $reversedBy[$by] ?? null;
+            return $count;
+        };
+        $vacant = $posted = [];
+        foreach ($links as ['id' => $id, 'by' => $by]) if ($original($entries[$id]) && $entries[$id]['period'] === $entries[$by]['period'] && $undone($by) % 2 === 0) $vacant[$id . '/' . $by] = [$id, $by];
+        foreach ($entries as $id => $entry) if ($original($entry)) {
+            $from = null;
+            foreach ($vacant as $key => [$of, $by]) if ($by < $id && isset($posted[$of]) && $entries[$of]['period'] === $entry['period'] && ($from === null || $posted[$of][0] < $posted[$vacant[$from][0]][0])) $from = $key;
+            $posted[$id] = $from === null ? [$entry['date'], false] : [$posted[$vacant[$from][0]][0], true];
+            unset($vacant[$from ?? '']);
+        }
         // [datum, oprava jiného období, nečitelné, nové zaúčtování]
-        $origin = static function (int $id) use ($entries, $first, $reversed): array {
+        $origin = static function (int $id) use ($entries, $first, $posted): array {
             for ($step = 0; ($corrects = $entries[$id]['corrects']) !== null; ++$step) {
                 if ($step === self::CHAIN) return [$entries[$id]['date'], false, true, false];
                 if ($entries[$corrects]['period'] !== $entries[$id]['period']) return [$entries[$id]['date'], true, false, false];
@@ -518,8 +529,7 @@ final class FundingDimensionClaims
             }
             $entry = $entries[$id];
             if ($entry['credit_note'] !== null) return [$first[$entry['period']] ?? $entry['date'], $first !== [] && !isset($first[$entry['period']]), false, false];
-            $dates = array_column(array_filter($reversed, static fn(array $row): bool => $row[0] < $id && $row[2] === $entry['period']), 1);
-            return [$dates === [] ? $entry['date'] : min($dates), false, false, $dates !== []];
+            return [$posted[$id][0], false, false, $posted[$id][1]];
         };
         $period = $this->period['id'];
         $out = [];
@@ -539,8 +549,7 @@ final class FundingDimensionClaims
                     $at = $corrects;
                 }
             }
-            for ($by = $reversedBy[$id] ?? null, $count = 0; isset($entries[$by]) && $entries[$by]['period'] === $entry['period'] && $count < self::CHAIN; ++$count) $by = $reversedBy[$by] ?? null;
-            $out[$id] = $entry + ['effective' => $date, 'earlier' => $earlier, 'later' => $later, 'live' => ($entry['corrects'] === null || $entry['pair']) && $count % 2 === 0, 'reposted' => $reposted, 'unreadable' => $unreadable || $entry['broken']];
+            $out[$id] = $entry + ['effective' => $date, 'earlier' => $earlier, 'later' => $later, 'live' => ($entry['corrects'] === null || $entry['pair']) && $undone($id) % 2 === 0, 'reposted' => $reposted, 'unreadable' => $unreadable || $entry['broken']];
         }
         return $out;
     }
@@ -785,7 +794,7 @@ final class FundingDimensionClaims
         $unreadable = array_any($entries, fn(array $entry): bool => $entry['unreadable'] && $entry['period'] === $this->period['id']);
 
         // Součty: účet => čistá částka; zdroj => účet => díly.
-        $net = $linked = $rounded = $live = $parts = $twice = $order = [];
+        $net = $linked = $rounded = $live = $parts = $twice = $spread = $order = [];
         $cost = 0;
         foreach ($lines as $line => [$entry, $account, $cents]) {
             $head = $entries[$entry];
@@ -807,6 +816,7 @@ final class FundingDimensionClaims
                 unset($part);
                 $order[$id] ??= $head['date'] . '|' . sprintf('%020d', $entry);
             }
+            if ($on !== [] && isset($exceptions[$account])) $spread[$account][] = [$on, $cents, $doc['values'][$line] ?? []];
             if (count($on) > 1) foreach ($on as $id => [$filter, $share]) {
                 if (abs($share) < abs($cents)) $rounded[$account] = ($rounded[$account] ?? 0) + 1;
                 foreach ($on as $other => [$with, $otherShare]) if ($other !== $id && !isset($exceptions[$account]['sources'][$id]) && !isset($exceptions[$account]['sources'][$other])) {
@@ -818,7 +828,7 @@ final class FundingDimensionClaims
         $unsettled = 0;
         foreach ($entries as $entry) if (isset($entry['unsettled']) && $entry['period'] === $this->period['id']) $unsettled += abs($entry['unsettled']) + array_sum(array_map(abs(...), $net));
         $accounts = [];
-        foreach ($codes as $account => $code) $accounts[$account] = ['code' => $code, 'net_cents' => $net[$account] ?? 0, 'room_cents' => 0, 'available' => [], 'sources' => []];
+        foreach ($codes as $account => $code) $accounts[$account] = ['code' => $code, 'net_cents' => $net[$account] ?? 0, 'room_cents' => 0, 'available' => [], 'reached' => [], 'sources' => []];
         $manualOf = [];
         foreach ($exceptions as $account => $group) foreach ($group['sources'] as $id => $manual) $manualOf[$id][$account] = $manual;
         $unresolvedOf = $within = [];
@@ -831,6 +841,7 @@ final class FundingDimensionClaims
             foreach ($available as $account => $cents) $accounts[$account]['available'][$id] = $cents;
             if (!isset($parts[$id]) && !isset($manualOf[$id])) continue;
             $own = $parts[$id] ?? [];
+            foreach ($own as $account => $_) $accounts[$account]['reached'][$id] = true;
             $manuals = $manualOf[$id] ?? [];
             $open = $own === [] || $unreadable ? [] : $this->unresolved($source, $doc, $own, $codes, $cost > 0);
             // Stornovaný skladový doklad má dát nulu; co po stornu zůstalo, se nikam nepřiřazuje.
@@ -870,7 +881,10 @@ final class FundingDimensionClaims
             // Nárok nad čistou částku se hlídá, jen je-li v dokladu částka zadaná ručně; součet dílů z dimenzí ji dá vždy sám.
             $over = array_sum(array_column($group['sources'], 'claimed_cents')) + ($linked[$account] ?? 0) - $group['net_cents'];
             $group['room_cents'] = -$over;
-            if (!$unreadable && $over > intdiv($rounded[$account] ?? 0, 2) && (isset($exceptions[$account]) || ($linked[$account] ?? 0) > 0)) foreach ($group['sources'] as &$row) {
+            [$overlaps, $explained] = $unreadable ? [[], 0] : $this->overlaps($group['sources'], $spread[$account] ?? [], intdiv($rounded[$account] ?? 0, 2));
+            foreach ($overlaps as $id => $cents) $group['sources'][$id]['reasons']['overclaimed'] = max($cents, $group['sources'][$id]['reasons']['overclaimed'] ?? 0);
+            // Co vysvětlí překryv jmenovaných zdrojů, se ostatních netýká.
+            if (!$unreadable && $over - $explained > intdiv($rounded[$account] ?? 0, 2) && (isset($exceptions[$account]) || ($linked[$account] ?? 0) > 0)) foreach ($group['sources'] as &$row) {
                 if ($row['claimed_cents'] > 0 || $cost <= 0 && $row['positive'] > 0 && $row['exception'] === null) $row['reasons']['overclaimed'] = max($over, $row['reasons']['overclaimed'] ?? 0);
             }
             unset($row);
@@ -914,6 +928,71 @@ final class FundingDimensionClaims
         $criteria = $this->criteria($a);
         foreach ($this->criteria($b) as $type => $allowed) $criteria[$type] = isset($criteria[$type]) ? array_intersect_key($criteria[$type], $allowed) : $allowed;
         return self::fit($values, $criteria, abs($cents))[0] * ($cents < 0 ? -1 : 1);
+    }
+
+    /**
+     * Překryv zdrojů na účtu s ruční částkou: dohromady nárokují víc, než na kolik jejich podmínky společně dosáhnou.
+     * Skupina začíná dvojicí, která se na některém řádku potká, přibere zdroje, které přesah zvětší, a vypustí ty, bez kterých není menší. Nulový nárok se nepočítá.
+     *
+     * @param array<int,array<string,mixed>> $claims nároky na účet podle zdroje @param list<array{0:array<int,array{0:int,1:int}>,1:int,2:array<int,array<int,int>>}> $spread řádky účtu: zdroj => [filtr, díl], částka, hodnoty
+     * @return array{0:array<int,int>,1:int} zdroj => přesah, nejvýš jeho nárok; přesah všech těchto zdrojů dohromady
+     */
+    private function overlaps(array $claims, array $spread, int $tolerance): array
+    {
+        $claims = array_filter($claims, static fn(array $row): bool => $row['claimed_cents'] > 0);
+        ksort($claims);
+        $reach = function (array $ids) use ($spread): int {
+            $sum = 0;
+            foreach ($spread as [$on, $cents, $values]) $sum += $this->reach(array_column(array_intersect_key($on, $ids), 1, 0), $cents, $values);
+            return $sum;
+        };
+        $own = [];
+        foreach ($claims as $id => $_) $own[$id] = $reach([$id => true]);
+        $meets = static fn(int $a, int $b): bool => $own[$a] + $own[$b] - $reach([$a => true, $b => true]) > $tolerance;
+        $excess = static fn(array $ids): int => array_sum(array_column(array_intersect_key($claims, $ids), 'claimed_cents')) - $reach($ids);
+        $out = $groups = [];
+        foreach ($claims as $a => $_) foreach ($claims as $b => $_) {
+            if ($b <= $a || array_any($groups, static fn(array $ids): bool => isset($ids[$a], $ids[$b])) || !$meets($a, $b)) continue;
+            $ids = [$a => true, $b => true];
+            $over = $excess($ids);
+            foreach ($claims as $id => $_) if (!isset($ids[$id]) && array_any(array_keys($ids), static fn(int $in): bool => $meets($in, $id)) && ($more = $excess($ids + [$id => true])) > $over) {
+                $ids[$id] = true;
+                $over = $more;
+            }
+            foreach (array_keys($ids) as $id) if (count($ids) > 2 && ($less = $excess(array_diff_key($ids, [$id => true]))) >= $over) {
+                unset($ids[$id]);
+                $over = $less;
+            }
+            if ($over <= $tolerance) continue;
+            $groups[] = $ids;
+            foreach ($ids as $id => $_) $out[$id] = max($out[$id] ?? 0, min($over, $claims[$id]['claimed_cents']));
+        }
+        return [$out, $out === [] ? 0 : $excess($out)];
+    }
+
+    /** Na kolik z řádku dosáhne aspoň jeden z filtrů, se znaménkem řádku. @param array<int,int> $shares filtr => díl @param array<int,array<int,int>> $values */
+    private function reach(array $shares, int $cents, array $values): int
+    {
+        if (array_any($shares, static fn(int $share): bool => abs($share) === abs($cents))) return $cents;
+        $filters = array_keys($shares);
+        foreach ($filters as $i => $a) foreach (array_slice($filters, $i + 1) as $b) if ($this->meet($a, $b)) return (int) round(self::union(array_map($this->criteria(...), $filters), $values, abs($cents)) * $cents);
+        return array_sum($shares);
+    }
+
+    /** Podíl řádku, který splní aspoň jednu sadu podmínek. @param list<array<int,array<int,int>>> $sets @param array<int,array<int,int>> $values */
+    private static function union(array $sets, array $values, int $amount): float
+    {
+        if ($sets === []) return 0.0;
+        if (in_array([], $sets, true)) return 1.0;
+        $type = array_key_first($sets[0]);
+        $sum = 0.0;
+        foreach (($values[$type] ?? []) + [0 => $amount - array_sum($values[$type] ?? [])] as $value => $cents) {
+            if ($cents === 0) continue;
+            $rest = [];
+            foreach ($sets as $set) if (!isset($set[$type]) || isset($set[$type][$value])) $rest[] = array_diff_key($set, [$type => true]);
+            $sum += $cents / $amount * self::union($rest, $values, $amount);
+        }
+        return $sum;
     }
 
     /**

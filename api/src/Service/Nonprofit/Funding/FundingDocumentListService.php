@@ -41,7 +41,7 @@ final class FundingDocumentListService
         // Zdroj s náklady z dimenzí.
         'exception_stale'         => 'Doklad už zdroji žádný náklad nenese, ruční částka zdroje čeká na zrušení',
         'exception_account'       => 'Účet s ruční částkou nepatří mezi způsobilé účty zdroje; upravte nastavení zdroje, nebo ruční částku zrušte',
-        'overclaimed'             => 'Zdroje dohromady nárokují víc, než je čistá částka dokladu',
+        'overclaimed'             => 'Zdroje dohromady čerpají víc, než kolik náklad unese. Upravte jejich částky nebo podmínku jednoho z nich',
         'group_unreadable'        => 'Vazby oprav dokladu nejde přečíst, platnost zdroje u něj nejde ověřit',
         'unresolved_correction'   => 'Oprava dokladu, u které z dimenzí neplyne, zda patří zdroji; doplňte jí dimenze, nebo zadejte ruční částku',
         'later_correction'        => 'Doklad má opravu v pozdějším období, částku zdroje nemění',
