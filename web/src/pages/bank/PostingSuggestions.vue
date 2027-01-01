@@ -433,7 +433,10 @@ useWindowRefresh(() => Promise.all([load(), loadCounts()]), () => busyId.value =
                       </button>
                       <button @click="reject(it)" :disabled="busyId === it.id" :class="btnOutline('neutral')">{{ t('bank.posting.action_reject') }}</button>
                       <button v-if="it.source !== 'transfer'" @click="openOverride(it)" :disabled="busyId === it.id"
-                        class="cursor-pointer text-neutral-400 hover:text-neutral-600 px-1" :title="t('bank.posting.override_accounts')">⚙</button>
+                        :class="btnOutline('primary')" data-test="posting-override">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
+                        {{ t('bank.posting.override_accounts') }}
+                      </button>
                     </div>
                     <div v-if="overrideId === it.id" class="inline-flex items-center gap-1 mt-1">
                       <input v-model="overrideDebit" :list="`${pageId}-bps-coa`" type="text"

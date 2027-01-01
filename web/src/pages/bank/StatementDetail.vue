@@ -624,14 +624,14 @@ const statementActions = computed<ActionItem[]>(() => {
       show: !auth.isClientRole,
       label: t('bank.unmatched_export.download'),
       icon: 'download',
-      tier: 'secondary',
+      tier: 'overflow',
       run: () => { void downloadStatementFile(bankApi.unmatchedExportUrl(s.id), 'nesparovane-pohyby.xlsx') },
     },
     {
       key: 'unmatched_send',
       label: t('bank.unmatched_export.send'),
       icon: 'send',
-      tier: 'secondary',
+      tier: 'overflow',
       variant: 'primary',
       show: !auth.isClientRole && auth.canWrite('bank'),
       loading: sendingUnmatched.value,
@@ -865,7 +865,7 @@ provide(bankAppearanceKey, densityControl)
             {{ t('bank.notice_superseded_chip', { count: statement.superseded_count }) }}
           </span>
         </h2>
-        <FilterBar embedded inline-mobile-actions :active-count="activeFilterCount" class="relative w-full">
+        <FilterBar embedded collapsible inline-mobile-actions :active-count="activeFilterCount" class="relative w-full">
           <template #primary>
             <div class="relative min-w-48 flex-1 max-md:min-w-0 max-md:basis-full">
               <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"

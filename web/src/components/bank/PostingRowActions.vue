@@ -154,7 +154,7 @@ function onPosted(payload: { result: PostResult; debit: string; credit: string }
 
     <!-- Návrh: Schválit / Odmítnout -->
     <template v-else-if="posting?.status === 'suggested' && auth.canWrite('bank.post')">
-      <div class="inline-flex items-center gap-1">
+      <div class="inline-flex flex-wrap items-center justify-end gap-1">
         <button @click="approve" :disabled="busy || periodClosed"
           :title="periodClosed ? t('bank.posting.period_closed_badge') : undefined"
           :class="btnFilledSm('success')">
@@ -165,8 +165,10 @@ function onPosted(payload: { result: PostResult; debit: string; credit: string }
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x"/></svg>
           {{ t('bank.posting.action_reject') }}
         </button>
-        <button @click="toggleOverride" :disabled="busy"
-          class="cursor-pointer text-neutral-400 hover:text-neutral-600 px-1" :title="t('bank.posting.override_accounts')">⚙</button>
+        <button type="button" @click="toggleOverride" :disabled="busy" :class="btnOutlineSm('primary')" :aria-expanded="overrideOpen" data-test="posting-override">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit"/></svg>
+          {{ t('bank.posting.override_accounts') }}
+        </button>
       </div>
       <div v-if="overrideOpen" class="inline-flex items-center gap-1 mt-1">
         <input v-model="overrideDebit" :list="accountListId" type="text" :placeholder="t('bank.posting.debit')"
