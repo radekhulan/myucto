@@ -16059,6 +16059,14 @@ paths:
                               period: { type: object, additionalProperties: true, description: "Období agendy ve tvaru z /portfolio/agendas." }
                               overdue: { type: integer, description: "Počet období po termínu." }
                               unpaid: { type: [object, "null"], additionalProperties: true, description: "Daň po splatnosti nekrytá bankou (status unpaid), nebo neověřená úhrada (unverified)." }
+                        setup:
+                          type: array
+                          description: Co firmě chybí v nastavení, aby mohla podávat z aplikace.
+                          items:
+                            type: object
+                            properties:
+                              code: { type: string, enum: [tax_office_missing, tax_office_invalid, signer_missing, payroll_missing] }
+                              link: { type: string }
   /api/v1/portfolio/obligations/watch-from:
     put:
       tags: [Portfolio]

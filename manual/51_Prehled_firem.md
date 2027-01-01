@@ -22,6 +22,7 @@ Položka se v menu zobrazí jen tehdy, když máte k dispozici více firem. Str�
 
 1. Otevřete `Systém → Přehled firem`.
 2. Podívejte se na dlaždice nahoře. Ukazují, kolik firem má po termínu **DPH**, **Kontrolní hlášení**, **Souhrnné hlášení**, **JMHZ** nebo **Daň z příjmů**, kolik jich dluží daň a komu se blíží termín. Klikněte na dlaždici a v seznamu zůstanou jen tyto firmy, dalším kliknutím filtr zrušíte.
+   Dlaždice **Chybí nastavení** ukazuje firmy, které zatím podávat nemohou: plátce DPH bez finančního úřadu nebo bez podepisující osoby a firmy, které účtují mzdy, ale nemají spuštěný mzdový modul. U firmy je ve sloupci **K vyřízení** štítek, který otevře příslušné nastavení.
 3. Projděte seznam. Každá firma je na jednom řádku, nahoře jsou firmy s nepodaným přiznáním nebo nezaplacenou daní. Barvy vysvětluje [§ 51.7.6](#5176-podani-a-platby-dani).
 4. Klikněte na políčko povinnosti. Otevře se detail období, kde podání označíte jako podané nebo přejdete přímo do agendy firmy. Částka pod políčkem DPH je nezaplacená daň a vede k její úhradě.
 5. Sloupec **K vyřízení** ukazuje jen to, co ve firmě čeká: nálezy kontroly, doklady k zaúčtování, nespárovanou banku, koncepty a doklady k vytěžení. Kliknutím aplikace přepne firmu a otevře příslušný seznam.

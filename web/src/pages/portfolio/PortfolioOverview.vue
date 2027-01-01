@@ -24,7 +24,7 @@ import PortfolioWatchFromDialog from './PortfolioWatchFromDialog.vue'
 import PortfolioAgendaPeriodDialog from './PortfolioAgendaPeriodDialog.vue'
 import { portfolioAgendasApi, type AgendaCompany, type AgendaPeriod, type ObligationOverview } from '@/api/portfolioAgendas'
 import { useToast } from '@/composables/useToast'
-import type { Duties } from './duties'
+import type { Duties, Setup } from './duties'
 import { unreadCompanyMessagesPath } from '@/api/companyMessages'
 import { companyMessageWorkloadPath, type CompanyMessageWorkloadFilter } from '@/api/companyMessageWorkload'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
@@ -57,6 +57,7 @@ const generatedAt = ref('')
 const obligations = ref<ObligationOverview | null>(null)
 const obligationsError = ref('')
 const duties = computed<Record<number, Duties>>(() => Object.fromEntries((obligations.value?.companies ?? []).map(c => [c.id, c.agendas])))
+const setup = computed<Record<number, Setup>>(() => Object.fromEntries((obligations.value?.companies ?? []).map(c => [c.id, c.setup])))
 const dutyCodesShown = computed(() => obligations.value?.codes ?? [])
 const watchDialog = ref(false)
 const inspected = ref<{ company: AgendaCompany; code: string; period: AgendaPeriod } | null>(null)
@@ -138,7 +139,7 @@ function navigateTabs(event: KeyboardEvent) {
 // Řazení a filtry žijí v URL, aby šel odkaz na konkrétní pohled sdílet.
 const listing = reactive<PortfolioListing>(listingFromQuery(route.query))
 const search = ref(listing.q)
-const visible = computed(() => applyListing(companies.value, listing, duties.value))
+const visible = computed(() => applyListing(companies.value, listing, duties.value, setup.value))
 const hasActiveFilters = computed(() => !!(listing.q || listing.vat || listing.mode || listing.urgency || listing.duty || listing.messages || listing.collection))
 
 function applyFilters() {
@@ -389,7 +390,7 @@ function periodBadgeClass(status: string): string {
 
     <template v-else>
       <p v-if="obligationsError" role="alert" class="mb-4 rounded-md border border-danger-500/40 bg-danger-50 p-3 text-sm text-danger-600">{{ obligationsError }}</p>
-      <PortfolioDutyTiles v-if="obligations && dutyCodesShown.length" v-model="listing.duty" :duties="companies.map(c => duties[c.supplier_id])" :codes="dutyCodesShown" @update:model-value="applyFilters" />
+      <PortfolioDutyTiles v-if="obligations && dutyCodesShown.length" v-model="listing.duty" :duties="companies.map(c => duties[c.supplier_id])" :setup="companies.map(c => setup[c.supplier_id])" :codes="dutyCodesShown" @update:model-value="applyFilters" />
       <div v-if="untracked" class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900" role="note" data-test="watch-from-hint">
         <span class="min-w-0">{{ t('portfolio.watch.hint', { n: untracked }) }}</span>
         <button type="button" :class="btnOutline('primary')" class="whitespace-nowrap" @click="watchDialog = true">
@@ -479,6 +480,11 @@ function periodBadgeClass(status: string): string {
             </template>
           </div>
           <div class="portfolio-work flex flex-wrap content-start items-start gap-1">
+            <button v-for="issue in setup[c.supplier_id] ?? []" :key="issue.code" type="button" class="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs ring-1 ring-inset hover:underline"
+              :class="issue.code === 'payroll_missing' ? 'bg-warning-50 text-warning-800 ring-warning-200' : 'bg-danger-50 text-danger-700 ring-danger-200'" :title="t(`portfolio.setup.hint.${issue.code}`)" :data-setup="issue.code" @click="switchTo(c.supplier_id, issue.link)">
+              <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.settings" /></svg>
+              {{ t(`portfolio.setup.issue.${issue.code}`) }}
+            </button>
             <button v-for="chip in workChips(c)" :key="chip.key" type="button" class="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs ring-1 ring-inset hover:underline"
               :class="chip.danger ? 'bg-danger-50 text-danger-700 ring-danger-200' : 'bg-neutral-50 text-neutral-700 ring-neutral-200'" :title="chip.title" :data-work="chip.key" @click="chip.run">
               {{ chip.label }} <strong class="tabular-nums">{{ chip.value }}</strong>

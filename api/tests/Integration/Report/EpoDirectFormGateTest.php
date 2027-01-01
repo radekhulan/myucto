@@ -264,4 +264,39 @@ final class EpoDirectFormGateTest extends TestCase
             self::assertNotSame('unsupported_form', $code);
         }
     }
+
+    /** Výkaz firmy bez úřadu je adresovaný Praze; ostré podání na cizí úřad nesmí odejít. */
+    public function testLiveSubmissionGoesOnlyToTheOfficeFromCompanySettings(): void
+    {
+        $xml = '<?xml version="1.0"?><Pisemnost><DPHDP3><VetaP c_ufo="451"/></DPHDP3></Pisemnost>';
+        $submissionId = $this->archiveSnapshot('dphdp3', $xml);
+        $attemptId = $this->direct->createAttempt(
+            $this->supplierId,
+            $submissionId,
+            $this->syntheticCredentialId(),
+            hash('sha256', 'synthetic-fingerprint'),
+            hash('sha256', $xml),
+            $this->userId,
+            'production',
+        );
+        $this->direct->setStatus($attemptId, 'test_passed');
+
+        foreach ([[null, 'tax_office_missing'], ['458', 'tax_office_changed']] as [$office, $expected]) {
+            $this->db->pdo()->prepare('UPDATE supplier SET financial_office_code = ? WHERE id = ?')->execute([$office, $this->supplierId]);
+            try {
+                $this->service->submit($submissionId, $this->supplierId, $this->userId, $attemptId);
+                self::fail('Podání na jiný než vlastní úřad nesmí odejít.');
+            } catch (EpoSubmissionException $e) {
+                self::assertSame($expected, $e->errorCode);
+            }
+        }
+
+        $this->db->pdo()->prepare("UPDATE supplier SET financial_office_code = '451' WHERE id = ?")->execute([$this->supplierId]);
+        try {
+            $this->service->submit($submissionId, $this->supplierId, $this->userId, $attemptId);
+            self::fail('Bez platného certifikátu podání odejít nemůže.');
+        } catch (\Throwable $e) {
+            self::assertStringStartsNotWith('tax_office', $e instanceof EpoSubmissionException ? $e->errorCode : '');
+        }
+    }
 }

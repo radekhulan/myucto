@@ -248,7 +248,8 @@ final class TaxOfficeCatalog
         $office = trim((string) $officeCode);
         $workplace = trim((string) $workplaceCode);
         return match (self::epoFilingProblem($office, $workplace)) {
-            'missing' => 'Chybí kód finančního úřadu — použit fallback 451; ověřte v Nastavení firmy.',
+            'missing' => 'Chybí kód finančního úřadu. XML je bez něj adresované Finančnímu úřadu pro hlavní město Prahu (451). '
+                . 'Vyberte úřad v Nastavení → Daně a účetnictví a XML vytvořte znovu.',
             'office_unknown' => 'Kód finančního úřadu ' . $office . ' v Nastavení firmy není v číselníku EPO (např. 451 '
                 . 'pro Prahu; čtyřmístné kódy jsou pro mzdová podání). Opravte ho v Nastavení → Firma, jinak EPO podání odmítne.',
             'workplace_mismatch' => 'Územní pracoviště ' . $workplace . ' v Nastavení firmy nepatří k finančnímu úřadu '

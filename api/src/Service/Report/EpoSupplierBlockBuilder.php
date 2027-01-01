@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Report;
 
 use DOMElement;
 use MyInvoice\Service\Tax\Return\TaxRepresentationService;
+use MyInvoice\Service\Tax\TaxOfficeCatalog;
 use MyInvoice\Service\Supplier\SupplierPersonTitle;
 
 /**
@@ -449,6 +450,34 @@ final class EpoSupplierBlockBuilder
             }
         }
         return false;
+    }
+
+    /**
+     * Chybějící údaje firmy, kvůli kterým EPO výkaz odmítne nebo půjde na jiný úřad.
+     *
+     * @param array<string,mixed> $supplier řádek z {@see loadSupplier()}
+     * @return list<string>
+     */
+    public static function filingSetupWarnings(array $supplier): array
+    {
+        $warnings = [];
+        $office = TaxOfficeCatalog::epoFilingWarning(
+            (string) ($supplier['financial_office_code'] ?? ''),
+            (string) ($supplier['workplace_code'] ?? ''),
+        );
+        if ($office !== null) {
+            $warnings[] = $office;
+        }
+        $representation = is_array($supplier['tax_representation'] ?? null)
+            ? $supplier['tax_representation']
+            : ['represented' => false];
+        if (($supplier['taxpayer_type'] ?? null) === 'po' && self::corporateSignerMissing($supplier, $representation)) {
+            $warnings[] = 'Chybí oprávněná osoba (jméno, příjmení a vztah k právnické osobě, např. jednatel). '
+                . 'EPO podání právnické osoby bez ní odmítne. Doplňte ji v Nastavení → Daně a účetnictví, '
+                . 'část Oprávněná osoba (jednatel / podpisující), nebo zaevidujte zástupce.';
+        }
+
+        return $warnings;
     }
 
     private static function fillOpr(DOMElement $vetaP, mixed $firstName, mixed $lastName, mixed $position): void

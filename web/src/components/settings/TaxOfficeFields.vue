@@ -52,7 +52,7 @@ function selectWorkplace(code: string) {
 </script>
 
 <template>
-  <div>
+  <div id="settings-tax-office">
     <label class="block text-xs font-medium text-neutral-700 mb-1">{{ t('settings.financial_office_code') }}</label>
     <select v-if="!loadFailed" data-test="tax-office-select" :value="officeCode" @change="selectOffice(($event.target as HTMLSelectElement).value)"
       class="w-full h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm">

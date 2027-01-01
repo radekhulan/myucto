@@ -64,7 +64,7 @@ final class DppoXmlBuilderTaxOfficeTest extends TestCase
     {
         $warnings = $this->officeWarnings('', '');
         self::assertCount(1, $warnings);
-        self::assertStringContainsString('fallback 451', $warnings[0]);
+        self::assertStringContainsString('(451)', $warnings[0]);
     }
 
     /**

@@ -645,7 +645,7 @@ final class SouhrnneHlaseniBuilder
     private function validateSupplier(array $s): array
     {
         $w = [];
-        if (empty($s['financial_office_code'])) $w[] = 'Chybí kód finančního úřadu.';
+        array_push($w, ...EpoSupplierBlockBuilder::filingSetupWarnings($s));
         if (empty($s['dic'])) $w[] = 'Chybí DIČ (povinné i pro identifikovanou osobu).';
         return $w;
     }

@@ -1463,7 +1463,8 @@
         "2557_payroll_health_isds_formats.sql",
         "2558_license_write_tokens_read_only.sql",
         "2559_email_logo_show_name.sql",
-        "2560_portfolio_watch_from.sql"
+        "2560_portfolio_watch_from.sql",
+        "2561_supplier_tax_office_from_workplace.sql"
     ],
     "tables": {
         "abra_flexi_connections": {

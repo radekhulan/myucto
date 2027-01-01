@@ -91,6 +91,10 @@ export interface ObligationSummary {
   unpaid: { status: 'unpaid' | 'unverified'; count: number; amount: number; due_on: string | null; link: string } | null
 }
 
+export interface SetupIssue {
+  code: 'tax_office_missing' | 'tax_office_invalid' | 'signer_missing' | 'payroll_missing'
+  link: string
+}
 export interface ObligationCompany {
   id: number
   name: string
@@ -98,6 +102,8 @@ export interface ObligationCompany {
   can_edit: boolean
   watch_from: string | null
   agendas: Record<string, ObligationSummary>
+  /** Co firmě chybí v nastavení, aby mohla podávat z aplikace. */
+  setup?: SetupIssue[]
 }
 
 export interface ObligationOverview {

@@ -10,6 +10,7 @@ use MyInvoice\Repository\TaxSubmissionEpoRepository;
 use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Auth\SecretEncryption;
+use MyInvoice\Service\Epo\Isds\TaxIsdsRouting;
 use MyInvoice\Service\Report\TaxSubmissionArchiver;
 use MyInvoice\Service\Report\TaxSubmissionFilename;
 use MyInvoice\Service\Report\VatAnnualFilingGuard;
@@ -1738,7 +1739,40 @@ final class EpoDirectSubmissionService
                 409,
             );
         }
+        if (!$allowSubmitted && !$epoTest) {
+            $this->assertOwnTaxOffice($supplierId, (string) $submission['xml_content']);
+        }
         return $submission;
+    }
+
+    /**
+     * Bez úřadu v nastavení se XML adresuje Praze ({@see EpoSupplierBlockBuilder::fillVetaP()}).
+     * Ostré podání proto smí odejít jen na úřad, který má firma nastavený.
+     */
+    private function assertOwnTaxOffice(int $supplierId, string $xml): void
+    {
+        $addressed = TaxIsdsRouting::officeCodeFromXml($xml);
+        if ($addressed === null) {
+            return;
+        }
+        $statement = $this->db->pdo()->prepare('SELECT financial_office_code FROM supplier WHERE id = ?');
+        $statement->execute([$supplierId]);
+        $own = trim((string) $statement->fetchColumn());
+        if ($own === '') {
+            throw new EpoSubmissionException(
+                'tax_office_missing',
+                'Firma nemá nastavený finanční úřad. Vyberte ho v Nastavení → Daně a účetnictví a výkaz vytvořte znovu.',
+                422,
+            );
+        }
+        if (ltrim($own, '0') !== ltrim($addressed, '0')) {
+            throw new EpoSubmissionException(
+                'tax_office_changed',
+                'Výkaz je adresovaný finančnímu úřadu ' . $addressed . ', firma má v nastavení úřad ' . $own
+                    . '. Výkaz vytvořte znovu, nebo úřad opravte v Nastavení → Daně a účetnictví.',
+                422,
+            );
+        }
     }
 
     private function assertNoIsdsDispatch(int $submissionId, int $supplierId): void

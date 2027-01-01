@@ -83,6 +83,12 @@ describe('portfolioListing', () => {
     expect(queryFromListing(listing)).toEqual({ messages: 'unread' })
   })
 
+  it('v chybějícím nastavení dá firmy, které nemohou podat, před mzdy vedené jinde', () => {
+    const rows = [company(1, 'Alfa'), company(2, 'Beta'), company(3, 'Cyril')]
+    const setup = { 1: [{ code: 'payroll_missing' as const, link: '/m' }], 2: [{ code: 'signer_missing' as const, link: '/p' }], 3: [] }
+    expect(names(applyListing(rows, listingFromQuery({ duty: 'setup' }), {}, setup))).toEqual(['Beta', 'Alfa'])
+  })
+
   it('round-trips the URL and drops defaults', () => {
     expect(queryFromListing(listingFromQuery({}))).toEqual({})
     expect(queryFromListing(listingFromQuery({ sort: 'deadline', dir: 'desc', urgency: 'with', bogus: 'x' })))

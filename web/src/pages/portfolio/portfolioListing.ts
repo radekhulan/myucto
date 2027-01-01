@@ -5,7 +5,7 @@
  */
 import type { LocationQuery } from 'vue-router'
 import type { PortfolioCompany, PortfolioDocumentCollection } from '@/api/portfolio'
-import { DUTY_FILTERS, dutyScore, matchesDuty, type Duties, type DutyFilter } from './duties'
+import { DUTY_FILTERS, dutyScore, filingBlockers, matchesDuty, type Duties, type DutyFilter, type Setup } from './duties'
 import type { CompanyMessageWorkload, CompanyMessageWorkloadFilter } from '@/api/companyMessageWorkload'
 
 export const PORTFOLIO_MESSAGE_FILTERS = ['unread', 'action_required', 'waiting_client', 'mine', 'unassigned', 'overdue'] as const
@@ -98,14 +98,15 @@ const KEYS: Record<Exclude<PortfolioSort, 'name' | 'duties'>, (c: PortfolioCompa
   last_activity: c => c.last_activity_at,
 }
 
-export function applyListing(companies: PortfolioCompany[], l: PortfolioListing, duties: Record<number, Duties> = {}): PortfolioCompany[] {
+export function applyListing(companies: PortfolioCompany[], l: PortfolioListing, duties: Record<number, Duties> = {},
+  setup: Record<number, Setup> = {}): PortfolioCompany[] {
   const needle = l.q.trim().toLocaleLowerCase('cs')
   const rows = companies.filter(c =>
     (!needle || c.company_name.toLocaleLowerCase('cs').includes(needle) || (c.ic ?? '').includes(needle))
     && (!l.vat || c.is_vat_payer === (l.vat === 'payer'))
     && (!l.mode || c.accounting_mode === l.mode)
     && (!l.urgency || (score(c) > 0) === (l.urgency === 'with'))
-    && (!l.duty || matchesDuty(duties[c.supplier_id], l.duty))
+    && (!l.duty || matchesDuty(duties[c.supplier_id], l.duty, setup[c.supplier_id]))
     && (!l.messages || messageCount(c, l.messages) > 0)
     && (!l.collection || (c.document_collection?.[l.collection] ?? 0) > 0))
 
@@ -113,6 +114,9 @@ export function applyListing(companies: PortfolioCompany[], l: PortfolioListing,
   return rows.sort((a, b) => {
     if (l.sort === 'name') return sign * byName(a, b)
     const key = l.sort === 'duties' ? (c: PortfolioCompany) => dutyScore(duties[c.supplier_id]) : KEYS[l.sort]
+    // V chybějícím nastavení jdou první firmy, které nemohou podat, mzdy až za nimi.
+    const blocked = l.duty === 'setup' ? filingBlockers(setup[b.supplier_id]) - filingBlockers(setup[a.supplier_id]) : 0
+    if (blocked !== 0) return blocked
     const primary = compareNullable(key(a), key(b), sign)
     if (primary !== 0) return primary
     if (l.sort === 'duties' && score(a) !== score(b)) return score(b) - score(a)

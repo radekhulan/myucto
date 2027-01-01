@@ -18301,7 +18301,8 @@
         "jmhz": "JMHZ",
         "income_tax": "Income tax",
         "unpaid": "Unpaid tax",
-        "soon": "Deadline approaching"
+        "soon": "Deadline approaching",
+        "setup": "Setup missing"
       }
     },
     "watch": {
@@ -18588,7 +18589,23 @@
     "volume_hint_bank_statements": "Imported bank statements of the company.",
     "volume_hint_bank_transactions": "Transactions from all bank statements of the company.",
     "volume_hint_cash_documents": "Posted and reversed cash documents, excluding drafts.",
-    "volume_hint_journal_entries": "All journal entries, including reversals."
+    "volume_hint_journal_entries": "All journal entries, including reversals.",
+    "setup": {
+      "filing_n": "for filing {n}",
+      "payroll_n": "payroll {n}",
+      "issue": {
+        "tax_office_missing": "no tax office",
+        "tax_office_invalid": "wrong tax office",
+        "signer_missing": "no signatory",
+        "payroll_missing": "payroll outside MyÚčto"
+      },
+      "hint": {
+        "tax_office_missing": "Without a tax office the return is addressed to Prague. Opens the company tax settings.",
+        "tax_office_invalid": "The tax office code is not in the EPO code list or the local branch does not belong to it. Opens the company tax settings.",
+        "signer_missing": "EPO rejects a legal entity filing without a director or representative. Opens the company tax settings.",
+        "payroll_missing": "The company posted wages in the last four months but its payroll module is not active, so JMHZ is not tracked. Opens the payroll settings."
+      }
+    }
   },
   "pending_documents": {
     "folder_hint": "New files will be uploaded to {folder} after saving.",

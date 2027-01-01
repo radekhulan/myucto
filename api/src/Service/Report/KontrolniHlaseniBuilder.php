@@ -1887,7 +1887,7 @@ final class KontrolniHlaseniBuilder
         if ($period === 'quarterly' && ($s['taxpayer_type'] ?? '') === 'po') {
             $w[] = 'Právnické osoby podávají kontrolní hlášení VŽDY měsíčně (§ 101e odst. 1 zákona 235/2004 Sb.). Kvartální podání je povoleno pouze fyzickým osobám.';
         }
-        if (empty($s['financial_office_code'])) $w[] = 'Chybí kód finančního úřadu.';
+        array_push($w, ...EpoSupplierBlockBuilder::filingSetupWarnings($s));
         if (empty($s['dic'])) $w[] = 'Chybí DIČ.';
         return $w;
     }

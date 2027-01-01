@@ -525,6 +525,13 @@ async function checkTurnover() {
   }
 }
 
+// Odkaz na konkrétní část záložky (`#settings-…`). Router v okenním režimu neposouvá a formulář
+// se navíc vykreslí až po načtení firmy.
+watch([() => supplier.value?.id, tab, () => router.currentRoute.value.hash], ([id, , hash]) => {
+  if (!id || !/^#settings-[a-z-]+$/.test(hash)) return
+  void nextTick(() => document.querySelector(hash)?.scrollIntoView?.({ block: 'center' }))
+}, { flush: 'post', immediate: true })
+
 watch([turnoverSection, () => router.currentRoute.value.hash, turnoverHints], ([section, hash, hints]) => {
   if (!section) return
   if (hash === '#net-turnover') section.scrollIntoView?.({ block: 'start' })
@@ -1878,7 +1885,7 @@ async function confirmTaxRepDelete() {
         @updated="updateAccountingFramework"
       />
 
-      <section v-if="!auth.payrollModuleDisabled" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
+      <section v-if="!auth.payrollModuleDisabled" id="settings-payroll" class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">
         <h2 class="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-4">{{ t('settings.payroll_enabled.title') }}</h2>
         <label class="flex items-start gap-2" :class="auth.hasPayrollFeatures || supplier.payroll_enabled ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'">
           <input v-model="supplier.payroll_enabled" type="checkbox" :disabled="!auth.hasPayrollFeatures && !supplier.payroll_enabled" class="mt-0.5 rounded border-neutral-300 text-payroll-600" />

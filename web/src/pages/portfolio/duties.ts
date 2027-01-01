@@ -1,10 +1,22 @@
-import type { AgendaPeriod, ObligationSummary } from '@/api/portfolioAgendas'
+import type { AgendaPeriod, ObligationSummary, SetupIssue } from '@/api/portfolioAgendas'
 import type { AgendaTone } from './agendaState'
 
 /** Filtr dlaždic nad přehledem: agenda s nedořešeným podáním, nezaplacená daň, blízký termín. */
-export const DUTY_FILTERS = ['vat', 'control_report', 'summary_report', 'oss', 'jmhz', 'income_tax', 'unpaid', 'soon'] as const
+export const DUTY_FILTERS = ['vat', 'control_report', 'summary_report', 'oss', 'jmhz', 'income_tax', 'unpaid', 'soon', 'setup'] as const
 export type DutyFilter = typeof DUTY_FILTERS[number]
 export type Duties = Record<string, ObligationSummary>
+
+/** Firma má nastavení neúplné: podání by EPO odmítlo, nebo se mzdy vedou mimo MyÚčto. */
+export type Setup = SetupIssue[] | undefined
+
+export function countSetup(all: Setup[], payroll: boolean): number {
+  return all.filter(issues => issues?.some(issue => (issue.code === 'payroll_missing') === payroll)).length
+}
+
+/** Kolik údajů firmě chybí k podání (mzdy vedené jinde podání nebrání). */
+export function filingBlockers(issues: Setup): number {
+  return (issues ?? []).filter(issue => issue.code !== 'payroll_missing').length
+}
 
 const INCOME_TAX = ['corporate_tax', 'personal_tax']
 
@@ -30,7 +42,8 @@ export function unpaidOf(duties: Duties | undefined): { amount: number; count: n
   return { amount: unpaid.reduce((sum, duty) => sum + duty.unpaid!.amount, 0), count: unpaid.length }
 }
 
-export function matchesDuty(duties: Duties | undefined, filter: DutyFilter): boolean {
+export function matchesDuty(duties: Duties | undefined, filter: DutyFilter, setup?: Setup): boolean {
+  if (filter === 'setup') return !!setup?.length
   if (filter === 'unpaid') return unpaidOf(duties).count > 0
   if (filter === 'soon') return Object.values(duties ?? {}).some(duty => duty.state === 'soon')
   return late(duties, filter, 'missing') || late(duties, filter, 'unconfirmed')

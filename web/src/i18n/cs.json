@@ -18301,7 +18301,8 @@
         "jmhz": "JMHZ",
         "income_tax": "Daň z příjmů",
         "unpaid": "Nezaplacená daň",
-        "soon": "Blíží se termín"
+        "soon": "Blíží se termín",
+        "setup": "Chybí nastavení"
       }
     },
     "watch": {
@@ -18588,7 +18589,23 @@
     "volume_hint_bank_statements": "Importované bankovní výpisy firmy.",
     "volume_hint_bank_transactions": "Pohyby ze všech bankovních výpisů firmy.",
     "volume_hint_cash_documents": "Zaúčtované a stornované pokladní doklady bez konceptů.",
-    "volume_hint_journal_entries": "Všechny zápisy v účetním deníku včetně storen."
+    "volume_hint_journal_entries": "Všechny zápisy v účetním deníku včetně storen.",
+    "setup": {
+      "filing_n": "k podání {n}",
+      "payroll_n": "mzdy {n}",
+      "issue": {
+        "tax_office_missing": "chybí finanční úřad",
+        "tax_office_invalid": "chybný finanční úřad",
+        "signer_missing": "chybí podepisující osoba",
+        "payroll_missing": "mzdy mimo MyÚčto"
+      },
+      "hint": {
+        "tax_office_missing": "Bez finančního úřadu je výkaz adresovaný Praze. Otevře se nastavení daní firmy.",
+        "tax_office_invalid": "Kód finančního úřadu není v číselníku EPO nebo k němu nepatří pracoviště. Otevře se nastavení daní firmy.",
+        "signer_missing": "Podání právnické osoby bez jednatele nebo zástupce EPO odmítne. Otevře se nastavení daní firmy.",
+        "payroll_missing": "Firma v posledních čtyřech měsících účtovala mzdy, ale mzdový modul nemá spuštěný. JMHZ se proto nehlídá. Otevře se nastavení mezd."
+      }
+    }
   },
   "pending_documents": {
     "folder_hint": "Nové soubory se po uložení nahrají do složky {folder}.",

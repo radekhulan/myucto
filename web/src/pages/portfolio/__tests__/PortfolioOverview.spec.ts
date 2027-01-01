@@ -220,7 +220,7 @@ describe('PortfolioOverview — podání a platby daní', () => {
   async function mountTwo() {
     m.overview.mockResolvedValue({ companies: [company({ supplier_id: 2, company_name: 'A v pořádku' }), company({ supplier_id: 3, company_name: 'B dlužník' })], total: 2, generated_at: '2027-01-01T10:00:00+01:00' })
     m.obligations.mockResolvedValue({ today: '2027-01-01', soon_days: 10, codes: ['vat', 'control_report'], companies: [
-      { id: 2, name: 'A', ic: null, can_edit: true, watch_from: '2026-11-01', agendas: { vat: duty('done') } },
+      { id: 2, name: 'A', ic: null, can_edit: true, watch_from: '2026-11-01', agendas: { vat: duty('done') }, setup: [{ code: 'signer_missing', link: '/nastaveni' }] },
       { id: 3, name: 'B', ic: null, can_edit: true, watch_from: null, agendas: { vat: duty('missing', { unpaid: { status: 'unpaid', count: 1, amount: 5000, due_on: '2026-12-28', link: '/dluh' } }), control_report: duty('untracked') } },
     ] })
     const w = mount(PortfolioOverview, { global: { stubs: { RouterLink: RouterLinkStub } } })
@@ -236,6 +236,16 @@ describe('PortfolioOverview — podání a platby daní', () => {
     expect(w.get('[data-duty-tile="control_report"]').text()).toContain('portfolio.duties.all_filed')
     await w.get('[data-duty-tile="vat"]').trigger('click')
     expect(rows()).toEqual(['3'])
+  })
+
+  it('chybějící nastavení vyfiltruje a otevře', async () => {
+    const { w, rows } = await mountTwo()
+    expect(w.get('[data-duty-tile="setup"]').text()).toContain('1')
+    await w.get('[data-duty-tile="setup"]').trigger('click')
+    expect(rows()).toEqual(['2'])
+    m.currentSupplierId = 2
+    await w.get('[data-setup="signer_missing"]').trigger('click')
+    expect(m.push).toHaveBeenLastCalledWith('/nastaveni')
   })
 
   it('z dluhu vede přímo do firmy a na nehlídanou firmu upozorní', async () => {

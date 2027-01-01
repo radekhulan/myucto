@@ -264,9 +264,7 @@ final class DphPriznaniBuilder
             // jen firmě, která nebyla plátcem ani jediný den období.
             $warnings[] = 'Tenant nebyl v průběhu období evidovaný jako plátce DPH — výkaz nemusí být relevantní.';
         }
-        if (empty($supplier['financial_office_code'])) {
-            $warnings[] = 'Chybí kód finančního úřadu — XML nemusí projít validací EPO.';
-        }
+        array_push($warnings, ...EpoSupplierBlockBuilder::filingSetupWarnings($supplier));
         if (empty($supplier['ic'])) {
             $warnings[] = 'Chybí IČO tenanta.';
         }

@@ -3,18 +3,18 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ICONS, type ActionIcon } from '@/components/ui/buttonStyles'
 import { formatMoneyWhole } from '@/composables/useFormat'
-import { countLate, DUTY_FILTERS, dutyCodes, matchesDuty, unpaidOf, type Duties, type DutyFilter } from './duties'
+import { countLate, countSetup, DUTY_FILTERS, dutyCodes, matchesDuty, unpaidOf, type Duties, type DutyFilter, type Setup } from './duties'
 
 /** Souhrn nad přehledem firem: kolik firem co nepodalo a nezaplatilo. Klik na dlaždici vyfiltruje firmy. */
-const props = defineProps<{ duties: (Duties | undefined)[]; codes: readonly string[] }>()
+const props = defineProps<{ duties: (Duties | undefined)[]; setup: Setup[]; codes: readonly string[] }>()
 const selected = defineModel<DutyFilter | undefined>()
 const { t } = useI18n()
 
 interface Tile { key: DutyFilter; label: string; value: number; note: string; tone: 'danger' | 'warning' | 'success'; icon: ActionIcon }
 const tiles = computed<Tile[]>(() => DUTY_FILTERS
-  .filter(key => key === 'unpaid' || key === 'soon' || dutyCodes(key).some(code => props.codes.includes(code)))
+  .filter(key => key === 'unpaid' || key === 'soon' || (key === 'setup' && props.setup.some(issues => issues?.length)) || dutyCodes(key).some(code => props.codes.includes(code)))
   .map((key) => {
-    const value = props.duties.filter(duties => matchesDuty(duties, key)).length
+    const value = props.duties.filter((duties, index) => matchesDuty(duties, key, props.setup[index])).length
     if (key === 'unpaid') {
       const amount = props.duties.reduce((sum, duties) => sum + unpaidOf(duties).amount, 0)
       return { key, label: t('portfolio.duties.tile.unpaid'), value, tone: value ? 'danger' : 'success', icon: 'coin',
@@ -23,6 +23,12 @@ const tiles = computed<Tile[]>(() => DUTY_FILTERS
     if (key === 'soon') {
       return { key, label: t('portfolio.duties.tile.soon'), value, tone: value ? 'warning' : 'success', icon: 'calendar',
         note: value ? t('portfolio.duties.soon_note') : t('portfolio.duties.nothing_soon') }
+    }
+    if (key === 'setup') {
+      const filing = countSetup(props.setup, false)
+      const payroll = countSetup(props.setup, true)
+      return { key, label: t('portfolio.duties.tile.setup'), value, tone: filing ? 'danger' : 'warning', icon: 'settings',
+        note: [filing ? t('portfolio.setup.filing_n', { n: filing }) : '', payroll ? t('portfolio.setup.payroll_n', { n: payroll }) : ''].filter(Boolean).join(' · ') }
     }
     const missing = countLate(props.duties, key, 'missing')
     const unconfirmed = countLate(props.duties, key, 'unconfirmed')

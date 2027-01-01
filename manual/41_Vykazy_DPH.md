@@ -230,7 +230,9 @@ Používáte ji jako věřitel: opravujete základ daně u pohledávky, kterou d
 | Co vidíte | Proč | Co udělat |
 |---|---|---|
 | EPO odmítne soubor s chybou o neúplné adrese | Chybí číslo popisné nebo orientační | V `Nastavení → Daně a účetnictví` vyplňte **Číslo popisné** a **Číslo orientační**. EPO chce ulici, popisné i orientační číslo zvlášť. |
-| **Chybí kód finančního úřadu - XML nemusí projít validací EPO.** | V nastavení není vybraný úřad | Vyberte **Finanční úřad** v `Nastavení → Daně a účetnictví`. Bez něj XML neprojde kontrolou. |
+| **Chybí kód finančního úřadu.** | V nastavení není vybraný úřad, XML je adresované Praze (451) | Vyberte **Finanční úřad** v `Nastavení → Daně a účetnictví` a výkaz vytvořte znovu. Přímé podání do té doby aplikace nepustí. |
+| **Chybí oprávněná osoba** | Právnická osoba nemá vyplněného jednatele ani zástupce | Doplňte ji v `Nastavení → Daně a účetnictví`, část **Oprávněná osoba**, nebo zaevidujte zástupce. Bez ní EPO podání odmítne. |
+| **Výkaz je adresovaný finančnímu úřadu …** | Úřad v nastavení se od vytvoření výkazu změnil | Výkaz vytvořte znovu, nebo úřad v nastavení opravte. |
 | **Chybí IČO tenanta.** nebo **Chybí DIČ tenanta.** | V identifikaci firmy chybí údaj | Doplňte IČO a DIČ v identifikaci firmy v nastavení. |
 | **Tenant nebyl v průběhu období evidovaný jako plátce DPH - výkaz nemusí být relevantní.** | Plátcovství se posuzuje podle období výkazu, ne podle dneška | V bloku **Plátcovství DPH** zkontrolujte historii a doplňte nebo opravte řádek. Jste-li identifikovaná osoba, nechte **Plátce DPH** vypnuté a zaškrtněte **Identifikovaná osoba (§ 6g-6l ZDPH)**, přiznání se pak tvoří jako přiznání identifikované osoby. |
 | Částky v tabulkách přiznání nesedí s fakturami | Řádky faktur nemají správnou **Klasifikaci DPH** | V editoru faktury zkontrolujte pole **Klasifikace DPH** na řádcích. Kódy a automatika jsou v [§ 41.13.9](#41139-klasifikacni-kody-dph) a [§ 41.13.10](#411310-automaticke-prirazeni-klasifikace). |

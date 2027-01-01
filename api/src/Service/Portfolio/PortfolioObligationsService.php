@@ -29,7 +29,10 @@ final class PortfolioObligationsService
     /** XML vzniklo, ale podání nikdo nedoložil ani neoznačil. */
     private const PREPARED_SOURCES = ['generated'];
 
-    public function __construct(private readonly PortfolioAgendaService $agendas) {}
+    public function __construct(
+        private readonly PortfolioAgendaService $agendas,
+        private readonly PortfolioSetupService $setup,
+    ) {}
 
     /** @return array{today:string, soon_days:int, codes:list<string>, companies:list<array<string,mixed>>} */
     public function overview(Request $request, DateTimeImmutable $today): array
@@ -46,6 +49,11 @@ final class PortfolioObligationsService
             }
         }
         $used = [];
+        $setup = $this->setup->issues(
+            self::companiesWith($periods, 'vat'),
+            self::companiesWith($periods, 'jmhz'),
+            $today,
+        );
         foreach ($companies as $id => &$company) {
             $company['agendas'] = [];
             foreach (self::CODES as $code) {
@@ -56,6 +64,7 @@ final class PortfolioObligationsService
                 }
             }
             $company['agendas'] = (object) $company['agendas'];
+            $company['setup'] = $setup[$id] ?? [];
         }
         unset($company);
 
@@ -65,6 +74,17 @@ final class PortfolioObligationsService
             'codes' => array_values(array_filter(self::CODES, static fn (string $code): bool => isset($used[$code]))),
             'companies' => array_values($companies),
         ];
+    }
+
+    /**
+     * Firmy, u kterých uživatel agendu vidí, i když v ní firma žádné období nemá.
+     *
+     * @param array<int, array<string, mixed>> $periods
+     * @return list<int>
+     */
+    private static function companiesWith(array $periods, string $code): array
+    {
+        return array_keys(array_filter($periods, static fn (array $agendas): bool => isset($agendas[$code])));
     }
 
     /**
