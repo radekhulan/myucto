@@ -459,7 +459,10 @@ final class J6FundingTakeoverTest extends TestCase
         $this->assertRefused([422, 'nonprofit_tax_funding_takeover_choice'], $this->takeover($plan));
         self::assertSame($before, $this->stored());
         $choices = ['links' => ['line:' . $income . '|line:' . $lines[0] => $choice]];
-        $this->ok($this->takeover($this->compute([$source], $choices), $choices));
+        $plan = $this->compute([$source], $choices);
+        $total = $expected + 700000 + 2000000 + 900000;
+        self::assertSame([4700000, $total, 6000000 - $total], [$plan['sources'][0]['eligible_cents'], $plan['sources'][0]['final_cents'], $plan['sources'][0]['unused_cents']]);
+        $this->ok($this->takeover($plan, $choices));
         self::assertSame([$expected, 700000, 2000000, 900000], array_map(fn (int $line): int => $this->payload($income, $line)['amount_cents'], $lines));
     }
 
@@ -610,7 +613,9 @@ final class J6FundingTakeoverTest extends TestCase
         $this->plan([$source]);
         $this->enterLinks($income, [$second => 1000000]);
         $choices = ['sources' => [$source => 'use']];
-        $this->ok($this->takeover($this->compute([$source], $choices), $choices));
+        $plan = $this->compute([$source], $choices);
+        self::assertSame([3000000, 2000000], [$plan['sources'][0]['final_cents'], $plan['sources'][0]['unused_cents']], 'Ponechaná vazba z výnosu ubírá také.');
+        $this->ok($this->takeover($plan, $choices));
         self::assertEqualsCanonicalizing(['line:' . $income . '|line:' . $first => 2000000, 'line:' . $income . '|line:' . $second => 1000000], $this->stored()['links']);
     }
 
@@ -865,6 +870,84 @@ final class J6FundingTakeoverTest extends TestCase
         self::assertSame(186000, $this->confirmDraft());
     }
 
+    /** Dostatek fondu se posuzuje podle členů po převzetí: nový dobropis s vazbou ho sníží, rozšíření o druhou fakturu stačí. */
+    public function testPoolOfDraftIsMeasuredWithNewCorrections(): void
+    {
+        $invoice = $this->purchase();
+        [$first] = $this->post([['518', 10000, 'A']], $invoice);
+        [$second] = $this->post([['518', 20000, 'A']], $this->purchase());
+        [$credit] = $this->post([['518', -4000, 'A']]);
+        [$linked] = $this->post([['518', -3000, 'A']], $this->purchase($invoice));
+        $source = $this->source();
+        $this->grant($source, 12000);
+        $this->plan([$source]);
+        $this->enterPool('expense|line:' . $first, $this->ids([$first, $credit]));
+        $plan = $this->compute([$source]);
+        self::assertSame([], $this->blocks($plan));
+        $this->assertLinks([$first => 311111, $second => 888889], $plan);
+        self::assertSame([true, [$this->ids([$second, $linked])]], [$plan['sources'][0]['joined'], array_column($plan['pools'], 'added')]);
+        $this->ok($this->takeover($plan));
+        self::assertSame(189000, $this->confirmDraft());
+    }
+
+    /** Fond se všemi náklady zdroje přijme i další dobropis bez vazby, jinak by J6 financování odmítlo. */
+    public function testPoolOfWholeSourceTakesNextCreditNote(): void
+    {
+        $this->post([['518', 10000, 'A']], $this->purchase());
+        $this->post([['518', 20000, 'A']], $this->purchase());
+        $this->post([['518', -4000, 'A']]);
+        [$next] = $this->post([['518', -1000]]);
+        $source = $this->source();
+        $this->grant($source, 50000);
+        $this->plan([$source]);
+        $choices = ['pools' => [$source]];
+        $this->ok($this->takeover($this->compute([$source], $choices), $choices));
+        $this->tag($next, 'A');
+        $plan = $this->compute([$source], $choices = ['sources' => [$source => 'use']]);
+        self::assertSame([[], true, [['line:' . $next]], 0], [$this->blocks($plan), $plan['sources'][0]['joined'], array_column($plan['pools'], 'added'), $plan['corrections']['count']]);
+        $this->ok($this->takeover($plan, $choices));
+        self::assertSame(200000, $this->confirmDraft());
+    }
+
+    /** Dva dobropisy ve dvou fondech převzetí samo neslučuje; zaškrtnutý společný fond zastaví. */
+    #[\PHPUnit\Framework\Attributes\TestWith([1000, []])]
+    #[\PHPUnit\Framework\Attributes\TestWith([7000, [['pool_overcovered', null]]])]
+    public function testCreditNotesInTwoPoolsAreNotJoined(int $amount, array $blocks): void
+    {
+        [$first] = $this->post([['518', 10000, 'A']], $this->purchase());
+        [$second] = $this->post([['518', 20000, 'A']], $this->purchase());
+        [$credit] = $this->post([['518', -$amount, 'A']]);
+        [$other] = $this->post([['518', -2000, 'A']]);
+        $source = $this->source();
+        $this->grant($source, 12000);
+        $this->plan([$source]);
+        $this->enterPool('expense|line:' . $first, $this->ids([$first, $credit]));
+        $this->enterPool('expense|line:' . $second, $this->ids([$second, $other]));
+        $plan = $this->compute([$source]);
+        self::assertSame([$blocks, false, []], [$this->blocks($plan), $plan['sources'][0]['joined'], $plan['pools']]);
+        self::assertSame([['costs_in_pools', null]], $this->blocks($this->compute([$source], ['pools' => [$source]])));
+    }
+
+    /** Náklad, na který po dobropisu nic nepřipadlo, do společného fondu nepatří, je-li v jiné činnosti nebo ho drží jiný fond. */
+    #[\PHPUnit\Framework\Attributes\TestWith(['activity'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['pool'])]
+    public function testUnfundedCostStaysOutOfJoinedPool(string $reason): void
+    {
+        [$goods] = $this->post([['501', 20000, 'A']], $this->purchase());
+        [$aside] = $this->post([['501', 1000, 'A']], $this->purchase());
+        [$service] = $this->post([['518', 29000, 'A']], $this->purchase());
+        [$credit] = $this->post([['501', -21000, 'A']]);
+        if ($reason === 'activity') $this->moveToSecondActivity($aside);
+        $source = $this->source(['budget_items' => [['title' => 'Synthetic material', 'account_prefixes' => ['501'], 'limit_cents' => 3000000, 'limit_percent' => null]]]);
+        $this->grant($source, 20000);
+        $this->plan([$source]);
+        if ($reason === 'pool') $this->enterPool('expense|line:' . $aside, $this->ids([$aside]));
+        $plan = $this->compute([$source], ['pools' => [$source]]);
+        self::assertSame([], $this->blocks($plan));
+        $this->assertLinks([$service => 2000000], $plan);
+        self::assertSame([$this->ids([$goods, $service, $credit])], array_column($plan['pools'], 'members'));
+    }
+
     /** Fond sestavený ručně jen z části nákladů: čerpání nad jeho čistou částku náhled zastaví dřív než J6. */
     public function testCostPoolOfDraftLimitsTakeover(): void
     {
@@ -950,9 +1033,7 @@ final class J6FundingTakeoverTest extends TestCase
     {
         $this->post([['518', 10000, 'A']], $this->purchase());
         [$credit] = $this->post([['518', -4000, 'A']]);
-        $type = $this->property('catalog')['activity_kind']['id'];
-        $this->pdo->prepare("INSERT INTO dimension_values(type_id,supplier_id,code,name) VALUES(?,?,'SYN2','Synthetic second activity')")->execute([$type, $this->supplier]);
-        $this->pdo->prepare('UPDATE journal_entry_line_dimensions SET dimension_value_id=? WHERE line_id=? AND dimension_type_id=?')->execute([(int) $this->pdo->lastInsertId(), $credit, $type]);
+        $this->moveToSecondActivity($credit);
         $source = $this->source();
         $this->grant($source, 50000);
         self::assertSame([], $this->blocks($this->plan([$source])));
@@ -1152,6 +1233,13 @@ final class J6FundingTakeoverTest extends TestCase
         self::assertCount(count($rows), $ids);
         foreach ($rows as $i => $row) if (isset($row[2])) $this->tag($ids[$i], $row[2]);
         return $ids;
+    }
+
+    private function moveToSecondActivity(int $line): void
+    {
+        $type = $this->property('catalog')['activity_kind']['id'];
+        $this->pdo->prepare("INSERT INTO dimension_values(type_id,supplier_id,code,name) VALUES(?,?,'SYN2','Synthetic second activity')")->execute([$type, $this->supplier]);
+        $this->pdo->prepare('UPDATE journal_entry_line_dimensions SET dimension_value_id=? WHERE line_id=? AND dimension_type_id=?')->execute([(int) $this->pdo->lastInsertId(), $line, $type]);
     }
 
     private function tag(int $line, string $code): void

@@ -63,8 +63,8 @@ final class FundingShare
 
     /**
      * Částka zdroje na řádky: nejdřív na položky rozpočtu a náklady mimo ně, pak v položce na řádky. Váha položky je její čistý nárok
-     * nejvýš do limitu, tedy částka, kterou do uznatelné dotace započetly Granty; záporná položka nedostane nic. Dobropis s vazbou
-     * zaúčtovaný v jiné položce už snížil svou fakturu, tady se proto znovu neodečítá.
+     * nejvýš do limitu, záporná položka nedostane nic. Od částky, kterou v položce započetly Granty, se liší u dobropisu zaúčtovaného
+     * v jiné položce než jeho faktura: Granty o něj sníží položku, kde je zaúčtovaný, tady snížil svou fakturu, na kterou J6 víc nepustí.
      * Null = částka se do vah nevejde, zdroj se převzít nedá.
      *
      * @param list<int> $limits limity položek rozpočtu v pořadí položek

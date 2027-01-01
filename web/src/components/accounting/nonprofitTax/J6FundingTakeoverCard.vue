@@ -182,8 +182,12 @@ async function run() {
           <h4 class="min-w-0 break-words font-semibold">{{ source.title }}</h4>
           <StatusBadge :tone="source.state === 'ready' ? 'success' : 'warning'">{{ t('nonprofitTaxJ6.takeover.' + source.state) }}</StatusBadge>
         </div>
-        <p v-if="source.state === 'ready'" data-test="takeover-amounts">{{ t('nonprofitTaxJ6.takeover.amounts', { amount: amount(source.cents), received: amount(source.received_cents) }) }}
-          <template v-if="source.unused_cents > 0"> {{ t('nonprofitTaxJ6.takeover.unused', { amount: amount(source.unused_cents) }) }}</template></p>
+        <div v-if="source.state === 'ready'" data-test="takeover-amounts">
+          <p>{{ t('nonprofitTaxJ6.takeover.' + (source.eligible_cents === null ? 'linked' : 'eligible'), { amount: amount(source.eligible_cents ?? source.cents), received: amount(source.received_cents) }) }}</p>
+          <p v-if="source.links.some(undecided)" data-test="takeover-total" class="text-warning-700">{{ t('nonprofitTaxJ6.takeover.totalOpen', { count: source.links.filter(undecided).length }) }}</p>
+          <p v-else data-test="takeover-total">{{ t('nonprofitTaxJ6.takeover.total', { amount: amount(source.final_cents) }) }}
+            <template v-if="source.unused_cents > 0"> {{ t('nonprofitTaxJ6.takeover.unused', { amount: amount(source.unused_cents) }) }}</template></p>
+        </div>
         <ul v-if="source.blocks.length" data-test="takeover-blocks" class="list-disc space-y-0.5 pl-4 text-warning-700">
           <li v-for="(reason, index) in source.blocks" :key="index">{{ reasonLine(reason) }}{{ reasonText(reason) }}
             <span v-for="key in reason.pools ?? []" :key="key" class="block">{{ fundingKeyLabel(t, 'pool', key, plan.entries) }}</span>

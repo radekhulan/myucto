@@ -21,7 +21,9 @@ export interface TakeoverLink {
 }
 export interface TakeoverSource {
   id: number; title: string; contract_ref: string | null; state: 'ready' | 'blocked'
-  received_cents: number; eligible_cents: number | null; cents: number; unused_cents: number
+  received_cents: number; eligible_cents: number | null; cents: number
+  /** Čerpání zdroje v konceptu po převzetí podle voleb a výnos, který z něj zbude. Platí, až jsou všechny částky rozhodnuté. */
+  final_cents: number; unused_cents: number
   blocks: TakeoverReason[]; notices: { code: string; cents: number }[]; skipped: (TakeoverReason & { key: string })[]
   /** Rozdělení uznatelné dotace na náklady mění základ daně. */
   affects_base: boolean

@@ -18,7 +18,7 @@ vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 const draft = { id: 11, revision_no: 4 } as J6Draft
 const KEY = 'line:1|line:7'
 const link = (over: Partial<TakeoverLink> = {}): TakeoverLink => ({ key: KEY, state: 'new', choice: null, cents: 1028571, draft_cents: null, final_cents: 1028571, deductible: null, ...over })
-const source = (over: Partial<TakeoverSource> = {}): TakeoverSource => ({ id: 5, title: 'Syntetická dotace', contract_ref: 'SYN-1', state: 'ready', received_cents: 6000000, eligible_cents: 4700000, cents: 4700000, unused_cents: 1300000,
+const source = (over: Partial<TakeoverSource> = {}): TakeoverSource => ({ id: 5, title: 'Syntetická dotace', contract_ref: 'SYN-1', state: 'ready', received_cents: 6000000, eligible_cents: 4700000, cents: 4700000, final_cents: 4700000, unused_cents: 1300000,
   blocks: [], notices: [], skipped: [], affects_base: false, unlinked: [], joined: false, links: [link()], ...over })
 const plan = (over: Partial<TakeoverPlan> = {}): TakeoverPlan => ({ sources: [source()], pools: [], corrections: { count: 0, rows: [] }, entries: { 'line:7': { document_no: 'PF-7', description: 'Syntetický nákup' } } as never, hash: 'h1', revision: 4, ...over })
 const at = (name: string) => `[data-test="${name}"]`
@@ -156,6 +156,31 @@ describe('takeover of the drawdown into the draft', () => {
   it.each(['unlinked', 'without_cost', 'document'] as const)('explains a cost J6 refuses by its reason: %s', async code => {
     const w = await card(plan({ sources: [source({ state: 'blocked', links: [], blocks: [{ reason: 'cost_blocked', code, line_id: 7 }] })] }))
     expect(w.get(at('takeover-blocks')).text()).toContain(cs.nonprofitTaxJ6.takeover.why[`cost_blocked_${code}`])
+  })
+
+  it.each([
+    ['cs', 'Uznatelná dotace podle Grantů: 47 000,00 Kč, přijato 60 000,00 Kč.', 'V konceptu po převzetí: chybí rozhodnutí o částkách (1).', ['V konceptu po převzetí: 43 714,29 Kč.', 'Nepoužitý výnos: 16 285,71 Kč.'], 'Čerpání podle Grantů: 47 000,00 Kč'],
+    ['en', 'Eligible grant according to Grants: CZK 47,000.00, CZK 60,000.00 received.', 'In the draft after the takeover: amounts still to be decided (1).', ['In the draft after the takeover: CZK 43,714.29.', 'Unused revenue: CZK 16,285.71.'], 'Drawdown according to Grants: CZK 47,000.00'],
+  ] as const)('shows the eligible grant apart from the amount in the draft after the takeover: %s', async (locale, eligible, open, decided, linked) => {
+    i18n.global.setLocaleMessage('en', (await import('@/i18n/en.json')).default as never)
+    i18n.global.locale.value = locale
+    try {
+      const other = link({ key: 'line:1|line:8', state: 'lower', draft_cents: 1500000, final_cents: 1500000, cents: 2000000 })
+      const higher = link({ state: 'higher', draft_cents: 1200000 })
+      // Smíšený stav: jeden řádek čeká na volbu, druhý ji nepotřebuje.
+      const w = await card(plan({ sources: [source({ final_cents: 4200000, unused_cents: 1800000, links: [higher, other] })] }))
+      expect(text(w.get(at('takeover-amounts')).text())).toContain(eligible)
+      expect(text(w.get(at('takeover-total')).text())).toBe(open)
+      takeover.plan.mockResolvedValue(plan({ sources: [source({ final_cents: 4371429, unused_cents: 1628571, links: [{ ...higher, choice: 'keep', final_cents: 1200000 }, { ...other, choice: 'keep' }] })] }))
+      await w.get(at('takeover-source-choice')).setValue('keep')
+      await flushPromises()
+      for (const part of decided) expect(text(w.get(at('takeover-total')).text())).toContain(part)
+      takeover.plan.mockResolvedValue(plan({ sources: [source({ eligible_cents: null, links: [{ ...higher, choice: 'use' }, { ...other, choice: 'use', final_cents: 2000000 }] })] }))
+      await w.get(at('takeover-source-choice')).setValue('use')
+      await flushPromises()
+      expect(text(w.get(at('takeover-total')).text())).toMatch(/47.000[.,]00/)
+      expect(text(w.get(at('takeover-amounts')).text())).toContain(linked)
+    } finally { i18n.global.locale.value = 'cs' }
   })
 
   it('translates every reason in both languages', async () => {

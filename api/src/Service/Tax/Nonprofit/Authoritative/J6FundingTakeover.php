@@ -178,7 +178,7 @@ final readonly class J6FundingTakeover
                     array_filter($totals['reasons'] ?? [], static fn (array $reason): bool => $reason['class'] === 'blokuje'))),
                 'notices' => array_values(array_map(static fn (array $reason): array => ['code' => $reason['code'], 'cents' => $reason['cents']],
                     array_filter($totals['reasons'] ?? [], static fn (array $reason): bool => $reason['class'] !== 'blokuje'))),
-                'affects_base' => false, 'splits' => [], 'stays' => [], 'credits' => [], 'idle' => [], 'unlinked' => [], 'joined' => false, 'skipped' => [], 'links' => []];
+                'affects_base' => false, 'splits' => [], 'stays' => [], 'credits' => [], 'idle' => [], 'kept' => 0, 'unlinked' => [], 'joined' => false, 'skipped' => [], 'links' => []];
             if ($totals === null) foreach ($source['incomes'] as $income) if ($income['state'] !== FundingClaims::STATE_OK) $plans[$id]['blocks'][] = ['reason' => 'work', 'code' => 'income_review', 'cents' => $income['signed_cents']];
             if ($source['totals']['received_cents'] <= 0) $plans[$id]['blocks'][] = ['reason' => 'no_income'];
         }
@@ -225,6 +225,7 @@ final readonly class J6FundingTakeover
                 // Vynechaná vazba v konceptu zůstává, z přijatého výnosu proto ubírá také.
                 $kept = [];
                 foreach (self::staying($plan) as $key) if (isset($links[$link = 'line:' . $plan['anchor'] . '|' . $key]) && !isset($plan['links'][(int) substr($key, 5)])) $kept[$key] = $links[$link];
+                $plan['kept'] = array_sum($kept);
                 if ($total > $plan['cents']) $plan['blocks'][] = ['reason' => 'source_exceeded', 'cents' => $total, 'free_cents' => $plan['cents']];
                 elseif ($kept !== [] && $total + array_sum($kept) > $plan['received_cents']) $plan['blocks'][] = ['reason' => 'skipped_exceeded', 'cents' => $total + array_sum($kept), 'free_cents' => $plan['received_cents'], 'costs' => array_keys($kept)];
             }
@@ -238,8 +239,10 @@ final readonly class J6FundingTakeover
             // Zastavený zdroj v konceptu nic nezmění, ani své dřívější vazby.
             if ($plan['blocks'] !== []) $plan['links'] = [];
             foreach ($plan['links'] as $line => &$row) $row['deductible'] = $row['state'] === 'gone' ? null : self::missing($facts->deductible($line, $row['final_cents']), $row, $drafted[$row['key']] ?? []);
-            unset($row, $plan['splits'], $plan['stays'], $plan['credits'], $plan['idle']);
-            $plan = ['state' => $plan['blocks'] === [] ? 'ready' : 'blocked', 'unused_cents' => max(0, $plan['received_cents'] - $plan['cents']), 'links' => array_values($plan['links'])] + $plan;
+            // Co bude ze zdroje v konceptu po převzetí, i s vazbami, které převzetí nechá být.
+            $final = $plan['blocks'] === [] ? array_sum(array_column($plan['links'], 'final_cents')) + $plan['kept'] : 0;
+            unset($row, $plan['splits'], $plan['stays'], $plan['credits'], $plan['idle'], $plan['kept']);
+            $plan = ['state' => $plan['blocks'] === [] ? 'ready' : 'blocked', 'final_cents' => $final, 'unused_cents' => max(0, $plan['received_cents'] - $final), 'links' => array_values($plan['links'])] + $plan;
         }
         unset($plan);
 
@@ -338,9 +341,12 @@ final readonly class J6FundingTakeover
             $sets = [];
             $stopped = false;
             $uses = self::uses($links, $plans)['uses'];
+            $costsOf = static fn (array $plan): array => array_keys(array_filter($plan['links'], static fn (array $row): bool => $row['state'] !== 'gone' && $row['final_cents'] > 0));
+            $repairs = [];
+            foreach ($plans as $plan) if ($plan['blocks'] === []) foreach ($costsOf($plan) as $line) if (($pool = $facts->pool($line)) !== null) $repairs[] = $pool;
             foreach ($plans as $id => &$plan) if ($plan['blocks'] === []) {
                 $own = [];
-                $costs = array_keys(array_filter($plan['links'], static fn (array $row): bool => $row['state'] !== 'gone' && $row['final_cents'] > 0));
+                $costs = $costsOf($plan);
                 foreach ($costs as $line) if (($pool = $facts->pool($line)) !== null) $own[] = $pool;
                 $asked = $costs !== [] && $plan['unlinked'] !== [] && in_array($id, $joined, true);
                 $plan['joined'] = $asked;
@@ -349,8 +355,12 @@ final readonly class J6FundingTakeover
                     $all = [...$costs, ...$plan['unlinked'], ...array_merge(...$own)];
                     if (count($held) === 1 && $facts->sameActivity($all) && count(array_unique(array_intersect_key($holder, array_flip($all)))) === 1) {
                         $members = array_map(static fn (string $member): int => (int) substr($member, 5), $pools[reset($held)]['members']);
-                        $asked = ($facts->poolFree($uses, $members) ?? 0) < 0;
-                        $plan['joined'] = $asked || array_diff($all, $members) === [];
+                        // Drží-li fond všechny náklady zdroje, patří do něj i další dobropis bez vazby. Dostatek se měří na členech po převzetí.
+                        $inside = array_diff($costs, $members) === [];
+                        $grown = [...$members, ...$inside ? $plan['unlinked'] : []];
+                        foreach ($repairs as $repair) if (array_intersect($repair, $members) !== []) array_push($grown, ...$repair);
+                        $asked = ($facts->poolFree($uses, array_values(array_unique($grown))) ?? 0) < 0;
+                        $plan['joined'] = $asked || $inside;
                     }
                 }
                 // Náklady, na které po dobropisu nic nepřipadlo, ho ve fondu vyrovnávají.
