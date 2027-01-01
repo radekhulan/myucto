@@ -103,7 +103,7 @@ final class BackfillAccountingTest extends TestCase
                 // Transakce už neexistuje → někde uvnitř backfillu proběhl IMPLICITNÍ
                 // commit (v MariaDB ho způsobí každé DDL) a rollback tím pádem nic
                 // neuklidil. Data by přežila do dalších testů: konkrétně bankovní výpis
-                // rozbil BankStatementOwnershipSweepTest, protože `lastBankImportAt`
+                // rozbil BankStatementOwnershipSweepTest, protože `bankCounts`
                 // pro tenanta najednou nevracel null.
                 //
                 // Úklid je proto explicitní a idempotentní, podle markerů tohoto testu.

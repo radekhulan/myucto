@@ -63,6 +63,13 @@ export function fallbackPeriod(periods: readonly AccountingPeriod[], today: stri
   return runningPeriod(periods, today) ?? lastEndedPeriod(periods, today) ?? newest(periods)
 }
 
+/** Poslední den měsíce před dneškem. */
+export function previousMonthEnd(today: string): string {
+  const date = new Date(`${today.slice(0, 7)}-01T00:00:00Z`)
+  date.setUTCDate(0)
+  return date.toISOString().slice(0, 10)
+}
+
 /** `running` = sestava, `closing` = práce na uzávěrce, `corrections` = hromadné opravy dokladů. */
 export type ReportPurpose = 'closing' | 'running' | 'corrections'
 

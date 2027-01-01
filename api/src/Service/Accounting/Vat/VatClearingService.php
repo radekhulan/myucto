@@ -1082,6 +1082,8 @@ final class VatClearingService
 
     /**
      * Čistý obrat (Dal - MD) analytik daně 343 mimo nastavené účty zúčtování za období.
+     * Dotaz jde vždy od zápisů období: od účtu by procházel řádky 343 za všechny roky a kontrola
+     * uzávěrky ho volá pro každý měsíc.
      * Úhrady a vratky daně, počáteční stavy, uzávěrka a zúčtování samo se vynechají
      * ({@see turnoverFilterSql()}).
      *
@@ -1094,10 +1096,10 @@ final class VatClearingService
         $stmt = $this->db->pdo()->prepare(
             "SELECT a.account_code,
                     COALESCE(SUM(CASE WHEN l.side = 'credit' THEN l.signed_amount ELSE -l.signed_amount END), 0) AS net
-               FROM journal_entry_lines l
-               JOIN journal_entries e    ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
-               JOIN chart_of_accounts a  ON a.id = l.account_id
-              WHERE l.supplier_id = ?
+               FROM journal_entries e
+               STRAIGHT_JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
+               STRAIGHT_JOIN chart_of_accounts a   ON a.id = l.account_id
+              WHERE e.supplier_id = ?
                 AND a.account_code LIKE ?
                 AND a.account_code NOT IN ({$placeholders})
                 AND " . self::turnoverFilterSql() . "
@@ -1132,10 +1134,10 @@ final class VatClearingService
             "SELECT a.account_code,
                     COALESCE(SUM(CASE WHEN l.side = 'debit'  THEN l.signed_amount ELSE 0 END), 0) AS d,
                     COALESCE(SUM(CASE WHEN l.side = 'credit' THEN l.signed_amount ELSE 0 END), 0) AS c
-               FROM journal_entry_lines l
-               JOIN journal_entries e    ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
-               JOIN chart_of_accounts a  ON a.id = l.account_id
-              WHERE l.supplier_id = ?
+               FROM journal_entries e
+               STRAIGHT_JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
+               STRAIGHT_JOIN chart_of_accounts a   ON a.id = l.account_id
+              WHERE e.supplier_id = ?
                 AND a.account_code IN ({$placeholders})
                 AND " . self::turnoverFilterSql() . "
               GROUP BY a.account_code"

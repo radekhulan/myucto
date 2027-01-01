@@ -16021,6 +16021,70 @@ paths:
               schema: { $ref: '#/components/schemas/PortfolioAgendaBoard' }
         '422': { description: Neplatný rok nebo měsíc }
 
+  /api/v1/portfolio/obligations:
+    get:
+      tags: [Portfolio]
+      summary: Nepodané a nezaplacené daňové povinnosti firem
+      description: |
+        Za každou dostupnou firmu a agendu (DPH, KH, SH, OSS, JMHZ, zálohy na daň, DPPO, DPFO)
+        vrací nejdůležitější období. Hlídají se termíny od data `watch_from` firmy. Firma bez data,
+        která v aplikaci ještě nic nepodala, má stav `untracked`.
+      responses:
+        '200':
+          description: Povinnosti firem
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  today: { type: string, format: date }
+                  soon_days: { type: integer }
+                  codes: { type: array, items: { type: string } }
+                  companies:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer, format: int64 }
+                        name: { type: string }
+                        ic: { type: [string, "null"] }
+                        can_edit: { type: boolean }
+                        watch_from: { type: [string, "null"], format: date }
+                        agendas:
+                          type: object
+                          additionalProperties:
+                            type: object
+                            properties:
+                              state: { type: string, enum: [missing, unconfirmed, soon, planned, done, untracked], description: "missing = po termínu bez podání, unconfirmed = XML vytvořené, podání nedoložené." }
+                              period: { type: object, additionalProperties: true, description: "Období agendy ve tvaru z /portfolio/agendas." }
+                              overdue: { type: integer, description: "Počet období po termínu." }
+                              unpaid: { type: [object, "null"], additionalProperties: true, description: "Daň po splatnosti nekrytá bankou (status unpaid), nebo neověřená úhrada (unverified)." }
+  /api/v1/portfolio/obligations/watch-from:
+    put:
+      tags: [Portfolio]
+      summary: Nastaví, od kterého termínu se hlídají podání a platby firem
+      description: Jen v přihlášené relaci. Firmy bez práva nastavovat agendy se vynechají.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [watch_from]
+              properties:
+                watch_from: { type: [string, "null"], format: date }
+                company_ids: { type: [array, "null"], items: { type: integer, format: int64 }, description: "Bez seznamu všechny firmy uživatele." }
+      responses:
+        '200':
+          description: Počet nastavených firem
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  companies: { type: integer }
+        '403': { description: Mimo přihlášenou relaci }
+        '422': { description: Neplatné datum }
   /api/v1/portfolio/agenda-completions:
     get:
       tags: [Portfolio]

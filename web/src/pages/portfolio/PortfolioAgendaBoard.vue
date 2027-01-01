@@ -21,7 +21,9 @@ const emit = defineEmits<{ open: [companyId: number, path: string] }>()
 const route = useRoute()
 const router = useRouter()
 const { t, locale } = useI18n()
+// Zpracovává se vždy minulý měsíc: přiznání za něj mají termín v tom běžícím.
 const now = new Date()
+const processed = new Date(now.getFullYear(), now.getMonth() - 1, 1)
 const board = ref<AgendaBoard | null>(null)
 const loading = ref(false)
 const error = ref('')
@@ -31,8 +33,8 @@ const autoSetup = ref(false)
 const toast = useToast()
 const selection = ref<{ company: AgendaCompany; code: string; period: AgendaPeriod } | null>(null)
 const yearSelection = ref<{ company: AgendaCompany; code: string; agenda: CompanyAgenda } | null>(null)
-const year = computed(() => intQuery(route.query.agendaYear, 2000, 2199, now.getFullYear()))
-const month = computed(() => intQuery(route.query.agendaMonth, 1, 12, now.getMonth() + 1))
+const year = computed(() => intQuery(route.query.agendaYear, 2000, 2199, processed.getFullYear()))
+const month = computed(() => intQuery(route.query.agendaMonth, 1, 12, processed.getMonth() + 1))
 const annual = computed(() => route.query.agendaRange === 'year')
 const monthOptions = computed(() => {
   const format = new Intl.DateTimeFormat(locale.value, { month: 'long', timeZone: 'UTC' })
@@ -253,24 +255,25 @@ function saved() {
         <p v-if="loading" class="mb-2 text-sm" role="status">{{ t('common.loading') }}</p>
         <EmptyState v-if="!matching.length" class="mt-3" boxed variant="filtered" @action="clearFilters" />
         <template v-else>
-          <div class="agenda-matrix mt-3 max-w-full overflow-auto rounded-lg border border-neutral-200" :aria-busy="loading" data-test="agenda-matrix">
-            <table class="w-full table-fixed border-separate border-spacing-0 text-sm" :style="{ minWidth: `${14 + shownColumns.length * 11}rem` }">
-              <colgroup><col class="w-56"><col v-for="column in shownColumns" :key="column.code"></colgroup>
+          <div class="agenda-matrix mt-3 max-w-full overflow-clip rounded-lg border border-neutral-200" :aria-busy="loading" data-test="agenda-matrix">
+            <table class="w-full table-fixed border-separate border-spacing-0 text-sm">
+              <colgroup><col class="w-48"><col v-for="column in shownColumns" :key="column.code"></colgroup>
               <thead>
                 <tr class="bg-neutral-100 text-neutral-800">
-                  <th scope="col" class="sticky left-0 z-10 min-w-40 max-w-56 border-b border-neutral-200 bg-neutral-100 p-2 text-left">{{ t('portfolio.agendas.company') }}</th>
-                  <th v-for="column in shownColumns" :key="column.code" scope="col" class="break-words border-b border-neutral-200 p-2 text-left">
-                    {{ t(`portfolio.agendas.catalog.${column.code}`) }}
+                  <th scope="col" class="sticky top-0 z-10 border-b border-neutral-200 bg-neutral-100 p-2 text-left">{{ t('portfolio.agendas.company') }}</th>
+                  <th v-for="column in shownColumns" :key="column.code" scope="col" class="sticky top-0 z-10 truncate border-b border-neutral-200 bg-neutral-100 px-1 py-2 text-left"
+                    :title="t(`portfolio.agendas.catalog.${column.code}`)">
+                    {{ t(`portfolio.agendas.${shownColumns.length > 5 ? 'short' : 'catalog'}.${column.code}`) }}
                   </th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="company in matching" :key="company.id" :data-agenda-company="company.id">
-                  <th scope="row" class="sticky left-0 z-10 max-w-56 break-words border-b border-r border-neutral-200 bg-surface p-2 text-left align-top">
+                  <th scope="row" class="break-words border-b border-r border-neutral-200 bg-surface p-2 text-left align-top">
                     <button type="button" class="cursor-pointer break-words text-left hover:text-primary-700 hover:underline" :title="t('portfolio.agendas.open_company')" @click="emit('open', company.id, '/')">{{ company.name }}</button><span v-if="company.ic" class="block text-xs font-normal text-neutral-600">{{ company.ic }}</span>
                   </th>
-                  <td v-for="column in shownColumns" :key="column.code" class="border-b border-neutral-200 p-1 align-top">
-                    <PortfolioAgendaCell v-if="company.agendas[column.code]?.total" :agenda="company.agendas[column.code]!" :code="column.code" :annual="annual" :filter="status" :disabled="loading"
+                  <td v-for="column in shownColumns" :key="column.code" class="border-b border-neutral-200 p-0.5 align-top">
+                    <PortfolioAgendaCell v-if="company.agendas[column.code]?.total" :agenda="company.agendas[column.code]!" :code="column.code" :annual="annual" :filter="status" :disabled="loading" :compact="shownColumns.length > 5"
                       @inspect="inspect(company, column.code)" @period="selectPeriod(company, column.code, $event)" @open="emit('open', company.id, $event)" />
                     <span v-else class="px-2 text-neutral-500" :aria-label="t('portfolio.agendas.not_scheduled')">–</span>
                   </td>
@@ -321,7 +324,7 @@ function saved() {
   .agenda-filters { grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 11rem)); }
   .agenda-filters input { grid-column: auto; }
 }
-@container (min-width: 46rem) {
+@container (min-width: 56rem) {
   .agenda-matrix { display: block; }
   .agenda-company-list { display: none; }
 }

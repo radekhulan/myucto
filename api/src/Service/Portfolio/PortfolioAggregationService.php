@@ -62,8 +62,22 @@ final class PortfolioAggregationService
             }
         }
         $companies = [];
+        $base = $this->baseRows($supplierIds);
+        $unbooked = (new UnbookedDocumentsCounter($this->db))->breakdownFor(array_keys(array_filter($base, static fn (array $r): bool => $r['accounting_mode'] === 'double_entry')));
+        $bank = $this->bankCounts($supplierIds, $now);
+        $drafts = $this->countBySupplier("SELECT supplier_id, COUNT(*) FROM purchase_invoices WHERE supplier_id IN ({in}) AND status = 'draft' GROUP BY supplier_id", $supplierIds);
+        // Doklady v příchozích dokladech, které čekají na vytěžení. Patří sem i podání, jehož vytěžení
+        // selhalo: vrací se do stavu `submitted` a čeká na další pokus.
+        $inbox = $this->countBySupplier("SELECT supplier_id, COUNT(*) FROM purchase_invoice_submissions WHERE supplier_id IN ({in}) AND status = 'submitted' GROUP BY supplier_id", $supplierIds);
+        $periods = $this->periodStatuses($supplierIds);
         foreach ($supplierIds as $sid) {
-            $row = $this->buildRow($sid, $now, $volumes[$sid] ?? array_fill_keys(PortfolioVolumeCounter::KEYS, 0));
+            $row = isset($base[$sid]) ? $this->buildRow($sid, $now, $base[$sid], $volumes[$sid] ?? array_fill_keys(PortfolioVolumeCounter::KEYS, 0), $unbooked[$sid] ?? [], [
+                'unmatched_bank_transactions' => $bank[$sid]['unmatched'] ?? 0,
+                'purchase_drafts'     => $drafts[$sid] ?? 0,
+                'inbox_pending'       => $inbox[$sid] ?? 0,
+                'period_status'       => $periods[$sid] ?? null,
+                'last_bank_import_at' => $bank[$sid]['last_import'] ?? null,
+            ]) : null;
             if ($row !== null) {
                 $row['unread_message_topics'] = $collaboration[$sid]['unread'] ?? 0;
                 $row['message_workload'] = $collaboration[$sid]['workload'] ?? null;
@@ -164,117 +178,117 @@ final class PortfolioAggregationService
     }
 
     /**
-     * @param array<string,int> $volume
-     * @return array<string,mixed>|null
+     * @param list<int> $supplierIds
+     * @return array<int,array<string,mixed>>
      */
-    private function buildRow(int $supplierId, \DateTimeImmutable $now, array $volume): ?array
+    private function baseRows(array $supplierIds): array
     {
-        $stmt = $this->db->pdo()->prepare(
-            'SELECT id, company_name, display_name, ic, accounting_mode, is_vat_payer FROM supplier WHERE id = ?'
-        );
-        $stmt->execute([$supplierId]);
-        $sup = $stmt->fetch(\PDO::FETCH_ASSOC);
-        if ($sup === false) {
-            return null;
+        if ($supplierIds === []) {
+            return [];
         }
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT id, company_name, display_name, ic, accounting_mode, is_vat_payer FROM supplier WHERE id IN (' . implode(',', array_fill(0, count($supplierIds), '?')) . ')'
+        );
+        $stmt->execute($supplierIds);
+        return array_column($stmt->fetchAll(\PDO::FETCH_ASSOC), null, 'id');
+    }
 
-        $accountingMode = (string) $sup['accounting_mode'];
-        $isDoubleEntry = $accountingMode === 'double_entry';
-
-        // Rozpad se posílá i do UI: součet míchá tři různé entity a bez něj se nedá
-        // proklik nasměrovat tam, kde položky opravdu leží.
-        $unbookedBreakdown = $isDoubleEntry
-            ? (new UnbookedDocumentsCounter($this->db))->breakdown($supplierId)
-            : [];
-
+    /**
+     * @param array<string,mixed> $sup
+     * @param array<string,int> $volume
+     * @param list<array{key:string, count:int, link:string}> $unbookedBreakdown rozpad jde i do UI: součet
+     *        míchá tři různé entity a bez něj se nedá proklik nasměrovat tam, kde položky opravdu leží
+     * @param array<string,mixed> $counts
+     * @return array<string,mixed>
+     */
+    private function buildRow(int $supplierId, \DateTimeImmutable $now, array $sup, array $volume, array $unbookedBreakdown, array $counts): array
+    {
         return [
             'supplier_id'     => $supplierId,
             'company_name'    => (string) ($sup['display_name'] !== null && $sup['display_name'] !== '' ? $sup['display_name'] : $sup['company_name']),
             'ic'              => $sup['ic'] !== null ? (string) $sup['ic'] : null,
             'is_vat_payer'    => (bool) $sup['is_vat_payer'],
-            'accounting_mode' => $accountingMode,
+            'accounting_mode' => (string) $sup['accounting_mode'],
             'next_deadline'   => $this->crm->nextTaxDeadline($supplierId, $now),
-            'unbooked_documents'          => UnbookedDocumentsCounter::totalOf($unbookedBreakdown),
-            'unbooked_breakdown'          => $unbookedBreakdown,
-            'unmatched_bank_transactions' => $this->unmatchedBankCount($supplierId, $now),
-            'purchase_drafts'             => $this->purchaseDraftsCount($supplierId),
-            'inbox_pending'               => $this->inboxPendingCount($supplierId),
-            'period_status'      => $this->periodStatus($supplierId),
-            'last_bank_import_at' => $this->lastBankImportAt($supplierId),
+            'unbooked_documents' => UnbookedDocumentsCounter::totalOf($unbookedBreakdown),
+            'unbooked_breakdown' => $unbookedBreakdown,
             'volume'             => $volume,
-        ];
+        ] + $counts;
     }
 
     /**
-     * Nespárované příchozí bankovní platby — stejný scope jako action item
-     * `bank_unmatched` (BankStatementOwnershipResolver, SEC-01). Jen posledních
-     * 90 dní (shoda se zdrojovým predikátem).
+     * Nespárované příchozí platby za 90 dní (stejný scope jako action item `bank_unmatched`,
+     * BankStatementOwnershipResolver, SEC-01) a čas posledního importu výpisu.
+     *
+     * @param list<int> $supplierIds
+     * @return array<int,array{unmatched?:int, last_import?:string}>
      */
-    private function unmatchedBankCount(int $supplierId, \DateTimeImmutable $now): int
+    private function bankCounts(array $supplierIds, \DateTimeImmutable $now): array
     {
-        $stmt = $this->db->pdo()->prepare(
-            "SELECT COUNT(*) FROM bank_transactions bt
-               JOIN bank_statements bs ON bs.id = bt.statement_id
-              WHERE bt.match_status = 'unmatched'
-                AND " . \MyInvoice\Service\Bank\BankNoticeLifecycle::activeSql('bt') . "
-                AND bt.amount > 0
-                AND bt.posted_at >= DATE_SUB(?, INTERVAL 90 DAY)
-                AND " . \MyInvoice\Repository\BankStatementOwnershipResolver::sql()
-        );
-        $stmt->execute(array_merge(
-            [$now->format('Y-m-d')],
-            \MyInvoice\Repository\BankStatementOwnershipResolver::params($supplierId),
-        ));
-        return (int) $stmt->fetchColumn();
-    }
-
-    /** Koncepty přijatých faktur (draft) — shodné s action item `purchase_drafts`. */
-    private function purchaseDraftsCount(int $supplierId): int
-    {
-        $stmt = $this->db->pdo()->prepare(
-            "SELECT COUNT(*) FROM purchase_invoices WHERE supplier_id = ? AND status = 'draft'"
-        );
-        $stmt->execute([$supplierId]);
-        return (int) $stmt->fetchColumn();
-    }
-
-    /**
-     * Doklady v příchozích dokladech, které čekají na vytěžení. Patří sem i podání,
-     * jehož vytěžení selhalo: vrací se do stavu `submitted` a čeká na další pokus.
-     */
-    private function inboxPendingCount(int $supplierId): int
-    {
-        $stmt = $this->db->pdo()->prepare(
-            "SELECT COUNT(*) FROM purchase_invoice_submissions WHERE supplier_id = ? AND status = 'submitted'"
-        );
-        $stmt->execute([$supplierId]);
-        return (int) $stmt->fetchColumn();
-    }
-
-    /** Stav aktuálního (posledního) účetního období, nebo null (žádné/daňová evidence). */
-    private function periodStatus(int $supplierId): ?array
-    {
-        $stmt = $this->db->pdo()->prepare(
-            'SELECT fiscal_year, status FROM accounting_periods
-              WHERE supplier_id = ? ORDER BY starts_on DESC LIMIT 1'
-        );
-        $stmt->execute([$supplierId]);
-        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
-        if ($row === false) {
-            return null;
+        if ($supplierIds === []) {
+            return [];
         }
-        return ['fiscal_year' => (int) $row['fiscal_year'], 'status' => (string) $row['status']];
+        $in = implode(',', array_fill(0, count($supplierIds), '?'));
+        // `bs.supplier_id = s.id OR bs.supplier_id IS NULL` je důsledek predikátu vlastnictví a drží
+        // přístup přes index výpisů podle firmy.
+        $owned = "FROM supplier s JOIN bank_statements bs ON (bs.supplier_id = s.id OR bs.supplier_id IS NULL)
+                   AND " . \MyInvoice\Repository\BankStatementOwnershipResolver::sqlForColumn('s.id');
+        $out = [];
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT s.id, COUNT(*) AS n $owned
+               JOIN bank_transactions bt ON bt.statement_id = bs.id AND bt.match_status = 'unmatched'
+                AND " . \MyInvoice\Service\Bank\BankNoticeLifecycle::activeSql('bt') . "
+                AND bt.amount > 0 AND bt.posted_at >= DATE_SUB(?, INTERVAL 90 DAY)
+              WHERE s.id IN ($in) GROUP BY s.id"
+        );
+        $stmt->execute([$now->format('Y-m-d'), ...$supplierIds]);
+        foreach ($stmt->fetchAll(\PDO::FETCH_KEY_PAIR) as $id => $count) {
+            $out[(int) $id]['unmatched'] = (int) $count;
+        }
+        $stmt = $this->db->pdo()->prepare("SELECT s.id, MAX(bs.imported_at) AS last_at $owned WHERE s.id IN ($in) GROUP BY s.id");
+        $stmt->execute($supplierIds);
+        foreach ($stmt->fetchAll(\PDO::FETCH_KEY_PAIR) as $id => $last) {
+            if ($last !== null) {
+                $out[(int) $id]['last_import'] = (string) $last;
+            }
+        }
+        return $out;
     }
 
-    /** Datum posledního importu bankovního výpisu (stejný scope jako unmatchedBankCount). */
-    private function lastBankImportAt(int $supplierId): ?string
+    /**
+     * @param list<int> $supplierIds
+     * @return array<int,int>
+     */
+    private function countBySupplier(string $sql, array $supplierIds): array
     {
+        if ($supplierIds === []) {
+            return [];
+        }
+        $stmt = $this->db->pdo()->prepare(str_replace('{in}', implode(',', array_fill(0, count($supplierIds), '?')), $sql));
+        $stmt->execute($supplierIds);
+        return array_map('intval', $stmt->fetchAll(\PDO::FETCH_KEY_PAIR));
+    }
+
+    /**
+     * Stav posledního účetního období firem. Firma bez období (daňová evidence) ve výsledku chybí.
+     *
+     * @param list<int> $supplierIds
+     * @return array<int,array{fiscal_year:int, status:string}>
+     */
+    private function periodStatuses(array $supplierIds): array
+    {
+        if ($supplierIds === []) {
+            return [];
+        }
         $stmt = $this->db->pdo()->prepare(
-            "SELECT MAX(bs.imported_at) FROM bank_statements bs
-              WHERE " . \MyInvoice\Repository\BankStatementOwnershipResolver::sql()
+            'SELECT supplier_id, fiscal_year, status FROM accounting_periods
+              WHERE supplier_id IN (' . implode(',', array_fill(0, count($supplierIds), '?')) . ') ORDER BY starts_on'
         );
-        $stmt->execute(\MyInvoice\Repository\BankStatementOwnershipResolver::params($supplierId));
-        $v = $stmt->fetchColumn();
-        return $v === false || $v === null ? null : (string) $v;
+        $stmt->execute($supplierIds);
+        $out = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $out[(int) $row['supplier_id']] = ['fiscal_year' => (int) $row['fiscal_year'], 'status' => (string) $row['status']];
+        }
+        return $out;
     }
 }

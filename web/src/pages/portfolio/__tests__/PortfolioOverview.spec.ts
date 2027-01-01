@@ -8,6 +8,8 @@ import type { PortfolioCompany } from '@/api/portfolio'
 
 const m = vi.hoisted(() => ({
   overview: vi.fn(),
+  obligations: vi.fn(),
+  saveWatchFrom: vi.fn(),
   push: vi.fn(),
   setSupplier: vi.fn(),
   currentSupplierId: 2,
@@ -16,6 +18,8 @@ const m = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/portfolio', () => ({ portfolioApi: { overview: m.overview } }))
+vi.mock('@/api/portfolioAgendas', () => ({ portfolioAgendasApi: { obligations: m.obligations, saveWatchFrom: m.saveWatchFrom } }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
 
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (e: unknown) => String(e) }))
 
@@ -23,7 +27,7 @@ vi.mock('vue-router', () => ({ useRouter: () => ({ push: m.push, replace: m.push
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'cs' }, t: (key: string) => key }) }))
 
-vi.mock('@/composables/useFormat', () => ({ formatNumber: (n: number) => String(n) }))
+vi.mock('@/composables/useFormat', () => ({ formatNumber: (n: number) => String(n), formatMoneyWhole: (n: number) => `${n} Kč`, formatDate: (d: string) => d }))
 
 vi.mock('@/stores/supplier', () => ({
   useSupplierStore: () => ({
@@ -83,6 +87,7 @@ async function mountWith(c: PortfolioCompany) {
   m.overview.mockResolvedValue({ companies: [c], total: 1, generated_at: '2026-08-02T10:00:00+02:00' })
   const w = mount(PortfolioOverview, { global: { stubs: { RouterLink: RouterLinkStub } } })
   await flushPromises()
+  await w.get('[data-test="company-toggle"]').trigger('click')
   return w
 }
 
@@ -91,6 +96,7 @@ function resetMocks() {
   m.currentSupplierId = 2
   m.isSuperadmin = false
   m.isAdminPlusRole = false
+  m.obligations.mockResolvedValue({ today: '2027-01-01', soon_days: 10, codes: [], companies: [] })
 }
 
 describe('PortfolioOverview — proklik „K doúčtování"', () => {
@@ -201,5 +207,42 @@ describe('PortfolioOverview — odkaz na správu firem', () => {
     const w = await mountWith(company())
 
     expect(w.find('[data-testid="portfolio-companies-link"]').exists()).toBe(false)
+  })
+})
+
+describe('PortfolioOverview — podání a platby daní', () => {
+  beforeEach(resetMocks)
+
+  const duty = (state: string, over: Record<string, unknown> = {}) => ({
+    state, overdue: state === 'missing' ? 2 : 0, unpaid: null,
+    period: { start: '2026-11-01', end: '2026-11-30', cadence: 'monthly', deadline: '2026-12-28', days_until_deadline: -4 }, ...over,
+  })
+  async function mountTwo() {
+    m.overview.mockResolvedValue({ companies: [company({ supplier_id: 2, company_name: 'A v pořádku' }), company({ supplier_id: 3, company_name: 'B dlužník' })], total: 2, generated_at: '2027-01-01T10:00:00+01:00' })
+    m.obligations.mockResolvedValue({ today: '2027-01-01', soon_days: 10, codes: ['vat', 'control_report'], companies: [
+      { id: 2, name: 'A', ic: null, can_edit: true, watch_from: '2026-11-01', agendas: { vat: duty('done') } },
+      { id: 3, name: 'B', ic: null, can_edit: true, watch_from: null, agendas: { vat: duty('missing', { unpaid: { status: 'unpaid', count: 1, amount: 5000, due_on: '2026-12-28', link: '/dluh' } }), control_report: duty('untracked') } },
+    ] })
+    const w = mount(PortfolioOverview, { global: { stubs: { RouterLink: RouterLinkStub } } })
+    await flushPromises()
+    return { w, rows: () => w.findAll('[data-company-row]').map(row => row.attributes('data-company-row')) }
+  }
+
+  it('firmu s nepodaným přiznáním dá nahoru a dlaždice ji vyfiltruje', async () => {
+    const { w, rows } = await mountTwo()
+    expect(rows()).toEqual(['3', '2'])
+    expect(w.get('[data-duty-tile="vat"]').text()).toContain('1')
+    expect(w.get('[data-duty-tile="unpaid"]').text()).toContain('5000 Kč')
+    expect(w.get('[data-duty-tile="control_report"]').text()).toContain('portfolio.duties.all_filed')
+    await w.get('[data-duty-tile="vat"]').trigger('click')
+    expect(rows()).toEqual(['3'])
+  })
+
+  it('z dluhu vede přímo do firmy a na nehlídanou firmu upozorní', async () => {
+    const { w } = await mountTwo()
+    expect(w.find('[data-test="watch-from-hint"]').exists()).toBe(true)
+    m.currentSupplierId = 3
+    await w.get('[data-duty-unpaid="unpaid"]').trigger('click')
+    expect(m.push).toHaveBeenLastCalledWith('/dluh')
   })
 })

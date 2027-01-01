@@ -33,9 +33,16 @@ final class PortfolioAgendaService
         private readonly ActivityLogger $activity,
     ) {}
 
-    public function overview(Request $request, int $year, ?int $month, DateTimeImmutable $today): array
+    /**
+     * @param list<string>|null $codes jen tyto agendy (null = celý katalog)
+     * @param bool $assumeDeadlines dopočítat zákonný termín i agendě, kterou zatím jen navrhuje evidence
+     */
+    public function overview(Request $request, int $year, ?int $month, DateTimeImmutable $today, ?array $codes = null, bool $assumeDeadlines = false): array
     {
         $catalog = PortfolioAgendaCatalog::definitions();
+        if ($codes !== null) {
+            $catalog = array_intersect_key($catalog, array_flip($codes));
+        }
         $allowed = [];
         foreach ($this->authorization->candidateSupplierIds($request) as $id) {
             $scoped = $this->authorization->scopedRequest($request, $id);
@@ -59,6 +66,8 @@ final class PortfolioAgendaService
             [...$ids, sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1)],
         ));
 
+        $watchFrom = array_column($this->rows("SELECT id, portfolio_watch_from FROM supplier WHERE id IN ($bound)", $ids), 'portfolio_watch_from', 'id');
+
         $companies = [];
         $visibleCatalog = [];
         $scopes = [];
@@ -76,7 +85,7 @@ final class PortfolioAgendaService
                 $agendas[$code] = [];
             }
             unset($company['dic']);
-            $companies[] = $company + ['can_edit' => $editable, 'agendas' => $agendas];
+            $companies[] = $company + ['can_edit' => $editable, 'watch_from' => $watchFrom[$id] ?? null, 'agendas' => $agendas];
         }
 
         $profiles = $this->evidence->profiles($ids, $year);
@@ -93,7 +102,7 @@ final class PortfolioAgendaService
                 foreach ($periods as &$period) {
                     $state = $agendaStates[$period['start']][$period['cadence']] ?? [];
                     $source = $this->source($facts, $id, $code, $period);
-                    $period = $this->present($catalog[$code], $code, $id, $period, $state, $source, $today, $facts['corporate_tax'][$id] ?? null, $facts['bank_until'][$id] ?? null);
+                    $period = $this->present($catalog[$code], $code, $id, $period, $state, $source, $today, $facts['corporate_tax'][$id] ?? null, $facts['bank_until'][$id] ?? null, $assumeDeadlines, $company['watch_from']);
                     $completed += (int) $period['completed'];
                 }
                 unset($period);
@@ -276,6 +285,42 @@ final class PortfolioAgendaService
         ];
     }
 
+    /**
+     * Od kterého termínu se u firem hlídají podání a platby. Jen firmy, kde uživatel smí agendy
+     * nastavovat; ostatní se vynechají.
+     *
+     * @param list<int>|null $companyIds null = všechny firmy uživatele
+     * @return array{companies:int}|null
+     */
+    public function saveWatchFrom(Request $request, ?string $date, ?array $companyIds): ?array
+    {
+        if (!RequestAuthorization::actsAsSession($request)) {
+            return null;
+        }
+        if ($date !== null && (!IsoDate::isValid($date) || $date < '2000-01-01' || $date >= '2200-01-01')) {
+            throw new \InvalidArgumentException('agenda_period_invalid');
+        }
+        $saved = 0;
+        foreach ($this->authorization->candidateSupplierIds($request) as $id) {
+            if ($companyIds !== null && !in_array($id, $companyIds, true)) {
+                continue;
+            }
+            $scoped = $this->authorization->scopedRequest($request, $id);
+            if ($scoped === null || RequestAuthorization::isClientType($scoped)
+                || !RequestAuthorization::allows($scoped, 'dashboard.portfolio', AccessLevel::READ)
+                || !RequestAuthorization::allows($scoped, 'dashboard.portfolio.agendas', AccessLevel::WRITE)) {
+                continue;
+            }
+            $this->mutate($id, function () use ($request, $id, $date): array {
+                $this->execute('UPDATE supplier SET portfolio_watch_from = ? WHERE id = ?', [$date, $id]);
+                $this->log($request, $id, 'portfolio_agenda.watch_from_saved', ['watch_from' => $date]);
+                return [];
+            });
+            $saved++;
+        }
+        return ['companies' => $saved];
+    }
+
     /** @return list<array{id:int,name:string,agendas:array<string,list<array>>}> */
     private function autoSetupPlan(Request $request, int $year): array
     {
@@ -418,18 +463,25 @@ final class PortfolioAgendaService
         return $out;
     }
 
-    private function present(array $definition, string $code, int $supplierId, array $period, array $state, array $source, DateTimeImmutable $today, ?array $corporate, ?string $bankUntil): array
+    private function present(array $definition, string $code, int $supplierId, array $period, array $state, array $source, DateTimeImmutable $today, ?array $corporate, ?string $bankUntil, bool $assumeDeadlines = false, ?string $watchFrom = null): array
     {
         $manual = $state['manual_status'] ?? null;
         $verified = $source['status'] ?? null;
         $completed = in_array($verified, PortfolioAgendaCatalog::COMPLETED_SOURCES, true)
             || in_array($manual, ['submitted', 'done'], true);
         $defaultReason = $period['rule']['default_reason'] ?? null;
-        $computed = $source['due_on'] ?? ($defaultReason === null ? $this->deadline($code, $supplierId, $period, $corporate['ends_on'] ?? null) : null);
+        $computed = $source['due_on'] ?? ($defaultReason === null || $assumeDeadlines ? $this->deadline($code, $supplierId, $period, $corporate['ends_on'] ?? null) : null);
         $due = $state['deadline_override'] ?? $computed;
         $days = $due === null ? null : (int) $today->diff(new DateTimeImmutable($due))->format('%r%a');
+        // Termín před začátkem hlídání: podání i platba proběhly mimo aplikaci, nic se k nim nehlásí.
+        $watched = $watchFrom === null || $due === null || $due >= $watchFrom;
+        $payment = $this->payment($source['payment'] ?? null, $manual, $bankUntil, $today);
+        if ($payment !== null && $watchFrom !== null && $payment['due_on'] !== null && $payment['due_on'] < $watchFrom
+            && in_array($payment['status'], ['unpaid', 'unverified', 'ordered', 'to_pay'], true)) {
+            $payment = null;
+        }
         $attention = match (true) {
-            $completed, $days === null => null,
+            $completed, $days === null, !$watched => null,
             $days < 0 => 'overdue',
             $days <= $period['rule']['reminder_days'] => 'upcoming',
             default => null,
@@ -441,7 +493,7 @@ final class PortfolioAgendaService
             'default_reason' => $defaultReason,
             'source_link' => $source['link'] ?? $agendaLink,
             'agenda_link' => $agendaLink,
-            'payment' => $this->payment($source['payment'] ?? null, $manual, $bankUntil, $today),
+            'payment' => $payment, 'watched' => $watched,
             'manual_status' => $manual, 'completed' => $completed, 'attention' => $attention,
             'computed_deadline' => $computed, 'deadline' => $due, 'days_until_deadline' => $days,
             'deadline_override' => $state['deadline_override'] ?? null, 'deadline_reason' => $state['deadline_reason'] ?? null,

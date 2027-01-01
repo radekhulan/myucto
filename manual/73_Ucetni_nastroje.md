@@ -397,7 +397,8 @@ zaúčtovaným dokladem.
 <!-- cols: 46 54 -->
 | Sestavy | Výchozí období |
 |---|---|
-| Hlavní kniha, obratová předvaha, rozvaha, výsledovky, peněžní toky a vlastní kapitál | Běžící rok |
+| Hlavní kniha, obratová předvaha, rozvaha, výsledovky, saldokonto, peněžní toky a vlastní kapitál | Běžící rok |
+| Měsíční kontrola | Poslední skončený měsíc |
 | Přeúčtování a doúčtování | Běžící rok. V lednu minulý rok, dokud není uzavřený |
 | Inventarizace účtů, časové rozlišení, úpravy základu daně, mapování účtů | Minulý rok, dokud není uzavřený, potom běžící |
 | Spojené osoby | V první polovině roku minulý rok, potom běžící |

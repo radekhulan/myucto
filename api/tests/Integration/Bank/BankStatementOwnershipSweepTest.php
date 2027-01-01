@@ -268,24 +268,14 @@ final class BankStatementOwnershipSweepTest extends TestCase
         $portfolio = $this->container->get(PortfolioAggregationService::class);
         $now = new \DateTimeImmutable('2099-06-20');
 
-        self::assertSame(
-            0,
-            $this->invokePrivate($portfolio, 'unmatchedBankCount', [$this->supplierA, $now]),
-            'Portfolio započítalo nespárovanou transakci cizí firmy.',
-        );
-        self::assertSame(
-            1,
-            $this->invokePrivate($portfolio, 'unmatchedBankCount', [$this->supplierB, $now]),
-            'Portfolio nezapočítalo vlastní transakci.',
-        );
-
-        self::assertNull(
-            $this->invokePrivate($portfolio, 'lastBankImportAt', [$this->supplierA]),
-            'lastBankImportAt prozradilo import cizího výpisu.',
-        );
-        self::assertNotNull(
-            $this->invokePrivate($portfolio, 'lastBankImportAt', [$this->supplierB]),
-        );
+        // Samostatně i společně: dotaz pro víc firem naráz nesmí výpis přiřadit sousední firmě.
+        foreach ([[$this->supplierA], [$this->supplierA, $this->supplierB]] as $ids) {
+            $counts = $this->invokePrivate($portfolio, 'bankCounts', [$ids, $now]);
+            self::assertSame(0, $counts[$this->supplierA]['unmatched'] ?? 0, 'Portfolio započítalo nespárovanou transakci cizí firmy.');
+            self::assertNull($counts[$this->supplierA]['last_import'] ?? null, 'Portfolio prozradilo import cizího výpisu.');
+        }
+        self::assertSame(1, $counts[$this->supplierB]['unmatched'] ?? 0, 'Portfolio nezapočítalo vlastní transakci.');
+        self::assertNotNull($counts[$this->supplierB]['last_import'] ?? null);
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────

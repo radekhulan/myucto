@@ -5,6 +5,7 @@
  */
 import type { LocationQuery } from 'vue-router'
 import type { PortfolioCompany, PortfolioDocumentCollection } from '@/api/portfolio'
+import { DUTY_FILTERS, dutyScore, matchesDuty, type Duties, type DutyFilter } from './duties'
 import type { CompanyMessageWorkload, CompanyMessageWorkloadFilter } from '@/api/companyMessageWorkload'
 
 export const PORTFOLIO_MESSAGE_FILTERS = ['unread', 'action_required', 'waiting_client', 'mine', 'unassigned', 'overdue'] as const
@@ -15,14 +16,14 @@ const WORKLOAD_FIELDS: Record<CompanyMessageWorkloadFilter, keyof CompanyMessage
 export const COLLECTION_FILTERS = ['pending', 'submitted', 'overdue', 'received'] as const satisfies readonly (keyof PortfolioDocumentCollection)[]
 
 export type PortfolioSort =
-  | 'urgency' | 'name' | 'deadline' | 'unbooked' | 'bank' | 'inbox' | 'overdue' | 'last_invoice' | 'last_activity'
+  | 'duties' | 'urgency' | 'name' | 'deadline' | 'unbooked' | 'bank' | 'inbox' | 'overdue' | 'last_invoice' | 'last_activity'
 
 export const PORTFOLIO_SORTS: PortfolioSort[] = [
-  'urgency', 'name', 'deadline', 'unbooked', 'bank', 'inbox', 'overdue', 'last_invoice', 'last_activity',
+  'duties', 'urgency', 'name', 'deadline', 'unbooked', 'bank', 'inbox', 'overdue', 'last_invoice', 'last_activity',
 ]
 
 export const DEFAULT_DIR: Record<PortfolioSort, 'asc' | 'desc'> = {
-  urgency: 'desc', name: 'asc', deadline: 'asc', unbooked: 'desc', bank: 'desc', inbox: 'desc',
+  duties: 'desc', urgency: 'desc', name: 'asc', deadline: 'asc', unbooked: 'desc', bank: 'desc', inbox: 'desc',
   overdue: 'desc', last_invoice: 'desc', last_activity: 'desc',
 }
 
@@ -33,6 +34,7 @@ export interface PortfolioListing {
   vat?: 'payer' | 'non_payer'
   mode?: 'double_entry' | 'tax_evidence'
   urgency?: 'with' | 'without'
+  duty?: DutyFilter
   messages?: PortfolioMessageFilter
   collection?: keyof PortfolioDocumentCollection
 }
@@ -42,7 +44,7 @@ function pick<T extends string>(value: unknown, allowed: readonly T[]): T | unde
 }
 
 export function listingFromQuery(q: LocationQuery): PortfolioListing {
-  const sort = pick(q.sort, PORTFOLIO_SORTS) ?? 'urgency'
+  const sort = pick(q.sort, PORTFOLIO_SORTS) ?? 'duties'
   return {
     sort,
     dir: pick(q.dir, ['asc', 'desc'] as const) ?? DEFAULT_DIR[sort],
@@ -50,6 +52,7 @@ export function listingFromQuery(q: LocationQuery): PortfolioListing {
     vat: pick(q.vat, ['payer', 'non_payer'] as const),
     mode: pick(q.mode, ['double_entry', 'tax_evidence'] as const),
     urgency: pick(q.urgency, ['with', 'without'] as const),
+    duty: pick(q.duty, DUTY_FILTERS),
     messages: pick(q.messages, PORTFOLIO_MESSAGE_FILTERS),
     collection: pick(q.collection, COLLECTION_FILTERS),
   }
@@ -58,12 +61,13 @@ export function listingFromQuery(q: LocationQuery): PortfolioListing {
 /** Jen odchylky od výchozího pohledu, ať je sdílený odkaz krátký. */
 export function queryFromListing(l: PortfolioListing): Record<string, string> {
   const out: Record<string, string> = {}
-  if (l.sort !== 'urgency') out.sort = l.sort
+  if (l.sort !== 'duties') out.sort = l.sort
   if (l.dir !== DEFAULT_DIR[l.sort]) out.dir = l.dir
   if (l.q) out.q = l.q
   if (l.vat) out.vat = l.vat
   if (l.mode) out.mode = l.mode
   if (l.urgency) out.urgency = l.urgency
+  if (l.duty) out.duty = l.duty
   if (l.messages) out.messages = l.messages
   if (l.collection) out.collection = l.collection
   return out
@@ -83,7 +87,7 @@ function compareNullable<T extends number | string>(a: T | null, b: T | null, si
   return a < b ? -sign : a > b ? sign : 0
 }
 
-const KEYS: Record<Exclude<PortfolioSort, 'name'>, (c: PortfolioCompany) => number | string | null> = {
+const KEYS: Record<Exclude<PortfolioSort, 'name' | 'duties'>, (c: PortfolioCompany) => number | string | null> = {
   urgency: score,
   deadline: c => c.next_deadline?.days ?? null,
   unbooked: c => c.unbooked_documents,
@@ -94,23 +98,26 @@ const KEYS: Record<Exclude<PortfolioSort, 'name'>, (c: PortfolioCompany) => numb
   last_activity: c => c.last_activity_at,
 }
 
-export function applyListing(companies: PortfolioCompany[], l: PortfolioListing): PortfolioCompany[] {
+export function applyListing(companies: PortfolioCompany[], l: PortfolioListing, duties: Record<number, Duties> = {}): PortfolioCompany[] {
   const needle = l.q.trim().toLocaleLowerCase('cs')
   const rows = companies.filter(c =>
     (!needle || c.company_name.toLocaleLowerCase('cs').includes(needle) || (c.ic ?? '').includes(needle))
     && (!l.vat || c.is_vat_payer === (l.vat === 'payer'))
     && (!l.mode || c.accounting_mode === l.mode)
     && (!l.urgency || (score(c) > 0) === (l.urgency === 'with'))
+    && (!l.duty || matchesDuty(duties[c.supplier_id], l.duty))
     && (!l.messages || messageCount(c, l.messages) > 0)
     && (!l.collection || (c.document_collection?.[l.collection] ?? 0) > 0))
 
   const sign = l.dir === 'asc' ? 1 : -1
   return rows.sort((a, b) => {
     if (l.sort === 'name') return sign * byName(a, b)
-    const primary = compareNullable(KEYS[l.sort](a), KEYS[l.sort](b), sign)
+    const key = l.sort === 'duties' ? (c: PortfolioCompany) => dutyScore(duties[c.supplier_id]) : KEYS[l.sort]
+    const primary = compareNullable(key(a), key(b), sign)
     if (primary !== 0) return primary
+    if (l.sort === 'duties' && score(a) !== score(b)) return score(b) - score(a)
     // Při shodě urgence rozhodne bližší termín, pak název.
-    if (l.sort === 'urgency') {
+    if (l.sort === 'urgency' || l.sort === 'duties') {
       const deadline = compareNullable(a.next_deadline?.days ?? null, b.next_deadline?.days ?? null, 1)
       if (deadline !== 0) return deadline
     }

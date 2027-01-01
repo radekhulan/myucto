@@ -77,6 +77,25 @@ final class PortfolioAgendaTest extends TestCase
         self::assertSame(404, $foreign->getStatusCode());
     }
 
+    public function testWatchFromIsSavedOnlyForEditableCompaniesAndSilencesOlderDeadlines(): void
+    {
+        $this->agendas->saveRule($this->request, $this->companyA, 'control_report', $this->rule());
+        self::assertSame('overdue', $this->board(2)['companies'][0]['agendas']['control_report']['periods'][0]['attention']);
+
+        self::assertSame(['companies' => 1], $this->agendas->saveWatchFrom($this->request, '2087-04-01', null));
+        $board = $this->board(2);
+        self::assertSame(['2087-04-01', null], array_column($board['companies'], 'watch_from'));
+        $period = $board['companies'][0]['agendas']['control_report']['periods'][0];
+        self::assertNull($period['attention']);
+        self::assertFalse($period['watched']);
+
+        self::assertSame(['companies' => 0], $this->agendas->saveWatchFrom($this->request, '2087-04-01', [$this->companyB, $this->other]));
+        $invalid = $this->action->watchFrom($this->request->withParsedBody(['watch_from' => '2087-02-31']), new Response());
+        self::assertSame(422, $invalid->getStatusCode());
+        self::assertSame(['companies' => 1], $this->agendas->saveWatchFrom($this->request, null, [$this->companyA]));
+        self::assertSame('overdue', $this->board(2)['companies'][0]['agendas']['control_report']['periods'][0]['attention']);
+    }
+
     public function testMonthlyAndQuarterlyEvidenceAndCompletionsUseTheSamePeriods(): void
     {
         $this->agendas->saveRule($this->request, $this->companyA, 'vat', $this->rule('quarterly'));

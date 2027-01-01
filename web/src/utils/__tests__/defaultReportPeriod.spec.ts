@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AccountingPeriod } from '@/api/accounting'
-import { defaultReportPeriod, missingRunningPeriod, periodOptionLabel } from '../accountingPeriod'
+import { defaultReportPeriod, missingRunningPeriod, periodOptionLabel, previousMonthEnd } from '../accountingPeriod'
 
 const period = (year: number, status: string) =>
   ({ id: year, fiscal_year: year, starts_on: `${year}-01-01`, ends_on: `${year}-12-31`, status }) as AccountingPeriod
@@ -45,5 +45,11 @@ describe('missingRunningPeriod', () => {
     expect(missingRunningPeriod(last('2026-09-01', '2027-08-31'), '2027-01-01')).toBeUndefined()
     expect(missingRunningPeriod(last('2026-01-01', '2026-12-31'), '2029-06-01')).toBeUndefined()
     expect(missingRunningPeriod([], '2027-01-01')).toBeUndefined()
+  })
+})
+
+describe('previousMonthEnd', () => {
+  it('vrátí konec minulého měsíce i přes přelom roku', () => {
+    expect(['2027-01-01', '2028-03-31', '2026-07-15'].map(previousMonthEnd)).toEqual(['2026-12-31', '2028-02-29', '2026-06-30'])
   })
 })

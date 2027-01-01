@@ -4200,6 +4200,8 @@ final class Routes
         // readonly), role 'client' zamítnuta (PermissionMiddleware terminální větev).
         $app->get    ('/api/portfolio/overview', [PortfolioAction::class, 'overview']);
         $app->get    ('/api/portfolio/agendas', [\MyInvoice\Action\Portfolio\PortfolioAgendaAction::class, 'overview']);
+        $app->get    ('/api/portfolio/obligations', [\MyInvoice\Action\Portfolio\PortfolioAgendaAction::class, 'obligations']);
+        $app->put    ('/api/portfolio/obligations/watch-from', [\MyInvoice\Action\Portfolio\PortfolioAgendaAction::class, 'watchFrom']);
         $app->get    ('/api/portfolio/agenda-completions', [\MyInvoice\Action\Portfolio\PortfolioAgendaAction::class, 'completions']);
         $app->post   ('/api/portfolio/agendas/auto-setup', [\MyInvoice\Action\Portfolio\PortfolioAgendaAction::class, 'autoSetup']);
         $app->put    ('/api/portfolio/agendas/{supplierId:[0-9]+}/{agendaCode:[a-z_]+}/rule', [\MyInvoice\Action\Portfolio\PortfolioAgendaAction::class, 'saveRule']);

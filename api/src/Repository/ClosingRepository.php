@@ -2718,21 +2718,29 @@ final class ClosingRepository
         [$link, $column] = $docType === 'invoice'
             ? ['invoice_payments', 'invoice_id']
             : ['payment_matches', 'purchase_invoice_id'];
-        $stmt = $this->db->pdo()->prepare(
-            "SELECT COUNT(*) AS line_count,
-                    COALESCE(SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END), 0) AS balance
+        // Předpis dokladu a jeho bankovní úhrady zvlášť: obě větve jdou bodově přes index zdroje
+        // zápisu. Podmínka s OR procházela všechny zápisy firmy za každý doklad.
+        $branch = static fn (string $source): string => "SELECT l.side, l.signed_amount
                FROM journal_entries e
                JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
                LEFT JOIN journal_entries rev ON rev.id = e.reversed_by AND rev.supplier_id = e.supplier_id
               WHERE e.supplier_id = ? AND l.account_id = ?
                 AND e.posted_at IS NOT NULL AND e.entry_date <= ?
                 AND (e.reversed_by IS NULL OR rev.entry_date > ?)
-                AND ((e.source_type = ? AND e.source_id = ?)
-                     OR (e.source_type = 'bank' AND e.source_id IN (
+                AND {$source}";
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT COUNT(*) AS line_count,
+                    COALESCE(SUM(CASE WHEN x.side = 'debit' THEN x.signed_amount ELSE -x.signed_amount END), 0) AS balance
+               FROM (" . $branch('e.source_type = ? AND e.source_id = ?') . "
+                     UNION ALL
+                     " . $branch("e.source_type = 'bank' AND e.source_id IN (
                          SELECT bank_transaction_id FROM {$link}
-                          WHERE supplier_id = ? AND {$column} = ? AND bank_transaction_id IS NOT NULL)))"
+                          WHERE supplier_id = ? AND {$column} = ? AND bank_transaction_id IS NOT NULL)") . ") x"
         );
-        $stmt->execute([$supplierId, $accountId, $asOf, $asOf, $docType, $docId, $supplierId, $docId]);
+        $stmt->execute([
+            $supplierId, $accountId, $asOf, $asOf, $docType, $docId,
+            $supplierId, $accountId, $asOf, $asOf, $supplierId, $docId,
+        ]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
         return (int) $row['line_count'] > 0 && abs((float) $row['balance']) < 0.005;

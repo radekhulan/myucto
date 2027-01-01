@@ -17,7 +17,8 @@ import CheckFindings from '@/components/accounting/CheckFindings.vue'
 import PriorPeriodStrayHint from '@/components/accounting/PriorPeriodStrayHint.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DateInput from '@/components/ui/DateInput.vue'
-import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
+import { fiscalPeriodLabel, fallbackPeriod, previousMonthEnd, runningPeriod } from '@/utils/accountingPeriod'
+import { appIsoDate } from '@/utils/date'
 
 const { t } = useI18n()
 const { formatBalance } = useAccountBalance()
@@ -91,8 +92,9 @@ async function loadPeriods() {
   try {
     periods.value = await accountingApi.listPeriods()
     if (!filters.period_id) {
-      const current = periods.value.filter(p => p.status === 'open' || p.status === 'closing').at(-1)
-      filters.period_id = (current ?? periods.value.at(-1))?.id ?? ''
+      // Kontroluje se poslední skončený měsíc, v lednu tedy prosinec předchozího roku.
+      const today = appIsoDate()
+      filters.period_id = (runningPeriod(periods.value, previousMonthEnd(today)) ?? fallbackPeriod(periods.value, today))?.id ?? ''
     }
   } catch (e: any) {
     toast.error(e?.response?.data?.error?.message || t('common.error'))
@@ -133,8 +135,11 @@ function applyRouteFilters() {
 }
 
 function initRangeDefaults() {
-  if (monthOptions.value.length) filters.month_key = monthOptions.value[monthOptions.value.length - 1].key
-  if (quarterOptions.value.length) filters.quarter_key = quarterOptions.value[quarterOptions.value.length - 1].key
+  const today = appIsoDate()
+  // Poslední skončený rozsah období; v období, které teprve začalo, jeho první.
+  const latest = (options: RangeOption[]) => options.filter(o => o.to < today).at(-1) ?? options[0]
+  filters.month_key = latest(monthOptions.value)?.key ?? ''
+  filters.quarter_key = latest(quarterOptions.value)?.key ?? ''
   const p = selectedPeriod.value
   if (p) { filters.from = p.starts_on; filters.to = p.ends_on }
 }

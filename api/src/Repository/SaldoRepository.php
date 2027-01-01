@@ -1339,10 +1339,10 @@ final class SaldoRepository
      *
      * @return list<array<string,mixed>> tvar položky {@see openItems()} s `kind` = `overpaid`
      */
-    public function overpaidItems(int $supplierId, int $accountId, string $asOf, ?int $partnerId = null): array
+    public function overpaidItems(int $supplierId, int $accountId, string $asOf, ?int $partnerId = null, ?string $docType = null): array
     {
         $out = [];
-        foreach (['invoice', 'purchase_invoice'] as $docType) {
+        foreach ($docType === null ? ['invoice', 'purchase_invoice'] : [$docType] as $docType) {
             $ids = $this->overpaidCandidates($supplierId, $accountId, $asOf, $docType, $partnerId);
             if ($ids === []) {
                 continue;
@@ -1398,51 +1398,57 @@ final class SaldoRepository
         [$table, $payments, $docColumn, $partnerColumn, $side] = $docType === 'invoice'
             ? ['invoices', 'invoice_payments', 'invoice_id', 'client_id', 'credit']
             : ['purchase_invoices', 'payment_matches', 'purchase_invoice_id', 'vendor_id', 'debit'];
-        $partner = $partnerId === null ? '' : " AND d.{$partnerColumn} = {$partnerId}";
+        $pdo = $this->db->pdo();
+        $tolerance = self::SHORTFALL_TOLERANCE_CZK;
+        // Nejdřív levný součet úhrad za firmu: dál jde jen pár dokladů, takže účetní zápisy
+        // pohybů se dohledávají bodově, ne pro každou úhradu firmy.
+        $ids = $pdo->query(
+            "SELECT d.id
+               FROM (SELECT p.{$docColumn} AS doc_id, SUM(p.amount) AS paid FROM {$payments} p
+                      WHERE p.supplier_id = {$supplierId} AND p.{$docColumn} IS NOT NULL GROUP BY p.{$docColumn}) paid
+               JOIN {$table} d ON d.id = paid.doc_id AND d.supplier_id = {$supplierId}
+               JOIN currencies cur ON cur.id = d.currency_id AND UPPER(cur.code) = 'CZK'
+              WHERE d.amount_to_pay > 0 AND paid.paid > d.amount_to_pay + {$tolerance}
+                AND d.status NOT IN ('draft', 'cancelled')" . ($partnerId === null ? '' : " AND d.{$partnerColumn} = {$partnerId}") . "
+                AND NOT " . PurchaseSettledExpr::paidFromForeignAccount($payments, $docColumn, 'd')
+        )->fetchAll(PDO::FETCH_COLUMN);
+        if ($ids === []) {
+            return [];
+        }
+        $in = implode(',', array_map('intval', $ids));
         $sources = "'bank', '" . CardSettlementService::SOURCE_SETTLEMENT . "'";
-        $sql = "WITH cand AS (
-                    SELECT p.{$docColumn} AS doc_id
-                      FROM {$payments} p
-                      JOIN {$table} d ON d.id = p.{$docColumn} AND d.supplier_id = p.supplier_id
-                      JOIN currencies cur ON cur.id = d.currency_id AND UPPER(cur.code) = 'CZK'
-                     WHERE p.supplier_id = {$supplierId} AND d.amount_to_pay > 0
-                       AND d.status NOT IN ('draft', 'cancelled'){$partner}
-                       AND NOT " . PurchaseSettledExpr::paidFromForeignAccount($payments, $docColumn, 'd') . "
-                     GROUP BY p.{$docColumn}, d.amount_to_pay
-                    HAVING COUNT(*) > 1 OR SUM(p.amount) > d.amount_to_pay + " . self::SHORTFALL_TOLERANCE_CZK . "
-                ), tx AS (
-                    SELECT p.{$docColumn} AS doc_id, p.bank_transaction_id, SUM(p.amount) AS amount,
-                           (SELECT SUM(a.amount) FROM {$payments} a
-                             WHERE a.supplier_id = {$supplierId} AND a.bank_transaction_id = p.bank_transaction_id
-                               AND a.{$docColumn} IS NOT NULL) AS allocated,
-                           (SELECT COALESCE(SUM(CASE WHEN l.side = '{$side}' THEN l.signed_amount ELSE -l.signed_amount END), 0)
-                              FROM journal_entries e
-                              JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
-                              JOIN chart_of_accounts ca ON ca.id = l.account_id
-                              LEFT JOIN journal_entries rev ON rev.id = e.reversed_by
-                             WHERE e.supplier_id = {$supplierId} AND e.source_type IN ({$sources})
-                               AND e.source_id = p.bank_transaction_id
-                               AND e.posted_at IS NOT NULL AND e.entry_date <= ?
-                               AND (e.reversed_by IS NULL OR rev.entry_date > ?)
-                               AND (ca.id = {$accountId} OR ca.parent_id = {$accountId})) AS on_account,
-                           (DATE(bt.posted_at) > ? OR EXISTS (SELECT 1 FROM journal_entries le
-                             WHERE le.supplier_id = {$supplierId} AND le.source_type IN ({$sources})
-                               AND le.source_id = p.bank_transaction_id AND le.posted_at IS NOT NULL
-                               AND le.reversed_by IS NULL AND le.entry_date > ?)) AS after_as_of
-                      FROM {$payments} p
-                      JOIN cand ON cand.doc_id = p.{$docColumn}
-                      JOIN bank_transactions bt ON bt.id = p.bank_transaction_id
-                     WHERE p.supplier_id = {$supplierId}
-                     GROUP BY p.{$docColumn}, p.bank_transaction_id, bt.posted_at
-                )
-                SELECT doc_id FROM tx
-                 GROUP BY doc_id
-                HAVING SUM(CASE WHEN after_as_of = 0 AND on_account < allocated - " . self::SHORTFALL_TOLERANCE_CZK . " THEN 1 ELSE 0 END) = 0
-                   AND SUM(CASE WHEN on_account > 0 THEN 1 ELSE 0 END) > 0
-                 ORDER BY doc_id";
-        $stmt = $this->db->pdo()->prepare($sql);
-        $stmt->execute([$asOf, $asOf, $asOf, $asOf]);
-        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+        $entries = "FROM journal_entries e
+                    JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
+                    JOIN chart_of_accounts ca ON ca.id = l.account_id AND (ca.id = {$accountId} OR ca.parent_id = {$accountId})
+                    LEFT JOIN journal_entries rev ON rev.id = e.reversed_by
+                   WHERE e.supplier_id = {$supplierId} AND e.source_type IN ({$sources}) AND e.source_id = tx.bank_transaction_id
+                     AND e.posted_at IS NOT NULL";
+        $stmt = $pdo->prepare(
+            "SELECT tx.doc_id, tx.posted_on,
+                    (SELECT SUM(a.amount) FROM {$payments} a
+                      WHERE a.supplier_id = {$supplierId} AND a.bank_transaction_id = tx.bank_transaction_id AND a.{$docColumn} IS NOT NULL) AS allocated,
+                    (SELECT COALESCE(SUM(CASE WHEN l.side = '{$side}' THEN l.signed_amount ELSE -l.signed_amount END), 0) {$entries}
+                        AND e.entry_date <= ? AND (e.reversed_by IS NULL OR rev.entry_date > ?)) AS on_account,
+                    (SELECT COUNT(*) {$entries} AND e.reversed_by IS NULL AND e.entry_date > ?) AS later
+               FROM (SELECT DISTINCT p.{$docColumn} AS doc_id, p.bank_transaction_id, DATE(bt.posted_at) AS posted_on
+                       FROM {$payments} p JOIN bank_transactions bt ON bt.id = p.bank_transaction_id
+                      WHERE p.supplier_id = {$supplierId} AND p.{$docColumn} IN ({$in})) tx"
+        );
+        $stmt->execute([$asOf, $asOf, $asOf]);
+        $posted = [];
+        $refused = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $id = (int) $row['doc_id'];
+            if ((float) $row['on_account'] > 0) {
+                $posted[$id] = true;
+            }
+            if ($row['posted_on'] <= $asOf && (int) $row['later'] === 0 && (float) $row['on_account'] < (float) $row['allocated'] - $tolerance) {
+                $refused[$id] = true;
+            }
+        }
+        $out = array_keys(array_diff_key($posted, $refused));
+        sort($out);
+        return $out;
     }
 
     /**

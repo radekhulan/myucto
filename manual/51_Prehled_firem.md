@@ -21,20 +21,20 @@ Položka se v menu zobrazí jen tehdy, když máte k dispozici více firem. Str�
 ## 51.3 Krok za krokem: denní průchod firmami
 
 1. Otevřete `Systém → Přehled firem`.
-2. Projděte karty firem. Nahoře jsou firmy s nejvyšší urgencí, štítek **Urgence** u názvu firmy vypisuje důvody. Řazení a filtry nad kartami popisuje [§ 51.7.2](#5172-razeni-filtry-a-urgence).
-3. U každé firmy zkontrolujte **Nejbližší termín**, **Nezaúčtováno**, **Nespárováno (banka)** a **Koncepty PF**.
-4. Klikněte na konkrétní ukazatel. Aplikace přepne aktivní firmu a otevře zdrojovou agendu (viz tabulka níže).
-5. Po dokončení práce se vraťte do Přehledu firem a klikněte na **Obnovit**.
-6. Chcete-li firmu jen otevřít, klikněte na **Otevřít firmu**.
+2. Podívejte se na dlaždice nahoře. Ukazují, kolik firem má po termínu **DPH**, **Kontrolní hlášení**, **Souhrnné hlášení**, **JMHZ** nebo **Daň z příjmů**, kolik jich dluží daň a komu se blíží termín. Klikněte na dlaždici a v seznamu zůstanou jen tyto firmy, dalším kliknutím filtr zrušíte.
+3. Projděte seznam. Každá firma je na jednom řádku, nahoře jsou firmy s nepodaným přiznáním nebo nezaplacenou daní. Barvy vysvětluje [§ 51.7.6](#5176-podani-a-platby-dani).
+4. Klikněte na políčko povinnosti. Otevře se detail období, kde podání označíte jako podané nebo přejdete přímo do agendy firmy. Částka pod políčkem DPH je nezaplacená daň a vede k její úhradě.
+5. Sloupec **K vyřízení** ukazuje jen to, co ve firmě čeká: nálezy kontroly, doklady k zaúčtování, nespárovanou banku, koncepty a doklady k vytěžení. Kliknutím aplikace přepne firmu a otevře příslušný seznam.
+6. Šipkou u názvu rozbalíte kartu se všemi údaji firmy. Kliknutím na název firmu otevřete.
 
 **Jak poznáte, že je hotovo:** Čísla u vašich firem klesla na nulu nebo na hodnotu, kterou vědomě necháváte (například koncepty, které čekají na podklad). Čas **Vygenerováno** dole ukazuje okamžik posledního načtení, nejde o trvale uložený snímek.
 
 > [!TIP]
-> Mobilní zobrazení používá zkrácené karty firmy s nejbližším termínem, stavem období a třemi provozními počty. Plná podoba karet s posledním importem banky a přímými odkazy je dostupná na širší obrazovce.
+> Na mobilu se povinnosti firmy zobrazí pod jejím názvem. Nic se neposouvá do strany.
 
 ## 51.4 Krok za krokem: kontrola akutních nálezů
 
-1. U karty firmy s podvojným účetnictvím najděte pruh **Akutní kontroly**. Ukazuje počet chyb a varování, nebo text **Nic akutního**.
+1. Klikněte na **kontrola** ve sloupci **K vyřízení**, nebo rozbalte firmu a najděte pruh **Akutní kontroly**. Ukazuje počet chyb a varování, nebo text **Nic akutního**.
 2. Klikněte na **Detail**. Otevře se okno s nálezy.
 3. Chcete-li vidět celý seznam dokladů a opravy, klikněte na **Otevřít měsíční kontrolu**. Aplikace přepne firmu a otevře [Měsíční kontrolu](62_Mesicni_kontrola.md).
 
@@ -93,7 +93,8 @@ Nad kartami je hledání podle názvu nebo IČO, volba řazení s přepínačem 
 <!-- cols: 34 66 -->
 | Řazení | Pořadí |
 |---|---|
-| **Podle urgence** (výchozí) | Nejvyšší urgence nahoře. Při shodě rozhoduje bližší daňový termín, potom název. |
+| **Nepodané a nezaplacené nahoře** (výchozí) | Nejdřív firmy s nepodaným přiznáním, potom s nezaplacenou daní a s nepotvrzeným podáním. Při shodě rozhoduje urgence. |
+| **Podle urgence** | Nejvyšší urgence nahoře. Při shodě rozhoduje bližší daňový termín, potom název. |
 | **Abecedně** | Podle názvu firmy. |
 | **Nejbližší termín** | Termíny po splatnosti nahoře, firmy bez termínu na konci. |
 | **Nejvíc k doúčtování** | Podle ukazatele **Nezaúčtováno**. |
@@ -138,7 +139,7 @@ Přehled neověřuje věcnou správnost kontace, úplnost všech účetních pod
 
 ### 51.7.5 Agendy klientů
 
-1. Přepněte z **Karet firem** na **Agendy klientů**. V měsíční matici jsou firmy na řádcích a aktivní agendy ve sloupcích. Na úzké obrazovce má každá firma vlastní kartu.
+1. Přepněte z **Podání a resty** na **Agendy klientů**. Otevře se minulý měsíc, který se právě zpracovává. Firmy jsou na řádcích a agendy ve sloupcích se zkratkami, celý název a stav ukáže najetí myší. Matice se vejde na šířku obrazovky, na úzké obrazovce má každá firma vlastní kartu.
 2. Agendy se navrhují podle profilu firmy, historie registrace a doložených období. Důvod návrhu najdete v detailu období. Pokud evidence nedokládá stav nebo termín, příslušný údaj zůstává prázdný.
 3. Přes **Nastavit agendy** vyberte firmu, agendu, periodicitu a datum účinnosti. Uložením vytvoříte vlastní nastavení, které má od zvoleného data přednost i při vypnutí. Změnu periodicity založte na společném začátku původního i nového období. U agend bez termínu z evidence můžete nastavit vlastní počet dní po skončení období.
    Tlačítko **Nastavit automaticky** uloží návrhy pro zvolený rok najednou. Nejdřív ukáže seznam pravidel po firmách s důvodem každého návrhu a uloží je až po potvrzení. Návrh vychází z dat firmy: DPH a kontrolní hlášení z registrace a periodicity DPH, souhrnné hlášení z periodicity podání v předchozím roce, OSS z platnosti registrace, účetnictví a uzávěrka z podvojného účetnictví, DPPO nebo DPFO a přehledy OSVČ z typu poplatníka a paušální daně, mzdy a JMHZ z pracovněprávních vztahů, vyúčtování daně ze závislé činnosti a srážkové daně ze zpracovaných mezd a daňové zálohy z rozpisu splatností. Když registrace nebo pracovní poměr během roku skončí, agenda se od dalšího období vypne. Agendy, které už mají vlastní nastavení, ani ruční stavy období se nemění, takže opakované spuštění nic nového nevytvoří. Pokud je vše nastavené, dialog to oznámí.
@@ -184,3 +185,20 @@ Archiv rozlišuje prokazatelně odevzdané podání od staženého souboru. Ruč
 - [Průvodce účetního](50_Pruvodce_ucetniho.md) - denní, měsíční a roční postup
 - [Automat](53_Automat.md) a [K doúčtování](54_Rucni_fronta_doctovani.md) - denní práce s nezaúčtovanými případy
 - [Úplnost dokladů](61_Uplnost_dokladu.md) a [Měsíční kontrola](62_Mesicni_kontrola.md) - periodické kontroly
+
+### 51.7.6 Podání a platby daní
+
+Políčko povinnosti ukazuje nejdůležitější období: nejdřív to po termínu, jinak nejbližší termín.
+
+<!-- cols: 26 74 -->
+| Stav | Význam |
+|---|---|
+| **Nepodáno** (červená) | Termín uplynul a v evidenci není žádné podání, nebo bylo odmítnuté. **+2** znamená další dvě období po termínu. |
+| **Nepotvrzeno** (oranžová) | XML je vytvořené, podání ale nikdo nedoložil. Je-li podané mimo aplikaci, otevřete období a nastavte ruční stav **Podáno**. |
+| **do 25. 1.** | Nejbližší termín, oranžově do 10 dnů. |
+| **Podáno** (zelená) | Poslední období je hotové. |
+| **Nehlídá se** (šedá) | Firma z aplikace zatím nic nepodala a nemá datum, od kterého se termíny hlídají. |
+
+Nezaplacená daň je částka po splatnosti, kterou nepokrývají bankovní pohyby firmy. Chybí-li výpis za den splatnosti, políčko se ptá **úhrada?**, protože zaplacení nejde ověřit.
+
+**Od kdy termíny hlídat.** Pokud jste starší přiznání podávali v jiném programu, klikněte na **Hlídat od…**, zvolte datum a firmy. Přehled i agendy pak hlásí jen podání a platby s termínem od tohoto dne. Rozhoduje termín, ne období: s datem 1. 1. 2027 se hlídá i přiznání k DPH za prosinec, protože má termín v lednu. Datum může nastavit uživatel s právem nastavovat agendy.

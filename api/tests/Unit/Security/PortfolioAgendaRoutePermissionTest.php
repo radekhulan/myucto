@@ -22,6 +22,7 @@ final class PortfolioAgendaRoutePermissionTest extends TestCase
     {
         yield 'pravidlo' => ['PUT', '/api/portfolio/agendas/12/vat/rule'];
         yield 'období' => ['PUT', '/api/portfolio/agendas/12/vat/period'];
+        yield 'hlídat od' => ['PUT', '/api/portfolio/obligations/watch-from'];
         yield 'nastavit automaticky' => ['POST', '/api/portfolio/agendas/auto-setup'];
     }
 

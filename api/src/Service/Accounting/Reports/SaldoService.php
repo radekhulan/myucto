@@ -269,7 +269,7 @@ final class SaldoService
             $rawItems,
         ));
         if (!$explained && !isset(AdvanceDeductionService::ACCOUNTS[$acc['code']])) {
-            $rawItems = [...$rawItems, ...$this->saldo->overpaidItems($supplierId, $acc['id'], $asOf, $partnerId)];
+            $rawItems = [...$rawItems, ...$this->saldo->overpaidItems($supplierId, $acc['id'], $asOf, $partnerId, $normalSide === 'debit' ? 'invoice' : 'purchase_invoice')];
         }
 
         /** @var array<int, array{partner_id:int, partner_name:string, total_remaining:float, items:list<array<string,mixed>>}> $byPartner */

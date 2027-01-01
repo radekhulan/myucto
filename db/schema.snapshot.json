@@ -1462,7 +1462,8 @@
         "2556_payroll_transport_attempt_release.sql",
         "2557_payroll_health_isds_formats.sql",
         "2558_license_write_tokens_read_only.sql",
-        "2559_email_logo_show_name.sql"
+        "2559_email_logo_show_name.sql",
+        "2560_portfolio_watch_from.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -32193,6 +32194,7 @@
                 "pohoda_card_online_code": "varchar(32) NULL DEFAULT NULL",
                 "pohoda_centre_code": "varchar(20) NULL DEFAULT NULL",
                 "pohoda_contract_code": "varchar(20) NULL DEFAULT NULL",
+                "portfolio_watch_from": "date NULL DEFAULT NULL",
                 "proforma_number_format": "varchar(60) NULL DEFAULT NULL",
                 "proforma_payment_document": "enum('final_on_full_payment','always_tax_document','manual') NOT NULL DEFAULT 'always_tax_document'",
                 "public_isdoc_enabled": "tinyint(1) NOT NULL DEFAULT 0",

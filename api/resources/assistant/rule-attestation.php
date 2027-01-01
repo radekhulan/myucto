@@ -24,8 +24,8 @@ return array (
   'accounting.advance_saldo' => 
   array (
     'manual_hash' => '1940df5d164b65ddd2f202d138d1b640f5245929733d639981011078045ff8a7',
-    'runtime_hash' => 'a66cfaf6319ddd81077a0609710b9a7996ab804804cf26f670cfb05f26701fa2',
-    'review_hash' => '03865a604bd33fbb61c880177be5b25642f9b3369e248f58bcc68cc1fcfff89a',
+    'runtime_hash' => '1d6b8aee348d1ee1ea4bdded1318f2bd2a6e2d0828d9daf84219f7b9f422e907',
+    'review_hash' => 'ab2a612190069c9f9b884cd08b816cc39d9edbc2f672600fd8048f0ae462d47d',
   ),
   'cash.ai_receipts' => 
   array (

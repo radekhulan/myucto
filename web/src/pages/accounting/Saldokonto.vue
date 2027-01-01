@@ -26,7 +26,9 @@ import { useAuthStore } from '@/stores/auth'
 import { ADVANCE_ACCOUNTS, SUGGEST_ACCOUNTS, isAdvanceAccount, isOffsetable, isSettleable, type SaldoSettleTarget } from '@/components/accounting/saldoSettle'
 import { balancedOffsetDocs, offsetRoute } from '@/components/accounting/offsetLink'
 import SaldoAdvanceIssues from '@/components/accounting/SaldoAdvanceIssues.vue'
-import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
+import { appIsoDate } from '@/utils/date'
+import { defaultReportPeriod, fiscalPeriodLabel, periodOptionLabel } from '@/utils/accountingPeriod'
+import ReportPeriodTabs from '@/components/accounting/ReportPeriodTabs.vue'
 
 const SaldoSettleDialog = defineAsyncComponent(() => import('@/components/accounting/SaldoSettleDialog.vue'))
 const SaldoAdvanceSettleDialog = defineAsyncComponent(() => import('@/components/accounting/SaldoAdvanceSettleDialog.vue'))
@@ -483,10 +485,7 @@ onMounted(async () => {
   void ensurePrefsLoaded().then(restoreAging)
   try { periods.value = await accountingApi.listPeriods() } catch { periods.value = [] }
   const { periodId } = applyQuery()
-  const open = periods.value.filter(p => p.status === 'open')
-  const def = open.length
-    ? open.reduce((a, b) => (b.starts_on > a.starts_on ? b : a))
-    : periods.value[0]
+  const def = defaultReportPeriod(periods.value, appIsoDate(), 'running')
   // Období z adresy jen tehdy, když opravdu existuje — jinak by překlep v odkazu
   // shodil načtení na 404 místo toho, aby stránka ukázala výchozí rok.
   const fromQuery = periodId !== null && periods.value.some(p => p.id === periodId) ? periodId : null
@@ -534,6 +533,8 @@ onMounted(async () => {
       </div>
     </div>
 
+    <ReportPeriodTabs :periods="periods" :period-id="filters.period_id" @created="period => { periods = [period, ...periods] }" @switch="id => { filters.period_id = id; filters.as_of = ''; load() }" />
+
     <!-- Filtry -->
     <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 mb-4">
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -541,7 +542,7 @@ onMounted(async () => {
           <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.saldo.filter_period') }}</label>
           <select v-model="filters.period_id" @change="load"
             class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
-            <option v-for="p in periods" :key="p.id" :value="p.id">{{ fiscalPeriodLabel(p.fiscal_year) }}</option>
+            <option v-for="p in periods" :key="p.id" :value="p.id">{{ periodOptionLabel(p) }}</option>
           </select>
         </div>
         <div>

@@ -18,6 +18,13 @@ import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PortfolioVolumeChips from './PortfolioVolumeChips.vue'
 import PortfolioAgendaBoard from './PortfolioAgendaBoard.vue'
+import PortfolioDutyTiles from './PortfolioDutyTiles.vue'
+import PortfolioDutyCell from './PortfolioDutyCell.vue'
+import PortfolioWatchFromDialog from './PortfolioWatchFromDialog.vue'
+import PortfolioAgendaPeriodDialog from './PortfolioAgendaPeriodDialog.vue'
+import { portfolioAgendasApi, type AgendaCompany, type AgendaPeriod, type ObligationOverview } from '@/api/portfolioAgendas'
+import { useToast } from '@/composables/useToast'
+import type { Duties } from './duties'
 import { unreadCompanyMessagesPath } from '@/api/companyMessages'
 import { companyMessageWorkloadPath, type CompanyMessageWorkloadFilter } from '@/api/companyMessageWorkload'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
@@ -45,10 +52,59 @@ const loading = ref(true)
 const error = ref('')
 const generatedAt = ref('')
 
+// ── Podání a platby daní ────────────────────────────────────────────────────
+// Načítají se souběžně s přehledem. Když selžou, zůstane přehled použitelný a chyba se ukáže nad ním.
+const obligations = ref<ObligationOverview | null>(null)
+const obligationsError = ref('')
+const duties = computed<Record<number, Duties>>(() => Object.fromEntries((obligations.value?.companies ?? []).map(c => [c.id, c.agendas])))
+const dutyCodesShown = computed(() => obligations.value?.codes ?? [])
+const watchDialog = ref(false)
+const inspected = ref<{ company: AgendaCompany; code: string; period: AgendaPeriod } | null>(null)
+const toast = useToast()
+const canWatch = computed(() => obligations.value?.companies.some(c => c.can_edit) ?? false)
+/** Firmy bez data hlídání, u kterých proto nejde říct, jestli něco nepodaly. */
+const untracked = computed(() => (obligations.value?.companies ?? []).filter(c => c.can_edit && !c.watch_from
+  && Object.values(c.agendas).some(duty => duty.state === 'untracked')).length)
+
+async function loadObligations() {
+  obligationsError.value = ''
+  try {
+    obligations.value = await portfolioAgendasApi.obligations()
+  } catch (e) {
+    obligationsError.value = apiErrorMessage(e)
+  }
+}
+
+function inspectDuty(companyId: number, code: string) {
+  const company = obligations.value?.companies.find(c => c.id === companyId)
+  const duty = company?.agendas[code]
+  if (company && duty) inspected.value = { company: { ...company, agendas: {} }, code, period: duty.period }
+}
+
+function dutySaved() {
+  inspected.value = null
+  void loadObligations()
+}
+
+function watchSaved(count: number) {
+  watchDialog.value = false
+  toast.success(t('portfolio.watch.saved', { n: count }))
+  void loadObligations()
+}
+
+// Karta se všemi údaji firmy je až v rozbaleném řádku, ať se na obrazovku vejde co nejvíc firem.
+const expanded = ref<Set<number>>(new Set())
+function toggleCompany(id: number) {
+  const next = new Set(expanded.value)
+  if (!next.delete(id)) next.add(id)
+  expanded.value = next
+}
+
 async function load() {
   loading.value = true
   error.value = ''
   try {
+    if (!agendasView.value) void loadObligations()
     const res = await portfolioApi.overview()
     companies.value = res.companies
     generatedAt.value = res.generated_at
@@ -82,11 +138,11 @@ function navigateTabs(event: KeyboardEvent) {
 // Řazení a filtry žijí v URL, aby šel odkaz na konkrétní pohled sdílet.
 const listing = reactive<PortfolioListing>(listingFromQuery(route.query))
 const search = ref(listing.q)
-const visible = computed(() => applyListing(companies.value, listing))
-const hasActiveFilters = computed(() => !!(listing.q || listing.vat || listing.mode || listing.urgency || listing.messages || listing.collection))
+const visible = computed(() => applyListing(companies.value, listing, duties.value))
+const hasActiveFilters = computed(() => !!(listing.q || listing.vat || listing.mode || listing.urgency || listing.duty || listing.messages || listing.collection))
 
 function applyFilters() {
-  const { q: _q, vat: _vat, mode: _mode, urgency: _urgency, messages: _messages, collection: _collection,
+  const { q: _q, vat: _vat, mode: _mode, urgency: _urgency, duty: _duty, messages: _messages, collection: _collection,
     sort: _sort, dir: _dir, ...other } = route.query
   void router.replace({ query: { ...other, ...queryFromListing(listing) } })
 }
@@ -119,7 +175,7 @@ watch(() => route.query, (q) => {
 function clearFilters() {
   clearTimeout(searchTimer)
   search.value = ''
-  Object.assign(listing, { q: '', vat: undefined, mode: undefined, urgency: undefined, messages: undefined, collection: undefined })
+  Object.assign(listing, { q: '', vat: undefined, mode: undefined, urgency: undefined, duty: undefined, messages: undefined, collection: undefined })
   applyFilters()
 }
 
@@ -267,6 +323,20 @@ function openMonthlyCheck(c: PortfolioCompany) {
   switchTo(c.supplier_id, `/accounting/monthly-check${query}`)
 }
 
+interface WorkChip { key: string; label: string; value: number; title: string; danger?: boolean; run: () => void }
+/** Co ve firmě čeká na zpracování, jen nenulové počty. */
+function workChips(c: PortfolioCompany): WorkChip[] {
+  const summary = checkSummaryOf(c)
+  const go = (path: string) => () => switchTo(c.supplier_id, path)
+  return [
+    { key: 'check', label: t('portfolio.chip.check'), value: (summary?.errors ?? 0) + (summary?.warnings ?? 0), danger: (summary?.errors ?? 0) > 0, title: summary ? checkSummaryLabel(summary) : '', run: () => { openCheck.value = c } },
+    { key: 'unbooked', label: t('portfolio.chip.unbooked'), value: c.unbooked_documents, title: t('portfolio.col_unbooked'), run: go(unbookedLink(c)) },
+    { key: 'bank', label: t('portfolio.chip.bank'), value: c.unmatched_bank_transactions, title: t('portfolio.col_bank_unmatched'), run: go('/bank') },
+    { key: 'drafts', label: t('portfolio.chip.drafts'), value: c.purchase_drafts, title: t('portfolio.col_purchase_drafts'), run: go('/purchase-invoices?status=draft') },
+    { key: 'inbox', label: t('portfolio.chip.inbox'), value: c.inbox_pending ?? 0, title: t('portfolio.col_inbox_pending'), run: go('/purchase-invoices/incoming') },
+  ].filter(chip => chip.value > 0)
+}
+
 function periodBadgeClass(status: string): string {
   if (status === 'open') return 'bg-success-50 text-success-600 ring-success-500/20'
   if (status === 'closing') return 'bg-warning-50 text-warning-600 ring-warning-500/20'
@@ -275,7 +345,7 @@ function periodBadgeClass(status: string): string {
 </script>
 
 <template>
-  <div class="min-w-0 max-w-7xl">
+  <div class="portfolio-overview min-w-0 max-w-[110rem]">
     <div class="flex items-center justify-between mb-5 flex-wrap gap-2">
       <div>
         <h1 class="text-2xl font-semibold">{{ t('portfolio.title') }}</h1>
@@ -285,6 +355,10 @@ function periodBadgeClass(status: string): string {
         <button v-if="!agendasView" type="button" @click="load" :class="btnOutline('neutral')" class="whitespace-nowrap">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.cycle" /></svg>
           {{ t('common.refresh') }}
+        </button>
+        <button v-if="canWatch && !agendasView" type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" data-test="watch-from-open" @click="watchDialog = true">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.bell" /></svg>
+          {{ t('portfolio.watch.button') }}
         </button>
         <router-link v-if="canManageCompanies && !agendasView" to="/admin/suppliers" :class="btnFilled('primary')" class="whitespace-nowrap" data-testid="portfolio-companies-link">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.factory" /></svg>
@@ -314,11 +388,21 @@ function periodBadgeClass(status: string): string {
     <EmptyState v-else-if="companies.length === 0" boxed icon="chart" :title="t('portfolio.empty')" />
 
     <template v-else>
+      <p v-if="obligationsError" role="alert" class="mb-4 rounded-md border border-danger-500/40 bg-danger-50 p-3 text-sm text-danger-600">{{ obligationsError }}</p>
+      <PortfolioDutyTiles v-if="obligations && dutyCodesShown.length" v-model="listing.duty" :duties="companies.map(c => duties[c.supplier_id])" :codes="dutyCodesShown" @update:model-value="applyFilters" />
+      <div v-if="untracked" class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900" role="note" data-test="watch-from-hint">
+        <span class="min-w-0">{{ t('portfolio.watch.hint', { n: untracked }) }}</span>
+        <button type="button" :class="btnOutline('primary')" class="whitespace-nowrap" @click="watchDialog = true">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.bell" /></svg>
+          {{ t('portfolio.watch.set') }}
+        </button>
+      </div>
       <div class="flex flex-wrap items-center gap-2 mb-4">
         <input v-model="search" type="search" :placeholder="t('portfolio.search_placeholder')" data-testid="portfolio-search"
           class="flex-1 min-w-[12rem] h-9 px-3 border border-neutral-300 rounded-md text-sm focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none" />
         <select v-model="listing.sort" @change="onSortChange" :title="t('common.sort_by')" data-testid="portfolio-sort"
           class="h-9 px-3 border border-neutral-300 rounded-md text-sm bg-surface">
+          <option value="duties">{{ t('portfolio.sort_duties') }}</option>
           <option value="urgency">{{ t('supplier.listing.sort_urgency') }}</option>
           <option value="name">{{ t('supplier.listing.sort_name') }}</option>
           <option value="deadline">{{ t('portfolio.sort_deadline') }}</option>
@@ -367,9 +451,42 @@ function periodBadgeClass(status: string): string {
       <EmptyState v-if="!visible.length && hasActiveFilters" boxed variant="filtered"
         :cta="t('common.empty_state.clear_filters')" @action="clearFilters" />
 
-      <div class="space-y-5">
-        <article v-for="c in visible" :key="c.supplier_id" data-testid="company-card"
-          class="relative bg-surface border border-neutral-200 rounded-xl shadow-sm overflow-hidden transition-shadow hover:shadow-md">
+      <div v-if="visible.length" class="portfolio-list overflow-hidden rounded-lg border border-neutral-200 bg-surface shadow-sm" :style="{ '--duties': dutyCodesShown.length || 1 }">
+        <div class="portfolio-head border-b border-neutral-200 bg-neutral-50 px-3 py-2 text-xs font-medium text-neutral-600" aria-hidden="true">
+          <span>{{ t('portfolio.agendas.company') }}</span>
+          <span v-for="code in dutyCodesShown" :key="code" class="truncate" :title="t(`portfolio.agendas.catalog.${code}`)">{{ t(`portfolio.agendas.short.${code}`) }}</span>
+          <span class="portfolio-work">{{ t('portfolio.work') }}</span>
+        </div>
+        <template v-for="c in visible" :key="c.supplier_id">
+        <div class="portfolio-row border-b border-neutral-100 px-3 py-2 last:border-b-0 hover:bg-neutral-50" :data-company-row="c.supplier_id">
+          <div class="flex min-w-0 items-start gap-1.5">
+            <button type="button" class="mt-0.5 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-neutral-500 hover:bg-neutral-200" :aria-expanded="expanded.has(c.supplier_id)"
+              :aria-label="t('portfolio.toggle_detail', { company: c.company_name })" data-test="company-toggle" @click="toggleCompany(c.supplier_id)">
+              <svg class="h-4 w-4 transition-transform" :class="{ '-rotate-90': !expanded.has(c.supplier_id) }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevron" /></svg>
+            </button>
+            <div class="min-w-0">
+              <button type="button" class="block max-w-full cursor-pointer break-words text-left text-sm font-semibold leading-snug text-neutral-900 hover:text-primary-600 hover:underline" :title="t('portfolio.open_company')" @click="switchTo(c.supplier_id, '/')">{{ c.company_name }}</button>
+              <span class="flex flex-wrap items-center gap-x-2 text-xs text-neutral-500">
+                <span v-if="c.ic" class="font-mono">{{ c.ic }}</span>
+                <button v-if="c.unread_message_topics" type="button" class="cursor-pointer font-medium text-primary-700 hover:underline" @click="switchTo(c.supplier_id, unreadCompanyMessagesPath)">{{ t('company_messages.unread_count', c.unread_message_topics) }}</button>
+              </span>
+            </div>
+          </div>
+          <div class="portfolio-duties">
+            <template v-for="code in dutyCodesShown" :key="code">
+              <PortfolioDutyCell v-if="duties[c.supplier_id]?.[code]" :duty="duties[c.supplier_id]![code]!" :code="code" @inspect="inspectDuty(c.supplier_id, code)" @open="switchTo(c.supplier_id, $event)" />
+              <span v-else class="portfolio-none px-1.5 text-neutral-300" aria-hidden="true">–</span>
+            </template>
+          </div>
+          <div class="portfolio-work flex flex-wrap content-start items-start gap-1">
+            <button v-for="chip in workChips(c)" :key="chip.key" type="button" class="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs ring-1 ring-inset hover:underline"
+              :class="chip.danger ? 'bg-danger-50 text-danger-700 ring-danger-200' : 'bg-neutral-50 text-neutral-700 ring-neutral-200'" :title="chip.title" :data-work="chip.key" @click="chip.run">
+              {{ chip.label }} <strong class="tabular-nums">{{ chip.value }}</strong>
+            </button>
+          </div>
+        </div>
+        <article v-if="expanded.has(c.supplier_id)" data-testid="company-card"
+          class="relative overflow-hidden border-b border-neutral-200 bg-surface">
           <span class="absolute inset-y-0 left-0 w-1.5" :class="accentClass(c)" aria-hidden="true"></span>
 
           <!-- Hlavička firmy -->
@@ -497,12 +614,17 @@ function periodBadgeClass(status: string): string {
             <PortfolioVolumeChips :company="c" @open="(path) => switchTo(c.supplier_id, path)" />
           </div>
         </article>
+        </template>
       </div>
 
       <p class="text-xs text-neutral-400 mt-4">{{ t('portfolio.generated_at') }}: {{ new Date(generatedAt).toLocaleString() }}</p>
     </template>
     </template>
     </div>
+
+    <PortfolioWatchFromDialog v-if="watchDialog && obligations" :companies="obligations.companies" @close="watchDialog = false" @saved="watchSaved" />
+    <PortfolioAgendaPeriodDialog v-if="inspected" :company="inspected.company" :code="inspected.code" :period="inspected.period"
+      @close="inspected = null" @saved="dutySaved" @open="switchTo(inspected!.company.id, $event)" />
 
     <!-- Co v měsíční kontrole té firmy nesedí. Jen klíče a počty — na nálezy vede
          proklik do měsíční kontroly, kde je celý kontext i opravy. -->
@@ -537,3 +659,16 @@ function periodBadgeClass(status: string): string {
     </Modal>
   </div>
 </template>
+
+<style scoped>
+.portfolio-overview { container-type: inline-size; }
+.portfolio-head { display: none; }
+.portfolio-row { display: grid; gap: 0.5rem; }
+.portfolio-duties { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: 0.375rem; min-width: 0; }
+.portfolio-none { display: none; }
+@container (min-width: 60rem) {
+  .portfolio-head, .portfolio-row { display: grid; grid-template-columns: minmax(11rem, 1.6fr) repeat(var(--duties), minmax(0, 1fr)) minmax(9rem, 1.7fr); gap: 0.5rem; align-items: start; }
+  .portfolio-duties { display: contents; }
+  .portfolio-none { display: inline; }
+}
+</style>

@@ -87,7 +87,7 @@ describe('portfolioListing', () => {
     expect(queryFromListing(listingFromQuery({}))).toEqual({})
     expect(queryFromListing(listingFromQuery({ sort: 'deadline', dir: 'desc', urgency: 'with', bogus: 'x' })))
       .toEqual({ sort: 'deadline', dir: 'desc', urgency: 'with' })
-    expect(listingFromQuery({ sort: 'nonsense' }).sort).toBe('urgency')
+    expect(listingFromQuery({ sort: 'nonsense' }).sort).toBe('duties')
   })
 
   it('finds actionable companies even after all messages have been read', () => {

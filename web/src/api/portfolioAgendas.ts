@@ -49,6 +49,8 @@ export interface AgendaPeriod extends Omit<AgendaPeriodUpdate, 'period_start'> {
   source_link: string | null
   agenda_link: string | null
   payment: AgendaPayment | null
+  /** false = termín před datem, od kterého se firma hlídá. */
+  watched?: boolean
   default_reason: AgendaDefaultReason | null
   completed: boolean
   attention: 'overdue' | 'upcoming' | null
@@ -74,7 +76,35 @@ export interface AgendaCompany {
   name: string
   ic: string | null
   can_edit: boolean
+  watch_from?: string | null
   agendas: Record<string, CompanyAgenda>
+}
+
+/** missing = nepodáno, unconfirmed = XML je, podání nikdo nedoložil, untracked = firma se zatím nehlídá. */
+export type ObligationState = 'missing' | 'unconfirmed' | 'soon' | 'planned' | 'done' | 'untracked'
+
+export interface ObligationSummary {
+  state: ObligationState
+  period: AgendaPeriod
+  /** Počet období po termínu. */
+  overdue: number
+  unpaid: { status: 'unpaid' | 'unverified'; count: number; amount: number; due_on: string | null; link: string } | null
+}
+
+export interface ObligationCompany {
+  id: number
+  name: string
+  ic: string | null
+  can_edit: boolean
+  watch_from: string | null
+  agendas: Record<string, ObligationSummary>
+}
+
+export interface ObligationOverview {
+  today: string
+  soon_days: number
+  codes: string[]
+  companies: ObligationCompany[]
 }
 
 export interface AgendaBoard {
@@ -107,6 +137,9 @@ export interface AgendaAutoSetupResult {
 export const portfolioAgendasApi = {
   overview: (year: number, month: number | null) =>
     api.get<AgendaBoard>('/portfolio/agendas', { params: { year, ...(month !== null ? { month } : {}) } }).then(r => r.data),
+  obligations: () => api.get<ObligationOverview>('/portfolio/obligations').then(r => r.data),
+  saveWatchFrom: (watchFrom: string | null, companyIds: number[]) =>
+    api.put<{ companies: number }>('/portfolio/obligations/watch-from', { watch_from: watchFrom, company_ids: companyIds }).then(r => r.data),
   saveRule: (companyId: number, agendaCode: string, input: AgendaRule) =>
     api.put(`/portfolio/agendas/${companyId}/${agendaCode}/rule`, input),
   savePeriod: (companyId: number, agendaCode: string, input: AgendaPeriodUpdate) =>

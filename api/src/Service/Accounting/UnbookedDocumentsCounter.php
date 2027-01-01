@@ -61,6 +61,53 @@ final class UnbookedDocumentsCounter
     }
 
     /**
+     * {@see breakdown()} pro víc firem naráz (přehled firem kanceláře): faktury jedním dotazem
+     * pro všechny, bankovní pohyby po firmách.
+     *
+     * @param list<int> $supplierIds
+     * @return array<int, list<array{key:string, count:int, link:string}>>
+     */
+    public function breakdownFor(array $supplierIds): array
+    {
+        if ($supplierIds === []) {
+            return [];
+        }
+        $issued = $this->countBySupplier('invoices', "invoice_type IN ('" . implode("','", PostingService::POSTABLE_ISSUED_INVOICE_TYPES) . "')
+                AND NOT " . NothingToPostSql::issued('invoices'), $supplierIds);
+        $received = $this->countBySupplier('purchase_invoices', "COALESCE(document_kind, 'invoice') <> 'advance'", $supplierIds);
+        $bank = new BankPostingSuggestionRepository($this->db);
+        $out = [];
+        foreach ($supplierIds as $id) {
+            foreach ([
+                ['invoices', $issued[$id] ?? 0, self::LINK_INVOICES],
+                ['purchase_invoices', $received[$id] ?? 0, self::LINK_PURCHASE_INVOICES],
+                ['bank', $bank->unpostedCount($id), self::LINK_BANK],
+            ] as [$key, $count, $link]) {
+                if ($count > 0) {
+                    $out[$id][] = ['key' => $key, 'count' => $count, 'link' => $link];
+                }
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * @param list<int> $supplierIds
+     * @return array<int,int>
+     */
+    private function countBySupplier(string $table, string $condition, array $supplierIds): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT supplier_id, COUNT(*) FROM {$table}
+              WHERE supplier_id IN (" . implode(',', array_fill(0, count($supplierIds), '?')) . ")
+                AND booked_at IS NULL AND status NOT IN ('draft', 'cancelled') AND {$condition}
+              GROUP BY supplier_id"
+        );
+        $stmt->execute($supplierIds);
+        return array_map('intval', $stmt->fetchAll(\PDO::FETCH_KEY_PAIR));
+    }
+
+    /**
      * @param list<array{key:string, count:int, link:string}> $breakdown
      */
     public static function totalOf(array $breakdown): int
