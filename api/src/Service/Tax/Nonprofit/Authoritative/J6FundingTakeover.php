@@ -481,7 +481,8 @@ final readonly class J6FundingTakeover
             }
             if ($claim['origin'] !== 'manual' || $claim['claimed_cents'] === 0) continue;
             // Ruční částka platí za doklad a účet; u dokladu s více skupinami oprav nejde poznat, ke které patří. Stornovaný zápis
-            // dokladu, který je zaúčtovaný znovu, už náklad nemá a nerozhoduje.
+            // dokladu, který je zaúčtovaný znovu, už náklad nemá a nerozhoduje. Dva platné zápisy jiného dokladu než faktury databáze
+            // nepřipouští (`uq_je_supplier_active_source`), zastavení je proto jen pojistka.
             $groups = $live ?: $groups;
             if (count($groups) !== 1) $stop($source, ['reason' => 'manual_split', 'code' => $claim['account_code'], 'cents' => $claim['claimed_cents']]);
             else $net[$source][array_key_first($groups)][$account] = $claim['claimed_cents'];

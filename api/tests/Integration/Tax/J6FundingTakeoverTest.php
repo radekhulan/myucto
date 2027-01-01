@@ -18,6 +18,7 @@ use MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter;
 use MyInvoice\Service\Accounting\Allocation\JointAllocationPreviewService;
 use MyInvoice\Service\Accounting\Allocation\JointAllocationService;
 use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Service\Anonymization\DatabaseCloner;
 use MyInvoice\Service\Nonprofit\Capital\CapitalService;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PreviewCache;
@@ -607,8 +608,11 @@ final class J6FundingTakeoverTest extends TestCase
         $older = $this->grant($source, 5000, '2025-07-02', false);
         $this->confirmed($this->plan([$source]));
         $this->assign($source, $older);
-        $plan = $this->plan([$source]);
+        $this->plan([$source]);
+        // Nový koncept přebírá vazby potvrzeného posouzení, samy by kotvu držely.
+        $this->patch('funding-links', [], [['source_id' => 'line:' . $later, 'cost_id' => 'line:' . $cost]]);
         self::assertSame(['pools' => [], 'links' => []], $this->stored());
+        $plan = $this->compute([$source]);
         self::assertSame($later, $plan['sources'][0]['anchor']);
         $this->assertLinks([$cost => 1000000], $plan);
     }
@@ -650,40 +654,51 @@ final class J6FundingTakeoverTest extends TestCase
         self::assertSame([[], []], [$plan['sources'][0]['links'], $plan['pools']]);
     }
 
-    /**
-     * Ruční částka dokladu s více zápisy: po stornu a novém zaúčtování patří novému zápisu, dva platné zápisy rozdělit nejde. Druhý zápis
-     * téhož dokladu bez storna vzniká jen převodem dat, aplikace sama ho nezaúčtuje.
-     */
-    #[\PHPUnit\Framework\Attributes\TestWith([true])]
-    #[\PHPUnit\Framework\Attributes\TestWith([false])]
-    public function testManualAmountOfDocumentWithMoreEntries(bool $reversed): void
+    /** Ruční částka pokladního dokladu po stornu a novém zaúčtování patří novému zápisu. */
+    public function testManualAmountFollowsRepostedDocument(): void
     {
         [$old] = $this->post([['518', 1000, 'A']], 5000001, type: 'cash');
-        if ($reversed) $this->reverse($old);
-        [$new] = $this->post([['518', 800, 'A']], $reversed ? 5000001 : 5000002, '2025-09-02', 'cash');
-        if (!$reversed) $this->pdo->exec("UPDATE journal_entries e JOIN journal_entry_lines l ON l.entry_id=e.id SET e.source_id=5000001 WHERE l.id={$new}");
-        $total = $reversed ? 80000 : 180000;
+        $this->reverse($old);
+        [$new] = $this->post([['518', 800, 'A']], 5000001, '2025-09-02', 'cash');
         $source = $this->source();
-        $this->work()->saveException($this->supplier, $this->period, $source, ['line_id' => $new, 'unresolved_cents' => 0, 'seen_claimed_cents' => $total, 'seen_action_cents' => $total,
+        $this->work()->saveException($this->supplier, $this->period, $source, ['line_id' => $new, 'unresolved_cents' => 0, 'seen_claimed_cents' => 80000, 'seen_action_cents' => 80000,
             'amount_cents' => 50000, 'action_cents' => null, 'reason' => 'Synthetic reason', 'expected_version' => null], $this->actor);
         $this->grant($source, 2000);
-        $plan = $this->plan([$source]);
-        if ($reversed) $this->assertLinks([$new => 50000], $plan);
-        else self::assertSame([['reason' => 'manual_split', 'code' => '518', 'cents' => 50000]], $plan['sources'][0]['blocks']);
+        $this->assertLinks([$new => 50000], $this->plan([$source]));
     }
 
-    /** Zápis čeká na rozpracovanou změnu v Grantech z druhého spojení a po jejím potvrzení starý náhled odmítne. */
+    /**
+     * Zápis čeká na rozpracovanou změnu v Grantech z druhého spojení a po jejím potvrzení starý náhled odmítne. Běží ve vlastní kopii
+     * databáze: potvrzená data J6 už smazat nejdou.
+     */
     public function testWriteWaitsForChangeInGrants(): void
     {
-        [$source] = $this->example(30000);
-        $this->grant($source, 60000);
-        $plan = $this->plan([$source]);
-        $before = [$this->stored(), $this->revision()];
-        $this->pdo->commit();
-        $other = Connection::withoutSharedTestConnection(static fn (): \Psr\Container\ContainerInterface => \MyInvoice\Bootstrap::buildContainer());
-        $writer = Connection::withoutSharedTestConnection(static fn (): PDO => $other->get(Connection::class)->pdo());
+        $this->pdo->rollBack();
+        $source = (string) $this->pdo->query('SELECT DATABASE()')->fetchColumn();
+        $schema = 'myucto_j6_takeover_' . bin2hex(random_bytes(5)) . '_test';
+        $environment = [getenv('MYINVOICE_DB_NAME'), $_ENV['MYINVOICE_DB_NAME'] ?? null, $_SERVER['MYINVOICE_DB_NAME'] ?? null];
+        $cloner = new DatabaseCloner($this->pdo);
+        $original = [$this->fixture, $this->pdo];
+        $writer = null;
         try {
+            $plan = $cloner->plan($source);
+            $cloner->copyTables($plan, $schema, static function (): void {});
+            $cloner->finalize($plan, $schema);
+            putenv('MYINVOICE_DB_NAME=' . $schema);
+            $_ENV['MYINVOICE_DB_NAME'] = $_SERVER['MYINVOICE_DB_NAME'] = $schema;
+            [$other, $writer] = Connection::withoutSharedTestConnection(function (): array {
+                $this->setUp();
+                $other = \MyInvoice\Bootstrap::buildContainer();
+                return [$other, $other->get(Connection::class)->pdo()];
+            });
+            self::assertSame([$schema, $schema], [$this->pdo->query('SELECT DATABASE()')->fetchColumn(), $writer->query('SELECT DATABASE()')->fetchColumn()]);
             self::assertNotSame($this->pdo->query('SELECT CONNECTION_ID()')->fetchColumn(), $writer->query('SELECT CONNECTION_ID()')->fetchColumn());
+
+            [$source] = $this->example(30000);
+            $this->grant($source, 60000);
+            $plan = $this->plan([$source]);
+            $before = [$this->stored(), $this->revision()];
+            $this->pdo->commit();
             $writer->beginTransaction();
             $this->share($source, '50', $other->get(FundingWorkService::class));
             $this->pdo->exec('SET SESSION innodb_lock_wait_timeout=1');
@@ -698,30 +713,35 @@ final class J6FundingTakeoverTest extends TestCase
             $this->assertRefused([409, 'nonprofit_tax_funding_takeover_changed'], $this->takeover($plan));
             self::assertSame($before, [$this->stored(), $this->revision()]);
         } finally {
-            if ($writer->inTransaction()) $writer->rollBack();
+            if ($writer?->inTransaction()) $writer->rollBack();
             if ($this->pdo->inTransaction()) $this->pdo->rollBack();
-            $this->pdo->exec('SET SESSION innodb_lock_wait_timeout=50');
-            $this->pdo->prepare('DELETE FROM journal_entries WHERE supplier_id=?')->execute([$this->supplier]);
-            \MyInvoice\Tests\Support\SupplierCascadeCleanup::delete($this->pdo, $this->supplier);
+            [$this->fixture, $this->pdo] = $original;
+            putenv($environment[0] === false ? 'MYINVOICE_DB_NAME' : 'MYINVOICE_DB_NAME=' . $environment[0]);
+            foreach ([1 => &$_ENV, 2 => &$_SERVER] as $index => &$values) {
+                if ($environment[$index] === null) unset($values['MYINVOICE_DB_NAME']);
+                else $values['MYINVOICE_DB_NAME'] = $environment[$index];
+            }
+            unset($values);
+            DatabaseCloner::dropDatabase($this->pdo, $schema);
         }
     }
 
     /** Zdroje s ruční částkou nesmí přidávat dotaz za každý z nich. */
     public function testQueriesDoNotGrowWithSources(): void
     {
-        $counts = [];
         $sources = [];
+        while (count($sources) < 20) {
+            [$cost] = $this->post([['518', 1000]], $this->purchase());
+            $sources[] = $source = $this->source(['conditions' => ['action' => [['type_id' => $this->action['type'], 'value_id' => $this->action['B']]], 'funded' => []]]);
+            $this->work()->saveException($this->supplier, $this->period, $source, ['line_id' => $cost, 'unresolved_cents' => 0, 'seen_claimed_cents' => 0, 'seen_action_cents' => 0,
+                'amount_cents' => 50000, 'action_cents' => null, 'reason' => 'Synthetic reason', 'expected_version' => null], $this->actor);
+            $this->grant($source, 500);
+        }
+        $this->plan($sources);
+        $counts = [];
         foreach ([2, 20] as $size) {
-            while (count($sources) < $size) {
-                [$cost] = $this->post([['518', 1000]], $this->purchase());
-                $sources[] = $source = $this->source(['conditions' => ['action' => [['type_id' => $this->action['type'], 'value_id' => $this->action['B']]], 'funded' => []]]);
-                $this->work()->saveException($this->supplier, $this->period, $source, ['line_id' => $cost, 'unresolved_cents' => 0, 'seen_claimed_cents' => 0, 'seen_action_cents' => 0,
-                    'amount_cents' => 50000, 'action_cents' => null, 'reason' => 'Synthetic reason', 'expected_version' => null], $this->actor);
-                $this->grant($source, 500);
-            }
-            $this->plan($sources);
             $before = $this->questions();
-            self::assertCount($size, $this->compute($sources)['sources']);
+            self::assertSame(array_fill(0, $size, 'ready'), array_column($this->compute(array_slice($sources, 0, $size))['sources'], 'state'));
             $counts[] = $this->questions() - $before;
         }
         self::assertLessThanOrEqual($counts[0] + 10, $counts[1]);

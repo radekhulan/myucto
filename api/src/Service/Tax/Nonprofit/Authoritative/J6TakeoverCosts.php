@@ -18,12 +18,18 @@ final readonly class J6TakeoverCosts
      * @param array<int,int> $modules krytí mimo J6 bez přímého; to má strop dokladu zvlášť
      */
     public function __construct(private CostCorrections $corrections, private array $rows, private array $decided, private array $released, private array $outside, private array $modules,
-        /** Složení fondů podle skupiny a činnosti: faktura o stovkách řádků by ho jinak počítala pro každý řádek znovu. */
-        private \ArrayObject $pools = new \ArrayObject()) {}
+        /** Složení fondů podle skupiny a činnosti a opravy řádku: faktura o stovkách řádků by je jinak počítala pro každý řádek znovu. */
+        private \ArrayObject $pools = new \ArrayObject(), private \ArrayObject $states = new \ArrayObject()) {}
+
+    /** @return array<string,mixed> {@see CostCorrections::of()}, za řádek jen jednou */
+    private function state(int $line): array
+    {
+        return $this->states[$line] ??= $this->corrections->of($line);
+    }
 
     public function group(int $line): ?string
     {
-        return $this->corrections->of($line)['group'];
+        return $this->state($line)['group'];
     }
 
     public function amount(int $line): int
@@ -41,7 +47,7 @@ final readonly class J6TakeoverCosts
     public function valid(int $line): bool
     {
         if ($this->amount($line) <= 0 || $this->rows[$line]['kind'] !== 'expense' || $this->corrections->moved($line) || $this->assessed($line) !== [$line]) return false;
-        $state = $this->corrections->of($line);
+        $state = $this->state($line);
         return !$state['reversed'] && !$state['restored'];
     }
 
@@ -100,11 +106,11 @@ final readonly class J6TakeoverCosts
     /** Proč na řádek čerpat nejde, i kdyby se částka vešla. @return ?array<string,mixed> */
     public function unfit(int $line): ?array
     {
-        $blocked = $this->corrections->of($line)['blocked'];
+        $blocked = $this->state($line)['blocked'];
         if ($blocked !== null) return ['reason' => 'cost_blocked', 'code' => $blocked];
         if (!$this->valid($line)) return ['reason' => 'cost_missing'];
         $activity = $this->rows[$line]['activity_kind_id'] ?? null;
-        foreach ($this->corrections->of($line)['required'] as $correction) {
+        foreach ($this->state($line)['required'] as $correction) {
             if (!isset($this->rows[$correction])) return ['reason' => 'correction_missing', 'correction_line_id' => $correction];
             if (($this->rows[$correction]['activity_kind_id'] ?? null) !== $activity) return ['reason' => 'correction_activity', 'allocated' => $this->corrections->fullyAllocated($line)];
         }
@@ -118,7 +124,7 @@ final readonly class J6TakeoverCosts
      */
     public function pool(int $line): ?array
     {
-        $state = $this->corrections->of($line);
+        $state = $this->state($line);
         if ($state['required'] === [] && $state['original'] === null) return null;
         $activity = $this->rows[$line]['activity_kind_id'] ?? null;
         $key = $state['group'] . '|' . $activity;
@@ -126,7 +132,7 @@ final readonly class J6TakeoverCosts
         $costs = array_values(array_filter($this->corrections->limits($state['group'])[0]['costs'],
             fn (int $id): bool => $this->valid($id) && ($this->rows[$id]['activity_kind_id'] ?? null) === $activity));
         $corrections = $state['required'];
-        foreach ($costs as $id) array_push($corrections, ...$this->corrections->of($id)['required']);
+        foreach ($costs as $id) array_push($corrections, ...$this->state($id)['required']);
         $corrections = array_filter($corrections, fn (int $id): bool => ($this->rows[$id]['activity_kind_id'] ?? null) === $activity);
         sort($costs);
         $corrections = array_values(array_unique(array_diff($corrections, $costs)));
@@ -158,7 +164,7 @@ final readonly class J6TakeoverCosts
                 $total = array_sum(array_map(fn (int $id): int => ($uses[$id] ?? 0) + ($this->released[$id] ?? 0) + ($this->outside[$id] ?? 0), $pool));
                 if ($total > $net) $out[$line] = ['reason' => 'document_overcovered', 'cents' => $uses[$line], 'free_cents' => max(0, $net - $total + $uses[$line])];
             }
-            $state = $this->corrections->of($line);
+            $state = $this->state($line);
             if (isset($out[$line]) || !$state['corrected']) continue;
             foreach ($this->corrections->limits($state['group']) as $limit) {
                 $total = $limit['direct_cents'] + array_sum(array_map($use, $limit['costs']));
