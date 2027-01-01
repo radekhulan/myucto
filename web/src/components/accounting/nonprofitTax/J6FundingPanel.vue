@@ -364,7 +364,8 @@ onMounted(() => { void load(null) })
     <template v-else>
     <J6PeriodFundingMissing :supplier-id="supplierId" :period-id="periodId" :draft="draft" :editable="editable" :busy="busy" :reload-token="missingToken"
       @changed="value => emit('changed', value)" @done="load(cursor); emit('stored')" @failed="(value: unknown) => emit('failed', value)" @busy="value => emit('busy', value)" />
-    <J6FundingTakeoverCard v-if="takingOver" :supplier-id="supplierId" :period-id="periodId" :draft="draft" :editable="editable" :busy="busy"
+    <!-- Zapsaná revize, volby i zdroje platí jen pro jeden koncept, jiný dostane novou kartu. -->
+    <J6FundingTakeoverCard v-if="takingOver" :key="`${supplierId}-${periodId}-${draft.id}`" :supplier-id="supplierId" :period-id="periodId" :draft="draft" :editable="editable" :busy="busy"
       @changed="value => emit('changed', value)" @failed="(value: unknown) => emit('failed', value)" @busy="value => emit('busy', value)" @close="takingOver = false" />
     <button v-else-if="editable" type="button" data-test="takeover-open-card" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="busy" @click="takingOver = true">
       <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.download" /></svg>{{ t('nonprofitTaxJ6.takeover.title') }}
