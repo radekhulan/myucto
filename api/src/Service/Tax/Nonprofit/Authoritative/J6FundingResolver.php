@@ -204,9 +204,7 @@ final readonly class J6FundingResolver
                     FROM {funding_link_eval} l JOIN {sources} src ON src.source_id=l.source_anchor GROUP BY l.cost_id) e
                 JOIN {sources} s ON s.source_id=e.cost_id
                 LEFT JOIN {resolved_capital} k ON k.cost_id=e.cost_id
-                LEFT JOIN (SELECT CAST(CONCAT('line:',JSON_VALUE(r.row_json,'$.fund_release.cost_line_id')) AS CHAR(160) CHARACTER SET ascii) COLLATE ascii_bin AS cost_id,
-                        SUM(r.amount_cents) AS drawn_cents FROM {sources} r
-                    WHERE r.current_row=1 AND r.kind='revenue' AND JSON_VALUE(r.row_json,'$.fund_release.mode')='capital' GROUP BY 1) m ON m.cost_id=e.cost_id) c
+                LEFT JOIN (" . self::capitalDrawnSql() . ") m ON m.cost_id=e.cost_id) c
             WHERE c.drawn_cents<=c.amount_cents AND c.funded_cents-c.overlap_cents>c.left_cents-LEAST(c.deductible_cents,c.left_cents)
             ORDER BY c.source_id LIMIT 1", [], 'source_id');
         foreach ($short as $cost) {
@@ -214,6 +212,14 @@ final readonly class J6FundingResolver
             throw NonprofitTaxAssessmentException::fundingOverlapShort((string) $cost['source_id'], (int) $cost['overlap_cents'],
                 (int) $cost['funded_cents'] - $left + min((int) $cost['deductible_cents'], $left), (int) $cost['amount_cents'] - $left);
         }
+    }
+
+    /** Čerpání modulu fondů na náklady po odečtení storen, bez ohledu na režim zdroje: cost_id, drawn_cents. */
+    public static function capitalDrawnSql(): string
+    {
+        return "SELECT CAST(CONCAT('line:',JSON_VALUE(r.row_json,'$.fund_release.cost_line_id')) AS CHAR(160) CHARACTER SET ascii) COLLATE ascii_bin AS cost_id,
+                SUM(r.amount_cents) AS drawn_cents FROM {sources} r
+            WHERE r.current_row=1 AND r.kind='revenue' AND JSON_VALUE(r.row_json,'$.fund_release.mode')='capital' GROUP BY 1";
     }
 
     public function resolveActivities(): int

@@ -126,7 +126,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         [$cost, $credit] = $this->ledger($original, $grant);
         $allowed = [$credit => -$deductible];
         if ($way === 'shared') {
-            $this->confirm([[$this->grant, $cost, $drawn]], [[$cost, $credit]], $allowed);
+            $this->confirmEarlier([[$this->grant, $cost, $drawn]], [[$cost, $credit]], $allowed);
         } elseif ($way === 'other') {
             $this->post('602', '50.00');
             $this->confirm([[$this->grant, $cost, 10000]], [[$this->post('518', '50.00'), $credit]], $allowed);
@@ -149,7 +149,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         [$cost, $credit] = $this->ledger(10000);
         $this->post('602', '50.00');
         $other = $this->post('518', '50.00');
-        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
         self::assertSame([1000, [], [$credit], true], [$this->taxBase(), $this->reasons(), $this->pooled(), $this->check()['can_finalize']]);
         $text = implode(' ', array_column($this->check()['checks'], null, 'key')['cost_corrections_review']['value']['issues']);
         foreach (['čerpání doplňte podle skutečnosti', 'základ daně se nemění', 'čerpání neměňte'] as $part) self::assertStringContainsString($part, $text);
@@ -196,7 +196,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         self::assertSame([1000, [$credit => NonprofitDppoCorrectionCheck::LOWERED], false], [$this->taxBase(), $this->reasons(), $this->check()['can_finalize']]);
         $this->assertFinalizationStopped();
 
-        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
         self::assertSame([1000, [], [$credit], true], [$this->taxBase(), $this->reasons(), $this->pooled(), $this->check()['can_finalize']]);
         // Neuznaná oprava ve vlastním fondu vedle čerpání loňské dotace: výsledek klesne právě o opravu.
         $line = 'line:' . $credit;
@@ -208,10 +208,10 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
     public function testPoolFilledByOneGrantWhileAnotherRemains(): void
     {
         [$cost, $credit] = $this->ledger(10000, '70.00');
-        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
         self::assertSame([], $this->pooled());
         $this->otherGrants = [$this->post('602', '50.00')];
-        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
         self::assertSame([[], [$credit], true], [$this->reasons(), $this->pooled(), $this->check()['can_finalize']]);
     }
 
@@ -219,7 +219,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
     public function testFundModuleReducesDeductiblePartAndCeiling(): void
     {
         [$cost, $credit] = $this->ledger(10000);
-        $this->confirm([[$this->grant, $cost, 5000]], [[$cost, $credit]], [$credit => -3000]);
+        $this->confirmEarlier([[$this->grant, $cost, 5000]], [[$cost, $credit]], [$credit => -3000]);
         self::assertSame([], $this->pooled());
         $assessment = $this->nonprofit()['assessment'];
         $rows = array_column($assessment['result']['rows'], null, 'id');
@@ -240,7 +240,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
     public function testFundModuleReleaseIsNotRemainingSource(): void
     {
         [$cost, $credit] = $this->ledger(10000, '70.00');
-        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
         $assessment = $this->nonprofit()['assessment'];
         $rows = array_column($assessment['result']['rows'], null, 'id');
         $rows['line:0'] = ['kind' => 'revenue', 'amount_cents' => 1000, 'decision' => ['title' => 'gift'], 'classification' => ['regime' => 'exempt'],
@@ -250,10 +250,11 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         self::assertFalse((new \ReflectionMethod($check, 'restrictingRemainder'))->invoke($check, $revision, $rows));
     }
 
-    /** Oprava neuznaného nákladu ve společném fondu: neuznatelná část už čerpání nepokryje a J6 posouzení odmítne. */
+    /** Oprava neuznaného nákladu ve společném fondu: neuznatelná část už čerpání nepokryje a J6 posouzení odmítlo i podle dřívějších pravidel. */
     public function testNonDeductibleCorrectionPooledWithFundedCostIsRefused(): void
     {
         [$cost, $credit] = $this->ledger(0);
+        $this->calculator->earlierRules = true;
         [$status, $body] = $this->assess([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => 0]);
         self::assertSame([422, 'nonprofit_tax_facts_incomplete'], [$status, $body['error']['code']]);
     }
@@ -877,7 +878,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
     public function testPoolOfNonDeductibleFundedCostPasses(): void
     {
         [$cost, $credit] = $this->ledger(10000);
-        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$cost => 0, $credit => -3000]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$cost => 0, $credit => -3000]);
         self::assertSame([1030, []], [$this->taxBase(), $this->reasons()]);
         self::assertSame('final', $this->finalize($this->draft())['return']['status']);
     }
@@ -886,7 +887,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
     public function testMistakeInPoolOfNonDeductibleFundedCostIsStopped(): void
     {
         [$cost, $credit] = $this->ledger(10000, '70.00');
-        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$cost => 0, $credit => 0]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$cost => 0, $credit => 0]);
         self::assertSame([1000, [$credit => NonprofitDppoCorrectionCheck::LOWERED]], [$this->taxBase(), $this->reasons()]);
         $this->assertFinalizationStopped();
     }
@@ -895,7 +896,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
     public function testDrawingRoundedToCrownsIsLimitedByThePool(): void
     {
         [$cost, $credit] = $this->ledger(10000);
-        $this->confirm([[$this->grant, $cost, 6950]], [[$cost, $credit]], [$credit => -3000]);
+        $this->confirmEarlier([[$this->grant, $cost, 6950]], [[$cost, $credit]], [$credit => -3000]);
         self::assertSame([[], [$credit]], [$this->reasons(), $this->pooled()]);
     }
 
@@ -905,7 +906,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         [$cost, $credit] = $this->ledger(10000);
         $gift = $this->post('602', '20.00');
         $this->taxedGifts = [$gift => 'separate_taxable_income'];
-        $this->confirm([[$this->grant, $cost, 5000], [$gift, $cost, 2000]], [[$cost, $credit]], [$credit => -3000]);
+        $this->confirmEarlier([[$this->grant, $cost, 5000], [$gift, $cost, 2000]], [[$cost, $credit]], [$credit => -3000]);
         self::assertSame([[], [$credit], true], [$this->reasons(), $this->pooled(), $this->check()['can_finalize']]);
     }
 
@@ -913,7 +914,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
     public function testPoolFundedByGiftInAnnualTestWarns(): void
     {
         [$cost, $credit, $gift] = $this->giftInAnnualTest();
-        $this->confirm([[$gift, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
+        $this->confirmEarlier([[$gift, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
         self::assertSame([[], [$credit], true], [$this->reasons(), $this->pooled(), $this->check()['can_finalize']]);
     }
 
@@ -921,7 +922,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
     public function testGiftInAnnualTestOnNonDeductibleCostPasses(): void
     {
         [$cost, $credit, $gift] = $this->giftInAnnualTest();
-        $this->confirm([[$gift, $cost, 7000]], [[$cost, $credit]], [$cost => 0, $credit => -3000]);
+        $this->confirmEarlier([[$gift, $cost, 7000]], [[$cost, $credit]], [$cost => 0, $credit => -3000]);
         self::assertSame([[], true], [$this->reasons(), $this->check()['can_finalize']]);
     }
 
@@ -930,12 +931,12 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
     public function testPartlyDeductibleFundedCostWarns(string $grant): void
     {
         [$cost, $credit] = $this->ledger(10000, $grant);
-        $this->confirm([[$this->grant, $cost, 7000, 5000]], [[$cost, $credit]], [$cost => 6000, $credit => -3000]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000, 5000]], [[$cost, $credit]], [$cost => 6000, $credit => -3000]);
         self::assertSame([[], [$credit]], [$this->reasons(), $this->pooled()]);
         // Kryje-li čerpání celou uznatelnou část, vyšší čerpání už nic nezmění.
-        $this->confirm([[$this->grant, $cost, 7000, 6000]], [[$cost, $credit]], [$cost => 6000, $credit => -3000]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000, 6000]], [[$cost, $credit]], [$cost => 6000, $credit => -3000]);
         self::assertSame([], $this->pooled());
-        $this->confirm([[$this->grant, $cost, 7000, 5000]], [[$cost, $credit]], [$cost => 6000, $credit => -3000]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000, 5000]], [[$cost, $credit]], [$cost => 6000, $credit => -3000]);
         self::assertSame('final', $this->finalize($this->draft())['return']['status']);
     }
 
@@ -950,7 +951,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
     {
         [$cost, $credit] = $this->ledger(10000);
         $this->nonbusiness = [$cost, $credit, $this->post('518', '300.00')];
-        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
         self::assertSame([[], [], true], [$this->reasons(), $this->pooled(), $this->check()['can_finalize']]);
     }
 
@@ -962,11 +963,11 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $cost = $this->post('518', '100.00', source: $current = $this->purchase());
         $note = $this->post('518', '-30.00', source: $this->purchase($current));
         $credit = $this->post('518', '-20.00', source: $this->purchase($invoice));
-        $this->confirm([[$this->grant, $cost, 5000]], [[$cost, $note, $credit]]);
+        $this->confirmEarlier([[$this->grant, $cost, 5000]], [[$cost, $note, $credit]]);
         self::assertSame([[$credit], true], [$this->pooled(), $this->check()['can_finalize']]);
         // Dva hrazené náklady v jednom fondu, z toho jeden neuznaný.
         $other = $this->post('518', '50.00');
-        $this->confirm([[$this->grant, $cost, 7000], [$this->grant, $other, 3000]], [[$cost, $note, $other, $credit]], [$other => 0]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000], [$this->grant, $other, 3000]], [[$cost, $note, $other, $credit]], [$other => 0]);
         self::assertSame([1020, [$credit], true], [$this->taxBase(), $this->pooled(), $this->check()['can_finalize']]);
     }
 
@@ -975,7 +976,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
     {
         [$cost, $credit] = $this->ledger(10000, '150.00');
         $other = $this->post('518', '50.00');
-        $this->confirm([[$this->grant, $cost, 7000], [$this->grant, $other, 5000]], [[$cost, $other, $credit]]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000], [$this->grant, $other, 5000]], [[$cost, $other, $credit]]);
         self::assertSame([[$credit], true], [$this->pooled(), $this->check()['can_finalize']]);
     }
 
@@ -1032,7 +1033,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         [$cost, $other] = [$this->post('518', '100.00'), $this->post('518', '50.00')];
         $credit = $this->post('518', '-30.00', source: $this->purchase($first));
         $wrong = $this->post('518', '-30.00', source: $this->purchase($second));
-        $this->confirm([[$this->grant, $cost, 7000, 5000]], [[$cost, $credit], [$other, $wrong]], [$cost => 6000, $wrong => 0]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000, 5000]], [[$cost, $credit], [$other, $wrong]], [$cost => 6000, $wrong => 0]);
         self::assertSame([[$wrong], [$credit]], array_map(fn (string $key): array => array_column(array_column($this->check()['checks'], null, 'key')[$key]['value']['items'], 'line_id'), ['cost_corrections', 'cost_corrections_review']));
         self::assertSame([[$wrong => NonprofitDppoCorrectionCheck::LOWERED], [$credit]], [$this->reasons(), $this->pooled()]);
         $this->assertFinalizationStopped();
@@ -1048,7 +1049,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $loss = $this->post('518', '300.00');
         foreach ([0, 1] as $outside) {
             $this->nonbusiness = [$costs[$outside], $credits[$outside], $loss];
-            $this->confirm([[$this->grant, $costs[0], 7000], [$this->grant, $costs[1], 7000]], [[$costs[0], $credits[0]], [$costs[1], $credits[1]]]);
+            $this->confirmEarlier([[$this->grant, $costs[0], 7000], [$this->grant, $costs[1], 7000]], [[$costs[0], $credits[0]], [$costs[1], $credits[1]]]);
             self::assertSame([[$credits[1 - $outside]], true], [$this->pooled(), $this->check()['can_finalize']]);
         }
     }
@@ -1058,7 +1059,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
     {
         [$cost, $credit] = $this->ledger(10000);
         $this->exemptGift = true;
-        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
         self::assertSame([[], [$credit], true], [$this->reasons(), $this->pooled(), $this->check()['can_finalize']]);
     }
 
@@ -1090,7 +1091,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         [, $credit] = $this->ledger(10000);
         $this->account('648', 'revenue');
         [$cost] = $this->postLines([['518', '100.00'], ['648', '40.00']]);
-        $this->confirm([[$this->grant, $cost, 3000]], [[$cost, $credit]], [$credit => -3000]);
+        $this->confirmEarlier([[$this->grant, $cost, 3000]], [[$cost, $credit]], [$credit => -3000]);
         self::assertSame([[], [$credit], true], [$this->reasons(), $this->pooled(), $this->check()['can_finalize']]);
     }
 
@@ -1105,10 +1106,10 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $pools = [[$costs[0], $credits[0]], [$costs[1], $credits[1]]];
         // Na neuznaném nákladu vyšší čerpání nic nemění.
         foreach ([0, 1] as $excluded) {
-            $this->confirm($funding, $pools, [$costs[$excluded] => 0]);
+            $this->confirmEarlier($funding, $pools, [$costs[$excluded] => 0]);
             self::assertSame([[$credits[1 - $excluded]], true], [$this->pooled(), $this->check()['can_finalize']]);
         }
-        $this->confirm($funding, $pools);
+        $this->confirmEarlier($funding, $pools);
         self::assertSame([$credits, true], [$this->pooled(), $this->check()['can_finalize']]);
     }
 
@@ -1120,10 +1121,10 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $this->taxedGifts = [$gift => 'separate_taxable_income'];
         $cost = $this->post('518', '100.00');
         $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
-        $this->confirm([[$gift, $cost, 7000]], [[$cost, $credit]]);
+        $this->confirmEarlier([[$gift, $cost, 7000]], [[$cost, $credit]]);
         self::assertSame([[], []], [$this->reasons(), $this->pooled()]);
         $this->grant = $this->post('602', '50.00');
-        $this->confirm([[$gift, $cost, 7000]], [[$cost, $credit]]);
+        $this->confirmEarlier([[$gift, $cost, 7000]], [[$cost, $credit]]);
         self::assertSame([[], [$credit], true], [$this->reasons(), $this->pooled(), $this->check()['can_finalize']]);
     }
 
@@ -1138,10 +1139,10 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $wrong = $this->post('518', '-30.00', source: $this->purchase($second));
         $this->nonbusiness = [$mission = $this->post('518', '110.00'), $wrong];
         $pools = [[$cost, $credit], [$mission, $wrong]];
-        $this->confirm([[$gift, $cost, 7000]], $pools, [$wrong => -3000]);
+        $this->confirmEarlier([[$gift, $cost, 7000]], $pools, [$wrong => -3000]);
         self::assertSame([$wrong => NonprofitDppoCorrectionCheck::LOWERED], $this->reasons());
         $this->assertFinalizationStopped();
-        $this->confirm([[$gift, $cost, 7000]], $pools, [$wrong => 0]);
+        $this->confirmEarlier([[$gift, $cost, 7000]], $pools, [$wrong => 0]);
         self::assertSame([[], [$credit], true], [$this->reasons(), $this->pooled(), $this->check()['can_finalize']]);
     }
 
@@ -1153,7 +1154,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $this->account('648', 'revenue');
         [$cost] = $this->postLines([['518', '100.00'], ['648', '40.00']]);
         $this->reverse($cost, $this->postLines([['518', '-100.00'], ['648', '-40.00']], '2026-08-01')[0]);
-        $this->confirm([[$this->grant, $cost, 3000]], [[$cost, $credit]], [$credit => -3000]);
+        $this->confirmEarlier([[$this->grant, $cost, 3000]], [[$cost, $credit]], [$credit => -3000]);
         self::assertSame([[], [$credit]], [$this->reasons(), $this->pooled()]);
     }
 
@@ -1193,7 +1194,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
             $this->taxedGifts = [$source => 'separate_taxable_income'];
             $this->grant = 0;
         }
-        $this->confirm([[$source, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
+        $this->confirmEarlier([[$source, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
         $assessment = $this->nonprofit()['assessment'];
         $rows = array_column($assessment['result']['rows'], null, 'id');
         unset($rows['line:' . $source]);
@@ -1236,25 +1237,20 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         $this->grant = $this->post('602', '70.00');
         $cost = $this->post('518', '100.00');
         $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
-        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000]], [[$cost, $credit]]);
         self::assertSame([[], [], true], [$this->reasons(), $this->pooled(), $this->check()['can_finalize']]);
     }
 
-    /** Hrazený náklad je v činnosti jediný, opravu není kam přesunout: i náhradní postup z hlášky jde potvrdit. */
+    /** Hrazený náklad je v činnosti jediný: oprava jde podle hlášky do fondu jen z oprav a čerpání zůstane. */
     public function testAdviceWithoutAnotherCostCanBeFollowed(): void
     {
         [$cost, $credit] = $this->ledger(0, '70.00');
-        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000]], [[$cost, $credit]], [$credit => -3000]);
         self::assertSame([$credit => NonprofitDppoCorrectionCheck::DIFFERENT], $this->reasons());
         $item = array_column($this->check()['checks'], null, 'key')['cost_corrections_review']['value']['items'][0];
-        self::assertStringContainsString('zrušte u hrazeného nákladu vazbu na dotaci nebo dar (fond nákladů ponechte)', $item['issue']);
-        $this->confirm([], [[$cost, $credit]], [$cost => 3000, $credit => 0]);
+        self::assertStringContainsString('přesuňte ji nejdřív do samostatného fondu nákladů', $item['issue']);
+        $this->confirm([[$this->grant, $cost, 7000]], [[$credit]], [$credit => 0]);
         self::assertSame([970, [], []], [$this->taxBase(), $this->reasons(), $this->pooled()]);
-        // Postup platí, i když v posouzení zůstane jiný hrazený náklad.
-        $this->otherGrants = [$second = $this->post('602', '40.00')];
-        $funded = $this->post('518', '40.00');
-        $this->confirm([[$second, $funded, 4000]], [[$cost, $credit]], [$cost => 3000, $credit => 0]);
-        self::assertSame([970, []], [$this->taxBase(), $this->reasons()]);
         self::assertSame('final', $this->finalize($this->draft())['return']['status']);
     }
 
@@ -1580,7 +1576,7 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         [$cost, $credit] = $this->ledger(10000);
         $other = $this->post('518', '50.00', source: $invoice = $this->purchase());
         $second = $this->post('518', '-50.00', source: $this->purchase($invoice));
-        $this->confirm([[$this->grant, $cost, 7000]], [[$cost, $credit], [$other, $second]], [$credit => -3000, $other => 0, $second => -5000]);
+        $this->confirmEarlier([[$this->grant, $cost, 7000]], [[$cost, $credit], [$other, $second]], [$credit => -3000, $other => 0, $second => -5000]);
         self::assertSame([[$second => NonprofitDppoCorrectionCheck::DIFFERENT], [$credit], true], [$this->reasons(), $this->pooled(), $this->check()['can_finalize']]);
     }
 

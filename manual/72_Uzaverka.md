@@ -1345,6 +1345,8 @@ Je-li u částečně uznatelného nákladu zadaná 0, zdroj náklady krátí a m
 2. Do doložení uveďte původní náklady a z čeho byly zaplacené. Fond tvrdí, že na ně letos nečerpáte.
 3. Uložte fond a v části **Členové** přidejte další záporné řádky téže činnosti. Pro každou činnost založte vlastní fond, kladný náklad do něj nepatří.
 
+Oprava, kterou vazba v účetnictví přiřazuje jen k nákladu z jiného období, musí být ve fondu jen z oprav nebo ve fondu, na který se nečerpá. Ve fondu hrazeného nákladu ji náhled odmítne, protože by snížila náklad, ke kterému nepatří.
+
 Na fond jen z oprav čerpat nejde. Do základu daně vstupují opravy svou uznatelnou částí, nastavte ji podle původního nákladu. Příklad: dotace hradí letošní náklad 100 Kč a dorazil dobropis 30 Kč k loňskému nákladu, který byl celý uznaný a z dotace se neplatil. Dobropis ve fondu jen z oprav s uznatelnou částí −30 Kč zvýší základ daně o 30 Kč. Zaplatila-li loňský náklad celý dotace, je uznatelná část dobropisu 0 Kč a základ se nezmění.
 
 Navázaný dobropis nebo storno letošního nákladu, na který čerpáte nebo který je krytý v modulu fondů či přímo v zápisu, potvrzení ve fondu bez tohoto nákladu odmítne. U opravy bez vazby (ruční zápis, dobropis bez původní faktury) program nepozná, ke kterému nákladu patří. Patří-li ve skutečnosti k nákladu hrazenému letos z dotace nebo daru, vyjde základ daně nesprávně, nižší i vyšší. Náhled proto vypíše všechny řádky fondů jen z oprav a také opravy bez vazby ve fondech s nákladem, na který se nečerpá. Stejný seznam je v PDF a XLSX posouzení v části **Opravy bez čerpání**. Před potvrzením ho projděte.

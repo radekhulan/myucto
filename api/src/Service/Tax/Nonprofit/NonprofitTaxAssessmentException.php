@@ -26,6 +26,7 @@ final class NonprofitTaxAssessmentException extends \RuntimeException
 
     public const MSG_CAPITAL_REVERSAL = 'Řízené storno čerpání z modulu fondů musí mít stejný právní titul, daňové zařazení i skupinu činnosti jako čerpání, které ruší. Rušené čerpání má stejnou částku i náklad jako storno. Upravte rozhodnutí storna nebo čerpání, aby se shodovala.';
 
+    private const MSG_EARLIER_CORRECTION = 'Oprava ve fondu patří podle vazby v účetnictví k nákladu z jiného období, ale na tento fond se letos čerpá. Snížila by letošní náklad, ke kterému nepatří. Přesuňte ji do fondu nákladů jen ze záporných řádků téže činnosti a doložte, že na původní náklad letos nečerpáte.';
     private const MSG_UNLINKED_COST = 'Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování. Patří-li záporný řádek k nákladu, na který letos čerpáte, přidejte ho do fondu s tímto nákladem. Jinak založte fond nákladů jen ze záporných řádků téže činnosti a doložte, že na původní náklad letos nečerpáte.';
 
     public function __construct(
@@ -45,6 +46,12 @@ final class NonprofitTaxAssessmentException extends \RuntimeException
         return new self('nonprofit_tax_review_required', $expense ? self::MSG_UNLINKED_COST
             : 'Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování. Přidejte vratku do fondu s původním řádkem.',
             sourceId: $sourceId);
+    }
+
+    /** Oprava nákladu jiného období ve fondu, na který se čerpá. */
+    public static function earlierCorrectionInFundedPool(string $sourceId): self
+    {
+        return new self('nonprofit_tax_review_required', self::MSG_EARLIER_CORRECTION, sourceId: $sourceId);
     }
 
     public static function capitalReversalMismatch(string $sourceId): self

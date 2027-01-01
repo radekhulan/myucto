@@ -10,6 +10,8 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AuthoritativeSourceProvider;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationHeader;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationReceipt;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationSink;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CostCorrectionGuard;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CostOrigins;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ExternalSortQueue;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6FundingNoticeSink;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegacyProjectionSink;
@@ -27,10 +29,11 @@ final class J6AuthoritativeCalculator
     /**
      * @param bool $newAssessment zadání nového posouzení (náhled a potvrzení): navíc ověří vstup podle {@see J6FundingResolver::assertOverlapInput()},
      *     {@see J6FundingResolver::assertResolvedOverlap()} a {@see J6FundingResolver::assertCapitalReversals()}.
+     *     Opravy nákladů, na které se čerpá, posoudí {@see J6CostCorrectionGuard} podle původu `$origins`.
      *     Přepočet uloženého posouzení ho nepoužije, mohlo vzniknout dřív, než pravidlo platilo. Výsledek na něm nezávisí.
      */
     public function calculate(J6AuthoritativeSourceProvider $sources, J6AssessmentDecisionProvider $decisions, J6CalculationSink $sink,
-        ?string $expectedPreviewHash = null, bool $newAssessment = false): J6CalculationReceipt
+        ?string $expectedPreviewHash = null, bool $newAssessment = false, ?J6CostOrigins $origins = null): J6CalculationReceipt
     {
         $queues = [];
         $working = new J6WorkingStore($this->db->pdo());
@@ -357,7 +360,11 @@ final class J6AuthoritativeCalculator
 
                 $resolver->deferCapitalReleases($capitalReleases);
                 $resolver->prepare($hasFunding);
-                if ($newAssessment && $hasFunding) $resolver->assertOverlapInput();
+                $corrections = new J6CostCorrectionGuard($working, $origins);
+                if ($newAssessment && $hasFunding) {
+                    $corrections->assertNoEarlierCorrections();
+                    $resolver->assertOverlapInput();
+                }
                 $groupCount = $resolver->resolveActivities();
                 if ($newAssessment && $hasFunding) $resolver->assertResolvedOverlap();
                 $lateFunded = [];
@@ -737,7 +744,7 @@ final class J6AuthoritativeCalculator
             'external_adjustment_cents' => 0, 'dppo_supported' => false];
     }
 
-    public function calculateLegacyArray(array $snapshot, array $assessment, bool $newAssessment = false): array
+    public function calculateLegacyArray(array $snapshot, array $assessment, bool $newAssessment = false, ?J6CostOrigins $origins = null): array
     {
         NonprofitTaxRules::assessment($assessment);
         $sources = new LegacyArrayJ6SourceProvider($snapshot);
@@ -760,7 +767,7 @@ final class J6AuthoritativeCalculator
         }
         $sink = new LegacyArrayJ6CalculationSink($assessment, $sourceOrder,
             array_values(array_unique($groupOrder)), array_values(array_unique($poolOrder)));
-        $this->calculate($sources, $decisions, $sink, newAssessment: $newAssessment);
+        $this->calculate($sources, $decisions, $sink, newAssessment: $newAssessment, origins: $origins);
         return $sink->result();
     }
 

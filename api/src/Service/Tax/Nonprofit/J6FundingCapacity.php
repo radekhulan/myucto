@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 namespace MyInvoice\Service\Tax\Nonprofit;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CostOrigins;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6JournalCostOrigins;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\NonprofitTaxAssessmentRepository;
@@ -161,9 +163,11 @@ final class J6FundingCapacity
                         default=>'Financovat jde jen náklad z přijaté faktury nebo účtenky. Tento náklad je zaúčtovaný z jiného druhu dokladu, nebo jeho doklad už neexistuje.',
                     },409,null,$id);
                     $missing=array_values(array_diff($state['required'],array_keys($pooled)));
-                    if($missing===[]&&$state['original']!==null&&array_intersect($state['original'],array_keys($pooled))===[]){
-                        $missing=array_values(array_filter($state['original'],$corrections->current(...)));
-                        if($missing===[])throw new NonprofitTaxAssessmentException('nonprofit_tax_funding_native_credit_note','Náklad je na dobropisu k faktuře, která v tomto období nemá nákladový řádek, takže k němu do fondu nákladů není co přidat. Financování na něj zrušte.',409,null,$id);
+                    if($state['original']!==null&&array_intersect($state['original'],array_keys($pooled))===[]){
+                        $originals=array_values(array_filter($state['original'],$corrections->current(...)));
+                        if($missing===[])$missing=$originals;
+                        // Přidat zbytek dobropisu by nepomohlo: fond s opravou nákladu jiného období, na který se čerpá, odmítne výpočet.
+                        if($originals===[])throw new NonprofitTaxAssessmentException('nonprofit_tax_funding_native_credit_note','Náklad je na dobropisu k faktuře, která v tomto období nemá nákladový řádek, takže k němu do fondu nákladů není co přidat. Financování na něj zrušte.',409,null,$id);
                     }
                     if($missing!==[])$this->missingCorrection($supplier,$id,$missing,$corrections->fullyAllocated($line),
                         fn():bool=>array_any(array_keys($byCost),static fn(string $costId):bool=>isset($rows[$costId]['line_id'])&&$corrections->of((int)$rows[$costId]['line_id'])['group']===$state['group']));
@@ -331,6 +335,11 @@ final class J6FundingCapacity
             foreach($this->funding->links($row,[],['line:'.$line]) as $link)$total=bcadd($total,(string)$link['amount_cents'],0);
         }
         return $total;
+    }
+    /** Původ oprav pro kontrolu nového posouzení; potvrzení čte vazby zamykajícím čtením. */
+    public function origins(int $supplier,int $period,bool $lock):J6CostOrigins
+    {
+        return new J6JournalCostOrigins($this->db,$supplier,$this->sources->period($supplier,$period),$lock);
     }
     /** Opravy všech kladných nákladů ve fondech revize, zamykajícím čtením. */
     private function corrections(int $supplier,int $period,array $facts):CostCorrections

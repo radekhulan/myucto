@@ -134,6 +134,13 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         self::assertSame($listed, $this->warnings($outcome));
         self::assertSame([[$this->documentLabel($credit), 'Synthetic corrected cost', '518', '2025-08-01', bcdiv((string) -$amount, '100', 2), bcdiv((string) -$deductible, '100', 2), 'Jen z oprav']], $this->documentRows($outcome[1]['assessment_id']));
 
+        // Ve fondu hrazeného nákladu smí být jen oprava, která podle vazby nepatří jinému období. Kontroluje to už náhled.
+        if ($origin === 'prior') {
+            [$status, $refused] = $this->confirm([$cost => 1], [[$cost, $credit]], refused: true);
+            self::assertSame([422, 'nonprofit_tax_review_required', 'line:' . $credit], [$status, $refused['error']['code'], $refused['error']['source_id']]);
+            self::assertStringContainsString('k nákladu z jiného období', $refused['error']['message']);
+        }
+
         // Fond s nehrazeným nákladem dá týž základ a vypíše opravu, jen když ji k původnímu nákladu nic neváže.
         $other = $origin === 'current' ? $original : $this->post('518', '50.00');
         $outcome = $this->confirm([$cost => 10000], [[$other, $credit]]);
@@ -502,8 +509,8 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $second = $this->post('518', '80.00', source: $invoice);
         $foreign = $this->post('518', '100.00');
 
-        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$second => 5001], [[$second, $storno, $foreign]]));
-        $this->assertOutcome(null, $this->confirm([$second => 5000], [[$second, $storno, $foreign]]));
+        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$second => 5001], [[$second, $foreign], [$storno]]));
+        $this->assertOutcome(null, $this->confirm([$second => 5000], [[$second, $foreign], [$storno]]));
     }
 
     /** Storno jedné dvojice jednoduchého zápisu: totéž pravidlo pro dvojici, ostatní dvojice zápisu jde financovat samostatně. */
@@ -655,7 +662,7 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         [$credit, $fee] = $this->postLines([['518', '-30.00'], ['518', '1.00']], source: $this->purchase($invoice));
         $foreign = $this->post('518', '100.00');
 
-        $outcome = $this->confirm([$fee => 100], [[$foreign, $credit, $fee]]);
+        $outcome = $this->confirm([$fee => 100], [[$foreign, $fee], [$credit]]);
         $this->assertOutcome(self::NOT_POOLED, $outcome);
         self::assertStringContainsString('v tomto období nemá nákladový řádek', $outcome[1]['error']['message']);
     }
@@ -768,8 +775,8 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $foreign = $this->post('518', '100.00');
 
         // Faktura po opravách stojí 110 (140 − 30 − 40 + 40), loni z ní bylo 90 kryto.
-        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$second => 2001], [[$second, $storno, $foreign]]));
-        $this->assertOutcome(null, $this->confirm([$second => 2000], [[$second, $storno, $foreign]]));
+        $this->assertOutcome(self::OVERCOVERED, $this->confirm([$second => 2001], [[$second, $foreign], [$storno]]));
+        $this->assertOutcome(null, $this->confirm([$second => 2000], [[$second, $foreign], [$storno]]));
 
         // Opačné pořadí: nové potvrzení dřívějšího roku nesmí s letošním čerpáním překročit totéž.
         [$this->period, $this->grant] = [$previous, $earlierGrant];
@@ -796,7 +803,7 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $second = $this->post('518', '40.00');
         $this->adopt($invoice, $second);
         $foreign = $this->post('518', '100.00');
-        $pool = [[$second, $restored, $storno, $foreign]];
+        $pool = [[$second, $restored, $foreign], [$storno]];
 
         $this->assertOutcome(null, $this->confirm([$restored => 3000, $second => 4000], $pool));
     }
@@ -945,7 +952,7 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $replacement = $this->post('518', '40.00');
         $this->adopt($invoice, $replacement);
         $foreign = $this->post('518', '100.00');
-        $pool = [[$replacement, $storno, ...$this->cancellationLines($main), $foreign]];
+        $pool = [[$replacement, ...$this->cancellationLines($main), $foreign], [$storno]];
 
         $this->assertCeiling($this->confirm([$replacement => 2001], $pool));
         $this->assertOutcome(null, $this->confirm([$replacement => 2000], $pool));
@@ -1037,7 +1044,7 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
             self::assertSame(['line:' . $storno], array_column($outcome[2]['warnings'][0]['rows'] ?? [], 'source_id'));
         }, 'later' => function () use ($current, $grant, $second, $storno, $main, $foreign): void {
             [$this->period, $this->grant] = [$current, $grant];
-            $this->assertOutcome(null, $this->confirm([$second => 10000], [[$second, $storno, ...$this->cancellationLines($main), $foreign]]));
+            $this->assertOutcome(null, $this->confirm([$second => 10000], [[$second, ...$this->cancellationLines($main), $foreign], [$storno]]));
         }];
 
         foreach ($laterFirst ? ['later', 'earlier'] : ['earlier', 'later'] as $step) $steps[$step]();
@@ -1129,7 +1136,7 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $this->adopt($invoice, $replacement);
         $credit = $this->post('518', '-50.00', source: $this->purchase($invoice));
         $foreign = $this->post('518', '100.00');
-        $pool = [[$replacement, $credit, $storno, $foreign]];
+        $pool = [[$replacement, $credit, $foreign], [$storno]];
 
         $this->assertCeiling($this->confirm([$replacement => 1], $pool));
         $this->assertOutcome(null, $this->confirm([$foreign => 5000], $pool));
@@ -1165,7 +1172,7 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $this->adopt($invoice, $second);
         $foreign = $this->post('518', '100.00');
 
-        $this->assertOutcome(null, $this->confirm([$second => 8000], [[$second, $storno, $foreign]]));
+        $this->assertOutcome(null, $this->confirm([$second => 8000], [[$second, $foreign], [$storno]]));
     }
 
     /** Dobropis přeúčtovaný dvojicí z výnosu na náklad se pozná podle nové dvojice a do fondu ho dát jde. */
