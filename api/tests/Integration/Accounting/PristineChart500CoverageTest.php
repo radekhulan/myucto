@@ -13,7 +13,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * Výměna nedotčené osnovy 500 smí proběhnout jen tehdy, když ví o každém místě,
  * které na osnovu firmy odkazuje. Nový cizí klíč na chart_of_accounts nebo nový
- * sloupec s kódem účtu musí do seznamů v {@see PristineChart500}.
+ * sloupec s kódem účtu nebo se začátky čísel účtů musí do seznamů v {@see PristineChart500}.
  */
 #[Group('integration')]
 final class PristineChart500CoverageTest extends TestCase
@@ -65,6 +65,20 @@ final class PristineChart500CoverageTest extends TestCase
         $missing = [];
         foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as [$table, $column]) {
             if (!in_array($table . '.' . $column, $known, true)) $missing[] = $table . '.' . $column;
+        }
+        self::assertSame([], $missing);
+    }
+
+    public function testEveryAccountPrefixColumnIsChecked(): void
+    {
+        $rows = $this->db->pdo()->query(
+            "SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME LIKE '%account\\_prefixes'"
+        )->fetchAll(\PDO::FETCH_NUM);
+        self::assertNotEmpty($rows);
+        $missing = [];
+        foreach ($rows as [$table, $column]) {
+            if (!in_array($column, PristineChart500::ACCOUNT_PREFIX_REFERENCES[$table] ?? [], true)) $missing[] = $table . '.' . $column;
         }
         self::assertSame([], $missing);
     }
