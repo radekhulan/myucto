@@ -624,7 +624,7 @@ final class FundingDimensionExamplesTest extends TestCase
         [$invoice, $entry, [$line]] = $this->bill([['518', 1000, ['A']]]);
         $source = $this->grant();
         $this->note($invoice, [['518', -300]]);
-        $save = fn(int $seen): array => $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line, 'amount_cents' => 70000, 'unresolved_cents' => $seen], $this->actor);
+        $save = fn(int $seen): array => $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line, 'amount_cents' => 70000, 'unresolved_cents' => $seen, 'seen_claimed_cents' => 100000, 'seen_action_cents' => 100000], $this->actor);
         $this->expectError(fn() => $save(0), 'funding_work_version_conflict', ['unresolved_cents' => 30000]);
         $save(30000);
         self::assertSame([700, 700, 0], $this->state($source));
@@ -861,7 +861,7 @@ final class FundingDimensionExamplesTest extends TestCase
         [$invoice, , [$line]] = $this->bill([['518', 1000, ['A']]]);
         $this->note($invoice, [['518', -300]]);
         $source = $this->grant(['A']);
-        $this->expectError(fn() => $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line, 'amount_cents' => 50000, 'reason' => 'Synthetic', 'expected_version' => null], $this->actor), 'funding_work_version_conflict', ['unresolved_cents' => 30000]);
+        $this->expectError(fn() => $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line, 'amount_cents' => 50000, 'seen_claimed_cents' => 100000, 'seen_action_cents' => 100000, 'reason' => 'Synthetic', 'expected_version' => null], $this->actor), 'funding_work_version_conflict', ['unresolved_cents' => 30000]);
         self::assertSame([1000, 1000, 300], $this->state($source));
     }
 

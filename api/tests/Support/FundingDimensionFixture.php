@@ -395,8 +395,11 @@ trait FundingDimensionFixture
         $q->execute([$line]);
         $claims = $this->claims();
         $key = array_first($claims->keys([(int) $q->fetchColumn()]));
-        $seen = $claims->documentsOf([$key])[$key]['unresolved'][$source] ?? 0;
-        return $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line, 'unresolved_cents' => $seen, 'amount_cents' => (int) round($amount * 100), 'action_cents' => $action === null ? null : (int) round($action * 100), 'reason' => $reason, 'expected_version' => $version], $this->actor);
+        $document = $claims->documentsOf([$key])[$key] ?? null;
+        $q = $this->pdo->prepare('SELECT account_id FROM journal_entry_lines WHERE id = ?');
+        $q->execute([$line]);
+        $row = $document['accounts'][(int) $q->fetchColumn()]['sources'][$source] ?? null;
+        return $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line, 'unresolved_cents' => $document['unresolved'][$source] ?? 0, 'seen_claimed_cents' => $row['claimed_cents'] ?? 0, 'seen_action_cents' => $row['action_cents'] ?? 0, 'amount_cents' => (int) round($amount * 100), 'action_cents' => $action === null ? null : (int) round($action * 100), 'reason' => $reason, 'expected_version' => $version], $this->actor);
     }
 
     /** Důvody zdroje s částkou v Kč. @return array<string,float|int> */

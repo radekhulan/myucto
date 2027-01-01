@@ -370,14 +370,14 @@ final class FundingWorkService
     }
 
     /**
-     * Podklady okna ruční částky, stejné, jaké ověří uložení: co zdroj z dokladu a účtu hradí, kolik nejvýš smí a kolik je k dořešení.
+     * Podklady okna ruční částky, stejné, jaké ověří uložení: co zdroj z dokladu a účtu hradí, jaké má náklady akce, kolik nejvýš smí a kolik je k dořešení.
      *
-     * @param array<string,mixed> $document @param array<string,mixed> $group @return array{claimed_cents:int,available_cents:int,unresolved_cents:int,exception:?array<string,mixed>}
+     * @param array<string,mixed> $document @param array<string,mixed> $group @return array{claimed_cents:int,action_cents:int,available_cents:int,unresolved_cents:int,exception:?array<string,mixed>}
      */
     private static function manualState(array $document, array $group, int $sourceId): array
     {
         $row = $group['sources'][$sourceId] ?? null;
-        return ['claimed_cents' => $row['claimed_cents'] ?? 0, 'available_cents' => max(0, $group['available'][$sourceId] ?? 0), 'unresolved_cents' => $document['unresolved'][$sourceId] ?? 0, 'exception' => $row['exception'] ?? null];
+        return ['claimed_cents' => $row['claimed_cents'] ?? 0, 'action_cents' => $row['action_cents'] ?? 0, 'available_cents' => max(0, $group['available'][$sourceId] ?? 0), 'unresolved_cents' => $document['unresolved'][$sourceId] ?? 0, 'exception' => $row['exception'] ?? null];
     }
 
     // ---------------------------------------------------------------- zdroj
@@ -970,7 +970,7 @@ final class FundingWorkService
      * dokud se to nezmění, je to vyřízené. Zdroj s podílem musí u takového dokladu zadat i náklady akce, jinak by se podíl
      * počítal z nejisté částky.
      *
-     * @param array<string,mixed> $input document_key a account_id, nebo line_id; amount_cents, action_cents (null = vypočtené), unresolved_cents (co uživatel viděl, u dokladu k dořešení povinné), reason, expected_version (null = nová)
+     * @param array<string,mixed> $input document_key a account_id, nebo line_id; amount_cents, action_cents (null = vypočtené), unresolved_cents (co uživatel viděl, u dokladu k dořešení povinné), seen_claimed_cents a seen_action_cents (hrazené a náklady akce, které uživatel viděl, povinné), reason, expected_version (null = nová)
      */
     public function saveException(int $supplier, int $period, int $sourceId, array $input, int $actor): array
     {
@@ -987,9 +987,11 @@ final class FundingWorkService
             [$document, $group, $row] = self::group($dimension, $sourceId, $key, $account);
             $existing = $row['exception'] ?? null;
             $unresolved = $document['unresolved'][$sourceId] ?? 0;
-            if (($existing['row_version'] ?? 0) !== ($version ?? 0) || ($seen ?? 0) !== $unresolved) {
+            $current = self::manualState($document, $group, $sourceId);
+            // I bez změny ruční částky mohla jiná dimenze na dokladu změnit, co zdroj hradí; uložení by to tiše přepsalo.
+            if (($existing['row_version'] ?? 0) !== ($version ?? 0) || ($seen ?? 0) !== $unresolved || [$input['seen_claimed_cents'], $input['seen_action_cents']] !== [$current['claimed_cents'], $current['action_cents']]) {
                 // Doklad nemusí být na stránce, kterou má uživatel načtenou, proto odpověď nese aktuální podklady.
-                throw new FundingWorkException('funding_work_version_conflict', 'Doklad se mezitím změnil. Načtěte aktuální stav.', 409, ['unresolved_cents' => $unresolved, 'current' => self::manualState($document, $group, $sourceId)]);
+                throw new FundingWorkException('funding_work_version_conflict', 'Doklad se mezitím změnil. Načtěte aktuální stav.', 409, ['unresolved_cents' => $unresolved, 'current' => $current]);
             }
             if ($existing !== null && [$existing['amount_cents'], $existing['action_cents'], $existing['unresolved_cents'], $existing['reason']] === [$amount, $action, $unresolved, $reason]) return;
             if (!$dimension->eligible($sourceId, $group['code'])) throw new FundingWorkException('funding_work_account_not_eligible', 'Účet ' . $group['code'] . ' nepatří mezi způsobilé účty zdroje. Má-li ho zdroj hradit, upravte účty v nastavení zdroje.', 422, ['account_code' => $group['code']]);
@@ -1032,12 +1034,13 @@ final class FundingWorkService
     /** @param array<string,mixed> $input @return array{0:int,1:?string,2:?int} částka, důvod, očekávaná verze */
     private static function exceptionInput(array $input): array
     {
-        if (array_diff(array_keys($input), ['document_key', 'account_id', 'line_id', 'amount_cents', 'action_cents', 'unresolved_cents', 'reason', 'expected_version']) !== []) self::invalid('Neznámé pole ruční částky.');
+        if (array_diff(array_keys($input), ['document_key', 'account_id', 'line_id', 'amount_cents', 'action_cents', 'unresolved_cents', 'seen_claimed_cents', 'seen_action_cents', 'reason', 'expected_version']) !== []) self::invalid('Neznámé pole ruční částky.');
         $amount = $input['amount_cents'] ?? null;
         if (!is_int($amount) || $amount < 0 || $amount > self::MAX_CENTS) self::invalid('Částka nesmí být záporná a zadává se v haléřích.');
         $action = $input['action_cents'] ?? null;
         if ($action !== null && (!is_int($action) || $action < $amount || $action > self::MAX_CENTS)) self::invalid('Náklady akce se zadávají v haléřích a nesmí být nižší než částka hrazená ze zdroje.');
         if (isset($input['unresolved_cents']) && !is_int($input['unresolved_cents'])) self::invalid('Neplatná částka k dořešení.');
+        if (!is_int($input['seen_claimed_cents'] ?? null) || !is_int($input['seen_action_cents'] ?? null)) self::invalid('Chybí dosavadní částka hrazená ze zdroje a náklady akce, ze kterých ruční částka vychází.');
         $reason = $input['reason'] ?? '';
         if (!is_string($reason) || mb_strlen($reason) > 500) self::invalid('Důvod je příliš dlouhý (nejvýše 500 znaků).');
         $version = $input['expected_version'] ?? null;

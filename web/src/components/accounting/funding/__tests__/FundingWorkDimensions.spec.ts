@@ -215,7 +215,7 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(save()).toBeUndefined()
   api.saveManual.mockRejectedValueOnce(failure('funding_work_capacity_exceeded', { capacity_cents: 70000 })).mockResolvedValueOnce(quick())
   await click(w, 'save')
-  expect(api.saveManual.mock.calls[0]![3]).toEqual({ document_key: 'purchase_invoice:5', account_id: 3, amount_cents: 0, action_cents: 0, unresolved_cents: 30000, reason: 'Synthetic reason', expected_version: null })
+  expect(api.saveManual.mock.calls[0]![3]).toEqual({ document_key: 'purchase_invoice:5', account_id: 3, amount_cents: 0, action_cents: 0, unresolved_cents: 30000, seen_claimed_cents: 50000, seen_action_cents: 80000, reason: 'Synthetic reason', expected_version: null })
   expect(w.get('[data-field="manual-max"]').text()).toContain('700,00')
   await click(w, 'save')
   expect(w.find('[role="dialog"]').exists()).toBe(false)
@@ -231,7 +231,7 @@ describe('Funding source with costs from dimensions (#403)', () => {
 
  it('adds the free part of an offered line to what the source already pays and takes the current state from a conflict', async () => {
   const w = await opened([])
-  const manual = { claimed_cents: 100000, available_cents: 150000, unresolved_cents: 200, exception: null }
+  const manual = { claimed_cents: 100000, action_cents: 100000, available_cents: 150000, unresolved_cents: 200, exception: null }
   api.costCandidates.mockResolvedValue({ rows: [{ ...line(99), amount_cents: 50000, capacity_cents: 50000, manual }], more: false, next: null, searched_to: null })
   await click(w, 'add-costs'); await click(w, 'pick-line')
   expect((w.get('[data-field="amount"]').element as HTMLInputElement).value).toBe('1500.00')
@@ -242,6 +242,44 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(api.saveManual.mock.calls[0]![3]).toMatchObject({ line_id: 99, unresolved_cents: 200, expected_version: null })
   await click(w, 'save')
   expect(api.saveManual.mock.calls[1]![3]).toMatchObject({ amount_cents: 150000, unresolved_cents: 0, expected_version: 5 })
+ })
+
+ it('a conflict shows its message at once and a later answer does not bring it back after a successful save', async () => {
+  const w = await opened()
+  await w.get('[data-section="work-groups"] [data-action="manual"]').trigger('click')
+  const late = deferred<FundingWorkDetail>()
+  api.detail.mockReturnValueOnce(late.promise).mockResolvedValue(detail())
+  api.saveManual.mockRejectedValueOnce(failure('funding_work_version_conflict', { unresolved_cents: 0, current: { claimed_cents: 40000, action_cents: 40000, available_cents: 45000, unresolved_cents: 0, exception: null } })).mockResolvedValueOnce(detail())
+  await w.get('[data-field="amount"]').setValue('400'); await click(w, 'save')
+  expect(w.get('[data-section="dialog-error"]').text()).toBe(cs.nonprofitFunding.dim.documentChanged)
+  await click(w, 'save')
+  late.resolve(detail()); await flushPromises()
+  expect(w.find('[role="dialog"]').exists()).toBe(false)
+  expect(w.find('[data-section="work-error"]').exists()).toBe(false)
+ })
+
+ it('says why project costs below the paid amount cannot be saved', async () => {
+  const w = await opened()
+  await w.get('[data-section="work-groups"] [data-action="manual"]').trigger('click')
+  await w.get('[data-field="amount"]').setValue('400'); await w.get('[data-field="action-amount"]').setValue('300')
+  expect(w.get('[data-field="action-error"]').text()).toBe(cs.nonprofitFunding.dim.actionTooLow)
+  expect(w.get('[data-action="save"]').attributes('disabled')).toBeDefined()
+ })
+
+ it('refreshes the preview when decisions no longer apply, but not when one of them cannot be carried out', async () => {
+  const w = await opened(); await editing(w)
+  api.preview.mockResolvedValueOnce(preview({ exceptions: [lost(1), lost(2)] }))
+   .mockRejectedValueOnce(failure('funding_work_review_exceptions')).mockResolvedValueOnce(preview({ exceptions: [lost(1), lost(2, { before_cents: 800 })] }))
+  await click(w, 'save'); await click(w, 'remove-all')
+  expect(api.preview).toHaveBeenCalledTimes(3)
+  expect(w.get('[data-section="preview-notice"]').text()).toBe(cs.nonprofitFunding.dim.previewChanged)
+  expect((w.get('[data-exception="1"] [data-decision="remove"]').element as HTMLInputElement).checked).toBe(true)
+  expect(w.get('[data-section="undecided"]').text()).toContain('1')
+  api.preview.mockRejectedValueOnce(failure('funding_work_review_links', { document_key: 'purchase_invoice:5' }))
+  await w.get('[data-exception="2"] [data-decision="remove"]').trigger('change'); await flushPromises()
+  expect(api.preview).toHaveBeenCalledTimes(4)
+  expect(w.find('[data-section="preview-notice"]').exists()).toBe(false)
+  expect(w.get('[data-section="dialog-error"]').text()).toBe('Synthetic funding_work_review_links')
  })
 
  it('asks before an edited window is thrown away, an untouched one closes at once', async () => {
@@ -307,7 +345,7 @@ describe('Funding source with costs from dimensions (#403)', () => {
   await w.get('[data-section="work-groups"] [data-action="manual"]').trigger('click')
   await w.get('[data-field="amount"]').setValue('123')
   api.detail.mockResolvedValue(detail([group({ net_cents: 45000, unresolved_cents: 500, exception: { id: 3, amount_cents: 100, action_cents: null, unresolved_cents: 0, reason: null, row_version: 2 } })]))
-  api.saveManual.mockRejectedValueOnce(failure('funding_work_version_conflict', { unresolved_cents: 500, current: { claimed_cents: 45000, available_cents: 45000, unresolved_cents: 500, exception: { id: 3, amount_cents: 100, action_cents: null, unresolved_cents: 0, reason: null, row_version: 2 } } })).mockResolvedValueOnce(quick())
+  api.saveManual.mockRejectedValueOnce(failure('funding_work_version_conflict', { unresolved_cents: 500, current: { claimed_cents: 45000, action_cents: 45000, available_cents: 45000, unresolved_cents: 500, exception: { id: 3, amount_cents: 100, action_cents: null, unresolved_cents: 0, reason: null, row_version: 2 } } })).mockResolvedValueOnce(quick())
   await click(w, 'save')
   expect((w.get('[data-field="amount"]').element as HTMLInputElement).value).toBe('123')
   expect(w.get('[data-section="dialog-error"]').text()).toBe(cs.nonprofitFunding.dim.documentChanged)

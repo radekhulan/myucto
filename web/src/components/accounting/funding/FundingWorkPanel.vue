@@ -50,7 +50,7 @@ const card = 'rounded-lg border border-neutral-200 bg-surface shadow-sm'
 const cardTitle = 'px-5 pb-2 pt-4 text-sm font-semibold uppercase tracking-wide text-neutral-500'
 const th = 'whitespace-nowrap px-4 py-2 text-left font-medium'
 const thRight = 'whitespace-nowrap px-4 py-2 text-right font-medium'
-interface ApiFailure { code?: string; message?: string; unresolved_cents?: number; capacity_cents?: number; current?: FundingWorkManualState }
+interface ApiFailure { code?: string; message?: string; unresolved_cents?: number; capacity_cents?: number; current?: FundingWorkManualState; document_key?: string }
 /** Poslední chyba serveru i s údaji, podle kterých se dialog rozhoduje dál. */
 let failure: ApiFailure = {}
 function message(e: unknown) {
@@ -255,7 +255,7 @@ async function saveSource() {
 }
 
 // Náhled změny: server spočítá dopad, uloží se až potvrzení stejného výsledku.
-const preview = ref<FundingWorkPreview | null>(null), previewing = ref(false), previewNotice = ref(''), decisions = ref<Record<string, FundingDecision>>({}), previewedWith = ref('')
+const preview = ref<FundingWorkPreview | null>(null), previewing = ref(false), refreshing = ref(false), previewNotice = ref(''), decisions = ref<Record<string, FundingDecision>>({}), previewedWith = ref('')
 let previewRun = 0
 const decisionKey = (d: Record<string, FundingDecision>) => JSON.stringify(Object.entries(d).sort(([a], [b]) => a.localeCompare(b)))
 const wanted = (p: FundingWorkPreview) => [...p.links.filter(l => l.review_reason).map(l => `l${l.allocation_id}`), ...p.exceptions.map(x => `x${x.exception_id}`)]
@@ -290,14 +290,16 @@ async function staleSource() { const keep = t('nonprofitFunding.work.stale'); re
 async function decide(next: Record<string, FundingDecision>) {
  decisions.value = next; previewNotice.value = ''
  if (undecided.value || await computePreview()) return
- if (['funding_work_review_links', 'funding_work_review_exceptions'].includes(failure.code || '')) await refreshPreview()
+ if (failure.code === 'funding_work_version_conflict') await staleSource()
+ // Chyba u jednoho dokladu neznamená změnu podkladů: rozhodnutí u něj nejde provést a hláška říká proč.
+ else if (!failure.document_key && ['funding_work_review_links', 'funding_work_review_exceptions'].includes(failure.code || '')) await refreshPreview()
 }
 /** Podklady náhledu se změnily: spočítá se znovu a rozhodnutí zůstanou u řádků, které jsou stejné. */
 async function refreshPreview() {
  const same = (p: FundingWorkPreview | null) => new Map<string, string>([...(p?.links || []).map(l => [`l${l.allocation_id}`, `${l.review_reason}|${l.amount_cents}`] as const), ...(p?.exceptions || []).map(x => [`x${x.exception_id}`, `${x.before_cents}|${x.amount_cents}|${x.keep_blocked}`] as const)])
  const before = same(preview.value), chosen = decisions.value
- decisions.value = {}
- if (!await computePreview()) { if (failure.code === 'funding_work_version_conflict') await staleSource(); return }
+ decisions.value = {}; refreshing.value = true
+ if (!await computePreview().finally(() => { refreshing.value = false })) { if (failure.code === 'funding_work_version_conflict') await staleSource(); return }
  const now = same(preview.value)
  previewNotice.value = t('nonprofitFunding.dim.previewChanged')
  decisions.value = Object.fromEntries(Object.entries(chosen).filter(([k]) => now.has(k) && now.get(k) === before.get(k)))
@@ -312,22 +314,23 @@ async function confirmSource() {
 }
 
 // Ruční částka dokladu u zdroje z dimenzí
-const actionAmount = ref(''), manualOpen = ref(0), manualMax = ref<number | null>(null), manualClaimed = ref(0), manualVersion = ref<number | null>(null)
+const actionAmount = ref(''), manualOpen = ref(0), manualMax = ref<number | null>(null), manualClaimed = ref(0), manualAction = ref(0), manualVersion = ref<number | null>(null)
 const manualCode = computed(() => dialog.value?.kind === 'manual' ? dialog.value.group?.account_code || dialog.value.line?.account_code || '' : '')
 /** Podíl by se bez nákladů akce počítal z nejisté částky. */
 const actionRequired = computed(() => {
  const s = detail.value?.source, prefixes = s?.action_account_prefixes || []
  return !!s && hasShare(s) && manualOpen.value > 0 && (!prefixes.length || prefixes.some(p => manualCode.value.startsWith(p)))
 })
+const actionTooLow = computed(() => { const cents = fundingCentsOrZero(amount.value), action = fundingCentsOrZero(actionAmount.value); return cents !== null && action !== null && action < cents })
 const manualValid = computed(() => {
  const cents = fundingCentsOrZero(amount.value), blank = !actionAmount.value.trim(), action = blank ? null : fundingCentsOrZero(actionAmount.value)
  return cents !== null && (blank ? !actionRequired.value : action !== null && action >= cents) && (cents > 0 || !!note.value.trim())
 })
-function manualBase(now: FundingWorkManualState) { manualOpen.value = now.unresolved_cents; manualMax.value = now.available_cents; manualClaimed.value = now.claimed_cents; manualVersion.value = now.exception?.row_version ?? null }
+function manualBase(now: FundingWorkManualState) { manualOpen.value = now.unresolved_cents; manualMax.value = now.available_cents; manualClaimed.value = now.claimed_cents; manualAction.value = now.action_cents; manualVersion.value = now.exception?.row_version ?? null }
 /** Předvyplní se jen částka, která jde uložit a dosavadní hrazené nesníží; jinak ji musí zadat uživatel. */
 function manualOffer(now: FundingWorkManualState, cents: number) { return now.claimed_cents > now.available_cents ? '' : amountText(Math.min(now.available_cents, Math.max(0, cents))) }
 function openManual(group: FundingWorkGroup) {
- const x = group.exception, now = { claimed_cents: group.claimed_cents, available_cents: Math.max(0, group.net_cents), unresolved_cents: group.unresolved_cents, exception: x }
+ const x = group.exception, now = { claimed_cents: group.claimed_cents, action_cents: group.action_cents, available_cents: Math.max(0, group.net_cents), unresolved_cents: group.unresolved_cents, exception: x }
  manualBase(now)
  amount.value = x ? amountText(x.amount_cents) : manualOffer(now, group.claimed_cents); actionAmount.value = x?.action_cents != null ? amountText(x.action_cents) : ''; note.value = x?.reason || ''
  dialog.value = { kind: 'manual', group, line: null }
@@ -335,7 +338,7 @@ function openManual(group: FundingWorkGroup) {
 /** Ruční částka nahradí všechno, co zdroj z dokladu a účtu hradí, proto se volná část řádku k dosavadní částce přičte. */
 function openManualLine(line: FundingWorkCandidate) {
  stopOffer()
- const now = line.manual || { claimed_cents: 0, available_cents: line.amount_cents, unresolved_cents: 0, exception: null }, x = now.exception
+ const now = line.manual || { claimed_cents: 0, action_cents: 0, available_cents: line.amount_cents, unresolved_cents: 0, exception: null }, x = now.exception
  manualBase(now)
  amount.value = manualOffer(now, Math.max(0, now.claimed_cents) + (line.capacity_cents ?? line.amount_cents)); actionAmount.value = x?.action_cents != null ? amountText(x.action_cents) : ''; note.value = x?.reason || ''
  dialog.value = { kind: 'manual', group: null, line }
@@ -345,19 +348,18 @@ async function saveManual() {
  if (d?.kind !== 'manual' || !source || !manualValid.value) return
  const target = d.group ? { document_key: d.group.document_key, account_id: d.group.account_id } : { line_id: d.line!.id }
  const ok = await run(() => api.saveManual(props.supplier, period.value, source, { ...target, amount_cents: fundingCentsOrZero(amount.value)!, action_cents: actionAmount.value.trim() ? fundingCentsOrZero(actionAmount.value) : null,
-  unresolved_cents: manualOpen.value, reason: note.value.trim() || null, expected_version: manualVersion.value }), data => applied(data, t('nonprofitFunding.work.saved')))
+  unresolved_cents: manualOpen.value, seen_claimed_cents: manualClaimed.value, seen_action_cents: manualAction.value, reason: note.value.trim() || null, expected_version: manualVersion.value }), data => applied(data, t('nonprofitFunding.work.saved')))
  if (ok) return
  if (failure.capacity_cents !== undefined) manualMax.value = failure.capacity_cents
  if (failure.unresolved_cents !== undefined) manualOpen.value = failure.unresolved_cents
  if (failure.code !== 'funding_work_version_conflict') return
  // Doklad se mezitím změnil: okno dostane nové údaje z odpovědi, zadané hodnoty zůstanou.
- const keep = t('nonprofitFunding.dim.documentChanged')
+ error.value = t('nonprofitFunding.dim.documentChanged')
  if (failure.current) manualBase(failure.current)
  if (await loadCosts() && dialog.value === d && d.group) {
   const group = detail.value?.groups?.find(g => g.key === d.group!.key)
   if (group) dialog.value = { kind: 'manual', group, line: null }
  }
- error.value = keep
 }
 async function saveRemoveManual() {
  const d = dialog.value
@@ -751,7 +753,8 @@ defineExpose({ reload })
      <p v-if="previewNotice" role="status" class="text-sm text-warning-700" data-section="preview-notice">{{ previewNotice }}</p>
      <p v-if="previewing" role="status" class="flex items-center gap-2 text-sm text-neutral-500" data-section="preview-loading"><svg class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitFunding.dim.previewing') }}</p>
      <p v-if="preview" class="text-xs text-neutral-500" data-section="preview-time">{{ t('nonprofitFunding.dim.previewMoment') }}</p>
-     <FundingChangePreview v-if="preview" :preview="preview" :decisions="decisions" @decide="decide" />
+     <!-- Při obnově náhledu by nové kliknutí zahodilo dosavadní rozhodnutí. -->
+     <fieldset v-if="preview" :disabled="refreshing"><FundingChangePreview :preview="preview" :decisions="decisions" @decide="decide" /></fieldset>
      <p v-if="undecided" class="text-sm text-warning-700" data-section="undecided">{{ t('nonprofitFunding.dim.undecided', { count: undecided }) }}</p>
     </div>
 
@@ -793,13 +796,14 @@ defineExpose({ reload })
     <template v-else-if="dialog.kind === 'manual'">
      <dl class="grid gap-3 text-sm sm:grid-cols-2" data-section="manual-facts">
       <div class="sm:col-span-2"><dt class="text-neutral-500">{{ t('nonprofitFunding.work.colDocument') }}</dt><dd>{{ dialog.group ? `${formatDate(dialog.group.date)} · ${groupDocument(dialog.group)} · ${dialog.group.account_code}` : lineLabel(dialog.line!) }}</dd></div>
-      <template v-if="dialog.group"><div><dt class="text-neutral-500">{{ t('nonprofitFunding.dim.net') }}</dt><dd class="font-mono tabular-nums">{{ money(dialog.group.net_cents) }}</dd></div><div><dt class="text-neutral-500">{{ t('nonprofitFunding.dim.byDimensions') }}</dt><dd class="font-mono tabular-nums">{{ money(dialog.group.dimension_cents) }}</dd></div></template>
-      <div v-else><dt class="text-neutral-500">{{ t('nonprofitFunding.dim.claimedSoFar') }}</dt><dd class="font-mono tabular-nums" data-field="claimed-so-far">{{ money(manualClaimed) }}</dd></div>
+      <template v-if="dialog.group"><div><dt class="text-neutral-500">{{ t('nonprofitFunding.dim.net') }}</dt><dd class="font-mono tabular-nums">{{ money(manualMax) }}</dd></div><div><dt class="text-neutral-500">{{ t('nonprofitFunding.dim.byDimensions') }}</dt><dd class="font-mono tabular-nums">{{ money(dialog.group.dimension_cents) }}</dd></div></template>
+      <div><dt class="text-neutral-500">{{ t('nonprofitFunding.dim.claimedSoFar') }}</dt><dd class="font-mono tabular-nums" data-field="claimed-so-far">{{ money(manualClaimed) }}</dd></div>
+      <div><dt class="text-neutral-500">{{ t('nonprofitFunding.dim.actionSoFar') }}</dt><dd class="font-mono tabular-nums" data-field="action-so-far">{{ money(manualAction) }}</dd></div>
      </dl>
      <p v-if="manualOpen > 0" class="rounded-lg border border-warning-500/30 bg-warning-50 p-3 text-sm text-warning-700" data-section="manual-unresolved">{{ t('nonprofitFunding.dim.unresolvedHelp', { amount: money(-manualOpen) }) }}</p>
      <div class="grid gap-3 sm:grid-cols-2">
       <label :class="formLabel">{{ t('nonprofitFunding.dim.funded') }}<input v-model="amount" inputmode="decimal" :class="input" data-field="amount" /><span v-if="manualMax !== null" class="text-xs" :class="(fundingCentsOrZero(amount) ?? 0) > manualMax ? 'text-danger-600' : 'text-neutral-500'" data-field="manual-max">{{ t('nonprofitFunding.dim.max', { amount: money(manualMax) }) }}</span></label>
-      <label :class="formLabel">{{ t('nonprofitFunding.dim.action') }}<input v-model="actionAmount" inputmode="decimal" :class="input" :required="actionRequired" data-field="action-amount" /><span class="text-xs" :class="actionRequired ? 'text-warning-700' : 'text-neutral-500'">{{ t(actionRequired ? 'nonprofitFunding.dim.actionRequired' : 'nonprofitFunding.dim.actionOptional') }}</span></label>
+      <label :class="formLabel">{{ t('nonprofitFunding.dim.action') }}<input v-model="actionAmount" inputmode="decimal" :class="input" :required="actionRequired" data-field="action-amount" /><span v-if="actionTooLow" class="text-xs text-danger-600" data-field="action-error">{{ t('nonprofitFunding.dim.actionTooLow') }}</span><span v-else class="text-xs" :class="actionRequired ? 'text-warning-700' : 'text-neutral-500'">{{ t(actionRequired ? 'nonprofitFunding.dim.actionRequired' : 'nonprofitFunding.dim.actionOptional') }}</span></label>
      </div>
      <p v-if="fundingCentsOrZero(amount) === 0" class="text-sm text-neutral-600" data-section="manual-zero">{{ t('nonprofitFunding.dim.zeroHelp') }}</p>
      <label :class="formLabel">{{ t('nonprofitFunding.reason') }}<input v-model="note" :class="input" maxlength="500" data-field="manual-reason" /></label>

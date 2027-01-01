@@ -184,21 +184,29 @@ final class FundingWorkConcurrencyTest extends TestCase
         } catch (FundingWorkException $e) {
             self::assertSame(['funding_work_capacity_exceeded', 0, [$grant]], [$e->errorCode, $e->extra['capacity_cents'], $e->extra['source_ids']]);
         }
-        $workB->saveException($supplier, $period, $grant, ['line_id' => $line, 'amount_cents' => 4000, 'reason' => 'Synthetic', 'expected_version' => null], $actor);
+        // Dvě uložení nad stejným stavem: druhé narazí, i když ruční částka při otevření okna ještě nebyla.
+        $seen = ['line_id' => $line, 'reason' => 'Synthetic', 'expected_version' => null, 'seen_claimed_cents' => 10000, 'seen_action_cents' => 10000];
+        $workB->saveException($supplier, $period, $grant, ['amount_cents' => 4000] + $seen, $actor);
+        try {
+            $workA->saveException($supplier, $period, $grant, ['amount_cents' => 5000] + $seen, $actor);
+            self::fail('Druhé uložení nad starým stavem musí skončit konfliktem.');
+        } catch (FundingWorkException $e) {
+            self::assertSame(['funding_work_version_conflict', 4000, 10000], [$e->errorCode, $e->extra['current']['claimed_cents'], $e->extra['current']['action_cents']]);
+        }
         self::assertSame(4000, $workA->detail($supplier, $period, $grant)['totals']['dimension']['claimed_cents']);
 
         // Přehled, náhled nového i měněného zdroje, detail, souhrny a nabídka počítají náklady bez zámků: druhé spojení mezitím zamkne období i firmu,
         // zaúčtuje ruční zápis účtovací službou a uloží týž i jiný zdroj.
         $journalB = self::container($b)->get(ManualJournalEntryService::class);
         $free = 0;
-        $probe = new class($pdo, function () use ($b, $workB, $journalB, $supplier, $period, $grant, $other, $line, $lines, $actor, &$free): void {
+        $probe = new class($pdo, function () use ($b, $workB, $journalB, $supplier, $period, $grant, $other, $seen, $lines, $actor, &$free): void {
             $second = $b->pdo();
             $second->beginTransaction();
             foreach (['accounting_periods' => $period, 'supplier' => $supplier, 'clients' => (int) $second->query("SELECT provider_id FROM nonprofit_funding_work_sources WHERE id = $grant")->fetchColumn()] as $table => $id) $second->query("SELECT id FROM $table WHERE id = $id FOR UPDATE")->fetchAll();
             $posted = $journalB->post($supplier, [['account_code' => '518', 'side' => 'debit', 'amount' => 10.0], ['account_code' => '221', 'side' => 'credit', 'amount' => 10.0]],
                 ['entry_date' => '2026-05-02', 'description' => 'Synthetic', 'document_no' => null]);
             self::assertNotFalse($second->query("SELECT posted_at FROM journal_entries WHERE id = $posted AND posted_at IS NOT NULL")->fetchColumn());
-            $workB->saveException($supplier, $period, $grant, ['line_id' => $line, 'amount_cents' => 3000, 'reason' => 'Synthetic', 'expected_version' => 1], $actor);
+            $workB->saveException($supplier, $period, $grant, ['amount_cents' => 3000, 'seen_claimed_cents' => 4000, 'expected_version' => 1] + $seen, $actor);
             $workB->allocate($supplier, $period, $other, [['line_id' => $lines[1], 'amount_cents' => 100]], $actor);
             $second->rollBack();
             ++$free;

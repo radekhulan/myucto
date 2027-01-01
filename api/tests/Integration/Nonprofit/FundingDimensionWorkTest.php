@@ -153,7 +153,7 @@ final class FundingDimensionWorkTest extends TestCase
         $source = $this->grant();
         $offer = fn(): array => array_column($this->work->costCandidates($this->supplier, $this->periods[2026], $source, '', 1)['rows'], null, 'id')[$free];
         $row = $offer();
-        self::assertSame([50000, ['claimed_cents' => 100000, 'available_cents' => 150000, 'unresolved_cents' => 0, 'exception' => null]], [$row['capacity_cents'], $row['manual']]);
+        self::assertSame([50000, ['claimed_cents' => 100000, 'action_cents' => 100000, 'available_cents' => 150000, 'unresolved_cents' => 0, 'exception' => null]], [$row['capacity_cents'], $row['manual']]);
         $this->exception($source, $free, ($row['manual']['claimed_cents'] + $row['capacity_cents'] - 10000) / 100);
         self::assertSame(140000, $this->outcome($source)['claimed_cents']);
         $now = $offer()['manual'];
@@ -166,6 +166,28 @@ final class FundingDimensionWorkTest extends TestCase
             self::assertSame(['funding_work_version_conflict', $now], [$e->errorCode, $e->extra['current']]);
         }
         self::assertArrayNotHasKey('manual', array_column($this->work->costCandidates($this->supplier, $this->periods[2026], $this->plain(), '', 1)['rows'], null, 'id')[$free]);
+    }
+
+    /** Změní-li se po otevření okna hrazená částka nebo jen náklady akce, uložení vrátí konflikt a nic nepřepíše. */
+    public function testManualAmountDoesNotOverwriteAmountsTheUserDidNotSee(): void
+    {
+        [, [, $half, $rest]] = $this->post([['518', 1000, ['A', 'S']], ['518', 500, []], ['518', 800, []]], '2026-06-01', ['purchase_invoice', $this->invoice()]);
+        $source = $this->grant(['A'], ['S']);
+        $save = fn(int $amount, array $seen): array => $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $half, 'amount_cents' => $amount, 'reason' => 'Synthetic', ...$seen], $this->actor);
+        $this->expectError(fn() => $save(150000, []), 'funding_work_invalid');
+        $this->expectError(fn() => $save(0, ['seen_claimed_cents' => 100000]), 'funding_work_invalid');
+        $this->expectError(fn() => $save(0, ['seen_claimed_cents' => 100001, 'seen_action_cents' => 100000]), 'funding_work_version_conflict');
+
+        // Jen náklady akce.
+        $this->dimensions($rest, ['A']);
+        $this->expectError(fn() => $save(150000, ['seen_claimed_cents' => 100000, 'seen_action_cents' => 100000]), 'funding_work_version_conflict');
+        // I hrazená částka: 1 500 proti skutečným 1 800.
+        $this->dimensions($rest, ['A', 'S']);
+        foreach ([150000, 0] as $amount) $this->expectError(fn() => $save($amount, ['seen_claimed_cents' => 100000, 'seen_action_cents' => 180000]), 'funding_work_version_conflict');
+        self::assertSame([180000, 180000], [$this->outcome($source)['claimed_cents'], $this->outcome($source)['action_cents']]);
+
+        $save(0, ['seen_claimed_cents' => 180000, 'seen_action_cents' => 180000]);
+        self::assertSame(0, $this->outcome($source)['claimed_cents']);
     }
 
     /** Řádky vyčerpané zdrojem z dimenzí nabídku nezaplní: volný náklad za nimi je vidět na první stránce. */
@@ -636,7 +658,7 @@ final class FundingDimensionWorkTest extends TestCase
     {
         [, [$line]] = $this->post([['518', 100, ['A']]]);
         $source = $this->grant();
-        $body = ['line_id' => $line, 'amount_cents' => 5000, 'reason' => 'Synthetic'];
+        $body = ['line_id' => $line, 'amount_cents' => 5000, 'seen_claimed_cents' => 10000, 'seen_action_cents' => 10000, 'reason' => 'Synthetic'];
         $count = fn(): int => (int) $this->pdo->query("SELECT COUNT(*) FROM nonprofit_funding_work_exceptions WHERE supplier_id = {$this->supplier}")->fetchColumn();
         $action = $this->c->get(FundingWorkAction::class);
         $call = function (string $method, array $body, array $permissions, string $auth = 'session', ?int $supplier = null, array $args = []) use ($action, $source): int {
@@ -660,8 +682,8 @@ final class FundingDimensionWorkTest extends TestCase
         self::assertSame(422, $call('saveException', ['amount_cents' => -1] + $body, ['accounting' => 2]));
         self::assertSame(422, $call('saveException', ['action_cents' => 4999] + $body, ['accounting' => 2]), 'Náklady akce pod hrazenou částkou.');
         self::assertSame(422, $call('saveException', ['later_cents' => 1] + $body, ['accounting' => 2]));
-        self::assertSame(422, $call('saveException', ['document_key' => 'x', 'account_id' => 1, 'amount_cents' => 1], ['accounting' => 2]));
-        self::assertSame(404, $call('saveException', ['document_key' => 'entry:999999999', 'account_id' => 1, 'amount_cents' => 1], ['accounting' => 2]));
+        self::assertSame(422, $call('saveException', ['document_key' => 'x', 'account_id' => 1, 'amount_cents' => 1, 'seen_claimed_cents' => 0, 'seen_action_cents' => 0], ['accounting' => 2]));
+        self::assertSame(404, $call('saveException', ['document_key' => 'entry:999999999', 'account_id' => 1, 'amount_cents' => 1, 'seen_claimed_cents' => 0, 'seen_action_cents' => 0], ['accounting' => 2]));
         self::assertSame(0, $count());
         self::assertSame(200, $call('saveException', $body, ['accounting' => 2]));
         self::assertSame(200, $call('preview', $this->input(), ['accounting' => 2]));
@@ -1063,16 +1085,18 @@ final class FundingDimensionWorkTest extends TestCase
     /** Přehled, dávka i detail čtou z jednoho snímku; uložení po potvrzení náklady nepočítá. */
     public function testReadsUseOneSnapshot(): void
     {
-        $this->post([['518', 100, ['A']]]);
+        [, [$line]] = $this->post([['518', 100, ['A']]]);
         $source = $this->grant();
         $log = new \ArrayObject();
-        $this->withSnapshotLog($log, function () use ($source): void {
+        $this->withSnapshotLog($log, function () use ($source, $line): void {
             $this->work->overview($this->supplier, $this->periods[2026]);
             $this->work->sourceTotals($this->supplier, $this->periods[2026], [$source]);
             $this->detail($source);
             $this->work->costLinks($this->supplier, $this->periods[2026], $source, 10);
+            $this->work->costCandidates($this->supplier, $this->periods[2026], $source, '', 1);
+            $this->work->costLineAllocations($this->supplier, $this->periods[2026], $line);
         });
-        self::assertSame(array_fill(0, 4, 'START TRANSACTION READ ONLY'), array_values(array_filter($log->getArrayCopy(), static fn(string $sql): bool => str_starts_with($sql, 'START'))));
+        self::assertSame(array_fill(0, 6, 'START TRANSACTION READ ONLY'), array_values(array_filter($log->getArrayCopy(), static fn(string $sql): bool => str_starts_with($sql, 'START'))));
         self::assertNotContains('mimo snímek', $log->getArrayCopy());
     }
 

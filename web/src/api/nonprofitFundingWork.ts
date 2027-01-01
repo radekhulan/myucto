@@ -11,7 +11,7 @@ export interface FundingWorkLine {
  posted: boolean; reversed: boolean; is_reversal: boolean; activity_kind_id: number | null
 }
 /** Podklady okna ruční částky za doklad a účet, stejné, jaké ověří uložení. */
-export interface FundingWorkManualState { claimed_cents: number; available_cents: number; unresolved_cents: number; exception: FundingManualAmount | null }
+export interface FundingWorkManualState { claimed_cents: number; action_cents: number; available_cents: number; unresolved_cents: number; exception: FundingManualAmount | null }
 export interface FundingWorkCandidate extends FundingWorkLine { manual?: FundingWorkManualState; allocated_cents?: number; capacity_cents?: number; confirmed_source_key?: string | null; credit_notes?: number }
 export interface FundingCondition { type_id: number; value_id: number }
 export interface FundingConditions { action: FundingCondition[]; funded: FundingCondition[] }
@@ -81,7 +81,7 @@ export interface FundingPreviewException {
 export interface FundingWorkPreview { before: FundingWorkTotals | null; after: FundingWorkTotals; links: FundingPreviewLink[]; exceptions: FundingPreviewException[]; preview_hash: string }
 export interface FundingDecisions { review_links: Array<{ allocation_id: number; decision: FundingDecision }>; review_exceptions: Array<{ exception_id: number; decision: FundingDecision }> }
 export type FundingManualTarget = { document_key: string; account_id: number } | { line_id: number }
-export interface FundingManualInput { amount_cents: number; action_cents: number | null; unresolved_cents: number; reason: string | null; expected_version: number | null }
+export interface FundingManualInput { amount_cents: number; action_cents: number | null; unresolved_cents: number; seen_claimed_cents: number; seen_action_cents: number; reason: string | null; expected_version: number | null }
 export interface FundingWorkAllocationItem { line_id: number; amount_cents: number; note?: string | null }
 
 const options = (supplier: number) => ({ headers: { 'X-Supplier-Id': String(supplier) } })
