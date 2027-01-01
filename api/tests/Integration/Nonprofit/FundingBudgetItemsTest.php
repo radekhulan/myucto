@@ -5,6 +5,7 @@ namespace MyInvoice\Tests\Integration\Nonprofit;
 use MyInvoice\Service\Nonprofit\Funding\FundingDocumentListService;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingClaimMath;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingClaims;
+use MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkException;
 use MyInvoice\Tests\Support\FundingDimensionFixture;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -181,10 +182,47 @@ final class FundingBudgetItemsTest extends TestCase
         $save = fn(int $line) => $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line] + $input, $this->actor);
         $offer = fn(): array => array_column($this->work->costCandidates($this->supplier, $this->periods[2026], $source, '', 1)['rows'], 'capacity_cents', 'id');
         self::assertSame([$first => 60000, $second => 35000], $offer());
+        // Doklad, který žádný zdroj z dimenzí nečerpá: od řádku se odečte jen přiřazená částka.
+        $this->expectError(fn() => $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $second, 'seen_claimed_cents' => 100] + $input, $this->actor), 'funding_work_version_conflict', ['line_capacity_cents' => 35000]);
         $this->dimensions($first, ['A']);
         self::assertSame([$second => 35000], $offer());
         $this->expectError(fn() => $save($first), 'funding_work_version_conflict', ['line_capacity_cents' => 0]);
         $this->expectError(fn() => $save($second), 'funding_work_version_conflict', ['line_capacity_cents' => 35000]);
+    }
+
+    /** Ruční částka patří účtu dokladu, ne řádku: volná část řádku ji neodečítá, konflikt proto vždy vrátí i ji samotnou. */
+    public function testConflictReturnsManualAmountSavedMeanwhile(): void
+    {
+        [, , [$first, $second]] = $this->bill([['501', 600], ['501', 400]]);
+        $source = $this->grant(['A']);
+        $input = ['line_id' => $first, 'amount_cents' => 60000, 'action_cents' => null, 'unresolved_cents' => 0, 'seen_claimed_cents' => 0, 'seen_action_cents' => 0, 'reason' => null, 'expected_version' => null];
+        foreach ([[$first, 600, 40000], [$first, 300, 60000], [$second, 400, 60000]] as $i => [$line, $amount, $free]) {
+            $this->exception($source, $line, $amount, version: $i ?: null);
+            try {
+                $this->work->saveException($this->supplier, $this->periods[2026], $source, $input, $this->actor);
+                self::fail('Očekáván konflikt.');
+            } catch (FundingWorkException $e) {
+                self::assertSame(['funding_work_version_conflict', $free, $amount * 100, $amount * 100, $i + 1],
+                    [$e->errorCode, $e->extra['line_capacity_cents'], $e->extra['current']['claimed_cents'], $e->extra['current']['exception']['amount_cents'], $e->extra['current']['exception']['row_version']]);
+            }
+        }
+    }
+
+    /** Náhled nového zdroje s položkami a výnosem ukáže totéž, co uložený zdroj. */
+    public function testPreviewOfNewSourceMatchesCreatedOne(): void
+    {
+        $this->bill([['501', 1000, ['A']], ['518', 500, ['A']]]);
+        $items = [self::item('M', ['501'], 60000)];
+        foreach ([[[], null], [['A'], 110000]] as [$action, $eligible]) {
+            [, [$income]] = $this->post([['691', -2000]]);
+            $input = $this->input(['conditions' => $this->conditions($action), 'budget_items' => $items, 'income_line_ids' => [$income]]);
+            $after = $this->work->preview($this->supplier, $this->periods[2026], null, $input, null, [], $this->actor)['after'];
+            $saved = $this->work->create($this->supplier, $this->periods[2026], $input, $this->actor)['source'];
+            self::assertSame($items, array_map(static fn(array $i): array => array_intersect_key($i, $items[0]), $saved['budget_items']));
+            self::assertSame($this->detail($saved['id'])['totals'], $after);
+            self::assertSame($eligible, $after['dimension']['eligible_cents'] ?? null);
+            self::assertCount(1, ($after['dimension'] ?? $after['eligible'])['items']);
+        }
     }
 
     /** Zdroj bez položek nemá v souhrnu nic navíc a uložení bez pole položky nemění. */
@@ -237,17 +275,22 @@ final class FundingBudgetItemsTest extends TestCase
     public function testInvalidItemsAreRejected(): void
     {
         $valid = self::item('M', ['501'], 100);
-        foreach ([
-            'M', [1 => $valid], ['M'], [['other' => 1] + $valid], [['title' => ' '] + $valid], [['title' => str_repeat('x', 256)] + $valid],
-            [self::item('M', [], 100)], [self::item('M', ['602'], 100)], [self::item('M', ['501'])], [self::item('M', ['501'], 0)], [self::item('M', ['501'], -1)],
-            [self::item('M', ['501'], null, '0')], [self::item('M', ['501'], null, '100.0001')], [self::item('M', ['501'], null, 'x')],
-            [$valid, self::item('Q', ['518', '501'], 100)], array_fill(0, 51, $valid), null,
-        ] as $items) $this->expectError(fn() => $this->plain(['budget_items' => $items]), 'funding_work_invalid');
         $nested = [self::item('M', ['501'], 100), self::item('N', ['501100'], 100)];
-        foreach ([[['518'], [$valid]], [['501100'], $nested], [['501100', '518'], $nested]] as [$accounts, $items]) $this->expectError(fn() => $this->plain(['account_prefixes' => $accounts, 'budget_items' => $items]), 'funding_work_invalid');
+        foreach ([
+            'Neplatný seznam položek rozpočtu.' => ['M', [1 => $valid], ['M'], [['other' => 1] + $valid], array_fill(0, 51, $valid), null],
+            'Název položky rozpočtu je povinný' => [[['title' => ' '] + $valid], [['title' => str_repeat('x', 256)] + $valid]],
+            'Položka rozpočtu musí mít aspoň jeden účet.' => [[self::item('M', [], 100)]],
+            'Způsobilé účty musí být nákladové' => [[self::item('M', ['602'], 100)]],
+            'Položka rozpočtu musí mít limit' => [[self::item('M', ['501'])]],
+            'Limit položky rozpočtu musí být kladná' => [[self::item('M', ['501'], 0)], [self::item('M', ['501'], -1)]],
+            'Limit položky rozpočtu v procentech' => [[self::item('M', ['501'], null, '0')], [self::item('M', ['501'], null, '100.0001')], [self::item('M', ['501'], null, 'x')]],
+            'Stejný účet je ve více položkách rozpočtu: 501' => [[$valid, self::item('Q', ['518', '501'], 100)]],
+        ] as $message => $cases) foreach ($cases as $items) $this->expectError(fn() => $this->plain(['budget_items' => $items]), 'funding_work_invalid', [], $message);
+        $unreached = 'Žádný způsobilý účet zdroje nepatří do položky rozpočtu: ';
+        foreach ([[['518'], [$valid], 'M'], [['501100'], $nested, 'M'], [['501100', '518'], $nested, 'M']] as [$accounts, $items, $title]) $this->expectError(fn() => $this->plain(['account_prefixes' => $accounts, 'budget_items' => $items]), 'funding_work_invalid', [], $unreached . $title);
         foreach ([[['501'], $nested], [['50'], $nested], [['501100', '501200'], $nested], [[], $nested], [['518', '501100'], [$valid]]] as [$accounts, $items]) self::assertSame($items, $this->detail($this->plain(['account_prefixes' => $accounts, 'budget_items' => $items]))['source']['budget_items']);
         $source = $this->plain(['budget_items' => [$valid]]);
-        $this->expectError(fn() => $this->update($source, ['account_prefixes' => ['518']]), 'funding_work_invalid');
+        $this->expectError(fn() => $this->update($source, ['account_prefixes' => ['518']]), 'funding_work_invalid', [], $unreached . 'M');
         $this->setPeriodStatus(2026, 'closed');
         $this->expectError(fn() => $this->update($source, ['budget_items' => []]), 'funding_work_period_closed');
     }

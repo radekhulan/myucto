@@ -50065,6 +50065,7 @@
       "factBefore": "Dřív {amount}",
       "documentChanged": "Doklad se mezitím změnil. Zkontrolujte nové údaje a uložte znovu.",
       "documentChangedAmount": "Doklad se mezitím změnil a částka se spočítala znovu. Zkontrolujte ji a uložte.",
+      "documentChangedManual": "Ruční částku dokladu mezitím uložil někdo jiný. Zadejte, kolik má zdroj z dokladu hradit celkem.",
       "section": "Náklady z dimenzí",
       "sectionHelp": "Zdroj si náklady bere sám z dimenzí na dokladech. Ručně je pak nepřiřazujete, jen opravíte částku tam, kde se liší.",
       "actionHelp": "Všechny náklady podporované akce nebo projektu. Platí i pro podřízené hodnoty.",

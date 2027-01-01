@@ -436,11 +436,12 @@ trait FundingDimensionFixture
         return $this->work->removeException($this->supplier, $this->periods[2026], $exception['id'], $exception['row_version'], 'Synthetic removal', $this->actor);
     }
 
-    private function expectError(callable $work, string $code, array $extra = []): void
+    private function expectError(callable $work, string $code, array $extra = [], string $message = ''): void
     {
         try {
             $work();
         } catch (FundingWorkException $e) {
+            if ($message !== '') self::assertStringStartsWith($message, $e->getMessage());
             self::assertSame($code, $e->errorCode, $e->getMessage());
             self::assertNotSame($e->getMessage(), \MyInvoice\I18n\ErrorCatalog::lookup($e->getMessage(), 'en'), 'Hláška má anglický překlad.');
             foreach ($extra as $key => $value) self::assertSame($value, $e->extra[$key] ?? null, $key);

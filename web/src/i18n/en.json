@@ -53507,6 +53507,7 @@
       "factBefore": "Previously {amount}",
       "documentChanged": "The document has changed in the meantime. Check the new figures and save again.",
       "documentChangedAmount": "The document has changed in the meantime and the amount was recalculated. Check it and save.",
+      "documentChangedManual": "Someone else has saved a manual amount for this document in the meantime. Enter the total the source should cover from it.",
       "section": "Costs from dimensions",
       "sectionHelp": "The source takes its costs from the dimensions on documents. You do not assign them manually, you only correct the amount where it differs.",
       "actionHelp": "All costs of the supported event or project. Child values are included.",

@@ -885,7 +885,7 @@ describe('Funding source with costs from dimensions (#403)', () => {
 
  it('recalculates the prefilled amount of an offered line after a conflict, but keeps an amount the user changed', async () => {
   const manual = { net_cents: 90000, dimension_cents: 0, claimed_cents: 0, action_cents: 0, available_cents: 90000, unresolved_cents: 0, exception: null }
-  // Kolega mezitím z vybraného řádku zaplatil 300: k hrazenému se přičte jen to, co je na řádku ještě volné.
+  // Část vybraného řádku (300) mezitím dostala dimenzi zdroje: k hrazenému se přičte jen to, co je na řádku ještě volné.
   const current = { ...manual, net_cents: 90000, available_cents: 90000, claimed_cents: 30000 }
   for (const [typed, expected] of [[null, '500.00'], ['450', '450']] as const) {
    const w = await opened([])
@@ -902,6 +902,18 @@ describe('Funding source with costs from dimensions (#403)', () => {
    api.saveManual.mockRejectedValue(failure('funding_work_version_conflict', { unresolved_cents: 0, current: { ...current, claimed_cents: 20000 }, line_capacity_cents: 0 }))
    await click(w, 'save')
    expect(value()).toBe(typed ? expected : '200.00')
+   // Třetí přinese ruční částku kolegy. Patří celému účtu, volná část řádku z ní proto nejde odvodit.
+   const exception = { id: 7, amount_cents: 60000, action_cents: null, unresolved_cents: 0, reason: 'Synthetic', row_version: 1 }
+   api.saveManual.mockRejectedValue(failure('funding_work_version_conflict', { unresolved_cents: 0, current: { ...current, claimed_cents: 60000, exception }, line_capacity_cents: 30000 }))
+   await click(w, 'save')
+   expect(value()).toBe(typed ? expected : '')
+   expect(w.get('[data-section="dialog-error"]').text()).toBe(typed ? cs.nonprofitFunding.dim.documentChanged : cs.nonprofitFunding.dim.documentChangedManual)
+   if (!typed) {
+    expect(w.get('[data-action="save"]').attributes('disabled')).toBeDefined()
+    await w.get('[data-field="amount"]').setValue('700')
+    await click(w, 'save')
+    expect(value()).toBe('700')
+   }
    w.unmount()
   }
  })

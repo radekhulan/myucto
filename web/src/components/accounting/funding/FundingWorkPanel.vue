@@ -444,11 +444,14 @@ async function saveManual() {
  if (failure.capacity_cents !== undefined) manualMax.value = failure.capacity_cents
  if (failure.unresolved_cents !== undefined) manualOpen.value = failure.unresolved_cents
  if (failure.code !== 'funding_work_version_conflict') return
- // Doklad se mezitím změnil: okno dostane nové údaje z odpovědi, zadané hodnoty zůstanou, předvyplněná částka se spočítá znovu.
+ // Doklad se mezitím změnil: okno dostane nové údaje z odpovědi, zadané hodnoty zůstanou, předvyplněná částka se spočítá znovu nebo vyprázdní.
  error.value = ''; conflict.value = t('nonprofitFunding.dim.documentChanged')
- if (failure.current) { const before = manualPrevious(); manualBase(failure.current); manualBefore.value = before; if (d.line && failure.line_capacity_cents !== undefined && amount.value === manualFilled) {
-   fillManualLine(failure.current, { ...d.line, capacity_cents: failure.line_capacity_cents })
-   conflict.value = t('nonprofitFunding.dim.documentChangedAmount')
+ if (failure.current) { const seen = manualNow.value?.exception, now = failure.current, before = manualPrevious(); manualBase(now); manualBefore.value = before; if (d.line && failure.line_capacity_cents !== undefined && amount.value === manualFilled) {
+   // Ruční částka patří celému účtu dokladu. Nejde z ní poznat, zda už vybraný řádek obsahuje, proto částku musí zadat uživatel.
+   const manualChanged = !!now.exception && (now.exception.id !== seen?.id || now.exception.row_version !== seen?.row_version)
+   if (manualChanged) { amount.value = ''; manualFilled = null }
+   else fillManualLine(now, { ...d.line, capacity_cents: failure.line_capacity_cents })
+   conflict.value = t(manualChanged ? 'nonprofitFunding.dim.documentChangedManual' : 'nonprofitFunding.dim.documentChangedAmount')
   } }
  if (await loadCosts() && dialog.value === d && d.group) {
   const group = detail.value?.groups?.find(g => g.key === d.group!.key)
