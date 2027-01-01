@@ -52169,6 +52169,7 @@
       "total": "V konceptu po převzetí: {amount}.",
       "totalOpen": "V konceptu po převzetí: chybí rozhodnutí o částkách ({count}).",
       "unused": "Nepoužitý výnos: {amount}.",
+      "claimed": "V Grantech {claimed}, po rozdělení uznatelné dotace {amount}.",
       "affectsBase": "Rozdělení dotace na náklady u tohoto zdroje mění základ daně: náklady nejsou všechny plně uznatelné, nebo patří do různých činností. Porovnejte ho s vyúčtováním.",
       "skipped": "Tyto vazby se nepřevezmou a jejich náklad zůstane uznatelný:",
       "join": "Dobropis bez vazby na původní doklad zařadit do společného fondu s převzatými náklady zdroje. Lepší je doplnit mu vazbu na fakturu.",

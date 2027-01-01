@@ -49129,6 +49129,7 @@
       "total": "In the draft after the takeover: {amount}.",
       "totalOpen": "In the draft after the takeover: amounts still to be decided ({count}).",
       "unused": "Unused revenue: {amount}.",
+      "claimed": "{claimed} in Grants, {amount} after the eligible grant is split.",
       "affectsBase": "For this source, how the grant is split across expenses changes the tax base: not all expenses are fully deductible, or they belong to different activities. Compare it with the settlement.",
       "skipped": "These links will not be taken over and their expense stays deductible:",
       "join": "Put the credit note with no link to an original document into one pool with the expenses taken over for this source. Linking it to its invoice is better.",

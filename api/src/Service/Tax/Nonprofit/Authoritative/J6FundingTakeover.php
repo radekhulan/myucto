@@ -220,7 +220,7 @@ final readonly class J6FundingTakeover
                 $this->shares($plan, $weights[$id] ?? [], ($sources[$id]['totals']['dimension'] ?? $sources[$id]['totals']['eligible'] ?? [])['items'] ?? [], $facts, $excluded[$id]);
                 $plan['skipped'] = [...$skipped[$id], ...array_values($excluded[$id])];
                 if ($plan['blocks'] !== []) continue;
-                $plan['links'] = self::compared($plan, $links, $choices['links'], $choices['sources'][$id] ?? null);
+                $plan['links'] = self::compared($plan, $weights[$id] ?? [], $links, $choices['links'], $choices['sources'][$id] ?? null);
                 $total = array_sum(array_column($plan['links'], 'final_cents'));
                 // Vynechaná vazba v konceptu zůstává, z přijatého výnosu proto ubírá také.
                 $kept = [];
@@ -309,7 +309,7 @@ final readonly class J6FundingTakeover
      *
      * @param array<string,int> $links @param array<string,string> $choices @return array<int,array<string,mixed>> podle řádku nákladu
      */
-    private static function compared(array $plan, array $links, array $choices, ?string $all): array
+    private static function compared(array $plan, array $claimed, array $links, array $choices, ?string $all): array
     {
         $prefix = 'line:' . $plan['anchor'] . '|line:';
         $drafted = [];
@@ -323,7 +323,7 @@ final readonly class J6FundingTakeover
             $state = match (true) { $draft === null => 'new', $cents === 0 => 'gone', $draft === $cents => 'same', $draft < $cents => 'lower', default => 'higher' };
             $choice = in_array($state, ['new', 'same'], true) ? null : ($choices[$prefix . $line] ?? $all);
             $kept = $choice === 'keep' || $choice === null && $state === 'lower';
-            $out[$line] = ['key' => $prefix . $line, 'state' => $state, 'choice' => $choice, 'cents' => $cents, 'draft_cents' => $draft, 'final_cents' => $kept ? $draft : $cents];
+            $out[$line] = ['key' => $prefix . $line, 'state' => $state, 'choice' => $choice, 'claimed_cents' => $cents === 0 ? null : $claimed[$line]['cents'] ?? null, 'cents' => $cents, 'draft_cents' => $draft, 'final_cents' => $kept ? $draft : $cents];
         }
         ksort($out);
         return $out;

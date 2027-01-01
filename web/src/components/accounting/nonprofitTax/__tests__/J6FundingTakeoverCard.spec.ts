@@ -17,7 +17,7 @@ vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 
 const draft = { id: 11, revision_no: 4 } as J6Draft
 const KEY = 'line:1|line:7'
-const link = (over: Partial<TakeoverLink> = {}): TakeoverLink => ({ key: KEY, state: 'new', choice: null, cents: 1028571, draft_cents: null, final_cents: 1028571, deductible: null, ...over })
+const link = (over: Partial<TakeoverLink> = {}): TakeoverLink => ({ key: KEY, state: 'new', choice: null, claimed_cents: 1028571, cents: 1028571, draft_cents: null, final_cents: 1028571, deductible: null, ...over })
 const source = (over: Partial<TakeoverSource> = {}): TakeoverSource => ({ id: 5, title: 'Syntetická dotace', contract_ref: 'SYN-1', state: 'ready', received_cents: 6000000, eligible_cents: 4700000, cents: 4700000, final_cents: 4700000, unused_cents: 1300000,
   blocks: [], notices: [], skipped: [], affects_base: false, unlinked: [], joined: false, unpooled: false, links: [link()], ...over })
 const plan = (over: Partial<TakeoverPlan> = {}): TakeoverPlan => ({ sources: [source()], pools: [], corrections: { count: 0, rows: [] }, entries: { 'line:7': { document_no: 'PF-7', description: 'Syntetický nákup' } } as never, hash: 'h1', revision: 4, ...over })
@@ -53,6 +53,13 @@ describe('takeover of the drawdown into the draft', () => {
     expect(takeover.write).toHaveBeenCalledWith(22, 7, 11, { revision: 4, sources: [5], choices, hash: 'h1' })
     expect(w.emitted('changed')).toEqual([[{ draft: { ...draft, revision_no: 5 } }]])
     expect(w.emitted('close')).toHaveLength(1)
+  })
+
+  it('shows the amount kept in Grants only where the split changed it', async () => {
+    const w = await card(plan({ sources: [source({ links: [link({ claimed_cents: 1200000 })] })] }))
+    expect(text(w.get(at('takeover-claimed')).text())).toBe('V Grantech 12 000,00 Kč, po rozdělení uznatelné dotace 10 285,71 Kč.')
+    expect((await card()).find(at('takeover-claimed')).exists()).toBe(false)
+    expect((await card(plan({ sources: [source({ links: [link({ state: 'gone', claimed_cents: null, cents: 0, draft_cents: 5000 })] })] }))).find(at('takeover-claimed')).exists()).toBe(false)
   })
 
   it('does not write until every higher amount is decided and sends the choice', async () => {

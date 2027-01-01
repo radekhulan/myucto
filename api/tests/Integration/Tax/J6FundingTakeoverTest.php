@@ -441,6 +441,8 @@ final class J6FundingTakeoverTest extends TestCase
         self::assertSame(['revision' => $revision + 1, 'written' => 4, 'removed' => 0, 'pools' => 0], $this->ok($this->takeover($this->compute([$source], $choices), $choices)));
         $plan = $this->compute([$source]);
         $this->assertLinks(array_combine($lines, [1028571, 771429, 2000000, 900000]), $plan);
+        // Původní částka v Grantech před rozdělením uznatelné dotace.
+        self::assertSame([1200000, 900000, 2000000, 900000], array_column($plan['sources'][0]['links'], 'claimed_cents'));
         self::assertSame(array_fill(0, 4, 'same'), array_column($this->states($plan), 1));
     }
 

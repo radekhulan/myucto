@@ -13,6 +13,8 @@ export interface TakeoverLink {
   /** `gone` = vazba konceptu, kterou čerpání už nezná. */
   state: 'new' | 'same' | 'lower' | 'higher' | 'gone'
   choice: TakeoverChoice | null
+  /** Částka nákladu v Grantech před rozdělením; null = vazba v čerpání není. */
+  claimed_cents: number | null
   cents: number; draft_cents: number | null
   /** Částka po zápisu, 0 = vazba se odebere. */
   final_cents: number

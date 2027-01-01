@@ -1299,7 +1299,7 @@ Titul výnosu, uznatelnost nákladů ani uznatelnou část čerpání převzetí
 
 Nestačí-li uznatelná dotace na všechny hrazené náklady, program ji na ně rozdělí poměrně. **Je to návrh programu, zákon takové rozdělení nepředepisuje. Přednost má vyúčtování, které jste předali poskytovateli.** Liší-li se, upravte po převzetí částky v záložce **Použití prostředků**. Mění-li rozdělení základ daně, náhled to u zdroje napíše.
 
-*Příklad: zdroj hradí materiál 21 000 Kč s limitem 18 000 Kč a služby 29 000 Kč, uznatelná dotace je 47 000 Kč. Služby se převezmou celé. Na dva nákupy materiálu za 12 000 Kč a 9 000 Kč připadne 10 285,71 Kč a 7 714,29 Kč.*
+*Příklad: zdroj hradí materiál 21 000 Kč s limitem 18 000 Kč a služby 29 000 Kč, uznatelná dotace je 47 000 Kč. Služby se převezmou celé. Na dva nákupy materiálu za 12 000 Kč a 9 000 Kč připadne 10 285,71 Kč a 7 714,29 Kč.* U vazby, kterou rozdělení změnilo, náhled ukáže i původní částku z Grantů, zde 12 000 Kč a 9 000 Kč.
 
 Převzetí můžete zopakovat, například po další faktuře. Co už v konceptu je, se samo nepřepíše:
 
