@@ -35,7 +35,8 @@ final class FundingClaims
      */
     public function dimension(int $supplier, array $period, bool $lock = false, array $draft = [], array $manual = []): ?FundingDimensionClaims
     {
-        $sources = $draft + $this->sources->dimensioned($supplier, $period['id']);
+        // Zdroj z náhledu, kterému se podmínky vypínají, se do výpočtu nepočítá.
+        $sources = array_filter($draft + $this->sources->dimensioned($supplier, $period['id']), FundingWorkSources::fromDimensions(...));
         return $sources === [] ? null : FundingDimensionClaims::open($this->db, $this->dimensions, $supplier, $period, $sources, $lock, $manual);
     }
 

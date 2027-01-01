@@ -27,7 +27,7 @@ use PDO;
 final class FundingDimensionClaims
 {
     /** Nic se nepřekrývá ({@see FundingClaimFlow::solve()}). */
-    private const FITS = ['over' => [], 'disputed' => 0, 'named' => 0, 'tolerance' => 0, 'free' => []];
+    private const FITS = ['over' => [], 'disputed' => 0, 'named' => 0, 'tolerance' => 0, 'groups' => [], 'free' => []];
 
     /** Účty zdroje podle role. */
     private const PREFIXES = ['action' => 'action_account_prefixes', 'funded' => 'account_prefixes'];
@@ -176,11 +176,14 @@ final class FundingDimensionClaims
         $rows = array_map(static fn(string $row): array => array_slice(explode('|', $row, 5), 3), $index);
         $docs = $this->documentsOf(array_values(array_unique(array_column($rows, 1))));
         $out = [];
-        foreach ($rows as [$account, $key]) if (isset($docs[$key]['accounts'][(int) $account]['sources'][$source])) $out[] = array_diff_key(self::row($docs[$key], (int) $account, $source), ['document_entries' => true]);
+        foreach ($rows as [$account, $key]) if (isset($docs[$key]['accounts'][(int) $account]['sources'][$source])) {
+            $overlap = $docs[$key]['accounts'][(int) $account]['overlaps'][$source] ?? ['sources' => [], 'lines' => []];
+            $out[] = array_diff_key(self::row($docs[$key], (int) $account, $source), ['document_entries' => true]) + ['overlap' => ['sources' => array_keys(array_diff_key($overlap['sources'], [$source => true])), 'lines' => $overlap['lines']]];
+        }
         return $out;
     }
 
-    /** Skupina jednoho zdroje bez údajů ostatních zdrojů. @return array<string,mixed> */
+    /** Skupina jednoho zdroje bez údajů ostatních zdrojů; kdo s ním náklad čerpá, přidává jen stránka ({@see self::page()}). @return array<string,mixed> */
     private static function row(array $doc, int $account, int $source): array
     {
         $group = $doc['accounts'][$account];
@@ -878,8 +881,11 @@ final class FundingDimensionClaims
                 if ($manual !== null && ($empty || !isset($within[$id][$account]))) $reasons['exception_stale'] = $manual['amount_cents'];
                 if ($manual !== null && !self::matches($code, $source['account_prefixes'])) $reasons['exception_account'] = $manual['amount_cents'];
                 // Překryv se počítá s každým zdrojem zvlášť, oprava u jednoho ho u druhého nevyruší.
-                $overlap = array_sum(array_filter($twice[$id][$account] ?? [], static fn(int $both, int $other): bool => $both > FundingClaimFlow::tolerance($common[$id][$account][$other] ?? 0), ARRAY_FILTER_USE_BOTH));
-                if ($overlap > 0) $reasons['overclaimed'] = min($overlap, $part['positive']);
+                $others = array_filter($twice[$id][$account] ?? [], static fn(int $both, int $other): bool => $both > FundingClaimFlow::tolerance($common[$id][$account][$other] ?? 0), ARRAY_FILTER_USE_BOTH);
+                if ($others !== []) {
+                    $reasons['overclaimed'] = min(array_sum($others), $part['positive']);
+                    $accounts[$account]['overlaps'][$id] = ['sources' => array_fill_keys(array_keys($others), true), 'lines' => []];
+                }
                 if (isset($open[$account])) $reasons['unresolved_correction'] = $open[$account];
                 if (($laterCents[$account] ?? 0) !== 0) $reasons['later_correction'] = $laterCents[$account];
                 $earlier = $part['earlier_funded'] !== 0 ? $part['earlier_funded'] : $part['earlier_action'];
@@ -901,14 +907,16 @@ final class FundingDimensionClaims
             // Nárok nad čistou částku se hlídá, jen je-li v dokladu částka zadaná ručně; součet dílů z dimenzí ji dá vždy sám.
             $over = array_sum(array_column($group['sources'], 'claimed_cents')) + ($linked[$account] ?? 0) - $group['net_cents'];
             $manual = isset($exceptions[$account]) || ($linked[$account] ?? 0) > 0;
-            ['over' => $overlaps, 'disputed' => $disputed, 'named' => $named, 'tolerance' => $tolerance, 'free' => $group['free']] = $unreadable ? self::FITS : $this->overlaps($group['sources'], $spread[$account] ?? [], $rounded[$account] ?? [], $manual, $whole);
+            ['over' => $overlaps, 'disputed' => $disputed, 'named' => $named, 'tolerance' => $tolerance, 'groups' => $groups, 'free' => $group['free']] = $unreadable ? self::FITS : $this->overlaps($group['sources'], $spread[$account] ?? [], $rounded[$account] ?? [], $manual, $whole);
             $group['room_cents'] = $over - $disputed > 0 && $over - $disputed <= $tolerance ? 0 : $disputed - $over;
             foreach ($group['free'] as &$free) $free = min($free, $group['room_cents']);
             unset($free);
+            if ($manual) foreach ($groups as $overlap) foreach ($overlap['sources'] as $id => $_) self::join($group['overlaps'][$id], $overlap['sources'], $overlap['lines']);
             if ($manual) foreach ($overlaps as $id => $cents) $group['sources'][$id]['reasons']['overclaimed'] = max($cents, $group['sources'][$id]['reasons']['overclaimed'] ?? 0);
             // Co vysvětlí překryv jmenovaných zdrojů, se ostatních netýká.
-            if (!$unreadable && $over - $named > $tolerance && $manual) foreach ($group['sources'] as &$row) {
-                if ($row['claimed_cents'] > 0 || $cost <= 0 && $row['positive'] > 0 && $row['exception'] === null) $row['reasons']['overclaimed'] = max($over, $row['reasons']['overclaimed'] ?? 0);
+            if (!$unreadable && $over - $named > $tolerance && $manual) foreach ($group['sources'] as $id => &$row) if ($row['claimed_cents'] > 0 || $cost <= 0 && $row['positive'] > 0 && $row['exception'] === null) {
+                $row['reasons']['overclaimed'] = max($over, $row['reasons']['overclaimed'] ?? 0);
+                self::join($group['overlaps'][$id], array_filter($group['sources'], static fn(array $other): bool => $other['claimed_cents'] > 0), array_keys(array_filter($spread[$account] ?? [], static fn(array $line): bool => $line[3] > 0)));
             }
             unset($row);
             $group['sources'] = array_filter($group['sources'], static fn(array $row): bool => $row['claimed_cents'] !== 0 || $row['action_cents'] !== 0 || $row['reasons'] !== [] || $row['exception'] !== null);
@@ -932,6 +940,12 @@ final class FundingDimensionClaims
         }
         return ['key' => $key, 'type' => (string) strstr($key, ':', true), 'id' => (int) substr((string) strstr($key, ':'), 1), 'entry_id' => $first === [] ? 0 : min($first), 'date' => $dates === [] ? $this->period['starts_on'] : min($dates),
             'unreadable' => $unreadable, 'unresolved' => $unresolvedOf, 'entries' => $related, 'accounts' => $accounts];
+    }
+
+    /** Přidá, s kým se zdroj o náklad přetahuje. @param ?array{sources:array<int,true>,lines:list<int>} $overlap @param array<int,mixed> $sources @param list<int> $lines řádky s vazbou */
+    private static function join(?array &$overlap, array $sources, array $lines): void
+    {
+        $overlap = ['sources' => ($overlap['sources'] ?? []) + array_fill_keys(array_keys($sources), true), 'lines' => array_values(array_unique([...($overlap['lines'] ?? []), ...$lines]))];
     }
 
     /**
@@ -976,7 +990,7 @@ final class FundingDimensionClaims
      * Překryv zdrojů, ručních částek a vazeb na účtu a volný zbytek řádků. Bez ruční částky a vazby bere každý zdroj přesně svůj díl.
      *
      * @param array<int,array<string,mixed>> $claims nároky na účet podle zdroje @param array<int,array{0:array<int,array{0:int,1:int}>,1:int,2:array<int,array<int,int>>,3:int}> $spread řádky účtu: zdroj => [filtr, díl], částka, hodnoty, navázáno
-     * @param array<int,int> $divided zdroj => počet zaokrouhlených dílů @return array{over:array<int,int>,disputed:int,named:int,tolerance:int,free:array<int,int>} viz {@see FundingClaimFlow::solve()}
+     * @param array<int,int> $divided zdroj => počet zaokrouhlených dílů @return array{over:array<int,int>,disputed:int,named:int,tolerance:int,groups:list<array<string,mixed>>,free:array<int,int>} viz {@see FundingClaimFlow::solve()}
      */
     private function overlaps(array $claims, array $spread, array $divided, bool $manual, bool $whole): array
     {

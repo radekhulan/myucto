@@ -72,7 +72,7 @@ final class FundingWorkService
 
     /** Uložení, při kterém není o vazbách ani ručních částkách co rozhodnout. */
     private const NO_FATE = ['links' => [], 'exceptions' => []];
-    private const NO_CHANGE = ['rows' => self::NO_FATE, 'manual' => null, 'events' => []];
+    private const NO_CHANGE = ['rows' => self::NO_FATE, 'manual' => null, 'events' => [], 'items' => [], 'lines' => []];
 
     /**
      * Přehled zdrojů období. Náklady zdrojů z dimenzí v něm nejsou (`costs_pending`, částky null), dočítají se po dávkách
@@ -151,11 +151,44 @@ final class FundingWorkService
                 'allocations' => $allocations,
                 'allocations_page' => max(1, $page),
                 'allocations_more' => $more,
-                'groups' => $dimension === null || $groups === [] ? [] : $dimension->page($sourceId, $groups),
+                'groups' => $dimension === null || $groups === [] ? [] : $this->withOverlaps($supplier, $sourceId, $dimension->page($sourceId, $groups)),
                 'groups_more' => count($index) > max(1, $page) * FundingClaims::PAGE,
                 'history' => $rows,
             ];
         });
+    }
+
+    /**
+     * Ke skupinám s překryvem názvy zdrojů, které náklad čerpají také: z dimenzí, ruční částkou nebo vazbou na řádek.
+     *
+     * @param list<array<string,mixed>> $groups @return list<array<string,mixed>> místo `overlap` je `overlap_sources` = id a název
+     */
+    private function withOverlaps(int $supplier, int $sourceId, array $groups): array
+    {
+        $owners = $titles = [];
+        foreach (array_chunk(array_values(array_unique(array_merge(...array_map(static fn(array $group): array => $group['overlap']['lines'], $groups)))), 1000) as $lines) {
+            $q = $this->db->pdo()->prepare("SELECT x.linked_line_id, x.source_id FROM nonprofit_funding_work_allocations x JOIN nonprofit_funding_work_sources s ON s.supplier_id = x.supplier_id AND s.id = x.source_id AND s.status = 'active'
+                WHERE x.supplier_id = ? AND x.status = 'active' AND x.linked_line_id IN (" . self::marks($lines) . ')');
+            $q->execute([$supplier, ...$lines]);
+            foreach ($q->fetchAll(PDO::FETCH_NUM) as [$line, $id]) $owners[(int) $line][(int) $id] = true;
+        }
+        foreach ($groups as &$group) {
+            $ids = array_fill_keys($group['overlap']['sources'], true);
+            foreach ($group['overlap']['lines'] as $line) $ids += $owners[$line] ?? [];
+            unset($group['overlap'], $ids[$sourceId]);
+            $group['overlap_sources'] = $ids;
+            $titles += $ids;
+        }
+        unset($group);
+        foreach (array_chunk(array_keys($titles), 1000) as $ids) {
+            $q = $this->db->pdo()->prepare('SELECT id, title FROM nonprofit_funding_work_sources WHERE supplier_id = ? AND id IN (' . self::marks($ids) . ')');
+            $q->execute([$supplier, ...$ids]);
+            $titles = array_replace($titles, $q->fetchAll(PDO::FETCH_KEY_PAIR));
+        }
+        return array_map(static function (array $group) use ($titles): array {
+            ksort($group['overlap_sources']);
+            return ['overlap_sources' => array_map(static fn(int $id): array => ['id' => $id, 'title' => $titles[$id]], array_keys($group['overlap_sources']))] + $group;
+        }, $groups);
     }
 
     /**
@@ -365,6 +398,11 @@ final class FundingWorkService
             $links = $this->claims->linkTotals($supplier, [$id => $target], $target);
             $links['totals'][$id]['received_cents'] += array_sum(array_column($lines, 'amount_cents'));
             $links['totals'][$id]['income_count'] += count($lines);
+            foreach ($fate['items'] as $line => $item) {
+                // Nová vazba na náklad s dobropisem začíná ke kontrole, viz insertAllocations().
+                $review = $fate['lines'][$line]['credit_notes'] > 0;
+                foreach (['allocation_count' => 1, 'allocated_cents' => $item['amount_cents'], 'remaining_cents' => -$item['amount_cents'], $review ? 'review_cents' : 'documented_cents' => $item['amount_cents'], 'review_count' => $review ? 1 : 0] as $field => $add) $links['totals'][$id][$field] += $add;
+            }
             $dimension = FundingWorkSources::fromDimensions($target) ? $this->claims->dimension($supplier, $periodRow, false, [$id => $target], $fate['manual'] === null ? [] : [$id => $fate['manual']]) : null;
             return ['before' => $before, 'after' => $this->claims->withDimensions([$id => $target], $links, $dimension)[$id]] + $fate['rows'] + ['preview_hash' => self::previewHash($fate['rows'])];
         });
@@ -410,7 +448,8 @@ final class FundingWorkService
         if ($target['conditions'] !== $source['conditions']) $this->sources->saveConditions($supplier, $sourceId, $target['conditions']);
         $this->history($supplier, $sourceId, [['source_updated', null, null, $this->sourceAudit($supplier, $source), $this->sourceAudit($supplier, $target)]], $reason, $actor);
         if ($change['links'] !== []) $this->saveConversion($supplier, $sourceId, $change['links'], $fate, $actor);
-        elseif ($fate['events'] !== []) $this->saveRemovals($supplier, $sourceId, $fate['events'], $actor);
+        elseif ($fate['events'] !== []) $this->saveRemovals($supplier, $sourceId, $fate['events'], FundingWorkSources::fromDimensions($target) ? 'Změna zdroje ruční částce ubrala.' : 'Zdroj už nebere náklady z dimenzí.', $actor);
+        foreach (array_chunk($fate['items'], 500, true) as $items) $this->insertAllocations($supplier, $period, $sourceId, $items, $fate['lines'], $actor);
         return $fate['rows'];
     }
 
@@ -427,7 +466,6 @@ final class FundingWorkService
         $target = array_replace($source, $this->assertReferences($supplier, $data, $source, $lock));
         $links = [];
         if (!FundingWorkSources::fromDimensions($target)) {
-            $this->assertNoExceptions($supplier, $sourceId, 'Zdroj má ruční částky k dokladům. Před vypnutím podmínek je zrušte.', $lock);
             $allocated = $this->allocatedOnSource($supplier, $sourceId, null, $lock);
             if ($target['budget_cents'] < $allocated) {
                 throw new FundingWorkException('funding_work_budget_below_allocated', 'Rozpočet nesmí být nižší než již přiřazené náklady (' . self::money($allocated) . ').', 422, ['allocated_cents' => $allocated]);
@@ -435,7 +473,7 @@ final class FundingWorkService
         } elseif (!FundingWorkSources::fromDimensions($source)) {
             $links = $this->claims->links($supplier, 'cost', [$sourceId], null);
         }
-        $changed = FundingWorkSources::fromDimensions($source) && FundingWorkSources::fromDimensions($target)
+        $changed = FundingWorkSources::fromDimensions($source)
             && array_any(['conditions', 'valid_from', 'valid_to', 'account_prefixes', 'action_account_prefixes'], static fn(string $field): bool => $target[$field] !== $source[$field]);
         return ['source' => $source, 'target' => $target, 'links' => $links, 'manual' => $changed ? $this->manualAmounts($supplier, $sourceId, $lock) : []];
     }
@@ -445,13 +483,16 @@ final class FundingWorkService
      *
      * @param array{source:array<string,mixed>,target:array<string,mixed>,links:list<array<string,mixed>>,manual:array<int,array<string,mixed>>} $change
      * @return array{rows:array{links:list<array<string,mixed>>,exceptions:list<array<string,mixed>>},manual:?list<array<string,mixed>>,events:list<array<int,mixed>>}
-     *     `manual` ruční částky zdroje po změně (null = beze změny), `events` k zápisu do historie
+     *     `manual` ruční částky zdroje po změně (null = beze změny), `events` k zápisu do historie, `items` a `lines` nové vazby a jejich řádky
      */
     private function fate(int $supplier, array $period, array $change, array $decisions, array $exceptions, bool $preview): array
     {
-        if ($change['links'] !== []) return $this->convertAllocations($supplier, $period, $change, $decisions, $preview);
-        if ($change['manual'] !== []) return $this->lostExceptions($supplier, $period, $change, $exceptions, $preview);
-        return self::NO_CHANGE;
+        if ($change['links'] !== []) return $this->convertAllocations($supplier, $period, $change, $decisions, $preview) + self::NO_CHANGE;
+        if ($change['manual'] === []) {
+            if ($exceptions !== []) throw new FundingWorkException('funding_work_review_exceptions', 'Ruční částky zdroje se mezitím změnily. Načtěte aktuální náhled.', 409, ['exception_ids' => []]);
+            return self::NO_CHANGE;
+        }
+        return (FundingWorkSources::fromDimensions($change['target']) ? $this->lostExceptions(...) : $this->releasedExceptions(...))($supplier, $period, $change, $exceptions, $preview) + self::NO_CHANGE;
     }
 
     /** Hodnoty sloupců zdroje v pořadí společném pro vložení i úpravu. @return list<mixed> */
@@ -594,13 +635,62 @@ final class FundingWorkService
         return ['rows' => ['links' => [], 'exceptions' => $out], 'events' => $events, 'manual' => $events === [] ? null : array_values($left)];
     }
 
-    /** @param list<array<int,mixed>> $events {@see self::lostExceptions()} */
-    private function saveRemovals(int $supplier, int $sourceId, array $events, int $actor): void
+    /**
+     * Vypnutí podmínek: každá ruční částka se buď zruší, nebo převede na běžnou vazbu (`keep`). Převést jde jen tehdy, má-li doklad na účtu
+     * jediný způsobilý řádek nákladu a částka se na něj vejde; jinak `keep_blocked` řekne proč.
+     *
+     * @param array<string,mixed> $change {@see self::sourceChange()} @param array<int,string> $decisions ruční částka => remove | keep
+     * @return array<string,mixed> {@see self::fate()}
+     */
+    private function releasedExceptions(int $supplier, array $period, array $change, array $decisions, bool $preview): array
+    {
+        ['manual' => $manual, 'target' => $target] = $change;
+        $key = self::documentKey(...);
+        [$documents, $before] = $this->manualEffects($supplier, $period, $change['source'], $manual);
+        $found = array_map(static fn(array $row): array => array_keys($documents[$key($row)]['accounts'][$row['account_id']]['free'] ?? []), $manual);
+        $ids = array_values(array_unique(array_merge(...array_values($found))));
+        if (!$preview) $this->ledger->lockEntries($supplier, $this->ledger->entryIdsOf($supplier, $ids));
+        $lines = array_filter($this->ledger->linesFor($supplier, $target['id'], 'cost', $ids, $target), static fn(array $line): bool => $line['problem'] === null);
+        $used = $this->ledger->allocatedOnLines($supplier, $ids, null, !$preview);
+        $room = $this->dimensionRoom($period, $this->claims->dimension($supplier, $period, false, [$target['id'] => $target]), $lines);
+        $blocked = $items = [];
+        foreach ($manual as $id => $row) {
+            $own = array_intersect_key($lines, array_flip($found[$id]));
+            $line = array_key_first($own);
+            $amount = (int) $row['amount_cents'];
+            $blocked[$id] = match (true) {
+                $amount === 0 => 'zero',
+                count($own) !== 1 => 'no_line',
+                $amount > min($own[$line]['amount_cents'] - ($used[$line] ?? 0), $room[$line] ?? PHP_INT_MAX) => 'capacity',
+                default => null,
+            };
+            if ($blocked[$id] === null && ($decisions[$id] ?? null) === 'keep') $items[$line] = ['amount_cents' => $amount, 'note' => $row['reason']];
+        }
+        $refused = array_filter($decisions, static fn(string $decision, int $id): bool => $decision === 'keep' && ($blocked[$id] ?? null) !== null, ARRAY_FILTER_USE_BOTH);
+        if (array_diff_key($decisions, $manual) !== [] || $refused !== [] || !$preview && array_diff_key($manual, $decisions) !== []) {
+            throw new FundingWorkException('funding_work_review_exceptions', 'Zdroj má ruční částky k dokladům. Rozhodněte u každé, zda ji převést na vazbu, nebo zrušit.', 409, ['exception_ids' => array_keys($refused === [] ? $manual : $refused)]);
+        }
+        self::assertBudget($target, $this->allocatedOnSource($supplier, $target['id'], null, !$preview), array_sum(array_column($items, 'amount_cents')));
+        $entries = array_filter(array_map(static fn(array $row): int => $documents[$key($row)]['entry_id'] ?? 0, $manual));
+        $owners = $entries === [] ? [] : $this->journal->documentOwners($supplier, array_values(array_unique($entries)));
+        $out = $events = [];
+        foreach ($manual as $id => $row) {
+            $audit = ['account_code' => $row['account_code']] + $this->exceptionAudit($supplier, $documents[$key($row)] ?? null, $key($row), (int) $row['account_id'], (int) $row['amount_cents'],
+                $row['action_cents'] === null ? null : (int) $row['action_cents'], (int) $row['unresolved_cents'], $owners);
+            $out[] = ['exception_id' => $id, 'reason' => $row['reason'], 'decision' => $decisions[$id] ?? null, 'keep_blocked' => $blocked[$id], 'before_cents' => $before[$id][0],
+                'after_cents' => ($decisions[$id] ?? null) === 'keep' ? (int) $row['amount_cents'] : 0, 'action_before_cents' => $before[$id][1], 'action_after_cents' => 0] + $audit;
+            $events[] = ['exception_removed', null, null, $audit, null, $id];
+        }
+        return ['rows' => ['links' => [], 'exceptions' => $out], 'events' => $events, 'items' => $items, 'lines' => $lines];
+    }
+
+    /** @param list<array<int,mixed>> $events {@see self::lostExceptions()}, {@see self::releasedExceptions()} */
+    private function saveRemovals(int $supplier, int $sourceId, array $events, string $reason, int $actor): void
     {
         $ids = array_column($events, 5);
         $this->db->pdo()->prepare("UPDATE nonprofit_funding_work_exceptions SET status = 'removed', row_version = row_version + 1, updated_by = ?, updated_at = NOW() WHERE supplier_id = ? AND id IN (" . implode(', ', array_fill(0, count($ids), '?')) . ')')
             ->execute([$actor, $supplier, ...$ids]);
-        $this->history($supplier, $sourceId, $events, 'Změna zdroje ruční částce ubrala.', $actor);
+        $this->history($supplier, $sourceId, $events, $reason, $actor);
     }
 
     /** Zrušení zdroje jen bez aktivních přiřazení nákladů; výnosové řádky se uvolní a každý zapíše do historie. */
@@ -718,24 +808,31 @@ final class FundingWorkService
                 $total += $item['amount_cents'];
             }
             self::assertBudget($source, $this->allocatedOnSource($supplier, $sourceId, null), $total);
-            $values = [];
-            $params = [];
-            foreach ($wanted as $lineId => $item) {
-                $line = $lines[$lineId];
-                $values[] = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
-                // Dobropis zaúčtovaný už před přiřazením se počítá jako nepotvrzený (credit_notes_seen = 0), shodně
-                // s J6 (NativeCostCoverage dá ke kontrole každý dobropis); potvrzení = Navázat znovu.
-                array_push($params, $supplier, $sourceId, $lineId, $lineId, $line['entry_id'], $line['source_type'], $line['source_id'], $line['account_id'],
-                    $line['amount_cents'], $line['date'], 0, $item['amount_cents'], $item['note'], $actor);
-            }
-            $this->db->pdo()->prepare('INSERT INTO nonprofit_funding_work_allocations (supplier_id, source_id, line_id, linked_line_id, entry_id, entry_source_type, entry_source_id, account_id, line_amount_cents, entry_date, credit_notes_seen, amount_cents, note, created_by)
-                VALUES ' . implode(', ', $values))->execute($params);
-            $ids = $this->activeIds($supplier, 'cost', $sourceId, $lineIds);
-            $lines = $this->withDocuments($supplier, $lines);
-            $this->history($supplier, $sourceId, array_map(static fn(int $lineId) => ['allocation_created', null, $ids[$lineId], null, self::lineSnapshot($lines[$lineId]) + $wanted[$lineId]], $lineIds), null, $actor);
-            $this->assertSharedCapacity($supplier, $periodRow, array_map(static fn(int $lineId): array => [$lines[$lineId], $wanted[$lineId]['amount_cents']], $lineIds));
+            $this->insertAllocations($supplier, $periodRow, $sourceId, $wanted, $lines, $actor);
         });
         return $this->detail($supplier, $period, $sourceId, costs: false);
+    }
+
+    /** Nové vazby zdroje na ověřené řádky. @param array<int,array{amount_cents:int,note:?string}> $wanted @param array<int,array<string,mixed>> $lines */
+    private function insertAllocations(int $supplier, array $period, int $sourceId, array $wanted, array $lines, int $actor): void
+    {
+        $lineIds = array_keys($wanted);
+        $values = [];
+        $params = [];
+        foreach ($wanted as $lineId => $item) {
+            $line = $lines[$lineId];
+            $values[] = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+            // Dobropis zaúčtovaný už před přiřazením se počítá jako nepotvrzený (credit_notes_seen = 0), shodně
+            // s J6 (NativeCostCoverage dá ke kontrole každý dobropis); potvrzení = Navázat znovu.
+            array_push($params, $supplier, $sourceId, $lineId, $lineId, $line['entry_id'], $line['source_type'], $line['source_id'], $line['account_id'],
+                $line['amount_cents'], $line['date'], 0, $item['amount_cents'], $item['note'], $actor);
+        }
+        $this->db->pdo()->prepare('INSERT INTO nonprofit_funding_work_allocations (supplier_id, source_id, line_id, linked_line_id, entry_id, entry_source_type, entry_source_id, account_id, line_amount_cents, entry_date, credit_notes_seen, amount_cents, note, created_by)
+            VALUES ' . implode(', ', $values))->execute($params);
+        $ids = $this->activeIds($supplier, 'cost', $sourceId, $lineIds);
+        $lines = $this->withDocuments($supplier, $lines);
+        $this->history($supplier, $sourceId, array_map(static fn(int $lineId) => ['allocation_created', null, $ids[$lineId], null, self::lineSnapshot($lines[$lineId]) + $wanted[$lineId]], $lineIds), null, $actor);
+        $this->assertSharedCapacity($supplier, $period, array_map(static fn(int $lineId): array => [$lines[$lineId], $wanted[$lineId]['amount_cents']], $lineIds));
     }
 
     public function updateAllocation(int $supplier, int $period, int $allocationId, mixed $amount, mixed $note, int $expectedVersion, int $actor): array
@@ -979,9 +1076,9 @@ final class FundingWorkService
             + ($unresolved === 0 ? [] : ['unresolved_cents' => $unresolved]) + ($owner === null ? [] : ['document' => ['type' => $owner['type'], 'id' => $owner['id'], 'document_symbol' => $owner['number']]]);
     }
 
-    private function assertNoExceptions(int $supplier, int $sourceId, string $message, bool $lock = true): void
+    private function assertNoExceptions(int $supplier, int $sourceId, string $message): void
     {
-        $q = $this->db->pdo()->prepare("SELECT COUNT(*) FROM nonprofit_funding_work_exceptions WHERE supplier_id = ? AND source_id = ? AND status = 'active'" . ($lock ? ' LOCK IN SHARE MODE' : ''));
+        $q = $this->db->pdo()->prepare("SELECT COUNT(*) FROM nonprofit_funding_work_exceptions WHERE supplier_id = ? AND source_id = ? AND status = 'active' LOCK IN SHARE MODE");
         $q->execute([$supplier, $sourceId]);
         $count = (int) $q->fetchColumn();
         if ($count > 0) throw new FundingWorkException('funding_work_source_has_exceptions', $message, 409, ['exception_count' => $count]);

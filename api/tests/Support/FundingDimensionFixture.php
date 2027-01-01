@@ -354,7 +354,8 @@ trait FundingDimensionFixture
                 ksort($rows);
                 return $rows;
             };
-            self::assertSame($sort($detail['groups']), $sort(array_map(static fn(array $row): array => array_diff_key($row, ['source_id' => 0, 'document_entries' => 0]), $claims)));
+            foreach ($detail['groups'] as $group) self::assertSame(isset($group['reasons']['overclaimed']), $group['overlap_sources'] !== [], 'Hlášený překryv vždy jmenuje zdroj, se kterým nastal.');
+            self::assertSame($sort(array_map(static fn(array $group): array => array_diff_key($group, ['overlap_sources' => 0]), $detail['groups'])), $sort(array_map(static fn(array $row): array => array_diff_key($row, ['source_id' => 0, 'document_entries' => 0]), $claims)));
         }
         return $totals['dimension'];
     }

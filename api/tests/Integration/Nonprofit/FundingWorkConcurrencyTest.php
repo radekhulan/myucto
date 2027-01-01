@@ -9,6 +9,7 @@ use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\Nonprofit\FundingRepository;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
+use MyInvoice\Service\Accounting\ManualJournalEntryService;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Anonymization\DatabaseCloner;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkException;
@@ -18,6 +19,7 @@ use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Psr\Container\ContainerInterface;
 
 /**
  * R3 (#403): dva uživatelé přiřazují náklady k témuž zdroji současně. Druhý čeká na zámek
@@ -185,26 +187,30 @@ final class FundingWorkConcurrencyTest extends TestCase
         $workB->saveException($supplier, $period, $grant, ['line_id' => $line, 'amount_cents' => 4000, 'reason' => 'Synthetic', 'expected_version' => null], $actor);
         self::assertSame(4000, $workA->detail($supplier, $period, $grant)['totals']['dimension']['claimed_cents']);
 
-        // Náhled nového i měněného zdroje, detail, souhrny a nabídka počítají náklady bez zámků: druhé spojení mezitím zamkne období i firmu,
-        // zaúčtuje doklad a uloží týž i jiný zdroj.
+        // Přehled, náhled nového i měněného zdroje, detail, souhrny a nabídka počítají náklady bez zámků: druhé spojení mezitím zamkne období i firmu,
+        // zaúčtuje ruční zápis účtovací službou a uloží týž i jiný zdroj.
+        $journalB = self::container($b)->get(ManualJournalEntryService::class);
         $free = 0;
-        $probe = new class($pdo, function () use ($b, $workB, $supplier, $period, $accounts, $grant, $other, $line, $lines, $actor, &$free): void {
+        $probe = new class($pdo, function () use ($b, $workB, $journalB, $supplier, $period, $grant, $other, $line, $lines, $actor, &$free): void {
             $second = $b->pdo();
             $second->beginTransaction();
             foreach (['accounting_periods' => $period, 'supplier' => $supplier, 'clients' => (int) $second->query("SELECT provider_id FROM nonprofit_funding_work_sources WHERE id = $grant")->fetchColumn()] as $table => $id) $second->query("SELECT id FROM $table WHERE id = $id FOR UPDATE")->fetchAll();
-            $second->prepare("INSERT INTO journal_entries(supplier_id, period_id, entry_date, source_type, posted_at) VALUES (?, ?, '2026-05-02', 'manual', NOW())")->execute([$supplier, $period]);
-            $entry = (int) $second->lastInsertId();
-            $second->prepare("INSERT INTO journal_entry_lines(supplier_id, entry_id, line_no, account_id, side, amount) VALUES (?, ?, 1, ?, 'credit', 10), (?, ?, 0, ?, 'debit', 10)")->execute([$supplier, $entry, $accounts['221'], $supplier, $entry, $accounts['518']]);
+            $posted = $journalB->post($supplier, [['account_code' => '518', 'side' => 'debit', 'amount' => 10.0], ['account_code' => '221', 'side' => 'credit', 'amount' => 10.0]],
+                ['entry_date' => '2026-05-02', 'description' => 'Synthetic', 'document_no' => null]);
+            self::assertNotFalse($second->query("SELECT posted_at FROM journal_entries WHERE id = $posted AND posted_at IS NOT NULL")->fetchColumn());
             $workB->saveException($supplier, $period, $grant, ['line_id' => $line, 'amount_cents' => 3000, 'reason' => 'Synthetic', 'expected_version' => 1], $actor);
             $workB->allocate($supplier, $period, $other, [['line_id' => $lines[1], 'amount_cents' => 100]], $actor);
             $second->rollBack();
             ++$free;
         }) extends PDO {
+            /** Dotaz, u kterého se ozve druhé spojení. */
+            public string $at = 'journal_entry_line_dimensions';
+
             public function __construct(private readonly PDO $inner, private readonly \Closure $check) {}
 
             public function prepare(string $query, array $options = []): \PDOStatement|false
             {
-                if (str_contains($query, 'journal_entry_line_dimensions')) ($this->check)();
+                if (str_contains($query, $this->at)) ($this->check)();
                 return $this->inner->prepare($query, $options);
             }
 
@@ -257,6 +263,11 @@ final class FundingWorkConcurrencyTest extends TestCase
                 'nabídka' => fn(): array => $workA->costCandidates($supplier, $period, $other, '', 1),
             ];
             $checked = [$free];
+            $free = 0;
+            $probe->at = 'nonprofit_funding_work_allocations';
+            $workA->overview($supplier, $period);
+            $checked['přehled'] = $free;
+            $probe->at = 'journal_entry_line_dimensions';
             foreach ($reads as $name => $read) {
                 $free = 0;
                 $read();
@@ -272,8 +283,13 @@ final class FundingWorkConcurrencyTest extends TestCase
 
     private static function service(Connection $db): FundingWorkService
     {
+        return self::container($db)->get(FundingWorkService::class);
+    }
+
+    private static function container(Connection $db): ContainerInterface
+    {
         $container = Bootstrap::buildContainer();
         $container->set(Connection::class, $db);
-        return $container->get(FundingWorkService::class);
+        return $container;
     }
 }

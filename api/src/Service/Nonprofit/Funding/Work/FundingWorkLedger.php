@@ -248,17 +248,17 @@ final class FundingWorkLedger
     }
 
     /**
-     * Součet aktivních přiřazení na řádcích (zamykací čtení uvnitř zápisu).
+     * Součet aktivních přiřazení na řádcích (zamykací čtení uvnitř zápisu, v náhledu bez zámku).
      * @param list<int> $lineIds @return array<int,int>
      */
-    public function allocatedOnLines(int $supplier, array $lineIds, ?int $exceptAllocation = null): array
+    public function allocatedOnLines(int $supplier, array $lineIds, ?int $exceptAllocation = null, bool $lock = true): array
     {
         $lineIds = self::ids($lineIds);
         if ($lineIds === []) return [];
         $q = $this->db->pdo()->prepare('SELECT x.linked_line_id, SUM(x.amount_cents) FROM nonprofit_funding_work_allocations x
             JOIN nonprofit_funding_work_sources s ON s.supplier_id = x.supplier_id AND s.id = x.source_id AND s.status = \'active\'
             WHERE x.supplier_id = ? AND x.status = \'active\' AND x.id <> ? AND x.linked_line_id IN (' . self::marks($lineIds) . ')
-            GROUP BY x.linked_line_id LOCK IN SHARE MODE');
+            GROUP BY x.linked_line_id' . ($lock ? ' LOCK IN SHARE MODE' : ''));
         $q->execute([$supplier, $exceptAllocation ?? 0, ...$lineIds]);
         $out = [];
         foreach ($q->fetchAll(PDO::FETCH_NUM) as [$line, $sum]) $out[(int) $line] = (int) $sum;

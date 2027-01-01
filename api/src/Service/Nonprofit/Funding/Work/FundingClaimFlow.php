@@ -73,9 +73,10 @@ final class FundingClaimFlow
     /**
      * @param array<int,int> $claims @param array<int,array{parts:array<string,int>,cents:int,link:int}> $lines @param array<int,int> $divided viz konstruktor
      * @param bool $whole i volný zbytek řádků
-     * @return array{over:array<int,int>,disputed:int,named:int,tolerance:int,free:array<int,int>} `over` zdroj => společný přesah, nejvýš jeho nárok,
+     * @return array{over:array<int,int>,disputed:int,named:int,tolerance:int,groups:list<array{sources:array<int,true>,lines:list<int>}>,free:array<int,int>} `over` zdroj => společný přesah, nejvýš jeho nárok,
      *     `disputed` o kolik se přetahují samotné zdroje, `named` přesah jmenovaných zdrojů bez vazeb (co přidá vazba, patří celému účtu),
      *     `tolerance` zaokrouhlení jen těch zdrojů, kterým se nárok nevešel, a těch, se kterými se o díly přetahují,
+     *     `groups` kdo se přetahuje: zdroje a řádky s vazbou,
      *     `free` řádek => kolik na něj jde ještě navázat (záporné = o kolik je přečerpaný)
      */
     public static function solve(array $claims, array $lines, array $divided, bool $whole): array
@@ -87,7 +88,8 @@ final class FundingClaimFlow
         ksort($over);
         $near = array_filter($flow->beyond);
         foreach (array_keys(array_filter($flow->short)) as $node) $near += $flow->send($node, 1)[1];
-        return ['over' => $over, 'disputed' => array_sum(array_intersect_key($flow->short, $claims)), 'named' => array_sum(array_map(static fn(array $group): int => $group[1] - array_sum(array_diff_key(array_intersect_key($flow->short, $group[2]), $claims)), $groups)), 'tolerance' => $flow->rounding($near), 'free' => $whole ? $flow->free() : []];
+        return ['over' => $over, 'disputed' => array_sum(array_intersect_key($flow->short, $claims)), 'named' => array_sum(array_map(static fn(array $group): int => $group[1] - array_sum(array_diff_key(array_intersect_key($flow->short, $group[2]), $claims)), $groups)), 'tolerance' => $flow->rounding($near),
+            'groups' => array_map(static fn(array $group): array => ['sources' => $group[0], 'lines' => array_values(array_map(static fn(string $node): int => (int) substr($node, 5), array_filter(array_keys($group[2]), is_string(...))))], $groups), 'free' => $whole ? $flow->free() : []];
     }
 
     /** Dvojice zdrojů, které se potkají a podle součtu dílů se do nich nevejdou. @param array<int|string,int> $sums @param array<int|string,array<int,mixed>> $groups */

@@ -417,9 +417,9 @@ final class FundingDimensionWorkTest extends TestCase
         self::assertSame([[], [20000, 8000]], [$saved['allocations'], array_values(array_filter(array_map(static fn(array $g): ?int => $g['exception']['amount_cents'] ?? null, $this->detail($source)['groups'])))]);
         self::assertSame(['exception_created', 'exception_created', ...array_fill(0, 5, 'allocation_removed'), 'source_updated'], array_slice(array_column($saved['history'], 'action'), 0, 8));
 
-        // R28: vypnutí podmínek i zrušení zdroje čeká na zrušení ručních částek; úprava bez polí dimenzí podmínky nechá.
+        // R28: vypnutí podmínek čeká na rozhodnutí o ručních částkách, zrušení zdroje na jejich zrušení; úprava bez polí dimenzí podmínky nechá.
         $off = ['conditions' => ['action' => [], 'funded' => []]];
-        $this->expectError(fn() => $this->work->update($this->supplier, $this->periods[2026], $source, $this->input($off), $version(), '', $this->actor), 'funding_work_source_has_exceptions', ['exception_count' => 2]);
+        $this->expectError(fn() => $this->work->update($this->supplier, $this->periods[2026], $source, $this->input($off), $version(), '', $this->actor), 'funding_work_review_exceptions');
         $this->expectError(fn() => $this->work->cancel($this->supplier, $this->periods[2026], $source, $version(), 'x', $this->actor), 'funding_work_source_has_exceptions');
         $this->work->update($this->supplier, $this->periods[2026], $source, $this->input(['title' => 'Synthetic rename', 'budget_cents' => 100]), $version(), '', $this->actor);
         self::assertSame([38000, 37900, 0], [$this->outcome($source)['claimed_cents'], $this->outcome($source)['exceeded_cents'], $this->detail($source)['totals']['remaining_cents']]);
@@ -427,6 +427,63 @@ final class FundingDimensionWorkTest extends TestCase
         $detail = $this->work->update($this->supplier, $this->periods[2026], $source, $this->input($off), $version(), '', $this->actor);
         self::assertArrayNotHasKey('dimension', $detail['totals']);
         self::assertSame([0, []], [$detail['totals']['allocated_cents'], $detail['groups']]);
+    }
+
+    /** Vypnutí podmínek: ruční částka s jediným řádkem nákladu jde převést na vazbu, ostatní jen zrušit; náhled dá totéž co uložení. */
+    public function testSwitchingConditionsOffDecidesManualAmounts(): void
+    {
+        [, [$clear]] = $this->post([['518', 1000, ['A']]], '2026-06-01');
+        [, [$first]] = $this->post([['518', 300, ['A']], ['518', 200, ['A']]], '2026-06-02');
+        [, [$zero]] = $this->post([['501', 400, ['A']]], '2026-06-03');
+        [, [$shared]] = $this->post([['501', 500, ['A', 'S']]], '2026-06-04');
+        $source = $this->grant();
+        foreach ([[$clear, 700], [$first, 100], [$zero, 0], [$shared, 200]] as [$line, $amount]) $this->exception($source, $line, $amount, 'Synthetic ' . $amount);
+        $other = $this->grant(['S']);
+        $this->exception($other, $shared, 400);
+        $plain = $this->plain();
+        $this->allocate($plain, $clear, 300);
+        $input = $this->input(['conditions' => ['action' => [], 'funded' => []], 'budget_cents' => 80000]);
+        $version = $this->detail($source)['source']['row_version'];
+        $preview = fn(array $decisions): array => $this->work->preview($this->supplier, $this->periods[2026], $source, $input, $version, [], $this->actor, $decisions);
+        $update = fn(array $decisions, ?string $hash = null): array => $this->work->update($this->supplier, $this->periods[2026], $source, $input, $version, '', $this->actor, [], $hash, $decisions);
+        $open = $preview([]);
+        $ids = array_column($open['exceptions'], 'exception_id', 'reason');
+        self::assertSame(['Synthetic 700' => null, 'Synthetic 100' => 'no_line', 'Synthetic 0' => 'zero', 'Synthetic 200' => 'capacity'], array_column($open['exceptions'], 'keep_blocked', 'reason'));
+        self::assertSame([70000, 0], [$open['exceptions'][0]['before_cents'], $open['exceptions'][0]['after_cents']]);
+        $this->expectError(fn() => $update([]), 'funding_work_review_exceptions', ['exception_ids' => array_values($ids)]);
+        $decisions = array_fill_keys($ids, 'remove');
+        $this->expectError(fn() => $preview([$ids['Synthetic 200'] => 'keep'] + $decisions), 'funding_work_review_exceptions', ['exception_ids' => [$ids['Synthetic 200']]]);
+        $decisions[$ids['Synthetic 700']] = 'keep';
+        $this->expectError(fn() => $update($decisions, $open['preview_hash']), 'funding_work_version_conflict');
+        $expected = $preview($decisions);
+        $saved = $update($decisions, $expected['preview_hash']);
+        self::assertSame($expected['after'], $this->detail($source)['totals']);
+        self::assertSame([[70000, 'Synthetic 700', $clear]], array_map(static fn(array $link): array => [$link['amount_cents'], $link['note'], $link['line_id']], $saved['allocations']));
+        self::assertSame([10000, 1, []], [$saved['totals']['remaining_cents'], $saved['totals']['allocation_count'], $saved['groups']]);
+        self::assertSame(['allocation_created', ...array_fill(0, 4, 'exception_removed'), 'source_updated'], array_slice(array_column($saved['history'], 'action'), 0, 6));
+        self::assertSame([40000, []], [$this->outcome($other)['claimed_cents'], $this->reasons($other)]);
+    }
+
+    /** Detail u překryvu jmenuje zdroje, se kterými se o náklad přetahuje: z dimenzí, s ruční částkou i s vazbou; cizí doklad ne. */
+    public function testOverlapNamesTheOtherSources(): void
+    {
+        [, [$line, $free]] = $this->post([['518', 1000, ['A', 'S']], ['518', 50]], '2026-06-01');
+        [, [$linked]] = $this->post([['501', 100, ['B']]], '2026-06-02');
+        $names = fn(int $source): array => array_map(static fn(array $group): array => array_column($group['overlap_sources'], 'title'), $this->detail($source)['groups']);
+        $a = $this->grant(['A'], [], ['title' => 'Synthetic A']);
+        $s = $this->grant(['S'], [], ['title' => 'Synthetic S']);
+        self::assertSame([[['Synthetic S']], [['Synthetic A']]], [$names($a), $names($s)]);
+        $this->exception($a, $line, 300);
+        self::assertSame([[['Synthetic S']], [['Synthetic A']]], [$names($a), $names($s)], 'Ruční částka: zdroje z nejmenšího řezu.');
+        $plain = $this->plain(['title' => 'Synthetic plain']);
+        $this->allocate($plain, $free, 50);
+        $this->exception($s, $line, 700);
+        self::assertSame([[[]], [[]]], [$names($a), $names($s)], 'Vejdou se.');
+        $this->allocate($plain, $linked, 100);
+        $b = $this->grant(['B'], [], ['title' => 'Synthetic B']);
+        self::assertSame([['Synthetic plain']], $names($b));
+        self::assertSame(['id', 'title'], array_keys($this->detail($b)['groups'][0]['overlap_sources'][0]));
+        self::assertArrayNotHasKey('overlap', $this->detail($b)['groups'][0]);
     }
 
     /** Pravidla vstupu: podíl nebo rozpočet, podíl jen s podmínkou akce, hodnota patří typu a firmě. */
