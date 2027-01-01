@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { ref } from 'vue'
 
 const m = vi.hoisted(() => ({ balance: vi.fn(), income: vi.fn(), accounts: vi.fn() }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true, canWrite: () => false }) }))
 vi.mock('@/composables/useUserPrefs', () => ({ ensurePrefsLoaded: async () => undefined }))
 vi.mock('@/composables/useStatementLayout', () => ({ useStatementLayout: () => ({ layout: { value: 'side' } }) }))
 vi.mock('@/api/accounting', () => ({

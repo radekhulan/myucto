@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ReportPeriodHint from '@/components/accounting/ReportPeriodHint.vue'
+import ReportPeriodTabs from '@/components/accounting/ReportPeriodTabs.vue'
 import { appIsoDate } from '@/utils/date'
 import { ref, onMounted, reactive, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -19,7 +19,7 @@ import ActivationBanner from '@/components/settings/activation/ActivationBanner.
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import OpenItemsListPanel from '@/components/accounting/OpenItemsListPanel.vue'
-import { fiscalPeriodLabel, defaultReportPeriod } from '@/utils/accountingPeriod'
+import { fiscalPeriodLabel, defaultReportPeriod, periodOptionLabel } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -311,7 +311,7 @@ onMounted(async () => {
       </div>
     </div>
 
-    <ReportPeriodHint :periods="periods" :period-id="filters.period_id" @switch="id => { filters.period_id = id; load() }" />
+    <ReportPeriodTabs :periods="periods" :period-id="filters.period_id" @created="period => { periods = [period, ...periods] }" @switch="id => { filters.period_id = id; load() }" />
     <!-- Filtry -->
     <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 mb-4">
       <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
@@ -319,7 +319,7 @@ onMounted(async () => {
           <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.balance_inventory.filter_period') }}</label>
           <select v-model="filters.period_id" @change="load"
             class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
-            <option v-for="p in periods" :key="p.id" :value="p.id">{{ fiscalPeriodLabel(p.fiscal_year) }}</option>
+            <option v-for="p in periods" :key="p.id" :value="p.id">{{ periodOptionLabel(p) }}</option>
           </select>
         </div>
       </div>

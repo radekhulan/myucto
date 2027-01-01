@@ -386,13 +386,20 @@ roce: kryje přiznání za toto období i výkazy DPH z jeho měsíců. Uvolněn
 
 ### 73.11.8 Na kterém roce se sestavy otevírají
 
-Sestava se otevře na období, které právě potřebujete. Jiné zvolíte ve filtru **Období**.
+Sestavy se otevřou na běžícím roce bez ohledu na to, zda je minulý rok uzavřený. Mezi posledními roky
+přepínáte záložkami nad sestavou, starší zvolíte ve filtru **Období**. Hospodářský rok má v popisku i měsíce,
+například 2026/2027 (9/2026 - 8/2027).
+
+Není-li období pro dnešní den založené, zobrazí se vedle záložek tlačítko **Založit rok**. Po kliknutí se rok založí
+a sestava se na něj přepne. Tlačítko vidí uživatel s právem zápisu do účetnictví. Období se založí i samo s prvním
+zaúčtovaným dokladem.
 
 <!-- cols: 46 54 -->
 | Sestavy | Výchozí období |
 |---|---|
-| Hlavní kniha, obratová předvaha, rozvaha, výsledovky, přeúčtování a doúčtování | Běžící rok. V lednu minulý rok, dokud není uzavřený |
-| Inventarizace účtů, peněžní toky, časové rozlišení, úpravy základu daně, mapování účtů | Minulý rok, dokud není uzavřený, potom běžící |
+| Hlavní kniha, obratová předvaha, rozvaha, výsledovky, peněžní toky a vlastní kapitál | Běžící rok |
+| Přeúčtování a doúčtování | Běžící rok. V lednu minulý rok, dokud není uzavřený |
+| Inventarizace účtů, časové rozlišení, úpravy základu daně, mapování účtů | Minulý rok, dokud není uzavřený, potom běžící |
 | Spojené osoby | V první polovině roku minulý rok, potom běžící |
 | Koeficient krácení odpočtu, kontrola číselných řad, audit kurzů ČNB | Rok posledního ukončeného měsíce |
 | Měsíční přehled | Poslední ukončený měsíc |

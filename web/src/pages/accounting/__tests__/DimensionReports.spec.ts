@@ -16,7 +16,7 @@ const m = vi.hoisted(() => ({
 }))
 
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ canRead: (permission: string) => permission !== 'reports' || m.canReports }),
+  useAuthStore: () => ({ canWrite: () => false, canRead: (permission: string) => permission !== 'reports' || m.canReports }),
 }))
 
 vi.mock('@/stores/supplier', () => ({

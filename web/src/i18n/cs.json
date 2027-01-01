@@ -23108,10 +23108,12 @@
   },
   "accounting": {
     "period_hint": {
-      "ended": "Sestava ukazuje rok {year}, který ještě není uzavřený.",
-      "running": "Sestava ukazuje rok {year}. Rok {other} ještě není uzavřený.",
-      "switch": "Zobrazit rok {year}",
       "open_previous_result": "Rok {year} ještě není uzavřený. Jeho výsledek {amount} proto zatím chybí v počátečních stavech. Rozdíl zmizí, až rok uzavřete a otevřete další, není to chyba."
+    },
+    "period_tabs": {
+      "label": "Účetní období",
+      "create": "Založit rok {year}",
+      "create_hint": "Období pro dnešní den zatím není založené. Založí se i samo s prvním zaúčtovaným dokladem."
     },
     "ai_assistant": {
       "batch": {

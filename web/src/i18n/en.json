@@ -23108,10 +23108,12 @@
   },
   "accounting": {
     "period_hint": {
-      "ended": "The report shows {year}, which is not closed yet.",
-      "running": "The report shows {year}. {other} is not closed yet.",
-      "switch": "Show {year}",
       "open_previous_result": "{year} is not closed yet, so its result {amount} is still missing from the opening balances. The difference disappears once you close the year and open the next one; it is not an error."
+    },
+    "period_tabs": {
+      "label": "Accounting period",
+      "create": "Create year {year}",
+      "create_hint": "There is no period for today yet. It is also created automatically with the first posted document."
     },
     "ai_assistant": {
       "batch": {

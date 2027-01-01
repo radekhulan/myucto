@@ -35,7 +35,7 @@ import SavedFiltersMenu from '@/components/ui/SavedFiltersMenu.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import { accountingApi, type AccountingPeriod } from '@/api/accounting'
-import { fiscalPeriodLabel, compareFiscalPeriods, defaultReportPeriod } from '@/utils/accountingPeriod'
+import { fiscalPeriodLabel, compareFiscalPeriods, defaultReportPeriod, periodOptionLabel } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -601,7 +601,7 @@ onActivated(() => { if (mounted) reloadAll(); mounted = true })
       <button v-for="period in yearTabs" :key="period.id" type="button" role="tab" :aria-selected="period.id === activeYearId" :data-test="`year-${period.fiscal_year}`"
         class="inline-flex cursor-pointer items-center whitespace-nowrap border-b-2 px-4 py-2 text-sm transition"
         :class="period.id === activeYearId ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'"
-        @click="chooseYear(period)">{{ fiscalPeriodLabel(period.fiscal_year) }}</button>
+        @click="chooseYear(period)">{{ periodOptionLabel(period) }}</button>
     </div>
 
     <!-- Odsouhlasení agendy s hlavní knihou po účtech 381–385 (sjednocený box jako inventarizace). -->

@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import type { StatementAccountsReport, StatementColumnLine, YearEndTaxEstimate } from '@/api/accounting'
 
 const m = vi.hoisted(() => ({ accounts: vi.fn(), estimate: vi.fn(), exportReport: vi.fn(), spreadOn: { value: true } }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true, canWrite: () => false }) }))
 vi.mock('@/api/accounting', () => ({
   isStatement504: (value: { accounting_framework?: string }) => value.accounting_framework === 'cz_504',
   accountingApi: {

@@ -20,7 +20,7 @@ export function useAccountingYearRange(options: { untilToday?: boolean; openPrev
   const today = ref(appIsoDate())
   const range: ComputedRef<DateRange> = computed(() => {
     if (options.openPreviousFirst) {
-      const period = defaultReportPeriod(periods.value, today.value, 'running')
+      const period = defaultReportPeriod(periods.value, today.value, 'corrections')
       if (period && period.ends_on < today.value) return { from: period.starts_on, to: period.ends_on }
     }
     const year = accountingYearRange(periods.value, supplierStore.currentSupplier?.fiscal_year_start_month ?? 1, today.value)

@@ -53,6 +53,7 @@ vi.mock('vue-i18n', () => ({
   useI18n: () => ({ locale: { value: 'cs' }, t: (key: string) => key }),
 }))
 
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => false }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: m.toastError }) }))
 vi.mock('@/composables/useFormat', () => ({ formatDate: (v: string) => v, formatMoney: (v: number) => String(v) }))
 vi.mock('@/components/ui/buttonStyles', () => ({ ICONS: { download: 'M0 0' }, btnOutline: () => '', btnOutlineSm: () => '', btnFilled: () => '' }))

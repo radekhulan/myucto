@@ -13,7 +13,7 @@
  * Pod výkazem je tentýž blok odhadu do konce roku jako u výsledovky po účtech (můstek od
  * data výkazu); u uzavřeného období nebo bez práva k odhadu se blok neukáže.
  */
-import ReportPeriodHint from '@/components/accounting/ReportPeriodHint.vue'
+import ReportPeriodTabs from '@/components/accounting/ReportPeriodTabs.vue'
 import { appIsoDate } from '@/utils/date'
 import { ref, onMounted, reactive, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -41,7 +41,7 @@ import StatementChecksNote from '@/components/accounting/StatementChecksNote.vue
 import YearEndTaxEstimate from '@/components/accounting/YearEndTaxEstimate.vue'
 import { useAccrualSpread } from '@/composables/useAccrualSpread'
 import { useInventoryValuation } from '@/composables/useInventoryValuation'
-import { fiscalPeriodLabel, defaultReportPeriod } from '@/utils/accountingPeriod'
+import { defaultReportPeriod, periodOptionLabel } from '@/utils/accountingPeriod'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -208,7 +208,7 @@ onMounted(async () => {
 
 <template>
   <div class="max-w-full">
-    <ReportPeriodHint :periods="periods" :period-id="filters.period_id" @switch="id => { filters.period_id = id; filters.as_of = ''; load() }" />
+    <ReportPeriodTabs :periods="periods" :period-id="filters.period_id" @created="period => { periods = [period, ...periods] }" @switch="id => { filters.period_id = id; filters.as_of = ''; load() }" />
     <div class="flex items-center justify-between mb-4 gap-3 flex-wrap">
       <div>
         <h1 class="text-2xl font-semibold">{{ t('accounting.statements.byFunction.title') }}</h1>
@@ -216,7 +216,7 @@ onMounted(async () => {
       </div>
       <div class="flex items-center gap-2 flex-wrap">
         <select v-model.number="filters.period_id" class="h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm" @change="filters.as_of = ''; load()">
-          <option v-for="p in periods" :key="p.id" :value="p.id">{{ fiscalPeriodLabel(p.fiscal_year) }}</option>
+          <option v-for="p in periods" :key="p.id" :value="p.id">{{ periodOptionLabel(p) }}</option>
         </select>
         <select v-model="filters.scope" data-test="statement-scope" :aria-label="t('accounting.income_statement.filter_scope')"
           class="h-9 max-w-full px-3 border border-neutral-300 rounded-md bg-surface text-sm" @change="load">

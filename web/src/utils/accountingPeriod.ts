@@ -12,6 +12,20 @@ export function fiscalPeriodLabel(key: number | string | null | undefined): stri
   return value > 9999 ? `${Math.floor(value / 10)}/${value % 10}` : String(key)
 }
 
+/** Kryje se období s kalendářním rokem? Hospodářský rok ani zkrácené období ne. */
+export function isCalendarPeriod(period: Pick<AccountingPeriod, 'starts_on' | 'ends_on'>): boolean {
+  return period.starts_on.slice(4) === '-01-01' && period.ends_on === `${period.starts_on.slice(0, 4)}-12-31`
+}
+
+/** Období do výběru: 2026, hospodářský rok 2026/2027 (9/2026 - 8/2027), protože samotné 2026 zasahuje do dalšího roku. */
+export function periodOptionLabel(period: Pick<AccountingPeriod, 'fiscal_year' | 'starts_on' | 'ends_on'>): string {
+  if (isCalendarPeriod(period)) return fiscalPeriodLabel(period.fiscal_year)
+  const month = (iso: string) => `${Number(iso.slice(5, 7))}/${iso.slice(0, 4)}`
+  const [from, to] = [period.starts_on.slice(0, 4), period.ends_on.slice(0, 4)]
+  const label = period.fiscal_year > 9999 || from === to ? fiscalPeriodLabel(period.fiscal_year) : `${from}/${to}`
+  return `${label} (${month(period.starts_on)} - ${month(period.ends_on)})`
+}
+
 /** Pořadí označení v čase: 20262 patří mezi 2026 a 2027. */
 export function compareFiscalPeriods(a: number, b: number): number {
   return (a > 9999 ? a : a * 10) - (b > 9999 ? b : b * 10)
@@ -49,24 +63,37 @@ export function fallbackPeriod(periods: readonly AccountingPeriod[], today: stri
   return runningPeriod(periods, today) ?? lastEndedPeriod(periods, today) ?? newest(periods)
 }
 
-/** `closing` = podklad k uzávěrce, `running` = průběžný přehled hospodaření. */
-export type ReportPurpose = 'closing' | 'running'
+/** `running` = sestava, `closing` = práce na uzávěrce, `corrections` = hromadné opravy dokladů. */
+export type ReportPurpose = 'closing' | 'running' | 'corrections'
 
-/** Kolik dní po konci roku se průběžné přehledy otevírají ještě na něm: běžící rok v tu dobu nemá co ukázat. */
-const RUNNING_GRACE_DAYS = 31
+/** Kolik dní po konci roku se hromadné opravy dokladů otevírají ještě na něm. */
+const CORRECTIONS_GRACE_DAYS = 31
+
+/** Období navazující na poslední založené, pokud do něj spadá dnešek a ještě není založené. */
+export function missingRunningPeriod(periods: readonly AccountingPeriod[], today: string): { fiscal_year: number; starts_on: string; ends_on: string } | undefined {
+  const last = newest(periods)
+  if (!last || last.ends_on >= today) return undefined
+  const start = new Date(`${last.ends_on}T00:00:00Z`)
+  start.setUTCDate(start.getUTCDate() + 1)
+  const end = new Date(start)
+  end.setUTCFullYear(end.getUTCFullYear() + 1)
+  end.setUTCDate(end.getUTCDate() - 1)
+  const next = { fiscal_year: start.getUTCFullYear(), starts_on: start.toISOString().slice(0, 10), ends_on: end.toISOString().slice(0, 10) }
+  return next.ends_on >= today ? next : undefined
+}
 
 /**
- * Období, na kterém se sestava otevře. Podklad k uzávěrce drží poslední ukončené období, dokud není
- * uzavřené. Průběžný přehled ho drží jen první měsíc nového roku, pak patří běžícímu období.
+ * Období, na kterém se stránka otevře. Sestava vždy na běžícím období bez ohledu na uzávěrku minulého
+ * (ta může přijít až za půl roku). Práce na uzávěrce na posledním ukončeném, dokud není uzavřené,
+ * hromadné opravy dokladů na něm jen první měsíc.
  */
 export function defaultReportPeriod(periods: readonly AccountingPeriod[], today: string, purpose: ReportPurpose): AccountingPeriod | undefined {
   const ended = lastEndedPeriod(periods, today)
-  const running = runningPeriod(periods, today)
-  if (ended && (ended.status === 'open' || ended.status === 'closing')) {
+  if (purpose !== 'running' && ended && (ended.status === 'open' || ended.status === 'closing')) {
     const days = (Date.parse(today) - Date.parse(ended.ends_on)) / 86_400_000
-    if (!running || purpose === 'closing' || days <= RUNNING_GRACE_DAYS) return ended
+    if (purpose === 'closing' || days <= CORRECTIONS_GRACE_DAYS) return ended
   }
-  return running ?? newest(periods.filter(period => period.status === 'open')) ?? newest(periods)
+  return fallbackPeriod(periods, today)
 }
 
 export function calendarYearRange(date: string | null | undefined): { from?: string; to?: string } {

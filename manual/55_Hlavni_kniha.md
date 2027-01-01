@@ -152,8 +152,8 @@ majetku, mezd, uzávěrky nebo ručního zápisu. Hlavní kniha mezi těmito zdr
 
 ### 55.8.2 Období, rozsah a filtry
 
-- **Období** určuje fiskální rok. Předvyplní se běžící období, v lednu ještě neuzavřený minulý rok,
-  jinak první dostupné. Při změně období se **Od / Do** nastaví na jeho hranice;
+- **Období** určuje fiskální rok. Předvyplní se běžící období, i když minulé ještě není uzavřené.
+  Poslední roky přepnete záložkami nad sestavou. Při změně období se **Od / Do** nastaví na jeho hranice;
   ostatní filtry i rozbalený účet zůstanou zachované. Volba **Vše** spojí všechna
   účetní období firmy do jednoho víceletého rozsahu. Ve výchozím pohledu přitom
   vynechá technické uzavírací a navazující otevírací zápisy, aby nepřifukovaly

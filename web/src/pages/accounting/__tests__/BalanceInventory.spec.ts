@@ -52,7 +52,7 @@ vi.mock('vue-i18n', () => ({
   useI18n: () => ({ locale: { value: 'cs' }, t: (key: string, p?: Record<string, unknown>) => (p ? `${key}:${JSON.stringify(p)}` : key) }),
 }))
 
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: (permission: string) => m.readable.includes(permission) }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: (permission: string) => m.readable.includes(permission), canWrite: () => false }) }))
 
 vi.mock('vue-router', () => ({
   RouterLink: { name: 'RouterLink', props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' },
@@ -112,7 +112,7 @@ describe('BalanceInventory.vue', () => {
   })
 
   it('zobrazí historický podklad bez uložené inventury a bez skutečných stavů', async () => {
-    m.listPeriods.mockResolvedValue([{ id: 5, fiscal_year: 2093, status: 'approved' }])
+    m.listPeriods.mockResolvedValue([{ id: 5, fiscal_year: 2093, starts_on: '2093-01-01', ends_on: '2093-12-31', status: 'approved' }])
     const report = makeReport()
     m.getClosingInventory.mockResolvedValue({
       ...report,

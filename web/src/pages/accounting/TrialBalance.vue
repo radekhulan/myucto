@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ReportPeriodHint from '@/components/accounting/ReportPeriodHint.vue'
+import ReportPeriodTabs from '@/components/accounting/ReportPeriodTabs.vue'
 import { appIsoDate } from '@/utils/date'
 import AiAssistantContextButton from '@/components/ai/AiAssistantContextButton.vue'
 import { assistantOrigin } from '@/utils/aiAssistantContext'
@@ -22,7 +22,7 @@ import { ensurePrefsLoaded } from '@/composables/useUserPrefs'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import ActivationBanner from '@/components/settings/activation/ActivationBanner.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
-import { findAccountingPeriod, fiscalPeriodLabel, defaultReportPeriod } from '@/utils/accountingPeriod'
+import { findAccountingPeriod, fiscalPeriodLabel, defaultReportPeriod, periodOptionLabel } from '@/utils/accountingPeriod'
 import DateInput from '@/components/ui/DateInput.vue'
 import DimensionReportFilters from '@/components/dimensions/DimensionReportFilters.vue'
 import { dimensionValueIdsParam, parseDimensionValueIds } from '@/utils/dimensionFilter'
@@ -225,7 +225,7 @@ onMounted(async () => {
       </div>
     </div>
 
-    <ReportPeriodHint :periods="periods" :period-id="filters.period_id" @switch="id => { filters.period_id = id; onPeriodChange() }" />
+    <ReportPeriodTabs :periods="periods" :period-id="filters.period_id" @created="period => { periods = [period, ...periods] }" @switch="id => { filters.period_id = id; onPeriodChange() }" />
     <!-- Filtry -->
     <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 mb-4">
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -233,7 +233,7 @@ onMounted(async () => {
           <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('accounting.trial_balance.filter_period') }}</label>
           <select v-model="filters.period_id" @change="onPeriodChange"
             class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
-            <option v-for="p in periods" :key="p.id" :value="p.id">{{ fiscalPeriodLabel(p.fiscal_year) }}</option>
+            <option v-for="p in periods" :key="p.id" :value="p.id">{{ periodOptionLabel(p) }}</option>
           </select>
         </div>
         <div>
