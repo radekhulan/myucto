@@ -12,6 +12,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentDraftQueryService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6FundingTakeover;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PeriodFundingService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
@@ -26,6 +27,8 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   POST …/nonprofit-tax/drafts/{draftId}/period-funding/{pool|link}/{save|apply}       zápis další dávky
  *   POST …/nonprofit-tax/drafts/{draftId}/period-funding/take-plan                      změny od uložení před převzetím k úpravě
  *   POST …/nonprofit-tax/drafts/{draftId}/period-funding/take                           převzetí k úpravě
+ *   POST …/nonprofit-tax/drafts/{draftId}/funding-takeover-plan                         náhled převzetí průběžného čerpání z Grantů
+ *   POST …/nonprofit-tax/drafts/{draftId}/funding-takeover                              zápis převzetí do konceptu
  *   GET  …/nonprofit-tax/drafts/{draftId}/period-funding/missing                        uložené, které koncept platně nepoužívá
  */
 final class J6PeriodFundingAction
@@ -37,6 +40,7 @@ final class J6PeriodFundingAction
     public function __construct(
         private readonly J6PeriodFundingService $service,
         private readonly J6AssessmentDraftQueryService $queries,
+        private readonly J6FundingTakeover $takeover,
     ) {}
 
     public function plan(Request $request, Response $response, array $args): Response
@@ -75,6 +79,23 @@ final class J6PeriodFundingAction
         });
     }
 
+    public function takeoverPlan(Request $request, Response $response, array $args): Response
+    {
+        return $this->handle($request, $response, true, function (int $supplier) use ($request, $args): array {
+            $body = self::body($request, ['revision', 'sources', 'choices'], ['revision', 'sources']);
+            return $this->takeover->plan($this->context($request, $supplier, $args, $body['revision'])[0], self::ids($body['sources'], true), self::choices($body['choices'] ?? []));
+        });
+    }
+
+    public function takeover(Request $request, Response $response, array $args): Response
+    {
+        return $this->handle($request, $response, true, function (int $supplier) use ($request, $args): array {
+            $body = self::body($request, ['revision', 'sources', 'choices', 'hash'], ['revision', 'sources', 'hash']);
+            if (!is_string($body['hash'])) throw new \InvalidArgumentException('Takeover hash is invalid.');
+            return $this->takeover->write($this->context($request, $supplier, $args, $body['revision'])[0], self::ids($body['sources'], true), self::choices($body['choices'] ?? []), $body['hash']);
+        });
+    }
+
     public function missing(Request $request, Response $response, array $args): Response
     {
         return $this->handle($request, $response, false, function (int $supplier) use ($request, $args): array {
@@ -103,6 +124,25 @@ final class J6PeriodFundingAction
             if ($item['error'] !== null) $item['error']['message'] = ErrorCatalog::lookup($item['error']['message'], Locale::current());
         }
         return $result;
+    }
+
+    /** @return list<int> */
+    private static function ids(mixed $ids, bool $required): array
+    {
+        if (!is_array($ids) || !array_is_list($ids) || count($ids) > 50 || ($required && $ids === []) || count(array_unique($ids, SORT_REGULAR)) !== count($ids)) throw new \InvalidArgumentException('Funding sources are invalid.');
+        return array_map(self::positive(...), $ids);
+    }
+
+    /** @return array{links:array<string,string>,sources:array<int,string>,pools:list<int>} */
+    private static function choices(mixed $choices): array
+    {
+        if (!is_array($choices) || array_diff(array_keys($choices), ['links', 'sources', 'pools']) !== []) throw new \InvalidArgumentException('Takeover choices are invalid.');
+        $choices += ['links' => [], 'sources' => [], 'pools' => []];
+        foreach (['links' => self::KEYS['link'], 'sources' => '/^[1-9][0-9]{0,17}$/D'] as $field => $pattern) {
+            if (!is_array($choices[$field])) throw new \InvalidArgumentException('Takeover choices are invalid.');
+            foreach ($choices[$field] as $key => $choice) if (preg_match($pattern, (string) $key) !== 1 || !in_array($choice, J6FundingTakeover::CHOICES, true)) throw new \InvalidArgumentException('Takeover choices are invalid.');
+        }
+        return ['pools' => self::ids($choices['pools'], false)] + $choices;
     }
 
     private static function key(string $kind, array $body): ?string

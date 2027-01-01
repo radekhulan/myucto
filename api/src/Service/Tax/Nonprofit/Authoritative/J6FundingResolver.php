@@ -548,8 +548,7 @@ final readonly class J6FundingResolver
         $revenue = "s.kind='revenue' AND s.title IN ('gift','public_operating_grant','public_investment_grant')";
         $negative = $this->store->scalar("SELECT s.source_id FROM {sources} s LEFT JOIN {funding_members} m
             ON m.pool_kind=s.kind AND m.member_id=s.source_id
-            WHERE s.current_row=1 AND m.member_id IS NULL AND s.amount_cents<0
-                AND (s.kind='expense' OR $revenue AND NOT " . NonprofitTaxRules::capitalReversalSql('s.row_json') . ") ORDER BY s.source_id LIMIT 1");
+            WHERE s.current_row=1 AND m.member_id IS NULL AND " . NonprofitTaxRules::fundingCorrectionSql('s') . " ORDER BY s.source_id LIMIT 1");
         if ($negative !== false) throw NonprofitTaxAssessmentException::unlinkedFundingCorrection((string) $negative);
         $this->store->exec("INSERT INTO {resolved_pools}(pool_kind,anchor,amount_cents,deductible_cents,payload_json)
             SELECT s.kind,s.source_id,s.amount_cents,s.deductible_cents,'{}'

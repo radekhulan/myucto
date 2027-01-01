@@ -12,11 +12,12 @@ final readonly class J6TakeoverCosts
 {
     /**
      * @param array<int,array<string,mixed>> $rows řádky podkladů J6
+     * @param array<string,mixed> $decided uznatelná částka podle rozhodnutí konceptu (`line:<id>`), chybí = náklad rozhodnutý není
      * @param array<int,int> $released čerpání modulu fondů na řádek
      * @param array<int,int> $outside krytí mimo J6 i s přímým krytím v zápisu
      * @param array<int,int> $modules krytí mimo J6 bez přímého; to má strop dokladu zvlášť
      */
-    public function __construct(private CostCorrections $corrections, private array $rows, private array $released, private array $outside, private array $modules) {}
+    public function __construct(private CostCorrections $corrections, private array $rows, private array $decided, private array $released, private array $outside, private array $modules) {}
 
     public function group(int $line): ?string
     {
@@ -67,6 +68,31 @@ final readonly class J6TakeoverCosts
             foreach ($this->passed($line, $cents) as $target => $part) if ($this->valid($target)) $out[$target] = ($out[$target] ?? 0) + $part;
         }
         return $out;
+    }
+
+    /** @param list<int> $lines */
+    public function sameActivity(array $lines): bool
+    {
+        return count(array_unique(array_map(fn (int $line): string => (string) ($this->rows[$line]['activity_kind_id'] ?? ''), $lines))) <= 1;
+    }
+
+    /** Všechny náklady jsou rozhodnuté jako plně uznatelné a v jedné činnosti. @param list<int> $lines */
+    public function uniform(array $lines): bool
+    {
+        return $this->sameActivity($lines) && !array_any($lines, fn (int $line): bool => ($this->decided['line:' . $line] ?? null) !== $this->amount($line));
+    }
+
+    /**
+     * Co k uznatelné části čerpání musí doplnit účetní: náklad bez rozhodnutí, nebo přípustný rozsah u částečně uznatelného nákladu.
+     *
+     * @return ?array{decided:bool,min_cents:?int,max_cents:?int}
+     */
+    public function deductible(int $line, int $cents): ?array
+    {
+        $allowed = $this->decided['line:' . $line] ?? null;
+        if (!is_int($allowed)) return ['decided' => false, 'min_cents' => null, 'max_cents' => null];
+        if ($allowed === 0 || $allowed === $this->amount($line)) return null;
+        return ['decided' => true, 'min_cents' => max(0, $cents + $allowed - $this->amount($line)), 'max_cents' => min($cents, $allowed)];
     }
 
     /** Proč na řádek čerpat nejde, i kdyby se částka vešla. @return ?array<string,mixed> */

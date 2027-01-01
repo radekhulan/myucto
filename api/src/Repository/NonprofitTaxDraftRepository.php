@@ -537,6 +537,12 @@ final class NonprofitTaxDraftRepository
         return ['(' . implode(' OR ', array_fill(0, count($keys), $row)) . ')', $params];
     }
 
+    /** Otisk záznamu konceptu. @param list<string> $keys @param array<string,mixed> $payload */
+    public static function recordDigest(string $kind, array $keys, array $payload): string
+    {
+        return NonprofitTaxRules::hash(['domain' => 'J6DRAFT.' . $kind, 'keys' => $keys, 'payload' => $payload]);
+    }
+
     /**
      * Zápis jednoho záznamu konceptu s otiskem (jediné místo pro PATCH, použití návrhu přenosu i kopii uloženého k období).
      * Původ v uložených rozhodnutích zapíše jen kopie; každý jiný zápis ho smaže, i se shodným obsahem.
@@ -547,7 +553,7 @@ final class NonprofitTaxDraftRepository
         if (count($rawKeys) !== count($definition['keys'])) throw new \InvalidArgumentException('Draft identity is invalid.');
         $keys = [];
         foreach ($definition['keys'] as $index => $key) $keys[] = $this->identifier($rawKeys[$index] ?? null, $key);
-        $hash = NonprofitTaxRules::hash(['domain' => 'J6DRAFT.' . $kind, 'keys' => $keys, 'payload' => $payload]);
+        $hash = self::recordDigest($kind, $keys, $payload);
         $columns = implode(',', $definition['keys']);
         $values = [$supplierId, $draftId, ...$keys, NonprofitTaxRules::canonicalJson($payload), $hash, $periodRecord];
         $updates = 'payload_json=VALUES(payload_json),record_hash=VALUES(record_hash),period_record_id=VALUES(period_record_id)';

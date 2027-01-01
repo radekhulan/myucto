@@ -3705,6 +3705,8 @@ final class Routes
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/period-records/{mode:save|apply}-plan', [\MyInvoice\Action\Accounting\Closing\J6PeriodRecordAction::class, 'plan']);
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/period-records/{mode:save|apply}', [\MyInvoice\Action\Accounting\Closing\J6PeriodRecordAction::class, 'write']);
             $g->get('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/period-funding/missing', [\MyInvoice\Action\Accounting\Closing\J6PeriodFundingAction::class, 'missing']);
+            $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/funding-takeover-plan', [\MyInvoice\Action\Accounting\Closing\J6PeriodFundingAction::class, 'takeoverPlan']);
+            $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/funding-takeover', [\MyInvoice\Action\Accounting\Closing\J6PeriodFundingAction::class, 'takeover']);
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/period-funding/take-plan', [\MyInvoice\Action\Accounting\Closing\J6PeriodFundingAction::class, 'takePlan']);
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/period-funding/take', [\MyInvoice\Action\Accounting\Closing\J6PeriodFundingAction::class, 'take']);
             $g->post('/periods/{periodId:[0-9]+}/nonprofit-tax/drafts/{draftId:[0-9]+}/period-funding/{kind:pool|link}/{mode:save|apply}-plan', [\MyInvoice\Action\Accounting\Closing\J6PeriodFundingAction::class, 'plan']);

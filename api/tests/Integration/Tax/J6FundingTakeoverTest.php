@@ -16,9 +16,8 @@ use MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter;
 use MyInvoice\Service\Accounting\Allocation\JointAllocationPreviewService;
 use MyInvoice\Service\Accounting\Allocation\JointAllocationService;
 use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Service\Nonprofit\Capital\CapitalService;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkService;
-use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
-use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6FundingTakeover;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PreviewCache;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService;
 use MyInvoice\Service\Tenant\TenantDomainContext;
@@ -28,12 +27,13 @@ use Slim\Psr7\Factory\ResponseFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
 
 /**
- * Plán převzetí průběžného čerpání do J6 (#403): částky podle příkladů návrhu a potvrzení J6 s týmiž fondy a vazbami zadanými ručně.
+ * Převzetí průběžného čerpání do J6 (#403): částky podle příkladů návrhu. Převzetí musí dát tytéž fondy a vazby jako ruční zadání a J6 se
+ * s ním musí dát potvrdit ({@see confirmed()}).
  * Ostatní zdanitelné výnosy jsou 200 000, náklady plně uznatelné.
  */
 final class J6FundingTakeoverTest extends TestCase
 {
-    private const array CODES = ['501' => 'expense', '549' => 'expense'];
+    private const array CODES = ['501' => 'expense', '549' => 'expense', '648' => 'revenue', '911' => 'liability'];
 
     private NonprofitDppoDataProviderTest $fixture;
     private \Slim\App $app;
@@ -113,7 +113,7 @@ final class J6FundingTakeoverTest extends TestCase
         $refund = $this->grant($source, -13000);
         $plan = $this->plan([$source]);
         self::assertSame(4700000, $plan['sources'][0]['cents']);
-        self::assertSame([['key' => 'revenue|line:' . $income, 'members' => $this->ids([$income, $refund]), 'added' => $this->ids([$income, $refund])]], $plan['pools']);
+        self::assertSame([['members' => $this->ids([$income, $refund]), 'added' => $this->ids([$income, $refund]), 'key' => 'revenue|line:' . $income, 'source_id' => $source]], $plan['pools']);
         self::assertSame(167000, $this->confirmed($plan));
     }
 
@@ -152,7 +152,12 @@ final class J6FundingTakeoverTest extends TestCase
         $this->post([['518', -4000, 'A']]);
         $source = $this->source();
         $this->grant($source, 50000);
-        $this->assertLinks([$first => 866667, $second => 1733333], $this->plan([$source]));
+        $plan = $this->plan([$source]);
+        $this->assertLinks([$first => 866667, $second => 1733333], $plan);
+        self::assertSame([1, []], [$plan['corrections']['count'], $plan['pools']]);
+        $plan = $this->compute([$source], ['pools' => [$source]]);
+        self::assertSame([0, 1], [$plan['corrections']['count'], count($plan['pools'])]);
+        self::assertSame(200000, $this->confirmed($plan, ['pools' => [$source]]));
     }
 
     /** Příklad 9: dobropis zaúčtovaný na jiném účtu sníží svou fakturu, ne ostatní náklady zdroje. */
@@ -204,8 +209,7 @@ final class J6FundingTakeoverTest extends TestCase
     {
         $invoice = $this->purchase();
         [$old] = $this->post([['518', 1000, 'A']], $invoice);
-        $entry = (int) $this->pdo->query("SELECT entry_id FROM journal_entry_lines WHERE id={$old}")->fetchColumn();
-        $this->property('container')->get(PostingService::class)->reverse($this->supplier, $entry, ['entry_date' => '2025-09-01', 'posted_by' => $this->actor, 'user_id' => $this->actor]);
+        $this->reverse($old);
         [$new] = $this->post([['518', 800, 'A']], $invoice);
         $source = $this->source();
         $this->grant($source, 2000);
@@ -226,27 +230,307 @@ final class J6FundingTakeoverTest extends TestCase
         $this->assign($source, $older);
         $plan = $this->compute([$source]);
         self::assertSame($income, $plan['sources'][0]['anchor']);
-        self::assertSame([['key' => 'line:' . $income . '|line:' . $cost, 'cents' => 1000000, 'draft_cents' => 1000000]], $plan['sources'][0]['links']);
+        self::assertSame([['line:' . $income . '|line:' . $cost, 'same', 1000000]], $this->states($plan));
         self::assertSame(['revenue|line:' . $income], array_column($plan['pools'], 'key'));
+    }
+
+    /** Příklad 11: uznatelnou část čerpání u částečně uznatelného nákladu převzetí nedoplní, jen řekne rozsah, který J6 přijme. */
+    #[\PHPUnit\Framework\Attributes\TestWith([100000, 195000])]
+    #[\PHPUnit\Framework\Attributes\TestWith([500000, 199000])]
+    public function testPartiallyDeductibleCostWaitsForAccountant(int $deductible, int $base): void
+    {
+        [$source, $income, $cost] = $this->simple(5000);
+        $plan = $this->plan([$source], [$cost => 600000]);
+        self::assertSame(['decided' => true, 'min_cents' => 100000, 'max_cents' => 500000], $plan['sources'][0]['links'][0]['deductible']);
+        $this->ok($this->takeover($plan));
+        $link = ['source_id' => 'line:' . $income, 'cost_id' => 'line:' . $cost];
+        $payload = $this->payload($income, $cost);
+        self::assertSame(500000, $payload['amount_cents']);
+        self::assertArrayNotHasKey('deductible_funded_cents', $payload);
+        self::assertSame(422, $this->http('POST', $this->path() . '/preview', ['expected_revision' => $this->draft['revision_no']])[0]);
+        $this->patch('funding-links', [$link + ['payload' => $payload + ['deductible_funded_cents' => $deductible]]]);
+        self::assertSame($base, $this->confirmDraft());
+    }
+
+    /** Příklad 12: co na nákladu čerpal modul fondů, podruhé převzít nejde. */
+    #[\PHPUnit\Framework\Attributes\TestWith([5000, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([3000, true])]
+    public function testCapitalReleaseLimitsFreeCost(int $amount, bool $fits): void
+    {
+        [$source, , $cost] = $this->simple($amount);
+        $this->release($cost, 7000);
+        $plan = $this->plan([$source]);
+        if ($fits) {
+            $this->assertLinks([$cost => 300000], $plan);
+            return;
+        }
+        self::assertSame([['line_id' => $cost, 'reason' => 'line_overcovered', 'cents' => 500000, 'free_cents' => 300000]], $plan['sources'][0]['blocks']);
+        self::assertSame(['revision' => $this->draft['revision_no'], 'written' => 0, 'removed' => 0, 'pools' => 0], $this->ok($this->takeover($plan)));
+    }
+
+    /** Příklad 14: ruční částka se klade na řádky, které nečerpá jiný zdroj, i když ten nečerpá celý svůj řádek. */
+    public function testManualAmountUsesFreeRow(): void
+    {
+        [$first, $second] = $this->post([['518', 500, 'A'], ['518', 500]], $this->purchase());
+        $source = $this->source();
+        $this->grant($source, 400);
+        $manual = $this->source(['conditions' => ['action' => [['type_id' => $this->action['type'], 'value_id' => $this->action['B']]], 'funded' => []]]);
+        $this->work()->saveException($this->supplier, $this->period, $manual, ['line_id' => $first, 'unresolved_cents' => 0, 'seen_claimed_cents' => 0, 'seen_action_cents' => 0,
+            'amount_cents' => 50000, 'action_cents' => null, 'reason' => 'Synthetic reason', 'expected_version' => null], $this->actor);
+        $this->grant($manual, 500);
+        $this->assertLinks([$second => 50000], $this->plan([$manual]));
+        $this->assertLinks([$first => 40000, $second => 50000], $this->compute([$source, $manual]));
+    }
+
+    /** Příklad 16: nižší částka v konceptu zůstane, dokud si účetní čerpání nevyžádá. */
+    public function testLowerDraftAmountStaysUntilRequested(): void
+    {
+        [$source, $lines] = $this->example(30000, '56.25');
+        $this->grant($source, 60000);
+        $plan = $this->plan([$source]);
+        self::assertSame(4500000, array_sum($this->links($plan)));
+        $this->ok($this->takeover($plan));
+        $this->share($source, '60');
+        $plan = $this->compute([$source]);
+        self::assertSame(array_fill(0, 4, 'lower'), array_column($this->states($plan), 1));
+        $revision = $this->draft['revision_no'];
+        self::assertSame(['revision' => $revision, 'written' => 0, 'removed' => 0, 'pools' => 0], $this->ok($this->takeover($plan)));
+        $choices = ['sources' => [$source => 'use']];
+        self::assertSame(['revision' => $revision + 1, 'written' => 4, 'removed' => 0, 'pools' => 0], $this->ok($this->takeover($this->compute([$source], $choices), $choices)));
+        $plan = $this->compute([$source]);
+        $this->assertLinks(array_combine($lines, [1028571, 771429, 2000000, 900000]), $plan);
+        self::assertSame(array_fill(0, 4, 'same'), array_column($this->states($plan), 1));
+    }
+
+    /** Příklad 17: o vyšší částce v konceptu rozhodne účetní, bez volby se nezapíše nic. */
+    #[\PHPUnit\Framework\Attributes\TestWith(['use', 1028571])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['keep', 1100000])]
+    public function testHigherDraftAmountNeedsChoice(string $choice, int $expected): void
+    {
+        [$source, $lines] = $this->example(30000);
+        $income = $this->grant($source, 60000);
+        $this->plan([$source]);
+        $this->enterLinks($income, [$lines[0] => 1100000, $lines[1] => 700000]);
+        $before = $this->stored();
+        $plan = $this->compute([$source]);
+        self::assertSame(['higher', 'lower', 'new', 'new'], array_column($this->states($plan), 1));
+        $this->assertRefused([422, 'nonprofit_tax_funding_takeover_choice'], $this->takeover($plan));
+        self::assertSame($before, $this->stored());
+        $choices = ['links' => ['line:' . $income . '|line:' . $lines[0] => $choice]];
+        $this->ok($this->takeover($this->compute([$source], $choices), $choices));
+        self::assertSame([$expected, 700000, 2000000, 900000], array_map(fn (int $line): int => $this->payload($income, $line)['amount_cents'], $lines));
+    }
+
+    /** Vazba, kterou čerpání už nezná: bez volby zápis odmítne, Použít ji odebere. Ponechaná se počítá do částky zdroje. */
+    public function testLinkMissingInDrawdownNeedsChoice(): void
+    {
+        [$other] = $this->post([['518', 9000]], $this->purchase());
+        [$source, $income, $cost] = $this->simple(10000);
+        $this->plan([$source]);
+        $this->enterLinks($income, [$other => 300000]);
+        $plan = $this->compute([$source]);
+        self::assertSame([['line:' . $income . '|line:' . $other, 'gone', 300000], ['line:' . $income . '|line:' . $cost, 'new', null]], $this->states($plan));
+        $this->assertRefused([422, 'nonprofit_tax_funding_takeover_choice'], $this->takeover($plan));
+        $kept = $this->compute([$source], ['sources' => [$source => 'keep']]);
+        self::assertSame([['reason' => 'source_exceeded', 'cents' => 1300000, 'free_cents' => 1000000]], $kept['sources'][0]['blocks']);
+        $choices = ['sources' => [$source => 'use']];
+        $result = $this->ok($this->takeover($this->compute([$source], $choices), $choices));
+        self::assertSame([1, 1], [$result['written'], $result['removed']]);
+        self::assertSame(['line:' . $income . '|line:' . $cost => 1000000], $this->stored()['links']);
+    }
+
+    /** Uznatelná část platila pro původní částku vazby; s novou částkou zmizí, u shodné zůstane. */
+    #[\PHPUnit\Framework\Attributes\TestWith([400000, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([500000, true])]
+    public function testChangedAmountClearsDeductiblePart(int $drafted, bool $kept): void
+    {
+        [$source, $income, $cost] = $this->simple(5000);
+        $this->plan([$source], [$cost => 600000]);
+        $this->patch('funding-links', [['source_id' => 'line:' . $income, 'cost_id' => 'line:' . $cost, 'payload' => ['amount_cents' => $drafted, 'deductible_funded_cents' => 200000, 'evidence' => 'Synthetic grant use']]]);
+        $choices = ['sources' => [$source => 'use']];
+        $this->ok($this->takeover($this->compute([$source], $choices), $choices));
+        $payload = $this->payload($income, $cost);
+        self::assertSame([500000, $kept ? 200000 : null], [$payload['amount_cents'], $payload['deductible_funded_cents'] ?? null]);
+    }
+
+    /** Příklad 19: oprava nákladu mimo zdroj zastaví v J6 každé financování, proto ji náhled vypíše; její úplné storno ne. */
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testUnpooledCorrectionIsListed(bool $reversed): void
+    {
+        [$correction] = $this->post([['518', -500]]);
+        if ($reversed) $this->reverse($correction);
+        [$source, , $cost] = $this->simple(10000);
+        $plan = $this->plan([$source]);
+        $this->assertLinks([$cost => 1000000], $plan);
+        self::assertSame($reversed ? ['count' => 0, 'rows' => []] : ['count' => 1, 'rows' => [['source_id' => 'line:' . $correction, 'kind' => 'expense', 'account_code' => '518', 'cents' => -50000]]], $plan['corrections']);
+        if ($reversed) self::assertSame(200000, $this->confirmed($plan));
+    }
+
+    /** Příklad 20: změna po náhledu zápis odmítne a koncept nechá beze změny. */
+    #[\PHPUnit\Framework\Attributes\TestWith(['journal', 'nonprofit_tax_draft_source_stale'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['module', 'nonprofit_tax_draft_source_stale'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['source', 'nonprofit_tax_funding_takeover_changed'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['choice', 'nonprofit_tax_funding_takeover_changed'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['draft', 'nonprofit_tax_draft_changed'])]
+    public function testChangeAfterPlanIsRefused(string $change, string $code): void
+    {
+        [$source, $lines] = $this->example(30000);
+        $this->grant($source, 60000);
+        $plan = $this->plan([$source]);
+        $revision = $this->draft['revision_no'];
+        match ($change) {
+            'journal' => $this->post([['518', 100, 'A']]),
+            'module' => $this->release($lines[2], 1000),
+            'source' => $this->share($source, '50'),
+            'draft' => $this->patch('activities', [['activity_kind_id' => (string) $this->property('kind'), 'payload' => ['evidence' => 'Synthetic change']]]),
+            'choice' => null,
+        };
+        $before = [$this->stored(), $this->revision()];
+        $this->assertRefused([409, $code], $this->takeover($plan, $change === 'choice' ? ['sources' => [$source => 'use']] : [], $revision));
+        self::assertSame($before, [$this->stored(), $this->revision()]);
+    }
+
+    /** Převzetí smí jen ten, kdo smí koncept upravovat: přihlášená relace s právem uzavírat období, ve vlastní firmě a otevřeném období. */
+    public function testRights(): void
+    {
+        [$source] = $this->simple(10000);
+        $plan = $this->plan([$source]);
+        $before = [$this->stored(), $this->revision()];
+        foreach (['-plan' => [], '' => ['hash' => $plan['hash']]] as $suffix => $hash) {
+            $url = $this->path() . '/funding-takeover' . $suffix;
+            $body = ['revision' => $this->draft['revision_no'], 'sources' => [$source]] + $hash;
+            $this->assertRefused([403, 'nonprofit_tax_session_only'], $this->http('POST', $url, $body, 'api_token'));
+            self::assertSame(403, $this->http('POST', $url, $body, permissions: ['accounting' => 2])[0]);
+            self::assertSame(403, $this->http('POST', $url, $body, permissions: ['accounting' => 2, 'accounting.periods.close' => 1])[0]);
+            self::assertSame(404, $this->http('POST', $url, $body, supplier: $this->foreign())[0]);
+            foreach ([[], range(1, 51), [$source, $source], [(string) $source], [0]] as $invalid) $this->assertRefused([400, 'invalid_input'], $this->http('POST', $url, ['sources' => $invalid] + $body));
+            foreach ([['links' => ['line:1' => 'use']], ['sources' => [$source => 'maybe']], ['other' => []]] as $invalid) $this->assertRefused([400, 'invalid_input'], $this->http('POST', $url, $body + ['choices' => $invalid]));
+            $this->pdo->prepare("UPDATE accounting_periods SET status='locked' WHERE id=?")->execute([$this->period]);
+            $this->assertRefused([409, 'nonprofit_tax_period_locked'], $this->http('POST', $url, $body));
+            $this->pdo->prepare("UPDATE accounting_periods SET status='open' WHERE id=?")->execute([$this->period]);
+        }
+        self::assertSame($before, [$this->stored(), $this->revision()]);
+        $this->ok($this->takeover($plan));
     }
 
     // ---------------------------------------------------------------- pomocné
 
+    /** Jeden náklad akce 10 000 a zdroj s přijatou částkou. @return array{0:int,1:int,2:int} zdroj, výnos, náklad */
+    private function simple(int $received): array
+    {
+        [$cost] = $this->post([['518', 10000, 'A']], $this->purchase());
+        $source = $this->source();
+        return [$source, $this->grant($source, $received), $cost];
+    }
+
+    /** Změní podíl dotace na nákladech akce u zdroje z příkladu. */
+    private function share(int $source, string $percent): void
+    {
+        $version = $this->work()->detail($this->supplier, $this->period, $source, costs: false)['source']['row_version'];
+        $this->work()->update($this->supplier, $this->period, $source, $this->input($this->terms($percent)), $version, 'Synthetic change', $this->actor);
+    }
+
+    private function reverse(int $line): void
+    {
+        $entry = (int) $this->pdo->query("SELECT entry_id FROM journal_entry_lines WHERE id={$line}")->fetchColumn();
+        $this->property('container')->get(PostingService::class)->reverse($this->supplier, $entry, ['entry_date' => '2025-09-01', 'posted_by' => $this->actor, 'user_id' => $this->actor]);
+    }
+
+    /** Dar na fond a jeho čerpání modulem fondů na náklad. */
+    private function release(int $cost, int $amount): void
+    {
+        [$receipt] = $this->post([['911', 50000]]);
+        $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE line_id=?')->execute([$receipt]);
+        $capital = new CapitalService($this->property('db'), $this->property('container')->get(PostingService::class));
+        $policy = ['kind' => 'fund', 'source_line_id' => $receipt, 'asset_id' => null, 'provider_id' => null, 'revenue_tax_regime_id' => $this->property('catalog')['tax_regime']['values']['subject'],
+            'title' => 'Synthetic gift', 'purpose' => 'Synthetic purpose', 'evidence' => 'Synthetic evidence', 'decision_authority' => 'Synthetic board',
+            'valid_from' => '2025-07-01', 'valid_to' => '2030-12-31', 'activity_kind_ids' => [$this->property('kind')], 'account_prefixes' => ['518']];
+        $fund = $capital->confirmSource($this->supplier, $policy, $capital->previewSource($this->supplier, $policy)['input_hash'], 'Synthetic evidence', 'fund', $this->actor);
+        $capital->confirmFund($this->supplier, $fund['id'], $cost, $amount * 100, '2025-10-01', $capital->previewFund($this->supplier, $fund['id'], $cost, $amount * 100, '2025-10-01')['input_hash'],
+            'Synthetic evidence', 'release', $this->actor);
+    }
+
+    /** Jiná firma bez přístupu ke konceptu. */
+    private function foreign(): int
+    {
+        return (int) $this->pdo->query("SELECT MIN(id) FROM supplier WHERE id<>{$this->supplier}")->fetchColumn();
+    }
+
+    /** Zápis převzetí podle náhledu. */
+    private function takeover(array $plan, array $choices = [], ?int $revision = null): array
+    {
+        $response = $this->http('POST', $this->path() . '/funding-takeover', ['revision' => $revision ?? $this->draft['revision_no'], 'sources' => array_column($plan['sources'], 'id'), 'choices' => $choices, 'hash' => $plan['hash']]);
+        if ($response[0] === 200) $this->draft['revision_no'] = $response[1]['revision'];
+        return $response;
+    }
+
+    private function revision(): int
+    {
+        return (int) $this->pdo->query("SELECT revision_no FROM nonprofit_tax_drafts WHERE id={$this->draft['id']}")->fetchColumn();
+    }
+
+    /** Fondy a vazby uložené v konceptu. @return array{pools:array<string,string>,links:array<string,int>} */
+    private function stored(): array
+    {
+        $links = [];
+        foreach ($this->pdo->query("SELECT source_id,cost_id,payload_json FROM nonprofit_tax_draft_funding_links WHERE draft_id={$this->draft['id']} ORDER BY source_id,cost_id") as $row) {
+            $links[$row['source_id'] . '|' . $row['cost_id']] = json_decode($row['payload_json'], true)['amount_cents'];
+        }
+        $pools = $this->pdo->query("SELECT CONCAT(pool_kind,'|',anchor),GROUP_CONCAT(member_id ORDER BY member_id) FROM nonprofit_tax_draft_funding_members WHERE draft_id={$this->draft['id']} GROUP BY pool_kind,anchor ORDER BY pool_kind,anchor")->fetchAll(PDO::FETCH_KEY_PAIR);
+        return ['pools' => $pools, 'links' => $links];
+    }
+
+    private function payload(int $income, int $cost): array
+    {
+        return json_decode((string) $this->pdo->query("SELECT payload_json FROM nonprofit_tax_draft_funding_links WHERE draft_id={$this->draft['id']} AND source_id='line:{$income}' AND cost_id='line:{$cost}'")->fetchColumn(), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /** @param array<int,int> $amounts řádek nákladu => haléře */
+    private function enterLinks(int $income, array $amounts): void
+    {
+        $this->patch('funding-links', array_map(static fn (int $cost, int $cents): array => ['source_id' => 'line:' . $income, 'cost_id' => 'line:' . $cost,
+            'payload' => ['amount_cents' => $cents, 'evidence' => 'Synthetic grant use']], array_keys($amounts), $amounts));
+    }
+
+    /** @return list<array{0:string,1:string,2:?int}> klíč, stav a částka v konceptu */
+    private function states(array $plan): array
+    {
+        $out = [];
+        foreach ($plan['sources'] as $source) foreach ($source['links'] as $link) $out[] = [$link['key'], $link['state'], $link['draft_cents']];
+        return $out;
+    }
+
+    private function assertRefused(array $expected, array $response): void
+    {
+        self::assertSame($expected, [$response[0], $response[1]['error']['code'] ?? null], json_encode($response[1], JSON_UNESCAPED_UNICODE));
+    }
+
     /** Příklad ze 6. 12.: 501 s limitem 18 000, 518 mimo položky, podíl 60 %. @return array{0:int,1:list<int>} */
-    private function example(int $other): array
+    private function example(int $other, string $share = '60'): array
     {
         $lines = [];
         foreach ([['501', 12000], ['501', 9000], ['518', 20000], ['518', 9000]] as [$code, $amount]) $lines[] = $this->post([[$code, $amount, 'A']], $this->purchase())[0];
         $this->post([['549', $other, 'A']], $this->purchase());
-        return [$this->source(['account_prefixes' => ['501', '518'], 'max_share_percent' => '60',
-            'budget_items' => [['title' => 'Synthetic material', 'account_prefixes' => ['501'], 'limit_cents' => 1800000, 'limit_percent' => null]]]), $lines];
+        return [$this->source($this->terms($share)), $lines];
+    }
+
+    private function terms(string $share): array
+    {
+        return ['account_prefixes' => ['501', '518'], 'max_share_percent' => $share,
+            'budget_items' => [['title' => 'Synthetic material', 'account_prefixes' => ['501'], 'limit_cents' => 1800000, 'limit_percent' => null]]];
     }
 
     private function source(array $override = [], bool $dimensions = true): int
     {
-        return $this->work()->create($this->supplier, $this->period, $override + ['provider_id' => $this->vendor, 'kind' => 'operating_grant', 'title' => 'Synthetic grant', 'contract_ref' => 'SYN-1', 'budget_cents' => 10000000,
+        return $this->work()->create($this->supplier, $this->period, $this->input($override, $dimensions), $this->actor)['source']['id'];
+    }
+
+    private function input(array $override, bool $dimensions = true): array
+    {
+        return $override + ['provider_id' => $this->vendor, 'kind' => 'operating_grant', 'title' => 'Synthetic grant', 'contract_ref' => 'SYN-1', 'budget_cents' => 10000000,
             'valid_from' => '2025-07-01', 'valid_to' => '2026-06-30', 'activity_kind_ids' => [], 'account_prefixes' => [], 'legacy_source_key' => null]
-            + ($dimensions ? ['conditions' => ['action' => [['type_id' => $this->action['type'], 'value_id' => $this->action['A']]], 'funded' => []]] : []), $this->actor)['source']['id'];
+            + ($dimensions ? ['conditions' => ['action' => [['type_id' => $this->action['type'], 'value_id' => $this->action['A']]], 'funded' => []]] : []);
     }
 
     private function grant(int $source, int $amount, string $date = '2025-08-01', bool $assign = true): int
@@ -321,8 +605,8 @@ final class J6FundingTakeoverTest extends TestCase
         return $this->property('container')->get(FundingWorkService::class);
     }
 
-    /** Založí koncept se všemi rozhodnutími a spočítá plán. @param list<int> $sources */
-    private function plan(array $sources): array
+    /** Založí koncept se všemi rozhodnutími a spočítá plán. @param list<int> $sources @param array<int,int> $deductible uznatelná část nákladu, jinak celý */
+    private function plan(array $sources, array $deductible = []): array
     {
         $profile = ['kind' => 'narrow_vpp', 'evidence' => 'Synthetic statutes'];
         $this->draft = $this->ok($this->http('POST', $this->base() . '/draft', ['profile' => $profile]))['draft'];
@@ -330,16 +614,16 @@ final class J6FundingTakeoverTest extends TestCase
         $this->patch('activities', [['activity_kind_id' => (string) $this->property('kind'), 'payload' => ['evidence' => 'Synthetic activity']]]);
         $grants = $this->ids($this->grants);
         $this->patch('decisions', array_map(static fn (array $row): array => ['source_id' => $row['id'], 'payload' => match (true) {
-            $row['kind'] === 'expense' => ['title' => 'cost', 'evidence' => 'Synthetic cost', 'legal_basis' => 'zdp_24_1', 'deductible_cents' => $row['amount_cents']],
+            $row['kind'] === 'expense' => ['title' => 'cost', 'evidence' => 'Synthetic cost', 'legal_basis' => 'zdp_24_1', 'deductible_cents' => $deductible[(int) substr($row['id'], 5)] ?? $row['amount_cents']],
             in_array($row['id'], $grants, true) => ['title' => 'public_operating_grant', 'evidence' => 'Synthetic grant', 'facts' => ['public_budget' => true]],
             default => ['title' => 'rent', 'evidence' => 'Synthetic lease'],
-        }], $source['rows']));
+        }], array_values(array_filter($source['rows'], static fn (array $row): bool => $row['kind'] === 'expense' || $row['kind'] === 'revenue' && !isset($row['fund_release'])))));
         return $this->compute($sources);
     }
 
-    private function compute(array $sources): array
+    private function compute(array $sources, array $choices = []): array
     {
-        return $this->property('container')->get(J6FundingTakeover::class)->plan(new J6DraftContext($this->supplier, $this->period, $this->draft['id'], $this->draft['revision_no'], $this->actor, $this->draft['source_input_hash']), $sources);
+        return $this->ok($this->http('POST', $this->path() . '/funding-takeover-plan', ['revision' => $this->draft['revision_no'], 'sources' => $sources, 'choices' => $choices]));
     }
 
     /** Zadá fondy a vazby plánu stávajícím formulářem. */
@@ -358,11 +642,36 @@ final class J6FundingTakeoverTest extends TestCase
         $this->patch('funding-links', $links);
     }
 
-    /** Potvrdí J6 s plánem a vrátí základ daně (ř. 200). */
-    private function confirmed(array $plan): int
+    /**
+     * Zadá plán ručně, smaže ho, převezme ho zápisem a potvrdí J6. Oba způsoby musí dát totéž a převzetí nad ručním zadáním nesmí nic měnit.
+     *
+     * @return int základ daně (ř. 200)
+     */
+    private function confirmed(array $plan, array $choices = []): int
     {
         self::assertSame([], $this->blocks($plan));
+        $sources = array_column($plan['sources'], 'id');
         $this->enter($plan);
+        $manual = $this->stored();
+        $again = $this->compute($sources, $choices);
+        self::assertSame([['same'], []], [array_values(array_unique(array_column($this->states($again), 1))), $again['pools']]);
+        $revision = $this->draft['revision_no'];
+        self::assertSame(['revision' => $revision, 'written' => 0, 'removed' => 0, 'pools' => 0], $this->ok($this->takeover($again, $choices)));
+        self::assertSame($revision, $this->revision());
+
+        $keys = static fn (array $names, array $records): array => array_map(static fn (string $key): array => array_combine($names, explode('|', $key)), array_keys($records));
+        $this->patch('funding-links', [], $keys(['source_id', 'cost_id'], $manual['links']));
+        if ($manual['pools'] !== []) $this->patch('funding-pools', [], $keys(['pool_kind', 'anchor'], $manual['pools']));
+        self::assertSame(['pools' => [], 'links' => []], $this->stored());
+        $revision = $this->draft['revision_no'];
+        $result = $this->ok($this->takeover($this->compute($sources, $choices), $choices));
+        self::assertSame(['revision' => $revision + 1, 'written' => count($manual['links']), 'removed' => 0, 'pools' => count($manual['pools'])], $result);
+        self::assertSame($manual, $this->stored());
+        return $this->confirmDraft();
+    }
+
+    private function confirmDraft(): int
+    {
         $preview = $this->ok($this->http('POST', $this->path() . '/preview', ['expected_revision' => $this->draft['revision_no']]));
         $this->previewTokens[] = $preview['preview_token'];
         $this->ok($this->http('POST', $this->path() . '/confirm', ['expected_revision' => $this->draft['revision_no'], 'expected_assessment_id' => null,
@@ -370,9 +679,9 @@ final class J6FundingTakeoverTest extends TestCase
         return (int) array_column($this->ok($this->http('GET', '/api/tax-return/po/2026'))['computed']['lines'], 'value', 'line')[200];
     }
 
-    private function patch(string $collection, array $upserts): void
+    private function patch(string $collection, array $upserts, array $deletes = []): void
     {
-        $this->draft = $this->ok($this->http('PATCH', $this->path() . '/' . $collection, ['expected_revision' => $this->draft['revision_no'], 'upserts' => $upserts, 'deletes' => []]))['draft'];
+        $this->draft = $this->ok($this->http('PATCH', $this->path() . '/' . $collection, ['expected_revision' => $this->draft['revision_no'], 'upserts' => $upserts, 'deletes' => $deletes]))['draft'];
     }
 
     /** @return array<int,int> řádek nákladu => haléře */
@@ -424,14 +733,14 @@ final class J6FundingTakeoverTest extends TestCase
     }
 
     /** @return array{0:int,1:array<string,mixed>} */
-    private function http(string $method, string $path, array $body = []): array
+    private function http(string $method, string $path, array $body = [], string $auth = 'session', ?array $permissions = null, ?int $supplier = null): array
     {
         $request = (new ServerRequestFactory())->createServerRequest($method, $path)->withParsedBody($body)
-            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, $auth)->withAttribute(AuthMiddleware::ATTR_API_TOKEN, null)
             ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->actor, 'role' => 'accountant'])
             ->withAttribute(AuthMiddleware::ATTR_SESSION, ['csrf_token' => 'synthetic-csrf'])
-            ->withAttribute('auth.effective_role', new EffectiveRole(126, 'Synthetic J6 takeover', 'staff', true, ['accounting' => 2, 'accounting.periods.close' => 2, 'reports' => 2], null))
-            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplier)
+            ->withAttribute('auth.effective_role', new EffectiveRole(126, 'Synthetic J6 takeover', 'staff', true, $permissions ?? ['accounting' => 2, 'accounting.periods.close' => 2, 'reports' => 2], null))
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $supplier ?? $this->supplier)
             ->withAttribute(TenantDomainMiddleware::ATTR_CONTEXT, new TenantDomainContext('canonical', 'example.test', 'https://example.test'))
             ->withHeader('Origin', 'https://example.test')->withHeader('X-CSRF-Token', 'synthetic-csrf');
         $response = $this->app->handle($request);

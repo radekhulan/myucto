@@ -5,21 +5,30 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\NonprofitTaxAssessmentRepository;
 use MyInvoice\Repository\NonprofitTaxDraftRepository;
 use MyInvoice\Repository\NonprofitTaxSourceRepository;
+use MyInvoice\Service\Accounting\Allocation\JointAllocationException;
+use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Accounting\Funding\CostCorrections;
 use MyInvoice\Service\Accounting\Funding\CostCoverage;
+use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingClaimMath;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingClaims;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingShare;
+use MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkException;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkLedger;
 use MyInvoice\Service\Tax\Nonprofit\J6FundingProjection;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 
 /**
- * Plán převzetí průběžného čerpání (#403) do konceptu J6: fondy a vazby výnos → náklad. Nic nezapisuje a daňové zařazení výnosu,
- * uznatelnost nákladu ani uznatelnou část čerpání nerozhoduje.
+ * Převzetí průběžného čerpání (#403) do konceptu J6: fondy a vazby výnos → náklad. Daňové zařazení výnosu, uznatelnost nákladu ani
+ * uznatelnou část čerpání nerozhoduje. Zápis spočítá plán znovu pod zámkem a provede ho, jen když je shodný s náhledem.
+ *
+ * Koncept nepozná, kdo částku zapsal, proto se nic nepřepíše potichu: vyšší částku a vazbu, která už v čerpání není, rozhodne účetní
+ * (`keep` ponechat, `use` použít čerpání), nižší zůstane, dokud si čerpání nevyžádá.
  *
  * Zdroj z dimenzí nebo s položkami rozpočtu se převezme celý, nebo vůbec: částky jeho řádků na sobě závisejí ({@see FundingShare}).
  * U zdroje jen s vazbami se vynechají jednotlivé vazby. Náklady se sdružují podle skupiny oprav {@see CostCorrections::of()}, ne podle
@@ -28,6 +37,11 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 final readonly class J6FundingTakeover
 {
     private const string NO_ACTIVITY = '-';
+    public const array CHOICES = ['keep', 'use'];
+    /** Stavy vazby, které bez volby zapsat nejde. */
+    private const array UNDECIDED = ['higher', 'gone'];
+    /** Kolik záporných řádků mimo fondy náhled vypíše; počet je vždy úplný. */
+    private const int LISTED = 100;
 
     public function __construct(
         private Connection $db,
@@ -42,28 +56,94 @@ final readonly class J6FundingTakeover
         private J6FundingProjection $projection,
         private FundingClaims $claims,
         private FundingWorkLedger $ledger,
+        private DimensionPeriodGuard $periods,
     ) {}
 
     /**
      * Náhled převzetí vybraných zdrojů.
      *
      * @param list<int> $ids 1 až 50 zdrojů období
-     * @return array{sources:list<array<string,mixed>>,pools:list<array{key:string,members:list<string>,added:list<string>}>,hash:string,revision:int}
+     * @param array{links?:array<string,string>,sources?:array<int,string>,pools?:list<int>} $choices volby vazeb a celých zdrojů; `pools` = zdroje,
+     *     jejichž dobropisy bez vazby na fakturu mají jít do společného fondu s převzatými náklady
+     * @return array<string,mixed> `hash` potvrzuje zápis ({@see write()})
      */
-    public function plan(J6DraftContext $context, array $ids): array
+    public function plan(J6DraftContext $context, array $ids, array $choices = []): array
     {
         $draft = $this->queries->get($context->supplierId, $context->periodId, $context->draftId, $context->actor);
         $state = $this->gate->state($context->supplierId, $context->periodId, $draft, true, false, probeRules: false);
         $state['rules_changed'] ??= false;
         J6DraftAvailability::assert('group', $state);
         $this->staleness->assertCurrent($draft);
-        $plan = $this->compute($context, $draft, $ids, false);
+        $plan = $this->computed($context, $draft, $ids, $choices, false);
         $this->queries->assertCurrent($context);
-        return $plan + ['hash' => NonprofitTaxRules::hash(['domain' => 'J6TAKEOVER', 'revision' => $context->revision, 'plan' => $plan]), 'revision' => $context->revision];
+        return $plan + ['hash' => self::hash($context, $plan), 'revision' => $context->revision];
+    }
+
+    /**
+     * Zapíše převzetí všech vybraných zdrojů v jedné transakci a jedné revizi; nemá-li co změnit, revize zůstane.
+     *
+     * @param list<int> $ids @param array<string,mixed> $choices jako v {@see plan()} @param string $hash otisk náhledu
+     * @return array{revision:int,written:int,removed:int,pools:int}
+     */
+    public function write(J6DraftContext $context, array $ids, array $choices, string $hash): array
+    {
+        return TransactionFailure::retrying($this->db->pdo(), fn (): array => $this->periods->transaction(function () use ($context, $ids, $choices, $hash): array {
+            ['draft' => $draft] = $this->gate->enter('group', $context->supplierId, $context->periodId, $context->draftId, $context->actor, $context->revision, $context->sourceInputHash);
+            $this->staleness->assertCurrent($draft);
+            $plan = $this->computed($context, $draft, $ids, $choices, true);
+            if (!hash_equals(self::hash($context, $plan), $hash)) {
+                throw new NonprofitTaxAssessmentException('nonprofit_tax_funding_takeover_changed', 'Čerpání, účetnictví nebo koncept se od náhledu změnily. Zkontrolujte nový náhled převzetí.', 409);
+            }
+            $links = $deletes = $pools = $evidence = [];
+            foreach ($plan['sources'] as $source) foreach ($source['links'] as $link) {
+                if ($link['choice'] === null && in_array($link['state'], self::UNDECIDED, true)) {
+                    throw new NonprofitTaxAssessmentException('nonprofit_tax_funding_takeover_choice', 'U každé vazby, která je v konceptu vyšší nebo v čerpání už není, zvolte Ponechat, nebo Použít čerpání.', 422);
+                }
+                $evidence[$source['id']] = self::evidence($source);
+                if ($link['final_cents'] === $link['draft_cents']) continue;
+                if ($link['final_cents'] === 0) {
+                    $deletes[] = $link['key'];
+                    continue;
+                }
+                // Nová částka maže uznatelnou část čerpání: platila pro původní a J6 si ji vyžádá znovu.
+                $payload = ['amount_cents' => $link['final_cents'], 'evidence' => $evidence[$source['id']]];
+                $links[$link['key']] = ['id' => null, 'payload' => $payload, 'record_hash' => NonprofitTaxDraftRepository::recordDigest('link', explode('|', $link['key']), $payload)];
+            }
+            $current = $this->funding->draftPools($context);
+            foreach ($plan['pools'] as $pool) $pools[$pool['key']] = ['id' => null, 'payload' => ['payload' => $current[$pool['key']]['payload'] ?? ['evidence' => $evidence[$pool['source_id']]], 'members' => $pool['members']]];
+            $revision = $context->revision;
+            if ($links !== [] || $deletes !== [] || $pools !== []) {
+                $revision = $this->drafts->copyPeriodRecords($context->supplierId, $context->draftId, $context->revision, ['pool' => $pools, 'link' => $links], ['link' => $deletes])['revision_no'];
+            }
+            return ['revision' => $revision, 'written' => count($links), 'removed' => count($deletes), 'pools' => count($pools)];
+        }));
+    }
+
+    /** Otisk celého plánu s důvody, volnými částkami, volbami a revizí konceptu. */
+    private static function hash(J6DraftContext $context, array $plan): string
+    {
+        return NonprofitTaxRules::hash(['domain' => 'J6TAKEOVER', 'revision' => $context->revision, 'plan' => $plan]);
+    }
+
+    private static function evidence(array $source): string
+    {
+        return mb_substr('Průběžné čerpání: ' . $source['title'] . (($source['contract_ref'] ?? '') === '' ? '' : ', smlouva ' . $source['contract_ref']) . ', stav k ' . date('j. n. Y'), 0, 2000);
+    }
+
+    /** Chyby čtení z Grantů a účetnictví ve tvaru, který akce J6 vracejí. */
+    private function computed(J6DraftContext $context, array $draft, array $ids, array $choices, bool $lock): array
+    {
+        try {
+            return $this->compute($context, $draft, $ids, $choices + ['links' => [], 'sources' => [], 'pools' => []], $lock);
+        } catch (FundingWorkException | PostingException $e) {
+            throw new NonprofitTaxAssessmentException($e->errorCode, $e->getMessage(), $e->httpStatus, previous: $e);
+        } catch (JointAllocationException $e) {
+            throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed', $e->getMessage(), 409, previous: $e);
+        }
     }
 
     /** @param list<int> $ids @return array{sources:list<array<string,mixed>>,pools:list<array<string,mixed>>} */
-    private function compute(J6DraftContext $context, array $draft, array $ids, bool $lock): array
+    private function compute(J6DraftContext $context, array $draft, array $ids, array $choices, bool $lock): array
     {
         $period = $this->sources->period($context->supplierId, $context->periodId, $lock);
         $period['id'] = (int) $period['id'];
@@ -79,7 +159,9 @@ final readonly class J6FundingTakeover
                 'received_cents' => $source['totals']['received_cents'], 'eligible_cents' => $totals['eligible_cents'] ?? null, 'cents' => 0, 'anchor' => null,
                 'blocks' => array_values(array_map(static fn (array $reason): array => ['reason' => 'work', 'code' => $reason['code'], 'cents' => $reason['cents']],
                     array_filter($totals['reasons'] ?? [], static fn (array $reason): bool => $reason['class'] === 'blokuje'))),
-                'skipped' => [], 'links' => []];
+                'notices' => array_values(array_map(static fn (array $reason): array => ['code' => $reason['code'], 'cents' => $reason['cents']],
+                    array_filter($totals['reasons'] ?? [], static fn (array $reason): bool => $reason['class'] !== 'blokuje'))),
+                'affects_base' => false, 'unlinked' => [], 'joined' => false, 'skipped' => [], 'links' => []];
             if ($totals === null) foreach ($source['incomes'] as $income) if ($income['state'] !== FundingClaims::STATE_OK) $plans[$id]['blocks'][] = ['reason' => 'work', 'code' => 'income_review', 'cents' => $income['signed_cents']];
             if ($source['totals']['received_cents'] <= 0) $plans[$id]['blocks'][] = ['reason' => 'no_income'];
         }
@@ -94,6 +176,9 @@ final readonly class J6FundingTakeover
         $taken = $this->withRivals($context->supplierId, $period, $taken, $lock);
         $facts = $this->facts($context, $draft, $period, $taken, $lock);
         $weights = $this->weights($context->supplierId, $taken, $facts, $plans, $lock);
+        foreach ($taken as $claim) if (isset($plans[$claim['source_id']], $claim['reasons']['unlinked_correction'])) foreach ($claim['lines'] as $line) {
+            if ($facts->amount($line['line_id']) < 0 && $line['funded_share_cents'] < 0) $plans[$claim['source_id']]['unlinked'][] = $line['line_id'];
+        }
 
         foreach ($plans as $id => &$plan) {
             if ($plan['blocks'] !== []) continue;
@@ -111,6 +196,8 @@ final readonly class J6FundingTakeover
                 $plan['blocks'][] = ['reason' => 'not_fitting', 'cents' => $plan['cents']];
                 continue;
             }
+            // Na rozdělení základ daně nezávisí, jen když jsou všechny náklady plně uznatelné a v jedné činnosti.
+            $plan['affects_base'] = $plan['cents'] < array_sum(array_column($lines, 'cents')) && !$facts->uniform(array_keys($lines));
             foreach (array_filter($shares) as $line => $cents) {
                 if (($reason = $facts->unfit($line)) !== null) $plan['blocks'][] = ['line_id' => $line] + $reason;
                 $plan['links'][$line] = $cents;
@@ -125,39 +212,143 @@ final readonly class J6FundingTakeover
             $plan['blocks'] = $this->revenue($context, $draft, $sources[$id]['incomes'], $facts, $pools, $links, $plan, $wanted, $lock);
         }
         unset($plan);
-        $this->coverage($context->supplierId, $facts, $links, $plans);
-        $costs = [];
-        foreach ($plans as &$plan) if ($plan['blocks'] === []) foreach ($plan['links'] as $line => $_) {
-            $pool = $facts->pool($line);
-            if ($pool === null) continue;
-            $conflict = self::place('expense', $pool, $pools, $costs);
-            if ($conflict !== null) $plan['blocks'][] = ['line_id' => $line] + $conflict;
+        foreach ($plans as $id => &$plan) {
+            $plan['links'] = $plan['blocks'] === [] ? self::compared($plan, $links, $choices['links'], $choices['sources'][$id] ?? null) : [];
+            $total = array_sum(array_column($plan['links'], 'final_cents'));
+            if ($total > $plan['cents']) $plan['blocks'][] = ['reason' => 'source_exceeded', 'cents' => $total, 'free_cents' => $plan['cents']];
+        }
+        unset($plan);
+        $this->coverage($facts, $links, $plans);
+        $changed = $this->pools($facts, $pools, $plans, $wanted, $choices['pools']);
+
+        foreach ($plans as &$plan) {
+            // Zastavený zdroj v konceptu nic nezmění, ani své dřívější vazby.
+            if ($plan['blocks'] !== []) $plan['links'] = [];
+            foreach ($plan['links'] as $line => &$row) $row['deductible'] = $row['state'] === 'gone' ? null : $facts->deductible($line, $row['final_cents']);
+            unset($row);
+            $plan = ['state' => $plan['blocks'] === [] ? 'ready' : 'blocked', 'unused_cents' => max(0, $plan['received_cents'] - $plan['cents']), 'links' => array_values($plan['links'])] + $plan;
         }
         unset($plan);
 
-        // Fond patří jen zdroji, který projde; zastavený zdroj v konceptu nic nezmění.
+        return ['sources' => array_values($plans), 'pools' => $changed, 'corrections' => $this->corrections($context, $pools, $changed)];
+    }
+
+    /**
+     * Vazby zdroje proti konceptu: `new`, `same`, `lower`, `higher`, `gone` (v čerpání už není). `final_cents` = částka po zápisu, 0 = odebrat;
+     * u nerozhodnuté vazby počítá s čerpáním, zápis ji stejně odmítne.
+     *
+     * @param array<string,int> $links @param array<string,string> $choices @return array<int,array<string,mixed>> podle řádku nákladu
+     */
+    private static function compared(array $plan, array $links, array $choices, ?string $all): array
+    {
+        $prefix = 'line:' . $plan['anchor'] . '|line:';
+        $drafted = [];
+        foreach ($links as $key => $cents) if (str_starts_with((string) $key, $prefix)) $drafted[(int) substr((string) $key, strlen($prefix))] = $cents;
+        // Vazba vynechaná kvůli stavu nákladu zůstává v konceptu beze změny, jen zmizelá z čerpání se rozhoduje.
+        $skipped = array_column($plan['skipped'], null, 'key');
         $out = [];
-        foreach ($plans as $plan) if ($plan['blocks'] === []) {
-            $add = isset($wanted[$plan['id']]) ? [$wanted[$plan['id']]] : [];
-            foreach ($plan['links'] as $line => $_) if (($pool = $facts->pool($line)) !== null) $add[] = ['key' => self::poolKey('expense', $pool, $pools), 'members' => $pool];
-            foreach ($add as ['key' => $key, 'members' => $members]) {
-                $members = array_map(static fn (int $line): string => 'line:' . $line, $members);
-                $out[$key] = array_values(array_unique([...$out[$key] ?? $pools[$key]['members'] ?? [], ...$members]));
-                sort($out[$key], SORT_STRING);
-            }
+        foreach ($plan['links'] + array_map(static fn (): int => 0, $drafted) as $line => $cents) {
+            if ($cents === 0 && isset($skipped['line:' . $line])) continue;
+            $draft = $drafted[$line] ?? null;
+            $state = match (true) { $draft === null => 'new', $cents === 0 => 'gone', $draft === $cents => 'same', $draft < $cents => 'lower', default => 'higher' };
+            $choice = in_array($state, ['new', 'same'], true) ? null : ($choices[$prefix . $line] ?? $all);
+            $kept = $choice === 'keep' || $choice === null && $state === 'lower';
+            $out[$line] = ['key' => $prefix . $line, 'state' => $state, 'choice' => $choice, 'cents' => $cents, 'draft_cents' => $draft, 'final_cents' => $kept ? $draft : $cents];
         }
         ksort($out);
-        $changed = [];
-        foreach ($out as $key => $members) if (($added = array_values(array_diff($members, $pools[$key]['members'] ?? []))) !== []) $changed[] = ['key' => (string) $key, 'members' => $members, 'added' => $added];
+        return $out;
+    }
 
-        return ['sources' => array_values(array_map(static function (array $plan) use ($links): array {
-            $rows = [];
-            foreach ($plan['blocks'] === [] ? $plan['links'] : [] as $line => $cents) {
-                $key = 'line:' . $plan['anchor'] . '|line:' . $line;
-                $rows[] = ['key' => $key, 'cents' => $cents, 'draft_cents' => $links[$key] ?? null];
+    /**
+     * Fondy k doplnění. Fondy, které sdílejí řádek, splynou; řádek smí být v konceptu jen v jednom.
+     *
+     * @param array<string,array<string,mixed>> $pools @param array<int,array<string,mixed>> $plans
+     * @param array<int,array{key:string,members:list<int>}> $wanted fondy výnosů @param list<int> $joined
+     * @return list<array{key:string,source_id:int,members:list<string>,added:list<string>}>
+     */
+    private function pools(J6TakeoverCosts $facts, array $pools, array &$plans, array $wanted, array $joined): array
+    {
+        do {
+            $sets = [];
+            $stopped = false;
+            foreach ($plans as $id => &$plan) if ($plan['blocks'] === []) {
+                $own = [];
+                $costs = array_keys(array_filter($plan['links'], static fn (array $row): bool => $row['state'] !== 'gone' && $row['final_cents'] > 0));
+                foreach ($costs as $line) if (($pool = $facts->pool($line)) !== null) $own[] = $pool;
+                if ($costs !== [] && $plan['unlinked'] !== [] && in_array($id, $joined, true)) {
+                    $plan['joined'] = true;
+                    if (!$facts->sameActivity([...$costs, ...$plan['unlinked']])) {
+                        $plan['blocks'][] = ['reason' => 'joined_activities'];
+                        $stopped = true;
+                        continue;
+                    }
+                    $own = [array_values(array_unique([...$costs, ...$plan['unlinked'], ...array_merge(...$own)]))];
+                }
+                foreach ($own as $members) $sets[] = ['members' => $members, 'sources' => [$id]];
             }
-            return ['links' => $rows, 'state' => $plan['blocks'] === [] ? 'ready' : 'blocked'] + $plan;
-        }, $plans)), 'pools' => $changed];
+            unset($plan);
+            $out = [];
+            foreach (self::merged($sets) as ['members' => $members, 'sources' => $owners]) {
+                $ids = array_map(static fn (int $line): string => 'line:' . $line, $members);
+                $held = array_map('strval', array_keys(array_filter($pools, static fn (array $pool, string $key): bool => str_starts_with($key, 'expense|') && array_intersect($pool['members'], $ids) !== [], ARRAY_FILTER_USE_BOTH)));
+                if (count($held) > 1) {
+                    foreach ($owners as $id) $plans[$id]['blocks'][] = ['reason' => 'costs_in_pools', 'pools' => $held];
+                    $stopped = true;
+                    continue;
+                }
+                $positive = array_filter($members, static fn (int $line): bool => $facts->amount($line) > 0);
+                $out[] = ['key' => $held[0] ?? 'expense|line:' . min($positive), 'source_id' => min($owners), 'members' => $ids];
+            }
+        } while ($stopped);
+        foreach ($wanted as $id => $pool) if ($plans[$id]['blocks'] === []) $out[] = ['key' => $pool['key'], 'source_id' => $id, 'members' => array_map(static fn (int $line): string => 'line:' . $line, $pool['members'])];
+        $changed = [];
+        foreach ($out as $pool) {
+            $current = $pools[$pool['key']]['members'] ?? [];
+            $added = array_values(array_diff($pool['members'], $current));
+            if ($added === []) continue;
+            sort($added, SORT_STRING);
+            $members = [...$current, ...$added];
+            sort($members, SORT_STRING);
+            $changed[] = ['members' => $members, 'added' => $added] + $pool;
+        }
+        usort($changed, static fn (array $a, array $b): int => $a['key'] <=> $b['key']);
+        return $changed;
+    }
+
+    /** @param list<array{members:list<int>,sources:list<int>}> $sets @return list<array{members:list<int>,sources:list<int>}> */
+    private static function merged(array $sets): array
+    {
+        $out = $at = [];
+        foreach ($sets as $n => $set) {
+            foreach (array_unique(array_intersect_key($at, array_flip($set['members']))) as $other) {
+                $set = ['members' => array_values(array_unique([...$out[$other]['members'], ...$set['members']])), 'sources' => array_values(array_unique([...$out[$other]['sources'], ...$set['sources']]))];
+                unset($out[$other]);
+            }
+            $out[$n] = $set;
+            foreach ($set['members'] as $member) $at[$member] = $n;
+        }
+        return array_values($out);
+    }
+
+    /**
+     * Záporné řádky, které ani po převzetí nebudou v žádném fondu: J6 kvůli nim odmítne každé financování, sám ale hlásí jen první.
+     *
+     * @param array<string,array<string,mixed>> $pools @param list<array{members:list<string>}> $changed
+     * @return array{count:int,rows:list<array<string,mixed>>}
+     */
+    private function corrections(J6DraftContext $context, array $pools, array $changed): array
+    {
+        $pooled = array_fill_keys(array_merge(...array_column($pools, 'members'), ...array_column($changed, 'members')), true);
+        $read = $this->queries->sourceChunks($context);
+        $found = [];
+        for ($after = -1; $after !== null; $after = $page['next_cursor']) {
+            $page = $read($after);
+            foreach ($page['rows'] as $row) if (($row['amount_cents'] ?? 0) < 0 && in_array($row['kind'], ['revenue', 'expense'], true) && !isset($pooled[$row['id']])) $found[$row['id']] = $row;
+        }
+        $revenues = array_keys(array_filter($found, static fn (array $row): bool => $row['kind'] === 'revenue'));
+        $decisions = $revenues === [] ? [] : $this->drafts->records($context->supplierId, $context->draftId, 'decision', array_map('strval', $revenues));
+        $rows = array_values(array_filter($found, static fn (array $row): bool => NonprofitTaxRules::fundingCorrection($row, $decisions[$row['id']]['payload']['title'] ?? null)));
+        return ['count' => count($rows), 'rows' => array_map(static fn (array $row): array => ['source_id' => $row['id'], 'kind' => $row['kind'], 'account_code' => $row['account_code'] ?? null, 'cents' => $row['amount_cents']], array_slice($rows, 0, self::LISTED))];
     }
 
     /**
@@ -202,7 +393,9 @@ final readonly class J6FundingTakeover
             return !$state['reversed'] && !$state['restored'];
         }));
         $coverage = new CostCoverage($this->db);
-        return new J6TakeoverCosts($corrections, $rows, $amounts, $coverage->outsideAssessment($context->supplierId, array_keys($all), $direct),
+        $deductible = array_map(static fn (array $record): mixed => $record['payload']['deductible_cents'] ?? null,
+            $rows === [] ? [] : $this->drafts->records($context->supplierId, $context->draftId, 'decision', array_map(static fn (int $line): string => 'line:' . $line, array_keys($rows))));
+        return new J6TakeoverCosts($corrections, $rows, $deductible, $amounts, $coverage->outsideAssessment($context->supplierId, array_keys($all), $direct),
             $coverage->outsideAssessment($context->supplierId, array_keys($all), []));
     }
 
@@ -319,20 +512,20 @@ final readonly class J6FundingTakeover
     }
 
     /**
-     * Krytí řádků a dokladů nad jejich částku: plánované vazby, ostatní vazby konceptu, modul fondů a krytí mimo J6.
+     * Krytí řádků a dokladů nad jejich částku: převzaté vazby, ostatní vazby konceptu, modul fondů a krytí mimo J6.
      *
      * @param array<string,int> $links vazby konceptu @param array<int,array<string,mixed>> $plans
      */
-    private function coverage(int $supplier, J6TakeoverCosts $facts, array $links, array &$plans): void
+    private function coverage(J6TakeoverCosts $facts, array $links, array &$plans): void
     {
         $own = $uses = $owners = [];
-        foreach ($plans as $id => $plan) if ($plan['blocks'] === []) foreach ($plan['links'] as $line => $cents) {
-            $own['line:' . $plan['anchor'] . '|line:' . $line] = true;
-            $uses[$line] = ($uses[$line] ?? 0) + $cents;
-            $owners[$line][] = $id;
+        foreach ($plans as $id => $plan) if ($plan['blocks'] === []) foreach ($plan['links'] as $line => $row) {
+            $own[$row['key']] = true;
+            $uses[$line] = ($uses[$line] ?? 0) + $row['final_cents'];
+            if ($row['state'] !== 'gone') $owners[$line][] = $id;
         }
         foreach (array_diff_key($links, $own) as $key => $cents) {
-            $line = (int) substr((string) strrchr((string) $key, '|'), 6);
+            $line = (int) substr((string) strrchr((string) $key, ':'), 1);
             $uses[$line] = ($uses[$line] ?? 0) + $cents;
         }
         foreach ($facts->overcovered($uses, array_keys($owners)) as $line => $block) foreach ($owners[$line] as $id) {
@@ -340,37 +533,8 @@ final readonly class J6FundingTakeover
                 $plans[$id]['blocks'][] = ['line_id' => $line] + $block;
                 continue;
             }
-            $plans[$id]['skipped'][] = ['key' => 'line:' . $line, 'cents' => $plans[$id]['links'][$line]] + $block;
+            $plans[$id]['skipped'][] = ['key' => 'line:' . $line, 'cents' => $plans[$id]['links'][$line]['cents']] + $block;
             unset($plans[$id]['links'][$line]);
         }
-    }
-
-    /**
-     * Zařadí fond nákladů do konceptu. Fond konceptu, který některého člena už má, se doplní; jsou-li takové fondy dva, rozhodne účetní.
-     *
-     * @param list<int> $members @param array<string,array<string,mixed>> $pools @param array<int,string> $placed
-     * @return ?array<string,mixed> důvod zastavení
-     */
-    private static function place(string $kind, array $members, array $pools, array &$placed): ?array
-    {
-        $held = self::holders($kind, $members, $pools);
-        if (count($held) > 1) return ['reason' => 'costs_in_pools', 'pools' => $held];
-        foreach ($members as $member) $placed[$member] = $held[0] ?? $kind . '|line:' . $members[0];
-        return null;
-    }
-
-    /** @param list<int> $members @param array<string,array<string,mixed>> $pools */
-    private static function poolKey(string $kind, array $members, array $pools): string
-    {
-        return self::holders($kind, $members, $pools)[0] ?? $kind . '|line:' . $members[0];
-    }
-
-    /** @return list<string> */
-    private static function holders(string $kind, array $members, array $pools): array
-    {
-        $ids = array_map(static fn (int $line): string => 'line:' . $line, $members);
-        $out = [];
-        foreach ($pools as $key => $pool) if (str_starts_with((string) $key, $kind . '|') && array_intersect($pool['members'], $ids) !== []) $out[] = (string) $key;
-        return $out;
     }
 }
