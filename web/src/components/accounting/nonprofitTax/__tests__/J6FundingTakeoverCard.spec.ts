@@ -97,6 +97,67 @@ describe('takeover of the drawdown into the draft', () => {
     expect(w.emitted('changed')).toBeUndefined()
   })
 
+  it('lets the choices of a stopped source be cleared', async () => {
+    const w = await card(plan({ sources: [source({ links: [link({ state: 'higher', draft_cents: 9900000 })] })] }))
+    expect(w.find(at('takeover-forget')).exists()).toBe(false)
+    takeover.plan.mockResolvedValue(plan({ sources: [source({ state: 'blocked', links: [], blocks: [{ reason: 'source_exceeded', cents: 9900000, free_cents: 4700000 }] })] }))
+    await w.get(at('takeover-choice')).setValue('keep')
+    await flushPromises()
+    await w.get(at('takeover-forget')).trigger('click')
+    await flushPromises()
+    expect(takeover.plan.mock.lastCall![3].choices).toEqual({ links: {}, sources: {}, pools: [] })
+  })
+
+  it('tells the workspace about a changed draft', async () => {
+    const w = await card()
+    const error = { response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed', message: 'Synthetic' } } } }
+    takeover.write.mockRejectedValue(error)
+    await w.get(at('takeover-run')).trigger('click')
+    await flushPromises()
+    expect(w.emitted('failed')).toEqual([[error]])
+  })
+
+  it('continues from the written revision when the draft could not be reloaded', async () => {
+    const w = await card()
+    j6.getDraft.mockRejectedValue(new Error('Synthetic'))
+    await w.get(at('takeover-run')).trigger('click')
+    await flushPromises()
+    expect(w.emitted('failed')).toHaveLength(1)
+    await w.get(at('takeover-plan')).trigger('click')
+    await flushPromises()
+    expect(takeover.plan.mock.lastCall![3].revision).toBe(5)
+  })
+
+  it('reloads the preview for a new draft revision and ignores the older answer', async () => {
+    const w = await card()
+    let answer: (value: TakeoverPlan) => void = () => {}
+    takeover.plan.mockReturnValueOnce(new Promise(resolve => { answer = resolve })).mockResolvedValueOnce(plan({ sources: [source({ title: 'Novější' })] }))
+    await w.setProps({ draft: { ...draft, revision_no: 5 } })
+    await w.setProps({ draft: { ...draft, revision_no: 6 } })
+    await flushPromises()
+    answer(plan({ sources: [source({ title: 'Starší' })] }))
+    await flushPromises()
+    expect(takeover.plan.mock.calls.slice(1).map(call => call[3].revision)).toEqual([5, 6])
+    expect(w.get(at('takeover-source')).text()).toContain('Novější')
+  })
+
+  it('locks every choice in a read-only draft', async () => {
+    const w = await card(plan({ sources: [source({ unlinked: [9], links: [link({ state: 'lower', draft_cents: 1, final_cents: 1 })] })] }))
+    await w.setProps({ editable: false })
+    for (const name of ['takeover-choice', 'takeover-source-choice', 'takeover-join', 'takeover-run']) expect(w.get(at(name)).attributes('disabled'), name).toBeDefined()
+  })
+
+  it('shows a joined pool of the draft as fixed', async () => {
+    const w = await card(plan({ sources: [source({ unlinked: [9], joined: true })] }))
+    expect((w.get(at('takeover-join')).element as HTMLInputElement).checked).toBe(true)
+    expect(w.get(at('takeover-join')).attributes('disabled')).toBeDefined()
+  })
+
+  it.each(['unlinked', 'without_cost', 'document'] as const)('explains a cost J6 refuses by its reason: %s', async code => {
+    const w = await card(plan({ sources: [source({ state: 'blocked', links: [], blocks: [{ reason: 'cost_blocked', code, line_id: 7 }] })] }))
+    expect(w.get(at('takeover-blocks')).text()).toContain(cs.nonprofitTaxJ6.takeover.why[`cost_blocked_${code}`])
+  })
+
   it('translates every reason in both languages', async () => {
     const en = (await import('@/i18n/en.json')).default
     expect(Object.keys(en.nonprofitTaxJ6.takeover.why).sort()).toEqual(Object.keys(cs.nonprofitTaxJ6.takeover.why).sort())

@@ -70,9 +70,11 @@ final readonly class FundingAssessmentEvidence
     {
         $row = $incomes === [] ? null : $this->legacy->latest($supplier, $period);
         if ($row === null || $row['status'] !== 'confirmed') return null;
+        // Kotvou fondu výnosů může být i výnos, který v Grantech přiřazený není.
         $known = array_fill_keys($incomes, true);
+        foreach ($this->projection->project($row, $incomes, $incomes, [], self::ROW_FIELDS)['usage'] as $pool) if (array_intersect($pool['members'], $incomes) !== []) $known[$pool['anchor']] = true;
         $cents = 0;
-        foreach ($this->projection->links($row, $incomes, []) as $link) if (isset($known[$link['source_id']])) $cents += $link['amount_cents'];
+        foreach ($this->projection->links($row, array_keys($known), []) as $link) if (isset($known[$link['source_id']])) $cents += $link['amount_cents'];
         return $cents === 0 ? null : ['cents' => $cents, 'current' => $this->receipt($supplier, $row, false)['current']];
     }
 

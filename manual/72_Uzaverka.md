@@ -1291,8 +1291,8 @@ V záložce **Použití prostředků** zvolte u uložené vazby **Upravit**. Mů
 
 **Převzetí průběžného čerpání.** Vedete-li dotace a dary v [Grantech](117_Granty_a_ucelove_dary.md), nemusíte fondy a použití prostředků zadávat ručně. V záložce **Fondy a skupiny** nebo **Použití prostředků** zvolte **Převzít z průběžného čerpání**:
 
-1. Vyberte zdroje a zvolte **Zobrazit náhled**. U každého zdroje uvidíte částku, náklady a případně důvod, proč převzít nejde.
-2. Vyřešte, co náhled žádá. Zdroj s náklady z dimenzí nebo s položkami rozpočtu se převezme celý, nebo vůbec. U zdroje s ručně přiřazenými náklady se vynechají jen vazby, které nejsou v pořádku.
+1. Vyberte zdroje, najednou nejvýše 50, a zvolte **Zobrazit náhled**. U každého zdroje uvidíte částku, náklady a případně důvod, proč převzít nejde.
+2. Vyřešte, co náhled žádá. Zdroj s náklady z dimenzí nebo s položkami rozpočtu se převezme celý, nebo vůbec. U zdroje s ručně přiřazenými náklady se vynechají jen vazby, které nejsou v pořádku; je-li jich dohromady víc, než kolik jste přijali, rozdělí se přijatá částka poměrně.
 3. Zvolte **Převzít do konceptu**. Všechny vybrané zdroje se zapíšou najednou.
 
 Titul výnosu, uznatelnost nákladů ani uznatelnou část čerpání převzetí nerozhodne, ty zadáváte vy. Je-li náklad uznatelný jen zčásti, náhled řekne, v jakém rozmezí má uznatelná část čerpání být.
@@ -1307,6 +1307,8 @@ Převzetí můžete zopakovat, například po další faktuře. Co už v koncept
 - Je-li v konceptu méně než v čerpání, částka zůstane, dokud nezvolíte **Použít čerpání**.
 - Je-li v konceptu více nebo vazba v čerpání už není, musíte zvolit **Ponechat koncept**, nebo **Použít čerpání** (u chybějící vazby **Odebrat vazbu**).
 - Změní-li převzetí částku vazby, smaže její uznatelnou část. Zadejte ji znovu.
+
+Dobropis bez vazby na původní fakturu sníží všechny náklady zdroje. Nejlepší je vazbu doplnit. Když to nejde, zaškrtněte v náhledu, že se má zařadit do společného fondu s převzatými náklady zdroje. Při dalším převzetí se do tohoto fondu nové náklady zdroje doplní samy.
 
 Náhled také vypíše opravy a vratky, které nejsou v žádném fondu. Dokud je nezařadíte do fondu s původním řádkem, náhled J6 odmítne každé použití prostředků.
 

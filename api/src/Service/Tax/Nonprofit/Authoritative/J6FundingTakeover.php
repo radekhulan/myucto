@@ -126,7 +126,7 @@ final readonly class J6FundingTakeover
         foreach ($plan['sources'] as $source) {
             array_push($keys, ...array_column($source['links'], 'key'));
             foreach ([...$source['blocks'], ...$source['skipped']] as $reason) {
-                array_push($keys, ...$reason['pools'] ?? [], ...$reason['incomes'] ?? []);
+                array_push($keys, ...$reason['pools'] ?? [], ...$reason['incomes'] ?? [], ...$reason['costs'] ?? []);
                 if (isset($reason['key'])) $keys[] = $reason['key'];
                 foreach (['line_id', 'correction_line_id'] as $field) if (isset($reason[$field])) $keys[] = 'line:' . $reason[$field];
             }
@@ -178,27 +178,33 @@ final readonly class J6FundingTakeover
                     array_filter($totals['reasons'] ?? [], static fn (array $reason): bool => $reason['class'] === 'blokuje'))),
                 'notices' => array_values(array_map(static fn (array $reason): array => ['code' => $reason['code'], 'cents' => $reason['cents']],
                     array_filter($totals['reasons'] ?? [], static fn (array $reason): bool => $reason['class'] !== 'blokuje'))),
-                'affects_base' => false, 'splits' => [], 'unlinked' => [], 'joined' => false, 'skipped' => [], 'links' => []];
+                'affects_base' => false, 'splits' => [], 'stays' => [], 'unlinked' => [], 'joined' => false, 'skipped' => [], 'links' => []];
             if ($totals === null) foreach ($source['incomes'] as $income) if ($income['state'] !== FundingClaims::STATE_OK) $plans[$id]['blocks'][] = ['reason' => 'work', 'code' => 'income_review', 'cents' => $income['signed_cents']];
             if ($source['totals']['received_cents'] <= 0) $plans[$id]['blocks'][] = ['reason' => 'no_income'];
         }
 
         // U vazeb bez rozpočtu rozhoduje každá vazba sama, jinde důvod vazby už nese souhrn zdroje.
-        $taken = [];
+        $taken = $stays = [];
         foreach ($claims as $claim) {
             $code = FundingClaims::blocking($claim['reasons']);
             if ($code === null) $taken[] = $claim;
-            elseif (!$plans[$claim['source_id']]['whole']) $plans[$claim['source_id']]['skipped'][] = ['key' => isset($claim['lines'][0]) ? 'line:' . $claim['lines'][0]['line_id'] : $claim['key'], 'reason' => 'work', 'code' => $code, 'cents' => $claim['claimed_cents']];
+            elseif (!$plans[$claim['source_id']]['whole']) {
+                $stays[] = $claim;
+                $plans[$claim['source_id']]['skipped'][] = ['key' => isset($claim['lines'][0]) ? 'line:' . $claim['lines'][0]['line_id'] : $claim['key'], 'reason' => 'work', 'code' => $code, 'cents' => $claim['claimed_cents']];
+            }
         }
         $taken = $this->withRivals($context->supplierId, $period, $taken, $lock);
-        $facts = $this->facts($context, $draft, $period, $taken, $lock);
+        $pools = $this->funding->draftPools($context);
+        $facts = $this->facts($context, $draft, $period, [...$taken, ...$stays], $pools, $lock);
+        // Vazba ke kontrole zůstává v konceptu i tehdy, když ji dřívější převzetí zapsalo na cíle společné alokace.
+        foreach ($stays as $claim) foreach ($claim['lines'] as $line) foreach ($facts->assessed($line['line_id']) as $id) $plans[$claim['source_id']]['stays'][] = 'line:' . $id;
         $weights = $this->weights($context->supplierId, $taken, $facts, $plans, $lock);
         foreach ($taken as $claim) if (isset($plans[$claim['source_id']], $claim['reasons']['unlinked_correction'])) foreach ($claim['lines'] as $line) {
             if ($facts->amount($line['line_id']) < 0 && $line['funded_share_cents'] < 0) $plans[$claim['source_id']]['unlinked'][] = $line['line_id'];
         }
 
-        $pools = $this->funding->draftPools($context);
-        $links = array_map(static fn (array $link): int => $link['payload']['amount_cents'], $this->funding->draftLinks($context));
+        $drafted = array_map(static fn (array $link): array => $link['payload'], $this->funding->draftLinks($context));
+        $links = array_map(static fn (array $payload): int => $payload['amount_cents'], $drafted);
         $wanted = [];
         $revenue = $this->revenueFacts($context, $draft, $sources, $pools, $lock);
         foreach ($plans as $id => &$plan) if ($plan['blocks'] === []) $plan['blocks'] = self::revenue($sources[$id]['incomes'], $revenue, $pools, $links, $plan, $wanted);
@@ -218,26 +224,40 @@ final readonly class J6FundingTakeover
                 $plan['links'] = self::compared($plan, $links, $choices['links'], $choices['sources'][$id] ?? null);
                 $total = array_sum(array_column($plan['links'], 'final_cents'));
                 // Vynechaná vazba v konceptu zůstává, z přijatého výnosu proto ubírá také.
-                $kept = 0;
-                foreach ($plan['skipped'] as $row) $kept += $links['line:' . $plan['anchor'] . '|' . $row['key']] ?? 0;
+                $kept = [];
+                foreach (self::staying($plan) as $key) if (isset($links[$link = 'line:' . $plan['anchor'] . '|' . $key]) && !isset($plan['links'][(int) substr($key, 5)])) $kept[$key] = $links[$link];
                 if ($total > $plan['cents']) $plan['blocks'][] = ['reason' => 'source_exceeded', 'cents' => $total, 'free_cents' => $plan['cents']];
-                elseif ($kept > 0 && $total + $kept > $plan['received_cents']) $plan['blocks'][] = ['reason' => 'source_exceeded', 'cents' => $total + $kept, 'free_cents' => $plan['received_cents']];
+                elseif ($kept !== [] && $total + array_sum($kept) > $plan['received_cents']) $plan['blocks'][] = ['reason' => 'skipped_exceeded', 'cents' => $total + array_sum($kept), 'free_cents' => $plan['received_cents'], 'costs' => array_keys($kept)];
             }
             unset($plan);
             $this->coverage($facts, $links, $plans, $excluded);
-            $changed = $this->pools($facts, $pools, $plans, $wanted, $choices['pools']);
+            $changed = $this->pools($facts, $pools, $plans, $excluded, $wanted, $choices['pools']);
+            self::capacity($facts, $pools, $changed, $links, $plans, $excluded);
         } while (self::stops($plans, $excluded) !== $before);
 
         foreach ($plans as &$plan) {
             // Zastavený zdroj v konceptu nic nezmění, ani své dřívější vazby.
             if ($plan['blocks'] !== []) $plan['links'] = [];
-            foreach ($plan['links'] as $line => &$row) $row['deductible'] = $row['state'] === 'gone' ? null : $facts->deductible($line, $row['final_cents']);
-            unset($row, $plan['splits']);
+            foreach ($plan['links'] as $line => &$row) $row['deductible'] = $row['state'] === 'gone' ? null : self::missing($facts->deductible($line, $row['final_cents']), $row, $drafted[$row['key']] ?? []);
+            unset($row, $plan['splits'], $plan['stays']);
             $plan = ['state' => $plan['blocks'] === [] ? 'ready' : 'blocked', 'unused_cents' => max(0, $plan['received_cents'] - $plan['cents']), 'links' => array_values($plan['links'])] + $plan;
         }
         unset($plan);
 
         return ['sources' => array_values($plans), 'pools' => $changed, 'corrections' => $this->corrections($context, $pools, $changed)];
+    }
+
+    /** @param array<string,mixed> $plan @return list<string> náklady, jejichž vazby v konceptu převzetí nechá být */
+    private static function staying(array $plan): array
+    {
+        return array_values(array_unique([...array_column($plan['skipped'], 'key'), ...$plan['stays']]));
+    }
+
+    /** Uznatelná část k doplnění; u nezměněné částky ji vazba v konceptu už může mít. @param ?array<string,mixed> $range @param array<string,mixed> $drafted */
+    private static function missing(?array $range, array $row, array $drafted): ?array
+    {
+        $part = $row['final_cents'] === $row['draft_cents'] ? $drafted['deductible_funded_cents'] ?? null : null;
+        return $range !== null && $range['decided'] && $part !== null && $part >= $range['min_cents'] && $part <= $range['max_cents'] ? null : $range;
     }
 
     /** Kolik zdrojů je zastavených a kolik vazeb vynechaných. */
@@ -288,7 +308,7 @@ final readonly class J6FundingTakeover
         $drafted = [];
         foreach ($links as $key => $cents) if (str_starts_with((string) $key, $prefix)) $drafted[(int) substr((string) $key, strlen($prefix))] = $cents;
         // Vazba vynechaná kvůli stavu nákladu zůstává v konceptu beze změny, jen zmizelá z čerpání se rozhoduje.
-        $skipped = array_column($plan['skipped'], null, 'key');
+        $skipped = array_fill_keys(self::staying($plan), true);
         $out = [];
         foreach ($plan['links'] + array_map(static fn (): int => 0, $drafted) as $line => $cents) {
             if ($cents === 0 && isset($skipped['line:' . $line])) continue;
@@ -306,11 +326,13 @@ final readonly class J6FundingTakeover
      * Fondy k doplnění. Fondy, které sdílejí řádek, splynou; řádek smí být v konceptu jen v jednom.
      *
      * @param array<string,array<string,mixed>> $pools @param array<int,array<string,mixed>> $plans
-     * @param array<int,array{key:string,members:list<int>}> $wanted fondy výnosů @param list<int> $joined
+     * @param array<int,array<int,array<string,mixed>>> $excluded výstup: vynechané vazby @param array<int,array{key:string,members:list<int>}> $wanted fondy výnosů @param list<int> $joined
      * @return list<array{key:string,source_id:int,members:list<string>,added:list<string>}>
      */
-    private function pools(J6TakeoverCosts $facts, array $pools, array &$plans, array $wanted, array $joined): array
+    private function pools(J6TakeoverCosts $facts, array $pools, array &$plans, array &$excluded, array $wanted, array $joined): array
     {
+        $holder = [];
+        foreach ($pools as $key => $pool) if (str_starts_with((string) $key, 'expense|')) foreach ($pool['members'] as $member) $holder[(int) substr($member, 5)] = (string) $key;
         do {
             $sets = [];
             $stopped = false;
@@ -318,8 +340,13 @@ final readonly class J6FundingTakeover
                 $own = [];
                 $costs = array_keys(array_filter($plan['links'], static fn (array $row): bool => $row['state'] !== 'gone' && $row['final_cents'] > 0));
                 foreach ($costs as $line) if (($pool = $facts->pool($line)) !== null) $own[] = $pool;
-                if ($costs !== [] && $plan['unlinked'] !== [] && in_array($id, $joined, true)) {
-                    $plan['joined'] = true;
+                $plan['joined'] = $costs !== [] && $plan['unlinked'] !== [] && in_array($id, $joined, true);
+                // Společný fond z dřívějška se doplní sám: dobropis v něm snižuje i nové náklady zdroje.
+                if (!$plan['joined'] && $costs !== [] && array_intersect_key($holder, array_flip($plan['unlinked'])) !== []) {
+                    $all = [...$costs, ...$plan['unlinked'], ...array_merge(...$own)];
+                    $plan['joined'] = $facts->sameActivity($all) && count(array_unique(array_intersect_key($holder, array_flip($all)))) === 1;
+                }
+                if ($plan['joined']) {
                     if (!$facts->sameActivity([...$costs, ...$plan['unlinked']])) {
                         $plan['blocks'][] = ['reason' => 'joined_activities'];
                         $stopped = true;
@@ -333,9 +360,10 @@ final readonly class J6FundingTakeover
             $out = [];
             foreach (self::merged($sets) as ['members' => $members, 'sources' => $owners]) {
                 $ids = array_map(static fn (int $line): string => 'line:' . $line, $members);
-                $held = array_map('strval', array_keys(array_filter($pools, static fn (array $pool, string $key): bool => str_starts_with($key, 'expense|') && array_intersect($pool['members'], $ids) !== [], ARRAY_FILTER_USE_BOTH)));
+                $held = array_values(array_unique(array_intersect_key($holder, array_flip($members))));
+                sort($held, SORT_STRING);
                 if (count($held) > 1) {
-                    foreach ($owners as $id) $plans[$id]['blocks'][] = ['reason' => 'costs_in_pools', 'pools' => $held];
+                    foreach ($owners as $id) self::stop($plans, $excluded, $id, $members, ['reason' => 'costs_in_pools', 'pools' => $held]);
                     $stopped = true;
                     continue;
                 }
@@ -356,6 +384,62 @@ final readonly class J6FundingTakeover
         }
         usort($changed, static fn (array $a, array $b): int => $a['key'] <=> $b['key']);
         return $changed;
+    }
+
+    /** Zastaví zdroj převzatý vcelku, u zdroje jen s vazbami vynechá vazby na uvedené řádky. @param list<int> $lines @param array<string,mixed> $block */
+    private static function stop(array &$plans, array &$excluded, int $id, array $lines, array $block): void
+    {
+        if ($plans[$id]['whole']) {
+            $plans[$id]['blocks'][] = $block;
+            return;
+        }
+        foreach (array_intersect_key($plans[$id]['links'], array_flip($lines)) as $line => $row) {
+            if ($row['state'] === 'gone') continue;
+            $free = isset($block['free_cents']) ? ['free_cents' => max(0, $block['free_cents'] - $block['cents'] + $row['final_cents'])] : [];
+            $excluded[$id][$line] = ['key' => 'line:' . $line, 'cents' => $row['cents']] + $free + $block;
+            unset($plans[$id]['links'][$line]);
+        }
+    }
+
+    /**
+     * Fond nákladů v konceptu může držet i řádky, které převzetí nemění. J6 srovnává čerpání s čistou částkou celého fondu.
+     *
+     * @param array<string,array<string,mixed>> $pools @param list<array<string,mixed>> $changed @param array<string,int> $links @param array<int,array<string,mixed>> $plans
+     * @param array<int,array<int,array<string,mixed>>> $excluded
+     */
+    private static function capacity(J6TakeoverCosts $facts, array $pools, array $changed, array $links, array &$plans, array &$excluded): void
+    {
+        ['uses' => $uses, 'owners' => $owners] = self::uses($links, $plans);
+        $final = array_column($changed, 'members', 'key') + array_map(static fn (array $pool): array => $pool['members'], $pools);
+        foreach ($final as $key => $members) if (str_starts_with((string) $key, 'expense|')) {
+            $lines = array_map(static fn (string $member): int => (int) substr($member, 5), $members);
+            $own = array_intersect_key($owners, array_flip($lines));
+            if ($own === [] || ($free = $facts->poolFree($uses, $lines)) === null || $free >= 0) continue;
+            $total = array_sum(array_intersect_key($uses, array_flip($lines)));
+            foreach (array_unique(array_merge(...array_values($own))) as $id) {
+                self::stop($plans, $excluded, $id, $lines, ['reason' => 'pool_overcovered', 'pools' => [(string) $key], 'cents' => $total, 'free_cents' => max(0, $total + $free)]);
+            }
+        }
+    }
+
+    /**
+     * Částky vazeb po zápisu a zdroje, které na řádek čerpají.
+     *
+     * @param array<string,int> $links @param array<int,array<string,mixed>> $plans @return array{uses:array<int,int>,owners:array<int,list<int>>}
+     */
+    private static function uses(array $links, array $plans): array
+    {
+        $own = $uses = $owners = [];
+        foreach ($plans as $id => $plan) if ($plan['blocks'] === []) foreach ($plan['links'] as $line => $row) {
+            $own[$row['key']] = true;
+            $uses[$line] = ($uses[$line] ?? 0) + $row['final_cents'];
+            if ($row['state'] !== 'gone') $owners[$line][] = $id;
+        }
+        foreach (array_diff_key($links, $own) as $key => $cents) {
+            $line = (int) substr((string) strrchr((string) $key, ':'), 1);
+            $uses[$line] = ($uses[$line] ?? 0) + $cents;
+        }
+        return ['uses' => $uses, 'owners' => $owners];
     }
 
     /** @param list<array{members:list<int>,sources:list<int>}> $sets @return list<array{members:list<int>,sources:list<int>}> */
@@ -414,7 +498,7 @@ final readonly class J6FundingTakeover
     }
 
     /** Stav nákladových řádků v opravách, v podkladech J6 a v krytí mimo J6. @param list<array<string,mixed>> $claims */
-    private function facts(J6DraftContext $context, array $draft, array $period, array $claims, bool $lock): J6TakeoverCosts
+    private function facts(J6DraftContext $context, array $draft, array $period, array $claims, array $pools, bool $lock): J6TakeoverCosts
     {
         $lines = [];
         foreach ($claims as $claim) foreach ($claim['lines'] as $line) if ($line['period_id'] === $period['id']) $lines[$line['line_id']] = true;
@@ -426,6 +510,10 @@ final readonly class J6FundingTakeover
             if ($state['group'] === null) continue;
             $all += array_fill_keys([...$corrections->assessed($line), ...$state['required'], ...$state['original'] ?? [], ...isset($groups[$state['group']]) ? [] : $corrections->limits($state['group'])[0]['costs']], true);
             $groups[$state['group']] = true;
+        }
+        foreach ($pools as $key => $pool) if (str_starts_with((string) $key, 'expense|')) {
+            $members = array_fill_keys(array_map(static fn (string $member): int => (int) substr($member, 5), $pool['members']), true);
+            if (array_intersect_key($members, $all) !== []) $all += $members;
         }
         $rows = array_column(array_column($this->scan->rowsByLine($this->queries->sourceChunks($context), $context->supplierId, $draft['source_manifest_id'], array_keys($all)), 'row'), null, 'line_id');
         $releases = $this->funding->releases($context, $draft, array_map(static fn (int $line): string => 'line:' . $line, array_keys($all)));
@@ -459,8 +547,10 @@ final readonly class J6FundingTakeover
         foreach ($claims as $claim) {
             $source = $claim['source_id'];
             if ($claim['origin'] === 'link') {
-                foreach ($claim['lines'] as $line) foreach ($facts->passed($line['line_id'], $line['assigned_cents']) as $id => $cents) {
-                    $out[$source][$id] = ['code' => $claim['account_code'], 'cents' => ($out[$source][$id]['cents'] ?? 0) + $cents];
+                foreach ($claim['lines'] as $line) {
+                    $passed = $facts->passed($line['line_id'], $line['assigned_cents']);
+                    foreach ($passed as $id => $cents) $out[$source][$id] = ['code' => $claim['account_code'], 'cents' => ($out[$source][$id]['cents'] ?? 0) + $cents];
+                    if (count($passed) > 1 && isset($plans[$source]) && $line['assigned_cents'] < array_sum(array_map($facts->amount(...), array_keys($passed)))) $plans[$source]['splits'][] = array_keys($passed);
                 }
                 continue;
             }
@@ -593,7 +683,8 @@ final readonly class J6FundingTakeover
             $linked !== [] => (string) array_key_first($linked),
             default => 'line:' . $positive[0],
         };
-        if (count($confirmed) > 1 || array_diff(array_keys($linked), [$anchor]) !== []) return [['reason' => 'incomes_linked', 'incomes' => array_keys($linked + $confirmed)]];
+        if (count($confirmed) > 1) return [['reason' => 'incomes_confirmed', 'incomes' => array_keys($confirmed)]];
+        if (array_diff(array_keys($linked), [$anchor]) !== []) return [['reason' => 'incomes_linked', 'incomes' => array_keys($linked + $confirmed)]];
         $plan['anchor'] = (int) substr($anchor, 5);
         if ($held !== [] || count($lines) > 1) $wanted[$plan['id']] = ['key' => 'revenue|' . $anchor, 'members' => $lines];
         return [];
@@ -607,16 +698,7 @@ final readonly class J6FundingTakeover
      */
     private function coverage(J6TakeoverCosts $facts, array $links, array &$plans, array &$excluded): void
     {
-        $own = $uses = $owners = [];
-        foreach ($plans as $id => $plan) if ($plan['blocks'] === []) foreach ($plan['links'] as $line => $row) {
-            $own[$row['key']] = true;
-            $uses[$line] = ($uses[$line] ?? 0) + $row['final_cents'];
-            if ($row['state'] !== 'gone') $owners[$line][] = $id;
-        }
-        foreach (array_diff_key($links, $own) as $key => $cents) {
-            $line = (int) substr((string) strrchr((string) $key, ':'), 1);
-            $uses[$line] = ($uses[$line] ?? 0) + $cents;
-        }
+        ['uses' => $uses, 'owners' => $owners] = self::uses($links, $plans);
         foreach ($facts->overcovered($uses, array_keys($owners)) as $line => $block) foreach ($owners[$line] as $id) {
             if ($plans[$id]['whole']) {
                 $plans[$id]['blocks'][] = ['line_id' => $line] + $block;

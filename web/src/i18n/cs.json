@@ -40500,7 +40500,14 @@
       "ai": "🤖 AI návrh",
       "document": "📄 Doklad"
     },
-    "why": {
+    "forget": "Zrušit volby u zdroje",
+      "why": {
+        "skipped_exceeded": "I s vazbami, které převzetí nechá v konceptu beze změny, by zdroj dal {amount}, přijato je {free}. Snižte nebo odeberte je v záložce Použití prostředků:",
+        "incomes_confirmed": "Potvrzené posouzení čerpá z více výnosů zdroje. Založte v konceptu fond výnosů se všemi výnosy zdroje, převzetí pak použije jeho kotvu:",
+        "pool_overcovered": "Ve fondu nákladů by bylo čerpáno {amount}, po opravách v něm zbývá {free}. Doplňte do fondu další náklady zdroje, nebo snižte čerpání:",
+        "cost_blocked_unlinked": "Náklad je na dobropisu bez vazby na fakturu. Doplňte původní fakturu a dobropis znovu zaúčtujte.",
+        "cost_blocked_without_cost": "Faktura má dobropis, který není zaúčtovaný na nákladový účet. Přeúčtujte ho do nákladů, nebo doklad v Grantech vyřaďte nulou s důvodem.",
+        "cost_blocked_document": "Financovat jde jen náklad z přijaté faktury nebo účtenky. Opravte zaúčtování, nebo doklad v Grantech vyřaďte nulou s důvodem.",
       "matched": "Platba byla spárována s fakturou.",
       "rule": "Kontaci určilo nastavené pravidlo automatiky.",
       "rule_named": "Kontaci určilo pravidlo „{name}“.",
@@ -52213,7 +52220,7 @@
         "line_overcovered": "Převzetí by pokrylo {amount}, na řádku je volno {free}. Snižte částku v Grantech nebo v druhém modulu.",
         "document_overcovered": "Převzetí by pokrylo {amount}, po opravách dokladu je volno {free}. Snižte částku v Grantech nebo v druhém modulu.",
         "costs_in_pools": "Řádky dokladu jsou v konceptu ve více fondech. Nechte je v jednom.",
-        "source_exceeded": "Vazby zdroje by daly {amount}, převzít jde nejvýše {free}. U některých zvolte Použít čerpání.",
+        "source_exceeded": "Vazby zdroje by daly {amount}, převzít jde nejvýše {free}. Zrušte volby u zdroje a u některých řádků pak zvolte Použít čerpání.",
         "joined_activities": "Společný fond jde vytvořit jen z nákladů a dobropisů jedné činnosti."
       }
     },

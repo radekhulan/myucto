@@ -5,7 +5,7 @@ import type { PeriodFundingEntries } from './nonprofitTaxPeriodFunding'
 /** Ponechat částku konceptu, nebo použít čerpání z Grantů. */
 export type TakeoverChoice = 'keep' | 'use'
 export interface TakeoverReason {
-  reason: string; code?: string | null; cents?: number; free_cents?: number; line_id?: number; correction_line_id?: number; pools?: string[]; incomes?: string[]
+  reason: string; code?: string | null; cents?: number; free_cents?: number; line_id?: number; correction_line_id?: number; pools?: string[]; incomes?: string[]; costs?: string[]
 }
 export interface TakeoverLink {
   /** `line:<výnos>|line:<náklad>` */

@@ -142,6 +142,17 @@ final readonly class J6TakeoverCosts
         return $pool;
     }
 
+    /** Kolik zbývá z čisté částky fondu. @param array<int,int> $uses @param list<int> $lines @return ?int null = člen fondu není v podkladech */
+    public function poolFree(array $uses, array $lines): ?int
+    {
+        $free = 0;
+        foreach ($lines as $line) {
+            if (!isset($this->rows[$line])) return null;
+            $free += $this->amount($line) - ($uses[$line] ?? 0) - ($this->released[$line] ?? 0) - ($this->outside[$line] ?? 0);
+        }
+        return $free;
+    }
+
     /**
      * Řádky, na kterých by součet vazeb a ostatního krytí převýšil částku řádku, fondu oprav nebo celého dokladu.
      *
