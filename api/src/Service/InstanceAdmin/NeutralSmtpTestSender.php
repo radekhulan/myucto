@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\InstanceAdmin;
 
+use MyInvoice\Service\Mail\SmtpGreeting;
 use Symfony\Component\Mailer\Envelope;
 use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
 use Symfony\Component\Mailer\Transport\Smtp\Stream\SocketStream;
@@ -39,6 +40,7 @@ class NeutralSmtpTestSender
         $transport = new EsmtpTransport($settings['host'], (int) $settings['port'], $ssl ? true : null);
         $transport->setAutoTls(true);
         $transport->setRequireTls(!$ssl);
+        SmtpGreeting::apply($transport, $settings['local_domain'] ?? null);
         $transport->setUsername($settings['username']);
         $transport->setPassword($settings['password']);
         $stream = $transport->getStream();

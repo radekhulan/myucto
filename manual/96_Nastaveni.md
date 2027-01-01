@@ -1039,6 +1039,13 @@ politice chyba IMAP uložení nemění fakt, že transport e-mail přijal. Pokud
 archivace**, chyba uložení do IMAP se zapíše jako chyba archivace po doručení. Aplikace ale e-mail znovu neposílá,
 protože transport ho už přijal a opakování by mohlo vytvořit duplicitu u příjemce.
 
+**Jméno aplikace pro poštovní server:** při odesílání přes SMTP (globální konfigurace, SMTP instance i vlastní SMTP účet
+v profilu) se aplikace serveru představuje (EHLO) doménou ze své adresy `app.url`. Když tam veřejná doména není, například
+u `localhost`, IP adresy nebo `ucto.local`, použije se `[127.0.0.1]`. Některé servery
+takové spojení mohou odmítnout, například `smtp-relay.gmail.com` používaný bez přihlášení, s ověřením podle IP adresy
+serveru. Jiné jméno nastavíte v `cfg.php` klíčem `smtp.local_domain` nebo proměnnou prostředí
+`MYINVOICE_SMTP_LOCAL_DOMAIN`, například `ucto.example.cz`. Adresa aplikace ani odkazy v e-mailech se tím nemění.
+
 Při ručním odeslání faktury z webu včetně zkušebního odeslání lze použít osobní adresu.
 Správce instalace v **Odesílacích profilech** založí pro danou firmu aktivní profil,
 nastaví adresu odesílatele shodnou s přihlašovacím e-mailem a zapne volbu **Při ručním odesílání faktur

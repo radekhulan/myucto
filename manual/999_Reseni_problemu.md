@@ -368,6 +368,14 @@ firmy), použijte jako správce **Upravit (force)**.
 3. Ověřte DKIM přes [mxtoolbox.com](https://mxtoolbox.com/dkim.aspx).
 4. Až DNS funguje, zapněte v `cfg.php → smtp.dkim.enabled => true`.
 
+#### 999.5.3.4 Server odmítne spojení s odpovědí 421 (EHLO)
+
+Chyba odeslání obsahuje `421-4.7.0 Try again later, closing connection. (EHLO)`, u povinného šifrování i text
+`TLS required but neither TLS or STARTTLS are in use.` Poštovní server nepřijal jméno,
+kterým se aplikace představila. Stává se to například u `smtp-relay.gmail.com` používaného bez přihlášení, s ověřením
+podle IP adresy serveru. Zkontrolujte, že `app.url` obsahuje veřejnou doménu. Když má zůstat `localhost` nebo adresa
+ve vnitřní síti, nastavte `smtp.local_domain`, viz [§ 96.16.6](96_Nastaveni.md#96166-odesilaci-profily-podrobnosti).
+
 ### 999.5.4 Banka
 
 #### 999.5.4.1 GPC výpis se nenahraje („tento výpis už byl importovaný")

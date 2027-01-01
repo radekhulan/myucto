@@ -271,6 +271,8 @@ Caddy si certifikát vyžádá sám (potřebuje veřejně dostupné porty 80 a 4
 
 `app.url` se používá v odkazech v e-mailech (faktury, reset hesla, upomínky). Musí přesně odpovídat veřejné URL, jinak odkazy povedou na špatnou doménu nebo na `localhost:8080`. Pokud instance z internetu dostupná není (jen LAN nebo VPN), vypněte odkaz na web fakturu v e-mailech klientům (viz [§ 16.5.1](16_Faktura_PDF.md#161012-vypnuti-web-faktury-na-instalaci)).
 
+Doménou z `app.url` se aplikace také představuje poštovnímu serveru (EHLO), viz [§ 96.16.6](96_Nastaveni.md#96166-odesilaci-profily-podrobnosti).
+
 Stejná hodnota je bezpečnostní autoritou pro WebAuthn. Určuje přesný origin a hostname (RP ID), pro který lze passkey vytvořit a použít. Neodvozuje se z hlavičky `Host` ani z hlaviček proxy. Změna `app.url` na jiný hostname proto zneplatní dříve registrované passkeys. Před změnou ověřte TOTP nebo jinou cestu obnovy přístupu.
 
 ## 3.9 Krok za krokem: instalace přes Portainer nebo Dockge

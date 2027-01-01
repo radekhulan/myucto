@@ -65,6 +65,7 @@ services:
       MYINVOICE_SMTP_PASS: ${MYINVOICE_SMTP_PASS:-}
       MYINVOICE_SMTP_FROM_EMAIL: ${MYINVOICE_SMTP_FROM_EMAIL:-}
       MYINVOICE_SMTP_FROM_NAME: ${MYINVOICE_SMTP_FROM_NAME:-}
+      MYINVOICE_SMTP_LOCAL_DOMAIN: ${MYINVOICE_SMTP_LOCAL_DOMAIN:-}
       # Redis (profil `redis`). Bez ENABLED=1 jede aplikace na DB fallbacku:
       # sessiony v `sessions`, rate limit v `rate_limit_counters`.
       MYINVOICE_REDIS_ENABLED: ${MYINVOICE_REDIS_ENABLED:-0}

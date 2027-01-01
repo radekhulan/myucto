@@ -27,6 +27,7 @@ use MyInvoice\Service\InstanceAdmin\InstanceSmtpRepository;
 use MyInvoice\Service\InstanceAdmin\NeutralSmtpTestSender;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Mailer\Envelope;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mailer\Mailer as SymfonyMailer;
 use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mailer\Transport;
@@ -524,7 +525,7 @@ final class Mailer
         $this->assertTransportConfigured($emailProfile, $supplier !== null && !$managedSystemMail);
         $transport = $this->transport($emailProfile);
         try {
-            $sent = $transport->send($email, $envelope);
+            $sent = $this->deliver($transport, $email, $envelope);
         } finally {
             if (!$this->keepaliveEnabled($emailProfile) && method_exists($transport, 'stop')) {
                 $transport->stop();
@@ -960,7 +961,7 @@ final class Mailer
             $this->assertTransportConfigured(null, false);
             $transport = $this->transport(null);
             try {
-                $transport->send($email, Envelope::create($email));
+                $this->deliver($transport, $email, Envelope::create($email));
             } finally {
                 if (!$this->keepaliveEnabled(null) && method_exists($transport, 'stop')) {
                     $transport->stop();
@@ -1149,14 +1150,32 @@ final class Mailer
         }
 
         if (($instance = $this->instanceSmtp()) !== null) {
-            return NeutralSmtpTestSender::transport($instance);
+            return NeutralSmtpTestSender::transport([...$instance, 'local_domain' => $this->smtpLocalDomain()]);
         }
 
         // Bez profilu (nebo profil s transport_type='global'): použij PŮVODNÍ globální
-        // transport přes Transport::fromDsn(buildDsn()) — bit-za-bit shodný s masterem.
+        // transport přes Transport::fromDsn(buildDsn()); navíc se nastaví jen jméno pro EHLO.
         // Ruční EsmtpTransport (smtpTransport) se tak dotkne JEN profilů s vlastním SMTP;
         // instalace, které si SMTP v profilu vědomě nenastaví, mají zaručeně 0 regresí.
-        return Transport::fromDsn($this->buildDsn());
+        $transport = Transport::fromDsn($this->buildDsn());
+        SmtpGreeting::apply($transport, $this->smtpLocalDomain());
+
+        return $transport;
+    }
+
+    /** Jediné místo, kde se zpráva předává transportu; chyba nese i odpověď serveru. */
+    private function deliver(TransportInterface $transport, RawMessage $email, Envelope $envelope): ?SentMessage
+    {
+        try {
+            return $transport->send($email, $envelope);
+        } catch (TransportExceptionInterface $e) {
+            throw SmtpGreeting::withServerReply($e);
+        }
+    }
+
+    private function smtpLocalDomain(): ?string
+    {
+        return SmtpGreeting::domain($this->config);
     }
 
     /** Schválený transport je opt-in; staré instalace a konfigurace hostingu se nemění. */
@@ -1234,6 +1253,7 @@ final class Mailer
         );
         $transport->setAutoTls($encryption !== '' && $encryption !== 'none');
         $transport->setRequireTls($encryption === 'tls');
+        SmtpGreeting::apply($transport, $this->smtpLocalDomain());
 
         if ($authEnabled && $user !== '') {
             $transport->setUsername($user);
