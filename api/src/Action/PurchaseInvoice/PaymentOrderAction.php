@@ -135,6 +135,7 @@ final class PaymentOrderAction
                 'other_items'        => (array) ($body['other_items'] ?? []),
                 'payer_currency_id'  => (int) ($body['payer_currency_id'] ?? 0),
                 'payment_date'       => (string) ($body['payment_date'] ?? ''),
+                'tax_payment_dates'  => (array) ($body['tax_payment_dates'] ?? []),
                 'constant_symbol'    => $body['constant_symbol'] ?? null,
                 'note'               => $body['note'] ?? null,
                 'mark_paid'          => (bool) ($body['mark_paid'] ?? false),
@@ -147,14 +148,17 @@ final class PaymentOrderAction
         }
 
         $ip = $this->ipMatcher->clientIpFromRequest($request->getServerParams());
-        $this->logger->log('payment_order.created', $userId, 'payment_order', $result['order_id'], [
-            'item_count' => $result['view']['item_count'] ?? 0,
-            'total'      => $result['view']['total_amount'] ?? 0,
-            'currency'   => $result['view']['currency'] ?? null,
-            'mark_paid'  => $result['view']['mark_paid'] ?? false,
-            'skipped'    => count($result['skipped']),
-            'vat_risk_decisions' => $result['vat_risk_decisions'],
-        ], $ip, $request->getHeaderLine('User-Agent'), $supplierId);
+        foreach ($result['orders'] as $index => $order) {
+            $this->logger->log('payment_order.created', $userId, 'payment_order', (int) ($order['id'] ?? $result['order_id']), [
+                'item_count' => $order['item_count'] ?? 0,
+                'total'      => $order['total_amount'] ?? 0,
+                'currency'   => $order['currency'] ?? null,
+                'payment_date' => $order['payment_date'] ?? null,
+                'mark_paid'  => $order['mark_paid'] ?? false,
+                'skipped'    => $index === 0 ? count($result['skipped']) : 0,
+                'vat_risk_decisions' => $index === 0 ? $result['vat_risk_decisions'] : [],
+            ], $ip, $request->getHeaderLine('User-Agent'), $supplierId);
+        }
 
         return Json::ok($response, $result, 201);
     }

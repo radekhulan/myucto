@@ -92,6 +92,7 @@ async function deleteOrder(item: PaymentOrderListItem) {
     history.value = history.value.filter(order => order.id !== item.id)
     if (bankOrderId.value === item.id) bankOrderId.value = null
     toast.success(t(archived ? 'bank_connection.archived_cancelled' : 'payment_order.deleted'))
+    await refreshCandidatesKeepSelection()
     await loadHistory()
   } catch (e) {
     toast.error(apiErrorMessage(e, t('payment_order.delete_failed')))
@@ -363,6 +364,16 @@ function toggleTax(c: TaxPaymentCandidate) {
   else selectedTaxKeys.value.push(c.key)
 }
 
+// Daň se platí ke své splatnosti (po splatnosti dnes), ne k datu příkazu; řádek jde přepsat.
+const taxDates = ref<Record<string, string>>({})
+function taxPaymentDate(c: TaxPaymentCandidate): string {
+  const date = taxDates.value[c.key] || c.due_date || paymentDate.value || today
+  return date < today ? today : date
+}
+function setTaxDate(c: TaxPaymentCandidate, value: string) {
+  taxDates.value = { ...taxDates.value, [c.key]: value }
+}
+
 const taxesAllSelected = computed(() => {
   const keys = visibleTaxes.value.filter(isTaxSelectable).map(c => c.key)
   return keys.length > 0 && keys.every(key => selectedTaxKeys.value.includes(key))
@@ -448,6 +459,20 @@ const selectedTotal = computed(() =>
     .filter(c => selectedOtherKeys.value.includes(c.key))
     .reduce((sum, c) => sum + (c.amount || 0), 0),
 )
+
+/** Příkazy, které z výběru vzniknou: soubor pro banku nese jedno datum, jiné datum = další příkaz. */
+const plannedOrders = computed(() => {
+  const taxes = taxCandidates.value.filter(c => selectedTaxKeys.value.includes(c.key))
+  const taxTotal = taxes.reduce((sum, c) => sum + (c.amount || 0), 0)
+  const totals = new Map<string, number>()
+  const mainDate = !paymentDate.value || paymentDate.value < today ? today : paymentDate.value
+  if (selectedCount.value > taxes.length) totals.set(mainDate, selectedTotal.value - taxTotal)
+  for (const c of taxes) {
+    const date = taxPaymentDate(c)
+    totals.set(date, (totals.get(date) ?? 0) + (c.amount || 0))
+  }
+  return [...totals].map(([date, total]) => ({ date, total })).sort((a, b) => a.date.localeCompare(b.date))
+})
 
 const refundSourceKey = (s: RefundCandidate['payment_account_source']): string =>
   s ? `payment_order.refund_source.${s}` : ''
@@ -737,6 +762,10 @@ async function createAndDownload(format: PaymentDestination, decisions: VatPayme
       ...(selectedOtherKeys.value.length ? { other_items: selectedOtherItems() } : {}),
       payer_currency_id: selectedPayer.value!.id,
       payment_date: paymentDate.value,
+      ...(selectedTaxKeys.value.length
+        ? { tax_payment_dates: Object.fromEntries(taxCandidates.value
+            .filter(c => selectedTaxKeys.value.includes(c.key)).map(c => [c.key, taxPaymentDate(c)])) }
+        : {}),
       constant_symbol: constantSymbol.value || undefined,
       note: note.value || undefined,
       mark_paid: format === 'bank' || Object.values(decisions).some(row => row.choice === 'split') ? false : markPaid.value || undefined,
@@ -752,15 +781,24 @@ async function createAndDownload(format: PaymentDestination, decisions: VatPayme
       toast.warning(t('payment_order.skipped_some', { n: res.skipped.length, detail }))
     }
 
-    toast.success(t('payment_order.created', { n: res.view.item_count }))
+    const orders = res.orders?.length ? res.orders : [res.view]
+    const orderIds = res.orders?.length ? res.orders.map(order => order.id) : [res.order_id]
+    if (orders.length > 1) {
+      toast.success(t('payment_order.created_split', { orders: orders.map(order => `#${order.id} (${formatDate(order.payment_date)})`).join(', ') }))
+      if (format === 'bank') toast.info(t('payment_order.bank_split_hint'))
+    } else toast.success(t('payment_order.created', { n: res.view.item_count }))
 
     // Reset výběru + přenačtení (uhrazené/zařazené faktury vypadnou) a historie.
     clearSelection()
+    taxDates.value = {}
     downloadFailure.value = null
     if (res.view.flow_batch_pending) {
       reviewBatch.value = res.order_id
       toast.info(t('flow_detail.batch_wait'))
-    } else if (format !== 'bank') await downloadSaved(res.order_id, format)
+    }
+    if (format !== 'bank') {
+      for (const id of orderIds.slice(res.view.flow_batch_pending ? 1 : 0)) await downloadSaved(id, format)
+    }
     await refreshCandidatesKeepSelection()
     await loadHistory()
     if (format === 'bank' && !res.view.flow_batch_pending) bankOrderId.value = res.order_id
@@ -926,6 +964,12 @@ function payerAccountDisplay(item: PaymentOrderListItem): string {
         class="rounded-md bg-neutral-100 border border-neutral-200 px-3 py-2 text-sm text-neutral-500">
         {{ t('payment_order.readonly_hint') }}
       </div>
+    </div>
+
+    <div v-if="selectedTaxKeys.length" data-test="planned-orders" role="status"
+      class="mb-4 rounded-md border border-primary-500/30 bg-primary-50 px-3 py-2 text-sm text-primary-700">
+      <span class="font-medium">{{ t('payment_order.planned_orders', { n: plannedOrders.length }, plannedOrders.length) }}</span>
+      <span v-for="(row, i) in plannedOrders" :key="row.date">{{ i ? ', ' : ' ' }}<span class="whitespace-nowrap">{{ formatDate(row.date) }} ({{ formatMoney(row.total, payerCurrency || 'CZK') }})</span></span>
     </div>
 
     <!-- Hromadné akce nad vybranými fakturami v plovoucí liště u spodní hrany (BulkActionBar). -->
@@ -1500,7 +1544,8 @@ function payerAccountDisplay(item: PaymentOrderListItem): string {
               <col class="w-10" />
               <col class="w-56" />
               <col class="w-28" />
-              <col class="w-80" />
+              <col class="w-40" />
+              <col class="w-64" />
               <col class="w-28" />
               <col class="w-32" />
               <col />
@@ -1514,6 +1559,7 @@ function payerAccountDisplay(item: PaymentOrderListItem): string {
                 </th>
                 <th class="text-left px-4 py-2 font-medium">{{ t('payment_order.tax_col_tax') }}</th>
                 <th class="text-center px-2 py-2 font-medium">{{ t('payment_order.col_due_date') }}</th>
+                <th class="text-left px-2 py-2 font-medium">{{ t('payment_order.tax_col_payment_date') }}</th>
                 <th class="text-left px-4 py-2 font-medium">{{ t('payment_order.col_account') }}</th>
                 <th class="text-left px-2 py-2 font-medium">{{ t('payment_order.col_vs') }}</th>
                 <th class="text-right px-3 py-2 font-medium">{{ t('payment_order.tax_col_amount') }}</th>
@@ -1540,6 +1586,12 @@ function payerAccountDisplay(item: PaymentOrderListItem): string {
                     :title="t('payment_order.ordered_badge_tooltip', { date: formatDate(c.ordered_at) })">
                     {{ t('payment_order.ordered_badge') }}
                   </span>
+                </td>
+                <td class="px-2 py-2 align-top">
+                  <DateInput :model-value="taxPaymentDate(c)" :min="today" :disabled="!isTaxSelectable(c)"
+                    :aria-label="`${t('payment_order.tax_col_payment_date')}: ${c.label}`" data-test="tax-payment-date"
+                    class="w-full h-9 px-2 border border-neutral-300 rounded-md bg-surface text-sm disabled:opacity-50"
+                    @change="setTaxDate(c, $event)" />
                 </td>
                 <td class="px-4 py-2.5 text-xs align-top">
                   <div v-if="c.account" class="font-mono text-neutral-700 whitespace-nowrap overflow-hidden text-ellipsis">{{ c.account }}</div>
@@ -1580,6 +1632,13 @@ function payerAccountDisplay(item: PaymentOrderListItem): string {
                   <span v-if="c.account" class="font-mono text-neutral-700">{{ c.account }}</span>
                   <span v-else class="text-warning-600">{{ t('payment_order.tax_no_office') }}</span>
                   <span v-if="c.variable_symbol" class="text-neutral-500"> · VS <span class="font-mono">{{ c.variable_symbol }}</span></span>
+                </div>
+                <div class="mt-2 max-w-48">
+                  <div class="text-xs text-neutral-500 mb-1">{{ t('payment_order.tax_col_payment_date') }}</div>
+                  <DateInput :model-value="taxPaymentDate(c)" :min="today" :disabled="!isTaxSelectable(c)"
+                    :aria-label="`${t('payment_order.tax_col_payment_date')}: ${c.label}`" data-test="tax-payment-date"
+                    class="w-full h-9 px-2 border border-neutral-300 rounded-md bg-surface text-sm disabled:opacity-50"
+                    @change="setTaxDate(c, $event)" />
                 </div>
               </div>
             </div>

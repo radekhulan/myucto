@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import PaymentOrders from '../PaymentOrders.vue'
 import type { PayerAccount, TaxPaymentCandidate } from '@/api/paymentOrders'
@@ -115,5 +115,54 @@ describe('Platební příkazy — daně finančnímu úřadu', () => {
     expect(m.markOrdered).not.toHaveBeenCalled()
     expect(m.error).toHaveBeenCalledWith('payment_order.tax_mark_only_unsupported')
     wrapper.unmount()
+  })
+
+  describe('datum platby', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T12:00:00') }) })
+    afterEach(() => { vi.useRealTimers() })
+
+    const mountWith = async (taxes: TaxPaymentCandidate[]) => {
+      m.candidates.mockResolvedValue({ ...empty, payer_accounts: [payer], tax_candidates: taxes })
+      const wrapper = shallowMount(PaymentOrders)
+      await flushPromises()
+      return wrapper
+    }
+    const advance = tax({ key: 'advance:21', kind: 'advance', id: 21, amount: 173000, due_date: '2027-03-15' })
+
+    it('předvyplní splatnost daně a po splatnosti dnešek', async () => {
+      const wrapper = await mountWith([tax({}), advance])
+      const vm = wrapper.vm as unknown as State
+      vm.toggleTax(vm.taxCandidates[0])
+      vm.toggleTax(vm.taxCandidates[1])
+      await wrapper.vm.$nextTick()
+      expect(wrapper.findAllComponents({ name: 'DateInput' }).map(d => d.props('modelValue'))).toContain('2027-03-15')
+      expect(wrapper.find('[data-test="planned-orders"]').text()).toContain('173')
+
+      await vm.createAndDownload('abo')
+      expect(m.create).toHaveBeenCalledWith(expect.objectContaining({
+        payment_date: '2027-01-01',
+        tax_payment_dates: { 'vat:11': '2027-01-01', 'advance:21': '2027-03-15' },
+      }))
+      wrapper.unmount()
+    })
+
+    it('odešle ručně změněné datum a stáhne soubor za každý příkaz', async () => {
+      m.create.mockResolvedValue({
+        order_id: 5, view: { item_count: 1 }, skipped: [], clamped_date: false,
+        orders: [{ id: 5, payment_date: '2027-01-01' }, { id: 6, payment_date: '2027-03-10' }],
+      })
+      const wrapper = await mountWith([tax({}), advance])
+      const vm = wrapper.vm as unknown as State
+      vm.toggleTax(vm.taxCandidates[0])
+      vm.toggleTax(vm.taxCandidates[1])
+      const field = wrapper.findAllComponents({ name: 'DateInput' }).find(d => d.props('modelValue') === '2027-03-15')
+      field!.vm.$emit('change', '2027-03-10')
+      await vm.createAndDownload('abo')
+      expect(m.create).toHaveBeenCalledWith(expect.objectContaining({
+        tax_payment_dates: { 'vat:11': '2027-01-01', 'advance:21': '2027-03-10' },
+      }))
+      expect(m.download.mock.calls).toEqual([[5, 'abo'], [6, 'abo']])
+      wrapper.unmount()
+    })
   })
 })

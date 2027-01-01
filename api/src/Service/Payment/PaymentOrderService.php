@@ -312,9 +312,14 @@ final class PaymentOrderService
      *
      * @param array{invoice_ids?:list<int>, other_items?:list<int|array{id:int, installment_id?:?int}>,
      *              payer_currency_id?:int, payment_date?:string,
+     *              tax_payment_dates?:array<string,string>,
      *              constant_symbol?:?string, note?:?string, mark_paid?:bool} $input
-     * @return array{order_id:int, view:array<string,mixed>, skipped:list<array{id:int,reason:string}>,
-     *               clamped_date:bool}
+     * Daň se platí k vlastnímu datu (`tax_payment_dates`, klíč `vat:ID` / `advance:ID`), bez něj
+     * k datu příkazu, a když chybí i to, ke své splatnosti. Soubor pro banku nese jediné datum,
+     * proto položky s jiným datem tvoří samostatný příkaz; `orders` je vrací všechny.
+     *
+     * @return array{order_id:int, view:array<string,mixed>, orders:list<array<string,mixed>>,
+     *               skipped:list<array{id:int,reason:string}>, clamped_date:bool}
      *
      * @throws \InvalidArgumentException při neplatném vstupu / prázdné dávce
      */
@@ -353,6 +358,19 @@ final class PaymentOrderService
             $paymentDate = $today;
             $clamped = true;
         }
+        $taxDates = [];
+        foreach ((array) ($input['tax_payment_dates'] ?? []) as $key => $value) {
+            $parsed = is_string($value) ? \DateTimeImmutable::createFromFormat('!Y-m-d', $value) : false;
+            if ($parsed === false || $parsed->format('Y-m-d') !== $value) {
+                throw new \InvalidArgumentException('Datum platby daně není platné.');
+            }
+            if ($value < $today) {
+                $value = $today;
+                $clamped = true;
+            }
+            $taxDates[(string) $key] = $value;
+        }
+        $taxFallbackDate = (string) ($input['payment_date'] ?? '') !== '' ? $paymentDate : null;
 
         $batchKs = $this->digitsOrNull((string) ($input['constant_symbol'] ?? ''));
 
@@ -486,7 +504,13 @@ final class PaymentOrderService
 
         if ($taxVatIds !== [] || $taxAdvanceIds !== []) {
             [$taxItems, $taxSkipped] = $this->taxes->items($supplierId, $taxVatIds, $taxAdvanceIds, $orderCurrency, $batchKs);
-            array_push($items, ...$taxItems);
+            foreach ($taxItems as $taxItem) {
+                $key = $taxItem['tax_submission_id'] !== null
+                    ? 'vat:' . $taxItem['tax_submission_id']
+                    : 'advance:' . $taxItem['tax_advance_schedule_id'];
+                $taxItem['payment_date'] = $taxDates[$key] ?? $taxFallbackDate ?? max($taxItem['due_date'] ?? $today, $today);
+                $items[] = $taxItem;
+            }
             array_push($skipped, ...$taxSkipped);
         }
 
@@ -502,10 +526,16 @@ final class PaymentOrderService
             throw new \InvalidArgumentException('Žádná z vybraných faktur není pro příkaz použitelná.');
         }
 
-        $total = 0.0;
+        $groups = [];
         foreach ($items as $it) {
-            $total += (float) $it['amount'];
+            $groups[$it['payment_date'] ?? $paymentDate][] = $it;
         }
+        ksort($groups);
+        // Datum příkazu (faktury) má přednost před samostatnými příkazy daní.
+        if (isset($groups[$paymentDate])) {
+            $groups = [$paymentDate => $groups[$paymentDate]] + $groups;
+        }
+        $total = array_sum(array_map(static fn (array $it): float => (float) $it['amount'], $groups[$paymentDate] ?? []));
 
         $batchReview = false;
         if ($validIds !== [] && \MyInvoice\Service\PurchaseInvoice\Approval\FlowPaymentGuard::managed($this->db, $supplierId)) {
@@ -518,8 +548,7 @@ final class PaymentOrderService
         if (!empty($input['mark_paid']) && ($batchReview || array_filter(array_column($items, 'flow_release_version')))) {
             throw new \InvalidArgumentException('U kontrolované platby vypněte označení za zaplacené. Úhradu potvrďte až po zaplacení.');
         }
-        $orderId = $this->orders->create([
-            'flow_batch_review'    => $batchReview,
+        $header = [
             'supplier_id'          => $supplierId,
             'currency'             => $orderCurrency,
             'payer_currency_id'    => $payerCurrencyId,
@@ -528,12 +557,10 @@ final class PaymentOrderService
             'payer_iban'           => $payer['iban'] ?? null,
             'payer_bic'            => $payer['bic'] ?? null,
             'payer_account_label'  => $payer['label'] ?? null,
-            'payment_date'         => $paymentDate,
-            'total_amount'         => $total,
             'note'                 => $this->nullableString($input['note'] ?? null),
-            'mark_paid'            => !empty($input['mark_paid']),
             'created_by_user_id'   => $userId,
-        ], $items);
+        ];
+        $orderIds = $this->createOrders($header, $groups, $paymentDate, $batchReview, !empty($input['mark_paid']));
 
         // „Zařazeno k úhradě" + volitelný flip na zaplaceno.
         $this->invoices->markPaymentOrdered($validIds, $supplierId);
@@ -546,15 +573,54 @@ final class PaymentOrderService
         // spárováním odchozí platby z výpisu, nebo ručním označením na dokladu.
         $this->refunds->markPaymentOrdered($refundValidIds, $supplierId);
 
-        $view = $this->view($orderId, $supplierId);
+        $orders = array_map(fn (int $id): array => $this->view($id, $supplierId) ?? [], $orderIds);
 
         return [
-            'order_id'     => $orderId,
-            'view'         => $view ?? [],
+            'order_id'     => $orderIds[0],
+            'view'         => $orders[0],
+            'orders'       => $orders,
             'skipped'      => $skipped,
             'clamped_date' => $clamped,
             'vat_risk_decisions' => $riskDecisions,
         ];
+    }
+
+    /**
+     * Příkazy podle data platby vzniknou všechny, nebo žádný.
+     *
+     * @param array<string,mixed> $header
+     * @param non-empty-array<string,list<array<string,mixed>>> $groups
+     * @return non-empty-list<int>
+     */
+    private function createOrders(array $header, array $groups, string $paymentDate, bool $batchReview, bool $markPaid): array
+    {
+        $pdo = $this->db->pdo();
+        $own = count($groups) > 1 && !$pdo->inTransaction();
+        if ($own) {
+            $pdo->beginTransaction();
+        }
+        try {
+            $ids = [];
+            foreach ($groups as $date => $items) {
+                $main = $date === $paymentDate;
+                $ids[] = $this->orders->create($header + [
+                    'flow_batch_review' => $main && $batchReview,
+                    'payment_date'      => $date,
+                    'total_amount'      => array_sum(array_map(static fn (array $it): float => (float) $it['amount'], $items)),
+                    // „Zaplaceno" patří fakturám; daň potvrdí až výpis a označený příkaz by nešel poslat do banky.
+                    'mark_paid'         => $main && $markPaid,
+                ], $items);
+            }
+            if ($own) {
+                $pdo->commit();
+            }
+            return $ids;
+        } catch (\Throwable $e) {
+            if ($own && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 
     /**

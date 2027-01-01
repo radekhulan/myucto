@@ -114,6 +114,7 @@ final class TaxPaymentCandidates
                 'specific_symbol'         => null,
                 'message'                 => mb_substr($candidate['label'], 0, 140),
                 'account_verified'        => 'na',
+                'due_date'                => $candidate['due_date'],
             ];
         }
         return [$items, $skipped];

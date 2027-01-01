@@ -12692,6 +12692,10 @@ paths:
                   type: string
                   format: date
                   description: "Datum splatnosti / provedení příkazu."
+                tax_payment_dates:
+                  type: object
+                  additionalProperties: { type: string, format: date }
+                  description: "Datum platby jednotlivých daní podle `key` z `tax_candidates` (`vat:ID`, `advance:ID`). Bez něj platí `payment_date`, a když chybí i to, splatnost daně. Položky s jiným datem tvoří samostatný příkaz."
                 constant_symbol: { type: [string, "null"] }
                 note: { type: [string, "null"] }
                 vat_risk_decisions:
@@ -12722,6 +12726,10 @@ paths:
                       total_amount: { type: number }
                       currency: { type: string }
                       mark_paid: { type: boolean }
+                  orders:
+                    type: array
+                    items: { type: object }
+                    description: "Všechny vytvořené příkazy (jeden na každé datum platby); první odpovídá `order_id`."
                   skipped:
                     type: array
                     items: { type: object }

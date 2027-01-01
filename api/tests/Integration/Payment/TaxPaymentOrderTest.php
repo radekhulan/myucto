@@ -185,6 +185,7 @@ final class TaxPaymentOrderTest extends TestCase
             'tax_submission_ids' => [$this->submissionId],
             'tax_advance_ids' => [$this->advanceId],
             'payer_currency_id' => $this->currencyId,
+            'payment_date' => date('Y-m-d'),
         ], $this->userId);
         $orderId = $created['order_id'];
         $this->orderIds[] = $orderId;
@@ -205,6 +206,7 @@ final class TaxPaymentOrderTest extends TestCase
             'tax_submission_ids' => [$this->submissionId],
             'tax_advance_ids' => [$this->advanceId],
             'payer_currency_id' => $this->currencyId,
+            'payment_date' => date('Y-m-d'),
         ], $this->userId);
         $orderId = $created['order_id'];
         $this->orderIds[] = $orderId;
@@ -222,6 +224,56 @@ final class TaxPaymentOrderTest extends TestCase
                 self::assertStringNotContainsString('QR Platba', $text);
             }
         }
+    }
+
+    public function testTaxesWithoutOrderDateArePaidOnTheirDueDateInSeparateOrders(): void
+    {
+        $created = $this->service->create($this->supplierId, [
+            'tax_submission_ids' => [$this->submissionId],
+            'tax_advance_ids' => [$this->advanceId],
+            'payer_currency_id' => $this->currencyId,
+        ], $this->userId);
+        $advanceDue = date('Y-m-d', strtotime('+30 days'));
+
+        self::assertSame([$advanceDue, '2099-04-27'], array_column($created['orders'], 'payment_date'));
+        self::assertSame([2500.0, 1000.0], array_column($created['orders'], 'total_amount'));
+        self::assertSame($created['order_id'], $created['orders'][0]['id']);
+        $abo = (string) $this->service->download($created['order_id'], $this->supplierId, 'abo')['bytes'];
+        self::assertStringContainsString(date('dmy', strtotime($advanceDue)), $abo);
+        self::assertStringNotContainsString('705-0077627311', str_replace('7704-', '', $abo));
+    }
+
+    public function testOwnTaxDateWinsOverOrderDateAndPastDateMovesToToday(): void
+    {
+        $today = date('Y-m-d');
+        $own = date('Y-m-d', strtotime('+10 days'));
+        $created = $this->service->create($this->supplierId, [
+            'tax_submission_ids' => [$this->submissionId],
+            'tax_advance_ids' => [$this->advanceId],
+            'payer_currency_id' => $this->currencyId,
+            'payment_date' => $today,
+            'mark_paid' => true,
+            'tax_payment_dates' => [
+                'vat:' . $this->submissionId => date('Y-m-d', strtotime('-5 days')),
+                'advance:' . $this->advanceId => $own,
+            ],
+        ], $this->userId);
+
+        self::assertSame([$today, $own], array_column($created['orders'], 'payment_date'));
+        self::assertTrue($created['clamped_date']);
+        self::assertSame($this->submissionId, $created['orders'][0]['items'][0]['tax_submission_id']);
+        self::assertSame($this->advanceId, $created['orders'][1]['items'][0]['tax_advance_schedule_id']);
+        self::assertFalse((bool) $created['orders'][1]['mark_paid'], 'Samostatný příkaz daně musí jít odeslat do banky.');
+    }
+
+    public function testInvalidTaxDateIsRejected(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->service->create($this->supplierId, [
+            'tax_advance_ids' => [$this->advanceId],
+            'payer_currency_id' => $this->currencyId,
+            'tax_payment_dates' => ['advance:' . $this->advanceId => '2027-02-31'],
+        ], $this->userId);
     }
 
     public function testOrderNeedsKnownTaxOffice(): void

@@ -45,7 +45,8 @@ Při zapnutém [Flow dokladů](127_Flow_dokladu.md#12712-prijeti-zauctovani-a-uh
 1. Otevřete `Nákup → Platební příkazy`.
 2. Nahoře zvolte **Účet plátce**. Předvyplní se výchozí účet v CZK. Přepnutím na účet
    v jiné měně (například EUR) se nabídnou faktury v této měně.
-3. Vyplňte **Datum splatnosti**. Volitelně doplňte společný **Konstantní symbol**
+3. Vyplňte **Datum splatnosti** (daně mají vlastní datum na svém řádku, viz
+   [§ 26.8.11](#26811-dane-financnimu-uradu)). Volitelně doplňte společný **Konstantní symbol**
    a **Poznámku** (interní popis dávky, uloží se do historie).
 4. V tabulkách **Faktury v CZK** a **Ostatní měny** zaškrtněte faktury k úhradě.
    Zaškrtnout lze jen faktury, které mají platební účet a měnu shodnou s účtem plátce.
@@ -349,7 +350,14 @@ Tabulka **Daně finančnímu úřadu** nabízí daně firmy, které se platí fi
 - **variabilní symbol** je DIČ bez předpony CZ,
 - **částka** je daň k úhradě, u částečně uhrazené DPH zbývající část.
 
-Daně se platí jen z účtu v **CZK** a jdou do stejné dávky jako faktury a vratky,
+**Datum platby** má každá daň vlastní, přímo na svém řádku. Předvyplní se její splatnost
+(u daně po splatnosti dnešek) a můžete ho změnit. **Datum splatnosti** nahoře na stránce platí
+jen pro ostatní platby. Protože soubor pro banku nese jediné datum, daň s jiným datem vytvoří
+samostatný příkaz. Kolik příkazů vznikne, s jakým datem a částkou, ukazuje řádek nad tabulkami,
+jakmile daň zaškrtnete. Exporty se stáhnou za každý příkaz zvlášť, do banky odešlete každý příkaz
+samostatně.
+
+Daně se platí jen z účtu v **CZK**. Se stejným datem jdou do stejné dávky jako faktury a vratky,
 včetně ABO a odeslání do banky. Volbou **PDF s QR platbami** získáte samostatný kód
 pro každou způsobilou platbu přiznání nebo zálohy. Volba **Jen označit** se na daně nevztahuje, daň
 zařadí jen skutečný příkaz. Zařazená daň nese štítek **Zařazeno k úhradě**, zaplacená

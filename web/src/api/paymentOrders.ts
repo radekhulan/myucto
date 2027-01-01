@@ -249,6 +249,8 @@ export interface CreatePaymentOrderPayload {
   refund_invoice_ids?: number[]
   /** DPH z podaných přiznání (tax_submissions.id). */
   tax_submission_ids?: number[]
+  /** Datum platby daně podle `TaxPaymentCandidate.key`; jiné datum než u faktur = samostatný příkaz. */
+  tax_payment_dates?: Record<string, string>
   /** Zálohy na daň z příjmů (tax_advance_schedules.id). */
   tax_advance_ids?: number[]
   /** Ostatní závazky: ID položky a splátka, kterou seznam nabídl. */
@@ -289,6 +291,8 @@ export type PaymentOrderSkipReason =
 export interface CreatePaymentOrderResponse {
   order_id: number
   view: PaymentOrderView
+  /** Všechny vytvořené příkazy, jeden na každé datum platby; první odpovídá `order_id`. */
+  orders?: PaymentOrderView[]
   skipped: Array<{ id: number; reason: PaymentOrderSkipReason | string; document?: 'invoice' | 'tax_vat' | 'tax_advance' | 'other_item' }>
   clamped_date: boolean
 }
