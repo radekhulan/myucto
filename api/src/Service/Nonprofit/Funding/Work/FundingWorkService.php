@@ -66,6 +66,10 @@ final class FundingWorkService
     /** Nejvíc zdrojů v jedné dávce {@see self::sourceTotals()}. */
     public const TOTALS_BATCH = 10;
 
+    /** Kolik řádků nejvýš přečte jeden požadavek na nabídku vedle zdrojů z dimenzí a kolik z nich napřed. */
+    private const OFFER_LINES = 4000;
+    private const OFFER_FIRST = 500;
+
     /** Uložení, při kterém není o vazbách ani ručních částkách co rozhodnout. */
     private const NO_FATE = ['links' => [], 'exceptions' => []];
 
@@ -200,14 +204,23 @@ final class FundingWorkService
         return $this->ledger->candidates($supplier, $source, $this->period($supplier, $period, false), 'income', $search, max(1, $page));
     }
 
-    public function costCandidates(int $supplier, int $period, int $sourceId, string $search, int $page): array
+    /**
+     * Nabídka nákladů. Bez zdrojů z dimenzí se stránkuje číslem stránky. Vedle nich jeden požadavek přečte nejvýš {@see self::OFFER_LINES}
+     * řádků a vrátí `next`, od čeho pokračovat, a `searched_to`, kam došel. Část proto může být prázdná; že volný náklad není,
+     * platí až s `next` null.
+     *
+     * @param ?string $after `next` z předchozí části
+     * @return array{rows:list<array<string,mixed>>,more:bool,next:?string,searched_to:?string}
+     */
+    public function costCandidates(int $supplier, int $period, int $sourceId, string $search, int $page, ?string $after = null): array
     {
         $source = $this->source($supplier, $period, $sourceId, false);
         if (mb_strlen($search) > 100) self::invalid('Hledaný text je příliš dlouhý.');
+        $position = $after === null ? null : self::offerPosition($after);
         $periodRow = $this->period($supplier, $period, false);
         $dimension = $this->claims->dimension($supplier, $periodRow);
-        $result = $dimension === null ? $this->ledger->candidates($supplier, $source, $periodRow, 'cost', $search, max(1, $page))
-            : $this->freeCandidates($supplier, $source, $periodRow, $dimension, $search, max(1, $page));
+        $result = $dimension === null && $position === null ? $this->ledger->candidates($supplier, $source, $periodRow, 'cost', $search, max(1, $page)) + ['next' => null, 'searched_to' => null]
+            : $this->freeCandidates($supplier, $source, $periodRow, $dimension, $search, $position);
         $this->ledger->attachCreditNotes($supplier, $result['rows']);
         $uses = $this->confirmedCostUses($supplier);
         foreach ($result['rows'] as &$row) $row['confirmed_source_key'] = $uses[$row['id']] ?? null;
@@ -217,24 +230,41 @@ final class FundingWorkService
 
     /**
      * Nabídka vedle zdrojů z dimenzí: řádky, které už celé čerpají, se přeskočí a stránka se plní dál, aby volný řádek nezmizel za nimi.
+     * Pokračuje se za posledním přečteným řádkem, ne pořadím, aby zápis přidaný mezi požadavky nic nepřeskočil ani nezdvojil.
      *
-     * @return array{rows:list<array<string,mixed>>,more:bool}
+     * @param array{0:string,1:int,2:int}|null $position
+     * @return array{rows:list<array<string,mixed>>,more:bool,next:?string,searched_to:?string}
      */
-    private function freeCandidates(int $supplier, array $source, array $period, FundingDimensionClaims $dimension, string $search, int $page): array
+    private function freeCandidates(int $supplier, array $source, array $period, ?FundingDimensionClaims $dimension, string $search, ?array $position): array
     {
-        $skip = ($page - 1) * self::CANDIDATES;
         $rows = [];
-        for ($batch = 1; ; ++$batch) {
-            $found = $this->ledger->candidates($supplier, $source, $period, 'cost', $search, $batch, limit: 10 * self::CANDIDATES);
+        // Volný náklad bývá hned na začátku, proto je první čtení malé.
+        foreach ([self::OFFER_FIRST, self::OFFER_LINES - self::OFFER_FIRST] as $limit) {
+            $found = $this->ledger->candidates($supplier, $source, $period, 'cost', $search, 1, $limit, $position);
             $room = $this->dimensionRoom($period, $dimension, $found['rows']);
-            foreach ($found['rows'] as $row) {
+            $last = array_key_last($found['rows']);
+            foreach ($found['rows'] as $i => $row) {
+                $position = [$row['date'], $row['entry_id'], $row['id']];
                 $row['capacity_cents'] = min($row['capacity_cents'], $room[$row['id']] ?? $row['capacity_cents']);
-                if ($row['capacity_cents'] <= 0 || --$skip >= 0) continue;
-                $rows[] = $row;
-                if (count($rows) > self::CANDIDATES) return ['rows' => array_slice($rows, 0, self::CANDIDATES), 'more' => true];
+                if ($row['capacity_cents'] > 0) $rows[] = $row;
+                if (count($rows) === self::CANDIDATES && ($i !== $last || $found['more'])) break 2;
             }
-            if (!$found['more']) return ['rows' => $rows, 'more' => false];
+            if (!$found['more']) return ['rows' => $rows, 'more' => false, 'next' => null, 'searched_to' => null];
         }
+        return ['rows' => $rows, 'more' => true, 'next' => implode(':', $position), 'searched_to' => $position[0]];
+    }
+
+    /** @return array{0:string,1:int,2:int} datum, zápis, řádek */
+    private static function offerPosition(string $after): array
+    {
+        $parts = explode(':', $after);
+        if (count($parts) !== 3 || !IsoDate::isValid($parts[0]) || !self::isId($parts[1]) || !self::isId($parts[2])) self::invalid('Neplatná pozice v nabídce.');
+        return [$parts[0], (int) $parts[1], (int) $parts[2]];
+    }
+
+    private static function isId(string $value): bool
+    {
+        return preg_match('/^[1-9]\d{0,17}$/D', $value) === 1;
     }
 
     /** Rozpad nákladového řádku podle zdrojů (kolik z řádku nese který zdroj). */

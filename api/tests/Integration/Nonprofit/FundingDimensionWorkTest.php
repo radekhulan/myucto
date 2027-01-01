@@ -142,10 +142,51 @@ final class FundingDimensionWorkTest extends TestCase
         $this->post(array_fill(0, 510, ['518', 10, ['A']]), '2026-12-31');
         $this->grant();
         $plain = $this->plain();
-        $page = fn(int $number): array => $this->work->costCandidates($this->supplier, $this->periods[2026], $plain, '', $number);
-        [$first, $second] = [$page(1), $page(2)];
-        self::assertSame([50, true, 5, false], [count($first['rows']), $first['more'], count($second['rows']), $second['more']]);
+        $part = fn(?string $after): array => $this->work->costCandidates($this->supplier, $this->periods[2026], $plain, '', 1, $after);
+        $first = $part(null);
+        $second = $part($first['next']);
+        self::assertSame([50, true, '2026-12-01', 5, false, null, null], [count($first['rows']), $first['more'], $first['searched_to'], count($second['rows']), $second['more'], $second['next'], $second['searched_to']]);
         self::assertEqualsCanonicalizing($free, array_column([...$first['rows'], ...$second['rows']], 'id'));
+        foreach (['x', '2026-02-30:1:1', '2026-01-01:1', '2026-01-01:0:1', '2026-01-01:1:-1', '2026-01-01:1:1:1'] as $invalid) $this->expectError(fn() => $part($invalid), 'funding_work_invalid');
+    }
+
+    /** Jeden požadavek přečte omezený počet řádků; části dají dohromady totéž co celá nabídka a změna dat mezi nimi nic nezdvojí. */
+    public function testCostOfferContinuesWhereItStopped(): void
+    {
+        $free = $this->post([['501', 5, ['B']]], '2026-02-01')[1];
+        $used = $this->post(array_fill(0, 4200, ['518', 10, ['A']]), '2026-03-01')[1];
+        array_push($free, ...$this->post(array_fill(0, 50, ['501', 5, ['B']]), '2026-04-01')[1]);
+        $grant = $this->grant();
+        $plain = $this->plain();
+        $part = fn(?string $after, string $search = ''): array => $this->work->costCandidates($this->supplier, $this->periods[2026], $plain, $search, 1, $after);
+        $all = function (?string $after = null) use ($part): array {
+            for ($ids = []; ; $after = $found['next']) {
+                $found = $part($after);
+                array_push($ids, ...array_column($found['rows'], 'id'));
+                if ($found['next'] === null) return $ids;
+            }
+        };
+        $first = $part(null);
+        self::assertSame([1, true, '2026-03-01'], [count($first['rows']), $first['more'], $first['searched_to']]);
+        self::assertSame($free, $all());
+        // Plná stránka, za kterou už nic není, další část nenabízí.
+        $april = $this->work->costCandidates($this->supplier, $this->periods[2026], $this->plain(['valid_from' => '2026-04-01', 'valid_to' => '2026-04-30']), '', 1);
+        self::assertSame([50, false, null], [count($april['rows']), $april['more'], $april['next']]);
+        // Zápis přidaný před pozicí už přeskočí, zápis za ní přijde jednou a nic se nezdvojí.
+        $this->post([['501', 5, ['B']]], '2026-01-10');
+        $later = $this->post([['501', 5, ['B']]], '2026-03-15')[1];
+        self::assertSame([...$later, ...array_slice($free, 1)], $all($first['next']));
+        // Prázdná část s pokračováním není konec nabídky.
+        $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE line_id = ?')->execute([$free[0]]);
+        $this->pdo->prepare("UPDATE journal_entries SET posted_at = NULL WHERE id = (SELECT entry_id FROM journal_entry_lines WHERE id = ?)")->execute([$free[0]]);
+        $this->pdo->exec("UPDATE journal_entries SET posted_at = NULL WHERE supplier_id = {$this->supplier} AND entry_date = '2026-01-10'");
+        $empty = $part(null);
+        self::assertSame([[], true, '2026-03-01'], [$empty['rows'], $empty['more'], $empty['searched_to']]);
+        self::assertSame([[], false, null], array_values(array_intersect_key($part(null, 'Synthetic nothing'), ['rows' => 0, 'more' => 0, 'next' => 0])));
+        // Bez zdrojů z dimenzí se stránkuje jako dřív a pozice se nevrací.
+        $this->pdo->prepare("UPDATE nonprofit_funding_work_sources SET status = 'cancelled' WHERE id = ?")->execute([$grant]);
+        $page = fn(int $number): array => $this->work->costCandidates($this->supplier, $this->periods[2026], $plain, '', $number);
+        self::assertSame([array_slice($used, 0, 50), array_slice($used, 50, 50), true, null], [array_column($page(1)['rows'], 'id'), array_column($page(2)['rows'], 'id'), $page(1)['more'], $page(1)['next']]);
     }
 
     /** Náhled počítá výsledek dvakrát a nesmí po tu dobu zamknout účetní období. */

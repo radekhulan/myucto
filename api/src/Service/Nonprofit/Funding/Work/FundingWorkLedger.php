@@ -122,14 +122,16 @@ final class FundingWorkLedger
     /**
      * Kandidáti k přiřazení: způsobilé řádky období, které tento zdroj (u výnosu žádný aktivní zdroj)
      * ještě nemá a u nákladu mají volnou kapacitu.
+     * @param array{0:string,1:int,2:int}|null $after čte se až za tímto řádkem (datum, zápis, řádek), místo čísla stránky
      * @return array{rows:list<array<string,mixed>>,more:bool}
      */
-    public function candidates(int $supplier, array $source, array $period, string $kind, string $search, int $page, int $limit = 50): array
+    public function candidates(int $supplier, array $source, array $period, string $kind, string $search, int $page, int $limit = 50, ?array $after = null): array
     {
         // Období a rozsah dat jako konstanty: jen tak optimalizátor čte idx_je_supplier_entry_date v pořadí
         // (podmínka přes sloupce zdroje vede na idx_je_supplier_period a filesort celého období).
         $from = $kind === 'cost' ? max($period['starts_on'], $source['valid_from']) : $period['starts_on'];
         $to = $kind === 'cost' ? min($period['ends_on'], $source['valid_to']) : $period['ends_on'];
+        if ($after !== null) $from = max($from, $after[0]);
         $where = 'e.supplier_id = ? AND e.period_id = ? AND e.entry_date >= ? AND e.entry_date <= ? AND (' . self::problemSql($kind) . ') IS NULL';
         $params = [$source['id'], $supplier, $source['period_id'], $from, $to];
         if ($kind === 'income') {
@@ -138,6 +140,10 @@ final class FundingWorkLedger
             $where .= ' AND NOT EXISTS (SELECT 1 FROM nonprofit_funding_work_allocations x WHERE x.supplier_id = ? AND x.source_id = ? AND x.active_line_id = l.id)
                 AND ROUND(l.amount * 100) > ' . self::allocatedSql('l.id');
             array_push($params, $supplier, $source['id']);
+        }
+        if ($after !== null) {
+            $where .= ' AND (e.entry_date > ? OR e.id > ? OR (e.id = ? AND l.id > ?))';
+            array_push($params, $after[0], $after[1], $after[1], $after[2]);
         }
         $search = trim($search);
         if ($search !== '') {
