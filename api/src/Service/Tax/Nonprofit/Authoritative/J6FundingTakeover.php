@@ -217,8 +217,7 @@ final readonly class J6FundingTakeover
         do {
             $before = self::stops($plans, $excluded);
             foreach ($plans as $id => &$plan) if ($plan['blocks'] === []) {
-                $items = ($sources[$id]['totals']['dimension'] ?? $sources[$id]['totals']['eligible'] ?? [])['items'] ?? [];
-                $this->shares($plan, $weights[$id] ?? [], $items, $facts, $excluded[$id]);
+                $this->shares($plan, $weights[$id] ?? [], $sources[$id]['totals']['dimension'] ?? $sources[$id]['totals']['eligible'] ?? [], $facts, $excluded[$id]);
                 $plan['skipped'] = [...$skipped[$id], ...array_values($excluded[$id])];
                 if ($plan['blocks'] !== []) continue;
                 $plan['links'] = self::compared($plan, $links, $choices['links'], $choices['sources'][$id] ?? null);
@@ -270,10 +269,11 @@ final readonly class J6FundingTakeover
      * Rozdělí částku zdroje na řádky nákladů bez vynechaných vazeb ({@see FundingShare::lines()}).
      *
      * @param array<string,mixed> $plan výstup: `cents`, `links` a důvody zastavení @param array<int,array{code:string,cents:int}> $lines
-     * @param list<array<string,mixed>> $items @param array<int,array<string,mixed>> $excluded řádky vynechané dřív, doplní se o nevhodné
+     * @param array<string,mixed> $counted souhrn Grantů s položkami rozpočtu @param array<int,array<string,mixed>> $excluded řádky vynechané dřív, doplní se o nevhodné
      */
-    private function shares(array &$plan, array $lines, array $items, J6TakeoverCosts $facts, array &$excluded): void
+    private function shares(array &$plan, array $lines, array $counted, J6TakeoverCosts $facts, array &$excluded): void
     {
+        $items = $counted['items'] ?? [];
         if (!$plan['whole']) foreach ($lines as $line => $weight) if (!isset($excluded[$line]) && ($reason = $facts->unfit($line)) !== null) {
             $excluded[$line] = ['key' => 'line:' . $line, 'cents' => $weight['cents']] + $reason;
         }
@@ -282,7 +282,7 @@ final readonly class J6FundingTakeover
         $plan['cents'] = min($plan['received_cents'], $plan['whole'] ? $plan['eligible_cents'] : array_sum(array_column($lines, 'cents')));
         foreach ($lines as &$weight) $weight['item'] = $items === [] ? null : FundingClaimMath::itemOf($weight['code'], $items);
         unset($weight);
-        $shares = FundingShare::lines($plan['cents'], array_column($items, 'limit_cents'), $lines);
+        $shares = FundingShare::lines($plan['cents'], $items === [] ? [] : [...array_column($items, 'counted_cents'), $counted['outside_cents']], $lines);
         if ($shares === null) {
             $plan['blocks'][] = ['reason' => 'not_fitting', 'cents' => $plan['cents']];
             return;

@@ -50,20 +50,23 @@ final class FundingShare
     }
 
     /**
-     * Částka zdroje na řádky: nejdřív na položky rozpočtu a náklady mimo ně (váha = nárok položky, nejvýš její limit), pak v položce
-     * na řádky. Null = částka se do limitů a nároků nevejde, zdroj se převzít nedá.
+     * Částka zdroje na řádky: nejdřív na položky rozpočtu a náklady mimo ně, pak v položce na řádky. Položka má váhu částky, kterou
+     * do uznatelné dotace započetly Granty: dobropis bez vazby tak snižuje jen svou položku a záporná položka nedostane nic. Kladné řádky
+     * položky mohou mít nároků méně (dobropis na účtu jiné položky sníží fakturu), víc než ony položka nedostane.
+     * Null = částka se do vah nevejde, zdroj se převzít nedá.
      *
-     * @param list<int> $limits limity položek rozpočtu v pořadí položek
+     * @param list<int> $counted započteno podle položek, poslední jsou náklady mimo položky; prázdné = zdroj položky nemá
      * @param array<int,array{item:?int,cents:int}> $lines řádek nákladu => položka rozpočtu (null = mimo položky) a nárok zdroje
      * @return ?array<int,int> řádek nákladu => částka
      */
-    public static function lines(int $cents, array $limits, array $lines): ?array
+    public static function lines(int $cents, array $counted, array $lines): ?array
     {
         ksort($lines);
-        $groups = array_fill(0, count($limits) + 1, []);
-        foreach ($lines as $line => ['item' => $item, 'cents' => $claim]) $groups[$item ?? count($limits)][$line] = $claim;
+        $outside = max(0, count($counted) - 1);
+        $groups = array_fill(0, $outside + 1, []);
+        foreach ($lines as $line => ['item' => $item, 'cents' => $claim]) $groups[$item ?? $outside][$line] = $claim;
         $weights = array_map(array_sum(...), $groups);
-        foreach ($limits as $item => $limit) $weights[$item] = min($limit, $weights[$item]);
+        foreach ($counted as $item => $limit) $weights[$item] = min(max(0, $limit), $weights[$item]);
         $shares = self::split($cents, $weights);
         if ($shares === null) return null;
         $out = [];

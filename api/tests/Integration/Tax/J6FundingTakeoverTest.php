@@ -265,6 +265,23 @@ final class J6FundingTakeoverTest extends TestCase
         self::assertSame(200000, $this->confirmed($plan, ['pools' => [$source]]));
     }
 
+    /** Dobropis bez vazby sníží jen svou položku rozpočtu, stejně jako v Grantech; záporná položka nedostane nic. */
+    #[\PHPUnit\Framework\Attributes\TestWith([4000, 46000, [971429, 728571, 2900000]])]
+    #[\PHPUnit\Framework\Attributes\TestWith([24000, 26000, [0, 0, 2600000]])]
+    public function testUnlinkedCreditNoteLowersItsBudgetItem(int $credit, int $eligible, array $cents): void
+    {
+        $costs = [];
+        foreach ([['501', 12000], ['501', 9000], ['518', 29000]] as [$code, $amount]) $costs[] = $this->post([[$code, $amount, 'A']], $this->purchase())[0];
+        $this->post([['501', -$credit, 'A']], $this->purchase(null, true));
+        $source = $this->source(['budget_items' => [['title' => 'Synthetic material', 'account_prefixes' => ['501'], 'limit_cents' => 1800000, 'limit_percent' => null]]]);
+        $this->grant($source, 60000);
+        $plan = $this->plan([$source]);
+        self::assertSame([], $this->blocks($plan));
+        $this->assertLinks(array_filter(array_combine($costs, $cents)), $plan);
+        self::assertSame($eligible * 100, array_sum($cents));
+        self::assertSame(200000, $this->confirmed($plan));
+    }
+
     /** Příklad 9: dobropis zaúčtovaný na jiném účtu sníží svou fakturu, ne ostatní náklady zdroje. */
     public function testCreditNoteOnOtherAccountLowersItsInvoice(): void
     {
