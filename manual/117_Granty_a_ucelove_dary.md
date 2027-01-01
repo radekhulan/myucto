@@ -45,7 +45,7 @@ Pro potvrzení o daru nabízí REST API a MCP server čtení ověřitelných pod
 
 ## 117.6 Průběžné čerpání
 
-Záložka **Průběžné čerpání** slouží k evidenci čerpání v průběhu roku, ještě před daňovým posouzením. Daňový výpočet J6 z ní nečte a potvrzené zdroje nemění. Nevytváří ani účetní zápis.
+Záložka **Průběžné čerpání** slouží k evidenci čerpání v průběhu roku, ještě před daňovým posouzením. Daňový výpočet J6 z ní sám nečte a potvrzené zdroje nemění; do konceptu posouzení ji převezmete na vyžádání (viz [Převzetí do daňového posouzení](#prevzeti-do-danoveho-posouzeni)). Nevytváří ani účetní zápis.
 
 Vyberte účetní období a zvolte **Nový zdroj**. Vyplňte poskytovatele, druh zdroje, název, číslo smlouvy nebo rozhodnutí, schválený rozpočet a období způsobilosti. Druhy činnosti a nákladové účty jsou nepovinné; pokud je vyplníte, nabídka nákladů je respektuje. Odpovídá-li zdroj už potvrzenému zdroji J6, můžete ho k němu přiřadit.
 
@@ -120,6 +120,14 @@ Souhrn zdroje ukáže u každé položky, kolik je z ní hrazeno, její limit a 
 Limity mění jen uznatelnou dotaci a částku k vrácení. Hrazeno, **Doloženo**, zbývající rozpočet i soupiska dokladů obsahují celé částky. Dobropis sníží náklad položky dřív, než se limit použije. Vyžaduje-li některý náklad nebo výnos kontrolu, je uznatelná dotace označená **zatím**.
 
 Zdroj s položkami se ukládá přes stejný náhled jako zdroj s náklady z dimenzí.
+
+### Převzetí do daňového posouzení
+
+Čerpání nemusíte do daňového posouzení opisovat. V uzávěrce otevřete koncept posouzení, záložku **Fondy a skupiny** nebo **Použití prostředků**, a zvolte **Převzít z průběžného čerpání**. Postup popisuje kapitola [72. Uzávěrka](72_Uzaverka.md).
+
+Převezme se uznatelná dotace, nejvýše však přijatá částka. U zdroje s ručně přiřazenými náklady bez položek rozpočtu se převezmou přiřazené částky, které jsou v pořádku.
+
+Jakmile je posouzení období potvrzené, souhrn zdroje ukáže řádek **Převzato do J6** s částkou. Upozorní také, že posouzení má jinou částku než dnešní čerpání, nebo že už není aktuální, protože se od něj změnilo účetnictví. Samotné čerpání se tím nemění.
 
 ## 117.7 Soupiska dokladů zdroje
 

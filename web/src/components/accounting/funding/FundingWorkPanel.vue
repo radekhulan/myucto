@@ -734,6 +734,8 @@ defineExpose({ reload })
       </template>
      </dl>
      <FundingEligible v-if="detail.totals.dimension || detail.totals.eligible" :editable="canManage && detailEditable" :source="detail.source" :totals="detail.totals" :busy="busy || costs === 'loading'" @reason="showReason" />
+     <p v-if="detail.assessed" class="mt-4 border-t border-neutral-100 pt-3 text-sm" data-section="assessed" :data-state="detail.assessed.state"><span class="text-neutral-500">{{ t('nonprofitFunding.work.assessed') }}</span><span v-if="detail.assessed.cents !== null" class="ml-2 font-mono tabular-nums">{{ money(detail.assessed.cents) }}</span>
+      <span class="ml-2" :class="detail.assessed.state === 'same' ? 'text-neutral-600' : 'text-warning-700'">{{ t(`nonprofitFunding.work.assessed_${detail.assessed.state}`, { amount: money(detail.assessed.expected_cents) }) }}</span></p>
     </section>
 
     <section :class="card" data-section="work-incomes-card">

@@ -67,6 +67,8 @@ export interface FundingWorkDetail {
  period: FundingWorkPeriod; editable: boolean; source: FundingWorkSource; totals: FundingWorkTotals
  incomes: FundingWorkIncome[]; allocations: FundingWorkAllocation[]; allocations_page: number; allocations_more: boolean
  costs_pending?: boolean; groups?: FundingWorkGroup[]; groups_more?: boolean; history: FundingWorkHistory[]
+ /** Čerpání zdroje v posledním potvrzeném posouzení J6; `cents` null = posouzení nejde ověřit. */
+ assessed?: { state: 'same' | 'different' | 'outdated'; cents: number | null; expected_cents: number } | null
 }
 export interface FundingWorkChoices {
  providers: Array<{ id: number; label: string }>; providers_more: boolean; activities: Array<{ id: number; label: string }>

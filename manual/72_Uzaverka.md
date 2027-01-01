@@ -1289,6 +1289,27 @@ U jednotlivých příjmů určete právní titul a rozhodné skutečnosti, u ná
 
 V záložce **Použití prostředků** zvolte u uložené vazby **Upravit**. Můžete opravit částky a doložení. Zdroj a náklad během úpravy zůstávají stejné. Pokud jste propojili nesprávné řádky, ukončete úpravu tlačítkem **Zrušit**, chybnou vazbu odeberte a vytvořte novou.
 
+**Převzetí průběžného čerpání.** Vedete-li dotace a dary v [Grantech](117_Granty_a_ucelove_dary.md), nemusíte fondy a použití prostředků zadávat ručně. V záložce **Fondy a skupiny** nebo **Použití prostředků** zvolte **Převzít z průběžného čerpání**:
+
+1. Vyberte zdroje a zvolte **Zobrazit náhled**. U každého zdroje uvidíte částku, náklady a případně důvod, proč převzít nejde.
+2. Vyřešte, co náhled žádá. Zdroj s náklady z dimenzí nebo s položkami rozpočtu se převezme celý, nebo vůbec. U zdroje s ručně přiřazenými náklady se vynechají jen vazby, které nejsou v pořádku.
+3. Zvolte **Převzít do konceptu**. Všechny vybrané zdroje se zapíšou najednou.
+
+Titul výnosu, uznatelnost nákladů ani uznatelnou část čerpání převzetí nerozhodne, ty zadáváte vy. Je-li náklad uznatelný jen zčásti, náhled řekne, v jakém rozmezí má uznatelná část čerpání být.
+
+Nestačí-li uznatelná dotace na všechny hrazené náklady, program ji na ně rozdělí poměrně. **Je to návrh programu, zákon takové rozdělení nepředepisuje. Přednost má vyúčtování, které jste předali poskytovateli.** Liší-li se, upravte po převzetí částky v záložce **Použití prostředků**. Mění-li rozdělení základ daně, náhled to u zdroje napíše.
+
+*Příklad: zdroj hradí materiál 21 000 Kč s limitem 18 000 Kč a služby 29 000 Kč, uznatelná dotace je 47 000 Kč. Služby se převezmou celé. Na dva nákupy materiálu za 12 000 Kč a 9 000 Kč připadne 10 285,71 Kč a 7 714,29 Kč.*
+
+Převzetí můžete zopakovat, například po další faktuře. Co už v konceptu je, se samo nepřepíše:
+
+- Chybějící vazby se doplní a shodné zůstanou.
+- Je-li v konceptu méně než v čerpání, částka zůstane, dokud nezvolíte **Použít čerpání**.
+- Je-li v konceptu více nebo vazba v čerpání už není, musíte zvolit **Ponechat koncept**, nebo **Použít čerpání** (u chybějící vazby **Odebrat vazbu**).
+- Změní-li převzetí částku vazby, smaže její uznatelnou část. Zadejte ji znovu.
+
+Náhled také vypíše opravy a vratky, které nejsou v žádném fondu. Dokud je nezařadíte do fondu s původním řádkem, náhled J6 odmítne každé použití prostředků.
+
 **Uznatelná část čerpání.** Pole **Daňově uznatelná část čerpání** v záložce **Použití prostředků** vyplňte u nákladu, který je uznatelný jen zčásti. Říká, kolik z čerpané částky připadá na uznatelnou část nákladu. Příklad: náklad 10 000 Kč je uznatelný do výše 6 000 Kč a dotace, která náklady krátí, z něj hradí 3 000 Kč.
 
 - Hradí-li dotace jen neuznatelnou část, zadejte **0**. Uznatelných zůstane 6 000 Kč.
