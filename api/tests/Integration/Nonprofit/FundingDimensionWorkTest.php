@@ -464,6 +464,17 @@ final class FundingDimensionWorkTest extends TestCase
         self::assertSame([40000, []], [$this->outcome($other)['claimed_cents'], $this->reasons($other)]);
     }
 
+    /** Příklad z manuálu: oprava mzdy je vlastní zápis bez vazby na původní, po konci platnosti ji zdroj nevidí a opraví se ruční částkou. */
+    public function testPayrollCorrectedAfterValidityNeedsManualAmount(): void
+    {
+        [, [$wage]] = $this->post([['518', 30000, ['A']]], '2026-06-30');
+        $this->post([['518', -2000, ['A']]], '2026-07-31');
+        $source = $this->grant(['A'], [], ['valid_to' => '2026-06-30']);
+        self::assertSame([3000000, []], [$this->outcome($source)['claimed_cents'], $this->reasons($source)]);
+        $this->exception($source, $wage, 28000, 'Synthetic correction');
+        self::assertSame([2800000, []], [$this->outcome($source)['claimed_cents'], $this->reasons($source)]);
+    }
+
     /** Detail u překryvu jmenuje zdroje, se kterými se o náklad přetahuje: z dimenzí, s ruční částkou i s vazbou; cizí doklad ne. */
     public function testOverlapNamesTheOtherSources(): void
     {
