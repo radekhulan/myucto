@@ -352,6 +352,36 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         self::assertSame('final', $this->finalize($this->draft())['return']['status']);
     }
 
+    /**
+     * Loňská faktura letos stornovaná a znovu zaúčtovaná, nový zápis hradí dotace: storno patří do fondu jen z oprav a základ mění jen tím, co bylo
+     * loni uznatelné. Ve fondu s novým zápisem ho posouzení odmítne.
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith([0, 1000])]
+    #[\PHPUnit\Framework\Attributes\TestWith([10000, 1100])]
+    public function testReversalOfPriorPostingStaysApartFromFundedRepostedInvoice(int $prior, int $base): void
+    {
+        $period = $this->period;
+        $this->period = $this->previousPeriod();
+        $invoice = $this->purchase();
+        $cost = $this->post('518', '100.00', '2025-06-01', $invoice);
+        [$status, $body] = $this->assess([], [], [$cost => $prior]);
+        self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        $this->period = $period;
+        $this->post('602', '1000.00');
+        $this->grant = $this->post('602', '100.00');
+        $cancel = $this->post('518', '-100.00');
+        $this->reverse($cost, $cancel);
+        $again = $this->post('518', '100.00');
+        $foreign = $this->post('518', '200.00');
+        $this->pdo->prepare("UPDATE journal_entries SET source_type='purchase_invoice', source_id=? WHERE id=(SELECT entry_id FROM journal_entry_lines WHERE id=?)")->execute([$invoice, $again]);
+        $deductible = [$cancel => -$prior, $foreign => 0];
+        [$status, $body] = $this->assess([[$this->grant, $again, 10000]], [[$again, $foreign, $cancel]], $deductible);
+        self::assertSame([422, 'nonprofit_tax_review_required', 'line:' . $cancel], [$status, $body['error']['code'] ?? null, $body['error']['source_id'] ?? null]);
+        $this->confirm([[$this->grant, $again, 10000]], [[$cancel]], $deductible);
+        self::assertSame([$base, []], [$this->taxBase(), $this->reasons()]);
+        self::assertSame('final', $this->finalize($this->draft())['return']['status']);
+    }
+
     /** Dobropis z příštího roku dřívější rok nemění, i když je zaúčtovaný před jeho finalizací. */
     public function testLaterCreditNoteDoesNotChangeEarlierYear(): void
     {

@@ -256,6 +256,7 @@ final class J6FundingCapacity
      * Oprava ve fondu bez svého původního nákladu (fond jen z oprav i fond s jiným nákladem) tvrdí, že na původní náklad se letos
      * nečerpá. U navázané opravy to jde ověřit: vazby na náklad hlídá {@see assertCoverage()} přes jeho vlastní fond, čerpání
      * ostatních modulů a přímé krytí v zápisu nákladu tady. Takový náklad patří do fondu s opravou. Krytí se čte najednou.
+     * Storno zápisu z jiného období se vynechá: opravuje náklad onoho roku, ne nové letošní zaúčtování téže faktury.
      */
     private function assertSeparateCorrections(int $supplier,int $period,array $facts):void
     {
@@ -277,7 +278,7 @@ final class J6FundingCapacity
         $separate=$costs=[];
         foreach($pools as [$members,$negative]){
             $groups=[];
-            foreach($negative as $line)if($corrections->linked($line))$groups[$corrections->of($line)['group']][]=$line;
+            foreach($negative as $line)if($corrections->linked($line)&&!$corrections->earlier($line))$groups[$corrections->of($line)['group']][]=$line;
             foreach($groups as $group=>$own){
                 $originals=$corrections->limits($group)[0]['costs'];
                 // S původním nákladem ve fondu rozhoduje o úplnosti opravy a stropech assertCoverage().

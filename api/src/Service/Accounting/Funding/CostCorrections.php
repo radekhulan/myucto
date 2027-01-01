@@ -512,6 +512,14 @@ final class CostCorrections
         return false;
     }
 
+    /** Oprava podle vazby snižuje jen náklad jiného období: žádný z řádků, které opravuje, do posuzovaného období nepatří ({@see original()}). */
+    public function earlier(int $line): bool
+    {
+        $original = $this->original($line);
+
+        return $original !== null && !in_array((int) $this->period['id'], array_column($original['lines'], 'period_id'), true);
+    }
+
     /** Kompenzace rozděleného nákladu: jen vyrovnává svůj zdrojový řádek, náklad přešel na cíle alokace. */
     public function offset(int $line): bool
     {
