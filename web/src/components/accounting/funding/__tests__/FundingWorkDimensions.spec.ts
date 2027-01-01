@@ -11,6 +11,8 @@ const funding = vi.hoisted(() => ({ periods: vi.fn() }))
 const api = vi.hoisted(() => ({
  overview: vi.fn(), totals: vi.fn(), choices: vi.fn(), costCandidates: vi.fn(), incomeCandidates: vi.fn(), detail: vi.fn(), create: vi.fn(), update: vi.fn(), cancel: vi.fn(), preview: vi.fn(), saveManual: vi.fn(), removeManual: vi.fn(),
 }))
+const confirmDiscard = vi.hoisted(() => vi.fn())
+vi.mock('@/composables/useConfirmDialog', () => ({ confirmDiscardChanges: confirmDiscard }))
 vi.mock('@/api/nonprofitFunding', () => ({ fundingApi: funding }))
 vi.mock('@/api/nonprofitFundingWork', () => ({ fundingWorkApi: api }))
 vi.mock('@/composables/useDimensions', async () => ({ useDimensions: (await import('./dimensionsMock')).dimensionsMock }))
@@ -18,7 +20,7 @@ vi.mock('@/composables/useDimensions', async () => ({ useDimensions: (await impo
 type Action = { key: string; label: string; disabled?: boolean; show?: unknown; run?: () => void }
 const buttons = (actions: Action[]) => actions.filter(a => a.show !== false).map(a => h('button', { 'data-action': a.key, disabled: a.disabled, onClick: a.run }, a.label))
 const ActionBar = defineComponent({ props: ['actions'], setup: p => () => h('div', buttons(p.actions as Action[])) })
-const Modal = defineComponent({ props: ['title'], emits: ['close'], setup: (p, { slots }) => () => h('div', { role: 'dialog', 'data-title': p.title }, slots.default?.()) })
+const Modal = defineComponent({ props: ['title', 'dirty'], emits: ['close'], setup: (p, { slots }) => () => h('div', { role: 'dialog', 'data-title': p.title, 'data-dirty': String(p.dirty) }, slots.default?.()) })
 const DimensionReportFilters = defineComponent({ name: 'DimensionReportFilters', props: ['valueIds', 'descendants', 'hideDescendants'], emits: ['update:valueIds'], setup: () => () => h('div') })
 
 const period = { id: 11, starts_on: '2026-01-01', ends_on: '2026-12-31', status: 'open' }
@@ -75,6 +77,7 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(api.totals.mock.calls.map(c => (c[2] as number[]).length)).toEqual([10, 10, 4])
   expect(w.get('[data-section="work-progress"]').text()).toContain('Spočítáno 14 z 24')
   expect(w.get('[data-source="11"]').text()).toContain(cs.nonprofitFunding.dim.totalsFailed)
+  expect(w.get('[data-section="work-progress"]').text()).toContain('Nepodařilo se spočítat: 10')
   await click(w, 'retry-totals')
   expect(api.totals.mock.calls[3]![2]).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20])
   expect(w.find('[data-section="work-progress"]').exists()).toBe(false)
@@ -218,6 +221,70 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(w.find('[role="dialog"]').exists()).toBe(false)
  })
 
+ it('offers at most what the cost allows when an unresolved correction is larger than the rest', async () => {
+  const w = await opened([group({ claimed_cents: 90000, net_cents: 60000, unresolved_cents: 30000, reasons: { unresolved_correction: 30000 } })])
+  await w.get('[data-section="work-groups"] [data-action="manual"]').trigger('click')
+  expect((w.get('[data-field="amount"]').element as HTMLInputElement).value).toBe('600.00')
+ })
+
+ it('asks before an edited window is thrown away, an untouched one closes at once', async () => {
+  const w = await opened(); await editing(w)
+  expect(w.get('[role="dialog"]').attributes('data-dirty')).toBe('false')
+  await click(w, 'close')
+  expect(confirmDiscard).not.toHaveBeenCalled()
+  expect(w.find('[role="dialog"]').exists()).toBe(false)
+  await editing(w); await w.get('[data-field="percent"]').setValue('50')
+  expect(w.get('[role="dialog"]').attributes('data-dirty')).toBe('true')
+  confirmDiscard.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+  await click(w, 'close')
+  expect((w.get('[data-field="percent"]').element as HTMLInputElement).value).toBe('50')
+  await click(w, 'close')
+  expect(w.find('[role="dialog"]').exists()).toBe(false)
+ })
+
+ it('remembers the other conditions while the value of the project costs is being replaced', async () => {
+  const w = await opened(); await editing(w)
+  const pick = async (ids: number[]) => { w.findAllComponents({ name: 'DimensionReportFilters' })[0]!.vm.$emit('update:valueIds', ids); await flushPromises() }
+  await pick([])
+  expect(w.find('[data-field="funded-values"]').exists()).toBe(false)
+  await pick([31])
+  api.preview.mockResolvedValue(preview())
+  await click(w, 'save')
+  expect(api.preview.mock.calls[0]![2]).toMatchObject({ conditions: source.conditions, max_share_percent: '60' })
+ })
+
+ it('names a wrong share at its field', async () => {
+  const w = await opened(); await editing(w)
+  expect(w.find('[data-field="share-error"]').exists()).toBe(false)
+  await w.get('[data-field="percent"]').setValue('120')
+  expect(w.get('[data-field="share-error"]').text()).toBe(cs.nonprofitFunding.dim.percentWrong)
+  expect(w.get('[data-action="save"]').attributes('disabled')).toBeDefined()
+ })
+
+ it('shows the unresolved amount at the document and offers no amount where there is no cost', async () => {
+  const w = await opened([group({ unresolved_cents: 30000, reasons: { unresolved_correction: 30000 } }), group({ key: 'purchase_invoice:6:4', document_id: 6, net_cents: -500, claimed_cents: 0, action_cents: -500 })])
+  const rows = w.findAll('[data-section="work-groups"] tbody tr')
+  expect(rows[0]!.text()).toContain('K dořešení: 300,00')
+  expect(rows[0]!.find('[data-action="manual"]').attributes('aria-label')).toContain('SYN-5')
+  expect(rows[1]!.find('[data-action="manual"]').exists()).toBe(false)
+ })
+
+ it('switching the conditions off says that costs leave the source; an undecided amount shows only today', async () => {
+  const w = await opened(); await editing(w)
+  api.preview.mockResolvedValue(preview({ after: { ...totals, dimension: undefined }, exceptions: [lost(1, { keep_blocked: null, after_cents: 0 })] }))
+  await click(w, 'save')
+  expect(w.get('[data-section="switched-off"]').text()).toBe(cs.nonprofitFunding.dim.switchedOff)
+  expect(w.get('[data-exception="1"]').text()).toContain('dnes započteno')
+  expect(w.get('[data-exception="1"]').text()).not.toContain('→')
+ })
+
+ it('a reader gets no button to conditions they cannot change', async () => {
+  const broken = { ...totals, dimension: { ...dimension, final: false, reasons: [{ code: 'value_unavailable' as const, count: 1, cents: 0, open: true }] } }
+  const w = await opened([group()], { editable: false, totals: broken }, 'cs', false)
+  expect(w.find('[data-reason="value_unavailable"]').exists()).toBe(true)
+  expect(w.find('[data-action="show-reason"]').exists()).toBe(false)
+ })
+
  it('a changed document refreshes the window and keeps the entered amount', async () => {
   const w = await opened()
   await w.get('[data-section="work-groups"] [data-action="manual"]').trigger('click')
@@ -254,7 +321,8 @@ describe('Funding source with costs from dimensions (#403)', () => {
 
  it('says there is no free cost only after the whole period was searched; a reader has no actions', async () => {
   const w = await opened([])
-  expect(w.get('[data-section="work-no-groups"]').text()).toBe(cs.nonprofitFunding.dim.noCosts)
+  expect(w.get('[data-section="work-no-groups"]').text()).toContain(cs.nonprofitFunding.dim.noCosts)
+  expect(w.find('[data-action="edit-conditions"]').exists()).toBe(true)
   const second = deferred<unknown>()
   api.costCandidates.mockResolvedValueOnce({ rows: [], more: true, next: 'a', searched_to: '2026-05-14' }).mockReturnValueOnce(second.promise)
   await click(w, 'add-costs')

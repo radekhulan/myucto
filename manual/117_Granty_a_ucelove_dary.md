@@ -66,13 +66,13 @@ Označujete-li náklady [dimenzemi](114_Dimenze.md), může si je zdroj brát s�
 - **Náklady akce**: hodnota, kterou nesou všechny náklady podporované akce nebo projektu. Platí i pro podřízené hodnoty. Víc hodnot téže dimenze znamená kteroukoli z nich, hodnoty různých dimenzí musí platit zároveň.
 - **Hrazeno ze zdroje**: nepovinné zúžení na část nákladů akce, kterou platí tento zdroj, například středisko dotace.
 - **Účty nákladů akce**: nepovinné, prázdné znamená všechny nákladové účty.
-- **Nejvyšší podíl dotace**: procento z nákladů akce, nebo podíl podle rozpočtu akce (přiznaná dotace ÷ rozpočet akce).
+- **Nejvyšší podíl dotace**: procento z nákladů akce, nebo podíl podle rozpočtu akce (schválený rozpočet dotace ÷ rozpočet akce).
 
 Po uložení podmínek se náklady řídí dimenzemi na dokladech. Opravíte-li dimenzi na faktuře, opraví se zdroj i Výsledovka. Do nákladu se započtou dobropisy, storna a další opravy navázané na původní doklad. Rozhoduje datum původního dokladu: dobropis přijatý po konci platnosti zdroje, ale ve stejném účetním období, částku původní faktury sníží. Opravu v pozdějším účetním období aplikace jen oznámí a výsledek nezmění.
 
-**Uznatelná dotace** je nejnižší z přiznané dotace, podílu na nákladech akce a částky hrazené ze zdroje. Souhrn ukáže všechny a označí, která rozhodla. **K vrácení** nebo **K doplacení** je rozdíl mezi zaúčtovaným výnosem zdroje a uznatelnou dotací; výnos je částka z výnosového účtu, ne z banky.
+**Uznatelná dotace** je nejnižší ze schváleného rozpočtu, podílu na nákladech akce a částky hrazené ze zdroje. Souhrn ukáže všechny a označí tu, která určuje výši. **K vrácení** nebo **K doplacení** je rozdíl mezi zaúčtovaným výnosem zdroje a uznatelnou dotací; výnos je částka z výnosového účtu, ne z banky.
 
-*Příklad: přiznaná a zaúčtovaná dotace 60 000 Kč, nejvýše 60 % nákladů akce. Náklady akce jsou 80 000 Kč, ze zdroje je hrazeno 50 000 Kč. Podíl je 48 000 Kč, uznatelná dotace 48 000 Kč a k vrácení je 12 000 Kč.*
+*Příklad: schválený rozpočet i zaúčtovaná dotace 60 000 Kč, nejvýše 60 % nákladů akce. Náklady akce jsou 80 000 Kč, ze zdroje je hrazeno 50 000 Kč. Podíl je 48 000 Kč, uznatelná dotace 48 000 Kč a k vrácení je 12 000 Kč.*
 
 Dokud některý doklad čeká na rozhodnutí, je uznatelná dotace označená **zatím** a částka k vrácení se neukáže. Souhrn vyjmenuje, co zbývá vyřešit, a tlačítko **Ukázat** vede na první takový doklad.
 

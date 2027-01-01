@@ -10,6 +10,8 @@ import { formDateInput as dateInput, formInput as input, formLabel, formTextarea
 import { btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import { formatDate, formatDateTime } from '@/composables/useFormat'
 import { appIsoDate } from '@/utils/date'
+import { confirmDiscardChanges } from '@/composables/useConfirmDialog'
+import { useFormBaseline } from '@/composables/useUnsavedGuard'
 import { fundingApi } from '@/api/nonprofitFunding'
 import type { AccountingPeriod } from '@/api/accounting'
 import type { FundingKind } from '@/api/nonprofitFunding'
@@ -127,7 +129,7 @@ async function loadTotals() {
  })
 }
 /** Částka z dimenzí v přehledu: než se dočte, text místo čísla. */
-function pendingText(s: { id: number; costs_pending?: boolean }) { return !s.costs_pending ? '' : t(failedTotals.value.includes(s.id) ? 'nonprofitFunding.dim.totalsFailed' : 'nonprofitFunding.dim.counting') }
+function pendingText(s: { id: number; costs_pending?: boolean }) { return !s.costs_pending ? '' : failedTotals.value.includes(s.id) ? '—' : t('nonprofitFunding.dim.counting') }
 
 async function loadDetail() {
  ++costsRun
@@ -170,7 +172,9 @@ async function showReason(code: FundingReasonCode) {
  const key = find()!.key
  await nextTick()
  const rows = [...root.value?.querySelectorAll<HTMLElement>('[data-group]') || []].filter(el => el.dataset.group === key)
- ;(rows.find(el => el.offsetParent !== null) || rows[0])?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+ const row = rows.find(el => el.offsetParent !== null) || rows[0]
+ row?.focus({ preventScroll: true })
+ row?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
 async function reload() {
  const before = period.value
@@ -317,8 +321,10 @@ const manualValid = computed(() => {
 })
 function openManual(group: FundingWorkGroup) {
  const x = group.exception
- amount.value = amountText(x ? x.amount_cents : Math.max(0, group.claimed_cents)); actionAmount.value = x?.action_cents != null ? amountText(x.action_cents) : ''; note.value = x?.reason || ''
- manualOpen.value = group.unresolved_cents; manualMax.value = Math.max(0, group.net_cents)
+ const max = Math.max(0, group.net_cents)
+ // Nepotvrzená oprava může náklad snížit pod částku z dimenzí; nabídne se jen to, co půjde uložit.
+ amount.value = amountText(x ? x.amount_cents : Math.min(max, Math.max(0, group.claimed_cents))); actionAmount.value = x?.action_cents != null ? amountText(x.action_cents) : ''; note.value = x?.reason || ''
+ manualOpen.value = group.unresolved_cents; manualMax.value = max
  dialog.value = { kind: 'manual', group, line: null }
 }
 function openManualLine(line: FundingWorkCandidate) {
@@ -460,6 +466,12 @@ async function downloadDocuments() {
 const packageSource = ref<FundingWorkDetail['source'] | null>(null)
 function resetDialog() { stopOffer(); offer.value = null; resetPreview() }
 function close() { if (!busy.value) { resetDialog(); dialog.value = null; error.value = '' } }
+// Rozepsaný formulář se bez dotazu nezahodí, ať se okno zavírá křížkem, Escapem nebo tlačítkem. Výběr řádků v nabídce formulář není.
+const { dirty, reset: dirtyFromNow } = useFormBaseline(() => [form.value, budget.value, conditions.value, reason.value, amount.value, actionAmount.value, note.value, relinkLine.value, decisions.value], () => dialog.value !== null)
+watch(() => dialog.value?.kind, kind => { if (kind) void nextTick(dirtyFromNow) })
+async function cancelDialog() { if (!dirty.value || await confirmDiscardChanges()) close() }
+/** Tlačítko je dole a hláška nahoře; v dlouhém okně by chyba zůstala mimo výhled. */
+watch(error, text => { if (text && dialog.value) void nextTick(() => document.querySelector('[data-section="dialog-error"]')?.scrollIntoView?.({ block: 'nearest' })) })
 
 // ------------------------------------------------------------------ akce
 const listActions = computed<ActionItem[]>(() => [
@@ -471,7 +483,7 @@ const detailActions = computed<ActionItem[]>(() => [
  { key: 'add-income', label: t('nonprofitFunding.work.addIncome'), icon: 'coin', variant: 'neutral', show: props.canManage, disabled: busy.value || !detailEditable.value, run: () => openCandidates('incomes') },
  { key: 'document-list', label: t('accounting.journal.document_list'), icon: 'clipboardCheck', variant: 'neutral', disabled: busy.value, run: () => { void downloadDocuments() } },
  { key: 'document-package', label: t('nonprofitFunding.package'), icon: 'archive', variant: 'neutral', disabled: busy.value || detail.value?.source.status === 'cancelled', disabledReason: detail.value?.source.status === 'cancelled' ? t('nonprofitFunding.packageCancelled') : undefined, run: () => { packageSource.value = detail.value?.source ?? null } },
- { key: 'edit', label: t('nonprofitFunding.edit'), icon: 'edit', variant: 'neutral', show: props.canManage, disabled: busy.value || !detailEditable.value, run: () => { void editSource() } },
+ { key: 'edit', label: t('nonprofitFunding.work.editSource'), icon: 'edit', variant: 'neutral', show: props.canManage, disabled: busy.value || !detailEditable.value, run: () => { void editSource() } },
  { key: 'cancel-source', label: t('nonprofitFunding.work.cancelSource'), icon: 'trash', tier: 'overflow', variant: 'danger', show: props.canManage, disabled: busy.value || !detailEditable.value || (!fromDimensions.value && !!detail.value?.totals.allocation_count), disabledReason: !fromDimensions.value && detail.value?.totals.allocation_count ? t('nonprofitFunding.work.cancelBlocked') : undefined, run: () => { reason.value = ''; dialog.value = { kind: 'cancel' } } },
 ])
 interface RowAction { key: string; label: string; icon: keyof typeof ICONS; cls: string; run: () => void }
@@ -486,7 +498,7 @@ function rowActions(link: FundingWorkAllocation | FundingWorkIncome, income: boo
 }
 const dialogActions = computed<DialogAction[]>(() => {
  const d = dialog.value
- const closeAction: DialogAction = { key: 'close', label: t('common.cancel'), icon: 'x', disabled: busy.value, run: close }
+ const closeAction: DialogAction = { key: 'close', label: t('common.cancel'), icon: 'x', disabled: busy.value, run: () => { void cancelDialog() } }
  if (!d) return []
  const primary = (label: string, enabled: boolean, go: () => void, variant: DialogAction['variant'] = 'primary', icon: DialogAction['icon'] = 'check'): DialogAction => ({ key: 'save', label, icon, tier: 'primary', variant, disabled: busy.value || !enabled, run: go })
  switch (d.kind) {
@@ -541,7 +553,7 @@ defineExpose({ reload })
    <p v-if="busy && !overview" role="status" class="text-sm text-neutral-500" data-section="work-loading">{{ t('common.loading') }}</p>
    <p v-else-if="overview && !overview.sources.length" class="rounded-lg border border-neutral-200 bg-surface p-5 text-sm text-neutral-500 shadow-sm" data-section="work-empty">{{ t('nonprofitFunding.work.empty') }}</p>
    <template v-else-if="overview">
-    <p v-if="dimensioned.length && (counting || failedTotals.length)" role="status" class="flex flex-wrap items-center gap-2 text-sm text-neutral-500" data-section="work-progress">{{ t('nonprofitFunding.dim.progress', { done: counted, total: dimensioned.length }) }}<button v-if="failedTotals.length && !counting" type="button" :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']" data-action="retry-totals" @click="loadTotals"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitFunding.dim.retry') }}</button></p>
+    <p v-if="dimensioned.length && (counting || failedTotals.length)" role="status" class="flex flex-wrap items-center gap-2 text-sm text-neutral-500" data-section="work-progress">{{ t('nonprofitFunding.dim.progress', { done: counted, total: dimensioned.length }) }}<span v-if="failedTotals.length" class="text-warning-700">{{ t('nonprofitFunding.dim.progressFailed', { count: failedTotals.length }) }}</span><button v-if="failedTotals.length && !counting" type="button" :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']" data-action="retry-totals" @click="loadTotals"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitFunding.dim.retry') }}</button></p>
     <div class="hidden overflow-x-auto md:block" :class="card">
      <table class="w-full text-sm" data-section="work-sources">
       <thead class="bg-neutral-50 text-left text-xs uppercase tracking-wide text-neutral-500"><tr>
@@ -557,14 +569,14 @@ defineExpose({ reload })
         <td class="whitespace-nowrap px-3 py-2 text-right">{{ money(s.totals.budget_cents) }}</td><td class="whitespace-nowrap px-3 py-2 text-right">{{ money(s.totals.received_cents) }}</td>
         <td class="whitespace-nowrap px-3 py-2 text-right"><span v-if="s.costs_pending" class="text-xs text-neutral-500">{{ pendingText(s) }}</span><template v-else>{{ money(s.totals.allocated_cents) }}</template></td><td class="whitespace-nowrap px-3 py-2 text-right"><span v-if="s.costs_pending" class="text-xs text-neutral-500">{{ pendingText(s) }}</span><template v-else>{{ money(s.totals.documented_cents) }}</template></td>
         <td class="whitespace-nowrap px-3 py-2 text-right"><span v-if="s.costs_pending" class="text-xs text-neutral-500">{{ pendingText(s) }}</span><template v-else>{{ money(s.totals.remaining_cents) }}</template></td>
-        <td class="px-3 py-2"><span v-if="s.status === 'cancelled'" :class="quietBadge('neutral')">{{ t('nonprofitFunding.work.cancelledBadge') }}</span><span v-else-if="reviewCount(s.totals)" class="whitespace-nowrap" :class="loudBadge('warning')" data-badge="review">{{ t('nonprofitFunding.work.reviewCount', { count: reviewCount(s.totals) }) }}</span><span v-else-if="s.costs_pending" class="text-xs text-neutral-500">{{ pendingText(s) }}</span><span v-else :class="quietBadge('success')">{{ t('nonprofitFunding.work.stateOk') }}</span></td>
+        <td class="px-3 py-2"><span v-if="s.status === 'cancelled'" :class="quietBadge('neutral')">{{ t('nonprofitFunding.work.cancelledBadge') }}</span><span v-else-if="reviewCount(s.totals)" class="whitespace-nowrap" :class="loudBadge('warning')" data-badge="review">{{ t('nonprofitFunding.work.reviewCount', { count: reviewCount(s.totals) }) }}</span><span v-else-if="failedTotals.includes(s.id)" :class="loudBadge('warning')" data-badge="totals-failed">{{ t('nonprofitFunding.dim.totalsFailed') }}</span><span v-else-if="s.costs_pending" class="text-xs text-neutral-500">{{ pendingText(s) }}</span><span v-else :class="quietBadge('success')">{{ t('nonprofitFunding.work.stateOk') }}</span></td>
        </tr>
       </tbody>
      </table>
     </div>
     <div class="space-y-3 md:hidden" data-section="work-cards">
      <button v-for="s in overview.sources" :key="s.id" type="button" class="block w-full rounded-lg border border-neutral-200 bg-surface p-4 text-left shadow-sm" :data-source="s.id" @click="open(s.id)">
-      <span class="flex flex-wrap items-center justify-between gap-2"><span class="font-medium">{{ s.title }}</span><span v-if="s.status === 'cancelled'" :class="quietBadge('neutral')">{{ t('nonprofitFunding.work.cancelledBadge') }}</span><span v-else-if="reviewCount(s.totals)" :class="loudBadge('warning')">{{ t('nonprofitFunding.work.reviewCount', { count: reviewCount(s.totals) }) }}</span><span v-else-if="s.costs_pending" class="text-xs text-neutral-500">{{ pendingText(s) }}</span><span v-else :class="quietBadge('success')">{{ t('nonprofitFunding.work.stateOk') }}</span></span>
+      <span class="flex flex-wrap items-center justify-between gap-2"><span class="font-medium">{{ s.title }}</span><span v-if="s.status === 'cancelled'" :class="quietBadge('neutral')">{{ t('nonprofitFunding.work.cancelledBadge') }}</span><span v-else-if="reviewCount(s.totals)" :class="loudBadge('warning')">{{ t('nonprofitFunding.work.reviewCount', { count: reviewCount(s.totals) }) }}</span><span v-else-if="failedTotals.includes(s.id)" :class="loudBadge('warning')" data-badge="totals-failed">{{ t('nonprofitFunding.dim.totalsFailed') }}</span><span v-else-if="s.costs_pending" class="text-xs text-neutral-500">{{ pendingText(s) }}</span><span v-else :class="quietBadge('success')">{{ t('nonprofitFunding.work.stateOk') }}</span></span>
       <span class="block text-sm text-neutral-500">{{ s.provider_label }}<template v-if="s.totals.dimension !== undefined"> · {{ t('nonprofitFunding.dim.badge') }}</template></span>
       <span class="mt-2 grid grid-cols-2 gap-2 text-sm"><span><span class="block text-neutral-500">{{ t('nonprofitFunding.work.budget') }}</span>{{ money(s.totals.budget_cents) }}</span><span><span class="block text-neutral-500">{{ t('nonprofitFunding.remaining') }}</span>{{ s.costs_pending ? pendingText(s) : money(s.totals.remaining_cents) }}</span></span>
      </button>
@@ -583,7 +595,7 @@ defineExpose({ reload })
        <h2 class="min-w-0 break-words text-2xl font-semibold">{{ detail.source.title }}</h2>
        <span v-if="detail.source.status === 'cancelled'" :class="quietBadge('neutral')">{{ t('nonprofitFunding.work.cancelledBadge') }}</span>
        <span v-else-if="reviewCount(detail.totals)" :class="loudBadge('warning')">{{ t('nonprofitFunding.work.reviewCount', { count: reviewCount(detail.totals) }) }}</span>
-       <span v-else-if="detail.costs_pending" class="text-sm text-neutral-500">{{ costsText }}</span>
+       <span v-else-if="costs === 'failed'" :class="loudBadge('warning')" data-badge="costs-failed">{{ t('nonprofitFunding.dim.costsFailedBadge') }}</span><span v-else-if="detail.costs_pending" class="text-sm text-neutral-500">{{ costsText }}</span>
        <span v-else :class="quietBadge('success')">{{ t('nonprofitFunding.work.stateOk') }}</span>
       </div>
       <p class="mt-0.5 text-sm text-neutral-500" data-field="source-meta">{{ t(`nonprofitFunding.kind_${detail.source.kind}`) }} · {{ detail.source.provider_label }}<template v-if="detail.source.contract_ref"> · {{ detail.source.contract_ref }}</template> · {{ range(detail.source.valid_from, detail.source.valid_to) }}<template v-if="detail.source.account_prefixes.length"> · {{ t('nonprofitFunding.work.accountsShort') }} {{ detail.source.account_prefixes.join(', ') }}</template></p>
@@ -609,7 +621,7 @@ defineExpose({ reload })
        <div><dt class="text-neutral-500">{{ t('nonprofitFunding.work.review') }}</dt><dd class="mt-1 text-base tabular-nums" :class="detail.totals.review_count ? 'text-warning-700' : ''" data-total="review">{{ detail.totals.review_count }} · <span class="font-mono">{{ money(detail.totals.review_cents) }}</span></dd></div>
       </template>
      </dl>
-     <FundingEligible v-if="detail.totals.dimension" :source="detail.source" :totals="detail.totals" :busy="busy || costs === 'loading'" @reason="showReason" />
+     <FundingEligible v-if="detail.totals.dimension" :editable="canManage && detailEditable" :source="detail.source" :totals="detail.totals" :busy="busy || costs === 'loading'" @reason="showReason" />
     </section>
 
     <section :class="card" data-section="work-incomes-card">
@@ -650,9 +662,9 @@ defineExpose({ reload })
      <h3 :class="cardTitle">{{ t(fromDimensions ? 'nonprofitFunding.dim.costs' : 'nonprofitFunding.work.costs') }}</h3>
      <p class="-mt-1 px-5 pb-3 text-xs text-neutral-500">{{ t(fromDimensions ? 'nonprofitFunding.dim.costsHelp' : 'nonprofitFunding.work.capacityNote') }}</p>
      <template v-if="fromDimensions">
-      <div v-if="costs === 'failed'" role="alert" class="mx-5 mb-4 flex flex-wrap items-center justify-between gap-2" :class="errorBox" data-section="costs-error"><span>{{ costsError }}</span><button type="button" :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']" data-action="retry-costs" @click="loadCosts"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitFunding.dim.retry') }}</button></div>
+      <div v-if="costs === 'failed'" role="alert" class="mx-5 mb-4 flex flex-wrap items-center justify-between gap-2" :class="errorBox" data-section="costs-error"><span>{{ t('nonprofitFunding.dim.costsFailed') }} {{ costsError }}</span><button type="button" :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']" data-action="retry-costs" @click="loadCosts"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitFunding.dim.retry') }}</button></div>
       <p v-else-if="detail.costs_pending" role="status" class="px-5 pb-4 text-sm text-neutral-500" data-section="costs-loading">{{ t('nonprofitFunding.dim.loadingCosts') }}</p>
-      <p v-else-if="!detail.groups?.length" class="px-5 pb-4 text-sm text-neutral-500" data-section="work-no-groups">{{ t('nonprofitFunding.dim.noCosts') }}</p>
+      <p v-else-if="!detail.groups?.length" class="px-5 pb-4 text-sm text-neutral-500" data-section="work-no-groups">{{ t('nonprofitFunding.dim.noCosts') }}<button v-if="canManage && detailEditable" type="button" :class="[btnOutlineSm('neutral'), 'mt-2 flex whitespace-nowrap']" :disabled="busy" data-action="edit-conditions" @click="editSource"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.edit" /></svg>{{ t('nonprofitFunding.work.editSource') }}</button></p>
       <FundingGroups v-if="detail.groups?.length" :class="costs === 'loading' ? 'opacity-60' : ''" :groups="detail.groups" :editable="detailEditable" :busy="busy || costs === 'loading'" @amount="openManual" @remove="g => { reason = ''; dialog = { kind: 'remove-manual', group: g } }" @source="open" />
      </template>
      <p v-else-if="!detail.allocations.length" class="px-5 pb-4 text-sm text-neutral-500" data-section="work-no-costs">{{ t('nonprofitFunding.work.noCosts') }}</p>
@@ -722,7 +734,7 @@ defineExpose({ reload })
    </section>
   </template>
 
-  <Modal v-if="dialog" :title="dialogTitle" width-class="max-w-3xl" @close="close">
+  <Modal v-if="dialog" :title="dialogTitle" width-class="max-w-3xl" :dirty="dirty" @close="close">
    <div class="space-y-4" :data-dialog="dialog.kind">
     <p v-if="error" role="alert" :class="errorBox" data-section="dialog-error">{{ error }}</p>
 
@@ -775,7 +787,7 @@ defineExpose({ reload })
      </dl>
      <p v-if="manualOpen > 0" class="rounded-lg border border-warning-500/30 bg-warning-50 p-3 text-sm text-warning-700" data-section="manual-unresolved">{{ t('nonprofitFunding.dim.unresolvedHelp', { amount: money(-manualOpen) }) }}</p>
      <div class="grid gap-3 sm:grid-cols-2">
-      <label :class="formLabel">{{ t('nonprofitFunding.dim.funded') }}<input v-model="amount" inputmode="decimal" :class="input" data-field="amount" /><span v-if="manualMax !== null" class="text-xs text-neutral-500" data-field="manual-max">{{ t('nonprofitFunding.dim.max', { amount: money(manualMax) }) }}</span></label>
+      <label :class="formLabel">{{ t('nonprofitFunding.dim.funded') }}<input v-model="amount" inputmode="decimal" :class="input" data-field="amount" /><span v-if="manualMax !== null" class="text-xs" :class="(fundingCentsOrZero(amount) ?? 0) > manualMax ? 'text-danger-600' : 'text-neutral-500'" data-field="manual-max">{{ t('nonprofitFunding.dim.max', { amount: money(manualMax) }) }}</span></label>
       <label :class="formLabel">{{ t('nonprofitFunding.dim.action') }}<input v-model="actionAmount" inputmode="decimal" :class="input" :required="actionRequired" data-field="action-amount" /><span class="text-xs" :class="actionRequired ? 'text-warning-700' : 'text-neutral-500'">{{ t(actionRequired ? 'nonprofitFunding.dim.actionRequired' : 'nonprofitFunding.dim.actionOptional') }}</span></label>
      </div>
      <p v-if="fundingCentsOrZero(amount) === 0" class="text-sm text-neutral-600" data-section="manual-zero">{{ t('nonprofitFunding.dim.zeroHelp') }}</p>
