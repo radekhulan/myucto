@@ -338,6 +338,12 @@ const recurringActions = computed<ActionItem[]>(() => {
         <div v-if="tpl.last_error_at" class="mt-0.5 text-xs text-danger-600/80">{{ formatDate(tpl.last_error_at) }}</div>
       </div>
 
+      <div v-if="tpl.vat_review_required" class="rounded-lg border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-700">
+        <div class="font-semibold">{{ t('recurring.vat_review_title') }}</div>
+        <div class="mt-0.5">{{ t('recurring.vat_review_text') }}</div>
+        <RouterLink v-if="auth.canWrite('recurring')" :to="`/recurring/${tpl.id}/edit`" class="mt-1 inline-block font-medium underline">{{ t('recurring.vat_review_action') }}</RouterLink>
+      </div>
+
       <!-- Konfigurace -->
       <div class="grid md:grid-cols-3 gap-4">
         <div class="bg-surface border border-neutral-200 rounded-lg p-5 shadow-sm">

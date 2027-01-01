@@ -137,6 +137,7 @@ hláška „Termín příštího vygenerování byl změněn.“
 | Generování zastaví hláška o změně ceny v ceníku | U ceníkové položky je politika **Při změně vyžadovat kontrolu** a zdrojová cena, jednotka, DPH nebo zdroj ceny se změnily. | V editoru šablony klikněte na **Převzít aktuální údaje**. |
 | Položka má štítek **Položka je archivovaná** nebo **Ceníkovou cenu nelze určit** | Ceníková položka byla archivována. | Položku obnovte, nahraďte, nebo ji v šabloně převeďte na **Ručně zadaná položka**. |
 | Šablona ukazuje na vypršelou sazbu DPH | Stát změnil sazbu (např. 21 % na 22 %). Vznikl nový řádek sazby a starý má konec platnosti. | Ve šabloně vyberte aktuální sazbu. Doklad se starou sazbou se nikdy nevystaví tiše. |
+| Šablona má odznak **Zkontrolovat DPH** | Vznikla, když firma nebyla plátcem DPH, a položky mají nulovou sazbu. K datu plnění příští faktury už firma plátcem je, takže by se faktura vystavila bez DPH. | V detailu klikněte na **Upravit sazby v šabloně** a vyberte sazbu. U osvobozeného plnění vyplňte u položky **členění DPH**, odznak pak zmizí. |
 | Nelze uložit šablonu v režimu **Na začátku období** | Režim je jen pro měsíční periodicitu a vyžaduje automatické vystavení. | Nastavte periodicitu **Měsíčně** a zapněte **Po vygenerování rovnou vystavit**. |
 | **Automatické odeslání vyžaduje automatické vystavení.** | Odeslat nelze koncept. | Zapněte nejdřív **Po vygenerování rovnou vystavit**. |
 | **Šablona musí mít alespoň jednu položku.** | Šablona nemá žádnou položku. | Přidejte položku. |
@@ -271,6 +272,9 @@ jako jednorázové vystavení: výběr sazby DPH se v šabloně skryje a každá
 vygenerovaná faktura je bez DPH (0 %, Osvobozeno). Pokud šablona obsahuje nominální
 sazbu, generátor ji při vystavení sám sjednotí na 0 %.
 
+Stane-li se firma plátcem, šablony si nulovou sazbu ponechají. Aplikace je označí odznakem **Zkontrolovat DPH**
+a upozorní na ně i v přehledu úkolů, jakmile příští faktura spadá do doby plátcovství. Sazbu v nich vyberte ručně.
+
 #### Režim OSS na položce šablony
 
 Má-li firma [zapnutý režim OSS](45_OSS.md#453-krok-za-krokem-zapnuti-oss-a-prvni-nastaveni),
@@ -363,8 +367,11 @@ faktury bez popisu jako dosud. Placeholdery fungují nezávisle na volbě
   faktury, případně z data vystavení u proform, které DUZP nemají. Synchronizace je
   idempotentní: popis „Hosting 03/2026“ vygeneruje „Hosting 05/2026“, spadá-li DUZP do
   5/2026, a „Hosting 06/2026“, spadá-li do 6/2026, bez kumulativního driftu. Detektor
-  zvládá `M/YYYY`, `YYYY-MM`, `M.YYYY`, `M-YYYY` a varianty; plná data typu
-  `2026-05-15` chrání před změnou. Přednostně používejte placeholdery období
+  zvládá `M/YYYY`, `YYYY-MM`, `M.YYYY`, `M-YYYY` a varianty. Rozsah měsíců si drží délku:
+  „Licence 01/2026 - 12/2026“ dá pro DUZP v roce 2027 „Licence 01/2027 - 12/2027“. Čtvrtletí
+  `Q1/2026` nebo `1Q/2026` se nahradí čtvrtletím DUZP. Plná data typu `2026-05-15`, samotný rok
+  („Licence 2026“), název měsíce („leden 2026“) a číslo uvozené „č.“, „číslo“ nebo „#“
+  (smlouva č. 12/2024) zůstanou beze změny. Přednostně používejte placeholdery období
   (explicitnější, `{MM}/{YYYY}`, umí víc: roky, čtvrtletí, celá data); synchronizace
   se hodí pro šablony s prostým `M/YYYY` v textu.
 - **Po vygenerování rovnou vystavit (přidělit číslo faktury)** - cron rovnou přidělí

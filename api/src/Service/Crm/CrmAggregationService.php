@@ -1418,6 +1418,24 @@ final class CrmAggregationService
             ];
         }
 
+        $vatReviewIds = $this->filterByDismissal(
+            (new \MyInvoice\Repository\RecurringTemplateRepository($this->db))->vatReviewIds($supplierId),
+            $dismissals,
+            'recurring_vat_review',
+        );
+        if ($vatReviewIds !== []) {
+            $items[] = [
+                'type'      => 'recurring_vat_review',
+                'severity'  => 'high',
+                'title'     => '',
+                'title_key' => 'crm.action_items.recurring_vat_review_title',
+                'hint'      => '',
+                'hint_key'  => 'crm.action_items.recurring_vat_review',
+                'link'      => count($vatReviewIds) === 1 ? '/recurring/' . $vatReviewIds[0] : '/recurring',
+                'count'     => count($vatReviewIds),
+            ];
+        }
+
         // 3. Přijaté faktury po splatnosti — zaplatit dodavateli
         $stmt = $pdo->prepare(
             "SELECT pi.id FROM purchase_invoices pi
@@ -3397,7 +3415,7 @@ final class CrmAggregationService
     }
 
     public const DISMISSIBLE_ITEM_TYPES = [
-        'overdue_invoices', 'bank_unmatched', 'recurring_due', 'overdue_payables',
+        'overdue_invoices', 'bank_unmatched', 'recurring_due', 'recurring_vat_review', 'overdue_payables',
         'purchase_drafts', 'unbooked_documents', 'journal_integrity', 'tax_deadline', 'kh_deadline',
         'shv_deadline', 'churn_risk', 'dppo_balance_due', 'tax_advance_due',
         'purchase_approvals_pending', 'purchase_approvals_rejected', 'bank_notice_unprocessed', 'pwa_install',
@@ -3562,6 +3580,8 @@ final class CrmAggregationService
                 );
                 $stmt->execute([$supplierId]);
                 break;
+            case 'recurring_vat_review':
+                return (new \MyInvoice\Repository\RecurringTemplateRepository($this->db))->vatReviewIds($supplierId);
             case 'purchase_approvals_rejected':
                 return (new \MyInvoice\Repository\PurchaseInvoiceApprovalRepository($this->db))->rejectedInvoiceIds($supplierId);
             case 'churn_risk':

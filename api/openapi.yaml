@@ -15851,7 +15851,7 @@ paths:
       summary: Daily TODO (overdue, bank unmatched, recurring due, payables, purchase drafts, unbooked, tax/SHV deadlines, churn)
       description: |
         Vrací položky `items[]` (typ `type`: `overdue_invoices`, `bank_unmatched`,
-        `recurring_due`, `overdue_payables`, `purchase_drafts`, `unbooked_documents`,
+        `recurring_due`, `recurring_vat_review`, `overdue_payables`, `purchase_drafts`, `unbooked_documents`,
         `journal_integrity`, `tax_deadline`, `shv_deadline`, `churn_risk`), každá s
         `severity`, `title`, `hint`, `link` a volitelně `count`/`days`. Položka
         `unbooked_documents` (jen firmy v podvojném účetnictví) navíc nese
@@ -66477,6 +66477,7 @@ components:
           type: string
           enum: [active, paused, expired]
         invoices_generated_count: { type: integer }
+        vat_review_required: { type: boolean, description: "Šablona vznikla, když firma nebyla plátcem DPH, k datu plnění příští faktury už plátcem je a položka má dál nulovou sazbu bez členění DPH. Vrací seznam a detail." }
         last_error: { type: [string, "null"], description: "Poslední chyba generování (cron) — UI ji ukáže jako banner u šablony; vyčistí se po úspěšném ručním běhu." }
         last_error_at: { type: [string, "null"], format: date-time }
         created_at: { type: string }

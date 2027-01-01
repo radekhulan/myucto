@@ -291,6 +291,10 @@ function gotoDetail(id: number, e?: MouseEvent) {
                   class="mt-0.5 inline-block text-xs px-1.5 py-0.5 rounded bg-danger-50 text-danger-700 border border-danger-200 whitespace-nowrap">
                   ⚠ {{ t('recurring.last_error_badge') }}
                 </span>
+                <span v-if="tpl.vat_review_required" :title="t('recurring.vat_review_text')"
+                  class="mt-0.5 inline-block text-xs px-1.5 py-0.5 rounded bg-warning-50 text-warning-700 border border-warning-200 whitespace-nowrap">
+                  {{ t('recurring.vat_review_badge') }}
+                </span>
                 <span v-if="tpl.draft_open_mode === 'period_start'"
                   :title="t('recurring.draft_open_mode_period_start')"
                   class="mt-0.5 inline-block text-xs px-1.5 py-0.5 rounded bg-primary-50 text-primary-700 border border-primary-200 whitespace-nowrap">
@@ -384,6 +388,9 @@ function gotoDetail(id: number, e?: MouseEvent) {
           </div>
           <div v-if="tpl.last_error" class="mt-1 text-xs text-danger-700 truncate" :title="tpl.last_error">
             ⚠ {{ t('recurring.last_error_badge') }}
+          </div>
+          <div v-if="tpl.vat_review_required" class="mt-1 text-xs text-warning-700 truncate" :title="t('recurring.vat_review_text')">
+            {{ t('recurring.vat_review_badge') }}
           </div>
           <div v-if="priceListEnabled && tpl.catalog_state && tpl.catalog_state !== 'ok'" class="mt-1 text-xs text-warning-700 truncate" :title="tpl.catalog_error ?? ''">
             {{ t('recurring.catalog_state_' + tpl.catalog_state) }}

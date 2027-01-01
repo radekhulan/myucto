@@ -130,6 +130,7 @@ final class RecurringTemplateAction
 
         $result = $this->repo->list($filters, $page, $perPage, $sort, $czkRates);
         $this->applyCatalogEstimates($result['data']);
+        $this->applyVatReview($supplierId, $result['data']);
         $result['data'] = $this->withTags($request, $result['data']);
         // Souhrn částek do hlavičky: per měna z repo + přepočet na CZK (dnešní ČNB kurz)
         // pokud je víc měn. Počítá se přes celou filtrovanou množinu (ne jen stránku).
@@ -147,6 +148,19 @@ final class RecurringTemplateAction
             $template['tags'] = $tags[$template['id']] ?? [];
         }
         return $templates;
+    }
+
+    /** @param list<array<string,mixed>> $templates */
+    private function applyVatReview(int $supplierId, array &$templates): void
+    {
+        $ids = $this->repo->vatReviewIds($supplierId, array_map(
+            static fn (array $template): int => (int) $template['id'],
+            $templates,
+        ));
+        foreach ($templates as &$template) {
+            $template['vat_review_required'] = in_array((int) $template['id'], $ids, true);
+        }
+        unset($template);
     }
 
     /** @param list<array<string,mixed>> $templates */
@@ -250,6 +264,7 @@ final class RecurringTemplateAction
         }
         $estimated = [$tpl];
         $this->applyCatalogEstimates($estimated);
+        $this->applyVatReview((int) $tpl['supplier_id'], $estimated);
         $tpl = $estimated[0];
         return Json::ok($response, $this->withTags($request, [$tpl])[0]);
     }

@@ -115,6 +115,8 @@ export interface RecurringTemplate {
   /** Poslední chyba (automatického) generování — banner na detailu/seznamu. */
   last_error?: string | null
   last_error_at?: string | null
+  /** Šablona z doby neplátcovství s nulovou sazbou, příští faktura už má být s DPH. */
+  vat_review_required?: boolean
   /** Součet faktury šablony (base + DPH, respektuje reverse_charge) — vrací list(). */
   total_with_vat?: number
   catalog_total_is_estimate?: boolean

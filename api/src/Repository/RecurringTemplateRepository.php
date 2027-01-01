@@ -10,6 +10,7 @@ use MyInvoice\Service\Invoice\InvoiceTexts;
 use MyInvoice\Service\Invoice\PeriodicityCalculator;
 use MyInvoice\Service\Invoice\TimeBilling;
 use MyInvoice\Service\Oss\OssTemplateItemPolicy;
+use MyInvoice\Service\Vat\VatStatusService;
 use PDO;
 
 /**
@@ -65,6 +66,43 @@ final class RecurringTemplateRepository
         $row = $this->cast($row);
         $row['items'] = $this->itemsFor($id);
         return $row;
+    }
+
+    /**
+     * Šablony, které firma založila ještě jako neplátce DPH, k datu plnění příští faktury už
+     * plátcem je, a položka přitom dál nese nulovou sazbu „osvobozeno". Generátor by takovou
+     * fakturu vystavil bez daně. Nulu potvrzenou členěním DPH položky (osvobozené plnění),
+     * přenesenou daňovou povinnost a řádky OSS nehlásí.
+     *
+     * @param list<int>|null $templateIds jen vybrané šablony, null = všechny šablony firmy
+     * @return list<int>
+     */
+    public function vatReviewIds(int $supplierId, ?array $templateIds = null): array
+    {
+        if ($templateIds === []) {
+            return [];
+        }
+        $taxDate = "IF(t.tax_date_mode = 'previous_month_last_day' AND t.invoice_type <> 'proforma',
+                       LAST_DAY(t.next_run_date - INTERVAL 1 MONTH), t.next_run_date)";
+        $payerAt = static fn (string $date): string => VatStatusService::payerAtExpr('t.supplier_id', $date, 's.is_vat_payer');
+        $itemFilter = ($this->supportsItemKind() ? " AND i.item_kind <> '" . InvoiceItemKind::TEXT . "'" : '')
+            . ($this->supportsOssItemColumns() ? ' AND COALESCE(i.oss_applicable, 0) = 0' : '');
+        $idFilter = $templateIds === null ? '' : ' AND t.id IN (' . implode(',', array_fill(0, count($templateIds), '?')) . ')';
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT t.id
+               FROM recurring_invoice_templates t
+               JOIN supplier s ON s.id = t.supplier_id
+              WHERE t.supplier_id = ? AND t.status <> 'expired' AND t.reverse_charge = 0{$idFilter}
+                AND EXISTS (SELECT 1 FROM recurring_invoice_template_items i
+                              JOIN vat_rates vr ON vr.id = i.vat_rate_id
+                             WHERE i.template_id = t.id AND vr.rate_percent = 0 AND vr.is_reverse_charge = 0
+                               AND COALESCE(i.vat_classification_code, '') = ''{$itemFilter})
+                AND {$payerAt($taxDate)} = 1
+                AND {$payerAt('DATE(t.created_at)')} = 0
+              ORDER BY t.id"
+        );
+        $stmt->execute([$supplierId, ...($templateIds ?? [])]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
     }
 
     public function itemsFor(int $templateId): array
