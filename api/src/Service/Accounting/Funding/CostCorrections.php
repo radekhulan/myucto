@@ -494,6 +494,24 @@ final class CostCorrections
         return $source !== null && $this->entries[$this->lines[$source]['entry_id']]['period_id'] !== $this->entries[$this->lines[$line]['entry_id']]['period_id'];
     }
 
+    /**
+     * Řádek dokazatelně patří k původnímu nákladu: je to kompenzace rozděleného nákladu, storno zápisu s nákladem nebo dobropis
+     * k faktuře s nákladem (i z dřívějšího období a rozdělený společnou alokací). Ručně zapsaná oprava, dobropis bez faktury
+     * ani záporný řádek původního dokladu vazbu nemají. Na rozdíl od {@see original()} neřeší, který z řádků dokladu oprava snižuje.
+     */
+    public function linked(int $line): bool
+    {
+        $source = $this->sourceOf[$line] ?? $line;
+        if (!isset($this->lines[$line], $this->lines[$source])) return false;
+        if ($source !== $line && $this->lines[$source]['cost_cents'] > 0) return true;
+        $entry = $this->lines[$source]['entry_id'];
+        if (!isset($this->noteOf[$entry]) && $this->corrected($source) === null) return false;
+        foreach ($this->costLines($this->groups[$this->groupOf[$entry]]) as $id) {
+            if ($this->lines[$id]['cost_cents'] > 0 && !isset($this->noteOf[$this->lines[$id]['entry_id']]) && $this->corrected($id) === null) return true;
+        }
+        return false;
+    }
+
     /** Řádek je cíl společné alokace a rozdělené jsou všechny náklady jeho faktury z tohoto období; dobropis pak jde rozdělit stejně. */
     public function fullyAllocated(int $line): bool
     {

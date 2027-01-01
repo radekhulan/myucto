@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 use MyInvoice\Service\Anonymization\Streaming\CanonicalJsonProfile;
 use MyInvoice\Service\Anonymization\Streaming\CanonicalJsonSpool;
 use MyInvoice\Service\Tax\Nonprofit\J6InterestMismatch;
+use MyInvoice\Service\Tax\Nonprofit\J6UnfundedCorrections;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 
 /**
@@ -27,6 +28,7 @@ final class J6PreviewSpoolSink implements J6CalculationSink, J6LegacyProjectionS
     private int $activityPages = 0;
     private bool $closed = false;
     private readonly J6InterestMismatch $interest;
+    public readonly J6UnfundedCorrections $unfunded;
     /** @var array<string,true> náklady vazeb financování */
     private array $fundedCosts = [];
     /** @var array<string,array<string,mixed>> upozornění na nulový překryv podle účtu nákladu */
@@ -40,6 +42,7 @@ final class J6PreviewSpoolSink implements J6CalculationSink, J6LegacyProjectionS
     ) {
         $this->canonical = $canonical;
         $this->interest = new J6InterestMismatch();
+        $this->unfunded = new J6UnfundedCorrections();
         $this->hasher = new J6CalculationPageHasher($canonical);
         $this->evidenceHasher = new J6SourceEvidencePageHasher($canonical);
         $this->token = bin2hex(random_bytes(32));
@@ -74,7 +77,14 @@ final class J6PreviewSpoolSink implements J6CalculationSink, J6LegacyProjectionS
     public function appendDecisionPage(array $rows): void
     {
         $this->append('decision', $rows);
-        foreach ($rows as $row) if (is_string($row['cost_id'] ?? null)) $this->fundedCosts[$row['cost_id']] = true;
+        foreach ($rows as $row) {
+            if (is_string($row['cost_id'] ?? null)) {
+                $this->fundedCosts[$row['cost_id']] = true;
+                $this->unfunded->link($row['cost_id'], (int) ($row['payload']['amount_cents'] ?? 0));
+            } elseif (($row['record_kind'] ?? null) === 'funding_member' && $row['pool_kind'] === 'expense') {
+                $this->unfunded->member($row['anchor'], $row['member_id']);
+            }
+        }
     }
 
     /** @return list<string> náklady vazeb financování, pro upozornění náhledu */
@@ -103,6 +113,7 @@ final class J6PreviewSpoolSink implements J6CalculationSink, J6LegacyProjectionS
     {
         $this->append('result', $rows);
         $this->interest->add($rows);
+        $this->unfunded->add($rows);
     }
     public function appendCoveragePage(array $rows): void { $this->append('coverage', $rows); }
     public function appendFundingUsagePage(array $rows): void { $this->append('usage', $rows); }

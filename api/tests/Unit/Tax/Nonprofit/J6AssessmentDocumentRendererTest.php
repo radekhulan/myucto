@@ -25,6 +25,21 @@ final class J6AssessmentDocumentRendererTest extends TestCase
         self::assertStringStartsWith('PK', $renderer->xlsx($payload));
     }
 
+    /** Opravy, u kterých program nečerpání na původní náklad neověří, dokument vypíše se stejnou částkou jako posouzení. */
+    public function testCorrectionsWithoutDrawdownAreListed(): void
+    {
+        $payload = $this->payload();
+        $row = ['source_id' => 'line:8', 'label' => 'SYN-8 · Dobropis', 'account_code' => '518', 'date' => '2026-06-01', 'amount_cents' => -3000, 'deductible_cents' => -800, 'evidence' => 'Syntetické doložení'];
+        $payload['unfunded_corrections'] = [$row + ['corrections_only' => true], ['label' => ''] + $row + ['corrections_only' => false]];
+        $renderer = new J6AssessmentDocumentRenderer();
+        $rows = $renderer->tables($payload)['Opravy bez čerpání'][1];
+        self::assertSame(['SYN-8 · Dobropis', 'Syntetické doložení', '518', '2026-06-01', '-30.00', '-8.00', 'Jen z oprav'], array_slice($rows[0], 0, 7));
+        self::assertSame(['Bez čísla dokladu', 'S nákladem bez čerpání'], [$rows[1][0], $rows[1][6]]);
+        self::assertStringContainsString('Program to u oprav bez vazby na původní doklad neověří', $rows[0][7]);
+        self::assertStringStartsWith('%PDF-', $renderer->render($payload));
+        self::assertStringStartsWith('PK', $renderer->xlsx($payload));
+    }
+
     public function testDocumentedAssessmentNamesTheAdoptedIdentity(): void
     {
         $payload = $this->payload();

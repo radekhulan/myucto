@@ -52479,6 +52479,7 @@
       "interest_gross_in_base": "Účet {account}: sražená daň (řádky: {count}, celkem {amount}) má konečnou srážku, ale žádný úrok v období ji nemá. Zůstal-li úrok v základu daně, zdanil by se podruhé: posuďte ho stejným titulem a způsobem zdanění jako daň. Storno loňského úroku je v pořádku.",
       "funding_later_correction": "Účet {account}: financovaný náklad má dobropis nebo storno zaúčtované až po konci tohoto období (řádky: {count}, celkem {amount}). Toto posouzení se jím nemění. Oprava patří do posouzení a přiznání období, ve kterém je zaúčtovaná.",
       "funding_zero_overlap": "Účet {account}: u čerpání na částečně uznatelný náklad je uznatelná část 0 Kč (vazby: {count}, čerpání celkem {amount}). Hradí-li prostředky opravdu jen neuznatelnou část nákladu, nic neměňte. V opačném případě uznatelnou část doplňte v záložce Použití prostředků, bez ní může být uznatelný náklad nebo výsledek ročního testu činnosti nesprávný. Uvedený rozsah platí pro samotnou vazbu. Výpočet posuzuje i ostatní zdroje a opravy nákladu.",
+      "funding_unfunded_correction": "Účet {account}: záporné řádky nákladů ve fondech, na které se nečerpá (řádky: {count}, celkem {amount}). Posouzení tím tvrdí, že na původní náklad letos nečerpáte. U řádků bez vazby na původní doklad to program neověří. Patří-li některý z nich k nákladu hrazenému letos z dotace nebo daru, přidejte ho do fondu s tímto nákladem a upravte čerpání, jinak může být základ daně nesprávný.",
       "zeroOverlapRange": "přípustná uznatelná část 0 až {max}",
       "moreLinks": "Další takové vazby: {count}. Všechny najdete v záložce Použití prostředků.",
       "more": "Další takové řádky: {count}. Všechny najdete v podkladech účtu {account}."
@@ -52854,6 +52855,8 @@
       "linkSaved": "Použití prostředků je uložené.",
       "membersUnchanged": "Členové fondu se nezměnili.",
       "memberAdded": "Řádek je přidaný do fondu.",
+      "expensePoolHint": "Do fondu s nákladem, na který letos čerpáte, patří všechny jeho opravy a kotvou je kladný řádek nákladu. Opravy ostatních nákladů dejte do samostatného fondu: jako kotvu vyberte jednu z nich a přidejte další záporné řádky téže činnosti.",
+      "correctionsPoolWarning": "Fond jen z oprav znamená, že na původní náklad letos nečerpáte. U ručně zapsané opravy nebo dobropisu bez vazby na fakturu to program neověří. Patří-li taková oprava ve skutečnosti k nákladu hrazenému letos z dotace nebo daru, vyjde základ daně nesprávně. V doložení uveďte původní náklad a z čeho byl zaplacený.",
       "noPoolsHint": "Fond založíte výběrem kotvy, doložením a uložením.",
       "noLinksHint": "Vyberte výnos a náklad, zadejte částku a doložení.",
       "noMembers": "Fond zatím nemá žádné další řádky."

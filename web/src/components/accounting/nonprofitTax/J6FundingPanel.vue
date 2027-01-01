@@ -385,6 +385,10 @@ onMounted(() => { void load(null) })
             </button>
           </div>
         </div>
+        <div v-if="poolDraft.pool_kind === 'expense'" data-test="expense-pool-notes" class="space-y-2 text-sm md:col-span-2">
+          <p class="text-neutral-600">{{ t('nonprofitTaxJ6.funding.expensePoolHint') }}</p>
+          <p role="note" data-test="corrections-pool-warning" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-warning-800">{{ t('nonprofitTaxJ6.funding.correctionsPoolWarning') }}</p>
+        </div>
         <label :class="formLabel" class="md:col-span-2">{{ t('nonprofitTaxJ6.evidence') }}<textarea v-model="poolDraft.evidence" data-test="pool-evidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
         <label class="flex items-center gap-2 text-sm md:col-span-2"><input v-model="poolDraft.review" data-test="pool-review" type="checkbox" />{{ t('nonprofitTaxJ6.priorReview') }}</label>
         <template v-if="poolDraft.review">

@@ -38,7 +38,8 @@ final class NonprofitTaxAssessmentService
         // Upozornění na nulový překryv (J6FundingResolver::zeroOverlaps) tu záměrně není: vazby zadává volající v těle
         // požadavku a prázdné pole formuláře, kvůli kterému vzniklo, touto cestou neprochází.
         return ['snapshot' => $snapshot, 'result' => $result, 'warnings' => [...$interest->warnings(),
-            ...$this->fundingCapacity->laterCorrections($supplierId, $periodId, array_column($result['funding'], 'cost_id'))],
+            ...$this->fundingCapacity->laterCorrections($supplierId, $periodId, array_column($result['funding'], 'cost_id')),
+            ...J6FundingCapacity::unfundedWarnings($this->fundingCapacity->unfundedCorrections($supplierId, $periodId, $this->fundingCapacity->unfundedPools(['assessment' => $assessment, 'result' => $result])))],
             'previous_assessment_id' => $this->assessments->latest($supplierId, $periodId)['id'] ?? null];
     }
 

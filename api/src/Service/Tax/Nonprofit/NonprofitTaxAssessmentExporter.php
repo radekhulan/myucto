@@ -8,7 +8,8 @@ use MyInvoice\Repository\NonprofitTaxAssessmentRepository;
 
 final class NonprofitTaxAssessmentExporter
 {
-    public function __construct(private readonly NonprofitTaxAssessmentRepository $assessments, private readonly NonprofitTaxAssessmentGuard $guard) {}
+    public function __construct(private readonly NonprofitTaxAssessmentRepository $assessments, private readonly NonprofitTaxAssessmentGuard $guard,
+        private readonly J6FundingCapacity $funding) {}
 
     public function export(int $supplierId, int $id): array
     {
@@ -22,6 +23,6 @@ final class NonprofitTaxAssessmentExporter
         }
         return ['format' => 'myucto-nonprofit-tax-assessment-v1', 'scope' => 'classification_bridge_before_general_adjustments',
             'dppo_supported' => false, 'current_confirmed' => $check['complete'] && $check['assessment_id'] === $id,
-            'current_check' => $check, 'revision' => $revision];
+            'current_check' => $check, 'revision' => $revision, 'unfunded_corrections' => $this->funding->documentCorrections($supplierId, $revision)];
     }
 }

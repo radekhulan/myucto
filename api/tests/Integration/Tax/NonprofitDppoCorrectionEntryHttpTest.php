@@ -109,6 +109,11 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
             'společný fond, na náklad se čerpá méně' => ['way' => 'shared', 'original' => 10000, 'deductible' => 3000, 'base' => 980, 'reason' => null, 'drawn' => 5000],
             'fond jiného nákladu, uznaný' => ['way' => 'other', 'original' => 10000, 'deductible' => 3000, 'base' => 1030, 'reason' => null],
             'fond jiného nákladu, neuznaný' => ['way' => 'other', 'original' => 0, 'deductible' => 0, 'base' => 1000, 'reason' => null],
+            'fond oprav, uznaný' => ['way' => 'separate', 'original' => 10000, 'deductible' => 3000, 'base' => 1030, 'reason' => null],
+            'fond oprav, uznaný s nulou: základ je nižší' => ['way' => 'separate', 'original' => 10000, 'deductible' => 0, 'base' => 1000, 'reason' => NonprofitDppoCorrectionCheck::LOWERED],
+            'fond oprav, neuznaný' => ['way' => 'separate', 'original' => 0, 'deductible' => 0, 'base' => 1000, 'reason' => null],
+            'fond oprav, neuznaný jako uznaný' => ['way' => 'separate', 'original' => 0, 'deductible' => 3000, 'base' => 1030, 'reason' => NonprofitDppoCorrectionCheck::DIFFERENT],
+            'fond oprav, neznámé zacházení' => ['way' => 'separate', 'original' => null, 'deductible' => 3000, 'base' => 1030, 'reason' => $unlinked],
             'bez vazby na dotaci, uznaný' => ['way' => 'direct', 'original' => 10000, 'deductible' => 3000, 'base' => 1030, 'reason' => null],
             'bez vazby na dotaci, neuznaný' => ['way' => 'direct', 'original' => 0, 'deductible' => 0, 'base' => 1000, 'reason' => null],
             'bez vazby na dotaci, neznámé zacházení' => ['way' => 'direct', 'original' => null, 'deductible' => 3000, 'base' => 1030, 'reason' => $unlinked],
@@ -125,10 +130,16 @@ final class NonprofitDppoCorrectionEntryHttpTest extends TestCase
         } elseif ($way === 'other') {
             $this->post('602', '50.00');
             $this->confirm([[$this->grant, $cost, 10000]], [[$this->post('518', '50.00'), $credit]], $allowed);
+        } elseif ($way === 'separate') {
+            $this->confirm([[$this->grant, $cost, 10000]], [[$credit]], $allowed);
         } else {
             $this->confirm([], [], $allowed + [$cost => 0]);
         }
         self::assertSame([$base, $reason === null ? [] : [$credit => $reason], $pooled ? [$credit] : []], [$this->taxBase(), $this->reasons(), $this->pooled()]);
+        if ($reason === NonprofitDppoCorrectionCheck::LOWERED) {
+            self::assertFalse($this->check()['can_finalize']);
+            return;
+        }
         self::assertSame('final', $this->finalize($this->draft())['return']['status']);
     }
 

@@ -140,6 +140,15 @@ describe('J6 funding and activities without typed identifiers', () => {
     expect(w.findAll('tr [data-test=source-pick-row]').map(button => button.attributes('disabled') !== undefined)).toEqual([true, false])
   })
 
+  it('warns at the cost fund form that a corrections-only fund is not verified, never at a revenue fund', async () => {
+    const w = funding('pools')
+    await flushPromises()
+    expect(w.find('[data-test=corrections-pool-warning]').exists()).toBe(false)
+    await w.get('[data-test=pool-kind]').setValue('expense')
+    expect(w.get('[data-test=corrections-pool-warning]').text()).toBe('nonprofitTaxJ6.funding.correctionsPoolWarning')
+    expect(w.get('[data-test=expense-pool-notes]').text()).toContain('nonprofitTaxJ6.funding.expensePoolHint')
+  })
+
   it('adds a fund member chosen from the sources', async () => {
     api.fundingPools.mockResolvedValue({ draft, rows: [{ pool_kind: 'revenue', anchor: 'line:1', payload: { evidence: 'x' }, record_hash: 'h' }], after: null })
     const w = funding('pools')

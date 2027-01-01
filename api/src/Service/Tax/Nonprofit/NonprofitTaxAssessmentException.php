@@ -26,6 +26,8 @@ final class NonprofitTaxAssessmentException extends \RuntimeException
 
     public const MSG_CAPITAL_REVERSAL = 'Řízené storno čerpání z modulu fondů musí mít stejný právní titul, daňové zařazení i skupinu činnosti jako čerpání, které ruší. Rušené čerpání má stejnou částku i náklad jako storno. Upravte rozhodnutí storna nebo čerpání, aby se shodovala.';
 
+    private const MSG_UNLINKED_COST = 'Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování. Patří-li záporný řádek k nákladu, na který letos čerpáte, přidejte ho do fondu s tímto nákladem. Jinak založte fond nákladů jen ze záporných řádků téže činnosti a doložte, že na původní náklad letos nečerpáte.';
+
     public function __construct(
         public readonly string $errorCode,
         string $message,
@@ -38,10 +40,10 @@ final class NonprofitTaxAssessmentException extends \RuntimeException
         parent::__construct($message, 0, $previous);
     }
 
-    public static function unlinkedFundingCorrection(string $sourceId): self
+    public static function unlinkedFundingCorrection(string $sourceId, bool $expense): self
     {
-        return new self('nonprofit_tax_review_required',
-            'Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování. Přidejte vratku do fondu s původním řádkem.',
+        return new self('nonprofit_tax_review_required', $expense ? self::MSG_UNLINKED_COST
+            : 'Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování. Přidejte vratku do fondu s původním řádkem.',
             sourceId: $sourceId);
     }
 

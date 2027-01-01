@@ -960,7 +960,8 @@ final class J6AuthoritativeCalculator
             $anchor = $pool['anchor'] ?? null;
             $members = $pool['members'] ?? null;
             if (!is_string($anchor) || !is_array($members) || !array_is_list($members) || $members === []
-                || !in_array($anchor, $members, true) || !isset($catalog[$anchor]) || $catalog[$anchor]['amount_cents'] <= 0) $this->review('Financování vyžaduje jednoznačný původní kladný řádek a doložené členy včetně oprav.');
+                || !in_array($anchor, $members, true) || !isset($catalog[$anchor])
+                || ($catalog[$anchor]['amount_cents'] <= 0 && ($kind !== 'expense' || array_any($members, static fn (mixed $id): bool => !is_string($id) || ($catalog[$id]['amount_cents'] ?? 0) >= 0)))) $this->review('Financování vyžaduje jednoznačný původní kladný řádek a doložené členy včetně oprav.');
             $base = $catalog[$anchor];
             $total = $deductible = 0;
             foreach ($members as $id) {

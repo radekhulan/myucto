@@ -461,7 +461,7 @@ final readonly class J6FundingResolver
     private function declaredPools(): void
     {
         $rows = $this->store->stream("SELECT p.pool_kind,p.anchor,p.payload_json,a.member_count,a.source_count,a.anchor_count,
-                a.valid_anchor_count,a.unowned_count,a.eligible_count,a.current_count,a.activity_count,a.title_count,
+                a.valid_anchor_count,a.negative_count,a.unowned_count,a.eligible_count,a.current_count,a.activity_count,a.title_count,
                 a.amount_cents,a.deductible_cents
             FROM {funding_pools} p JOIN (
                 SELECT p.pool_kind,p.anchor,
@@ -470,6 +470,7 @@ final readonly class J6FundingResolver
                     COALESCE(SUM(m.member_id=p.anchor),0) AS anchor_count,
                     COALESCE(SUM(p.pool_kind='revenue' AND s.funding_owner=0),0) AS unowned_count,
                     COALESCE(SUM(m.member_id=p.anchor AND s.source_id IS NOT NULL AND s.amount_cents>0),0) AS valid_anchor_count,
+                    COALESCE(SUM(s.amount_cents<0),0) AS negative_count,
                     COALESCE(SUM(CASE WHEN p.pool_kind='expense' THEN s.kind='expense'
                         ELSE s.kind='revenue' AND s.title IN ('gift','public_operating_grant','public_investment_grant') END),0) AS eligible_count,
                     COALESCE(SUM(s.current_row=1 OR s.reference_current=1),0) AS current_count,
@@ -497,7 +498,8 @@ final readonly class J6FundingResolver
 
     /**
      * Složení fondu ze souhrnu jeho členů ({@see declaredPools()}): totéž pravidlo a tytéž chyby má výpočet i uložení
-     * fondu k období. Doložení fondu a shodu režimů ({@see assertPoolRegimes()}) kontroluje volající zvlášť.
+     * fondu k období. Kotvou je kladný řádek. Jen fond nákladů smí být složený ze samých záporných řádků: dokládá, že tyto opravy
+     * nepatří k nákladu, na který se letos čerpá. Doložení fondu a shodu režimů ({@see assertPoolRegimes()}) kontroluje volající zvlášť.
      *
      * @param array<string,mixed> $row
      */
@@ -505,7 +507,8 @@ final readonly class J6FundingResolver
     {
         $count = (int) $row['member_count'];
         if ((int) $row['unowned_count'] !== 0) NonprofitTaxRules::fundingSourceNotOwned();
-        if ($count === 0 || (int) $row['anchor_count'] !== 1 || (int) $row['valid_anchor_count'] !== 1) {
+        $correctionsOnly = $row['pool_kind'] === 'expense' && (int) $row['negative_count'] === $count;
+        if ($count === 0 || (int) $row['anchor_count'] !== 1 || ((int) $row['valid_anchor_count'] !== 1 && !$correctionsOnly)) {
             self::review('Financování vyžaduje jednoznačný původní kladný řádek a doložené členy včetně oprav.');
         }
         if ((int) $row['source_count'] !== $count || (int) $row['eligible_count'] !== $count) {
@@ -540,7 +543,7 @@ final readonly class J6FundingResolver
 
     /**
      * Každý výnos a náklad mimo zadané fondy je fond sám o sobě. Záporný řádek mezi nimi zastaví posouzení: program neví, který zdroj
-     * nebo náklad snižuje. Výjimku má jen řízené storno čerpání modulu fondů ({@see NonprofitTaxRules::capitalReversalSql()}); že je
+     * nebo náklad snižuje. U nákladu to doloží fond s původním nákladem, nebo fond jen z oprav ({@see assertPoolComposition()}). Výjimku má jen řízené storno čerpání modulu fondů ({@see NonprofitTaxRules::capitalReversalSql()}); že je
      * posouzené stejně jako stornované čerpání, hlídá {@see assertCapitalReversals()}.
      */
     private function implicitPools(): void
@@ -549,7 +552,10 @@ final readonly class J6FundingResolver
         $negative = $this->store->scalar("SELECT s.source_id FROM {sources} s LEFT JOIN {funding_members} m
             ON m.pool_kind=s.kind AND m.member_id=s.source_id
             WHERE s.current_row=1 AND m.member_id IS NULL AND " . NonprofitTaxRules::fundingCorrectionSql('s') . " ORDER BY s.source_id LIMIT 1");
-        if ($negative !== false) throw NonprofitTaxAssessmentException::unlinkedFundingCorrection((string) $negative);
+        if ($negative !== false) {
+            throw NonprofitTaxAssessmentException::unlinkedFundingCorrection((string) $negative,
+                $this->store->scalar('SELECT kind FROM {sources} WHERE source_id=?', [$negative]) === 'expense');
+        }
         $this->store->exec("INSERT INTO {resolved_pools}(pool_kind,anchor,amount_cents,deductible_cents,payload_json)
             SELECT s.kind,s.source_id,s.amount_cents,s.deductible_cents,'{}'
             FROM {sources} s LEFT JOIN {funding_members} m ON m.pool_kind=s.kind AND m.member_id=s.source_id

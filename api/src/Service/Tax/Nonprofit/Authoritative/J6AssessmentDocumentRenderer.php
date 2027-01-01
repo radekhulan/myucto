@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
 use MyInvoice\Service\Pdf\ReportPdfRendererBase;
+use MyInvoice\Service\Tax\Nonprofit\J6UnfundedCorrections;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -66,6 +67,7 @@ final class J6AssessmentDocumentRenderer extends ReportPdfRendererBase
                 ['Přičitatelná část nákladů', self::money($bridge['cost_addbacks_cents'])],
                 ['Výsledek klasifikačního posouzení', self::money($bridge['assessed_result_cents'])],
             ]],
+            ...J6UnfundedCorrections::table($payload['unfunded_corrections'] ?? []),
         ];
     }
 

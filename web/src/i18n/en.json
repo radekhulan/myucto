@@ -49421,6 +49421,7 @@
       "interest_gross_in_base": "Account {account}: the withheld tax (rows: {count}, {amount} in total) is subject to final withholding, but no interest in the period is. If the interest stayed in the tax base, it would be taxed twice: assess it under the same title and taxation method as the tax. A reversal of last year's interest is fine.",
       "funding_later_correction": "Account {account}: a funded cost has a credit note or a reversal posted after the end of this period (rows: {count}, {amount} in total). This assessment does not change. The correction belongs to the assessment and tax return of the period in which it is posted.",
       "funding_zero_overlap": "Account {account}: a drawdown on a partially deductible cost has a deductible part of CZK 0 (links: {count}, drawdowns {amount} in total). If the funds really cover only the non-deductible part of the cost, change nothing. Otherwise enter the deductible part in the Funding usage tab; without it the deductible cost or the result of the annual activity test may be wrong. The range shown applies to the link alone. The calculation also checks the other sources and corrections of the cost.",
+      "funding_unfunded_correction": "Account {account}: negative cost lines in pools that are not funded (lines: {count}, total {amount}). The assessment thereby states that the original cost is not funded this year. The program cannot verify this for lines without a link to the original document. If any of them belongs to a cost funded this year by a grant or gift, add it to the pool containing that cost and adjust the drawing, otherwise the tax base may be incorrect.",
       "zeroOverlapRange": "allowed deductible part 0 to {max}",
       "moreLinks": "More such links: {count}. You will find them all in the Funding usage tab.",
       "more": "More such rows: {count}. You will find them all in the source rows of account {account}."
@@ -49796,6 +49797,8 @@
       "linkSaved": "The use of funds is saved.",
       "membersUnchanged": "The fund members have not changed.",
       "memberAdded": "The row is added to the fund.",
+      "expensePoolHint": "The pool of a cost you are funding this year must contain all its corrections, and its anchor is the positive cost line. Put corrections of other costs in a separate pool: choose one of them as the anchor and add other negative lines of the same activity.",
+      "correctionsPoolWarning": "A pool of corrections only means that the original cost is not funded this year. The program cannot verify this for a correction posted manually or a credit note without a link to its invoice. If such a correction actually belongs to a cost funded this year by a grant or gift, the tax base will be incorrect. In the evidence, name the original cost and how it was paid.",
       "noPoolsHint": "Create a fund by choosing its anchor, documenting it and saving.",
       "noLinksHint": "Choose the revenue and the cost, enter the amount and the evidence.",
       "noMembers": "The fund has no further rows yet."

@@ -1339,6 +1339,16 @@ Je-li u částečně uznatelného nákladu zadaná 0, zdroj náklady krátí a m
 - Rozhoduje období, ve kterém je oprava zaúčtovaná. Dobropis stornovaný až v dalším období v tomto období platí a částku k čerpání snižuje; dobropis stornovaný ještě v tomtéž období ji nesnižuje.
 - Dobropis nebo storno zaúčtované až po konci období posouzení nemění. Náhled na ně jen upozorní, oprava patří do posouzení a přiznání období, ve kterém je zaúčtovaná.
 
+**Opravy nákladů, na které letos nečerpáte.** Jakmile posouzení čerpá z dotace nebo daru, musí být ve fondu nákladů každý záporný řádek nákladu, i když s čerpáním nesouvisí: dobropis k loňskému nákladu, ruční oprava, aktivace, rozpuštění rezervy nebo odklad. Náklad letošního roku můžete dát do fondu společně s jeho opravou. Ostatní opravy dejte do **fondu jen z oprav**:
+
+1. Vyberte **Fond nákladů** a jako kotvu jeden ze záporných řádků.
+2. Do doložení uveďte původní náklady a z čeho byly zaplacené. Fond tvrdí, že na ně letos nečerpáte.
+3. Uložte fond a v části **Členové** přidejte další záporné řádky téže činnosti. Pro každou činnost založte vlastní fond, kladný náklad do něj nepatří.
+
+Na fond jen z oprav čerpat nejde. Do základu daně vstupují opravy svou uznatelnou částí, nastavte ji podle původního nákladu. Příklad: dotace hradí letošní náklad 100 Kč a dorazil dobropis 30 Kč k loňskému nákladu, který byl celý uznaný a z dotace se neplatil. Dobropis ve fondu jen z oprav s uznatelnou částí −30 Kč zvýší základ daně o 30 Kč. Zaplatila-li loňský náklad celý dotace, je uznatelná část dobropisu 0 Kč a základ se nezmění.
+
+Navázaný dobropis nebo storno letošního nákladu, na který čerpáte, potvrzení ve fondu jen z oprav odmítne. U opravy bez vazby (ruční zápis, dobropis bez původní faktury) program nepozná, ke kterému nákladu patří. Patří-li ve skutečnosti k nákladu hrazenému letos z dotace nebo daru, vyjde základ daně nesprávně, nižší i vyšší. Náhled proto vypíše všechny řádky fondů jen z oprav a také opravy bez vazby ve fondech s nákladem, na který se nečerpá. Stejný seznam je v PDF a XLSX posouzení v části **Opravy bez čerpání**. Před potvrzením ho projděte.
+
 Roční test zohledňuje také financování z daru, který se podle výsledku činnosti stane příjmem mimo předmět daně. Navazující činnosti se vyhodnocují podle vazeb financování a podle čerpání fondu na náklad. Kruhová závislost je přípustná jen při prokázání jediného konzistentního výsledku pro všechny činnosti kruhu; činnosti závislé na kruhu se vyhodnotí po něm. Více možných výsledků, chybějící podklady nebo více než deset podmíněných zdrojových kohort v jednom kruhu vyžaduje samostatné posouzení.
 
 Automatická metodika pokrývá účetní období zcela uvnitř let 2024 až 2026. Pro jiné období použijte **Doložené ruční posouzení**. Uveďte právní podklad a jeho účinnost pro celé období, doložte postavení poplatníka a konečný režim každého řádku. U příjmů určete také způsob zdanění. U nákladů zadejte uznatelnou část před zvláštním vyloučením financovaných nákladů; aplikace průkazný překryv odečte právě jednou. Roční test činností se v této variantě neprovádí. Jde o uživatelem doložený podklad bez automatického ověření daňového režimu, což výslovně uvádějí i exporty. Kontroly účetních zdrojů, financování, volby osvobození darů a aktuálnosti potvrzení zůstávají povinné.

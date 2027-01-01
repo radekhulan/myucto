@@ -47,6 +47,10 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
     private int $grant;
     private array $previewTokens = [];
     private ?int $allocationKey = null;
+    /** @var array<int,int> uznatelná část nákladu, jinak je uznaný celý */
+    private array $deductible = [];
+    /** @var array<int,int> uznatelná část čerpání na částečně uznaný náklad */
+    private array $overlap = [];
     /** @var list<int> fond výnosů se stornem výnosu, první člen je kotva */
     private array $revenuePool = [];
 
@@ -103,6 +107,169 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
     {
         return ['příklad 3, navázaný' => [true, 7000, 1000], 'příklad 4, navázaný' => [true, 6000, 990],
             'příklad 3, nenavázaný' => [false, 7000, 1000], 'příklad 4, nenavázaný' => [false, 6000, 990]];
+    }
+
+    /**
+     * Dotace hradí letošní náklad 100 celý a vedle něj je oprava jiného nákladu (ostatní zdanitelný výsledek 1 000). Bez fondu
+     * ji program odmítne, ve fondu jen z oprav vstoupí do základu svou uznatelnou částí.
+     */
+    #[DataProvider('correctionPools')]
+    public function testCorrectionPoolReachesReturn(string $origin, int $amount, int $deductible, int $base, bool $linked): void
+    {
+        $cost = $this->post('518', '100.00');
+        if ($origin === 'prior') $this->previousPeriod();
+        $invoice = $this->purchase();
+        if ($origin !== 'manual') $original = $this->post('518', '100.00', $origin === 'prior' ? '2025-06-01' : '2025-08-01', $invoice);
+        $credit = $this->post('518', '-' . number_format($amount / 100, 2, '.', ''), source: $origin === 'manual' ? null : $this->purchase($invoice));
+        $this->deductible = [$credit => -$deductible];
+
+        [$status, $refused] = $this->confirm([$cost => 10000], refused: true);
+        self::assertSame([422, 'nonprofit_tax_review_required', 'line:' . $credit], [$status, $refused['error']['code'], $refused['error']['source_id']]);
+        self::assertStringContainsString('fond nákladů jen ze záporných řádků', $refused['error']['message']);
+
+        $outcome = $this->confirm([$cost => 10000], [[$credit]]);
+        $this->assertOutcome(null, $outcome);
+        self::assertEquals($base, $this->base200());
+        $listed = [['funding_unfunded_correction', 1, -$amount, [['source_id' => 'line:' . $credit, 'amount_cents' => -$amount]]]];
+        self::assertSame($listed, $this->warnings($outcome));
+        self::assertSame([[$this->documentLabel($credit), 'Synthetic corrected cost', '518', '2025-08-01', bcdiv((string) -$amount, '100', 2), bcdiv((string) -$deductible, '100', 2), 'Jen z oprav']], $this->documentRows($outcome[1]['assessment_id']));
+
+        // Fond s nehrazeným nákladem dá týž základ a vypíše opravu, jen když ji k původnímu nákladu nic neváže.
+        $other = $origin === 'current' ? $original : $this->post('518', '50.00');
+        $outcome = $this->confirm([$cost => 10000], [[$other, $credit]]);
+        $this->assertOutcome(null, $outcome);
+        self::assertEquals($base - ($origin === 'current' ? 0 : 50), $this->base200());
+        self::assertSame($linked ? [] : $listed, $this->warnings($outcome));
+        self::assertSame($linked ? [] : ['S nákladem bez čerpání'], array_column($this->documentRows($outcome[1]['assessment_id']), 6));
+    }
+
+    public static function correctionPools(): array
+    {
+        return ['1: loni uznaný' => ['prior', 3000, 3000, 1030, true], '2 a 5: loni neuznaný nebo z dotace' => ['prior', 3000, 0, 1000, true],
+            '6: loni zčásti z dotace' => ['prior', 2000, 800, 1008, true], '4b: letošní nehrazený' => ['current', 3000, 3000, 930, true],
+            '8 a 9: bez vazby' => ['manual', 3000, 3000, 1030, false]];
+    }
+
+    /** Příklad 10: fond oprav nechá čerpat na částečně uznaný náklad celých 70 a oprava loňského nákladu zvýší základ. */
+    public function testCorrectionPoolKeepsDrawdownOfPartlyDeductibleCost(): void
+    {
+        $cost = $this->post('518', '100.00');
+        $credit = $this->post('518', '-30.00');
+        $this->deductible = [$cost => 6000];
+        $this->overlap = [$cost => 5000];
+        $this->assertOutcome(null, $this->confirm([$cost => 7000], [[$credit]]));
+        self::assertEquals(1020, $this->base200());
+    }
+
+    /** Příklad 12d: oprava bez vazby patřící k hrazenému nákladu. Program to nepozná, náhled i doklad ji proto musí vypsat. */
+    public function testUnlinkedCorrectionOfFundedCostIsListed(): void
+    {
+        $this->grant = $this->post('602', '500.00');
+        $this->post('602', '-100.00');
+        $cost = $this->post('518', '1000.00');
+        $credit = $this->post('518', '-500.00');
+        $this->deductible = [$cost => 60000, $credit => -30000];
+        $this->overlap = [$cost => 0];
+        $outcome = $this->confirm([$cost => 40000], [[$credit]]);
+        $this->assertOutcome(null, $outcome);
+        // Zdanitelné výnosy 1 000 + 100 − 100.
+        self::assertEquals(700, $this->base200());
+        self::assertSame([['funding_unfunded_correction', 1, -50000, [['source_id' => 'line:' . $credit, 'amount_cents' => -50000]]]], array_slice($this->warnings($outcome), 1));
+        self::assertCount(1, $this->documentRows($outcome[1]['assessment_id']));
+    }
+
+    /** Příklad 4c: oprava, kterou vazba prokazuje u hrazeného nákladu, do fondu oprav nepatří. */
+    public function testLinkedCorrectionOfFundedCostIsRefusedInCorrectionPool(): void
+    {
+        $invoice = $this->purchase();
+        $cost = $this->post('518', '100.00', source: $invoice);
+        $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
+        $outcome = $this->confirm([$cost => 7000], [[$credit]]);
+        $this->assertOutcome(self::NOT_POOLED, $outcome);
+        self::assertSame(['line:' . $cost, ['line:' . $credit]], [$outcome[1]['error']['source_id'], $outcome[1]['error']['missing_source_ids']]);
+        $this->assertOutcome(null, $this->confirm([$cost => 7000], [[$cost, $credit]]));
+    }
+
+    /** Fond oprav jedné činnosti pojme libovolně řádků z více účtů; každá činnost má svůj. */
+    public function testCorrectionPoolHoldsOneActivity(): void
+    {
+        $second = $this->activityKind('ACT2');
+        $this->account('501', 'expense');
+        $cost = $this->post('518', '100.00');
+        [$first, $material] = [$this->post('518', '-30.00'), $this->post('501', '-20.00')];
+        [$other] = $this->postLines([['518', '-10.00', ['kind' => $second]]]);
+
+        [$status, $refused] = $this->confirm([$cost => 10000], [[$first, $material, $other]], [$second], refused: true);
+        self::assertSame([422, 'nonprofit_tax_review_required'], [$status, $refused['error']['code']]);
+        $outcome = $this->confirm([$cost => 10000], [[$first, $material], [$other]], [$second]);
+        $this->assertOutcome(null, $outcome);
+        self::assertEquals(1060, $this->base200());
+        self::assertSame([['501', 1, -2000], ['518', 2, -4000]], array_map(static fn (array $w): array => [$w['account_code'], $w['count'], $w['amount_cents']], $outcome[2]['warnings']));
+    }
+
+    /** Záporná kotva je přípustná jen ve fondu samých oprav nákladů a čerpat na něj nejde. */
+    public function testNegativeAnchorNeedsPoolOfCorrectionsOnly(): void
+    {
+        $cost = $this->post('518', '100.00');
+        $credit = $this->post('518', '-30.00');
+        $other = $this->post('518', '50.00');
+        [$status, $refused] = $this->confirm([$cost => 7000], [[$credit, $other]], refused: true);
+        self::assertSame([422, 'nonprofit_tax_review_required'], [$status, $refused['error']['code']]);
+        self::assertStringContainsString('jednoznačný původní kladný řádek', $refused['error']['message']);
+
+        [$status, $refused] = $this->confirm([$cost => 7000, $credit => 1000], [[$credit]], refused: true);
+        self::assertSame(422, $status);
+        self::assertStringContainsString('kladný doložený příjem a náklad', $refused['error']['message']);
+
+        $refund = $this->post('602', '-10.00');
+        $this->revenuePool = [$refund];
+        [$status, $refused] = $this->confirm([$cost => 7000], [[$credit]], refused: true);
+        self::assertSame([422, 'nonprofit_tax_review_required'], [$status, $refused['error']['code']]);
+        self::assertStringContainsString('jednoznačný původní kladný řádek', $refused['error']['message']);
+        // Vrácený výnos mimo fond dál odkazuje na fond s původním řádkem, fond oprav se ho netýká.
+        $this->revenuePool = [];
+        $this->grant = $refund;
+        [$status, $refused] = $this->confirm([], [[$credit]], refused: true);
+        self::assertSame([422, 'line:' . $refund], [$status, $refused['error']['source_id']]);
+        self::assertStringContainsString('Přidejte vratku do fondu s původním řádkem', $refused['error']['message']);
+    }
+
+    /** Bez čerpání posouzení o opravách nic netvrdí, náhled ani doklad je nevypisují. */
+    public function testCorrectionPoolWithoutDrawdownIsNotListed(): void
+    {
+        $credit = $this->post('518', '-30.00');
+        $outcome = $this->confirm([], [[$credit]]);
+        $this->assertOutcome(null, $outcome);
+        self::assertSame([[], []], [$this->warnings($outcome), $this->documentRows($outcome[1]['assessment_id'])]);
+    }
+
+    private function base200(): float
+    {
+        [$status, $return] = $this->http('GET', '/api/tax-return/po/2026');
+        self::assertSame(200, $status, json_encode($return, JSON_UNESCAPED_UNICODE));
+        return (float) array_column($return['computed']['lines'], 'value', 'line')[200];
+    }
+
+    private function warnings(array $outcome): array
+    {
+        return array_map(static fn (array $w): array => [$w['code'], $w['count'], $w['amount_cents'], $w['rows']], $outcome[2]['warnings']);
+    }
+
+    /** Doklad řádku tak, jak ho uvidí uživatel: číslo dokladu, partner a popis zápisu, nikdy interní klíč řádku. */
+    private function documentLabel(int $line): string
+    {
+        $row = $this->property('container')->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext::class)->forLines($this->supplier, ['line:' . $line])['line:' . $line];
+        self::assertSame('Synthetic entry', $row['description']);
+        return implode(' · ', array_filter([$row['document_no'], $row['partner'], $row['description']]));
+    }
+
+    /** Výpis oprav v dokladu posouzení (bez poznámky), jak ho dostane PDF i XLSX. */
+    private function documentRows(int $assessment): array
+    {
+        $container = $this->property('container');
+        $payload = $container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentReadService::class)->documentSummary($this->supplier, $this->period, $assessment);
+        $tables = $container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentDocumentRenderer::class)->tables($payload);
+        return array_map(static fn (array $row): array => array_slice($row, 0, 7), $tables['Opravy bez čerpání'][1] ?? []);
     }
 
     /** Čistý fond 170 s cizím nákladem 100 nesmí na fakturu pustit víc než 70. */
@@ -1084,7 +1251,7 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
      * @param list<int> $kinds další druhy činnosti
      * @return array{0:int, 1:array<string,mixed>, 2:array<string,mixed>} stav a tělo potvrzení, náhled
      */
-    private function confirm(array $funding, array $pools = [], array $kinds = []): array
+    private function confirm(array $funding, array $pools = [], array $kinds = [], bool $refused = false): array
     {
         $profile = ['kind' => 'narrow_vpp', 'evidence' => 'Synthetic statutes'];
         [$status, $body] = $this->http('POST', $this->base() . '/draft', ['profile' => $profile]);
@@ -1103,7 +1270,7 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $patch('activities', array_map(static fn (int $kind): array => ['activity_kind_id' => (string) $kind, 'payload' => ['evidence' => 'Synthetic activity']],
             [$this->property('kind'), ...$kinds]));
         $patch('decisions', array_map(fn (array $row): array => ['source_id' => $row['id'], 'payload' => match (true) {
-            $row['kind'] === 'expense' => ['title' => 'cost', 'evidence' => 'Synthetic cost', 'legal_basis' => 'zdp_24_1', 'deductible_cents' => $row['amount_cents']],
+            $row['kind'] === 'expense' => ['title' => 'cost', 'evidence' => 'Synthetic cost', 'legal_basis' => 'zdp_24_1', 'deductible_cents' => $this->deductible[(int) substr($row['id'], 5)] ?? $row['amount_cents']],
             in_array($row['id'], array_map(static fn (int $id): string => 'line:' . $id, [$this->grant, ...$this->revenuePool]), true) => ['title' => 'public_operating_grant', 'evidence' => 'Synthetic grant', 'facts' => ['public_budget' => true]],
             default => ['title' => 'rent', 'evidence' => 'Synthetic lease'],
         }], $source['rows']));
@@ -1117,9 +1284,10 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         }
         $links = [];
         foreach ($funding as $cost => $cents) $links[] = ['source_id' => 'line:' . $this->grant, 'cost_id' => 'line:' . $cost,
-            'payload' => ['amount_cents' => $cents, 'evidence' => 'Synthetic grant use']];
+            'payload' => ['amount_cents' => $cents, 'evidence' => 'Synthetic grant use'] + (isset($this->overlap[$cost]) ? ['deductible_funded_cents' => $this->overlap[$cost]] : [])];
         $patch('funding-links', $links);
         [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $revision]);
+        if ($refused) return [$status, $preview];
         self::assertSame(200, $status, json_encode($preview, JSON_UNESCAPED_UNICODE));
         $this->previewTokens[] = $preview['preview_token'];
         return [...$this->http('POST', $path . '/confirm', ['expected_revision' => $revision, 'expected_assessment_id' => $this->current(),

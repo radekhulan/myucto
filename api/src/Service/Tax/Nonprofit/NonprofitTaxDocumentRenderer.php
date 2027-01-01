@@ -100,6 +100,7 @@ final class NonprofitTaxDocumentRenderer extends ReportPdfRendererBase
             'Důkazy' => [['Předmět', 'Podklad', 'Právní důvod / skutečnost', 'Původ'], $evidence],
             'Vazby financování' => [['Zdroj', 'Náklad', 'Čerpání Kč', 'Podklad', 'Doložený uznatelný překryv Kč'], $funding],
             'Čerpání zdrojů' => [['Zdroj', 'Členové', 'Čistý zdroj Kč', 'Dřívější čerpání Kč', 'Čerpání období Kč', 'Zůstatek Kč'], $usage],
+            ...J6UnfundedCorrections::table($payload['unfunded_corrections'] ?? []),
             'Oddělené úpravy' => [['Zdroj', 'Doložená částka Kč', 'Podklad', 'Právní důvod', 'Vztah k výsledku'], $external],
         ];
     }

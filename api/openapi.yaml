@@ -4019,8 +4019,8 @@ paths:
       tags:
       - Accounting
       summary: Souhrn revize daňového posouzení PDF
-      description: Omezený souhrn klasifikačního mostu konkrétní revize s označením aktuálnosti. Úplné podklady obsahuje
-        NDJSON export.
+      description: Omezený souhrn klasifikačního mostu konkrétní revize s označením aktuálnosti a výpisem oprav
+        nákladů ve fondech, na které se nečerpá. Úplné podklady obsahuje NDJSON export.
       parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
       - name: assessmentId
@@ -4044,8 +4044,8 @@ paths:
       tags:
       - Accounting
       summary: Souhrn revize daňového posouzení XLSX
-      description: Omezený souhrn klasifikačního mostu konkrétní revize s označením aktuálnosti. Úplné podklady obsahuje
-        NDJSON export.
+      description: Omezený souhrn klasifikačního mostu konkrétní revize s označením aktuálnosti a výpisem oprav
+        nákladů ve fondech, na které se nečerpá. Úplné podklady obsahuje NDJSON export.
       parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
       - name: assessmentId
@@ -51550,6 +51550,7 @@ components:
             type: object
         funding_costs:
           type: array
+          description: Fondy nákladů. Kotvou je kladný řádek. Fond složený jen ze záporných řádků jedné činnosti má kotvou jeden z nich a dokládá, že na jejich původní náklady se v období nečerpá; čerpat na něj nejde.
           items:
             type: object
         method:
