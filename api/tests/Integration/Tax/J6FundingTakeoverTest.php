@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Tax;
 
+use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Middleware\AuthMiddleware;
@@ -677,7 +678,10 @@ final class J6FundingTakeoverTest extends TestCase
         $source = (string) $this->pdo->query('SELECT DATABASE()')->fetchColumn();
         $schema = 'myucto_j6_takeover_' . bin2hex(random_bytes(5)) . '_test';
         $environment = [getenv('MYINVOICE_DB_NAME'), $_ENV['MYINVOICE_DB_NAME'] ?? null, $_SERVER['MYINVOICE_DB_NAME'] ?? null];
-        $cloner = new DatabaseCloner($this->pdo);
+        // Kopírování přepíná spojení na novou databázi, sdílené spojení testů proto použít nesmí.
+        $config = $this->property('container')->get(Config::class);
+        $server = new PDO('mysql:host=' . $config->get('db.host') . ';port=' . $config->get('db.port', 3306) . ';charset=utf8mb4', $config->get('db.user'), $config->get('db.pass', ''), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $cloner = new DatabaseCloner($server);
         $original = [$this->fixture, $this->pdo];
         $writer = null;
         try {
@@ -722,7 +726,7 @@ final class J6FundingTakeoverTest extends TestCase
                 else $values['MYINVOICE_DB_NAME'] = $environment[$index];
             }
             unset($values);
-            DatabaseCloner::dropDatabase($this->pdo, $schema);
+            DatabaseCloner::dropDatabase($server, $schema);
         }
     }
 
