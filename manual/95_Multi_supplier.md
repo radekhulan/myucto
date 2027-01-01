@@ -220,7 +220,7 @@ dodavatele, takže odpovědi klientů jdou rovnou na firemní poštu. Vlastní l
 
 1. Otevřete `Firma → Branding` (položka je v menu hned za AI nastavením).
 2. Zapněte **Použít vlastní branding** (výchozí je vypnuto = MyÚčto branding).
-3. Nahrajte **Logo** (PNG, JPG nebo SVG, nejvýše 1 MiB, ideálně do 200 KiB). Logo vyměníte tlačítkem **Nahradit logo**, odstraníte tlačítkem **Odebrat**.
+3. Nahrajte **Logo** (PNG, JPG nebo SVG, nejvýše 1 MiB, ideálně do 200 KiB). Logo vyměníte tlačítkem **Nahradit logo**, odstraníte tlačítkem **Odebrat**. Obsahuje-li logo už název firmy, vypněte **Zobrazit i název firmy vedle loga (v e-mailu)**.
 4. Zvolte **Akcent barvu** (hex `#RRGGBB`, color picker nebo textové pole; odkaz **↺ default** vrací výchozí).
 5. Zkontrolujte živý náhled e-mailu (přepínač jazyka **CS / EN**, tlačítko **↻** pro ruční obnovení).
 6. Pokud doklady tisknete černobíle, zapněte **Úsporná černobílá faktura (nestandardní vzhled)**. PDF faktury a výkazu pak
@@ -597,11 +597,12 @@ ručně, viz [Číslo dokladu - ruční zadání](15_Faktura_editor.md#cislo-dok
 |---|---|
 | **Použít vlastní branding** | Přepínač vpravo nahoře (výchozí vypnuto = MyÚčto branding). Pokud je zapnutý, hlavička e-mailů i PDF se sestaví z polí níže. |
 | **Logo** | Nahrání PNG / JPG / SVG (nejvýše 1 MiB, ideálně do 200 KiB). Pro raster je ideální výška 240 px (v e-mailu se zobrazí jako 48 px pro 5× retinu). SVG: originál se uloží pro PDF (vektor = ostré v libovolném zoomu), pro e-mail se na serveru převede na průhledné PNG (Outlook a Gmail SVG odstraňují), primárně přes PHP rozšíření `Imagick` (Windows i Linux), záložně přes nástroj `rsvg-convert` (`librsvg2-bin`). Logo se v e-mailu připojí jako CID inline obrázek, takže se zobrazí bez výzvy „Display images" v Gmailu a Outlooku. |
+| **Zobrazit i název firmy vedle loga (v e-mailu)** | Výchozí zapnuto. Vypněte, pokud logo název firmy už obsahuje; v hlavičce e-mailu pak zůstane jen logo a případný podtitulek. Bez nahraného loga se název zobrazí vždy. Název v patičce e-mailu a v PDF volba nemění. |
 | **Akcent barva** | Hex `#RRGGBB`: akcentová barva celého e-mailu (částky, tlačítka, odkazy, náhradní „M" box) i PDF faktury (linka pod hlavičkou, hlavička tabulky položek, řádky „Celkem" a „K úhradě", popisky, QR a banky, nadpis a odkaz výkazu víceprací). Uplatní se jen při zapnutém brandingu; jinak výchozí `#3B2D83` (fialová MyÚčto). Sémantické barvy (dobropis červená, zelené „Schválit" a „Uhrazeno", oranžová „po splatnosti") zůstávají. Color picker, textové pole a odkaz **↺ default**. |
 | **Úsporná černobílá faktura (nestandardní vzhled)** | Výchozí vypnuto. Zapnutá volba připojí k PDF faktury a výkazu černobílý stylopis místo akcent barvy: bez plných ploch, černý text, tenké čáry, dobropis a storno rozlišené textem. Platí pro koncepty a nově vytvořená PDF, nezávisle na přepínači brandingu. Logo zůstává, jak je nahrané. |
 
 V hlavičce se pak vykreslí logo vlevo (místo fialového „M" boxu, `max-height: 48px`), **název** dodavatele
-(zobrazované jméno, záložně název firmy) a **podtitulek** (tagline dodavatele, pokud je vyplněn).
+(zobrazované jméno, záložně název firmy; u nahraného loga jde vypnout) a **podtitulek** (tagline dodavatele, pokud je vyplněn).
 
 **Živý náhled.** Pod nastavením je iframe se zkušebním e-mailem (faktura `2026005` s boxem „K úhradě" a tlačítkem
 „Zobrazit fakturu", obojí obarvené akcent barvou). Tlačítka **CS / EN** přepínají jazyk náhledu. Po každé změně
@@ -614,6 +615,7 @@ firemní identitu, jen drobně označuje použitou platformu.
 **Snapshot a live branding.** Fakturační údaje (název firmy, adresa, kontakt) se v e-mailu berou ze snapshotu
 zachyceného při vystavení faktury (neměnné, kvůli auditu). Naopak branding (logo, barva, přepínač) se vždy bere
 live z aktuálního stavu dodavatele; pokud změníte logo, projeví se okamžitě i v e-mailech ke starým fakturám.
+Faktura vystavená s brandingovým profilem si drží branding profilu z doby vystavení, včetně volby názvu vedle loga. Pozdější změna profilu se v e-mailech k ní neprojeví.
 
 > [!WARNING]
 > Na hostu bez Imagick i `rsvg-convert` nahrání SVG selže s hláškou „SVG konverze není dostupná". Nainstalujte

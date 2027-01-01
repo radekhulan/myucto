@@ -171,7 +171,7 @@ final class EmailBrandingAction
         $stmt = $this->db->pdo()->prepare(
             'SELECT s.company_name, s.display_name, s.tagline, s.street, s.city, s.zip,
                     s.email, s.phone, s.web,
-                    s.email_branding_enabled, s.email_accent_color, s.logo_path,
+                    s.email_branding_enabled, s.email_accent_color, s.email_logo_show_name, s.logo_path,
                     co.name_cs AS country
                FROM supplier s
           LEFT JOIN countries co ON co.id = s.country_id
@@ -194,6 +194,7 @@ final class EmailBrandingAction
             'web'                    => $row['web'] ?: null,
             'email_branding_enabled' => (bool) $row['email_branding_enabled'],
             'email_accent_color'     => (string) ($row['email_accent_color'] ?: '#3B2D83'),
+            'email_logo_show_name'   => (bool) $row['email_logo_show_name'],
             'logo_path'              => $row['logo_path'] ?: null,
             'email_footer'           => null,
         ];
@@ -201,7 +202,8 @@ final class EmailBrandingAction
         if ($brandingProfileId !== null) {
             $profileStmt = $this->db->pdo()->prepare(
                 'SELECT bp.display_name, bp.tagline, bp.email, bp.phone, bp.web, bp.email_footer, bp.logo_path,
-                        bp.accent_color, bp.branding_enabled, bp.pdf_logo_show_name
+                        bp.accent_color, bp.branding_enabled, bp.pdf_logo_show_name,
+                        bp.email_logo_show_name
                    FROM branding_profiles bp
                    JOIN supplier s ON s.id = bp.supplier_id AND s.branding_profiles_enabled = 1
                   WHERE bp.id = ? AND bp.supplier_id = ? AND bp.is_active = 1'
@@ -219,6 +221,7 @@ final class EmailBrandingAction
             $supplier['email_branding_enabled'] = (bool) $profile['branding_enabled'];
             $supplier['email_accent_color'] = (string) $profile['accent_color'];
             $supplier['pdf_logo_show_name'] = (bool) $profile['pdf_logo_show_name'];
+            $supplier['email_logo_show_name'] = (bool) $profile['email_logo_show_name'];
         }
         $supplier['accent_soft'] = \MyInvoice\Service\Branding\AccentColor::emailBackground(
             $supplier['email_branding_enabled'],

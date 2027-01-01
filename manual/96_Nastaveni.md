@@ -574,7 +574,7 @@ Brandingové profily jsou volitelný modul, který se zapíná na stránce `Firm
 používají původní údaje a branding dodavatele (viz [§ 95.7](95_Multi_supplier.md#957-krok-za-krokem-branding-e-mailu-a-pdf)).
 
 1. Otevřete `Firma → Branding` a v sekci **Brandingové profily** zapněte **Používat brandingové profily**.
-2. Vytvořte profil pro obchodní značku: logo, zobrazovaný název, slogan, barvu, kontaktní údaje a patičku e-mailu. Přepínač **Používat vlastní branding v e-mailech a PDF** v profilu řídí zobrazení jeho loga a barev v e-mailech i PDF.
+2. Vytvořte profil pro obchodní značku: logo, zobrazovaný název, slogan, barvu, kontaktní údaje a patičku e-mailu. Přepínač **Používat vlastní branding v e-mailech a PDF** v profilu řídí zobrazení jeho loga a barev v e-mailech i PDF. Název vedle loga se zapíná zvlášť pro PDF a zvlášť pro e-maily.
 3. Profilu můžete přiřadit **e-mailový profil odesílatele** (SMTP účet, adresa odesílatele, Reply-To, podepisování). Není-li vybrán, použije se výchozí e-mailový profil dodavatele.
 4. Označte jeden profil jako výchozí (není povinný) a/nebo ho přiřaďte zákazníkovi. Zpět se vrátíte tlačítkem **Nastavit jako výchozí** u **Výchozí identity dodavatele**. Už založené koncepty si ponechají profil, který mají vybraný.
 5. Zkontrolujte **Náhled e-mailu** (logo, barva, zobrazovaný název, kontakty, patička; přepínač české a anglické varianty).

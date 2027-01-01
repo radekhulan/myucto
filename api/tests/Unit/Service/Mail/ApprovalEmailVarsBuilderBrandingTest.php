@@ -31,6 +31,7 @@ final class ApprovalEmailVarsBuilderBrandingTest extends TestCase
                 branding_profiles_enabled INTEGER NOT NULL,
                 email_branding_enabled INTEGER NOT NULL,
                 email_accent_color TEXT NULL,
+                email_logo_show_name INTEGER NOT NULL DEFAULT 1,
                 work_report_display_options TEXT NULL,
                 default_vat_rate_id INTEGER NULL,
                 logo_path TEXT NULL

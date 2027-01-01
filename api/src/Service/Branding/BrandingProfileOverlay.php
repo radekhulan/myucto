@@ -20,6 +20,7 @@ final class BrandingProfileOverlay
         $supplier['email_branding_enabled'] = (bool) ($profile['branding_enabled'] ?? true);
         $supplier['email_accent_color'] = (string) ($profile['accent_color'] ?: '#3B2D83');
         $supplier['pdf_logo_show_name'] = (bool) ($profile['pdf_logo_show_name'] ?? true);
+        $supplier['email_logo_show_name'] = (bool) ($profile['email_logo_show_name'] ?? true);
         return $supplier;
     }
 }

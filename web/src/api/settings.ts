@@ -335,6 +335,7 @@ export interface Supplier {
   email_branding_enabled: boolean
   email_accent_color: string  // #RRGGBB
   pdf_logo_show_name: boolean // vedle loga v PDF zobrazit i název firmy (migrace 0058)
+  email_logo_show_name: boolean // vedle loga v hlavičce e-mailů zobrazit i název firmy
   invoice_pdf_monochrome?: boolean // úsporná černobílá faktura (migrace 2033)
   branding_profiles_enabled: boolean
   has_email_logo?: boolean    // server flag (existence storage/supplier-logos/sup-{id}.png)
@@ -534,6 +535,7 @@ export interface BrandingProfile {
   accent_color: string
   branding_enabled: boolean
   pdf_logo_show_name: boolean
+  email_logo_show_name: boolean
   is_active: boolean
   is_default: boolean
 }
@@ -562,6 +564,7 @@ export interface OperationalBrandingSettings {
   email_branding_enabled: boolean
   email_accent_color: string
   pdf_logo_show_name: boolean
+  email_logo_show_name: boolean
   invoice_pdf_monochrome?: boolean
   invoice_pdf_show_issued_by?: boolean
   invoice_pdf_show_line_discount?: boolean

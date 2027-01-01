@@ -1075,7 +1075,7 @@ final class RbacHttpRoleMatrixTest extends TestCase
         $stmt = $this->db->pdo()->prepare('SELECT invoice_pdf_compact_items, invoice_pdf_compact_header, invoice_pdf_show_issued_by,
             invoice_pdf_show_line_discount, invoice_pdf_show_base_qty, invoice_pdf_bank_in_footer, invoice_pdf_bank_always,
             invoice_pdf_payment_breakdown,
-            invoice_pdf_show_item_code, invoice_pdf_show_ean, invoice_pdf_show_unit_price_with_vat, invoice_pdf_hide_item_with_vat,
+            invoice_pdf_show_item_code, invoice_pdf_show_ean, invoice_pdf_show_unit_price_with_vat, invoice_pdf_hide_item_with_vat, email_logo_show_name,
             work_report_display_options FROM supplier WHERE id = ?');
         $stmt->execute([$supplierId]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);

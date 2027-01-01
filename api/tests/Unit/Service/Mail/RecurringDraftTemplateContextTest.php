@@ -108,8 +108,8 @@ final class RecurringDraftTemplateContextTest extends TestCase
     {
         $pdo = new PDO('sqlite::memory:');
         $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        $pdo->exec('CREATE TABLE supplier (id INTEGER PRIMARY KEY, company_name TEXT, display_name TEXT, tagline TEXT, street TEXT, city TEXT, zip TEXT, email TEXT, phone TEXT, web TEXT, email_branding_enabled INTEGER, email_accent_color TEXT, logo_path TEXT, branding_profiles_enabled INTEGER DEFAULT 0, default_branding_profile_id INTEGER, country_id INTEGER)');
-        $pdo->exec('CREATE TABLE branding_profiles (id INTEGER PRIMARY KEY, supplier_id INTEGER, display_name TEXT, tagline TEXT, email TEXT, phone TEXT, web TEXT, branding_enabled INTEGER, accent_color TEXT, logo_path TEXT, is_active INTEGER)');
+        $pdo->exec('CREATE TABLE supplier (id INTEGER PRIMARY KEY, company_name TEXT, display_name TEXT, tagline TEXT, street TEXT, city TEXT, zip TEXT, email TEXT, phone TEXT, web TEXT, email_branding_enabled INTEGER, email_accent_color TEXT, email_logo_show_name INTEGER NOT NULL DEFAULT 1, logo_path TEXT, branding_profiles_enabled INTEGER DEFAULT 0, default_branding_profile_id INTEGER, country_id INTEGER)');
+        $pdo->exec('CREATE TABLE branding_profiles (id INTEGER PRIMARY KEY, supplier_id INTEGER, display_name TEXT, tagline TEXT, email TEXT, phone TEXT, web TEXT, branding_enabled INTEGER, accent_color TEXT, email_logo_show_name INTEGER NOT NULL DEFAULT 1, logo_path TEXT, is_active INTEGER)');
         $pdo->exec('CREATE TABLE countries (id INTEGER PRIMARY KEY, name_cs TEXT)');
         $pdo->exec('CREATE TABLE work_reports (id INTEGER PRIMARY KEY, invoice_id INTEGER)');
         $pdo->exec('CREATE TABLE work_report_items (id INTEGER PRIMARY KEY, work_report_id INTEGER)');

@@ -531,6 +531,7 @@ final class WorkReportLinkService
                     COALESCE(bp.web, s.web) AS web, s.ic, s.dic, s.is_vat_payer,
                     COALESCE(bp.branding_enabled, s.email_branding_enabled) AS email_branding_enabled,
                     COALESCE(bp.accent_color, s.email_accent_color) AS email_accent_color,
+                    COALESCE(bp.email_logo_show_name, s.email_logo_show_name) AS email_logo_show_name,
                     COALESCE(bp.logo_path, s.logo_path) AS logo_path, bp.id AS branding_profile_id,
                     co.name_cs AS country
                FROM supplier s

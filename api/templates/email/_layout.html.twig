@@ -15,6 +15,10 @@
    Tělové šablony ji používají pro pozadí boxu s částkou (stejně jako {{ accent }}). #}
 {% set accent_soft = (branded and supplier.accent_soft) ? supplier.accent_soft : '#F4F2FB' %}
 {% set has_logo = (branded and supplier.logo_path) %}
+{# Název vedle loga lze vypnout (email_logo_show_name), ale jen když se logo opravdu
+   zobrazí: rozměry chybí, pokud soubor loga neexistuje. Operátor ??, ne filtr default,
+   který by za chybějící hodnotu považoval i false. #}
+{% set hide_name = (has_logo and supplier.logo_display_width and not (supplier.email_logo_show_name ?? true)) %}
 <body style="margin:0;padding:0;background:#F4F2F8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#15131D;">
 
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F2F8;padding:32px 16px;">
@@ -50,7 +54,9 @@
                 </td>
                 <td style="vertical-align:middle;padding-left:12px;">
                   {% if branded %}
+                    {% if not hide_name %}
                     <div style="font-size:18px;font-weight:600;color:#15131D;line-height:1.2;">{{ supplier.display_name|default(supplier.company_name) }}</div>
+                    {% endif %}
                     {% if supplier.tagline %}
                       <div style="font-size:12px;color:#7A748C;line-height:1.4;margin-top:2px;">{{ supplier.tagline }}</div>
                     {% endif %}
