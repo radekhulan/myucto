@@ -877,16 +877,18 @@ final class J6FundingTakeoverTest extends TestCase
     /** Řádek by se vešel, doklad po dobropisu už ne. */
     #[\PHPUnit\Framework\Attributes\TestWith([3000, false])]
     #[\PHPUnit\Framework\Attributes\TestWith([2000, true])]
-    public function testDocumentLimitAfterCreditNote(int $released, bool $fits): void
+    public function testDocumentLimitAfterCreditNote(int $other, bool $fits): void
     {
         $invoice = $this->purchase();
         [$cost] = $this->post([['518', 10000, 'A']], $invoice);
-        $this->release($cost, $released);
         $this->post([['518', -2000, 'A']], $this->purchase($invoice));
         $source = $this->source(['max_share_percent' => '75']);
         $this->grant($source, 50000);
-        $plan = $this->plan([$source]);
-        self::assertSame($fits ? [] : [['line_id' => $cost, 'reason' => 'document_overcovered', 'cents' => 600000, 'free_cents' => 500000]], $plan['sources'][0]['blocks']);
+        $outside = $this->grant($source, 5000, '2025-08-01', false);
+        $this->plan([$source]);
+        $this->enterLinks($outside, [$cost => $other * 100]);
+        $plan = $this->compute([$source]);
+        self::assertSame($fits ? [] : [['line_id' => $cost, 'reason' => 'document_overcovered', 'cents' => 900000, 'free_cents' => 800000]], $plan['sources'][0]['blocks']);
     }
 
     /** Společný fond přes dvě činnosti nejde; bez něj zdroj převzít jde. */
