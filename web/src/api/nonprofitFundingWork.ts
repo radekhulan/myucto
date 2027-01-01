@@ -11,16 +11,39 @@ export interface FundingWorkLine {
  posted: boolean; reversed: boolean; is_reversal: boolean; activity_kind_id: number | null
 }
 export interface FundingWorkCandidate extends FundingWorkLine { allocated_cents?: number; capacity_cents?: number; confirmed_source_key?: string | null; credit_notes?: number }
-export interface FundingWorkSourceInput {
+export interface FundingCondition { type_id: number; value_id: number }
+export interface FundingConditions { action: FundingCondition[]; funded: FundingCondition[] }
+/** Náklady z dimenzí; starší rozhraní je neposílá a server je pak nemění. */
+export interface FundingDimensionSettings {
+ conditions?: FundingConditions; action_account_prefixes?: string[]; action_budget_cents?: number | null; max_share_percent?: string | null
+}
+export interface FundingWorkSourceInput extends FundingDimensionSettings {
  provider_id: number; kind: FundingKind; title: string; contract_ref: string | null; budget_cents: number; valid_from: string; valid_to: string
  activity_kind_ids: number[]; account_prefixes: string[]; legacy_source_key: string | null
 }
 export interface FundingWorkSource extends FundingWorkSourceInput {
  id: number; period_id: number; provider_label: string; status: 'active' | 'cancelled'; row_version: number; created_at: string; updated_at: string | null
 }
+export type FundingReasonCode = 'value_unavailable' | 'value_outside_branch' | 'income_review' | 'exception_stale' | 'exception_account' | 'overclaimed' | 'group_unreadable'
+ | 'unresolved_correction' | 'later_correction' | 'earlier_correction' | 'unlinked_correction' | 'discount_elsewhere'
+export interface FundingDimensionTotals {
+ claimed_cents: number; action_cents: number; eligible_cents: number; share_cents: number | null; decided_by: Array<'granted' | 'share' | 'funded'>
+ exceeded_cents: number; return_cents: number | null; pay_cents: number | null; final: boolean; blocked: boolean
+ reasons: Array<{ code: FundingReasonCode; class: string; open: boolean; count: number; cents: number }>
+}
+/** Náklady zdroje z dimenzí jsou null, dokud se nedočtou; `dimension` zdroj bez podmínek nemá. */
 export interface FundingWorkTotals {
- budget_cents: number; received_cents: number; allocated_cents: number; documented_cents: number; remaining_cents: number
- review_count: number; review_cents: number; income_count: number; allocation_count: number
+ budget_cents: number; received_cents: number; allocated_cents: number | null; documented_cents: number | null; remaining_cents: number | null
+ review_count: number; review_cents: number; income_count: number; allocation_count: number | null; dimension?: FundingDimensionTotals | null
+}
+export interface FundingManualAmount { id: number; amount_cents: number; action_cents: number | null; unresolved_cents: number; reason: string | null; row_version: number }
+/** Náklad zdroje z dimenzí: jeden doklad a účet. */
+export interface FundingWorkGroup {
+ key: string; document_key: string; document_type: string; document_id: number; entry_id: number; date: string; account_id: number; account_code: string
+ entry: { document_no: string | null; description: string | null; source_type: string; source_id: number | null } | null
+ net_cents: number; dimension_cents: number; claimed_cents: number; action_cents: number; origin: 'dimension' | 'manual'; later_cents: number; unresolved_cents: number
+ exception: FundingManualAmount | null; reasons: Partial<Record<FundingReasonCode, number>> | []; overlap_sources: Array<{ id: number; title: string }>
+ lines: Array<{ line_id: number; entry_id: number }>
 }
 interface FundingWorkLink {
  id: number; source_id: number; line_id: number | null; linked_line_id: number; entry_id: number; account_id: number; account_code: string | null
@@ -30,16 +53,33 @@ interface FundingWorkLink {
 export type FundingWorkIncome = FundingWorkLink
 export interface FundingWorkAllocation extends FundingWorkLink { line_amount_cents: number; note: string | null; payment_state?: 'paid' | 'partial' | 'unpaid' | null }
 export interface FundingWorkHistory { id: number; income_id: number | null; allocation_id: number | null; action: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null; reason: string | null; created_at: string; actor: string | null }
-export interface FundingWorkOverview { period: FundingWorkPeriod; editable: boolean; sources: Array<FundingWorkSource & { totals: FundingWorkTotals }> }
+export interface FundingWorkOverview { period: FundingWorkPeriod; editable: boolean; totals_batch?: number; sources: Array<FundingWorkSource & { totals: FundingWorkTotals; costs_pending?: boolean }> }
+export interface FundingWorkSourceTotals { period_id: number; sources: Array<{ id: number; row_version: number; totals: FundingWorkTotals }> }
 export interface FundingWorkDetail {
  period: FundingWorkPeriod; editable: boolean; source: FundingWorkSource; totals: FundingWorkTotals
- incomes: FundingWorkIncome[]; allocations: FundingWorkAllocation[]; allocations_page: number; allocations_more: boolean; history: FundingWorkHistory[]
+ incomes: FundingWorkIncome[]; allocations: FundingWorkAllocation[]; allocations_page: number; allocations_more: boolean
+ costs_pending?: boolean; groups?: FundingWorkGroup[]; groups_more?: boolean; history: FundingWorkHistory[]
 }
 export interface FundingWorkChoices {
  providers: Array<{ id: number; label: string }>; providers_more: boolean; activities: Array<{ id: number; label: string }>
  accounts: Array<{ code: string; label: string }>; confirmed_sources: Array<{ key: string; label: string }>
 }
-export interface FundingWorkCandidates { rows: FundingWorkCandidate[]; more: boolean }
+/** Vedle zdrojů z dimenzí se hledá po částech: `next` je místo, odkud pokračovat, `searched_to` den, kam hledání došlo. */
+export interface FundingWorkCandidates { rows: FundingWorkCandidate[]; more: boolean; next?: string | null; searched_to?: string | null }
+export type FundingDecision = 'keep' | 'remove'
+export interface FundingPreviewDocument { type: string; id: number; document_symbol: string | null }
+export interface FundingPreviewLink {
+ allocation_id: number; document_key: string; account_id: number; account_code: string | null; document_no: string | null; date: string; amount_cents: number; review_reason: string | null
+ decision: FundingDecision | null; linked_cents: number; dimension_cents: number; outcome: 'matches' | 'exception' | 'removed' | 'undecided'
+}
+export interface FundingPreviewException {
+ exception_id: number; reason: string | null; decision: FundingDecision | null; keep_blocked?: 'zero' | 'no_line' | 'capacity' | null; before_cents: number; after_cents: number
+ action_before_cents: number; action_after_cents: number; account_code: string | null; document_key: string; amount_cents: number; action_cents?: number; document?: FundingPreviewDocument
+}
+export interface FundingWorkPreview { before: FundingWorkTotals | null; after: FundingWorkTotals; links: FundingPreviewLink[]; exceptions: FundingPreviewException[]; preview_hash: string }
+export interface FundingDecisions { review_links: Array<{ allocation_id: number; decision: FundingDecision }>; review_exceptions: Array<{ exception_id: number; decision: FundingDecision }> }
+export type FundingManualTarget = { document_key: string; account_id: number } | { line_id: number }
+export interface FundingManualInput { amount_cents: number; action_cents: number | null; unresolved_cents: number; reason: string | null; expected_version: number | null }
 export interface FundingWorkAllocationItem { line_id: number; amount_cents: number; note?: string | null }
 
 const options = (supplier: number) => ({ headers: { 'X-Supplier-Id': String(supplier) } })
@@ -47,14 +87,20 @@ const base = (period: number) => `/accounting/periods/${period}/funding-work`
 
 export const fundingWorkApi = {
  overview: (supplier: number, period: number) => api.get<FundingWorkOverview>(base(period), options(supplier)).then(r => r.data),
+ totals: (supplier: number, period: number, sources: number[]) => api.get<FundingWorkSourceTotals>(`${base(period)}/totals`, { ...options(supplier), params: { sources: sources.join(',') } }).then(r => r.data),
  choices: (supplier: number, period: number, search = '') => api.get<FundingWorkChoices>(`${base(period)}/choices`, { ...options(supplier), params: { search } }).then(r => r.data),
  incomeCandidates: (supplier: number, period: number, source: number, search: string, page: number) => api.get<FundingWorkCandidates>(`${base(period)}/sources/${source}/income-candidates`, { ...options(supplier), params: { search, page } }).then(r => r.data),
- costCandidates: (supplier: number, period: number, source: number, search: string, page: number) => api.get<FundingWorkCandidates>(`${base(period)}/sources/${source}/cost-candidates`, { ...options(supplier), params: { search, page } }).then(r => r.data),
- detail: (supplier: number, period: number, source: number, page = 1) => api.get<FundingWorkDetail>(`${base(period)}/sources/${source}`, { ...options(supplier), params: { page } }).then(r => r.data),
+ costCandidates: (supplier: number, period: number, source: number, search: string, page: number, after?: string) => api.get<FundingWorkCandidates>(`${base(period)}/sources/${source}/cost-candidates`, { ...options(supplier), params: { search, page, ...(after ? { after } : {}) } }).then(r => r.data),
+ /** `costs = false` náklady z dimenzí nepočítá, detail je hned a částky jsou null. */
+ detail: (supplier: number, period: number, source: number, page = 1, costs = true) => api.get<FundingWorkDetail>(`${base(period)}/sources/${source}`, { ...options(supplier), params: { page, ...(costs ? {} : { costs: 0 }) } }).then(r => r.data),
  documentList: (supplier: number, period: number, source: number) => downloadApiFile(`${base(period)}/sources/${source}/document-list`, 'soupiska-dokladu.xlsx', options(supplier).headers),
  startPackage: (supplier: number, period: number, source: number, body: PackageOptions) => api.post<PackageStarted>(`${base(period)}/sources/${source}/document-package/start`, body, options(supplier)).then(r => r.data),
  create: (supplier: number, period: number, body: FundingWorkSourceInput) => api.post<FundingWorkDetail>(`${base(period)}/sources`, body, options(supplier)).then(r => r.data),
- update: (supplier: number, period: number, source: number, body: FundingWorkSourceInput & { expected_version: number; reason: string }) => api.put<FundingWorkDetail>(`${base(period)}/sources/${source}`, body, options(supplier)).then(r => r.data),
+ update: (supplier: number, period: number, source: number, body: FundingWorkSourceInput & { expected_version: number; reason: string; preview_hash?: string } & Partial<FundingDecisions>) => api.put<FundingWorkDetail>(`${base(period)}/sources/${source}`, body, options(supplier)).then(r => r.data),
+ /** Náhled uložení, nic neuloží; `source_id` null = nový zdroj. */
+ preview: (supplier: number, period: number, body: FundingWorkSourceInput & { source_id: number | null; expected_version?: number } & FundingDecisions) => api.post<FundingWorkPreview>(`${base(period)}/sources/preview`, body, options(supplier)).then(r => r.data),
+ saveManual: (supplier: number, period: number, source: number, body: FundingManualInput & FundingManualTarget) => api.put<FundingWorkDetail>(`${base(period)}/sources/${source}/exceptions`, body, options(supplier)).then(r => r.data),
+ removeManual: (supplier: number, period: number, id: number, expected_version: number, reason: string) => api.post<FundingWorkDetail>(`${base(period)}/exceptions/${id}/remove`, { expected_version, reason }, options(supplier)).then(r => r.data),
  cancel: (supplier: number, period: number, source: number, expected_version: number, reason: string) => api.post<FundingWorkDetail>(`${base(period)}/sources/${source}/cancel`, { expected_version, reason }, options(supplier)).then(r => r.data),
  addIncomes: (supplier: number, period: number, source: number, line_ids: number[]) => api.post<FundingWorkDetail>(`${base(period)}/sources/${source}/incomes`, { line_ids }, options(supplier)).then(r => r.data),
  removeIncome: (supplier: number, period: number, income: number, expected_version: number, reason: string) => api.post<FundingWorkDetail>(`${base(period)}/incomes/${income}/remove`, { expected_version, reason }, options(supplier)).then(r => r.data),

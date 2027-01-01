@@ -151,11 +151,24 @@ final class FundingWorkService
                 'allocations' => $allocations,
                 'allocations_page' => max(1, $page),
                 'allocations_more' => $more,
-                'groups' => $dimension === null || $groups === [] ? [] : $this->withOverlaps($supplier, $sourceId, $dimension->page($sourceId, $groups)),
+                'groups' => $dimension === null || $groups === [] ? [] : $this->withOverlaps($supplier, $sourceId, $this->withEntries($supplier, $dimension->page($sourceId, $groups))),
                 'groups_more' => count($index) > max(1, $page) * FundingClaims::PAGE,
                 'history' => $rows,
             ];
         });
+    }
+
+    /** Ke skupinám první zápis dokladu v období: číslo, popis a zdroj pro odkaz. @param list<array<string,mixed>> $groups @return list<array<string,mixed>> */
+    private function withEntries(int $supplier, array $groups): array
+    {
+        $ids = array_values(array_unique(array_filter(array_column($groups, 'entry_id'))));
+        if ($ids === []) return array_map(static fn(array $group): array => $group + ['entry' => null], $groups);
+        $q = $this->db->pdo()->prepare('SELECT e.id, e.document_no, e.description, e.source_type, e.source_id FROM journal_entries e WHERE e.supplier_id = ? AND e.id IN (' . self::marks($ids) . ')');
+        $q->execute([$supplier, ...$ids]);
+        $entries = $q->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
+        foreach ($entries as &$entry) if ($entry['source_id'] !== null) $entry['source_id'] = (int) $entry['source_id'];
+        unset($entry);
+        return array_map(static fn(array $group): array => $group + ['entry' => $entries[$group['entry_id']] ?? null], $groups);
     }
 
     /**

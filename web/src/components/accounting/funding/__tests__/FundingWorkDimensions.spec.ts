@@ -1,0 +1,269 @@
+import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils'
+import { defineComponent, h } from 'vue'
+import { createI18n } from 'vue-i18n'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import Panel from '../FundingWorkPanel.vue'
+import type { FundingPreviewException, FundingWorkCandidate, FundingWorkDetail, FundingWorkGroup, FundingWorkPreview, FundingWorkTotals } from '@/api/nonprofitFundingWork'
+import cs from '@/i18n/cs.json'
+import en from '@/i18n/en.json'
+
+const funding = vi.hoisted(() => ({ periods: vi.fn() }))
+const api = vi.hoisted(() => ({
+ overview: vi.fn(), totals: vi.fn(), choices: vi.fn(), costCandidates: vi.fn(), incomeCandidates: vi.fn(), detail: vi.fn(), create: vi.fn(), update: vi.fn(), cancel: vi.fn(), preview: vi.fn(), saveManual: vi.fn(), removeManual: vi.fn(),
+}))
+vi.mock('@/api/nonprofitFunding', () => ({ fundingApi: funding }))
+vi.mock('@/api/nonprofitFundingWork', () => ({ fundingWorkApi: api }))
+vi.mock('@/composables/useDimensions', async () => ({ useDimensions: (await import('./dimensionsMock')).dimensionsMock }))
+
+type Action = { key: string; label: string; disabled?: boolean; show?: unknown; run?: () => void }
+const buttons = (actions: Action[]) => actions.filter(a => a.show !== false).map(a => h('button', { 'data-action': a.key, disabled: a.disabled, onClick: a.run }, a.label))
+const ActionBar = defineComponent({ props: ['actions'], setup: p => () => h('div', buttons(p.actions as Action[])) })
+const Modal = defineComponent({ props: ['title'], emits: ['close'], setup: (p, { slots }) => () => h('div', { role: 'dialog', 'data-title': p.title }, slots.default?.()) })
+const DimensionReportFilters = defineComponent({ name: 'DimensionReportFilters', props: ['valueIds', 'descendants', 'hideDescendants'], emits: ['update:valueIds'], setup: () => () => h('div') })
+
+const period = { id: 11, starts_on: '2026-01-01', ends_on: '2026-12-31', status: 'open' }
+const dimension = { claimed_cents: 50000, action_cents: 80000, eligible_cents: 48000, share_cents: 48000, decided_by: ['share' as const], exceeded_cents: 0, return_cents: 12000, pay_cents: 0, final: true, blocked: false, reasons: [] }
+const pending: FundingWorkTotals = { budget_cents: 60000, received_cents: 60000, allocated_cents: null, documented_cents: null, remaining_cents: null, review_count: 0, review_cents: 0, income_count: 0, allocation_count: null, dimension: null }
+const totals: FundingWorkTotals = { ...pending, allocated_cents: 50000, documented_cents: 50000, remaining_cents: 10000, allocation_count: 1, dimension }
+const source = { id: 7, period_id: 11, provider_id: 21, provider_label: 'Synthetic provider', kind: 'operating_grant' as const, title: 'Synthetic camp grant', contract_ref: null, budget_cents: 60000, valid_from: '2026-01-01', valid_to: '2026-12-31',
+ activity_kind_ids: [], account_prefixes: [], legacy_source_key: null, status: 'active' as const, row_version: 4, created_at: '2026-11-01 10:00:00', updated_at: null,
+ conditions: { action: [{ type_id: 3, value_id: 31 }], funded: [{ type_id: 4, value_id: 41 }] }, action_account_prefixes: [], action_budget_cents: null, max_share_percent: '60.0000' }
+const group = (over: Partial<FundingWorkGroup> = {}): FundingWorkGroup => ({ key: 'purchase_invoice:5:3', document_key: 'purchase_invoice:5', document_type: 'purchase_invoice', document_id: 5, entry_id: 50, date: '2026-06-01', account_id: 3, account_code: '518',
+ entry: { document_no: 'SYN-5', description: 'Synthetic service', source_type: 'purchase_invoice', source_id: 5 }, net_cents: 50000, dimension_cents: 50000, claimed_cents: 50000, action_cents: 80000, origin: 'dimension', later_cents: 0, unresolved_cents: 0,
+ exception: null, reasons: [], overlap_sources: [], lines: [{ line_id: 99, entry_id: 50 }], ...over })
+const detail = (groups: FundingWorkGroup[] = [group()], over: Partial<FundingWorkDetail> = {}): FundingWorkDetail => ({ period, editable: true, source, totals, incomes: [], allocations: [], allocations_page: 1, allocations_more: false, costs_pending: false, groups, groups_more: false, history: [], ...over })
+const quick = () => detail([], { totals: pending, costs_pending: true })
+const failure = (code: string, extra = {}) => ({ response: { status: 409, data: { error: { code, message: `Synthetic ${code}`, ...extra } } } })
+const preview = (over: Partial<FundingWorkPreview> = {}): FundingWorkPreview => ({ before: totals, after: { ...totals, allocated_cents: 40000 }, links: [], exceptions: [], preview_hash: 'h1', ...over })
+const lost = (id: number, over: Partial<FundingPreviewException> = {}): FundingPreviewException => ({ exception_id: id, reason: 'Synthetic', decision: null, before_cents: 900, after_cents: 600, action_before_cents: 900, action_after_cents: 600, account_code: '518', document_key: `purchase_invoice:${id}`, amount_cents: 900, ...over })
+const line = (id: number): FundingWorkCandidate => ({ id, entry_id: id, period_id: 11, account_id: 3, account_code: '518', account_name: 'Services', side: 'debit', amount_cents: 32000, capacity_cents: 20000, date: '2026-05-01', document_no: `SYN-${id}`, description: null, source_type: 'manual', source_id: null, posted: true, reversed: false, is_reversal: false, activity_kind_id: null })
+function deferred<T>() { let resolve!: (v: T) => void, reject!: (e: unknown) => void; const promise = new Promise<T>((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
+
+function mounted(locale = 'cs', canManage = true) {
+ return mount(Panel, { props: { supplier: 5, canManage }, global: { plugins: [createI18n({ legacy: false, locale, messages: { cs, en } })], stubs: { ActionBar, DialogActions: ActionBar, Modal, DimensionReportFilters, RouterLink: RouterLinkStub, DateInput: true, MultiSelectFilter: true } } })
+}
+type Wrapper = ReturnType<typeof mounted>
+async function opened(groups: FundingWorkGroup[] = [group()], over: Partial<FundingWorkDetail> = {}, locale = 'cs', canManage = true): Promise<Wrapper> {
+ api.detail.mockImplementation((_s, _p, _id, _page, costs = true) => Promise.resolve(costs ? detail(groups, over) : quick()))
+ const w = mounted(locale, canManage); await flushPromises()
+ await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+ return w
+}
+async function editing(w: Wrapper) { await w.get('[data-action="edit"]').trigger('click'); await flushPromises() }
+const click = async (w: Wrapper, action: string) => { await w.get(`[data-action="${action}"]`).trigger('click'); await flushPromises() }
+
+beforeEach(() => {
+ vi.resetAllMocks()
+ funding.periods.mockResolvedValue([period])
+ api.overview.mockResolvedValue({ period, editable: true, totals_batch: 10, sources: [{ ...source, totals: pending, costs_pending: true }] })
+ api.totals.mockResolvedValue({ period_id: 11, sources: [{ id: 7, row_version: 4, totals }] })
+ api.choices.mockResolvedValue({ providers: [{ id: 21, label: 'Synthetic provider' }], providers_more: false, activities: [], accounts: [], confirmed_sources: [] })
+})
+
+describe('Funding source with costs from dimensions (#403)', () => {
+ it('shows sources at once, fills totals by batches and retries only the failed ones', async () => {
+  const sources = Array.from({ length: 24 }, (_, i) => ({ ...source, id: i + 1, totals: pending, costs_pending: true }))
+  api.overview.mockResolvedValue({ period, editable: true, totals_batch: 10, sources })
+  const first = deferred<unknown>()
+  const answer = (ids: number[]) => ({ period_id: 11, sources: ids.map(id => ({ id, row_version: 4, totals })) })
+  api.totals.mockImplementationOnce(() => first.promise).mockRejectedValueOnce(new Error('x')).mockImplementation((_s, _p, ids: number[]) => Promise.resolve(answer(ids)))
+  const w = mounted(); await flushPromises()
+  expect(w.findAll('[data-section="work-sources"] [data-source]')).toHaveLength(24)
+  expect(w.get('[data-section="work-progress"]').text()).toContain('Spočítáno 0 z 24')
+  expect(w.get('[data-source="1"]').text()).toContain(cs.nonprofitFunding.dim.counting)
+  first.resolve(answer([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])); await flushPromises()
+  expect(api.totals.mock.calls.map(c => (c[2] as number[]).length)).toEqual([10, 10, 4])
+  expect(w.get('[data-section="work-progress"]').text()).toContain('Spočítáno 14 z 24')
+  expect(w.get('[data-source="11"]').text()).toContain(cs.nonprofitFunding.dim.totalsFailed)
+  await click(w, 'retry-totals')
+  expect(api.totals.mock.calls[3]![2]).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20])
+  expect(w.find('[data-section="work-progress"]').exists()).toBe(false)
+  expect(w.get('[data-source="11"]').text()).toContain('500,00')
+ })
+
+ it('reloads the overview once when a source changed during the calculation', async () => {
+  api.totals.mockResolvedValue({ period_id: 11, sources: [{ id: 7, row_version: 5, totals }] })
+  const w = mounted(); await flushPromises()
+  expect([api.overview.mock.calls.length, api.totals.mock.calls.length]).toEqual([2, 1])
+  expect(w.get('[data-source="7"]').text()).toContain('500,00')
+ })
+
+ it('opens the detail at once, loads costs separately and retries them in place', async () => {
+  api.detail.mockResolvedValueOnce(quick()).mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce(detail())
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(api.detail.mock.calls.map(c => c[4])).toEqual([false, undefined])
+  expect(w.get('[data-field="source-conditions"]').text()).toBe('Náklady akce: Synthetic camp · Hrazeno ze zdroje: Synthetic centre')
+  expect(w.find('[data-section="costs-error"]').exists()).toBe(true)
+  expect(w.find('[data-section="work-error"]').exists()).toBe(false)
+  await click(w, 'retry-costs')
+  expect(w.find('[data-section="costs-error"]').exists()).toBe(false)
+  expect(w.get('[data-section="work-groups"]').text()).toContain('SYN-5')
+ })
+
+ it.each(['cs', 'en'])('explains the eligible grant and names the deciding limit (%s)', async locale => {
+  const w = await opened([group()], {}, locale)
+  expect(w.findAll('[data-limit]').map(l => [l.attributes('data-limit'), l.find('[data-decided]').exists()])).toEqual([['granted', false], ['share', true], ['funded', false]])
+  expect(w.get('[data-limit="share"]').text()).toContain('60')
+  expect(w.get('[data-total="difference"]').text()).toContain('120')
+  expect(w.text()).not.toContain('nonprofitFunding.')
+  expect(w.findComponent(RouterLinkStub).props('to')).toEqual({ name: 'purchase-invoice-detail', params: { id: 5 } })
+ })
+
+ it('keeps an unfinished result open: no amount to return, the document first, then the manual amount', async () => {
+  const reasons = [{ code: 'unresolved_correction' as const, class: 'blokuje', open: true, count: 1, cents: 30000 }, { code: 'later_correction' as const, class: 'upozorneni', open: false, count: 1, cents: -2000 }]
+  const w = await opened([group({ unresolved_cents: 30000, reasons: { unresolved_correction: 30000, later_correction: -2000 } })], { totals: { ...totals, dimension: { ...dimension, final: false, return_cents: null, pay_cents: null, reasons } } })
+  expect(w.get('[data-section="eligible"]').text()).toContain(cs.nonprofitFunding.dim.eligibleSoFar)
+  expect(w.get('[data-total="difference"]').text()).toBe(cs.nonprofitFunding.dim.notFinal)
+  expect(w.get('[data-total="review"]').text()).toBe('1')
+  const row = w.get('[data-section="work-groups"] tbody tr')
+  expect(row.findAll('td:last-child [data-action]').map(b => b.attributes('data-action'))).toEqual(['fix-document', 'manual'])
+  expect(row.get('[data-state]').attributes('data-state')).toBe('unresolved')
+  expect(row.get('[data-reason="later_correction"]').classes()).toContain('text-neutral-500')
+ })
+
+ it('names the overlapping source and opens it', async () => {
+  const w = await opened([group({ reasons: { overclaimed: 30000 }, overlap_sources: [{ id: 8, title: 'Synthetic other grant' }] })])
+  expect(w.get('[data-reason="overclaimed"]').text()).toContain('300,00')
+  await click(w, 'open-overlap')
+  expect(api.detail.mock.calls.at(-1)![2]).toBe(8)
+ })
+
+ it('goes from a reason to its document on a later page', async () => {
+  const reasons = [{ code: 'overclaimed' as const, class: 'blokuje', open: true, count: 1, cents: 1 }], all = { ...totals, dimension: { ...dimension, final: false, return_cents: null, reasons } }
+  const scroll = vi.fn(); Element.prototype.scrollIntoView = scroll
+  api.detail.mockImplementation((_s, _p, _id, page, costs = true) => Promise.resolve(!costs ? quick() : page === 1 ? detail([group()], { totals: all, groups_more: true }) : detail([group({ key: 'entry:9:3', reasons: { overclaimed: 1 } })], { totals: all, allocations_page: 2 })))
+  const w = mounted(); await flushPromises(); await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  await click(w, 'show-reason'); await flushPromises()
+  expect(api.detail.mock.calls.at(-1)![3]).toBe(2)
+  expect((scroll.mock.contexts[0] as HTMLElement).dataset.group).toBe('entry:9:3')
+ })
+
+ it('saves through a preview; decisions are recalculated before the confirmation', async () => {
+  const w = await opened(); await editing(w)
+  api.preview.mockResolvedValueOnce(preview({ exceptions: [lost(1), lost(2)] })).mockResolvedValueOnce(preview({ exceptions: [lost(1, { decision: 'remove' }), lost(2, { decision: 'keep' })], preview_hash: 'h2' }))
+  await click(w, 'save')
+  expect(api.update).not.toHaveBeenCalled()
+  expect(api.preview.mock.calls[0]![2]).toMatchObject({ source_id: 7, expected_version: 4, max_share_percent: '60', conditions: source.conditions, activity_kind_ids: [], review_exceptions: [] })
+  expect(w.get('[data-section="undecided"]').text()).toContain('2')
+  await w.get('[data-exception="1"] [data-decision="remove"]').trigger('change')
+  expect(w.get('[data-action="save"]').attributes('disabled')).toBeDefined()
+  await w.get('[data-exception="2"] [data-decision="keep"]').trigger('change'); await flushPromises()
+  expect(api.preview).toHaveBeenCalledTimes(2)
+  api.update.mockResolvedValue(quick())
+  await click(w, 'save')
+  expect(api.update.mock.calls[0]![3]).toMatchObject({ expected_version: 4, preview_hash: 'h2', review_exceptions: [{ exception_id: 1, decision: 'remove' }, { exception_id: 2, decision: 'keep' }] })
+  expect(w.find('[role="dialog"]').exists()).toBe(false)
+ })
+
+ it('recalculates a changed preview and keeps the decisions of unchanged rows', async () => {
+  const w = await opened(); await editing(w)
+  api.preview.mockResolvedValueOnce(preview({ exceptions: [lost(1), lost(2)] })).mockResolvedValueOnce(preview({ exceptions: [lost(1), lost(2)] })).mockResolvedValueOnce(preview({ exceptions: [lost(1), lost(2, { before_cents: 800 })] }))
+  await click(w, 'save'); await click(w, 'remove-all')
+  api.update.mockRejectedValue(failure('funding_work_version_conflict'))
+  await click(w, 'save')
+  expect(w.get('[data-section="preview-notice"]').text()).toBe(cs.nonprofitFunding.dim.previewChanged)
+  expect(w.get('[data-section="undecided"]').text()).toContain('1')
+  expect((w.get('[data-exception="1"] [data-decision="remove"]').element as HTMLInputElement).checked).toBe(true)
+  expect((w.get('[data-exception="2"] [data-decision="remove"]').element as HTMLInputElement).checked).toBe(false)
+ })
+
+ it('closes the form when somebody else saved the source', async () => {
+  const w = await opened(); await editing(w)
+  api.preview.mockRejectedValue(failure('funding_work_version_conflict'))
+  await click(w, 'save')
+  expect(w.find('[role="dialog"]').exists()).toBe(false)
+  expect(w.get('[data-section="work-error"]').text()).toBe(cs.nonprofitFunding.work.stale)
+ })
+
+ it('a preview left by going back does not reopen and the blocked amount cannot be kept', async () => {
+  const w = await opened(); await editing(w)
+  const late = deferred<FundingWorkPreview>(); api.preview.mockReturnValueOnce(late.promise)
+  await click(w, 'save')
+  expect(w.find('[data-section="preview-loading"]').exists()).toBe(true)
+  await click(w, 'back-to-form'); late.resolve(preview()); await flushPromises()
+  expect(w.find('[data-section="change-preview"]').exists()).toBe(false)
+  api.preview.mockResolvedValue(preview({ after: { ...totals, dimension: undefined }, exceptions: [lost(1, { keep_blocked: 'no_line' }), lost(2, { keep_blocked: null })] }))
+  await click(w, 'save')
+  expect(w.get('[data-exception="1"] [data-decision="keep"]').attributes('disabled')).toBeDefined()
+  expect(w.get('[data-exception="1"] [data-field="blocked"]').text()).toBe(cs.nonprofitFunding.dim.blocked_no_line)
+  await click(w, 'keep-all')
+  expect(w.get('[data-section="undecided"]').text()).toContain('1')
+ })
+
+ it('turning the conditions off goes through the preview too; a new source without them saves directly', async () => {
+  const w = await opened(); await editing(w)
+  w.findAllComponents({ name: 'DimensionReportFilters' })[0]!.vm.$emit('update:valueIds', []); await flushPromises()
+  api.preview.mockResolvedValue(preview())
+  await click(w, 'save')
+  expect(api.preview.mock.calls[0]![2]).toMatchObject({ conditions: { action: [], funded: [] }, max_share_percent: null, action_account_prefixes: [] })
+ })
+
+ it('manual amount: zero needs a reason, an unresolved correction needs project costs, the limit comes from the server', async () => {
+  const w = await opened([group({ unresolved_cents: 30000, reasons: { unresolved_correction: 30000 } })])
+  await w.get('[data-section="work-groups"] [data-action="manual"]').trigger('click')
+  const save = () => w.get('[data-action="save"]').attributes('disabled')
+  expect(w.get('[data-section="manual-unresolved"]').text()).toContain('300,00')
+  expect(save()).toBeDefined()
+  await w.get('[data-field="amount"]').setValue('0'); await w.get('[data-field="action-amount"]').setValue('0')
+  expect(w.find('[data-section="manual-zero"]').exists()).toBe(true)
+  expect(save()).toBeDefined()
+  await w.get('[data-field="manual-reason"]').setValue('Synthetic reason')
+  expect(save()).toBeUndefined()
+  api.saveManual.mockRejectedValueOnce(failure('funding_work_capacity_exceeded', { capacity_cents: 70000 })).mockResolvedValueOnce(quick())
+  await click(w, 'save')
+  expect(api.saveManual.mock.calls[0]![3]).toEqual({ document_key: 'purchase_invoice:5', account_id: 3, amount_cents: 0, action_cents: 0, unresolved_cents: 30000, reason: 'Synthetic reason', expected_version: null })
+  expect(w.get('[data-field="manual-max"]').text()).toContain('700,00')
+  await click(w, 'save')
+  expect(w.find('[role="dialog"]').exists()).toBe(false)
+ })
+
+ it('a changed document refreshes the window and keeps the entered amount', async () => {
+  const w = await opened()
+  await w.get('[data-section="work-groups"] [data-action="manual"]').trigger('click')
+  await w.get('[data-field="amount"]').setValue('123')
+  api.detail.mockResolvedValue(detail([group({ net_cents: 45000, unresolved_cents: 500, exception: { id: 3, amount_cents: 100, action_cents: null, unresolved_cents: 0, reason: null, row_version: 2 } })]))
+  api.saveManual.mockRejectedValueOnce(failure('funding_work_version_conflict', { unresolved_cents: 500 })).mockResolvedValueOnce(quick())
+  await click(w, 'save')
+  expect((w.get('[data-field="amount"]').element as HTMLInputElement).value).toBe('123')
+  expect(w.get('[data-section="dialog-error"]').text()).toBe(cs.nonprofitFunding.dim.documentChanged)
+  expect(w.get('[data-field="manual-max"]').text()).toContain('450,00')
+  await w.get('[data-field="action-amount"]').setValue('200'); await click(w, 'save')
+  expect(api.saveManual.mock.calls[1]![3]).toMatchObject({ amount_cents: 12300, action_cents: 20000, unresolved_cents: 500, expected_version: 2 })
+ })
+
+ it('searches costs by parts, lets the user stop, continue and pick a line for a manual amount', async () => {
+  const w = await opened()
+  const second = deferred<unknown>()
+  api.costCandidates.mockResolvedValueOnce({ rows: [line(1)], more: true, next: 'a', searched_to: '2026-05-14' }).mockReturnValueOnce(second.promise).mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce({ rows: [line(1), line(2)], more: false, next: null, searched_to: null })
+  await click(w, 'add-costs')
+  expect(w.findAll('[data-line]')).toHaveLength(1)
+  await click(w, 'stop-offer'); second.resolve({ rows: [line(5)], more: false, next: null, searched_to: null }); await flushPromises()
+  expect(w.findAll('[data-line]')).toHaveLength(1)
+  expect(w.get('[data-section="offer"]').text()).toContain('zbytek ne')
+  await click(w, 'continue-offer')
+  expect(w.get('[data-section="offer"]').text()).toContain('zbytek ne')
+  await click(w, 'continue-offer')
+  expect(api.costCandidates.mock.calls.at(-1)![5]).toBe('a')
+  expect(w.findAll('[data-line]')).toHaveLength(2)
+  await w.get('[data-line="2"] [data-action="pick-line"]').trigger('click')
+  api.saveManual.mockResolvedValue(quick())
+  await click(w, 'save')
+  expect(api.saveManual.mock.calls[0]![3]).toMatchObject({ line_id: 2, amount_cents: 20000, expected_version: null })
+ })
+
+ it('says there is no free cost only after the whole period was searched; a reader has no actions', async () => {
+  const w = await opened([])
+  expect(w.get('[data-section="work-no-groups"]').text()).toBe(cs.nonprofitFunding.dim.noCosts)
+  const second = deferred<unknown>()
+  api.costCandidates.mockResolvedValueOnce({ rows: [], more: true, next: 'a', searched_to: '2026-05-14' }).mockReturnValueOnce(second.promise)
+  await click(w, 'add-costs')
+  expect(w.find('[data-section="no-candidates"]').exists()).toBe(false)
+  second.resolve({ rows: [], more: false, next: null, searched_to: null }); await flushPromises()
+  expect(w.get('[data-section="no-candidates"]').text()).toBe(cs.nonprofitFunding.dim.noFreeCost)
+  w.unmount()
+  const reader = await opened([group()], { editable: false }, 'cs', false)
+  expect(reader.find('[data-action="manual"]').exists()).toBe(false)
+  expect(reader.get('[data-section="work-groups"]').text()).toContain('SYN-5')
+ })
+})

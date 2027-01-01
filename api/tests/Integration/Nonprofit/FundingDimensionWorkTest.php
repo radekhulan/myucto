@@ -484,6 +484,7 @@ final class FundingDimensionWorkTest extends TestCase
         self::assertSame([['Synthetic plain']], $names($b));
         self::assertSame(['id', 'title'], array_keys($this->detail($b)['groups'][0]['overlap_sources'][0]));
         self::assertArrayNotHasKey('overlap', $this->detail($b)['groups'][0]);
+        self::assertSame(['document_no', 'description', 'source_type', 'source_id'], array_keys($this->detail($b)['groups'][0]['entry']));
     }
 
     /** Pravidla vstupu: podíl nebo rozpočet, podíl jen s podmínkou akce, hodnota patří typu a firmě. */

@@ -16,6 +16,8 @@ const props = defineProps<{
   descendants: boolean
   /** Hodnoty jen jednoho typu: další řádky nabízí jen typ první vybrané hodnoty (evidence DPH). */
   singleType?: boolean
+  /** Podřízené hodnoty platí vždy, volba se nenabízí (podmínky zdroje dotace). */
+  hideDescendants?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -87,7 +89,7 @@ function removeRow(index: number) {
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
           {{ t('dimensions.filter_add') }}
         </button>
-        <label v-if="valueIds.length > 0" class="flex items-center gap-2 h-10 text-sm text-neutral-700 whitespace-nowrap">
+        <label v-if="valueIds.length > 0 && !hideDescendants" class="flex items-center gap-2 h-10 text-sm text-neutral-700 whitespace-nowrap">
           <input type="checkbox" :checked="descendants" class="rounded border-neutral-300"
                  @change="emit('update:descendants', ($event.target as HTMLInputElement).checked)" />
           {{ t('dimensions.filter_descendants') }}
