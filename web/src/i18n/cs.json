@@ -52186,7 +52186,7 @@
       "claimed": "V Grantech {claimed}, po rozdělení uznatelné dotace {amount}.",
       "affectsBase": "Rozdělení dotace na náklady u tohoto zdroje mění základ daně: náklady nejsou všechny plně uznatelné, nebo patří do různých činností. Porovnejte ho s vyúčtováním.",
       "skipped": "Tyto vazby se nepřevezmou a jejich náklad zůstane uznatelný:",
-      "join": "Dobropis bez vazby na původní doklad zařadit do společného fondu s převzatými náklady zdroje. Lepší je doplnit mu vazbu na fakturu.",
+      "join": "Dobropis bez vazby na původní doklad zařadit do společného fondu s převzatými náklady zdroje, dobropis k nehrazené části akce s jejími náklady. Lepší je doplnit mu vazbu na fakturu.",
       "wholeSource": "Částky, které se liší od konceptu",
       "byRow": "Rozhodnout po řádcích",
       "keep": "Ponechat koncept",

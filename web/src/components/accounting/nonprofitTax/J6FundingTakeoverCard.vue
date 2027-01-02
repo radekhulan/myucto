@@ -134,7 +134,7 @@ function join(source: TakeoverSource, on: boolean) {
 }
 /** Jiný výběr zdrojů nebo jiná revize konceptu: náhled už neplatí. */
 watch(selected, () => { ticket++; loading.value = false; plan.value = null; choices.value = { links: {}, sources: {}, pools: [] }; shown.value = {} }, { deep: true })
-watch(() => props.draft.revision_no, () => { if (!running.value && (plan.value || loading.value)) void load() })
+watch(() => props.draft.revision_no, () => { if (!running.value && (plan.value || loading.value || failure.value)) void load() })
 
 async function run() {
   if (!plan.value || running.value || props.busy || !props.editable || openChoices.value || !changes.value) return

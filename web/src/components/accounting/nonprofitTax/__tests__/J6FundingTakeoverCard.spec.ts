@@ -166,6 +166,20 @@ describe('takeover of the drawdown into the draft', () => {
     expect(w.find(at('takeover-source')).exists()).toBe(true)
   })
 
+  it('reloads a preview refused before the new revision arrived', async () => {
+    takeover.plan.mockResolvedValue(plan())
+    const w = mount(J6FundingTakeoverCard, { props: { supplierId: 22, periodId: 7, draft, editable: true, busy: false }, global: { plugins: [i18n] } })
+    await flushPromises()
+    takeover.plan.mockRejectedValueOnce({ response: { status: 409 } })
+    await w.get(at('takeover-plan')).trigger('click')
+    await flushPromises()
+    expect(w.find(at('takeover-source')).exists()).toBe(false)
+    await w.setProps({ draft: { ...draft, revision_no: 5 } })
+    await flushPromises()
+    expect(takeover.plan.mock.calls.map(call => call[3].revision)).toEqual([4, 5])
+    expect(w.find(at('takeover-source')).exists()).toBe(true)
+  })
+
   it('locks every choice in a read-only draft', async () => {
     const w = await card(plan({ sources: [source({ unlinked: [9], links: [link({ state: 'lower', draft_cents: 1, final_cents: 1 })] })] }))
     await w.setProps({ editable: false })

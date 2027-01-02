@@ -49132,7 +49132,7 @@
       "claimed": "{claimed} in Grants, {amount} after the eligible grant is split.",
       "affectsBase": "For this source, how the grant is split across expenses changes the tax base: not all expenses are fully deductible, or they belong to different activities. Compare it with the settlement.",
       "skipped": "These links will not be taken over and their expense stays deductible:",
-      "join": "Put the credit note with no link to an original document into one pool with the expenses taken over for this source. Linking it to its invoice is better.",
+      "join": "Put the credit note with no link to an original document into one pool with the expenses taken over for this source, or with the unfunded expenses of the action if it belongs to them. Linking it to its invoice is better.",
       "wholeSource": "Amounts that differ from the draft",
       "byRow": "Decide line by line",
       "keep": "Keep the draft",

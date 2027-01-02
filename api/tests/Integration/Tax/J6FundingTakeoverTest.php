@@ -477,7 +477,7 @@ final class J6FundingTakeoverTest extends TestCase
         $this->assertTaken($source, $cents);
     }
 
-    /** Tentýž dobropis bez vazby: náhled na něj upozorní a společný fond dostane i nehrazené náklady akce, bez nich by na čerpání nestačil. */
+    /** Tentýž dobropis bez vazby: náhled na něj upozorní a po zaškrtnutí dostane vlastní fond s nehrazeným nákladem akce. */
     public function testUnlinkedCreditNoteOutsideFundedPartOfAction(): void
     {
         [$funded] = $this->post([['518', 5000, 'A']], $this->purchase());
@@ -491,9 +491,92 @@ final class J6FundingTakeoverTest extends TestCase
         $plan = $this->compute([$source], $joined = ['pools' => [$source]]);
         self::assertSame([], $this->blocks($plan));
         $this->assertLinks([$funded => 350000], $plan);
-        self::assertSame([[$this->ids([$funded, $rest, $note])], 0, false], [array_column($plan['pools'], 'members'), $plan['corrections']['count'], $plan['sources'][0]['unpooled']]);
+        self::assertSame([[$this->ids([$rest, $note])], 0, false], [array_column($plan['pools'], 'members'), $plan['corrections']['count'], $plan['sources'][0]['unpooled']]);
         self::assertSame(196500, $this->confirmed($plan, $joined));
         $this->assertTaken($source, 350000);
+    }
+
+    /** Fond, který účetní takovému dobropisu založil, převzetí hrazené části nemění, ani když na něj čerpá moc jiný zdroj. */
+    #[\PHPUnit\Framework\Attributes\TestWith([2000])]
+    #[\PHPUnit\Framework\Attributes\TestWith([5000])]
+    public function testPoolOfCreditNoteOutsideFundedPartStays(int $received): void
+    {
+        [$funded] = $this->post([['518', 5000, 'A']], $this->purchase());
+        [$rest] = $this->post([['518', 5000, 'A']], $this->purchase());
+        [$note] = $this->post([['518', -3000, 'A']], $this->purchase(null, true));
+        $source = $this->partly([$funded], [$rest, $note], null);
+        $this->grant($source, $received);
+        $other = $this->grant($source, 4000, assign: false);
+        $this->plan([$source]);
+        $this->enterPool('expense|line:' . $rest, $this->ids([$rest, $note]));
+        $this->patch('funding-links', [['source_id' => 'line:' . $other, 'cost_id' => 'line:' . $rest, 'payload' => ['amount_cents' => 400000, 'evidence' => 'Synthetic grant use']]]);
+        foreach ([[], ['pools' => [$source]]] as $choices) {
+            $plan = $this->compute([$source], $choices);
+            $this->assertLinks([$funded => $received * 100], $plan);
+            self::assertSame([[], false], [$plan['pools'], $plan['sources'][0]['unpooled']]);
+        }
+    }
+
+    /** Dobropis k hrazené a k nehrazené části, i v jiné činnosti: každý má svůj fond a fond hrazené části se dál doplňuje sám. */
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testCreditNotesOfBothPartsKeepTheirPools(bool $activity): void
+    {
+        [$first] = $this->post([['518', 5000, 'A']], $this->purchase());
+        [$second] = $this->post([['518', 5000, 'A']], $this->purchase());
+        [$own] = $this->post([['518', -1000, 'A']], $this->purchase(null, true));
+        [$rest] = $this->post([['518', 5000, 'A']], $this->purchase());
+        [$note] = $this->post([['518', -3000, 'A']], $this->purchase(null, true));
+        if ($activity) {
+            $this->moveToSecondActivity($rest);
+            $this->pdo->prepare('UPDATE journal_entry_line_dimensions d JOIN journal_entry_line_dimensions r ON r.dimension_type_id=d.dimension_type_id AND r.line_id=? SET d.dimension_value_id=r.dimension_value_id WHERE d.line_id=? AND d.dimension_type_id=?')
+                ->execute([$rest, $note, $this->property('catalog')['activity_kind']['id']]);
+        }
+        $source = $this->partly([$first, $second, $own], [$rest, $note], null);
+        $this->grant($source, 20000);
+        $this->plan([$source]);
+        $joined = ['pools' => [$source]];
+        $plan = $this->compute([$source], $joined);
+        $this->assertLinks([$first => 450000, $second => 450000], $plan);
+        $both = [$this->ids([$first, $second, $own]), $this->ids([$rest, $note])];
+        self::assertSame([$both, 0, false], [array_column($plan['pools'], 'members'), $plan['corrections']['count'], $plan['sources'][0]['unpooled']]);
+        $this->enterPool('expense|line:' . $first, $this->ids([$first, $own]));
+        $this->enterPool('expense|line:' . $rest, $this->ids([$rest, $note]));
+        foreach ([[], $joined] as $choices) {
+            $plan = $this->compute([$source], $choices);
+            $this->assertLinks([$first => 450000, $second => 450000], $plan);
+            self::assertSame([$both[0]], array_column($plan['pools'], 'members'));
+        }
+    }
+
+    /** Dobropis rozdělený mezi hrazenou a nehrazenou část: fond dostane nehrazený náklad, bez něj by na čerpání nestačil. */
+    public function testSplitCreditNoteTakesUnfundedCost(): void
+    {
+        [$funded] = $this->post([['518', 5000, 'A']], $this->purchase());
+        [$rest] = $this->post([['518', 5000, 'A']], $this->purchase());
+        [$note] = $this->post([['518', -4000, 'A']], $this->purchase(null, true));
+        $source = $this->partly([$funded], [$rest], null, [$note]);
+        $this->grant($source, 10000);
+        $this->plan([$source]);
+        $plan = $this->compute([$source], $joined = ['pools' => [$source]]);
+        $this->assertLinks([$funded => 300000], $plan);
+        self::assertSame([$this->ids([$funded, $rest, $note])], array_column($plan['pools'], 'members'));
+        $this->confirmed($plan, $joined);
+        $this->assertTaken($source, 300000);
+    }
+
+    /** Nehrazené náklady na dobropis nestačí: fond nevznikne, upozornění zůstane. */
+    public function testCreditNoteAboveUnfundedCostsStaysReported(): void
+    {
+        [$funded] = $this->post([['518', 5000, 'A']], $this->purchase());
+        [$rest] = $this->post([['518', 1000, 'A']], $this->purchase());
+        [$note] = $this->post([['518', -3000, 'A']], $this->purchase(null, true));
+        $source = $this->partly([$funded], [$rest, $note], null);
+        $this->grant($source, 10000);
+        $this->plan([$source]);
+        $plan = $this->compute([$source], ['pools' => [$source]]);
+        $this->assertLinks([$funded => 500000], $plan);
+        self::assertSame([[], 1, true], [$plan['pools'], $plan['corrections']['count'], $plan['sources'][0]['unpooled']]);
     }
 
     /** Dobropis vyšší než nehrazená část: Granty hrazenou část nesnižují, doklad ale tolik nákladů nemá a J6 čerpání nepřijme. */
@@ -532,8 +615,8 @@ final class J6FundingTakeoverTest extends TestCase
         self::assertSame(['same', $cents, $cents], [$assessed['state'], $assessed['cents'], $assessed['expected_cents']]);
     }
 
-    /** Zdroj hradí jen část akce A. @param list<int> $funded řádky hrazené části @param list<int> $rest ostatní řádky akce */
-    private function partly(array $funded, array $rest, ?string $percent): int
+    /** Zdroj hradí jen část akce A. @param list<int> $funded řádky hrazené části @param list<int> $rest ostatní řádky akce @param list<int> $split řádky půl na půl */
+    private function partly(array $funded, array $rest, ?string $percent, array $split = []): int
     {
         $this->pdo->prepare("INSERT INTO dimension_types(supplier_id,code,name) VALUES(?,'syn_cast','Synthetic part')")->execute([$this->supplier]);
         $type = (int) $this->pdo->lastInsertId();
@@ -543,6 +626,8 @@ final class J6FundingTakeoverTest extends TestCase
             foreach ($lines as $line) $this->pdo->prepare("INSERT INTO journal_entry_line_dimensions(supplier_id,line_id,dimension_type_id,dimension_value_id,assignment_origin) VALUES(?,?,?,?,'explicit')")
                 ->execute([$this->supplier, $line, $type, $parts[$code]]);
         }
+        foreach ($split as $line) foreach ($parts as $part) $this->pdo->prepare("INSERT INTO journal_entry_line_dimension_splits(supplier_id,line_id,dimension_type_id,dimension_value_id,share,assignment_origin) VALUES(?,?,?,?,'0.5','explicit')")
+            ->execute([$this->supplier, $line, $type, $part]);
         return $this->source(['conditions' => ['action' => [['type_id' => $this->action['type'], 'value_id' => $this->action['A']]], 'funded' => [['type_id' => $type, 'value_id' => $parts['S']]]], 'max_share_percent' => $percent]);
     }
 

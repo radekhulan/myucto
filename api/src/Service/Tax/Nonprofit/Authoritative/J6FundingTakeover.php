@@ -178,7 +178,7 @@ final readonly class J6FundingTakeover
                     array_filter($totals['reasons'] ?? [], static fn (array $reason): bool => $reason['class'] === 'blokuje'))),
                 'notices' => array_values(array_map(static fn (array $reason): array => ['code' => $reason['code'], 'cents' => $reason['cents']],
                     array_filter($totals['reasons'] ?? [], static fn (array $reason): bool => $reason['class'] !== 'blokuje'))),
-                'affects_base' => false, 'splits' => [], 'stays' => [], 'credits' => [], 'idle' => [], 'around' => [], 'kept' => 0, 'unlinked' => [], 'joined' => false, 'skipped' => [], 'links' => []];
+                'affects_base' => false, 'splits' => [], 'stays' => [], 'credits' => [], 'idle' => [], 'around' => [], 'gap' => 0, 'outer' => [], 'kept' => 0, 'unlinked' => [], 'joined' => false, 'skipped' => [], 'links' => []];
             if ($totals === null) foreach ($source['incomes'] as $income) if ($income['state'] !== FundingClaims::STATE_OK) $plans[$id]['blocks'][] = ['reason' => 'work', 'code' => 'income_review', 'cents' => $income['signed_cents']];
             if ($source['totals']['received_cents'] <= 0) $plans[$id]['blocks'][] = ['reason' => 'no_income'];
         }
@@ -199,16 +199,18 @@ final readonly class J6FundingTakeover
         // Vazba ke kontrole zůstává v konceptu i tehdy, když ji dřívější převzetí zapsalo na cíle společné alokace.
         foreach ($stays as $claim) foreach ($claim['lines'] as $line) foreach ($facts->assessed($line['line_id']) as $id) $plans[$claim['source_id']]['stays'][] = 'line:' . $id;
         $weights = $this->weights($context->supplierId, $taken, $facts, $plans, $lock);
-        $outside = [];
+        $around = [];
         foreach ($taken as $claim) if (isset($plans[$claim['source_id']], $claim['reasons']['unlinked_correction'])) foreach ($claim['lines'] as $line) {
-            if ($facts->amount($line['line_id']) >= 0 || min($line['funded_share_cents'], $line['action_share_cents'] ?? 0) >= 0) continue;
-            $plans[$claim['source_id']]['unlinked'][] = $line['line_id'];
-            if ($line['funded_share_cents'] >= 0) $outside[$claim['source_id']] = true;
+            $funded = $line['funded_share_cents'];
+            if ($facts->amount($line['line_id']) >= 0 || min($funded, $line['action_share_cents'] ?? 0) >= 0) continue;
+            // Dobropis k části akce, kterou zdroj nehradí, čerpání nesnižuje a s hrazenými náklady do fondu nepatří.
+            $plans[$claim['source_id']][$funded < 0 ? 'unlinked' : 'outer'][] = $line['line_id'];
+            if ($funded < 0) $plans[$claim['source_id']]['gap'] += max(0, $funded - $facts->amount($line['line_id']));
+            if (($line['action_share_cents'] ?? 0) < $funded) $around[$claim['source_id']] = true;
         }
-        // Dobropis k části akce, kterou zdroj nehradí, vyrovnávají ve společném fondu náklady téže části.
-        if ($outside !== []) foreach ($taken as $claim) if (isset($outside[$claim['source_id']])) foreach ($claim['lines'] as $line) {
+        if ($around !== []) foreach ($taken as $claim) if (isset($around[$claim['source_id']])) foreach ($claim['lines'] as $line) {
             if (($line['action_share_cents'] ?? 0) <= 0 || $line['funded_share_cents'] > 0) continue;
-            foreach ($facts->assessed($line['line_id']) as $id) if ($facts->unfit($id) === null) $plans[$claim['source_id']]['around'][] = $id;
+            foreach ($facts->assessed($line['line_id']) as $id) if ($facts->unfit($id) === null) $plans[$claim['source_id']]['around'][$id] = $id;
         }
 
         $drafted = array_map(static fn (array $link): array => $link['payload'], $this->funding->draftLinks($context));
@@ -245,6 +247,7 @@ final readonly class J6FundingTakeover
 
         $pooled = array_merge(...array_column($pools, 'members'), ...array_column($changed, 'members'));
         foreach ($plans as &$plan) {
+            array_push($plan['unlinked'], ...$plan['outer']);
             // Dobropis bez vazby, který ani po převzetí nebude ve fondu: J6 kvůli němu financování odmítne.
             $plan['unpooled'] = array_diff(array_map(static fn (int $line): string => 'line:' . $line, $plan['unlinked']), $pooled) !== [];
             // Zastavený zdroj v konceptu nic nezmění, ani své dřívější vazby.
@@ -252,7 +255,7 @@ final readonly class J6FundingTakeover
             foreach ($plan['links'] as $line => &$row) $row['deductible'] = $row['state'] === 'gone' ? null : self::missing($facts->deductible($line, $row['final_cents']), $row, $drafted[$row['key']] ?? []);
             // Co bude ze zdroje v konceptu po převzetí, i s vazbami, které převzetí nechá být.
             $final = $plan['blocks'] === [] ? array_sum(array_column($plan['links'], 'final_cents')) + $plan['kept'] : 0;
-            unset($row, $plan['splits'], $plan['stays'], $plan['credits'], $plan['idle'], $plan['around'], $plan['kept']);
+            unset($row, $plan['splits'], $plan['stays'], $plan['credits'], $plan['idle'], $plan['around'], $plan['gap'], $plan['outer'], $plan['kept']);
             $plan = ['state' => $plan['blocks'] === [] ? 'ready' : 'blocked', 'final_cents' => $final, 'unused_cents' => max(0, $plan['received_cents'] - $final), 'links' => array_values($plan['links'])] + $plan;
         }
         unset($plan);
@@ -338,6 +341,28 @@ final readonly class J6FundingTakeover
     }
 
     /**
+     * Nehrazené náklady akce, které v činnosti dobropisu vyrovnají částku, jen kolik jich je potřeba.
+     *
+     * @param array<string,mixed> $plan @param array<int,int> $uses @param array<int,string> $holder řádek => fond konceptu
+     * @param array<int,string> $allowed fondy, ze kterých náklad brát jde @return ?list<int> null = nestačí
+     */
+    private static function offset(J6TakeoverCosts $facts, array $plan, array $uses, array $holder, int $cents, int $credit, array $allowed): ?array
+    {
+        $out = [];
+        foreach ($plan['around'] as $line) {
+            if ($cents <= 0) break;
+            if (isset($out[$line]) || $facts->activity($line) !== $facts->activity($credit)) continue;
+            $members = $facts->pool($line) ?? [$line];
+            if (array_diff(array_intersect_key($holder, array_flip($members)), $allowed) !== []) continue;
+            $free = $facts->poolFree($uses, $members) ?? 0;
+            if ($free <= 0) continue;
+            $cents -= $free;
+            $out += array_combine($members, $members);
+        }
+        return $cents > 0 ? null : array_values($out);
+    }
+
+    /**
      * Fondy k doplnění. Fondy, které sdílejí řádek, splynou; řádek smí být v konceptu jen v jednom.
      *
      * @param array<string,array<string,mixed>> $pools @param array<string,int> $links @param array<int,array<string,mixed>> $plans
@@ -379,11 +404,21 @@ final readonly class J6FundingTakeover
                         $plan['joined'] = $asked || $inside;
                     }
                 }
-                // Náklady, na které po dobropisu nic nepřipadlo nebo které zdroj nehradí, ho ve fondu vyrovnávají.
-                if ($asked) foreach (array_unique([...$plan['idle'], ...$plan['around']]) as $line) {
+                // Náklady, na které po dobropisu nic nepřipadlo, ho ve fondu vyrovnávají.
+                if ($asked) foreach ($plan['idle'] as $line) {
                     $near = [...$costs, ...$plan['unlinked']];
                     if (!$facts->sameActivity([...$near, $line]) || isset($holder[$line]) && !in_array($holder[$line], array_intersect_key($holder, array_flip($near)), true)) continue;
                     $own[] = [$line, ...($facts->pool($line) ?? [])];
+                }
+                // Část dobropisu, která hrazené náklady nesnižuje, vyrovnají nehrazené náklady akce.
+                if ($asked && $plan['gap'] > 0) $own[] = self::offset($facts, $plan, $uses, $holder, $plan['gap'], $plan['unlinked'][0], array_intersect_key($holder, array_flip([...$costs, ...$plan['unlinked']]))) ?? [];
+                if ($costs !== [] && in_array($id, $joined, true)) {
+                    $activities = [];
+                    foreach ($plan['outer'] as $line) if (!isset($holder[$line])) $activities[$facts->activity($line)][] = $line;
+                    foreach ($activities as $credits) {
+                        $offset = self::offset($facts, $plan, $uses, $holder, -array_sum(array_map($facts->amount(...), $credits)), $credits[0], []);
+                        if ($offset !== null) $sets[] = ['members' => [...$offset, ...$credits], 'sources' => [$id]];
+                    }
                 }
                 if ($plan['joined']) {
                     if (!$facts->sameActivity([...$costs, ...$plan['unlinked']])) {
