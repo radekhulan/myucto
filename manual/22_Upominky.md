@@ -265,14 +265,15 @@ Cron pošle upomínku, jen když dovolí **všechny tři** úrovně:
 | Klient | Úprava klienta, volba **Posílat automatické upomínky** | Vypnutí pro všechny faktury daného klienta |
 | **Faktura** | Editor faktury | Vypnutí pro jedinou fakturu |
 
-U nového klienta je přepínač zapnutý. Pokud má firma automatické upomínky
-vypnuté, pod přepínačem se zobrazí upozornění. Volbu klienta můžete změnit
-i před zapnutím upomínek ve firmě.
+U nového klienta je přepínač zapnutý. Volbu klienta můžete změnit i předem, když
+má firma automatické upomínky vypnuté; pod přepínačem je pak poznámka s odkazem
+do nastavení firmy.
 
-Na faktuře se po výběru klienta v boxu **Datumy** pod polem Splatnost zobrazí
-přepínač (výchozí stav je zapnuto). Pokud má firma nebo klient upomínky vypnuté,
-místo přepínače se zobrazí důvod. U dobropisů se upomínky nenabízejí.
-Ruční i hromadné odeslání funguje nezávisle na těchto přepínačích.
+Na faktuře je přepínač po výběru klienta v boxu **Datumy** pod polem Splatnost,
+výchozí stav je zapnuto. Když má upomínky vypnuté firma nebo klient, je místo
+přepínače uvedený důvod. Zapnuté upomínky formulář dál nekomentuje. U dobropisů
+se upomínky nenabízejí. Ruční i hromadné odeslání funguje nezávisle na těchto
+přepínačích.
 
 Práh „po kolika dnech po splatnosti poslat první upomínku“ je hodnota na
 dodavateli, kterou cron čte automaticky. Parametr `--days=N` ji pro daný běh
