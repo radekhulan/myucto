@@ -184,7 +184,7 @@ final class FundingClaims
             LEFT JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
             LEFT JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
             LEFT JOIN dimension_types t ON t.supplier_id = x.supplier_id AND t.system_key = 'activity_kind'
-            LEFT JOIN journal_entry_line_dimensions d ON d.line_id = l.id AND d.dimension_type_id = t.id
+            LEFT JOIN journal_entry_line_dimensions d FORCE INDEX (PRIMARY) ON d.line_id = l.id AND d.dimension_type_id = t.id
             $used
             WHERE x.supplier_id = ? AND x.status = 'active' AND x.source_id IN ($marks)";
     }

@@ -23,7 +23,7 @@ final class FundingWorkLedger
     public const LINE_JOINS = 'JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
         JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
         LEFT JOIN dimension_types t ON t.supplier_id = l.supplier_id AND t.system_key = \'activity_kind\'
-        LEFT JOIN journal_entry_line_dimensions d ON d.line_id = l.id AND d.dimension_type_id = t.id';
+        LEFT JOIN journal_entry_line_dimensions d FORCE INDEX (PRIMARY) ON d.line_id = l.id AND d.dimension_type_id = t.id';
 
     public function __construct(private readonly Connection $db) {}
 
@@ -165,7 +165,7 @@ final class FundingWorkLedger
             JOIN journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
             JOIN chart_of_accounts a FORCE INDEX (PRIMARY) ON a.id = l.account_id AND a.supplier_id = l.supplier_id
             LEFT JOIN dimension_types t ON t.supplier_id = l.supplier_id AND t.system_key = \'activity_kind\'
-            LEFT JOIN journal_entry_line_dimensions d ON d.line_id = l.id AND d.dimension_type_id = t.id
+            LEFT JOIN journal_entry_line_dimensions d FORCE INDEX (PRIMARY) ON d.line_id = l.id AND d.dimension_type_id = t.id
             WHERE s.id = ? AND s.supplier_id = e.supplier_id AND ' . $where . ' ORDER BY e.entry_date, e.id LIMIT ' . ($limit + 1) . ' OFFSET ' . $offset);
         $q->execute($params);
         $rows = [];
@@ -215,7 +215,7 @@ final class FundingWorkLedger
             JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
             JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
             LEFT JOIN dimension_types t ON t.supplier_id = l.supplier_id AND t.system_key = \'activity_kind\'
-            LEFT JOIN journal_entry_line_dimensions d ON d.line_id = l.id AND d.dimension_type_id = t.id
+            LEFT JOIN journal_entry_line_dimensions d FORCE INDEX (PRIMARY) ON d.line_id = l.id AND d.dimension_type_id = t.id
             JOIN nonprofit_funding_work_sources s ON s.supplier_id = e.supplier_id AND s.id = ?
             WHERE e.supplier_id = ? AND e.period_id = ? AND l.account_id IN (' . self::marks($accounts) . ') AND (' . $where . ')
               AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL AND l.is_red_storno = 0 AND l.amount > 0
