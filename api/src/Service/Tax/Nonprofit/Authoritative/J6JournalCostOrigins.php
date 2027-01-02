@@ -21,15 +21,28 @@ final readonly class J6JournalCostOrigins implements J6CostOrigins
 
     public function of(array $lineIds): array
     {
+        return $this->read($lineIds, static fn (CostCorrections $corrections, int $line): array => ['document' => $corrections->of($line)['group'],
+            'linked' => $corrections->linked($line), 'earlier' => $corrections->earlier($line), 'offset' => $corrections->offset($line)]);
+    }
+
+    public function costs(array $lineIds): array
+    {
+        return $this->read($lineIds, static fn (CostCorrections $corrections, int $line): array => $corrections->documentCosts($line));
+    }
+
+    /**
+     * @template T
+     * @param list<int> $lineIds
+     * @param callable(CostCorrections,int):T $fact
+     * @return array<int,T>
+     */
+    private function read(array $lineIds, callable $fact): array
+    {
         if ($lineIds === []) return [];
         try {
             $corrections = CostCorrections::forLines($this->db, $this->supplier, $lineIds, $this->period, $this->lock);
             $out = [];
-            foreach ($lineIds as $line) {
-                $out[$line] = ['document' => $corrections->of($line)['group'], 'linked' => $corrections->linked($line),
-                    'earlier' => $corrections->earlier($line), 'offset' => $corrections->offset($line),
-                    'costs' => $corrections->linked($line) ? $corrections->documentCosts($line) : []];
-            }
+            foreach ($lineIds as $line) $out[$line] = $fact($corrections, $line);
 
             return $out;
         } catch (JointAllocationException $e) {

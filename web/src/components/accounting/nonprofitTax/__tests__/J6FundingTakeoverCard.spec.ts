@@ -41,6 +41,11 @@ beforeEach(() => {
 })
 
 describe('takeover of the drawdown into the draft', () => {
+  it('names the pool of a skipped link', async () => {
+    const w = await card(plan({ sources: [source({ skipped: [{ reason: 'correction_apart', key: KEY, cents: 100, pools: ['expense|line:7'] }] as never })] }))
+    expect(text(w.get(at('takeover-skipped')).text())).toContain('PF-7')
+  })
+
   it('previews active sources and writes exactly the previewed plan', async () => {
     const w = await card()
     const choices = { links: {}, sources: {}, pools: [] }

@@ -222,7 +222,8 @@ async function run() {
         <p v-if="source.affects_base" data-test="takeover-affects-base" class="text-warning-700">{{ t('nonprofitTaxJ6.takeover.affectsBase') }}</p>
         <div v-if="source.skipped.length" data-test="takeover-skipped">
           <p>{{ t('nonprofitTaxJ6.takeover.skipped') }}</p>
-          <ul class="list-disc space-y-0.5 pl-4 text-neutral-700"><li v-for="reason in source.skipped" :key="reason.key">{{ reasonLine(reason) }}<span class="font-mono">{{ amount(reason.cents) }}</span> · {{ reasonText(reason) }}</li></ul>
+          <ul class="list-disc space-y-0.5 pl-4 text-neutral-700"><li v-for="reason in source.skipped" :key="reason.key">{{ reasonLine(reason) }}<span class="font-mono">{{ amount(reason.cents) }}</span> · {{ reasonText(reason) }}
+            <span v-for="key in reason.pools ?? []" :key="key" class="block">{{ fundingKeyLabel(t, 'pool', key, plan.entries) }}</span></li></ul>
         </div>
         <ul v-if="source.notices.length" data-test="takeover-notices" class="space-y-0.5 text-xs text-neutral-600"><li v-for="notice in source.notices" :key="notice.code">{{ noticeText(source, notice) }}</li></ul>
         <label v-if="source.unlinked.length" class="flex items-start gap-2"><input type="checkbox" class="mt-0.5" data-test="takeover-join" :checked="source.joined || choices.pools.includes(source.id)" :disabled="locked || source.joined && !choices.pools.includes(source.id)" @change="join(source, ($event.target as HTMLInputElement).checked)" />

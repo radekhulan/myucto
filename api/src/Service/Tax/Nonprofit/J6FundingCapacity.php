@@ -182,7 +182,11 @@ final class J6FundingCapacity
                     if(bccomp($rowUse,(string)$cost['amount_cents'],0)>0)$this->overcovered();
                     $total=bcadd($total,$rowUse,0);
                 }
-                if(bccomp($total,(string)max(0,$net),0)>0)$this->overcovered();
+                if(bccomp($total,(string)max(0,$net),0)>0){
+                    // Bez čerpání v posouzení ho nemá co snížit: převyšuje krytí, které vzniklo jinde.
+                    if(array_intersect_key($byCost,array_flip($pool['members']))===[])throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Krytí nákladu v zápisu, v modulu fondů nebo v jiné evidenci převyšuje to, co z něj po dobropisech a stornech zbývá. Posouzení na něj nečerpá, snižte proto krytí tam, kde vzniklo.',422,null,$pool['members'][0]);
+                    $this->overcovered();
+                }
             }
             $this->assertSeparateCorrections($supplier,$period,$facts);
             // Cizí náklad ve fondu nezvyšuje, kolik jde čerpat na opravenou fakturu: strop platí na všechny její řádky ze všech fondů a modulů.
@@ -296,13 +300,16 @@ final class J6FundingCapacity
         $covered=(new CostCoverage($this->db))->outsideAssessment($supplier,array_values($costs),$direct);
         try{$capital=(new CapitalCapacity($this->db))->costAmounts($supplier);}catch(CapitalException $e){throw new NonprofitTaxAssessmentException($e->errorCode,$e->getMessage(),$e->httpStatus,previous:$e);}
         foreach($capital as $cost=>$cents)if(isset($costs[$cost]))$covered[$cost]=($covered[$cost]??0)+$cents;
-        $activities=$this->activityKinds($supplier,[...array_values($costs),...$lines]);
+        // Náklady, ke kterým oprava může patřit: stornovaný ani společnou alokací převzatý řádek dokladu mezi nimi není.
+        $belongs=[];
+        foreach($separate as [,$own])foreach($own as $line)$belongs[$line]=$corrections->documentCosts($line);
+        $activities=$this->activityKinds($supplier,[...array_values($costs),...$lines,...array_merge(...array_values($belongs))]);
+        $kinds=array_map(static fn(array $lines):array=>array_fill_keys(array_map(static fn(int $line):int=>$activities[$line]??0,$lines),true),$belongs);
         foreach($separate as [$originals,$own]){
-            $kinds=array_map(static fn(int $cost):int=>$activities[$cost]??0,$originals);
             foreach($originals as $cost){
                 if(($covered[$cost]??0)<=0)continue;
                 // Oprava v jiné činnosti, ve které má doklad vlastní náklad, patří k němu.
-                $missing=array_values(array_filter($own,static fn(int $line):bool=>($activities[$line]??0)===($activities[$cost]??0)||!in_array($activities[$line]??0,$kinds,true)));
+                $missing=array_values(array_filter($own,static fn(int $line):bool=>($activities[$line]??0)===($activities[$cost]??0)||!isset($kinds[$line][$activities[$line]??0])));
                 if($missing!==[])$this->missingCorrection($supplier,'line:'.$cost,$missing,$corrections->fullyAllocated($cost),null);
             }
         }

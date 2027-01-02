@@ -49267,7 +49267,7 @@
         "correction_activity": "The correction and the expense are in different activities. Correct the posting; for a joint allocation, split the credit note the same way as the invoice. Otherwise exclude the document in Grants with zero and a reason.",
         "line_overcovered": "The takeover would cover {amount}, the line has {free} free. Reduce the amount in Grants or in the other module.",
         "document_overcovered": "The takeover would cover {amount}, the document has {free} free after corrections. Reduce the amount in Grants or in the other module.",
-        "correction_apart": "A credit note or reversal of a document you draw on is in a pool of corrections only in the draft. Remove it from that pool, the takeover will add it to its expense:",
+        "correction_apart": "A credit note or reversal of a document you draw on is in a pool of corrections only in the draft. Remove it from that pool. If it is the anchor, remove the whole pool and put the other corrections into a new one. The takeover will then add the credit note to its expense. Pool:",
         "costs_in_pools": "The lines of the document are in several pools of the draft. Keep them in one.",
         "source_exceeded": "The links of the source would total {amount}, at most {free} can be taken over. Clear the choices for the source and then choose Use drawdown for some lines.",
         "joined_activities": "A shared pool can only hold expenses and credit notes of one activity."

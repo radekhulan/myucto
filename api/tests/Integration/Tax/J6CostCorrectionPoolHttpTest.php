@@ -244,6 +244,52 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         }
     }
 
+    /**
+     * Faktura přeúčtovaná nebo společnou alokací rozdělená do jiných činností už v činnosti dobropisu platný náklad nemá: dobropis patří k hrazenému
+     * nákladu a fond jen z oprav ho odmítne. Storno zápisu patří k řádku, který ruší, i když se s ním v podkladech nevyruší.
+     */
+    #[DataProvider('movedDocuments')]
+    public function testCreditNoteStaysInActivityThatDocumentLeft(string $case, ?string $error): void
+    {
+        $this->account('648', 'revenue');
+        [$second, $third] = [$this->activityKind('ACT2'), $this->activityKind('ACT3')];
+        $invoice = $this->purchase();
+        $old = $this->post('518', '100.00');
+        $this->pdo->prepare('UPDATE journal_entry_line_dimensions SET dimension_value_id=? WHERE line_id=? AND dimension_value_id=?')->execute([$second, $old, $this->property('kind')]);
+        $this->adopt($invoice, $old);
+        $own = [];
+        if ($case === 'allocated') $this->allocate($old, '2025-09-01', $third);
+        elseif ($case !== 'untouched') $own[] = $this->reverse($old, '2025-08-01', $case === 'storno' ? 'exempt' : null);
+        if ($case !== 'storno') $own = [$this->postLines([['518', '-30.00', ['kind' => $second]]], source: $this->purchase($invoice))[0]];
+        [$covered] = $this->postLines([['518', '100.00'], ['648', '20.00']]);
+        $this->adopt($invoice, $covered);
+        $cost = $this->post('518', '100.00');
+        $outcome = $this->confirm([$cost => 10000], [$own], [$second, $third]);
+        $this->assertOutcome($error, $outcome);
+        if ($error !== null) self::assertSame(['line:' . $covered, ['line:' . $own[0]]], [$outcome[1]['error']['source_id'], $outcome[1]['error']['missing_source_ids']]);
+    }
+
+    public static function movedDocuments(): iterable
+    {
+        yield 'řádek v činnosti dobropisu platí' => ['untouched', null];
+        yield 'řádek stornovaný a zaúčtovaný jinde' => ['reversed', self::NOT_POOLED];
+        yield 'řádek převzatý společnou alokací' => ['allocated', self::NOT_POOLED];
+        yield 'storno patří k řádku, který ruší' => ['storno', null];
+    }
+
+    /** Náklad krytý už v zápisu nad částku po dobropisu: společný fond odmítne a řekne, že posouzením to opravit nejde. */
+    public function testDirectCoverageAboveCorrectedCostPointsToItsOrigin(): void
+    {
+        $this->account('648', 'revenue');
+        $invoice = $this->purchase();
+        $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
+        [$covered] = $this->postLines([['518', '100.00'], ['648', '100.00']], source: $invoice);
+        $cost = $this->post('518', '100.00');
+        $outcome = $this->confirm([$cost => 10000], [[$covered, $credit]]);
+        $this->assertOutcome('nonprofit_funding_cost_overcovered', $outcome);
+        self::assertStringContainsString('snižte proto krytí tam, kde vzniklo', $outcome[1]['error']['message']);
+    }
+
     /** Seznam se prochází před potvrzením, proto ho náhled nezkracuje. Řádky téhož zápisu doklad rozliší číslem řádku. */
     public function testPreviewListsEveryCorrectionOfThePool(): void
     {

@@ -100,6 +100,7 @@ final class J6CostCorrectionGuardTest extends TestCase
             'oprava s vazbou na nehrazený náklad' => [$pair + [2 => [100000, 60000]], [[1, 40000, 0]], [], [1, 2, 8], [8 => $linked('doklad 2')], false, 10000],
             'oprava s vazbou na druhý hrazený náklad' => [$pair + [2 => [100000, 60000]], [[1, 40000, 0], [2, 10000, 0]], [], [1, 2, 8], [8 => $linked('doklad 2')], false, 10000],
             'haléř ze zaokrouhlení poměrných částí' => [[1 => [100001, 60001], 2 => [100001, 60001], 8 => [-40004, -24002]], [[1, 60004, 36002], [2, 60004, 36002]], [], [1, 2, 8], [], false, 76004],
+            'dva haléře už ne' => [[1 => [100001, 60002], 2 => [100001, 60002], 8 => [-40004, -24002]], [[1, 60004, 36002], [2, 60004, 36002]], [], [1, 2, 8], [], true, null],
             'plně uznatelné doklady s vyúčtováním' => [$energy, $paid, [], [...range(1, 12), 20], [], false, 100000],
         ] as $name => [$costs, $links, $releases, $pool, $origins, $refused, $base]) {
             // Řádek 3 drží financování tam, kde na zkoumaný náklad čerpá jen modul fondů.
@@ -271,9 +272,14 @@ final class J6CostCorrectionGuardTest extends TestCase
             public function of(array $lineIds): array
             {
                 $out = [];
-                foreach ($lineIds as $line) $out[$line] = ($this->origins[$line] ?? ['document' => 'doklad ' . $line, 'linked' => false, 'earlier' => false, 'offset' => false]) + ['costs' => []];
+                foreach ($lineIds as $line) $out[$line] = $this->origins[$line] ?? ['document' => 'doklad ' . $line, 'linked' => false, 'earlier' => false, 'offset' => false];
 
                 return $out;
+            }
+
+            public function costs(array $lineIds): array
+            {
+                return array_combine($lineIds, array_map(fn (int $line): array => $this->origins[$line]['costs'] ?? [], $lineIds));
             }
         };
         try {

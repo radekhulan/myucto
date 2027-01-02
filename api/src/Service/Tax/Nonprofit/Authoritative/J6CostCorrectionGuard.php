@@ -48,7 +48,7 @@ final readonly class J6CostCorrectionGuard
      * fondů zaplatil. Odmítne se oprava kráceného nákladu a oprava bez vazby v jeho činnosti, je-li náklad uznatelný jen zčásti nebo je činnost
      * v ročním testu. U plně uznatelného nákladu mimo test rozdíl v základu dává jen čerpání nad náklad po opravě, proto se jen upozorní. Oprava,
      * která prokazatelně patří jinému nákladu nebo jinému období, a kompenzace společné alokace se vynechají. Oprava hrazeného dokladu v jiné činnosti
-     * patří k jeho nákladu v té činnosti; když tam doklad žádný nemá, opravuje hrazený náklad a posuzuje se stejně. Řešením je fond nákladů, pak platí
+     * patří k jeho platnému nákladu v té činnosti; když tam doklad žádný nemá, opravuje hrazený náklad a posuzuje se stejně. Řešením je fond nákladů, pak platí
      * {@see J6FundingResolver::prepare()} jako u každého financování.
      *
      * @param list<array<string,mixed>> $costs náklady, které čerpání po odečtení storen krátí, v podobě před krácením
@@ -72,15 +72,22 @@ final readonly class J6CostCorrectionGuard
             $rows[self::line($row['source_id'])] = $row;
         }
         $origins = $rows === [] ? [] : $this->origins?->of(array_keys($rows)) ?? [];
-        $out = [];
+        $paidBy = $moved = [];
         foreach ($rows as $line => $row) {
             $origin = $origins[$line] ?? null;
+            if ($origin === null || !$origin['linked']) continue;
+            $paidBy[$line] = $origin['offset'] || $origin['earlier'] ? [] : $documents[$origin['document']] ?? [];
+            if ($paidBy[$line] !== [] && !isset($paidBy[$line][(string) $row['activity_kind_id']])) $moved[] = $line;
+        }
+        $costsOf = $moved === [] ? [] : $this->origins?->costs($moved) ?? [];
+        $out = [];
+        foreach ($rows as $line => $row) {
             $activity = (string) $row['activity_kind_id'];
             $strict = $activities[$activity] ?? null;
-            if ($origin !== null && $origin['linked']) {
-                $paid = $origin['offset'] || $origin['earlier'] ? [] : $documents[$origin['document']] ?? [];
+            if (isset($paidBy[$line])) {
+                $paid = $paidBy[$line];
                 $strict = $paid[$activity] ?? null;
-                if ($strict === null && $paid !== [] && !$this->hasCost($origin['costs'], $activity)) {
+                if ($strict === null && $paid !== [] && !$this->hasCost($costsOf[$line] ?? [], $activity)) {
                     $strict = in_array(true, $paid, true);
                     if ($strict) throw NonprofitTaxAssessmentException::capitalCorrectionInOtherActivity((string) $row['source_id']);
                 }

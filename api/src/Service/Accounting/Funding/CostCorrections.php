@@ -520,13 +520,26 @@ final class CostCorrections
         return $original !== null && !in_array((int) $this->period['id'], array_column($original['lines'], 'period_id'), true);
     }
 
-    /** Kladné nákladové řádky dokladu zaúčtované v posuzovaném období. @return list<int> */
+    /**
+     * Náklady posuzovaného období, ke kterým oprava může patřit: u storna řádky zápisu, který ruší, u dobropisu náklady dokladu platné ke konci
+     * období. Stornovaný řádek dokladu dobropis nesnižuje a řádek převzatý společnou alokací zastupují její cíle.
+     *
+     * @return list<int>
+     */
     public function documentCosts(int $line): array
     {
-        $group = $this->of($line)['group'];
+        $source = $this->sourceOf[$line] ?? $line;
+        if (!isset($this->lines[$line], $this->lines[$source])) return [];
+        ['entry_id' => $entry, 'pair_no' => $pair] = $this->lines[$source];
+        $reversed = $this->corrected($source);
+        $until = $this->period['ends_on'];
+        $costs = $reversed !== null
+            ? $this->costLines([$reversed], isset($this->reverses[$entry]) ? null : $this->mirrors[$entry][$pair ?? 0][1])
+            : array_filter($this->costLines(array_filter($this->groups[$this->groupOf[$entry]], fn (int $id): bool => !isset($this->noteOf[$id]))),
+                fn (int $id): bool => $this->valid($id, $until));
+        $costs = array_filter($costs, fn (int $id): bool => $this->current($id) && $this->lines[$id]['cost_cents'] > 0);
 
-        return $group === null ? [] : array_values(array_filter($this->groupLines($group),
-            fn (int $id): bool => $this->current($id) && self::cost($this->lines[$id]) && $this->lines[$id]['cost_cents'] > 0));
+        return array_values(array_filter($this->allocatedTo(array_values($costs), $line, $until), $this->current(...)));
     }
 
     /** Kompenzace rozděleného nákladu: jen vyrovnává svůj zdrojový řádek, náklad přešel na cíle alokace. */

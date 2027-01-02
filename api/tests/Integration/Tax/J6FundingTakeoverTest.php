@@ -1402,6 +1402,25 @@ final class J6FundingTakeoverTest extends TestCase
         self::assertSame(201000, $this->confirmDraft());
     }
 
+    /** Je-li takový dobropis kotvou, z fondu ho odebrat nejde: pomůže zrušit celý fond, jak radí hláška. */
+    public function testLinkedCreditNoteAsAnchorNeedsPoolRemoved(): void
+    {
+        $invoice = $this->purchase();
+        [$cost] = $this->post([['518', 10000, 'A']], $invoice);
+        [$credit] = $this->post([['518', -4000, 'A']], $this->purchase($invoice));
+        $source = $this->source();
+        $this->grant($source, 50000);
+        $this->plan([$source]);
+        $this->enterPool($apart = 'expense|line:' . $credit, $this->ids([$credit]));
+        self::assertSame([['correction_apart', null]], $this->blocks($this->compute([$source])));
+        $this->patch('funding-pools/expense/' . rawurlencode('line:' . $credit) . '/members', [], ['line:' . $credit]);
+        self::assertSame([$apart], $this->compute([$source])['sources'][0]['blocks'][0]['pools']);
+        $this->patch('funding-pools', [], [['pool_kind' => 'expense', 'anchor' => 'line:' . $credit]]);
+        $plan = $this->compute([$source]);
+        self::assertSame([[], [$this->ids([$cost, $credit])]], [$this->blocks($plan), array_column($plan['pools'], 'members')]);
+        $this->ok($this->takeover($plan));
+    }
+
     /** Fond se všemi náklady zdroje přijme i další dobropis bez vazby, jinak by J6 financování odmítlo. */
     public function testPoolOfWholeSourceTakesNextCreditNote(): void
     {

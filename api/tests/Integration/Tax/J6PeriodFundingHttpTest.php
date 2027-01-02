@@ -758,18 +758,7 @@ final class J6PeriodFundingHttpTest extends TestCase
     {
         $draft = $this->example();
         [$paid, $foreign] = [$this->line('518', '60000.00', 'debit'), $this->line('518', '50000.00', 'debit')];
-        $currency = (int) $this->pdo->query('SELECT id FROM currencies ORDER BY id LIMIT 1')->fetchColumn();
-        $this->pdo->prepare("INSERT INTO clients(supplier_id,company_name,street,city,zip,country_id,main_email,language,currency_default_id,is_customer,is_vendor)
-            VALUES(?,'Synthetic vendor','Synthetic street','Synthetic city','10000',203,'vendor@example.test','cs',?,0,1)")->execute([$this->supplier, $currency]);
-        $vendor = (int) $this->pdo->lastInsertId();
-        $invoice = null;
-        foreach ([$this->cost, $this->credit] as $line) {
-            $this->pdo->prepare("INSERT INTO purchase_invoices(supplier_id,vendor_id,vendor_invoice_number,document_kind,parent_purchase_invoice_id,issue_date,due_date,received_at,currency_id,vendor_snapshot,created_by)
-                VALUES(?,?,?,?,?,'2026-05-01','2026-05-15','2026-05-01',?,'{}',?)")->execute([$this->supplier, $vendor, 'SYNTHETIC-' . $line, $invoice === null ? 'invoice' : 'credit_note', $invoice, $currency, $this->alena]);
-            $document = (int) $this->pdo->lastInsertId();
-            $invoice ??= $document;
-            $this->pdo->prepare("INSERT INTO journal_document_postings(supplier_id,doc_type,doc_id,entry_id) SELECT supplier_id,'purchase_invoice',?,entry_id FROM journal_entry_lines WHERE id=?")->execute([$document, $line]);
-        }
+        $this->invoiced($this->cost, $this->credit);
         [$receipt, $release] = $this->releaseThroughCapital(1000000);
         $draft = $this->restore($draft);
         $gift = ['title' => 'gift', 'evidence' => 'Syntetický dar'];
@@ -778,7 +767,7 @@ final class J6PeriodFundingHttpTest extends TestCase
             ['source_id' => 'line:' . $paid, 'payload' => $this->cost(6000000)], ['source_id' => 'line:' . $foreign, 'payload' => $this->cost(5000000)],
             ['source_id' => 'line:' . $receipt, 'payload' => $gift + ['facts' => ['claim_exemption' => false, 'asset_purpose' => false, 'income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => 'Syntetické přiřazení']]],
             ['source_id' => 'line:' . $release, 'payload' => $gift + ['facts' => ['claim_exemption' => false, 'asset_purpose' => false, 'income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => 'Syntetické přiřazení', 'receipt' => ['line_id' => $receipt]]]]]);
-        $draft = $this->patch($draft, 'funding-links', [['source_id' => 'line:' . $this->grant, 'cost_id' => 'line:' . $paid, 'payload' => ['amount_cents' => 6000000, 'evidence' => 'Syntetické použití']]],
+        $draft = $this->patch($draft, 'funding-links', $links = [['source_id' => 'line:' . $this->grant, 'cost_id' => 'line:' . $paid, 'payload' => ['amount_cents' => 6000000, 'evidence' => 'Syntetické použití']]],
             [['source_id' => 'line:' . $this->grant, 'cost_id' => 'line:' . $this->cost]]);
         $draft = $this->patch($draft, 'funding-pools', [], [['pool_kind' => 'expense', 'anchor' => 'line:' . $this->cost]]);
         $pooled = function (int $anchor, array $members) use (&$draft): array {
@@ -787,6 +776,16 @@ final class J6PeriodFundingHttpTest extends TestCase
             $preview = $this->preview($draft);
             return $this->http('POST', $this->path($draft) . '/confirm', $this->confirmBody($draft, $preview, 'synthetic-' . $anchor));
         };
+        // Chybu evidence modulu fondů potvrzení vrátí s jejím kódem i bez financování, ne jako chybu serveru.
+        $rate = fn (string $value) => $this->pdo->exec("UPDATE journal_entry_lines l JOIN chart_of_accounts a ON a.id=l.account_id JOIN nonprofit_capital_events ev ON ev.entry_id=l.entry_id
+            SET l.amount_foreign={$value} WHERE ev.id={$this->event} AND a.account_code LIKE '9%'");
+        $draft = $this->patch($draft, 'funding-links', [], [['source_id' => 'line:' . $this->grant, 'cost_id' => 'line:' . $paid]]);
+        self::assertSame(1, $rate('1'));
+        [$status, $broken] = $pooled($this->credit, [$this->credit]);
+        self::assertSame([409, 'nonprofit_capital_changed'], [$status, $broken['error']['code'] ?? null]);
+        $rate('NULL');
+        $draft = $this->patch($draft, 'funding-links', $links);
+        $draft = $this->patch($draft, 'funding-pools', [], [['pool_kind' => 'expense', 'anchor' => 'line:' . $this->credit]]);
         // Fond s cizím nehrazeným nákladem tvrdí totéž jako fond jen z oprav.
         foreach ([[$this->credit], [$foreign, $this->credit]] as $members) {
             [$status, $refused] = $pooled($members[0], $members);
@@ -825,6 +824,41 @@ final class J6PeriodFundingHttpTest extends TestCase
         self::assertSame([['code' => 'funding_unfunded_correction'] + $listed], $preview['warnings']);
         [$status, $body] = $this->http('POST', $this->path($draft) . '/confirm', $this->confirmBody($draft, $preview, 'synthetic-capital'));
         self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+    }
+
+    /**
+     * Posouzení bez financování, zčásti uznatelný náklad krátí modul fondů a navázaný dobropis má jinou činnost. Patří k nákladu faktury v té
+     * činnosti; stornovaný řádek faktury jím není, i když se v podkladech se stornem nevyruší.
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith(['none', false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['reversed', false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['own', true])]
+    public function testCreditNoteOfCapitalPaidInvoiceInOtherActivity(string $sibling, bool $passes): void
+    {
+        $second = $this->dimension('ACT2');
+        [$this->cost, $this->credit] = [$this->line('518', '70000.00', 'debit'), $this->line('518', '5000.00', kind: $second)];
+        $this->invoiced($this->cost, $this->credit);
+        $costs = [$this->cost => 4000000, $this->credit => -500000];
+        if ($sibling !== 'none') {
+            $costs[$other = $this->line('518', '6000.00', 'debit', $second)] = 600000;
+            $invoice = (int) $this->pdo->query("SELECT doc_id FROM journal_document_postings WHERE entry_id={$this->entryOf($this->cost)}")->fetchColumn();
+            $this->pdo->prepare("INSERT INTO journal_document_postings(supplier_id,doc_type,doc_id,entry_id) VALUES(?,'purchase_invoice',?,?)")->execute([$this->supplier, $invoice, $this->entryOf($other)]);
+        }
+        if ($sibling === 'reversed') {
+            // Jiný daňový režim storna: dvojice se v podkladech J6 nevyruší.
+            $costs[$storno = $this->line('518', '6000.00', 'credit', $second)] = -600000;
+            $this->pdo->prepare('UPDATE journal_entry_line_dimensions SET dimension_value_id=? WHERE line_id=? AND dimension_type_id=?')
+                ->execute([$this->catalog['tax_regime']['values']['exempt'], $storno, $this->catalog['tax_regime']['id']]);
+            $this->pdo->prepare('UPDATE journal_entries SET reversed_by=? WHERE id=?')->execute([$this->entryOf($storno), $this->entryOf($other)]);
+        }
+        [$receipt, $release] = $this->releaseThroughCapital(1000000);
+        $gift = ['title' => 'gift', 'evidence' => 'Syntetický dar', 'facts' => ['claim_exemption' => true, 'qualifying_purpose' => true, 'election_evidence' => 'Syntetická volba']];
+        $draft = $this->patch($this->open(['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']), 'activities', [$this->activity($this->kind), $this->activity($second)]);
+        $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $receipt, 'payload' => $gift], ['source_id' => 'line:' . $release, 'payload' => array_replace_recursive($gift, ['facts' => ['receipt' => ['line_id' => $receipt]]])],
+            ...array_map(fn (int $line, int $deductible): array => ['source_id' => 'line:' . $line, 'payload' => $this->cost($deductible)], array_keys($costs), $costs)]);
+        [$status, $body] = $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']]);
+        self::assertSame($passes ? [200, null] : [422, 'line:' . $this->credit], [$status, $body['error']['source_id'] ?? null], json_encode($body, JSON_UNESCAPED_UNICODE));
+        if (!$passes) self::assertStringContainsString('má ale jiný druh činnosti', $body['error']['message']);
     }
 
     /**
@@ -1646,6 +1680,23 @@ final class J6PeriodFundingHttpTest extends TestCase
         $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE line_id=?')->execute([$line]);
         $this->pdo->prepare('DELETE FROM journal_entry_lines WHERE entry_id=?')->execute([$entry]);
         $this->pdo->prepare('DELETE FROM journal_entries WHERE id=?')->execute([$entry]);
+    }
+
+    /** Faktura s nákladem prvního řádku a její dobropisy. */
+    private function invoiced(int ...$lines): void
+    {
+        $currency = (int) $this->pdo->query('SELECT id FROM currencies ORDER BY id LIMIT 1')->fetchColumn();
+        $this->pdo->prepare("INSERT INTO clients(supplier_id,company_name,street,city,zip,country_id,main_email,language,currency_default_id,is_customer,is_vendor)
+            VALUES(?,'Synthetic vendor','Synthetic street','Synthetic city','10000',203,'vendor@example.test','cs',?,0,1)")->execute([$this->supplier, $currency]);
+        $vendor = (int) $this->pdo->lastInsertId();
+        $invoice = null;
+        foreach ($lines as $line) {
+            $this->pdo->prepare("INSERT INTO purchase_invoices(supplier_id,vendor_id,vendor_invoice_number,document_kind,parent_purchase_invoice_id,issue_date,due_date,received_at,currency_id,vendor_snapshot,created_by)
+                VALUES(?,?,?,?,?,'2026-05-01','2026-05-15','2026-05-01',?,'{}',?)")->execute([$this->supplier, $vendor, 'SYNTHETIC-' . $line, $invoice === null ? 'invoice' : 'credit_note', $invoice, $currency, $this->alena]);
+            $document = (int) $this->pdo->lastInsertId();
+            $invoice ??= $document;
+            $this->pdo->prepare("INSERT INTO journal_document_postings(supplier_id,doc_type,doc_id,entry_id) SELECT supplier_id,'purchase_invoice',?,entry_id FROM journal_entry_lines WHERE id=?")->execute([$document, $line]);
+        }
     }
 
     private function dimension(string $code): int
