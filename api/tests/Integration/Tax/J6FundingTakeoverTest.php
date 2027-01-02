@@ -457,49 +457,93 @@ final class J6FundingTakeoverTest extends TestCase
      * Dobropis k části akce, kterou zdroj nehradí, sníží náklady akce, ne hrazenou část. J6 ho přesto potřebuje ve fondu s fakturou
      * a po potvrzení detail zdroje nesmí hlásit rozdíl. Dobropis z dalšího roku náklad roku faktury jen ohlásí.
      */
-    #[\PHPUnit\Framework\Attributes\TestWith(['2025-09-01', 3000, 350000, 196500])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['2026-08-01', 3000, 500000, 195000])]
-    public function testCreditNoteOutsideFundedPartOfAction(string $date, int $credit, int $cents, int $base): void
+    #[\PHPUnit\Framework\Attributes\TestWith(['2025-09-01', 350000, 196500])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['2026-08-01', 500000, 195000])]
+    public function testCreditNoteOutsideFundedPartOfAction(string $date, int $cents, int $base): void
     {
-        $this->pdo->prepare("INSERT INTO dimension_types(supplier_id,code,name) VALUES(?,'syn_cast','Synthetic part')")->execute([$this->supplier]);
-        $type = (int) $this->pdo->lastInsertId();
-        foreach (['S', 'T'] as $code) {
-            $this->pdo->prepare('INSERT INTO dimension_values(type_id,supplier_id,code,name) VALUES(?,?,?,?)')->execute([$type, $this->supplier, $code, 'Synthetic ' . $code]);
-            $parts[$code] = (int) $this->pdo->lastInsertId();
-        }
-        $part = fn (int $line, string $code): bool => $this->pdo->prepare("INSERT INTO journal_entry_line_dimensions(supplier_id,line_id,dimension_type_id,dimension_value_id,assignment_origin) VALUES(?,?,?,?,'explicit')")
-            ->execute([$this->supplier, $line, $type, $parts[$code]]);
         $later = $date > '2026-06-30';
         if ($later) $this->pdo->prepare("INSERT INTO accounting_periods(supplier_id,fiscal_year,starts_on,ends_on) VALUES(?,2027,'2026-07-01','2027-06-30')")->execute([$this->supplier]);
         $invoice = $this->purchase();
         [$funded, $rest] = $this->post([['518', 5000, 'A'], ['518', 5000, 'A']], $invoice);
-        [$note] = $this->post([['518', -$credit, 'A']], $this->purchase($invoice), $date);
-        foreach ([[$funded, 'S'], [$rest, 'T'], [$note, 'T']] as [$line, $code]) $part($line, $code);
-        $source = $this->source(['conditions' => ['action' => [['type_id' => $this->action['type'], 'value_id' => $this->action['A']]], 'funded' => [['type_id' => $type, 'value_id' => $parts['S']]]], 'max_share_percent' => '50']);
+        [$note] = $this->post([['518', -3000, 'A']], $this->purchase($invoice), $date);
+        $source = $this->partly([$funded], [$rest, $note], '50');
         $this->grant($source, 10000);
         $plan = $this->plan([$source]);
         $this->assertLinks([$funded => $cents], $plan);
         self::assertSame($later ? [] : [$this->ids([$funded, $rest, $note])], array_column($plan['pools'], 'members'));
-        self::assertSame($later ? [['later_correction', -$credit * 100]] : [], array_map(static fn (array $notice): array => [$notice['code'], $notice['cents']],
+        self::assertSame($later ? [['later_correction', -300000]] : [], array_map(static fn (array $notice): array => [$notice['code'], $notice['cents']],
             array_values(array_filter($plan['sources'][0]['notices'], static fn (array $notice): bool => $notice['code'] === 'later_correction'))));
         self::assertSame($base, $this->confirmed($plan));
-        $assessed = $this->work()->detail($this->supplier, $this->period, $source)['assessed'];
-        self::assertSame(['same', $cents, $cents], [$assessed['state'], $assessed['cents'], $assessed['expected_cents']]);
+        $this->assertTaken($source, $cents);
     }
 
-    /** Analytika s písmenem: zdroj i položka rozpočtu ji poznají bez ohledu na velikost písmen, převzetí a předvyplnění také. */
+    /** Tentýž dobropis bez vazby: náhled na něj upozorní a společný fond dostane i nehrazené náklady akce, bez nich by na čerpání nestačil. */
+    public function testUnlinkedCreditNoteOutsideFundedPartOfAction(): void
+    {
+        [$funded] = $this->post([['518', 5000, 'A']], $this->purchase());
+        [$rest] = $this->post([['518', 5000, 'A']], $this->purchase());
+        [$note] = $this->post([['518', -3000, 'A']], $this->purchase(null, true));
+        $source = $this->partly([$funded], [$rest, $note], '50');
+        $this->grant($source, 10000);
+        $plan = $this->plan([$source]);
+        $this->assertLinks([$funded => 350000], $plan);
+        self::assertSame([1, [], true, [$note]], [$plan['corrections']['count'], $plan['pools'], $plan['sources'][0]['unpooled'], $plan['sources'][0]['unlinked']]);
+        $plan = $this->compute([$source], $joined = ['pools' => [$source]]);
+        self::assertSame([], $this->blocks($plan));
+        $this->assertLinks([$funded => 350000], $plan);
+        self::assertSame([[$this->ids([$funded, $rest, $note])], 0, false], [array_column($plan['pools'], 'members'), $plan['corrections']['count'], $plan['sources'][0]['unpooled']]);
+        self::assertSame(196500, $this->confirmed($plan, $joined));
+        $this->assertTaken($source, 350000);
+    }
+
+    /** Dobropis vyšší než nehrazená část: Granty hrazenou část nesnižují, doklad ale tolik nákladů nemá a J6 čerpání nepřijme. */
+    public function testCreditNoteAboveUnfundedPartStopsSource(): void
+    {
+        $invoice = $this->purchase();
+        [$funded, $rest] = $this->post([['518', 5000, 'A'], ['518', 1000, 'A']], $invoice);
+        [$note] = $this->post([['518', -3000, 'A']], $this->purchase($invoice));
+        $source = $this->partly([$funded], [$rest, $note], null);
+        $this->grant($source, 10000);
+        $plan = $this->plan([$source]);
+        self::assertSame('blocked', $plan['sources'][0]['state']);
+        self::assertContains('document_overcovered', array_column($plan['sources'][0]['blocks'], 'reason'));
+        self::assertSame([[], []], [$plan['sources'][0]['links'], $plan['pools']]);
+    }
+
+    /** Analytika s písmenem: účty zdroje i položky rozpočtu ji poznají bez ohledu na velikost písmen a převzetí s nimi souhlasí. */
     public function testAnalyticAccountIgnoresCase(): void
     {
         $this->pdo->prepare("INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES(?,'518.A1','Synthetic analytic','expense')")->execute([$this->supplier]);
         [$first] = $this->post([['518.A1', 10000, 'A']], $this->purchase());
-        [$second] = $this->post([['518', 9000, 'A']], $this->purchase());
-        $source = $this->source(['budget_items' => [['title' => 'Synthetic material', 'account_prefixes' => ['518.a'], 'limit_cents' => 600000, 'limit_percent' => null]]]);
+        $this->post([['518', 9000, 'A']], $this->purchase());
+        $source = $this->source(['account_prefixes' => ['518.a'], 'budget_items' => [['title' => 'Synthetic material', 'account_prefixes' => ['518.a'], 'limit_cents' => 600000, 'limit_percent' => null]]]);
         $this->grant($source, 30000);
         $plan = $this->plan([$source]);
-        $this->assertLinks([$first => 600000, $second => 900000], $plan);
+        $this->assertLinks([$first => 600000], $plan);
         $this->confirmed($plan);
-        self::assertSame(['same', 1500000], array_values(array_intersect_key($this->work()->detail($this->supplier, $this->period, $source)['assessed'], ['state' => 1, 'cents' => 1])));
-        self::assertSame(['518', '518.A1'], $this->work()->prefill($this->supplier, $this->period, $source)['account_codes']);
+        $this->assertTaken($source, 600000);
+        self::assertSame(['518.A1'], $this->work()->prefill($this->supplier, $this->period, $source)['account_codes']);
+    }
+
+    /** Po potvrzení detail zdroje ukáže převzatou částku bez rozdílu. */
+    private function assertTaken(int $source, int $cents): void
+    {
+        $assessed = $this->work()->detail($this->supplier, $this->period, $source)['assessed'];
+        self::assertSame(['same', $cents, $cents], [$assessed['state'], $assessed['cents'], $assessed['expected_cents']]);
+    }
+
+    /** Zdroj hradí jen část akce A. @param list<int> $funded řádky hrazené části @param list<int> $rest ostatní řádky akce */
+    private function partly(array $funded, array $rest, ?string $percent): int
+    {
+        $this->pdo->prepare("INSERT INTO dimension_types(supplier_id,code,name) VALUES(?,'syn_cast','Synthetic part')")->execute([$this->supplier]);
+        $type = (int) $this->pdo->lastInsertId();
+        foreach (['S' => $funded, 'T' => $rest] as $code => $lines) {
+            $this->pdo->prepare('INSERT INTO dimension_values(type_id,supplier_id,code,name) VALUES(?,?,?,?)')->execute([$type, $this->supplier, $code, 'Synthetic ' . $code]);
+            $parts[$code] = (int) $this->pdo->lastInsertId();
+            foreach ($lines as $line) $this->pdo->prepare("INSERT INTO journal_entry_line_dimensions(supplier_id,line_id,dimension_type_id,dimension_value_id,assignment_origin) VALUES(?,?,?,?,'explicit')")
+                ->execute([$this->supplier, $line, $type, $parts[$code]]);
+        }
+        return $this->source(['conditions' => ['action' => [['type_id' => $this->action['type'], 'value_id' => $this->action['A']]], 'funded' => [['type_id' => $type, 'value_id' => $parts['S']]]], 'max_share_percent' => $percent]);
     }
 
     /** Příklad 7: dobropis bez dimenze čeká v Grantech k dořešení, převzít se nedá nic. */

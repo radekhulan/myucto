@@ -178,7 +178,7 @@ final readonly class J6FundingTakeover
                     array_filter($totals['reasons'] ?? [], static fn (array $reason): bool => $reason['class'] === 'blokuje'))),
                 'notices' => array_values(array_map(static fn (array $reason): array => ['code' => $reason['code'], 'cents' => $reason['cents']],
                     array_filter($totals['reasons'] ?? [], static fn (array $reason): bool => $reason['class'] !== 'blokuje'))),
-                'affects_base' => false, 'splits' => [], 'stays' => [], 'credits' => [], 'idle' => [], 'kept' => 0, 'unlinked' => [], 'joined' => false, 'skipped' => [], 'links' => []];
+                'affects_base' => false, 'splits' => [], 'stays' => [], 'credits' => [], 'idle' => [], 'around' => [], 'kept' => 0, 'unlinked' => [], 'joined' => false, 'skipped' => [], 'links' => []];
             if ($totals === null) foreach ($source['incomes'] as $income) if ($income['state'] !== FundingClaims::STATE_OK) $plans[$id]['blocks'][] = ['reason' => 'work', 'code' => 'income_review', 'cents' => $income['signed_cents']];
             if ($source['totals']['received_cents'] <= 0) $plans[$id]['blocks'][] = ['reason' => 'no_income'];
         }
@@ -199,8 +199,16 @@ final readonly class J6FundingTakeover
         // Vazba ke kontrole zůstává v konceptu i tehdy, když ji dřívější převzetí zapsalo na cíle společné alokace.
         foreach ($stays as $claim) foreach ($claim['lines'] as $line) foreach ($facts->assessed($line['line_id']) as $id) $plans[$claim['source_id']]['stays'][] = 'line:' . $id;
         $weights = $this->weights($context->supplierId, $taken, $facts, $plans, $lock);
+        $outside = [];
         foreach ($taken as $claim) if (isset($plans[$claim['source_id']], $claim['reasons']['unlinked_correction'])) foreach ($claim['lines'] as $line) {
-            if ($facts->amount($line['line_id']) < 0 && $line['funded_share_cents'] < 0) $plans[$claim['source_id']]['unlinked'][] = $line['line_id'];
+            if ($facts->amount($line['line_id']) >= 0 || min($line['funded_share_cents'], $line['action_share_cents'] ?? 0) >= 0) continue;
+            $plans[$claim['source_id']]['unlinked'][] = $line['line_id'];
+            if ($line['funded_share_cents'] >= 0) $outside[$claim['source_id']] = true;
+        }
+        // Dobropis k části akce, kterou zdroj nehradí, vyrovnávají ve společném fondu náklady téže části.
+        if ($outside !== []) foreach ($taken as $claim) if (isset($outside[$claim['source_id']])) foreach ($claim['lines'] as $line) {
+            if (($line['action_share_cents'] ?? 0) <= 0 || $line['funded_share_cents'] > 0) continue;
+            foreach ($facts->assessed($line['line_id']) as $id) if ($facts->unfit($id) === null) $plans[$claim['source_id']]['around'][] = $id;
         }
 
         $drafted = array_map(static fn (array $link): array => $link['payload'], $this->funding->draftLinks($context));
@@ -244,7 +252,7 @@ final readonly class J6FundingTakeover
             foreach ($plan['links'] as $line => &$row) $row['deductible'] = $row['state'] === 'gone' ? null : self::missing($facts->deductible($line, $row['final_cents']), $row, $drafted[$row['key']] ?? []);
             // Co bude ze zdroje v konceptu po převzetí, i s vazbami, které převzetí nechá být.
             $final = $plan['blocks'] === [] ? array_sum(array_column($plan['links'], 'final_cents')) + $plan['kept'] : 0;
-            unset($row, $plan['splits'], $plan['stays'], $plan['credits'], $plan['idle'], $plan['kept']);
+            unset($row, $plan['splits'], $plan['stays'], $plan['credits'], $plan['idle'], $plan['around'], $plan['kept']);
             $plan = ['state' => $plan['blocks'] === [] ? 'ready' : 'blocked', 'final_cents' => $final, 'unused_cents' => max(0, $plan['received_cents'] - $final), 'links' => array_values($plan['links'])] + $plan;
         }
         unset($plan);
@@ -371,8 +379,8 @@ final readonly class J6FundingTakeover
                         $plan['joined'] = $asked || $inside;
                     }
                 }
-                // Náklady, na které po dobropisu nic nepřipadlo, ho ve fondu vyrovnávají.
-                if ($asked) foreach ($plan['idle'] as $line) {
+                // Náklady, na které po dobropisu nic nepřipadlo nebo které zdroj nehradí, ho ve fondu vyrovnávají.
+                if ($asked) foreach (array_unique([...$plan['idle'], ...$plan['around']]) as $line) {
                     $near = [...$costs, ...$plan['unlinked']];
                     if (!$facts->sameActivity([...$near, $line]) || isset($holder[$line]) && !in_array($holder[$line], array_intersect_key($holder, array_flip($near)), true)) continue;
                     $own[] = [$line, ...($facts->pool($line) ?? [])];
