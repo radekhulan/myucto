@@ -53,6 +53,7 @@ final class TenantScopeResolver
      */
     private const DENY_TABLES = [
         'migrations', 'app_meta', 'license',
+        'system_update_runs', 'system_update_settings', 'system_update_notifications',
         'instance_exports', 'instance_restore_trigger_recovery',
         'users', 'user_suppliers', 'roles', 'role_permissions',
         'password_resets', 'login_attempts', 'login_otps',

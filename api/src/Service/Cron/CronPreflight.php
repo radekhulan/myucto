@@ -148,6 +148,20 @@ final class CronPreflight
      * Stahuje některá firma objednávky ze Shoptetu automaticky? Protějšek
      * {@see \MyInvoice\Service\Shoptet\ShoptetSettingsService::dueForFetch()}.
      */
+    public static function hasUpdateTasks(PDO $pdo): bool
+    {
+        return self::probe($pdo, "
+            SELECT 1 FROM system_update_settings
+             WHERE notify_available = 1 OR notify_manual_success = 1 OR notify_auto_success = 1
+                OR notify_failed = 1 OR auto_enabled = 1
+            UNION ALL
+            SELECT 1 FROM system_update_runs WHERE status = 'running'
+            UNION ALL
+            SELECT 1 FROM system_update_notifications WHERE status IN ('pending','sending')
+             LIMIT 1
+        ");
+    }
+
     public static function hasShoptetAutoFetch(PDO $pdo): bool
     {
         return self::probe($pdo, '

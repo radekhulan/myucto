@@ -1468,7 +1468,8 @@
         "2562_nonprofit_funding_work_dimensions.sql",
         "2563_nonprofit_funding_work_items.sql",
         "2564_asset_sale_vat_adjustments.sql",
-        "2565_vat_deduction_adjustment_ratio_source.sql"
+        "2565_vat_deduction_adjustment_ratio_source.sql",
+        "2566_system_updates.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -32731,6 +32732,92 @@
             "foreign_keys": {
                 "fk_supplier_vat_status_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
+            "checks": []
+        },
+        "system_update_notifications": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "attempts": "tinyint(3) unsigned NOT NULL DEFAULT 0",
+                "claimed_at": "datetime NULL DEFAULT NULL",
+                "created_at": "datetime NOT NULL",
+                "event": "enum('available','manual_success','auto_success','failed') NOT NULL",
+                "event_key": "varchar(80) NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "last_error": "text NULL DEFAULT NULL",
+                "locale": "enum('cs','en') NOT NULL DEFAULT 'cs'",
+                "next_attempt_at": "datetime NOT NULL",
+                "recipient": "varchar(190) NOT NULL",
+                "run_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "sent_at": "datetime NULL DEFAULT NULL",
+                "status": "enum('pending','sending','sent','failed','skipped') NOT NULL DEFAULT 'pending'",
+                "target_version": "varchar(20) NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "idx_sun_due": "BTREE (status, next_attempt_at)",
+                "idx_sun_run": "BTREE (run_id)",
+                "uq_sun_event_recipient": "UNIQUE BTREE (event_key, recipient)"
+            },
+            "foreign_keys": {
+                "fk_sun_run": "(run_id) -> system_update_runs (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "system_update_runs": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "environment": "enum('docker','native') NOT NULL",
+                "finished_at": "datetime NULL DEFAULT NULL",
+                "from_version": "varchar(20) NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "message": "text NULL DEFAULT NULL",
+                "method": "enum('manual','automatic','external') NOT NULL",
+                "requested_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "requested_by_email": "varchar(190) NULL DEFAULT NULL",
+                "result_version": "varchar(20) NULL DEFAULT NULL",
+                "started_at": "datetime NOT NULL",
+                "status": "enum('running','success','failed','unknown','cancelled') NOT NULL DEFAULT 'running'",
+                "target_version": "varchar(20) NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_sur_user": "BTREE (requested_by)",
+                "idx_sur_started": "BTREE (started_at)",
+                "idx_sur_status": "BTREE (status)"
+            },
+            "foreign_keys": {
+                "fk_sur_user": "(requested_by) -> users (id) ON UPDATE RESTRICT ON DELETE SET NULL"
+            },
+            "checks": []
+        },
+        "system_update_settings": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "auto_enabled": "tinyint(1) NOT NULL DEFAULT 0",
+                "auto_last_at": "datetime NULL DEFAULT NULL",
+                "auto_last_date": "date NULL DEFAULT NULL",
+                "auto_last_message": "text NULL DEFAULT NULL",
+                "auto_last_result": "varchar(40) NULL DEFAULT NULL",
+                "auto_time": "char(5) NOT NULL DEFAULT '02:30'",
+                "id": "tinyint(3) unsigned NOT NULL",
+                "locale": "enum('cs','en') NOT NULL DEFAULT 'cs'",
+                "notify_auto_success": "tinyint(1) NOT NULL DEFAULT 0",
+                "notify_available": "tinyint(1) NOT NULL DEFAULT 0",
+                "notify_failed": "tinyint(1) NOT NULL DEFAULT 0",
+                "notify_manual_success": "tinyint(1) NOT NULL DEFAULT 0",
+                "recipients": "text NOT NULL",
+                "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)"
+            },
+            "foreign_keys": [],
             "checks": []
         },
         "tax_advance_overrides": {

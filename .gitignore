@@ -29,6 +29,7 @@ dist/
 manual/generated/
 manual/generated.bak/
 manual/manual.pdf
+api/resources/releases/
 publish.cmd
 last_deploy.log
 

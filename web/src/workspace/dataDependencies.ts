@@ -59,7 +59,7 @@ const NON_WRITE = /(?:^|[/-])(?:preview|dry-run|quote|test|lookup|estimate)(?:[/
  * První shoda vyhrává, konkrétnější cesty proto stojí před obecnými.
  */
 const MUTATION_RULES: readonly (readonly [RegExp, AreaSet, (readonly DataArea[])?])[] = [
-  [/^\/(?:auth|user|license|mcp|ai|instance-admin)(?:\/|$)/, []],
+  [/^\/(?:auth|user|license|mcp|ai|instance-admin|whats-new)(?:\/|$)/, []],
   [/^\/accounting\/cash-/, ['cash']],
   [/^\/accounting\/(?:small-)?assets(?:\/|$)/, ['assets']],
   [/^\/accounting\/other-items(?:\/|$)/, ['other-items']],
@@ -190,7 +190,7 @@ const ROUTE_RULES: readonly RouteRule[] = [
   [/^portal\/settings$/, ['settings'], 'manual'],
   [/^portal(?:\/|$)/, 'all', 'manual'],
   // Vlastní profil, licence a nástroje nečtou data dokladů.
-  [/^(?:profile|activation|hosting|utilities|imports|exchange|templates|isds-gateway)(?:\/|$)/, NOTHING, 'manual'],
+  [/^(?:profile|whats-new|activation|hosting|utilities|imports|exchange|templates|isds-gateway)(?:\/|$)/, NOTHING, 'manual'],
   // Nová záložka čeká na hledání; rozepsaný dotaz se nesmí přepsat obnovou.
   [/^new-tab$/, NOTHING, 'manual'],
 ]

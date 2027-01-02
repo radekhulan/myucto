@@ -621,6 +621,7 @@ export function createWorkspaceRoutes(): RouteRecordRaw[] {
       { path: 'profile/subscription',   name: 'profile-subscription',  component: () => import('@/components/layout/MyeetSubscriptionNotice.vue'), meta: { canonicalOnly: true } },
       { path: 'profile/shortcuts',      name: 'profile-shortcuts',     redirect: (to) => ({ path: '/profile/password', query: { ...to.query, tab: 'shortcuts' } }) },
       { path: 'profile/display',        name: 'profile-display',       component: () => import('@/pages/DisplayPreferences.vue') },
+      { path: 'whats-new',              name: 'whats-new',             component: () => import('@/pages/WhatsNew.vue'), meta: { staffOnly: true } },
       { path: 'profile/api-tokens',     name: 'profile-api-tokens',    component: () => import('@/pages/ApiTokens.vue') },
       { path: 'profile/mcp-server',     name: 'profile-mcp-server',    component: () => import('@/pages/McpServer.vue') },
       { path: 'profile/passkeys',       name: 'profile-passkeys',      redirect: (to) => ({ path: '/profile/password', query: { ...to.query, tab: 'passkeys' } }) },

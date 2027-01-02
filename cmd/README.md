@@ -96,6 +96,7 @@ má vždy přednost před oběma.
 | `cron-cnb-rates.{cmd,sh}` | Denní stažení kurzovního lístku ČNB do `exchange_rates` (`--days=N`, `--dry-run`). Bez ní se tabulka plní jen jako ad-hoc cache prvního dotazu, historie zůstává děravá a cizoměnová úhrada ke dni bez kurzu nemá čím ocenit pohyb. Dohání i mezery za posledních 30 dnů; dny, které kurz už mají, přeskočí bez HTTP volání. Jednorázové doplnění celé historie: `api/bin/backfill-cnb-rates.php` |
 | `cron-maintenance-notice.{cmd,sh}` | Každých 15 minut stáhne ohlášení plánované údržby od provozovatele (pruh nad aplikací). Ve spravovaném provozu povinné, jinak `maintenance_notice.enabled` |
 | `cron-version-check.{cmd,sh}` | Denní kontrola GitHub Releases API; cachuje poslední dostupnou verzi + release notes pro **Systém → Aktualizace** |
+| `cron-update-tasks.{cmd,sh}` | Každých 5 minut dotáhne historii aktualizací podle běžící verze, odešle a zopakuje e-mailová upozornění a v nastavenou hodinu spustí automatickou aktualizaci (**Systém → Aktualizace**) |
 | `cron-storage-usage.{cmd,sh}` | Hodinové měření spotřeby místa instance (velikost databáze z `information_schema` + datový prostor **bez adresáře záloh**) do `instance_storage_usage`. Jediné místo, kde se prochází strom souborů — web i `/api/health` pak čtou hotové číslo. Podklad pro upozornění na 90 % a režim jen pro čtení při vyčerpané kvótě (`--force`, `--json`) |
 | `cron-dispatch.{cmd,sh}` | **Plánovač** pro režim „jeden dispatcher" (Systém → Plánované úlohy). Jediná položka běžící každou minutu, která spustí právě ty úlohy, které jsou na řadě a mají co dělat. V default režimu „jednotlivé úlohy" se neplánuje (`--dry-run`, `--at="RRRR-MM-DD HH:MM"`) |
 
@@ -194,6 +195,7 @@ při přidání nové citlivé cesty rozšiř seznam v něm i tady.
 | `cron-cnb-rates` | 1× denně (po vyhlášení kurzu ČNB ~14:30) | 15:00 |
 | `cron-maintenance-notice` | každých 15 min | — |
 | `cron-version-check` | 1× denně | 06:00 |
+| `cron-update-tasks` | každých 5 minut (jen se zapnutými upozorněními nebo automatickou aktualizací) | `*/5 * * * *` |
 | `cron-storage-usage` | 1× za hodinu | 15. minuta (`15 * * * *`) |
 | `cron-dispatch` | každou minutu — **jen v režimu dispatcher**, kde nahrazuje všechny položky výše | `* * * * *` |
 
@@ -297,6 +299,7 @@ schtasks /create /tn "MyUcto PayrollPost"       /tr "C:\inetpub\wwwroot\myucto.c
 schtasks /create /tn "MyUcto VatClearing"       /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-vat-clearing.cmd"            /sc monthly /d 1 /st 04:30 /ru SYSTEM
 schtasks /create /tn "MyUcto LicenseRenew"      /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-license-renew.cmd"          /sc hourly /mo 1 /st 00:15 /ru SYSTEM
 schtasks /create /tn "MyUcto CnbRates"         /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-cnb-rates.cmd"             /sc daily /st 15:00 /ru SYSTEM
+schtasks /create /tn "MyUcto UpdateTasks" /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-update-tasks.cmd" /sc minute /mo 5 /ru SYSTEM
 schtasks /create /tn "MyUcto MaintenanceNotice" /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-maintenance-notice.cmd"     /sc minute /mo 15 /ru SYSTEM
 schtasks /create /tn "MyUcto VersionCheck"      /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-version-check.cmd"           /sc daily /st 06:00 /ru SYSTEM
 schtasks /create /tn "MyUcto StorageUsage"      /tr "C:\inetpub\wwwroot\myucto.cz\cmd\cron-storage-usage.cmd"           /sc hourly /mo 1 /ru SYSTEM
@@ -380,6 +383,7 @@ Edituj `crontab -e` (nebo `/etc/cron.d/myucto`):
 */15 *  *   *   *    /var/www/myucto.cz/cmd/cron-maintenance-notice.sh
   0 15  *   *   *    /var/www/myucto.cz/cmd/cron-cnb-rates.sh
   0  6  *   *   *    /var/www/myucto.cz/cmd/cron-version-check.sh
+*/5  *  *   *   *    /var/www/myucto.cz/cmd/cron-update-tasks.sh
  15  *  *   *   *    /var/www/myucto.cz/cmd/cron-storage-usage.sh
 ```
 

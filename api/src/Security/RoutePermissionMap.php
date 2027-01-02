@@ -53,6 +53,8 @@ final class RoutePermissionMap
         '/api/auth/mfa/offer/dismiss',
         '/api/auth/session/status', '/api/auth/session/activity', '/api/auth/session/lock',
         '/api/auth/session/lock-preference',
+        // Co je nového ve verzi a co z toho už uživatel viděl.
+        '/api/whats-new', '/api/whats-new/seen',
         // Výchozí firma je volba vlastního účtu; přístup k firmě ověřuje akce.
         '/api/auth/default-supplier',
         // Návrat z OAuth přihlášení ke službě: firma i oprávnění v ní plynou z rozpracovaného

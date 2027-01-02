@@ -1,0 +1,35 @@
+{% extends '_layout.html.twig' %}
+
+{% block content %}
+<h1 style="margin:0 0 16px;font-size:22px;font-weight:600;color:#18181b;">{{ heading }}</h1>
+
+{% if event == 'test' %}
+<p style="margin:0 0 16px;">Takto budou vypadat upozornění na aktualizace aplikace. Právě běží verze <strong>{{ current }}</strong>.</p>
+{% elseif event == 'available' %}
+<p style="margin:0 0 16px;">Vaše instalace běží na verzi <strong>{{ fromVersion }}</strong>, dostupná je verze <strong>{{ toVersion }}</strong>. Před aktualizací zálohujte data.</p>
+{% elseif event == 'failed' %}
+<p style="margin:0 0 16px;">Aktualizace z verze {{ fromVersion }} na verzi <strong>{{ toVersion }}</strong> neskončila úspěchem. Právě běží verze <strong>{{ current }}</strong>.</p>
+{% else %}
+<p style="margin:0 0 16px;">{{ method == 'automatic' ? 'Automatická aktualizace' : 'Aktualizace' }} z verze {{ fromVersion }} na verzi <strong>{{ toVersion }}</strong> je dokončená a nová verze běží.</p>
+{% endif %}
+{% if finishedAt %}<p style="margin:0 0 16px;color:#52525b;">Dokončeno: {{ finishedAt }}</p>{% endif %}
+{% if message and event == 'failed' %}
+<p style="margin:0 0 16px;padding:12px 16px;background:#FEF2F2;border-radius:6px;color:#991B1B;word-break:break-word;">{{ message }}</p>
+{% endif %}
+
+<p style="margin:24px 0;text-align:center;">
+  <a href="{{ updateUrl }}" style="display:inline-block;background:{{ accent }};color:#ffffff;text-decoration:none;font-weight:600;padding:12px 28px;border-radius:6px;font-size:15px;">Otevřít Systém → Aktualizace</a>
+</p>
+
+{% if releases %}
+<h2 style="margin:24px 0 8px;font-size:18px;font-weight:600;color:#18181b;">Přehled změn{% if count > 1 %} (počet vydání: {{ count }}){% endif %}</h2>
+{% if not complete %}<p style="margin:0 0 12px;font-size:13px;color:#92400E;">Přehled nemusí být úplný, historii vydání se nepodařilo načíst celou.</p>{% endif %}
+{% for release in releases %}
+<div style="margin:0 0 16px;padding:12px 16px;border:1px solid #E7E3EE;border-radius:8px;">
+  <p style="margin:0 0 8px;font-size:16px;"><a href="{{ release.url }}" style="color:{{ accent }};font-weight:600;text-decoration:none;">Verze {{ release.version }}</a>{% if release.date %} <span style="font-size:13px;color:#71717a;">{{ release.date }}</span>{% endif %}</p>
+  <div style="font-size:14px;line-height:1.5;">{{ release.html|raw }}</div>
+</div>
+{% endfor %}
+{% if hiddenCount > 0 %}<p style="margin:0;font-size:13px;color:#71717a;">Starší vydání v přehledu: {{ hiddenCount }}. Najdete je v aplikaci.</p>{% endif %}
+{% endif %}
+{% endblock %}

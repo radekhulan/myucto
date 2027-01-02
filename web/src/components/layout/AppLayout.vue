@@ -42,6 +42,8 @@ import StorageQuotaBanner from './StorageQuotaBanner.vue'
 import LicenseBanner from './LicenseBanner.vue'
 import InstanceCriticalBar from './InstanceCriticalBar.vue'
 import MaintenanceNoticeBanner from './MaintenanceNoticeBanner.vue'
+import WhatsNewCard from './WhatsNewCard.vue'
+import { useWhatsNew } from '@/composables/useWhatsNew'
 import MyeetSubscriptionNotice from './MyeetSubscriptionNotice.vue'
 import MfaRecoveryBanner from '@/components/security/MfaRecoveryBanner.vue'
 import InstancePreviewBar from './InstancePreviewBar.vue'
@@ -1860,6 +1862,7 @@ watch([() => workspace.activeFullPath, () => workspace.layoutRevision], () => {
 }, { immediate: true })
 
 const versionInfo = ref<PublicVersion | null>(null)
+const whatsNew = useWhatsNew()
 
 /*
  * Ukázkový režim: mutaci odmítne backend (403 `demo_read_only`) a interceptor
@@ -1913,6 +1916,7 @@ onMounted(async () => {
       && auth.canRead('accounting')) {
     automationStore.startPolling()
   }
+  if (!clientExperience.value) void whatsNew.load()
   try { versionInfo.value = await updateApi.publicVersion() } catch {}
 })
 watch([() => supplierStore.currentSupplierId, clientExperience, () => auth.canRead('purchase_invoices.approve') || auth.canRead('purchase_invoices')], ([id, client, canApprove]) => {
@@ -1921,6 +1925,7 @@ watch([() => supplierStore.currentSupplierId, clientExperience, () => auth.canRe
 }, { immediate: true })
 
 function refreshNavigationAfterMutation(supplierId: number, path: string) {
+  if (path === '/whats-new/seen') whatsNew.opened()
   if (supplierId !== supplierStore.currentSupplierId || clientExperience.value) return
   if (path === '/settings/supplier' || changesCompanyList(path, supplierStore.currentSupplierId)) void auth.refresh({ reuseDomainContext: true })
   if ((auth.canRead('purchase_invoices.approve') || auth.canRead('purchase_invoices')) && /^\/(?:procurement\/(?:settings|documents\/\d+\/(?:submit|decide|cancel))|purchase-approval-workflow\/settings|purchase-invoice-approvals\/\d+\/decide|purchase-invoices\/\d+\/(?:transition|approvals\/(?:request|cancel)))$/.test(path)) {
@@ -2019,7 +2024,9 @@ onBeforeUnmount(() => {
             :link="WorkspaceNavLink"
             :compact="userCompact"
             :logout-busy="logoutBusy"
+            :whats-new-count="whatsNew.count.value"
             @logout="logout"
+            @whats-new="whatsNew.opened()"
           />
 
           <!-- Telefon: hledání a zakládání vpravo nahoře, menu je ve spodní liště. -->
@@ -2343,6 +2350,17 @@ onBeforeUnmount(() => {
               </div>
               <div class="truncate text-xs text-neutral-500">{{ auth.user?.email }} · {{ auth.user?.role?.name }}</div>
             </WorkspaceNavLink>
+            <WorkspaceNavLink
+              v-if="whatsNew.count.value !== null"
+              to="/whats-new"
+              class="relative inline-flex w-9 h-9 items-center justify-center rounded-md text-neutral-600 hover:bg-surface"
+              :title="t('whats_new.title')"
+              :aria-label="t('whats_new.title')"
+              @click="mobileOpen = false; whatsNew.opened()"
+            >
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ACTION_ICONS.sparkle" /></svg>
+              <span v-if="whatsNew.count.value" class="absolute right-1 top-1 h-2 w-2 rounded-full bg-primary-600" aria-hidden="true"></span>
+            </WorkspaceNavLink>
             <a
               :href="manualHref" target="_blank" rel="noopener"
               class="inline-flex w-9 h-9 items-center justify-center rounded-md text-neutral-600 hover:bg-surface"
@@ -2429,6 +2447,7 @@ onBeforeUnmount(() => {
                zatím NEZMĚŘENÁ spotřeba). -->
           <StorageQuotaBanner />
           <MaintenanceNoticeBanner poll />
+          <WhatsNewCard v-if="whatsNew.count.value && whatsNew.latest.value && activeRoute.name !== 'whats-new'" :link="WorkspaceNavLink" :release="whatsNew.latest.value" :count="whatsNew.count.value" @open="whatsNew.opened()" @dismiss="whatsNew.dismiss()" />
           <MyeetSubscriptionNotice v-if="(auth.myeetCompanyBlocked || supplierStore.currentSupplier?.myeet_readonly_until) && activeRoute.name !== 'profile-subscription'" compact />
           <!-- Přihlášení záložním kódem a docházející záložní kódy: navede
                k obnově přístupového klíče nebo TOTP. Data jen z auth store. -->
@@ -2574,6 +2593,7 @@ onBeforeUnmount(() => {
                     v{{ versionInfo.latest }}
                   </span>
                 </WorkspaceNavLink>
+                <WorkspaceNavLink v-else-if="!clientExperience" to="/whats-new" class="hidden 2xl:inline text-neutral-400 hover:text-neutral-600 transition-colors" :title="t('whats_new.title')" @click="whatsNew.opened()">v{{ versionInfo.current }}</WorkspaceNavLink>
                 <span v-else class="hidden 2xl:inline text-neutral-400">v{{ versionInfo.current }}</span>
               </template>
               <span class="hidden 2xl:inline" aria-hidden="true">·</span>

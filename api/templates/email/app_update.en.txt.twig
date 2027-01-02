@@ -1,0 +1,44 @@
+{% extends '_layout.txt.twig' %}
+
+{% block content %}
+{{ heading }}
+
+{% if event == 'test' %}
+This is what application update notifications will look like. The running version is {{ current }}.
+{% elseif event == 'available' %}
+Your installation runs version {{ fromVersion }}, version {{ toVersion }} is available. Back up your data before updating.
+{% elseif event == 'failed' %}
+The update from version {{ fromVersion }} to version {{ toVersion }} did not succeed. The running version is {{ current }}.
+{% else %}
+{{ method == 'automatic' ? 'The automatic update' : 'The update' }} from version {{ fromVersion }} to version {{ toVersion }} is complete and the new version is running.
+{% endif %}
+{% if finishedAt %}
+Finished: {{ finishedAt }}
+{% endif %}
+{% if message and event == 'failed' %}
+
+{{ message }}
+{% endif %}
+
+System → Updates: {{ updateUrl }}
+{% if releases %}
+
+What changed{% if count > 1 %} (releases: {{ count }}){% endif %}
+
+{% if not complete %}
+This overview may be incomplete because the full release history could not be loaded.
+{% endif %}
+{% for release in releases %}
+
+Version {{ release.version }}{% if release.date %} ({{ release.date }}){% endif %}
+
+{{ release.url }}
+
+{{ release.text }}
+{% endfor %}
+{% if hiddenCount > 0 %}
+
+Older releases not shown: {{ hiddenCount }}. You can find them in the application.
+{% endif %}
+{% endif %}
+{% endblock %}

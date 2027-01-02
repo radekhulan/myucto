@@ -633,6 +633,17 @@ final class CronCatalog
                 'critical' => false,
             ],
             [
+                // Historie a upozornění na aktualizace, automatická aktualizace v nastavenou hodinu.
+                'script' => 'cron-update-tasks',
+                'requires_usage' => CronJobGate::USAGE_UPDATE_TASKS,
+                'recommended' => 'every_5_min',
+                'linux_cron' => '*/5 * * * *',
+                'windows_schtasks' => '/sc minute /mo 5',
+                'max_age_hours' => 2,
+                'weekdays_only' => false,
+                'critical' => false,
+            ],
+            [
                 // Základ je denní obnova — tak to má naplánované každá dosavadní
                 // instalace a self-hosted zákazník si plán sám nepřenastaví.
                 // Hodinový režim si vyžádá jen spravovaný provoz, viz

@@ -6,6 +6,7 @@ import { useSessionSecurityStore } from '@/stores/sessionSecurity'
 import { userInitials } from '@/utils/navigationLayout'
 import { USER_MENU_ITEM } from './navStyles'
 import { useSsoEnforcement } from '@/composables/useSsoEnforcement'
+import { ICONS } from '@/components/ui/buttonStyles'
 
 withDefaults(defineProps<{
   /** Odkaz položek: hlavní aplikace naviguje v panelu, technická plocha routerem. */
@@ -13,10 +14,12 @@ withDefaults(defineProps<{
   profilePath?: string
   compact?: boolean
   logoutBusy?: boolean
-}>(), { profilePath: '/profile/password', compact: false, logoutBusy: false })
+  /** Počet vydání, která uživatel ještě neviděl; null = položka Co je nového se nenabízí. */
+  whatsNewCount?: number | null
+}>(), { profilePath: '/profile/password', compact: false, logoutBusy: false, whatsNewCount: null })
 
 const open = defineModel<boolean>('open', { default: false })
-const emit = defineEmits<{ logout: [] }>()
+const emit = defineEmits<{ logout: []; whatsNew: [] }>()
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -55,6 +58,7 @@ defineExpose({ button })
         </svg>
       </span>
       <span v-if="!compact" class="truncate">{{ auth.user?.name }}</span>
+      <span v-if="whatsNewCount" class="h-2 w-2 shrink-0 rounded-full bg-primary-600" data-test="user-menu-whats-new-dot" aria-hidden="true"></span>
       <svg v-if="!compact" class="w-3 h-3 shrink-0 transition-transform" :class="{ 'rotate-180': open }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
         <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
       </svg>
@@ -100,6 +104,11 @@ defineExpose({ button })
         <component :is="link" v-if="!auth.isInstanceAdmin" to="/profile/display" :class="USER_MENU_ITEM" role="menuitem" data-test="user-menu-display" @click="open = false">
           <svg class="w-4 h-4 text-neutral-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 1 1-3 0m3 0a1.5 1.5 0 1 0-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-9.75 0h9.75"/></svg>
           {{ t('display_prefs.title') }}
+        </component>
+        <component :is="link" v-if="whatsNewCount !== null" to="/whats-new" :class="USER_MENU_ITEM" role="menuitem" data-test="user-menu-whats-new" @click="open = false; emit('whatsNew')">
+          <svg class="w-4 h-4 text-neutral-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.sparkle" /></svg>
+          <span class="flex-1">{{ t('whats_new.title') }}</span>
+          <span v-if="whatsNewCount > 0" class="rounded-full bg-primary-100 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-primary-700">{{ whatsNewCount }}</span>
         </component>
         <button
           v-if="canLockSession"

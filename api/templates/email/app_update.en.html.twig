@@ -1,0 +1,35 @@
+{% extends '_layout.html.twig' %}
+
+{% block content %}
+<h1 style="margin:0 0 16px;font-size:22px;font-weight:600;color:#18181b;">{{ heading }}</h1>
+
+{% if event == 'test' %}
+<p style="margin:0 0 16px;">This is what application update notifications will look like. The running version is <strong>{{ current }}</strong>.</p>
+{% elseif event == 'available' %}
+<p style="margin:0 0 16px;">Your installation runs version <strong>{{ fromVersion }}</strong>, version <strong>{{ toVersion }}</strong> is available. Back up your data before updating.</p>
+{% elseif event == 'failed' %}
+<p style="margin:0 0 16px;">The update from version {{ fromVersion }} to version <strong>{{ toVersion }}</strong> did not succeed. The running version is <strong>{{ current }}</strong>.</p>
+{% else %}
+<p style="margin:0 0 16px;">{{ method == 'automatic' ? 'The automatic update' : 'The update' }} from version {{ fromVersion }} to version <strong>{{ toVersion }}</strong> is complete and the new version is running.</p>
+{% endif %}
+{% if finishedAt %}<p style="margin:0 0 16px;color:#52525b;">Finished: {{ finishedAt }}</p>{% endif %}
+{% if message and event == 'failed' %}
+<p style="margin:0 0 16px;padding:12px 16px;background:#FEF2F2;border-radius:6px;color:#991B1B;word-break:break-word;">{{ message }}</p>
+{% endif %}
+
+<p style="margin:24px 0;text-align:center;">
+  <a href="{{ updateUrl }}" style="display:inline-block;background:{{ accent }};color:#ffffff;text-decoration:none;font-weight:600;padding:12px 28px;border-radius:6px;font-size:15px;">Open System → Updates</a>
+</p>
+
+{% if releases %}
+<h2 style="margin:24px 0 8px;font-size:18px;font-weight:600;color:#18181b;">What changed{% if count > 1 %} (releases: {{ count }}){% endif %}</h2>
+{% if not complete %}<p style="margin:0 0 12px;font-size:13px;color:#92400E;">This overview may be incomplete because the full release history could not be loaded.</p>{% endif %}
+{% for release in releases %}
+<div style="margin:0 0 16px;padding:12px 16px;border:1px solid #E7E3EE;border-radius:8px;">
+  <p style="margin:0 0 8px;font-size:16px;"><a href="{{ release.url }}" style="color:{{ accent }};font-weight:600;text-decoration:none;">Version {{ release.version }}</a>{% if release.date %} <span style="font-size:13px;color:#71717a;">{{ release.date }}</span>{% endif %}</p>
+  <div style="font-size:14px;line-height:1.5;">{{ release.html|raw }}</div>
+</div>
+{% endfor %}
+{% if hiddenCount > 0 %}<p style="margin:0;font-size:13px;color:#71717a;">Older releases not shown: {{ hiddenCount }}. You can find them in the application.</p>{% endif %}
+{% endif %}
+{% endblock %}

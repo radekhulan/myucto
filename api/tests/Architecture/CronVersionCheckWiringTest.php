@@ -14,7 +14,7 @@ final class CronVersionCheckWiringTest extends TestCase
             dirname(__DIR__, 2) . '/bin/cron-version-check.php'
         );
 
-        // Smysl testu je „VersionService leze z kontejneru, ne z `new`". Jestli
+        // Smysl testu je „UpdateCenter (a s ním VersionService) leze z kontejneru, ne z `new`". Jestli
         // kontejner vznikl přes buildContainer() (CLI cesta) nebo buildApp()
         // (web cesta) je pro tuhle záruku jedno — obě dávají tentýž kontejner.
         self::assertTrue(
@@ -23,7 +23,7 @@ final class CronVersionCheckWiringTest extends TestCase
             'cron-version-check musí brát kontejner z Bootstrapu.',
         );
         self::assertStringContainsString(
-            '$container->get(VersionService::class)',
+            '$container->get(UpdateCenter::class)',
             $source,
         );
         self::assertStringNotContainsString('new VersionService(', $source);

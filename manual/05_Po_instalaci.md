@@ -234,6 +234,7 @@ viz [§ 95.11](95_Multi_supplier.md#9511-krok-za-krokem-smazat-firmu)); auditní
 | `cron-license-renew` | každou hodinu v 15. minutě; server se běžně kontroluje 1× denně, kolem platby a při prodlení 1× za hodinu |
 | `cron-maintenance-notice` | každých 15 minut; ohlášení plánované údržby od provozovatele (ve spravovaném provozu povinné, jinak volitelné přes `maintenance_notice.enabled`) |
 | `cron-version-check` | 1× denně 06:00; kontrola dostupné aktualizace |
+| `cron-update-tasks` | každých 5 minut, jen se zapnutými upozorněními na aktualizace nebo automatickou aktualizací; odesílá e-maily a spouští automatickou aktualizaci ([§ 102.8](102_Aktualizace.md)) |
 | `cron-storage-usage` | každou hodinu v 15. minutě, jen spravovaný provoz; měření spotřeby úložiště |
 | `cron-dispatch` | každou minutu, pouze v režimu jednoho dispatcheru |
 

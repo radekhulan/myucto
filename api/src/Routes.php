@@ -430,6 +430,14 @@ final class Routes
         $app->post ('/api/admin/update/refresh', [UpdateAction::class, 'refresh']);
         $app->post ('/api/admin/update/trigger', [UpdateAction::class, 'trigger']);
         $app->post ('/api/admin/update/cancel',  [UpdateAction::class, 'cancel']);
+        $app->get  ('/api/admin/update/changes', [UpdateAction::class, 'changes']);
+        $app->get  ('/api/admin/update/history', [UpdateAction::class, 'history']);
+        $app->post ('/api/admin/update/history/{id:[0-9]+}/send', [UpdateAction::class, 'sendRun']);
+        $app->get  ('/api/admin/update/settings', [UpdateAction::class, 'settings']);
+        $app->put  ('/api/admin/update/settings', [UpdateAction::class, 'saveSettings']);
+        $app->post ('/api/admin/update/settings/test', [UpdateAction::class, 'testSettings']);
+        $app->get  ('/api/whats-new', [\MyInvoice\Action\System\WhatsNewAction::class, 'show']);
+        $app->post ('/api/whats-new/seen', [\MyInvoice\Action\System\WhatsNewAction::class, 'seen']);
 
         // Admin — Systém → Diagnostika: audit prostředí a podklad k incidentu podpory.
         // Balíček se NIKAM neodesílá; zákazník si ho stáhne a k incidentu ho přiloží sám.

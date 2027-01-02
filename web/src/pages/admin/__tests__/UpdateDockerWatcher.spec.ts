@@ -11,7 +11,9 @@ import { mount, flushPromises } from '@vue/test-utils'
 const m = vi.hoisted(() => ({
   status: vi.fn(),
   health: vi.fn(),
+  changes: vi.fn(async () => ({ from: '7.0.0', to: '7.1.0', count: 1, complete: false, releases: [] as unknown[] })),
 }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: vi.fn() }) }))
 
 vi.mock('@/api/update', () => ({
   updateApi: {
@@ -20,6 +22,7 @@ vi.mock('@/api/update', () => ({
     preflight: vi.fn(),
     trigger: vi.fn(),
     cancel: vi.fn(),
+    changes: m.changes,
   },
 }))
 vi.mock('@/api/client', () => ({ systemApi: { health: m.health } }))
@@ -139,5 +142,14 @@ describe('Update.vue: watcher Docker aktualizací', () => {
     const wrapper = await mountPage()
 
     expect(wrapper.find('[data-testid="update-watcher-stalled"]').exists()).toBe(false)
+  })
+
+  it('u dostupné verze ukáže vydání od běžící verze a neúplnost aktualizaci nebrání', async () => {
+    m.status.mockResolvedValue(baseStatus())
+    const w = mount(Update)
+    await flushPromises()
+    expect(m.changes).toHaveBeenCalledWith('7.0.0', '7.1.0')
+    expect(w.find('[data-testid="update-changes-incomplete"]').exists()).toBe(true)
+    expect(w.text()).toContain('updates.trigger_update')
   })
 })

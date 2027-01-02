@@ -1,0 +1,44 @@
+{% extends '_layout.txt.twig' %}
+
+{% block content %}
+{{ heading }}
+
+{% if event == 'test' %}
+Takto budou vypadat upozornění na aktualizace aplikace. Právě běží verze {{ current }}.
+{% elseif event == 'available' %}
+Vaše instalace běží na verzi {{ fromVersion }}, dostupná je verze {{ toVersion }}. Před aktualizací zálohujte data.
+{% elseif event == 'failed' %}
+Aktualizace z verze {{ fromVersion }} na verzi {{ toVersion }} neskončila úspěchem. Právě běží verze {{ current }}.
+{% else %}
+{{ method == 'automatic' ? 'Automatická aktualizace' : 'Aktualizace' }} z verze {{ fromVersion }} na verzi {{ toVersion }} je dokončená a nová verze běží.
+{% endif %}
+{% if finishedAt %}
+Dokončeno: {{ finishedAt }}
+{% endif %}
+{% if message and event == 'failed' %}
+
+{{ message }}
+{% endif %}
+
+Systém → Aktualizace: {{ updateUrl }}
+{% if releases %}
+
+Přehled změn{% if count > 1 %} (počet vydání: {{ count }}){% endif %}
+
+{% if not complete %}
+Přehled nemusí být úplný, historii vydání se nepodařilo načíst celou.
+{% endif %}
+{% for release in releases %}
+
+Verze {{ release.version }}{% if release.date %} ({{ release.date }}){% endif %}
+
+{{ release.url }}
+
+{{ release.text }}
+{% endfor %}
+{% if hiddenCount > 0 %}
+
+Starší vydání v přehledu: {{ hiddenCount }}. Najdete je v aplikaci.
+{% endif %}
+{% endif %}
+{% endblock %}

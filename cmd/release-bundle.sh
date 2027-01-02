@@ -101,6 +101,7 @@ mkdir -p "${STAGE_DIR}/web" "${STAGE_DIR}/manual" "${STAGE_DIR}/api"
 cp -r web/dist           "${STAGE_DIR}/web/dist"
 cp -r manual/generated   "${STAGE_DIR}/manual/generated"
 cp -r "${PROD_VENDOR}"   "${STAGE_DIR}/api/vendor"
+"$PHP_BIN" tools/build-releases-json.php --current="${VERSION}" --out="${STAGE_DIR}/api/resources/releases/releases.json"
 # .lock-hash je interní marker pro náš cache, do bundle ho nemontuj.
 rm -f "${STAGE_DIR}/api/vendor/.lock-hash"
 

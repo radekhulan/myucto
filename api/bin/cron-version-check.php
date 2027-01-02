@@ -6,7 +6,7 @@ declare(strict_types=1);
  * MyInvoice.cz — cron-version-check
  *
  * Denně zjistí poslední verzi z přesměrování stránky releasu na GitHubu, ukládá ji + release notes
- * do tabulky `app_meta`. UI / footer pak zobrazují cached hodnoty bez
+ * do tabulky `app_meta`, stáhne historii vydání a pošle upozornění na novou verzi. UI / footer pak zobrazují cached hodnoty bez
  * blocking síťového callu při každém page loadu.
  *
  * Plánování:
@@ -29,15 +29,14 @@ if (!defined('STDERR')) {
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Cron\CronRun;
-use MyInvoice\Service\Update\VersionService;
+use MyInvoice\Service\Update\UpdateCenter;
 
 $container = Bootstrap::buildContainer();
 $conn = $container->get(Connection::class);
 
 $run = CronRun::start($conn->pdo(), 'cron-version-check');
 
-$svc    = $container->get(VersionService::class);
-$status = $svc->refreshLatestVersion();
+$status = $container->get(UpdateCenter::class)->check();
 
 $current = $status['current'] ?? '?';
 $latest  = $status['latest']  ?? '?';

@@ -16,6 +16,8 @@ konkrétní postup závisí na typu instalace.
 - Aktualizace skončila chybou nebo se v aplikaci zobrazuje věčně jako
   probíhající.
 - Chcete sledovat nové verze, aniž byste se přihlašovali.
+- Chcete vědět, co se změnilo ve všech vydáních od Vaší verze.
+- Chcete dostávat upozornění na aktualizace e-mailem nebo aktualizovat Docker automaticky.
 
 <!-- cols: 26 40 34 -->
 | Kdy | Co udělat | Kde |
@@ -23,6 +25,7 @@ konkrétní postup závisí na typu instalace.
 | před každou aktualizací | Zálohovat databázi i datový adresář | viz [§ 102.2](#1022-nez-zacnete) |
 | při upozornění v patičce | Aktualizovat jedním tlačítkem | `Systém → Aktualizace`, [§ 102.3](#1023-krok-za-krokem-aktualizace-dockeru) nebo [§ 102.4](#1024-krok-za-krokem-aktualizace-nativni-instalace) |
 | jednou při zřízení | Naplánovat denní kontrolu verze | cron, viz [§ 102.8.2.1](#102821-planovani-cronu) |
+| jednou při zřízení | Zapnout e-mailová upozornění, případně automatickou aktualizaci | záložka **Upozornění a automatika**, [§ 102.8.10](#102810-e-mailova-upozorneni) |
 | po chybě | Zjistit důvod a případně vrátit stav | [§ 102.6](#1026-krok-za-krokem-kdyz-aktualizace-selze) |
 
 ## 102.2 Než začnete
@@ -52,7 +55,8 @@ konkrétní postup závisí na typu instalace.
 
 1. Otevřete `Systém → Aktualizace`. Zkontrolujte **Aktuální verzi** a
    **Poslední vydanou verzi**. Dostupnost ověříte tlačítkem **Zkontrolovat teď**.
-2. Přečtěte si **Poznámky k vydání**.
+2. Přečtěte si **Změny mezi verzemi**: přehled všech vydání od Vaší verze po
+   nejnovější ([§ 102.8.9](#10289-prehled-zmen-a-historie-aktualizaci)).
 3. Klikněte na **Aktualizovat na {verze}**. Aplikace zapíše požadavek a ukáže
    **Upgrade zařazen do fronty**.
 4. Do 30 sekund požadavek převezme update watcher na hostu, aktualizuje image,
@@ -156,7 +160,8 @@ Cron skript `api/bin/cron-version-check.php` se spouští 1× denně, volá
 GitHub API a cachuje výsledek do tabulky `app_meta` (klíče
 `latest_version`, `latest_release_notes`, `latest_release_url`,
 `latest_published_at`, `last_check_at`). UI / footer čte z cache, žádný
-blocking síťový call při každém načtení stránky.
+blocking síťový call při každém načtení stránky. Zároveň stáhne historii
+vydání a pošle upozornění na novou verzi, pokud je zapnuté.
 
 #### 102.8.2.1 Plánování cronu
 
@@ -168,6 +173,12 @@ blocking síťový call při každém načtení stránky.
 
 Pokud cron nenastavíte, kontrola se nikdy nespustí - admin musí kliknout
 **„Zkontrolovat teď"** v UI.
+
+Druhá úloha `cron-update-tasks` běží každých 5 minut. Dotahuje historii
+aktualizací, opakuje nedoručené e-maily a spouští automatickou aktualizaci.
+Docker ji má v plánu sám, jinde ji přidejte do plánovače
+(viz [Po instalaci](05_Po_instalaci.md)). Má co dělat jen se zapnutými
+upozorněními nebo automatickou aktualizací.
 
 ### 102.8.3 Patička aplikace a upozornění na aktualizaci
 
@@ -532,6 +543,75 @@ curl -s https://myucto.vas-server.cz/api/version | jq
 Vrátí aktuální označení, poslední dostupné označení, příznak `has_update`
 a odkaz `release_url`. Jde o veřejný endpoint bez autentizace; stejné základní
 údaje může vidět kdokoli s přístupem k aplikaci v patičce.
+
+### 102.8.9 Přehled změn a historie aktualizací
+
+**Přehled změn.** Záložka **Přehled** ukazuje při dostupné aktualizaci všechna
+vydání mezi běžící a novou verzí od nejnovějšího, jejich počet, datum a
+poznámky. Nejnovější vydání je rozbalené, ostatní otevřete kliknutím nebo
+tlačítkem **Rozbalit vše**. U aktuální instalace stránka ukazuje poznámky
+poslední verze.
+
+Historii vydání má aplikace v sobě a při kontrole nové verze si z GitHubu
+stáhne novější. Když se stažení nepovede, stránka upozorní, že přehled nemusí
+být úplný. Aktualizaci to nebrání.
+
+**Historie.** Záložka **Historie** eviduje každou aktualizaci: původní a
+cílovou verzi, čas, způsob (ručně z aplikace, automaticky, mimo aplikaci),
+uživatele, verzi po dokončení a výsledek nebo chybu. Po rozbalení záznamu
+uvidíte přehled změn a odeslaná upozornění. Tlačítkem **Odeslat přehled
+e-mailem** ho pošlete znovu, i na jiné adresy.
+
+<!-- cols: 24 76 -->
+| Výsledek | Význam |
+|---|---|
+| Probíhá | Aktualizace běží nebo čeká na potvrzení |
+| Dokončeno | Nová verze opravdu běží |
+| Nezdařilo se | Aktualizace skončila chybou; důvod je v záznamu |
+| Nepotvrzeno | Výsledek se nepodařilo zjistit; zkontrolujte běžící verzi a log |
+| Zrušeno | Stav někdo uvolnil tlačítkem **Zrušit / odblokovat** |
+
+Verzi nasazenou mimo aplikaci (příkazem na hostiteli, provozovatelem) pozná
+aplikace podle změny běžící verze a do historie ji doplní.
+
+### 102.8.10 E-mailová upozornění
+
+Nastavení je na záložce **Upozornění a automatika**, platí pro celou instalaci
+a mění ho jen superadmin. Ve výchozím stavu je vše vypnuté.
+
+1. Zapněte události, na které chcete upozornit: dostupná nová verze, dokončená
+   ruční aktualizace, dokončená automatická aktualizace, nezdařená aktualizace.
+2. Zadejte příjemce, jednu adresu na řádek, a zvolte jazyk zpráv.
+3. Klikněte na **Odeslat zkušební zprávu** a potom na **Uložit**.
+
+- Na každou novou verzi dostane příjemce nejvýš jedno upozornění. Přehled změn
+  v něm začíná vždy od verze, která opravdu běží.
+- O dokončení píše aplikace až ve chvíli, kdy nová verze běží.
+- Když zprávu nejde doručit, aplikace ji opakuje jen pro danou adresu,
+  nejvýš pětkrát během dvou dnů. Stav doručení je u záznamu v historii.
+- Ve spravované instalaci se dostupná verze neohlašuje, aktualizuje provozovatel.
+
+### 102.8.11 Automatická aktualizace
+
+Je dostupná jen v Dockeru s běžícím update watcherem a ve výchozím stavu je
+vypnutá. Zapnete ji na záložce **Upozornění a automatika** a zvolíte čas.
+V tento čas, nejpozději do hodiny po něm, aplikace:
+
+1. zkontroluje novou verzi,
+2. vytvoří zálohu databáze a ověří, že je čitelná a úplná,
+3. předá aktualizaci watcheru stejně jako po kliknutí na **Aktualizovat**.
+
+Když záloha nevznikne nebo není v pořádku, aktualizace se nespustí a v historii
+je důvod. Za den proběhne nejvýš jeden pokus. Verzi, která se jednou nenasadila,
+aplikace sama znovu nezkouší; spusťte ji ručně, nebo počkejte na další vydání.
+Datový adresář s doklady tato záloha neobsahuje, zálohujte ho zvlášť.
+
+### 102.8.12 Co je nového pro uživatele
+
+Po aktualizaci se každému uživateli jednou ukáže pruh s novou verzí a odkazem
+**Co je nového**. Stránka uvádí vydání od nejnovějšího a štítkem **Nové**
+označí ta, která přibyla od poslední návštěvy. Najdete ji i v nabídce pod svým
+jménem. Oddíly s postupem aktualizace vidí jen superadmin vlastní instalace.
 
 ## 102.9 Související kapitoly
 

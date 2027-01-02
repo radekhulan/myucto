@@ -1,15 +1,24 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
-import { updateApi, type UpdateStatus, type UpdatePreflight } from '@/api/update'
+import { updateApi, type ReleaseChanges, type UpdateStatus, type UpdatePreflight } from '@/api/update'
 import { systemApi, type HealthResponse, type HealthWarning } from '@/api/client'
-import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
+import { ICONS, btnFilled, btnOutline, type ActionIcon } from '@/components/ui/buttonStyles'
+import LocalTabs from '@/components/ui/LocalTabs.vue'
+import ReleaseList from '@/components/updates/ReleaseList.vue'
+import ReleaseNotes from '@/components/updates/ReleaseNotes.vue'
+import UpdateHistory from '@/components/updates/UpdateHistory.vue'
+import UpdateNotifications from '@/components/updates/UpdateNotifications.vue'
 import { useSessionAwarePolling } from '@/composables/useSessionAwarePolling'
-import { renderMarkdown } from '@/utils/miniMarkdown'
+
+type UpdateTab = 'overview' | 'history' | 'notifications'
 
 const { t, te } = useI18n()
 const auth = useAuthStore()
+const route = useRoute()
+const router = useRouter()
 
 const status = ref<UpdateStatus | null>(null)
 const health = ref<HealthResponse | null>(null)
@@ -186,10 +195,26 @@ async function pollUpdate(signal: AbortSignal) {
 
 useSessionAwarePolling(pollUpdate, 5000, pollingEnabled)
 
-const renderedNotes = computed(() => {
-  const md = status.value?.release_notes_md ?? ''
-  return renderMarkdown(md)
+const tab = computed<UpdateTab>({
+  get: () => route.query.tab === 'history' || route.query.tab === 'notifications' ? route.query.tab : 'overview',
+  set: key => { void router.replace({ query: { ...route.query, tab: key === 'overview' ? undefined : key } }) },
 })
+const tabs = computed<{ key: UpdateTab; label: string; icon: ActionIcon }[]>(() => [
+  { key: 'overview', label: t('updates.tab_overview'), icon: 'download' },
+  { key: 'history', label: t('updates.tab_history'), icon: 'clock' },
+  { key: 'notifications', label: t('updates.tab_notifications'), icon: 'send' },
+])
+
+/** Přehled všech vydání mezi běžící a dostupnou verzí. */
+const changes = ref<ReleaseChanges | null>(null)
+watch(
+  () => status.value?.has_update ? `${status.value.current}:${status.value.latest}:${status.value.last_check_at}` : null,
+  async key => {
+    if (!key || !status.value?.latest) { changes.value = null; return }
+    try { changes.value = await updateApi.changes(status.value.current, status.value.latest) } catch { changes.value = null }
+  },
+  { immediate: true },
+)
 
 const healthWarnings = computed<HealthWarning[]>(() => {
   const warnings = health.value?.warnings ?? []
@@ -252,7 +277,10 @@ function fmtDate(s?: string | null): string {
       {{ t('updates.no_admin') }}
     </div>
 
-    <div v-else-if="status" class="space-y-6">
+    <LocalTabs v-else v-model="tab" :items="tabs" :label="t('updates.title')">
+    <UpdateHistory v-if="tab === 'history'" class="mt-5" />
+    <UpdateNotifications v-else-if="tab === 'notifications'" class="mt-5" />
+    <div v-else-if="status" class="mt-5 space-y-6">
       <!-- Stav: aktuální vs. poslední -->
       <section v-if="healthWarnings.length" class="rounded-lg border border-warning-300 bg-warning-50/40 p-5">
         <h2 class="text-lg font-semibold text-warning-900">{{ t('updates.warnings_title') }}</h2>
@@ -507,11 +535,18 @@ function fmtDate(s?: string | null): string {
         </div>
       </section>
 
-      <!-- Release notes -->
-      <section v-if="status.release_notes_md"
-        class="rounded-lg border border-neutral-200 bg-surface p-5">
+      <!-- Všechna vydání od běžící verze po dostupnou; u aktuální instalace poznámky poslední verze. -->
+      <section v-if="changes" class="rounded-lg border border-neutral-200 bg-surface p-5" data-testid="update-changes">
+        <h2 class="text-lg font-semibold text-neutral-900">{{ t('updates.changes_title', { from: changes.from, to: changes.to }) }}</h2>
+        <p class="mt-0.5 mb-3 text-sm text-neutral-500">{{ t('updates.changes_count', { count: changes.count }) }}</p>
+        <div v-if="!changes.complete" class="mb-3 rounded-md border border-warning-200 bg-warning-50 p-3 text-sm text-warning-900" data-testid="update-changes-incomplete">
+          {{ t('updates.changes_incomplete') }}
+        </div>
+        <ReleaseList :releases="changes.releases" />
+      </section>
+      <section v-else-if="status.release_notes_md" class="rounded-lg border border-neutral-200 bg-surface p-5">
         <h2 class="text-lg font-semibold text-neutral-900 mb-3">{{ t('updates.release_notes') }} (v{{ status.latest }})</h2>
-        <div class="release-notes prose prose-sm max-w-none" v-html="renderedNotes"></div>
+        <ReleaseNotes :markdown="status.release_notes_md" />
       </section>
 
       <!-- How upgrade works — vždy viditelné, environment-specific instrukce -->
@@ -591,55 +626,10 @@ php api/bin/migrate.php</code></pre>
         </p>
       </section>
     </div>
+    </LocalTabs>
 
     <div v-if="errorMsg" class="rounded-md bg-danger-50 border border-danger-500/40 p-4 text-sm text-danger-600">
       {{ errorMsg }}
     </div>
   </div>
 </template>
-
-<style scoped>
-/* Minimální styling pro mini-markdown rendered release notes (žádný @tailwindcss/typography). */
-.release-notes :deep(h1),
-.release-notes :deep(h2),
-.release-notes :deep(h3) {
-  font-weight: 600;
-  color: var(--color-neutral-900);
-  margin: 1em 0 0.4em;
-  line-height: 1.3;
-}
-.release-notes :deep(h1) { font-size: 1.25rem; }
-.release-notes :deep(h2) { font-size: 1.1rem; }
-.release-notes :deep(h3) { font-size: 1rem; }
-.release-notes :deep(p) { margin: 0.4em 0; line-height: 1.55; color: var(--color-neutral-700); }
-.release-notes :deep(ul),
-.release-notes :deep(ol) {
-  margin: 0.4em 0;
-  padding-left: 1.5em;
-  color: var(--color-neutral-700);
-}
-.release-notes :deep(li) { margin: 0.15em 0; }
-.release-notes :deep(code) {
-  background: var(--color-neutral-100);
-  color: var(--color-danger-600);
-  padding: 0 4px;
-  border-radius: 3px;
-  font-size: 0.85em;
-  font-family: var(--font-mono);
-}
-.release-notes :deep(pre) {
-  background: #1e1e2e;
-  color: #cdd6f4;
-  padding: 0.75em 1em;
-  border-radius: 6px;
-  overflow-x: auto;
-  margin: 0.6em 0;
-  font-size: 0.85em;
-  line-height: 1.5;
-}
-.release-notes :deep(pre code) { background: transparent; color: inherit; padding: 0; }
-.release-notes :deep(strong) { font-weight: 600; color: var(--color-neutral-900); }
-.release-notes :deep(em) { font-style: italic; }
-.release-notes :deep(a) { color: var(--color-primary-600); text-decoration: underline; }
-.release-notes :deep(a:hover) { color: var(--color-primary-700); }
-</style>

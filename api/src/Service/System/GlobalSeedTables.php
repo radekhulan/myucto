@@ -58,6 +58,9 @@ final class GlobalSeedTables
         'instance_storage_usage'   => 'podklad pro měření úložiště u poskytovatele',
         'cron_settings'            => 'režim plánovaných úloh, migrace 1184/1320',
         'mcp_server_settings'      => 'stav serverového MCP, migrace ho po resetu znovu nevloží',
+        'system_update_runs'       => 'historie aktualizací aplikace',
+        'system_update_settings'   => 'upozornění na aktualizace a automatická aktualizace, řádek vkládá migrace 2566',
+        'system_update_notifications' => 'doručení upozornění na aktualizace, bez něj by se poslala znovu',
         // Reset dat nesmí přepnout provozní poštu na původní transport z konfigurace.
         'instance_smtp_targets'    => 'schválené neměnné SMTP cíle instance',
         'instance_smtp_settings'   => 'aktuální provozní SMTP transport a jeho šifrované tajemství',
@@ -102,6 +105,7 @@ final class GlobalSeedTables
         'client_revenue_cache'    => 'přepočitatelná cache obratů klientů (per-tenant přes klienta)',
         'project_revenue_cache'   => 'přepočitatelná cache obratů projektů (per-tenant přes projekt)',
         'bank_counterparty_observations' => 'per-tenant data přes bank_counterparty_map',
+        'user_preferences'        => 'osobní předvolby uživatelů, migrace 2566 jen dosazuje naposledy viděnou verzi',
         'signing_credentials'     => 'per-tenant klíče přes signing_profiles',
     ];
 

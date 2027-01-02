@@ -261,6 +261,14 @@ agendu; změna předvolby náhledu tento zapamatovaný stav přepíše, takže n
 předvolba začne platit všude. Tlačítkem **Obnovit výchozí** vrátíte všechny
 volby do původního stavu.
 
+### 8.6.2 Co je nového v aplikaci
+
+Po aktualizaci aplikace se nahoře jednou ukáže pruh s novou verzí. Tlačítkem
+**Co je nového** otevřete přehled vydání od nejnovějšího, křížkem pruh skryjete.
+Vydání, která přibyla od Vaší poslední návštěvy, mají štítek **Nové** a nejvýš tři
+nejnovější z nich jsou rovnou rozbalená. Přehled otevřete kdykoli i z nabídky pod
+svým jménem vpravo nahoře, kde číslo ukazuje počet vydání, která jste ještě neviděli.
+
 ## 8.7 Krok za krokem: zamknutí a odemknutí aplikace
 
 ### 8.7.1 Zamknutí hned

@@ -80,6 +80,8 @@ final class CronJobGate
     public const USAGE_JMHZ_TRANSPORT = 'jmhz_transport';
     /** Aspoň jedna firma se zapnutým automatickým stahováním objednávek ze Shoptetu. */
     public const USAGE_SHOPTET_ORDERS = 'shoptet_orders';
+    /** Zapnutá upozornění na aktualizace, automatická aktualizace nebo rozpracovaná aktualizace. */
+    public const USAGE_UPDATE_TASKS = 'update_tasks';
 
     /**
      * Sondy k `requires_usage` z {@see CronCatalog}. Každá je v {@see CronPreflight},
@@ -102,6 +104,7 @@ final class CronJobGate
         self::USAGE_EET_PENDING        => [CronPreflight::class, 'hasEetDispatchWork'],
         self::USAGE_JMHZ_TRANSPORT     => [CronPreflight::class, 'hasOpenJmhzTransport'],
         self::USAGE_SHOPTET_ORDERS     => [CronPreflight::class, 'hasShoptetAutoFetch'],
+        self::USAGE_UPDATE_TASKS       => [CronPreflight::class, 'hasUpdateTasks'],
     ];
 
     /** Cfg klíč se seznamem jmen úloh z {@see CronCatalog}, které mají na téhle instalaci zůstat vypnuté. */

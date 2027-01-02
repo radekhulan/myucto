@@ -86,9 +86,36 @@ jobs:
         run: |
           test "$GITHUB_EVENT_NAME" = workflow_dispatch || test "$VERIFIED" = true || test "$CHECKS" = success
 
-  build:
+  # Historie publikovaných vydání: součást image i balíčku a příloha releasu. Aplikace z ní
+  # ukazuje, co se změnilo mezi běžící a novou verzí.
+  release-history:
     needs: [ready]
     if: ${{ !cancelled() && needs.ready.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Build releases.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" > /tmp/github-releases.json
+          ARGS=(--github=/tmp/github-releases.json)
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then ARGS+=("--current=${GITHUB_REF_NAME#v}"); fi
+          php tools/build-releases-json.php "${ARGS[@]}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: releases-json
+          path: api/resources/releases/releases.json
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    needs: [ready, release-history]
+    if: ${{ !cancelled() && needs.ready.result == 'success' && needs.release-history.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -110,6 +137,12 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@v6
+
+      - name: Download release history
+        uses: actions/download-artifact@v8
+        with:
+          name: releases-json
+          path: api/resources/releases
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -219,15 +252,21 @@ jobs:
   # Slouží pro „native auto-update" (UI v Settings → Aktualizace stáhne
   # tarball a rozbalí ho přes hostingy bez Composer / Node).
   bundle:
-    needs: [ready]
+    needs: [ready, release-history]
     runs-on: ubuntu-latest
-    if: ${{ !cancelled() && needs.ready.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    if: ${{ !cancelled() && needs.ready.result == 'success' && needs.release-history.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     permissions:
       contents: write   # nutné pro upload release asset
 
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+
+      - name: Download release history
+        uses: actions/download-artifact@v8
+        with:
+          name: releases-json
+          path: api/resources/releases
 
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
@@ -344,3 +383,4 @@ jobs:
             ${{ env.BUNDLE }}
             ${{ env.BUNDLE }}.sha256
             myucto-mcp-${{ steps.tag.outputs.tag }}.mjs
+            api/resources/releases/releases.json
