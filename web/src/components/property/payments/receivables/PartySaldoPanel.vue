@@ -83,10 +83,10 @@ const actions = computed<ActionItem[]>(() => [
 </script>
 
 <template>
-  <section class="space-y-4" data-section="party-saldo">
+  <section class="space-y-4 rounded-lg border border-neutral-200 p-4" data-section="party-saldo">
     <h2 class="font-semibold">{{ t('propertySaldo.parties.title') }}</h2>
     <p class="text-sm">{{ t('propertySaldo.parties.help') }}</p>
-    <form ref="form" class="space-y-3" @submit.prevent="load()">
+    <form ref="form" class="flex flex-wrap items-end justify-between gap-3" @submit.prevent="load()">
       <fieldset :disabled="loading" class="flex flex-wrap items-end gap-3">
         <label class="flex min-w-0 flex-col gap-1 text-sm">
           {{ t('propertySaldo.parties.date') }}
@@ -104,7 +104,7 @@ const actions = computed<ActionItem[]>(() => [
     <p v-if="error" role="alert" class="text-danger-600">{{ error }}</p>
     <p v-if="loading">{{ t('propertyPayments.loading') }}</p>
     <template v-if="page">
-      <dl v-if="totals" class="grid gap-x-3 gap-y-1 text-sm sm:grid-cols-2" data-party-totals>
+      <dl v-if="totals" class="property-totals max-w-2xl" data-party-totals>
         <dt>{{ t('propertySaldo.parties.totalReceivable') }}</dt>
         <dd data-total="receivable">{{ moneyText(totals.receivable, t('propertyPayments.unknown')) }}</dd>
         <dt>{{ t('propertySaldo.parties.totalCredit') }}</dt>
@@ -114,7 +114,7 @@ const actions = computed<ActionItem[]>(() => [
         <h3 class="font-semibold">{{ partyText(item) }}</h3>
         <p class="text-sm text-neutral-500">{{ t('propertySaldo.parties.units', { units: unitText(item.unit_ids) }) }}</p>
         <p v-if="item.liability_review_required" class="text-warning-700" data-review>{{ t('propertySaldo.parties.review') }}</p>
-        <dl class="grid gap-x-3 gap-y-1 text-sm sm:grid-cols-2">
+        <dl class="property-totals max-w-2xl">
           <dt>{{ t('propertySaldo.parties.receivable') }}</dt>
           <dd data-amount="receivable">{{ moneyText(item.receivable_cents, t('propertyPayments.unknown')) }}</dd>
           <dt>{{ t('propertySaldo.parties.credit') }}</dt>

@@ -49646,6 +49646,7 @@
     }
   },
   "propertyRegistry": {
+    "pickFile": "Vybrat soubor",
     "active": "Aktivní",
     "addAttribute": "Přidat parametr",
     "addIdentifier": "Přidat identifikátor",
@@ -49892,6 +49893,8 @@
     "ownerMissingBadge": "Chybí vlastník"
   },
   "propertySetup": {
+    "hideSteps": "Sbalit",
+    "allSteps": "Všechny kroky",
     "title": "Jak začít",
     "allDone": "Hotovo",
     "optional": "volitelné",
@@ -51237,6 +51240,9 @@
     "houseIncomplete": "Rozpočítání podle podílů (§ 1180) je možné až po potvrzení, že dům má zadané všechny jednotky. Potvrďte to v registru:"
   },
   "propertyOpening": {
+    "fileHint": "Podklady ve formátu JSON do 5 MB",
+    "importHeading": "Převzetí ze souboru",
+    "emptyHistory": "Zatím jste nepřevzali žádné počáteční stavy.",
     "title": "Počáteční stavy SVJ",
     "help": "Převezměte doložené pohledávky, kredity, zálohy a služební zůstatky ve vlastním strukturovaném formátu MyÚčto. Každý případ má vlastní identitu, účastníky, období a účetní roli. Před potvrzením zkontrolujte účetní náhled. Podklady připravte podle manuálu.",
     "invalidFile": "Vyberte platný soubor myucto.property.opening.v1 ve formátu JSON do 5 MB.",
@@ -51686,6 +51692,7 @@
     "cancelDateHintFrom": "Den od data alokace ({from}) v jejím účetním období."
   },
   "propertySettlements": {
+    "emptyHint": "Začněte výběrem jednotky, služby a období.",
     "title": "Vyúčtování služeb SVJ",
     "help": "Vyúčtování doložených záloh a nákladů jedné jednotky a služby. Uložení dokumentu a jeho zaúčtování jsou samostatné kroky.",
     "newDocument": "Nové vyúčtování",
@@ -53341,6 +53348,8 @@
     }
   },
   "propertyServiceLifecycle": {
+    "emptyHint": "Založte případ pro jednotku, službu a období.",
+    "casesTitle": "Případy služeb",
     "title": "Dohady a konečné náklady služeb",
     "help": "Dohad nejprve doložte nativními zápisy nebo převzatým stavem S6. Konečné zúčtování dohad rozpustí ke stejnému datu. Jeden případ podporuje jednu konečnou fakturu.",
     "newCase": "Nový případ",

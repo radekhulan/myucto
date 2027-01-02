@@ -19,6 +19,23 @@ const viewStubs = { PropertyPartyPicker: partyStub, ActionBar: buttonActions, Da
 beforeEach(() => { vi.clearAllMocks(); Object.values(ops).forEach(fn => fn.mockReset()); store.currentSupplierId = 1; calls.context.mockResolvedValue(context); calls.history.mockResolvedValue({ items: [], next_cursor: null }) })
 
 describe('property payment workflow', () => {
+  it('searches on Enter without submitting the payment form, and supports keyboard navigation', async () => {
+    calls.candidates.mockResolvedValueOnce({ items: [] }).mockResolvedValueOnce({ items: [] })
+    const wrapper = mount(PropertyPaymentsView, { global: { plugins: plugins(), stubs: viewStubs } })
+    await flushPromises()
+    expect(wrapper.find('form form').exists()).toBe(false)
+    const search = wrapper.get('[data-field="source-search"]')
+    await search.setValue('12345')
+    await search.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(calls.candidates).toHaveBeenCalledTimes(2)
+    expect(calls.preview).not.toHaveBeenCalled()
+    await wrapper.get('[data-tab="receive"]').trigger('keydown', { key: 'End' })
+    expect(wrapper.get('[data-tab="parties"]').attributes('aria-selected')).toBe('true')
+    wrapper.unmount()
+  })
+
+
   it('loads older history through the backend keyset cursor', async () => {
     calls.history.mockResolvedValueOnce({ items: [{ id: 30, kind: 'bank', source_id: 7, date: '2026-02-01', amount_cents: '10000', settled_cents: '10000', available_cents: '0', recorded_at: '2026-02-01T12:00:00Z' }], next_cursor: 20 })
       .mockResolvedValueOnce({ items: [{ id: 20, kind: 'cash', source_id: 8, date: '2026-01-31', amount_cents: '5000', settled_cents: '5000', available_cents: '0', recorded_at: '2026-01-31T12:00:00Z' }], next_cursor: null })

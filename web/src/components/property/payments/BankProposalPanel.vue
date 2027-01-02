@@ -112,7 +112,7 @@ const otherUnits = computed(() => props.units.filter(u => !candidateIds.value.ha
         <PropertyButton icon="check" variant="primary" :disabled="busy || !unitChoice" data-action="proposal-use-unit" @click="emit('replan', { unit_id: unitChoice })">{{ t('propertyPayments.bankProposal.useUnit') }}</PropertyButton>
       </div>
       <div v-if="needsDebtor && supplier && resolution.unit_id" class="flex flex-wrap items-end gap-2">
-        <div class="min-w-60 flex-1 space-y-1"><span class="text-sm">{{ t('propertyPayments.bankProposal.chooseDebtor') }}</span><PropertyPartyPicker :supplier-id="supplier" :model-value="debtorChoice" @update:model-value="debtorChoice = $event" /></div>
+        <div class="basis-60 flex-auto min-w-0 space-y-1"><span class="text-sm">{{ t('propertyPayments.bankProposal.chooseDebtor') }}</span><PropertyPartyPicker :supplier-id="supplier" :model-value="debtorChoice" @update:model-value="debtorChoice = $event" /></div>
         <PropertyButton icon="check" variant="primary" :disabled="busy || !debtorChoice" data-action="proposal-use-debtor" @click="emit('replan', { unit_id: resolution.unit_id, debtor_id: debtorChoice! })">{{ t('propertyPayments.bankProposal.useDebtor') }}</PropertyButton>
       </div>
       <p class="text-xs text-neutral-500">{{ t('propertyPayments.bankProposal.help') }}</p>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PropertyPageHeading from '@/components/property/PropertyPageHeading.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -14,7 +15,7 @@ import PaymentSourcePicker from '@/components/property/payments/PaymentSourcePic
 import BankProposalPanel from '@/components/property/payments/BankProposalPanel.vue'
 import BankProposalQueue from '@/components/property/payments/BankProposalQueue.vue'
 import { paymentCents, paymentDecimal } from '@/components/property/payments/paymentWorkflowForm'
-import OpsTabBar from '@/components/property/payments/operations/OpsTabBar.vue'
+import LocalTabs from '@/components/ui/LocalTabs.vue'
 import AllocationPartForm from '@/components/property/payments/operations/AllocationPartForm.vue'
 import RefundPartForm from '@/components/property/payments/operations/RefundPartForm.vue'
 import DebtsCreditsTab from '@/components/property/payments/operations/DebtsCreditsTab.vue'
@@ -35,7 +36,8 @@ const scope = provideBusyScope()
 // Bez routeru (izolované testy komponenty) zůstává stav jen v komponentě.
 const route = useRoute() as ReturnType<typeof useRoute> | undefined
 const router = useRouter() as ReturnType<typeof useRouter> | undefined
-const TABS = ['receive', 'proposals', 'debts', 'corrections', 'card', 'saldo', 'parties']
+const tabIcons = { receive: 'swap', proposals: 'link', debts: 'coin', corrections: 'clock', card: 'doc', saldo: 'chart', parties: 'user' } as const
+const TABS = Object.keys(tabIcons)
 const queryText = (name: string) => { const value = route?.query[name]; return typeof value === 'string' ? value : '' }
 const tab = ref(TABS.includes(queryText('tab')) ? queryText('tab') : 'receive')
 watch(tab, value => { if (route && router && route.query.tab !== value) void router.replace({ query: { ...route.query, tab: value } }) })
@@ -255,7 +257,7 @@ async function confirm() {
 }
 const actions = computed<ActionItem[]>(() => [preview.value ? { key: 'confirm', label: t('propertyPayments.confirm'), icon: 'check', variant: 'success', tier: 'primary', disabled: anyBusy.value || !context.value?.capabilities.post, run: () => { void confirm() } } : { key: 'preview', label: t('propertyPayments.preview'), icon: 'eye', variant: 'primary', tier: 'primary', disabled: anyBusy.value || !context.value?.capabilities.manage || done.value, run: () => { void showPreview() } },
   { key: 'refresh', label: t('propertyPayments.refresh'), icon: 'cycle', tier: 'secondary', disabled: anyBusy.value, run: () => { void load() } }])
-const tabs = computed(() => TABS.map(key => ({ key, label: t(`propertyPayments.tabs.${key}`) })))
+const tabs = computed(() => Object.entries(tabIcons).map(([key, icon]) => ({ key, icon, label: t(`propertyPayments.tabs.${key}`) })))
 function foundSources(items: PaymentCandidate[]) {
   const known = new Set(candidates.value.map(c => `${c.kind}:${c.id}`))
   extraCandidates.value = [...extraCandidates.value, ...items.filter(c => !known.has(`${c.kind}:${c.id}`))]
@@ -264,13 +266,15 @@ function unitLabel(u: PaymentWorkflowContext['units'][number]) { return u.revisi
 </script>
 
 <template>
-  <div class="space-y-5">
-    <div><h1 class="text-2xl font-semibold">{{ t('propertyPayments.title') }}</h1><p class="text-sm text-neutral-500 mt-0.5">{{ t('propertyPayments.czkOnly') }}</p></div>
-    <details class="text-sm" data-other-moment><summary class="cursor-pointer text-neutral-600">{{ t('propertyCharges.otherMoment') }}</summary><div class="flex flex-wrap items-end gap-3 pt-2"><fieldset :disabled="anyBusy" class="min-w-0"><PropertyInstantInput :model-value="asOf" @update:model-value="changeAsOf" :label="t('propertyPayments.asOf')" required /></fieldset><PropertyButton icon="cycle" :disabled="anyBusy || loading" @click="load">{{ t('propertyPayments.refresh') }}</PropertyButton></div></details>
+  <div class="property-page space-y-5">
+    <PropertyPageHeading :title="t('propertyPayments.title')" :description="t('propertyPayments.czkOnly')">
+      <details class="text-sm" data-other-moment><summary class="cursor-pointer text-neutral-600">{{ t('propertyCharges.otherMoment') }}</summary><div class="flex flex-wrap items-end gap-3 pt-2"><fieldset :disabled="anyBusy" class="min-w-0"><PropertyInstantInput :model-value="asOf" @update:model-value="changeAsOf" :label="t('propertyPayments.asOf')" required /></fieldset><PropertyButton icon="cycle" :disabled="anyBusy || loading" @click="load">{{ t('propertyPayments.refresh') }}</PropertyButton></div></details>
+    </PropertyPageHeading>
     <p v-if="error" role="alert" class="text-danger-600">{{ error }}</p>
     <p v-if="done" role="status" class="text-success-600">{{ t('propertyPayments.done') }}</p>
     <p v-if="loading">{{ t('propertyPayments.loading') }}</p>
-    <OpsTabBar v-if="context" v-model="tab" :tabs="tabs" :disabled="anyBusy" />
+    <LocalTabs v-if="context" v-model="tab" :items="tabs" :label="t('propertyPayments.title')" :disabled="anyBusy">
+    <div class="space-y-4">
     <BankProposalPanel v-if="context && tab === 'receive' && proposal" :supplier="supplier ?? undefined" :plan="proposal" :units="context.units" :busy="anyBusy" @replan="replan" @close="proposal = null" />
     <BankProposalQueue v-if="context && supplier && tab === 'proposals'" :supplier="supplier" :units="context.units" :can-manage="context.capabilities.manage" @open="openQueued" />
     <p v-if="context && tab === 'receive' && !context.capabilities.manage" role="status" class="text-sm text-neutral-500" data-flag="read-only">{{ t('propertyPayments.readOnly') }}</p>
@@ -279,8 +283,11 @@ function unitLabel(u: PaymentWorkflowContext['units'][number]) { return u.revisi
       <fieldset :disabled="busy || revisionBusy || moreLoading || sourceLoading || !context.capabilities.manage || done" class="space-y-4">
         <section class="rounded-lg border border-neutral-200 p-4 space-y-3">
           <h2 class="font-semibold">{{ t('propertyPayments.source') }}</h2>
-          <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.sourceMode') }}<select v-model="mode" :class="inputClass" data-field="source-mode"><option value="existing">{{ t('propertyPayments.existing') }}</option><option v-if="context.capabilities.cash" value="new_cash">{{ t('propertyPayments.newCash') }}</option></select></label>
-          <template v-if="mode === 'existing'"><div class="space-y-1"><span class="text-sm">{{ t('propertyPayments.chooseSource') }}</span><PaymentSourcePicker v-if="supplier" v-model="selected" :supplier="supplier" :candidates="candidates" :can-bank="context.capabilities.bank" :can-cash="context.capabilities.cash" :disabled="anyBusy" @found="foundSources" /></div><div v-if="moreKinds.length" class="space-y-2" data-section="source-more"><p class="text-sm">{{ t('propertyPayments.truncated') }}</p><div class="flex flex-wrap gap-2"><PropertyButton v-for="kind in moreKinds" :key="kind" icon="chevron" :data-action="`source-more-${kind}`" :disabled="anyBusy" @click="loadMore(kind)">{{ t(`propertyPayments.loadMoreSources.${kind}`) }}</PropertyButton></div></div></template>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.sourceMode') }}<select v-model="mode" :class="inputClass" data-field="source-mode"><option value="existing">{{ t('propertyPayments.existing') }}</option><option v-if="context.capabilities.cash" value="new_cash">{{ t('propertyPayments.newCash') }}</option></select></label>
+            <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.accountingDate') }}<DateInput v-model="date" required :class="dateInput" data-field="accounting-date" /></label>
+          </div>
+          <template v-if="mode === 'existing'"><div class="border-t border-neutral-200 pt-3"><PaymentSourcePicker v-if="supplier" v-model="selected" :supplier="supplier" :candidates="candidates" :can-bank="context.capabilities.bank" :can-cash="context.capabilities.cash" :disabled="anyBusy" @found="foundSources" /></div><div v-if="moreKinds.length" class="space-y-2" data-section="source-more"><p class="text-sm">{{ t('propertyPayments.truncated') }}</p><div class="flex flex-wrap gap-2"><PropertyButton v-for="kind in moreKinds" :key="kind" icon="chevron" :data-action="`source-more-${kind}`" :disabled="anyBusy" @click="loadMore(kind)">{{ t(`propertyPayments.loadMoreSources.${kind}`) }}</PropertyButton></div></div></template>
           <div v-else class="grid gap-3 sm:grid-cols-2">
             <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.direction') }}<select v-model="cash.doc_type" :class="inputClass" data-field="cash-direction"><option value="in">{{ t('propertyPayments.directionIn') }}</option><option value="out">{{ t('propertyPayments.directionOut') }}</option></select></label>
             <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.register') }}<select v-model="cash.register_id" required :class="inputClass" data-field="cash-register"><option :value="0">{{ t('propertyPayments.choose') }}</option><option v-for="r in context.registers" :key="r.id" :value="r.id" :disabled="r.currency_code !== 'CZK'">{{ r.name }} ({{ r.currency_code }})</option></select></label>
@@ -289,13 +296,12 @@ function unitLabel(u: PaymentWorkflowContext['units'][number]) { return u.revisi
             <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.amount') }}<input v-model="cash.total_amount" required inputmode="decimal" :class="inputClass" data-field="cash-amount" /></label>
             <label class="sm:col-span-2 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.description') }}<input v-model="cash.description" required :class="inputClass" data-field="cash-description" /></label>
           </div>
-          <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.accountingDate') }}<DateInput v-model="date" required :class="dateInput" data-field="accounting-date" /></label>
         </section>
         <section class="rounded-lg border border-neutral-200 p-4 space-y-3">
           <h2 class="font-semibold">{{ t('propertyPayments.cells') }}</h2><p class="text-sm text-neutral-500">{{ t('propertyPayments.cellHelp') }}</p>
           <div v-for="(cell, index) in cells" :key="cell.key" class="flex flex-wrap items-end gap-3 rounded border border-neutral-200 p-3">
             <label class="w-full sm:w-40 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.cellAmount', { number: index + 1 }) }}<input v-model="cell.amount" required inputmode="decimal" :readonly="!!sourceDetails" data-field="cell-amount" :class="inputClass" /></label>
-            <label v-for="axis in dimensionTypes" :key="axis.id" class="min-w-40 flex-1 flex min-w-0 flex-col gap-1 text-sm">{{ axis.name }}<select v-model="cell.dimensions[axis.id]" :disabled="!!sourceDetails" :class="inputClass"><option :value="0">{{ t('propertyPayments.unassigned') }}</option><option v-for="v in context.dimensions.filter(v => v.type_id === axis.id)" :key="v.id" :value="v.id">{{ v.name }}</option></select></label>
+            <label v-for="axis in dimensionTypes" :key="axis.id" class="basis-40 flex-auto flex min-w-0 flex-col gap-1 text-sm">{{ axis.name }}<select v-model="cell.dimensions[axis.id]" :disabled="!!sourceDetails" :class="inputClass"><option :value="0">{{ t('propertyPayments.unassigned') }}</option><option v-for="v in context.dimensions.filter(v => v.type_id === axis.id)" :key="v.id" :value="v.id">{{ v.name }}</option></select></label>
             <PropertyButton v-if="!sourceDetails" icon="trash" variant="danger" @click="cells.splice(index, 1)">{{ t('propertyPayments.remove') }}</PropertyButton>
           </div><PropertyButton v-if="!sourceDetails" icon="plus" @click="addCell">{{ t('propertyPayments.addCell') }}</PropertyButton>
         </section>
@@ -304,7 +310,7 @@ function unitLabel(u: PaymentWorkflowContext['units'][number]) { return u.revisi
           <div v-for="(credit, index) in credits" :key="credit.key" class="grid gap-3 rounded border border-neutral-200 p-3 sm:grid-cols-2">
             <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.amount') }}<input v-model="credit.amount" required inputmode="decimal" :class="inputClass" data-field="credit-amount" /></label>
             <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.unit') }}<select v-model="credit.unit_id" required :class="inputClass" data-field="unit"><option :value="0">{{ t('propertyPayments.choose') }}</option><option v-for="u in context.units" :key="u.id" :value="u.id">{{ unitLabel(u) }}</option></select></label>
-            <div class="sm:col-span-2 space-y-2"><label>{{ t('propertyPayments.entitledPersons') }}</label><div v-for="(_, personIndex) in credit.parties" :key="personIndex" class="flex flex-wrap items-center gap-2"><div class="min-w-60 flex-1"><PropertyPartyPicker v-if="supplier" :supplier-id="supplier" :model-value="credit.parties[personIndex] ?? null" @update:model-value="credit.parties[personIndex] = $event" /></div><PropertyButton icon="trash" variant="danger" :disabled="credit.parties.length === 1" @click="credit.parties.splice(personIndex, 1)">{{ t('propertyPayments.remove') }}</PropertyButton></div><PropertyButton icon="plus" @click="credit.parties.push(null)">{{ t('propertyPayments.addPerson') }}</PropertyButton></div>
+            <div class="sm:col-span-2 space-y-2"><label>{{ t('propertyPayments.entitledPersons') }}</label><div v-for="(_, personIndex) in credit.parties" :key="personIndex" class="flex flex-wrap items-center gap-2"><div class="basis-60 flex-auto min-w-0"><PropertyPartyPicker v-if="supplier" :supplier-id="supplier" :model-value="credit.parties[personIndex] ?? null" @update:model-value="credit.parties[personIndex] = $event" /></div><PropertyButton icon="trash" variant="danger" :disabled="credit.parties.length === 1" @click="credit.parties.splice(personIndex, 1)">{{ t('propertyPayments.remove') }}</PropertyButton></div><PropertyButton icon="plus" @click="credit.parties.push(null)">{{ t('propertyPayments.addPerson') }}</PropertyButton></div>
             <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.evidence') }}<input v-model="credit.evidence" required :class="inputClass" data-field="entitlement-evidence" /></label>
             <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.dueDate') }}<DateInput v-model="credit.due_date" required :class="dateInput" data-field="due-date" /></label>
             <label class="sm:col-span-2 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.reason') }}<input v-model="credit.reason" required :class="inputClass" data-field="reason" /></label>
@@ -336,5 +342,7 @@ function unitLabel(u: PaymentWorkflowContext['units'][number]) { return u.revisi
     <PartySaldoPanel v-else-if="context && supplier && tab === 'parties'" :supplier="supplier" :units="context.units" />
     <CardPanel v-else-if="context && supplier && tab === 'card'" :supplier="supplier" :as-of="asOf" :units="context.units" />
     <section v-if="tab === 'receive'" class="rounded-lg border border-neutral-200 p-4 space-y-2"><h2 class="font-semibold">{{ t('propertyPayments.history') }}</h2><article v-for="row in history" :key="row.id" class="flex flex-wrap gap-4 border-t border-neutral-200 py-2"><span>{{ row.date }}</span><span>{{ paymentDecimal(row.amount_cents) }} CZK</span><span>{{ t('propertyPayments.settled') }}: {{ paymentDecimal(row.settled_cents) }} CZK</span><span>{{ t('propertyPayments.remainingAtConfirmation') }}: {{ paymentDecimal(row.available_cents) }} CZK</span></article><div v-if="historyNextCursor !== null" class="flex flex-wrap"><PropertyButton icon="chevron" data-action="load-more-history" :disabled="historyLoadingMore" @click="loadMoreHistory">{{ t('propertyPayments.loadMore') }}</PropertyButton></div></section>
+    </div>
+    </LocalTabs>
   </div>
 </template>

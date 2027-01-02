@@ -61,10 +61,10 @@ const componentLabel = (c: string) => t(`propertyPayments.component.${c}`)
       <template v-if="state.security_on">
         <p class="text-xs text-neutral-500">{{ t('propertyPayments.facts.securityHelp') }}</p>
         <div v-for="id in debts" :key="id" class="flex flex-wrap items-end gap-2 border-t border-neutral-200 pt-2">
-          <span class="min-w-60 flex-1 text-sm">{{ label(id) }}</span>
+          <span class="basis-60 flex-auto min-w-0 text-sm">{{ label(id) }}</span>
           <label class="w-28 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.facts.tier') }}<input v-model="state.tier[id]" required inputmode="numeric" :class="inputClass" data-field="security-tier"></label>
           <label class="w-full sm:w-40 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.facts.securityKind') }}<select v-model="state.fact_kind[id]" required :class="inputClass" data-field="security-kind"><option value="">{{ t('propertyPayments.choose') }}</option><option value="secured">{{ t('propertyPayments.security.secured') }}</option><option value="unsecured">{{ t('propertyPayments.security.unsecured') }}</option></select></label>
-          <label class="min-w-48 flex-1 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.evidence') }}<input v-model="state.fact_evidence[id]" required :class="inputClass" data-field="security-fact-evidence"></label>
+          <label class="basis-48 flex-auto flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.evidence') }}<input v-model="state.fact_evidence[id]" required :class="inputClass" data-field="security-fact-evidence"></label>
         </div>
         <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.facts.securityEvidence') }}<input v-model="state.security_evidence" required :class="inputClass" data-field="security-evidence"></label>
       </template>
@@ -73,8 +73,8 @@ const componentLabel = (c: string) => t(`propertyPayments.component.${c}`)
       <p class="text-sm font-medium">{{ t('propertyPayments.facts.remindersTitle') }}</p>
       <div v-for="(reminder, index) in state.reminders" :key="reminder.key" class="space-y-2 border-t border-neutral-200 pt-2">
         <div class="flex flex-wrap items-end gap-2">
-          <label class="min-w-60 flex-1 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.facts.reminderDebt') }}<select v-model="reminder.debt_id" required :class="inputClass"><option v-for="id in debts" :key="id" :value="id">{{ label(id) }}</option></select></label>
-          <label class="min-w-48 flex-1 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.evidence') }}<input v-model="reminder.evidence" required :class="inputClass" data-field="reminder-evidence"></label>
+          <label class="basis-60 flex-auto flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.facts.reminderDebt') }}<select v-model="reminder.debt_id" required :class="inputClass"><option v-for="id in debts" :key="id" :value="id">{{ label(id) }}</option></select></label>
+          <label class="basis-48 flex-auto flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.evidence') }}<input v-model="reminder.evidence" required :class="inputClass" data-field="reminder-evidence"></label>
           <PropertyButton icon="trash" variant="danger" @click="state.reminders.splice(index, 1)">{{ t('propertyPayments.remove') }}</PropertyButton>
         </div>
         <PropertyInstantInput v-model="reminder.delivered_at" :label="t('propertyPayments.facts.reminderDelivered')" required />
@@ -88,7 +88,7 @@ const componentLabel = (c: string) => t(`propertyPayments.component.${c}`)
         <div v-if="details[id]!.lines.length" class="space-y-2">
           <label class="flex flex-wrap items-center gap-2"><input v-model="distribution('principal', id).on" type="checkbox" data-field="principal-on">{{ t('propertyPayments.facts.principalOn') }}</label>
           <template v-if="distribution('principal', id).on">
-            <label v-for="line in details[id]!.lines" :key="line.id" class="flex min-w-0 flex-wrap items-center gap-2 text-sm"><span class="min-w-60 flex-1">{{ line.label }} ({{ t('propertyPayments.remainingDebt') }}: {{ moneyText(line.remaining_cents, t('propertyPayments.unknown')) }})</span><input v-model="distribution('principal', id).amounts[line.id]" inputmode="decimal" class="h-9 w-36 rounded-md border border-neutral-300 bg-surface px-2 text-sm" data-field="principal-amount"></label>
+            <label v-for="line in details[id]!.lines" :key="line.id" class="flex min-w-0 flex-wrap items-center gap-2 text-sm"><span class="basis-60 flex-auto min-w-0">{{ line.label }} ({{ t('propertyPayments.remainingDebt') }}: {{ moneyText(line.remaining_cents, t('propertyPayments.unknown')) }})</span><input v-model="distribution('principal', id).amounts[line.id]" inputmode="decimal" class="h-9 w-36 rounded-md border border-neutral-300 bg-surface px-2 text-sm" data-field="principal-amount"></label>
             <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.evidence') }}<input v-model="distribution('principal', id).evidence" required :class="inputClass" data-field="principal-evidence"></label>
           </template>
         </div>
@@ -96,7 +96,7 @@ const componentLabel = (c: string) => t(`propertyPayments.component.${c}`)
           <div class="space-y-2">
             <label class="flex flex-wrap items-center gap-2"><input v-model="distribution('accessory', id, component).on" type="checkbox" data-field="accessory-on">{{ t('propertyPayments.facts.accessoryOn', { component: componentLabel(component) }) }}</label>
             <template v-if="distribution('accessory', id, component).on">
-              <label v-for="part in details[id]!.accessories.filter(a => a.component === component)" :key="part.id" class="flex min-w-0 flex-wrap items-center gap-2 text-sm"><span class="min-w-60 flex-1">{{ part.label }} ({{ t('propertyPayments.remainingDebt') }}: {{ moneyText(part.remaining_cents, t('propertyPayments.unknown')) }})</span><input v-model="distribution('accessory', id, component).amounts[part.id]" inputmode="decimal" class="h-9 w-36 rounded-md border border-neutral-300 bg-surface px-2 text-sm" data-field="accessory-amount"></label>
+              <label v-for="part in details[id]!.accessories.filter(a => a.component === component)" :key="part.id" class="flex min-w-0 flex-wrap items-center gap-2 text-sm"><span class="basis-60 flex-auto min-w-0">{{ part.label }} ({{ t('propertyPayments.remainingDebt') }}: {{ moneyText(part.remaining_cents, t('propertyPayments.unknown')) }})</span><input v-model="distribution('accessory', id, component).amounts[part.id]" inputmode="decimal" class="h-9 w-36 rounded-md border border-neutral-300 bg-surface px-2 text-sm" data-field="accessory-amount"></label>
               <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.evidence') }}<input v-model="distribution('accessory', id, component).evidence" required :class="inputClass" data-field="accessory-evidence"></label>
             </template>
           </div>

@@ -32,9 +32,9 @@ function open(id: number, kind: 'card' | 'legal') { selected.value = id; detail.
 const actions = computed<ActionItem[]>(() => [{ key: 'saldo-load', label: t('propertySaldo.load'), icon: 'search', variant: 'primary', tier: 'primary', disabled: loading.value || scope.busy.value, run: () => load() }])
 </script>
 <template>
-  <section class="space-y-4" data-section="saldo">
-    <h2 class="font-semibold">{{ t('propertySaldo.title') }}</h2><p class="text-warning-700" data-coverage>{{ t('propertySaldo.partial') }}</p><p class="text-sm">{{ t('propertySaldo.pagesHelp') }}</p>
-    <form ref="form" class="space-y-3" @submit.prevent="load()"><fieldset :disabled="loading" class="flex flex-wrap items-end gap-3"><PropertyInstantInput v-model="knownAt" :label="t('propertyPayments.card.knownAt')" required /><label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertySaldo.pageSize') }}<select v-model="limit" :class="inputClass" data-field="saldo-limit"><option v-for="n in [25, 50, 100]" :key="n" :value="n">{{ n }}</option></select></label></fieldset><ActionBar :actions="actions" /></form>
+  <section class="space-y-4 rounded-lg border border-neutral-200 p-4" data-section="saldo">
+    <h2 class="font-semibold">{{ t('propertySaldo.title') }}</h2><p class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-700" data-coverage>{{ t('propertySaldo.partial') }}</p><p class="text-sm">{{ t('propertySaldo.pagesHelp') }}</p>
+    <form ref="form" class="flex flex-wrap items-end justify-between gap-3" @submit.prevent="load()"><fieldset :disabled="loading" class="flex flex-wrap items-end gap-3"><PropertyInstantInput v-model="knownAt" :label="t('propertyPayments.card.knownAt')" required /><label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertySaldo.pageSize') }}<select v-model="limit" :class="inputClass" data-field="saldo-limit"><option v-for="n in [25, 50, 100]" :key="n" :value="n">{{ n }}</option></select></label></fieldset><ActionBar :actions="actions" /></form>
     <p v-if="error" role="alert" class="text-danger-600">{{ error }}</p><p v-if="loading">{{ t('propertyPayments.loading') }}</p>
     <template v-if="page">
       <p data-page>{{ t('propertySaldo.page', { number: position + 1, count: page.items.length }) }}</p>
@@ -42,8 +42,10 @@ const actions = computed<ActionItem[]>(() => [{ key: 'saldo-load', label: t('pro
         <h3 class="font-semibold">{{ u.unit_code }}</h3>
         <p v-if="u.precision === 'day'" class="text-warning-700" data-day>{{ t('propertyPayments.card.dayPrecision') }}</p>
         <p v-if="!u.coverage.financial_complete || u.liability_review_count || u.uncertain_event_count" class="text-warning-700" data-review>{{ t('propertySaldo.review') }} {{ t('propertySaldo.reviewCounts', { uncertain: u.uncertain_event_count, legal: u.liability_review_count, negative: u.coverage.unresolved_negative_charge_line_count }) }}</p>
-        <dl class="grid gap-x-3 gap-y-1 text-sm sm:grid-cols-2"><template v-for="key in totalKeys" :key="key"><dt>{{ key === 'principal_receivable_cents' || key === 'accessory_receivable_cents' ? t(`propertySaldo.totals.${key}`) : t(`propertyPayments.card.totals.${key}`) }}</dt><dd :data-total="key" :data-unknown="u.totals[key] === null">{{ moneyText(u.totals[key], t('propertyPayments.unknown')) }}</dd></template></dl>
-        <dl class="grid gap-x-3 gap-y-1 text-sm sm:grid-cols-2"><template v-for="key in agingKeys" :key="key"><dt>{{ t(`propertySaldo.aging.${key}`) }}</dt><dd :data-aging="key">{{ moneyText(u.aging[key], t('propertyPayments.unknown')) }}</dd></template></dl>
+        <div class="grid items-start gap-3 lg:grid-cols-2">
+          <dl class="property-totals"><template v-for="key in totalKeys" :key="key"><dt>{{ key === 'principal_receivable_cents' || key === 'accessory_receivable_cents' ? t(`propertySaldo.totals.${key}`) : t(`propertyPayments.card.totals.${key}`) }}</dt><dd :data-total="key" :data-unknown="u.totals[key] === null">{{ moneyText(u.totals[key], t('propertyPayments.unknown')) }}</dd></template></dl>
+          <dl class="property-totals"><template v-for="key in agingKeys" :key="key"><dt>{{ t(`propertySaldo.aging.${key}`) }}</dt><dd :data-aging="key">{{ moneyText(u.aging[key], t('propertyPayments.unknown')) }}</dd></template></dl>
+        </div>
         <p class="text-xs text-neutral-500">{{ t('propertyPayments.card.noNetting') }}</p>
         <div class="flex flex-wrap gap-2"><PropertyButton icon="search" :disabled="loading || scope.busy.value" :data-detail="u.unit_id" @click="open(u.unit_id, 'card')">{{ t('propertySaldo.detail') }}</PropertyButton><PropertyButton icon="search" :disabled="loading || scope.busy.value" :data-legal="u.unit_id" @click="open(u.unit_id, 'legal')">{{ t('propertySaldo.legalHistory') }}</PropertyButton></div>
       </article>

@@ -14,7 +14,7 @@ function selectAll() { rate.value.unit_ids = props.units.map(u => u.id) }
 <template>
   <fieldset class="rounded-lg border border-neutral-200 p-4 space-y-3">
     <div class="flex flex-wrap items-end gap-3">
-      <label class="min-w-44 flex-1 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyCharges.component') }} *<select v-model.number="rate.component_id" :class="input"><option :value="0">{{ t('propertyCharges.choose') }}</option><option v-for="c in components" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
+      <label class="basis-44 flex-auto flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyCharges.component') }} *<select v-model.number="rate.component_id" :class="input"><option :value="0">{{ t('propertyCharges.choose') }}</option><option v-for="c in components" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
       <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyCharges.method') }}<select v-model="rate.method" :class="input"><option v-for="m in methods" :key="m" :value="m">{{ t(`propertyCharges.methods.${m}`) }}</option></select></label>
       <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyCharges.mode') }}<select v-model="rate.mode" :class="input"><option value="rate_per_basis">{{ t('propertyCharges.rateMode') }}</option><option value="total_budget">{{ t('propertyCharges.budgetMode') }}</option></select></label>
       <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyCharges.amount') }} *<input v-model="rate.amount" data-amount :class="input" inputmode="decimal" /></label>

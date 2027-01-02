@@ -1,12 +1,12 @@
 # 116. Registr domů a jednotek SVJ
 
-Registr najdete v nabídce **Registr SVJ**. Eviduje domy, jednotky, služby a jejich časově účinné právní podklady. Nejde o seznam kontaktů: jedna vlastnická účast může zahrnovat více osob a jedna osoba může mít různé doložené role.
+Registr najdete v nabídce **Dokumenty → Registr SVJ**. Eviduje domy, jednotky, služby a jejich časově účinné právní podklady. Nejde o seznam kontaktů: jedna vlastnická účast může zahrnovat více osob a jedna osoba může mít různé doložené role.
 
 Agenda SVJ je komerční modul a vyžaduje platnou licenci. Bez ní zmizí z menu a její data nejsou dostupná, po obnovení licence se vrátí beze změny.
 
 ## Jak začít
 
-Stránka **Registr SVJ** vás provede založením krok za krokem. Hotové kroky jsou označené zaškrtnutím, další krok má zvýrazněné tlačítko.
+V části **Jak začít** vidíte nejbližší krok. Tlačítkem **Všechny kroky** zobrazíte celý postup včetně volitelných služeb. Hotové kroky poznáte podle zaškrtnutí. Na záložkách **Domy**, **Jednotky** a **Služby** vidíte počet záznamů.
 
 1. **Zapnout evidenci SVJ.** Evidence se zapíná jednou pro celou firmu. Formulář je předvyplněný: evidence od 1. ledna aktuálního roku a podklad „Stanovy společenství vlastníků". Datum i podklad můžete změnit a potvrdíte je tlačítkem **Zapnout evidenci**.
 2. **Založit dům.** Název a adresa se předvyplní z údajů firmy, protože SVJ obvykle spravuje právě jeden dům. Údaje zkontrolujte a uložte.
@@ -79,6 +79,8 @@ Nezaúčtovaný předpis lze zrušit. Zaúčtovaný předpis opravte doloženým
 Detail uchovává původní podklady a další doložené události, například doručení upomínky nebo posouzení odpovědnosti. Zápis doručení sám zprávu neodesílá. Kontakty použité v právní historii archivujte místo mazání. API a MCP poskytují finanční řádky, stav a účetní vazby předpisů bez osobních a právních podkladů.
 
 ## Platby jednotek
+
+Na záložce **Přijmout / vyplatit** zvolte způsob pořízení a datum vypořádání. U existující platby můžete v poli **Hledat pohyb** spustit hledání klávesou Enter. Náhled platby otevřete samostatně. Mezi hlavními záložkami se po zaměření záložky můžete pohybovat také šipkami vlevo a vpravo.
 
 V nabídce **Platby jednotek** zpracujete úhrady předpisů, samostatné kredity a jejich vracení. Zvolte firmu a rozhodný okamžik registru, poté načtěte podklady. Přehledy mají filtry jednotky a tlačítko **Načíst další**. Čtení, správa plateb, jejich zaúčtování a storna vyžadují příslušná oprávnění; pořízení nebo zaúčtování bankovního či pokladního zdroje vyžaduje také oprávnění dané agendy. Dluhy a kredity se vedou v Kč.
 

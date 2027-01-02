@@ -59,13 +59,13 @@ const statusClass = (value: BankProposalStatus) => ({ identified: 'bg-success-50
     </div>
     <p v-if="error" role="alert" class="text-danger-600">{{ error }}</p>
     <p v-if="loading && !items.length">{{ t('propertyPayments.loading') }}</p>
-    <p v-else-if="!items.length" class="text-sm text-neutral-500" data-empty>{{ t('propertyPayments.bankProposal.queueEmpty') }}</p>
+    <p v-else-if="!items.length" class="rounded-md bg-neutral-50 p-4 text-sm text-neutral-600" data-empty>{{ t('propertyPayments.bankProposal.queueEmpty') }}</p>
     <article v-for="item in items" :key="item.bank_transaction_id" class="flex flex-wrap items-center gap-3 border-t border-neutral-200 py-2 text-sm" data-row="bank-proposal">
       <span class="whitespace-nowrap">{{ item.transaction.date }}</span>
       <span class="whitespace-nowrap font-mono font-medium">{{ item.transaction.amount }} CZK</span>
       <span v-if="item.transaction.variable_symbol" class="whitespace-nowrap font-mono">{{ t('propertyPayments.sourcePicker.vs', { value: item.transaction.variable_symbol }) }}</span>
-      <span class="min-w-0 flex-1 truncate">{{ item.transaction.partner_name || item.transaction.description }}</span>
-      <span class="whitespace-nowrap">{{ unitName(item.unit_id) }}</span>
+      <span class="min-w-0 flex-auto basis-60">{{ item.transaction.partner_name || item.transaction.description }}</span>
+      <span class="min-w-0">{{ unitName(item.unit_id) }}</span>
       <span class="rounded px-2 py-0.5 text-xs font-medium whitespace-nowrap" :class="statusClass(item.status)" data-status>{{ t(`propertyPayments.bankProposal.status.${item.status}`) }}</span>
       <PropertyButton icon="link" variant="primary" :disabled="!canManage" data-action="proposal-open" @click="emit('open', item.bank_transaction_id)">{{ t('propertyPayments.bankProposal.open') }}</PropertyButton>
     </article>

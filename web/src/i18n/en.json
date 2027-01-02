@@ -48618,6 +48618,7 @@
     "cancelDateHintFrom": "A date from the allocation date ({from}) within its accounting period."
   },
   "propertyRegistry": {
+    "pickFile": "Choose file",
     "active": "Active",
     "addAttribute": "Add attribute",
     "addIdentifier": "Add identifier",
@@ -48864,6 +48865,8 @@
     "ownerMissingBadge": "Owner missing"
   },
   "propertySetup": {
+    "hideSteps": "Collapse",
+    "allSteps": "All steps",
     "title": "Getting started",
     "allDone": "Done",
     "optional": "optional",
@@ -48906,6 +48909,8 @@
     "issueAction": "Issuing schedules"
   },
   "propertyServiceLifecycle": {
+    "emptyHint": "Start a case for a unit, service and period.",
+    "casesTitle": "Service cases",
     "title": "Service estimates and final costs",
     "help": "First evidence the estimate with native entries or a taken-over S6 state. The final settlement releases the estimate on the same date. One case supports one final invoice.",
     "newCase": "New case",
@@ -51447,6 +51452,9 @@
     }
   },
   "propertyOpening": {
+    "fileHint": "JSON file up to 5 MB",
+    "importHeading": "Import from file",
+    "emptyHistory": "No opening balances have been imported yet.",
     "title": "Property opening balances",
     "help": "Take over documented receivables, credits, advances and service balances in the MyÚčto structured format. Each case identifies its parties, period and accounting role. Check the journal preview before confirmation. Prepare the evidence according to the manual.",
     "invalidFile": "Choose a valid myucto.property.opening.v1 JSON file up to 5 MB.",
@@ -53172,6 +53180,7 @@
     "houseIncomplete": "Allocation by shares (§ 1180) is possible only after confirming that the building has all its units entered. Confirm it in the registry:"
   },
   "propertySettlements": {
+    "emptyHint": "Start by selecting a unit, service and period.",
     "title": "Property service settlements",
     "help": "Settle documented advances and costs for one unit and service. Saving the document and posting its application are separate steps.",
     "newDocument": "New settlement",

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue'
+import LocalTabs from '@/components/ui/LocalTabs.vue'
+import PropertyPageHeading from '@/components/property/PropertyPageHeading.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSupplierStore } from '@/stores/supplier'
@@ -21,6 +24,10 @@ const profile = ref<ProfileResponse | null>(null)
 const summary = ref<RegistrySummary | null>(null)
 const objects = reactive<Record<PropertyKind, PropertyObject[]>>({ house: [], unit: [], service: [] })
 const kind = ref<PropertyKind>('house')
+const tabs = computed(() => (['house', 'unit', 'service'] as const).map(key => ({
+  key, label: t(`propertyRegistry.kinds.${key}`), count: objects[key].length,
+  icon: ({ house: 'building', unit: 'key', service: 'settings' } as const)[key],
+})))
 const selected = ref<PropertyObject | null>(null)
 const revision = ref<PropertyRevision | null>(null)
 const editor = ref<{ id: number | null; kind: PropertyKind; input: PropertyMutation; code: string; label: string } | null>(null)
@@ -75,6 +82,13 @@ async function load() {
 watch(supplier, () => { busy.value = false; notice.value = ''; void load() }, { immediate: true })
 watch(kind, value => { if (editor.value?.kind === value) return; detailEpoch++; selected.value = null; revision.value = null; editor.value = null; confirmRevision.value = null; showImport.value = false })
 watch([asOf, knownAt], () => { if (asOf.value) void load() })
+const vRevealPanel = {
+  mounted(element: HTMLElement) {
+    const { top } = element.getBoundingClientRect()
+    if (top < 0 || top > window.innerHeight / 2) element.scrollIntoView?.({ block: 'start' })
+  },
+}
+
 async function detail(object: PropertyObject) {
   const id = supplier.value; if (!id) return
   const ticket = ++detailEpoch; selected.value = null; revision.value = null; editor.value = null; confirmRevision.value = null; error.value = ''
@@ -217,8 +231,8 @@ async function exportData() {
 }
 </script>
 <template>
-  <div class="space-y-5">
-    <div><h1 class="text-2xl font-semibold">{{ t('propertyRegistry.title') }}</h1><p class="text-sm text-neutral-500 mt-0.5">{{ t('propertyRegistry.intro') }}</p></div>
+  <div class="property-page space-y-5">
+    <PropertyPageHeading :title="t('propertyRegistry.title')" :description="t('propertyRegistry.intro')" />
     <p v-if="!supplier" class="text-warning-600">{{ t('propertyRegistry.chooseSupplier') }}</p>
     <p v-if="error" role="alert" class="rounded border border-danger-300 p-3 text-danger-600">{{ error }}</p>
     <p v-if="notice && !error" role="status" class="rounded border border-success-300 p-3 text-success-700">{{ notice }}</p>
@@ -227,7 +241,7 @@ async function exportData() {
       <PropertySetupGuide v-if="!setupDone" :title="t('propertySetup.title')" :steps="steps" @action="onStep" />
       <div v-else class="flex flex-wrap items-center gap-2 text-sm"><span class="text-neutral-500">{{ t('propertySetup.next') }}</span><RouterLink to="/property/charges" class="text-primary-700 hover:underline">{{ t('nav.property_charges') }}</RouterLink><span aria-hidden="true" class="text-neutral-400">→</span><RouterLink to="/property/charges/issues" class="text-primary-700 hover:underline">{{ t('nav.property_issuance') }}</RouterLink></div>
       <p v-if="!enabled && !canConfirm" class="rounded border border-warning-300 p-3 text-sm text-warning-700">{{ t('propertyRegistry.profileNeedsAdmin') }}</p>
-      <form v-if="showProfile && canConfirm" class="space-y-3 rounded-lg border border-primary-300 bg-surface p-4" data-profile-form @submit.prevent="saveProfile">
+      <form v-if="showProfile && canConfirm" class="space-y-3 rounded-lg border border-primary-300 bg-surface p-4" data-profile-form v-reveal-panel @submit.prevent="saveProfile">
         <h2 class="text-lg font-semibold">{{ t(profile.history.length ? 'propertyRegistry.profileChange' : 'propertyRegistry.profileStart') }}</h2>
         <p class="text-sm text-neutral-500">{{ t('propertyRegistry.profileStartHelp') }}</p>
         <PropertyInstantInput v-model="profileForm.effective_from" required :label="t('propertyRegistry.profileFrom')" />
@@ -239,13 +253,27 @@ async function exportData() {
         </div></details>
         <div class="flex flex-wrap gap-2"><PropertyButton icon="check" variant="success" filled submit :disabled="busy || !profileForm.effective_from || !profileForm.reason.trim() || !profileForm.title_ref.trim()">{{ t(profile.history.length ? 'propertyRegistry.saveProfile' : 'propertyRegistry.startProfile') }}</PropertyButton><PropertyButton v-if="profile.history.length" icon="x" :disabled="busy" @click="showProfile = false">{{ t('propertyRegistry.cancel') }}</PropertyButton></div>
       </form>
-      <section v-if="summary?.scopes.length" class="grid gap-3 sm:grid-cols-2"><div v-for="scope in summary.scopes" :key="scope.scope" class="rounded-lg border border-neutral-200 bg-surface p-4"><h2 class="font-medium">{{ scope.houses.map(h => h.name).join(', ') }}</h2><p>{{ t('propertyRegistry.summaryUnits', { count: scope.units }) }} · {{ t('propertyRegistry.summaryShares', { share: `${scope.total_share.num}/${scope.total_share.den}` }) }}</p><p :class="scope.share_complete && scope.declared_complete ? 'text-success-600' : 'text-warning-600'">{{ t(scope.share_complete && scope.declared_complete ? 'propertyRegistry.coverageComplete' : scope.share_complete ? 'propertyRegistry.coverageUndeclared' : 'propertyRegistry.coverageIncomplete') }}</p><p v-if="scope.ownership_review_required" class="text-warning-600">{{ t('propertyRegistry.reviewCount', { count: scope.ownership_review_required }) }}</p><div v-if="scope.share_complete && !scope.declared_complete && canManage && enabled" class="pt-2"><PropertyButton icon="check" variant="success" :disabled="busy" data-declare-complete @click="declareComplete(scope.houses.map(h => h.id))">{{ t('propertyRegistry.declareComplete') }}</PropertyButton></div></div></section>
-      <div class="flex flex-wrap items-end justify-between gap-3 border-b border-neutral-200">
-        <nav class="flex flex-wrap gap-1" role="tablist"><button v-for="tab in (['house', 'unit', 'service'] as const)" :key="tab" type="button" role="tab" :aria-selected="kind === tab" :data-tab="tab" class="-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium" :class="kind === tab ? 'border-primary-600 text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'" @click="kind = tab">{{ t(`propertyRegistry.kinds.${tab}`) }} <span class="ml-1 rounded-full bg-neutral-100 px-2 text-xs text-neutral-600">{{ objects[tab].length }}</span></button></nav>
-        <div v-if="canManage && enabled" class="flex flex-wrap gap-2 pb-2"><PropertyButton icon="plus" variant="primary" filled :disabled="busy || (kind === 'unit' && !objects.house.length)" :data-create="kind" @click="create(kind)">{{ t(`propertyRegistry.add.${kind}`) }}</PropertyButton><PropertyButton v-if="kind === 'unit' && objects.house.length" icon="upload" :disabled="busy" @click="showImport = !showImport">{{ t('propertyRegistry.importTitle') }}</PropertyButton></div>
-      </div>
-      <PropertyImportPanel v-if="showImport && canManage && kind === 'unit'" :key="supplier" :supplier-id="supplier" :houses="objects.house" :services="objects.service" :columns="profile.import_columns" :as-of="asOf" :can-confirm="canConfirm" @applied="load" />
-      <section v-if="editor" class="space-y-4 rounded-lg border border-primary-300 bg-surface p-4" data-editor>
+      <section v-if="summary?.scopes.length" class="grid gap-3" :class="{ 'lg:grid-cols-2': summary.scopes.length > 1 }">
+        <div v-for="scope in summary.scopes" :key="scope.scope" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 p-4 text-sm">
+          <div class="min-w-0">
+            <h2 class="text-base font-semibold">{{ scope.houses.map(h => h.name).join(', ') }}</h2>
+            <p class="mt-1 text-neutral-600">{{ t('propertyRegistry.summaryUnits', { count: scope.units }) }} · {{ t('propertyRegistry.summaryShares', { share: `${scope.total_share.num}/${scope.total_share.den}` }) }}</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="rounded-md px-2 py-1" :class="scope.share_complete && scope.declared_complete ? 'bg-success-50 text-success-700' : 'bg-warning-50 text-warning-700'">{{ t(scope.share_complete && scope.declared_complete ? 'propertyRegistry.coverageComplete' : scope.share_complete ? 'propertyRegistry.coverageUndeclared' : 'propertyRegistry.coverageIncomplete') }}</span>
+            <span v-if="scope.ownership_review_required" class="rounded-md bg-warning-50 px-2 py-1 text-warning-700">{{ t('propertyRegistry.reviewCount', { count: scope.ownership_review_required }) }}</span>
+            <PropertyButton v-if="scope.share_complete && !scope.declared_complete && canManage && enabled" icon="check" variant="success" :disabled="busy" data-declare-complete @click="declareComplete(scope.houses.map(h => h.id))">{{ t('propertyRegistry.declareComplete') }}</PropertyButton>
+          </div>
+        </div>
+      </section>
+      <div class="property-registry-tabs flex flex-wrap items-end justify-between gap-3">
+        <LocalTabs v-model="kind" :items="tabs" :label="t('propertyRegistry.title')">
+          <template #actions>
+            <div v-if="canManage && enabled" class="flex flex-wrap justify-end gap-2"><PropertyButton icon="plus" variant="primary" filled :disabled="busy || (kind === 'unit' && !objects.house.length)" :data-create="kind" @click="create(kind)">{{ t(`propertyRegistry.add.${kind}`) }}</PropertyButton><PropertyButton v-if="kind === 'unit' && objects.house.length" icon="upload" :disabled="busy" @click="showImport = !showImport">{{ t('propertyRegistry.importTitle') }}</PropertyButton></div>
+          </template>
+          <div class="space-y-4">
+      <PropertyImportPanel v-reveal-panel v-if="showImport && canManage && kind === 'unit'" :key="supplier" :supplier-id="supplier" :houses="objects.house" :services="objects.service" :columns="profile.import_columns" :as-of="asOf" :can-confirm="canConfirm" @applied="load" />
+      <section v-if="editor" class="space-y-4 rounded-lg border border-primary-300 bg-surface p-4" data-editor v-reveal-panel>
         <h2 class="text-lg font-semibold">{{ editor.label }}</h2>
         <p v-if="editor.id === null && editor.kind === 'house'" class="text-sm text-neutral-500">{{ t('propertyRegistry.housePrefilled') }}</p>
         <form class="space-y-4" novalidate @submit.prevent="save()"><fieldset :disabled="busy" class="space-y-4">
@@ -268,7 +296,7 @@ async function exportData() {
         </form>
       </section>
       <div v-if="objects[kind].length" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <article v-for="object in objects[kind]" :key="object.id" class="space-y-1 rounded-lg border bg-surface p-3" :class="selected?.id === object.id ? 'border-primary-400' : 'border-neutral-200'">
+        <article v-for="object in objects[kind]" :key="object.id" class="flex flex-col gap-2 rounded-lg border bg-surface p-4" :class="selected?.id === object.id ? 'border-primary-400' : 'border-neutral-200'">
           <div class="flex flex-wrap items-start justify-between gap-2"><h2 class="font-medium">{{ objectLabel(object) }}</h2>
             <span v-if="!object.revision" class="rounded-full bg-warning-50 px-2 py-0.5 text-xs text-warning-700">{{ t('propertyRegistry.noConfirmedState') }}</span>
             <span v-else-if="object.pending_revision_ids.length" class="rounded-full bg-warning-50 px-2 py-0.5 text-xs text-warning-700" data-badge="pending">{{ t('propertyRegistry.pendingBadge') }}</span>
@@ -276,21 +304,22 @@ async function exportData() {
             <span v-else-if="!object.revision.state.active" class="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600">{{ t('propertyRegistry.inactive') }}</span></div>
           <p v-if="kind === 'house'" class="text-sm text-neutral-500">{{ address(object) }}</p>
           <p v-else-if="kind === 'unit'" class="text-sm text-neutral-500">{{ houseOf(object) }}<template v-if="unitShare(object)"> · {{ t('propertyRegistry.shareShort', { share: unitShare(object) }) }}</template><template v-if="ownerNames(object)"> · {{ t('propertyRegistry.ownersCount', { count: ownerNames(object) }) }}</template></p>
-          <div class="flex flex-wrap gap-2 pt-1"><PropertyButton icon="eye" @click="detail(object)">{{ t('propertyRegistry.detail') }}</PropertyButton><PropertyButton v-if="kind === 'house' && canManage && enabled" icon="plus" variant="primary" @click="selected = object; create('unit')">{{ t('propertyRegistry.add.unit') }}</PropertyButton></div>
+          <div class="mt-auto flex flex-wrap gap-2 pt-1"><PropertyButton icon="eye" @click="detail(object)">{{ t('propertyRegistry.detail') }}</PropertyButton><PropertyButton v-if="kind === 'house' && canManage && enabled" icon="plus" variant="primary" @click="selected = object; create('unit')">{{ t('propertyRegistry.add.unit') }}</PropertyButton></div>
         </article>
       </div>
-      <div v-else-if="!editor" class="rounded-lg border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-500" data-empty>
-        <p>{{ t(`propertyRegistry.emptyKind.${kind}`) }}</p>
-        <div v-if="canManage && enabled && (kind !== 'unit' || objects.house.length)" class="mt-3 flex justify-center"><PropertyButton icon="plus" variant="primary" filled @click="create(kind)">{{ t(`propertyRegistry.add.${kind}`) }}</PropertyButton></div>
-        <p v-else-if="!enabled" class="mt-2">{{ t('propertyRegistry.enableFirst') }}</p>
-      </div>
-      <section v-if="selected && !editor" class="space-y-4 rounded-lg border border-neutral-200 bg-surface p-4" data-detail>
+      <EmptyState v-else-if="!editor" data-empty :title="t(`propertyRegistry.emptyKind.${kind}`)"
+        :message="!enabled ? t('propertyRegistry.enableFirst') : undefined" :icon="tabs.find(item => item.key === kind)?.icon" />
+
+      <section v-if="selected && !editor" class="space-y-4 rounded-lg border border-neutral-200 bg-surface p-4" data-detail v-reveal-panel>
         <div class="flex flex-wrap items-start justify-between gap-2"><h2 class="text-lg font-semibold">{{ objectLabel(selected) }}</h2>
           <div class="flex flex-wrap gap-2"><PropertyButton v-if="revision && canManage && enabled" icon="edit" variant="primary" filled :disabled="busy" @click="edit()">{{ t('propertyRegistry.edit') }}</PropertyButton><PropertyButton v-if="selected.kind === 'house' && canManage && enabled" icon="plus" variant="primary" :disabled="busy" @click="create('unit')">{{ t('propertyRegistry.add.unit') }}</PropertyButton><PropertyButton icon="x" @click="selected = null; revision = null; confirmRevision = null">{{ t('propertyRegistry.close') }}</PropertyButton></div></div>
         <PropertyStateEditor v-if="revision" :key="revision.id" :model-value="revision.state" :kind="selected.kind" :supplier-id="supplier" :services="objects.service" :party-labels="partyLabels" readonly />
         <details :open="!!selected.history?.some(r => r.status === 'pending')"><summary class="cursor-pointer font-medium">{{ t('propertyRegistry.historyCount', { count: selected.history?.length ?? 0 }) }}</summary><div class="space-y-3 pt-3"><article v-for="row in selected.history" :key="row.id" class="space-y-2 border-b border-neutral-200 pb-3"><p class="text-sm">{{ t('propertyRegistry.revision', { n: row.revision }) }} · {{ t(`propertyRegistry.statuses.${row.status}`) }} · {{ t('propertyRegistry.validFrom', { at: formatPropertyInstant(row.effective_from) }) }}<template v-if="row.effective_to"> → {{ formatPropertyInstant(row.effective_to) }}</template></p><p class="text-sm">{{ row.reason }} · {{ row.title_ref }}</p><p class="text-xs text-neutral-500">{{ t('propertyRegistry.recordedAt') }}: {{ formatPropertyInstant(row.recorded_at) }}</p><div class="flex flex-wrap gap-2"><PropertyButton icon="eye" @click="revision = row; confirmRevision = null">{{ t('propertyRegistry.showState') }}</PropertyButton><PropertyButton v-if="row.status === 'pending' && !selected.history?.some(r => r.resolves_revision_id === row.id) && canConfirm" icon="check" variant="success" :disabled="busy" @click="beginConfirm(row)">{{ t('propertyRegistry.confirm') }}</PropertyButton></div></article></div></details>
         <form v-if="confirmRevision" class="space-y-3 rounded border border-success-300 p-3" @submit.prevent="confirm"><p>{{ t('propertyRegistry.confirmHelp') }}</p><label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyRegistry.reason') }} *<input v-model="confirmReason" :class="inputClass"></label><label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyRegistry.titleRef') }} *<input v-model="confirmTitle" :class="inputClass"></label><PropertyButton icon="check" variant="success" filled submit :disabled="busy || !confirmReason.trim() || !confirmTitle.trim()">{{ t('propertyRegistry.confirm') }}</PropertyButton></form>
       </section>
+      </div>
+        </LocalTabs>
+      </div>
       <details class="rounded-lg border border-neutral-200 bg-surface p-4" data-settings><summary class="cursor-pointer font-medium">{{ t('propertyRegistry.settings') }}</summary>
         <div class="space-y-4 pt-3">
           <p class="text-sm">{{ t(enabled ? 'propertyRegistry.profileEnabled' : 'propertyRegistry.profileDisabled') }}<template v-if="profile.profile"> {{ t('propertyRegistry.validFrom', { at: formatPropertyInstant(profile.profile.effective_from) }) }}</template></p>

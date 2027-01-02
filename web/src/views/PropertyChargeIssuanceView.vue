@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PropertyPageHeading from '@/components/property/PropertyPageHeading.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -226,14 +227,15 @@ async function useExisting() {
 }
 </script>
 <template>
-  <div class="space-y-5">
-    <div><h1 class="text-2xl font-semibold">{{ t('propertyIssuance.title') }}</h1><p class="text-sm text-neutral-500 mt-0.5">{{ t('propertyIssuance.scopeHelp') }}</p></div>
+  <div class="property-page space-y-5">
+    <PropertyPageHeading :title="t('propertyIssuance.title')" :description="t('propertyIssuance.scopeHelp')">
+      <details class="text-sm" data-other-moment><summary class="cursor-pointer text-neutral-600">{{ t('propertyCharges.otherMoment') }}</summary><div class="flex flex-wrap items-end gap-3 pt-2"><PropertyInstantInput v-model="asOf" :label="t('propertyIssuance.registryAsOf')" /><PropertyButton icon="uturn" variant="primary" filled :disabled="busy" @click="load">{{ t('propertyIssuance.refresh') }}</PropertyButton></div></details>
+    </PropertyPageHeading>
     <p v-if="error" role="alert" class="rounded border border-danger-300 p-3 text-danger-700">{{ error }}</p>
-    <details class="text-sm" data-other-moment><summary class="cursor-pointer text-neutral-600">{{ t('propertyCharges.otherMoment') }}</summary><div class="flex flex-wrap items-end gap-3 pt-2"><PropertyInstantInput v-model="asOf" :label="t('propertyIssuance.registryAsOf')" /><PropertyButton icon="uturn" variant="primary" filled :disabled="busy" @click="load">{{ t('propertyIssuance.refresh') }}</PropertyButton></div></details>
     <PropertySetupGuide v-if="showGuide" :title="t('propertySetup.issueTitle')" :steps="steps" />
     <section v-if="capabilities.issue" class="rounded-lg border border-neutral-200 p-4 space-y-4">
       <p v-if="!busy && !houses.length" class="text-sm text-neutral-500" data-testid="houses-empty">{{ t('propertyIssuance.housesEmpty') }}</p>
-      <div class="flex flex-wrap gap-3"><label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyIssuance.house') }}<select data-house v-model="houseId" :class="input"><option :value="0">{{ t('propertyIssuance.choose') }}</option><option v-for="house in houses" :key="house.id" :value="house.id">{{ (house.revision?.state as HouseState | undefined)?.name || house.code }}</option></select></label>
+      <div class="grid gap-3 sm:grid-cols-2"><label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyIssuance.house') }}<select data-house v-model="houseId" :class="input"><option :value="0">{{ t('propertyIssuance.choose') }}</option><option v-for="house in houses" :key="house.id" :value="house.id">{{ (house.revision?.state as HouseState | undefined)?.name || house.code }}</option></select></label>
         <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyIssuance.version') }}<select data-version v-model="versionId" :class="input"><option :value="0">{{ t('propertyIssuance.choose') }}</option><option v-for="version in versions" :key="version.id" :value="version.id">{{ version.request.decision_ref }} · {{ formatPropertyInstant(version.effective_from) }} · {{ t(`propertyCharges.frequencies.${version.request.frequency}`) }}</option></select></label></div>
       <CaseFamilyPicker v-if="context" :context="context" :choice="caseChoice" :disabled="busy" @choose="chooseCase" />
       <p v-if="caseNotice" role="status" class="rounded border border-warning-300 p-3 text-warning-700" data-testid="case-notice">{{ t(`propertyIssuance.case.${caseNotice}`) }}</p>
@@ -263,9 +265,9 @@ async function useExisting() {
         <div class="flex flex-wrap gap-2"><PropertyButton icon="check" variant="success" filled :disabled="busy" @click="issue">{{ t('propertyIssuance.issue') }}</PropertyButton></div>
       </section>
     </section>
-    <section class="space-y-3"><h2 class="font-semibold">{{ t('propertyIssuance.history') }}</h2>
+    <section class="space-y-3 rounded-lg border border-neutral-200 p-4"><h2 class="font-semibold">{{ t('propertyIssuance.history') }}</h2>
       <p v-if="busy && !history.length" role="status" class="text-sm text-neutral-500" data-testid="history-loading">{{ t('propertyIssuance.loading') }}</p>
-      <p v-else-if="!history.length" class="rounded-lg border border-dashed border-neutral-200 p-4 text-sm text-neutral-500" data-testid="history-empty">{{ t('propertyIssuance.historyEmpty') }}</p>
+      <p v-else-if="!history.length && !error" class="rounded-md bg-neutral-50 p-4 text-sm text-neutral-600" data-testid="history-empty">{{ t('propertyIssuance.historyEmpty') }}</p>
       <article v-for="charge in history" :key="charge.id" class="rounded-lg border border-neutral-200 p-3 space-y-2"><div class="flex flex-wrap justify-between gap-2"><strong>{{ unitName(charge) }} · {{ charge.period_from }} - {{ charge.period_to }}</strong><span>{{ money(charge.amount_cents) }} {{ t('propertyIssuance.currency') }} · {{ t(`propertyIssuance.statuses.${charge.status}`) }}</span></div>
         <p v-if="charge.snapshot.case_identity" class="text-sm text-neutral-600" data-testid="history-case">{{ charge.snapshot.case_identity.case_ref }} · {{ charge.snapshot.case_identity.occurrence_ref }} · {{ charge.snapshot.case_identity.title_ref }}</p>
         <div class="flex flex-wrap gap-2"><PropertyButton icon="eye" @click="show(charge)">{{ t('propertyIssuance.detail') }}</PropertyButton><PropertyButton v-if="charge.status === 'draft' && capabilities.post" icon="check" variant="success" :disabled="busy" @click="post(charge)">{{ t('propertyIssuance.postBatch') }}</PropertyButton>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PropertyPageHeading from '@/components/property/PropertyPageHeading.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
@@ -109,17 +110,22 @@ onMounted(refresh)
 </script>
 
 <template>
- <div class="space-y-5">
-  <div class="flex flex-wrap items-start justify-between gap-3"><div><h1 class="text-2xl font-semibold">{{ t('propertyFunds.title') }}</h1><p class="text-sm text-neutral-500 mt-0.5">{{ t('propertyFunds.description') }}</p></div><ActionBar :actions="toolbar" /></div>
+ <div class="property-page space-y-5">
+  <PropertyPageHeading :title="t('propertyFunds.title')" :description="t('propertyFunds.description')">
+      <ActionBar :actions="toolbar" />
+    </PropertyPageHeading>
   <p v-if="error" role="alert" class="rounded border border-danger-300 bg-danger-50 p-3 text-danger-700">{{ error }}</p><p v-if="notice" role="status" class="rounded border border-success-300 p-3">{{ notice }}</p>
   <fieldset :disabled="busy || !!preview" class="grid gap-3 rounded-lg border border-neutral-200 bg-surface p-4 sm:grid-cols-2 lg:grid-cols-3">
    <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyFunds.house') }}<select v-model.number="house" :class="input" data-field="house"><option :value="0">{{ t('propertyFunds.choose') }}</option><option v-for="item in choices.houses" :key="item.id" :value="item.id">{{ item.code }}</option></select></label>
    <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyFunds.date') }}<DateInput :class="dateInput" v-model="date" required data-field="date" /></label>
    <PropertyInstantInput v-model="knownAt" :label="t('propertyFunds.knownAt')" data-field="known-at" />
   </fieldset>
-  <section v-if="balances" class="space-y-3 rounded-lg border border-neutral-200 bg-surface p-4" data-section="balances"><h2 class="font-semibold">{{ t('propertyFunds.balances') }}</h2><p :class="balances.matches ? 'text-success-700' : 'text-danger-700'">{{ t(balances.matches ? 'propertyFunds.reconciliationOk' : 'propertyFunds.reconciliationFailed') }}</p>
-   <div class="grid gap-3 sm:grid-cols-3"><div v-for="(value, account) in balances.totals" :key="account" class="rounded border border-neutral-200 bg-surface p-3"><span class="font-medium">{{ account }}</span><p>{{ money(value) }} CZK</p><p class="text-xs text-neutral-500">{{ t('propertyFunds.ledger') }}: {{ money(balances.ledger_totals[account] || '0') }} CZK</p></div></div>
-   <details><summary class="cursor-pointer text-sm">{{ t('propertyFunds.units') }}</summary><div class="grid gap-2 pt-2 sm:grid-cols-2 lg:grid-cols-3"><div v-for="(accounts, unit) in balances.unit_balances" :key="unit" class="rounded border border-neutral-200 bg-surface p-2"><strong>{{ unitLabel(Number(unit)) }}</strong><p v-for="(value, account) in accounts" :key="account">{{ account }}: {{ money(value) }} CZK</p></div></div></details>
+  <section v-if="balances" class="space-y-3 rounded-lg border border-neutral-200 bg-surface p-4" data-section="balances"><div class="flex flex-wrap items-center justify-between gap-2">
+    <h2 class="font-semibold">{{ t('propertyFunds.balances') }}</h2>
+    <p class="rounded-md px-2 py-1 text-sm" :class="balances.matches ? 'bg-success-50 text-success-700' : 'bg-danger-50 text-danger-700'">{{ t(balances.matches ? 'propertyFunds.reconciliationOk' : 'propertyFunds.reconciliationFailed') }}</p>
+   </div>
+   <div v-if="Object.keys(balances.totals).length" class="grid gap-3 sm:grid-cols-3"><div v-for="(value, account) in balances.totals" :key="account" class="rounded border border-neutral-200 bg-surface p-3"><span class="font-medium">{{ account }}</span><p class="my-1 font-mono text-lg font-semibold">{{ money(value) }} CZK</p><p class="text-xs text-neutral-500">{{ t('propertyFunds.ledger') }}: {{ money(balances.ledger_totals[account] || '0') }} CZK</p></div></div>
+   <details v-if="Object.keys(balances.unit_balances).length"><summary class="cursor-pointer text-sm">{{ t('propertyFunds.units') }}</summary><div class="grid gap-2 pt-2 sm:grid-cols-2 lg:grid-cols-3"><div v-for="(accounts, unit) in balances.unit_balances" :key="unit" class="rounded border border-neutral-200 bg-surface p-2"><strong>{{ unitLabel(Number(unit)) }}</strong><p v-for="(value, account) in accounts" :key="account">{{ account }}: {{ money(value) }} CZK</p></div></div></details>
   </section>
   <section v-if="house && balances" class="space-y-4 rounded-lg border border-neutral-200 bg-surface p-4">
    <p v-if="knownAt" class="text-sm text-warning-700">{{ t('propertyFunds.historicalReadOnly') }}</p><p v-else-if="!allowed" class="text-sm text-neutral-500">{{ t('propertyFunds.readonly') }}</p>

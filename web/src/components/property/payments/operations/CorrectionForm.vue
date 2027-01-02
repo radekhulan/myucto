@@ -69,15 +69,15 @@ const actions = () => [flow.preview.value
           <div v-for="{ line, anchor } in rows" :key="line.id" :class="subBoxClass" data-section="anchor">
             <p class="text-sm">{{ line.label }}: {{ moneyText(line.amount_cents, unknown()) }}</p>
             <div class="flex flex-wrap items-end gap-3">
-              <label class="min-w-60 flex-1 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.correction.original') }}<select v-model="anchor.original" :class="inputClass" data-field="anchor-original"><option :value="0">{{ t('propertyPayments.correction.noAnchor') }}</option><option v-for="o in options.original_lines" :key="o.id" :value="o.id">{{ o.label }} ({{ moneyText(o.amount_cents, unknown()) }})</option></select></label>
+              <label class="basis-60 flex-auto flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.correction.original') }}<select v-model="anchor.original" :class="inputClass" data-field="anchor-original"><option :value="0">{{ t('propertyPayments.correction.noAnchor') }}</option><option v-for="o in options.original_lines" :key="o.id" :value="o.id">{{ o.label }} ({{ moneyText(o.amount_cents, unknown()) }})</option></select></label>
               <label class="w-full sm:w-40 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.amount') }}<input v-model="anchor.amount" :required="anchor.original > 0" inputmode="decimal" :class="inputClass" data-field="anchor-amount"></label>
-              <label class="min-w-60 flex-1 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.evidence') }}<input v-model="anchor.evidence" :required="anchor.original > 0" :class="inputClass" data-field="anchor-evidence"></label>
+              <label class="basis-60 flex-auto flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.evidence') }}<input v-model="anchor.evidence" :required="anchor.original > 0" :class="inputClass" data-field="anchor-evidence"></label>
             </div>
           </div>
         </div>
         <div class="space-y-2">
           <p class="text-sm font-medium">{{ t('propertyPayments.correction.reliefs') }}</p><p class="text-xs text-neutral-500">{{ t('propertyPayments.correction.reliefsHelp') }}</p>
-          <label v-for="a in options.allocations" :key="a.id" class="flex min-w-0 flex-wrap items-center gap-2 text-sm"><span class="min-w-60 flex-1">{{ a.label }} · {{ moneyText(a.amount_cents, unknown()) }} · {{ t('propertyPayments.correction.availableRelief') }}: {{ moneyText(a.available_relief_cents, unknown()) }}</span><input v-model="state.reliefs[a.id]" inputmode="decimal" class="h-9 w-36 rounded-md border border-neutral-300 bg-surface px-2 text-sm" data-field="relief-amount"></label>
+          <label v-for="a in options.allocations" :key="a.id" class="flex min-w-0 flex-wrap items-center gap-2 text-sm"><span class="basis-60 flex-auto min-w-0">{{ a.label }} · {{ moneyText(a.amount_cents, unknown()) }} · {{ t('propertyPayments.correction.availableRelief') }}: {{ moneyText(a.available_relief_cents, unknown()) }}</span><input v-model="state.reliefs[a.id]" inputmode="decimal" class="h-9 w-36 rounded-md border border-neutral-300 bg-surface px-2 text-sm" data-field="relief-amount"></label>
         </div>
         <div class="grid gap-3 sm:grid-cols-2">
           <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.accountingDate') }}<DateInput v-model="state.date" required :class="inputClass" data-field="correction-date" /></label>

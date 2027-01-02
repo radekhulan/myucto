@@ -48,11 +48,11 @@ const actions = () => [{ key: 'card-load', label: t('propertyPayments.card.load'
   <section :class="boxClass" data-section="card">
     <h3 class="font-semibold">{{ t('propertyPayments.card.title') }}</h3>
     <p class="text-sm text-neutral-500">{{ t('propertyPayments.card.help') }}</p>
-    <form ref="form" class="space-y-3" @submit.prevent="load">
-      <fieldset :disabled="loading" class="flex flex-wrap items-end gap-3">
+    <form ref="form" class="flex flex-wrap items-end justify-between gap-3" @submit.prevent="load">
+      <fieldset :disabled="loading" class="flex flex-auto basis-[46rem] flex-wrap items-end gap-3">
         <div data-field="card-known-at"><PropertyInstantInput v-model="knownAt" :label="t('propertyPayments.card.knownAt')" required /></div>
-        <label class="min-w-48 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.alloc.unitFilter') }}<select v-model="unitId" :class="inputClass" data-field="card-unit"><option :value="0">{{ t('propertyPayments.alloc.allUnits') }}</option><option v-if="unitId && !units.some(u => u.id === unitId)" :value="unitId">{{ t('propertyPayments.unitNumber', { number: unitId }) }}</option><option v-for="u in units" :key="u.id" :value="u.id">{{ propertyUnitLabel(u, number => t('propertyPayments.unitNumber', { number })) }}</option></select></label>
-        <div class="min-w-60" data-field="card-client"><span class="text-sm font-medium">{{ t('propertyPayments.card.person') }}</span><PropertyPartyPicker :supplier-id="supplier" :model-value="clientId" @update:model-value="clientId = $event" /></div>
+        <label class="basis-48 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyPayments.alloc.unitFilter') }}<select v-model="unitId" :class="inputClass" data-field="card-unit"><option :value="0">{{ t('propertyPayments.alloc.allUnits') }}</option><option v-if="unitId && !units.some(u => u.id === unitId)" :value="unitId">{{ t('propertyPayments.unitNumber', { number: unitId }) }}</option><option v-for="u in units" :key="u.id" :value="u.id">{{ propertyUnitLabel(u, number => t('propertyPayments.unitNumber', { number })) }}</option></select></label>
+        <div class="min-w-0 flex-auto basis-60" data-field="card-client"><span class="text-sm font-medium">{{ t('propertyPayments.card.person') }}</span><PropertyPartyPicker :supplier-id="supplier" :model-value="clientId" @update:model-value="clientId = $event" /></div>
       </fieldset>
       <ActionBar :actions="actions()" />
     </form>
@@ -60,8 +60,8 @@ const actions = () => [{ key: 'card-load', label: t('propertyPayments.card.load'
     <p v-if="loading">{{ t('propertyPayments.loading') }}</p>
     <div v-if="card" class="space-y-3" data-section="card-result">
       <p v-if="card.precision === 'day'" class="text-sm text-warning-600" data-flag="day-precision">{{ t('propertyPayments.card.dayPrecision') }}</p>
-      <p class="text-sm text-warning-600" data-flag="coverage">{{ t('propertyPayments.card.coverage') }}<template v-if="!card.coverage.financial_complete"> {{ t('propertyPayments.card.financialIncomplete') }}</template><template v-if="card.coverage.service_settlements === 'pending'"> {{ t('propertyPayments.card.servicesMissing') }}</template><template v-if="card.coverage.opening_import !== 'verified_recorded_batches'"> {{ t('propertyPayments.card.openingMissing') }}</template></p>
-      <dl class="grid gap-x-3 gap-y-1 text-sm sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" data-section="card-totals">
+      <p class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-700" data-flag="coverage">{{ t('propertyPayments.card.coverage') }}<template v-if="!card.coverage.financial_complete"> {{ t('propertyPayments.card.financialIncomplete') }}</template><template v-if="card.coverage.service_settlements === 'pending'"> {{ t('propertyPayments.card.servicesMissing') }}</template><template v-if="card.coverage.opening_import !== 'verified_recorded_batches'"> {{ t('propertyPayments.card.openingMissing') }}</template></p>
+      <dl class="property-totals max-w-2xl" data-section="card-totals">
         <template v-for="[key, value] in totals" :key="key"><dt>{{ t(`propertyPayments.card.totals.${key}`) }}</dt><dd :data-total="key" :data-unknown="value === null">{{ money(value) }}</dd></template>
       </dl>
       <p class="text-xs text-neutral-500">{{ t('propertyPayments.card.noNetting') }}</p>

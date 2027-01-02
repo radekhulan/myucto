@@ -1,0 +1,152 @@
+.property-page {
+  max-width: 80rem;
+  overflow-wrap: anywhere;
+}
+
+.property-page :where([data-editor], [data-detail], [data-profile-form], section) {
+  scroll-margin-top: 1rem;
+}
+
+.property-page :where(fieldset, .grid > *, .flex > label, .flex > div) {
+  min-width: 0;
+}
+
+@layer components {
+  .property-page :where(section, article, form, details, fieldset, div).rounded-lg.border {
+    background-color: var(--color-surface);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .property-page :where(.rounded-lg.border, .rounded.border, .border-t) {
+    border-color: var(--color-neutral-200);
+  }
+}
+
+.property-page :where(h2, h3) {
+  font-weight: 600;
+}
+
+.property-page :where(label, legend) {
+  font-weight: 500;
+}
+
+.property-page :where(input, select, textarea) {
+  font-weight: 400;
+  max-width: 100%;
+}
+
+.property-page :where(input, select, textarea):focus-visible {
+  outline: 2px solid var(--color-primary-500);
+  outline-offset: 1px;
+}
+
+.property-page summary {
+  cursor: pointer;
+  color: var(--color-primary-700);
+  font-size: .875rem;
+  font-weight: 500;
+}
+
+.property-page summary::marker {
+  color: var(--color-primary-500);
+}
+
+.property-page [data-other-moment] {
+  padding-block: .5rem;
+}
+
+.property-page [data-other-moment][open] {
+  padding: .75rem;
+  border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.property-page :where(.overflow-x-auto:has(> table)) {
+  border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius-lg);
+}
+
+.property-page :where(th, td):not(.text-right, .text-center) {
+  text-align: left;
+}
+
+.property-page :where(th, td) {
+  padding: .625rem .875rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: normal;
+}
+
+.property-page :where(tbody tr) {
+  border-top: 1px solid var(--color-neutral-200);
+}
+
+.property-page :where(.text-right, .font-mono) {
+  font-variant-numeric: tabular-nums;
+}
+
+.property-totals {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-50);
+  padding: .25rem .75rem;
+  font-size: .875rem;
+}
+
+.property-totals > :is(dt, dd) {
+  padding-block: .375rem;
+  border-bottom: 1px solid var(--color-neutral-200);
+}
+
+.property-totals > :nth-last-child(-n+2) {
+  border-bottom: 0;
+}
+
+.property-totals dt {
+  padding-right: .75rem;
+}
+
+.property-totals dd {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  font-weight: 600;
+}
+
+.property-registry-tabs > [role="tablist"] {
+  flex: auto;
+}
+
+.property-registry-tabs > [role="tabpanel"] {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.property-page [role="tabpanel"] [role="tablist"] {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+@container workspace (width < 40rem) {
+  .property-page [role="tab"] {
+    padding-inline: .5rem;
+    gap: .25rem;
+  }
+
+  .property-registry-tabs [role="tab"] svg {
+    display: none;
+  }
+
+  .property-registry-tabs [role="tab"] span {
+    padding-inline: .375rem;
+  }
+
+  .property-page :where(.rounded-lg.border.p-4) {
+    padding: .75rem;
+  }
+
+  .property-page :is(button, a).whitespace-nowrap:not([role="tab"]) {
+    max-width: 100%;
+    white-space: normal;
+  }
+}

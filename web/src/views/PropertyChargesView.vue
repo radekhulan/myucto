@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PropertyPageHeading from '@/components/property/PropertyPageHeading.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSupplierStore } from '@/stores/supplier'
@@ -152,14 +153,15 @@ function houseName(h: PropertyObject) { return (h.revision?.state as HouseState 
 onBeforeUnmount(() => { epoch++; detailEpoch++ })
 </script>
 <template>
-  <div class="space-y-5">
-    <div class="flex flex-wrap items-start justify-between gap-3"><div><h1 class="text-2xl font-semibold">{{ t('propertyCharges.title') }}</h1><p class="text-sm text-neutral-500 mt-0.5">{{ t('propertyCharges.introduction') }}</p></div>
-      <details class="text-sm"><summary class="cursor-pointer text-neutral-600">{{ t('propertyCharges.otherMoment') }}</summary><div class="flex flex-wrap items-end gap-3 pt-2"><div><PropertyInstantInput :label="t('propertyCharges.asOf')" v-model="asOf" /></div><PropertyButton icon="cycle" :disabled="loading" @click="load">{{ t('propertyCharges.load') }}</PropertyButton></div></details></div>
+  <div class="property-page space-y-5">
+    <PropertyPageHeading :title="t('propertyCharges.title')" :description="t('propertyCharges.introduction')">
+      <details class="text-sm" data-other-moment><summary class="cursor-pointer text-neutral-600">{{ t('propertyCharges.otherMoment') }}</summary><div class="flex flex-wrap items-end gap-3 pt-2"><div><PropertyInstantInput :label="t('propertyCharges.asOf')" v-model="asOf" /></div><PropertyButton icon="cycle" :disabled="loading" @click="load">{{ t('propertyCharges.load') }}</PropertyButton></div></details>
+    </PropertyPageHeading>
     <p v-if="error" role="alert" class="rounded bg-danger-50 text-danger-600 p-3">{{ error }}</p>
     <p v-if="notice && !error" role="status" class="rounded border border-success-300 p-3 text-success-700">{{ notice }}</p>
     <PropertySetupGuide v-if="!loading && !setupDone" :title="t('propertySetup.chargesTitle')" :steps="steps" @action="onStep" />
-    <div v-if="houses.length" class="flex flex-wrap items-end gap-3">
-      <label class="min-w-48 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyCharges.house') }}<select v-model.number="houseId" data-house :class="input"><option :value="0">{{ t('propertyCharges.choose') }}</option><option v-for="h in houses" :key="h.id" :value="h.id">{{ houseName(h) }}</option></select></label>
+    <div v-if="houses.length" class="flex flex-wrap items-end justify-between gap-3 rounded-lg border border-neutral-200 p-4">
+      <label class="basis-72 flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyCharges.house') }}<select v-model.number="houseId" data-house :class="input"><option :value="0">{{ t('propertyCharges.choose') }}</option><option v-for="h in houses" :key="h.id" :value="h.id">{{ houseName(h) }}</option></select></label>
       <div class="flex flex-wrap gap-2"><PropertyButton v-if="capabilities.manage && registry" icon="plus" :disabled="busy" @click="beginComponent()">{{ t('propertyCharges.newComponent') }}</PropertyButton><PropertyButton v-if="capabilities.manage && registry" icon="plus" variant="primary" filled :disabled="busy || !components.length" @click="beginVersion">{{ t('propertyCharges.newVersion') }}</PropertyButton></div>
     </div>
     <p v-if="houseId && registry && registry.units.length && registry.house.registry_complete === false" class="rounded border border-warning-300 p-3 text-sm text-warning-700" data-incomplete-house>{{ t('propertyCharges.houseIncomplete') }} <RouterLink to="/property/registry" class="underline">{{ t('nav.property_registry') }}</RouterLink></p>
@@ -177,7 +179,7 @@ onBeforeUnmount(() => { epoch++; detailEpoch++ })
       <p v-if="componentMissing.length" class="text-sm text-warning-700">{{ t('propertyRegistry.missing') }} {{ componentMissing.join(', ') }}</p>
       <div class="flex flex-wrap gap-2"><PropertyButton icon="check" variant="success" filled submit :disabled="busy || componentMissing.length > 0">{{ t('propertyCharges.saveComponent') }}</PropertyButton><PropertyButton icon="x" @click="componentForm = false">{{ t('propertyCharges.cancel') }}</PropertyButton></div>
     </form>
-    <section v-if="components.length" class="rounded-lg border border-neutral-200 p-4"><h2 class="font-semibold">{{ t('propertyCharges.components') }}</h2><div v-for="c in components" :key="c.id" class="flex flex-wrap justify-between gap-2 py-1 text-sm"><span>{{ c.name }}</span><span class="text-neutral-500">{{ t(`propertyCharges.kinds.${c.kind}`) }}</span></div></section>
+    <section v-if="components.length" class="rounded-lg border border-neutral-200 p-4"><h2 class="font-semibold">{{ t('propertyCharges.components') }}</h2><div v-for="c in components" :key="c.id" class="flex flex-wrap justify-between gap-2 border-b border-neutral-100 py-2 text-sm last:border-0"><span>{{ c.name }}</span><span class="text-neutral-500">{{ t(`propertyCharges.kinds.${c.kind}`) }}</span></div></section>
     <section v-if="draft" class="space-y-3 rounded-lg border border-primary-300 bg-surface p-4" data-version-draft>
       <h2 class="text-lg font-semibold">{{ t('propertyCharges.newVersion') }}<template v-if="house"> · {{ houseName(house) }}</template></h2>
       <div class="grid gap-3 md:grid-cols-2"><label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyCharges.decision') }} *<input v-model="draft.decision_ref" data-decision :class="input" :placeholder="t('propertyCharges.decisionPlaceholder')" /></label><div><PropertyInstantInput :label="`${t('propertyCharges.decidedAt')} *`" v-model="draft.decided_at" /></div>

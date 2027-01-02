@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PropertyFileInput from '@/components/property/PropertyFileInput.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { propertyRegistryApi, type ImportPreview, type PropertyObject, type HouseState, type ServiceState } from '@/api/propertyRegistry'
@@ -68,7 +69,7 @@ function template() {
     <p v-if="error" role="alert" class="text-danger-600">{{ error }}</p>
     <form class="space-y-4" @submit.prevent="preview">
     <fieldset :disabled="busy" class="space-y-3">
-      <div class="flex flex-wrap items-center gap-3"><input type="file" accept=".csv,.xlsx" :aria-label="t('propertyRegistry.importFile')" @change="fileChanged"><PropertyButton icon="download" @click="template">{{ t('propertyRegistry.template') }}</PropertyButton></div>
+      <div class="flex flex-wrap items-center gap-3"><PropertyFileInput accept=".csv,.xlsx" :label="t('propertyRegistry.importFile')" @change="fileChanged" /><span v-if="fileName" class="text-sm text-neutral-600">{{ fileName }}</span><PropertyButton icon="download" @click="template">{{ t('propertyRegistry.template') }}</PropertyButton></div>
       <label class="flex min-w-0 flex-col gap-1 text-sm">{{ t('propertyRegistry.kinds.house') }}<select v-model="form.house_id" :class="input"><option :value="0">{{ t('propertyRegistry.chooseHouse') }}</option><option v-for="house in houses" :key="house.id" :value="house.id">{{ label(house) }}</option></select></label>
       <PropertyInstantInput v-model="form.effective_from" required :label="t('propertyRegistry.effectiveFrom')" />
       <details><summary>{{ t('propertyRegistry.optionalEnd') }}</summary><PropertyInstantInput v-model="form.effective_to" :label="t('propertyRegistry.effectiveTo')" /><PropertyButton icon="x" @click="form.effective_to = ''">{{ t('propertyRegistry.noEnd') }}</PropertyButton></details>
@@ -80,7 +81,7 @@ function template() {
     <div v-if="result?.errors.length" role="alert" class="space-y-1 text-danger-600"><p v-for="(item, index) in result.errors" :key="index">{{ item.row ? t('propertyRegistry.row', { n: item.row }) : '' }} {{ item.message }}</p></div>
     <div v-if="result?.plan" class="overflow-x-auto"><table class="w-full text-sm"><thead><tr><th class="text-left">{{ t('propertyRegistry.unitNumber') }}</th><th class="text-left">{{ t('propertyRegistry.propertyShare') }}</th><th class="text-left">{{ t('propertyRegistry.change') }}</th></tr></thead><tbody><tr v-for="unit in result.plan.units" :key="unit.code"><td>{{ unit.state.unit_no }}</td><td>{{ unit.state.attributes.share?.num }}/{{ unit.state.attributes.share?.den }}</td><td>{{ t(unit.object_id ? 'propertyRegistry.newRevision' : 'propertyRegistry.newObject') }}</td></tr></tbody></table></div>
     <p v-if="busy" role="status">{{ t('propertyRegistry.working') }}</p><p v-else-if="!canPreview" class="text-sm text-neutral-500">{{ t('propertyRegistry.importRequired') }}</p><p v-else-if="!valid" class="text-sm text-neutral-500">{{ t('propertyRegistry.previewRequired') }}</p>
-    <div class="flex flex-wrap gap-2"><PropertyButton icon="eye" submit :disabled="!canPreview">{{ t('propertyRegistry.preview') }}</PropertyButton><PropertyButton icon="check" variant="success" filled :disabled="!valid || busy" @click="apply">{{ t('propertyRegistry.applyImport') }}</PropertyButton><span class="self-center text-sm text-neutral-500">{{ fileName }}</span></div>
+    <div class="flex flex-wrap gap-2"><PropertyButton icon="eye" submit :disabled="!canPreview">{{ t('propertyRegistry.preview') }}</PropertyButton><PropertyButton icon="check" variant="success" filled :disabled="!valid || busy" @click="apply">{{ t('propertyRegistry.applyImport') }}</PropertyButton></div>
     </form>
   </section>
 </template>

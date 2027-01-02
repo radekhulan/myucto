@@ -11,7 +11,7 @@ function set(index: number, value: number | null) { const next = [...props.model
 <template>
   <div class="space-y-2">
     <div v-for="(_, index) in modelValue" :key="index" class="flex flex-wrap items-center gap-2">
-      <div class="min-w-60 flex-1"><PropertyPartyPicker :supplier-id="supplier" :model-value="modelValue[index] ?? null" @update:model-value="set(index, $event)" /></div>
+      <div class="basis-60 flex-auto min-w-0"><PropertyPartyPicker :supplier-id="supplier" :model-value="modelValue[index] ?? null" @update:model-value="set(index, $event)" /></div>
       <PropertyButton icon="trash" variant="danger" :disabled="modelValue.length === 1" @click="emit('update:modelValue', modelValue.filter((__, i) => i !== index))">{{ t('propertyPayments.remove') }}</PropertyButton>
     </div>
     <PropertyButton icon="plus" @click="emit('update:modelValue', [...modelValue, null])">{{ addLabel ?? t('propertyPayments.addPerson') }}</PropertyButton>
