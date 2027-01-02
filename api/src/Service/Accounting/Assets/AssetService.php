@@ -1370,6 +1370,8 @@ final class AssetService
                 // dopočetlo MyÚčto. Řádek převzatý převodem zůstává.
                 $this->entries->deleteOne($id, 'tax', $year);
             }
+            // Úprava odpočtu DPH se počítá ke dni prodeje, s vrácením vyřazení zaniká.
+            $pdo->prepare('DELETE FROM asset_sale_vat_adjustments WHERE supplier_id = ? AND asset_id = ?')->execute([$supplierId, $id]);
             $this->assets->update($supplierId, $id, [
                 'disposal_date' => null,
                 'disposal_type' => null,
@@ -1415,6 +1417,8 @@ final class AssetService
                 && !DepreciationEntryRepository::isConfirmedByMigration($taxEntry)) {
                 $this->entries->deleteOne($id, 'tax', $year);
             }
+            // Úprava odpočtu DPH se počítá ke dni prodeje, s vrácením vyřazení zaniká.
+            $pdo->prepare('DELETE FROM asset_sale_vat_adjustments WHERE supplier_id = ? AND asset_id = ?')->execute([$supplierId, $id]);
             $this->assets->update($supplierId, $id, [
                 'disposal_date' => null,
                 'disposal_type' => null,

@@ -35,11 +35,9 @@ use PDO;
  * dosadit původní poměr by znamenalo tvrdit, že se použití nezměnilo, což nevíme.
  *
  * ── Co záměrně NEŘEŠÍ ───────────────────────────────────────────────────────
- * Jednorázové úpravy podle § 78d (dodání zboží ve lhůtě), § 78da (nemovitost) a § 78e
- * (zničení, ztráta, odcizení). Ty se uvádějí v období, kdy nastaly, ne v posledním
- * období roku, a jejich spouštěčem je konkrétní událost na dokladu. Vedeno jako
- * samostatná díra — polovičatá implementace by tu byla horší než žádná, protože by
- * budila dojem, že je pokryto všechno.
+ * Jednorázové úpravy. Prodej ve lhůtě (§ 78d) a významnou opravu prodané nemovitosti
+ * (§ 78da) počítá {@see \MyInvoice\Service\Accounting\AssetSale\AssetSaleVatAdjustmentService}.
+ * Nedoložené zničení, ztráta a odcizení (§ 78e) se nepočítají.
  *
  * Read-only vůči účetnictví: nic neúčtuje, jen počítá a eviduje.
  */
@@ -208,9 +206,11 @@ final class VatDeductionAdjustmentService
               WHERE a.supplier_id = ?
                 AND YEAR(a.acquired_on) < ?
                 AND YEAR(a.acquired_on) + a.period_years > ?
+                AND NOT EXISTS (SELECT 1 FROM assets c WHERE c.id = a.asset_id AND c.supplier_id = a.supplier_id
+                                  AND c.status = \'disposed\' AND YEAR(c.disposal_date) <= ?)
            ORDER BY a.acquired_on, a.id'
         );
-        $stmt->execute([$year, $supplierId, $year, $year]);
+        $stmt->execute([$year, $supplierId, $year, $year, $year]);
 
         return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     }

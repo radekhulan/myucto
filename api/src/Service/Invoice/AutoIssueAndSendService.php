@@ -53,6 +53,7 @@ final class AutoIssueAndSendService
         private readonly InvoiceIssueTaxGate $taxGate,
         private readonly CreditNoteLimit $creditNoteLimit,
         private readonly \MyInvoice\Service\Bank\IssuedBankRematch $bankRematch,
+        private readonly \MyInvoice\Service\Accounting\AssetSale\InvoiceAssetSaleService $assetSale,
     ) {}
 
     /**
@@ -157,6 +158,8 @@ final class AutoIssueAndSendService
             // zaloguje (DocumentAutoPoster ji spolkne), odeslání emailu tím neblokujeme.
             $this->autoPoster->maybeAutoPost($supplierId, 'invoice', $invoiceId, $userId, $ip, $ua);
             $this->bankRematch->afterIssued($supplierId, [$invoiceId], $userId);
+            // Prodej majetku jako při ručním vystavení. Neuzavřenou kartu hlásí audit a detail faktury.
+            $this->assetSale->applyForIssuedInvoice($supplierId, $invoiceId, ['user_id' => $userId, 'ip' => $ip, 'user_agent' => $ua]);
             // Cache statistik až za zaúčtováním; její chyba vystavení ani odeslání neshodí.
             $this->stats->recomputeAfterCommit($invoiceId);
 

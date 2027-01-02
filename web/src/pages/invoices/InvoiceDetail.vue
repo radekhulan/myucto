@@ -2588,6 +2588,13 @@ const canPostToJournal = computed(() =>
 
 // Doklad označený jako zaúčtovaný (booked_at), ke kterému v deníku zápis není - typicky
 // po převodu z jiného programu, kde doklad zaúčtovaný nebyl. Zaúčtování zůstává dostupné.
+// Vystavená faktura prodeje, jejíž karta majetku zůstala v užívání (zavřené období, chybějící
+// odpis). Hláška po vystavení zmizí a faktura vystavená automaticky ji neukáže vůbec.
+const openAssetCards = computed(() => {
+  const inv = invoice.value
+  if (!inv || inv.invoice_type !== 'invoice' || ['draft', 'cancelled'].includes(inv.status)) return []
+  return (inv.items ?? []).filter(item => item.asset_status === 'in_use' || item.small_asset_status === 'in_use')
+})
 const bookedWithoutEntry = computed(() => canPostToJournal.value && !!invoice.value?.booked_at
   && ['invoice', 'credit_note', 'tax_document', 'penalty'].includes(invoice.value.invoice_type))
 
@@ -2948,6 +2955,10 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
       </div>
 
       <!-- Příznak zaúčtování bez zápisu v deníku (např. převzato z jiného programu nezaúčtované). -->
+      <div v-for="item in openAssetCards" :key="`asset-${item.id}`" class="p-3 bg-warning-50 border border-warning-500/40 rounded-md text-sm text-warning-700" data-test="asset-card-open">
+        {{ t('invoice.asset_sale.still_in_use', { name: item.asset_name || item.small_asset_name || '' }) }}
+        <RouterLink :to="item.asset_id ? { name: 'accounting-asset-detail', params: { id: item.asset_id } } : '/accounting/small-assets'" class="font-medium text-primary-700 hover:underline">{{ t('invoice.asset_sale.open_card') }}</RouterLink>
+      </div>
       <div v-if="bookedWithoutEntry" class="p-3 bg-warning-50 border border-warning-500/40 rounded-md text-sm text-warning-700" data-test="booked-without-entry">
         <div class="font-medium">{{ t('common.booked_without_entry_title') }}</div>
         <div class="mt-1 text-warning-700/90">{{ t('common.booked_without_entry_hint') }}</div>

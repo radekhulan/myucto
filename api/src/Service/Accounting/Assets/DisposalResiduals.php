@@ -61,6 +61,8 @@ final class DisposalResiduals
     /** Účtová skupina nákladů, na kterou převzaté vyřazení účtuje ZC (541, 543, 549). */
     private const JOURNAL_EXPENSE_PREFIX = '54';
 
+    private const LAND_ACCOUNT = '031';
+
     public function __construct(private readonly Connection $db) {}
 
     /**
@@ -78,6 +80,25 @@ final class DisposalResiduals
             'donated' => 'none',
             default => 'limited',
         };
+    }
+
+    /**
+     * Omezuje se daňová cena prodaného majetku výší příjmu z jeho prodeje (§ 24 odst. 2 písm. t) ZDP)?
+     * Platí pro hmotný majetek vyloučený z odpisování, u pozemku jen pro fyzickou osobu. Posuzuje
+     * se každý prodej zvlášť. U odpisovaného majetku je zůstatková cena uznatelná celá (písm. b)).
+     */
+    public static function limitedBySaleIncome(string $disposalType, bool $depreciable, string $kind, string $assetAccount, bool $naturalPerson): bool
+    {
+        return $disposalType === 'sold' && !$depreciable && $kind === 'tangible'
+            && ($naturalPerson || !str_starts_with($assetAccount, self::LAND_ACCOUNT));
+    }
+
+    private function isNaturalPerson(int $supplierId): bool
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT taxpayer_type FROM supplier WHERE id = ?');
+        $stmt->execute([$supplierId]);
+
+        return $stmt->fetchColumn() === 'fo';
     }
 
     /**
@@ -112,7 +133,7 @@ final class DisposalResiduals
      *     asset_id:int, inventory_number:string, name:string, disposal_date:string,
      *     disposal_type:string, disposal_price:?float,
      *     book_residual_value:float, book_residual_source:string, journal_residual_value:?float,
-     *     tax_residual_value:?float, tax_residual_source:string, expense_group:string
+     *     tax_residual_value:?float, tax_residual_source:string, tax_deductible_value:?float, expense_group:string
      *   }>,
      *   warnings: list<string>
      * }
@@ -120,7 +141,7 @@ final class DisposalResiduals
     public function forPeriod(int $supplierId, string $startsOn, string $endsOn): array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT a.id, a.inventory_number, a.name, a.disposal_date, a.disposal_type, a.disposal_price,
+            'SELECT a.id, a.inventory_number, a.name, a.disposal_date, a.disposal_type, a.disposal_price, a.kind,
                     a.input_price, a.opening_tax_years, a.opening_tax_amount, a.opening_acc_amount,
                     a.tax_method, a.asset_account_code, a.accumulated_account_code,
                     (SELECT COALESCE(SUM(ai.amount), 0) FROM asset_improvements ai
@@ -270,6 +291,21 @@ final class DisposalResiduals
                     . 'nedopočítal; daňovou ZC ověřte a rozdíl zadejte ruční položkou přiznání.';
             }
 
+            $deductible = $tax;
+            $account = (string) $r['asset_account_code'];
+            if ($tax !== null && self::limitedBySaleIncome((string) $r['disposal_type'], $depreciable, (string) $r['kind'], $account,
+                !$depreciable && str_starts_with($account, self::LAND_ACCOUNT) && $this->isNaturalPerson($supplierId))) {
+                $asset = 'Prodaný majetek ' . $number . ' (' . (string) $r['name'] . ') je vyloučený z odpisování: ';
+                if ($r['disposal_price'] === null) {
+                    $warnings[] = $asset . 'jeho cena je výdajem jen do výše příjmu z prodeje (§ 24 odst. 2 písm. t) ZDP) a karta prodejní cenu nemá. '
+                        . 'Přiznání počítá s celou cenou ' . self::money($tax) . ', prodejní cenu ověřte.';
+                } elseif ((float) $r['disposal_price'] < $tax) {
+                    $deductible = max(0.0, round((float) $r['disposal_price'], 2));
+                    $warnings[] = $asset . 'daňovým výdajem je z ceny ' . self::money($tax) . ' jen ' . self::money($deductible)
+                        . ', tedy příjem z prodeje (§ 24 odst. 2 písm. t) ZDP).';
+                }
+            }
+
             $rows[] = [
                 'asset_id' => (int) $r['id'],
                 'inventory_number' => $number,
@@ -282,6 +318,7 @@ final class DisposalResiduals
                 'journal_residual_value' => $journal,
                 'tax_residual_value' => $tax,
                 'tax_residual_source' => $taxSource,
+                'tax_deductible_value' => $deductible,
                 'expense_group' => $expenseAccount !== null ? substr($expenseAccount, 0, 2) : self::JOURNAL_EXPENSE_PREFIX,
             ];
         }

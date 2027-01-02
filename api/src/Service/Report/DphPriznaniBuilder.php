@@ -36,6 +36,7 @@ final class DphPriznaniBuilder
         private readonly Section74bService $section74b,
         private readonly Section46Service $section46,
         private readonly VatDeductionAdjustmentService $deductionAdjustments,
+        private readonly \MyInvoice\Service\Accounting\AssetSale\AssetSaleVatAdjustmentService $assetSaleAdjustments,
         private readonly Section79Service $section79,
         private readonly \MyInvoice\Service\Tax\Vat\Section43Service $section43,
         // Společná pravidla pro volbu typu podání (lhůta, základna opravy, perioda) —
@@ -631,13 +632,16 @@ final class DphPriznaniBuilder
         }
 
         // ř.60 (uprav_odp) — úprava odpočtu u dlouhodobého majetku (§ 78 a násl.).
-        // Uvádí se JEN v posledním zdaňovacím období kalendářního roku (XSD anotace);
-        // jednorázové úpravy § 78d/78da/78e patří do období, kdy nastaly, a systém je
-        // zatím neřeší (viz VatDeductionAdjustmentService). Hodnota může být záporná.
+        // Roční úprava patří do posledního zdaňovacího období kalendářního roku (XSD anotace),
+        // jednorázová úprava při prodeji (§ 78d, § 78da) do období prodeje. Hodnota může být záporná.
         $upravOdp = 0.0;
+        if (!$isIdentified) {
+            $upravOdp = (float) EpoAmount::wholeCzk($this->assetSaleAdjustments->totalForReturn($supplierId, $vatStart, $vatEnd));
+            array_push($warnings, ...$this->assetSaleAdjustments->warningsForReturn($supplierId, $vatStart, $vatEnd));
+        }
         if ($isLastPeriodOfYear) {
             // Na celé Kč hned, ať ř. 63 = 46 + 52 + 53 + 60 sedí na vyplněné řádky.
-            $upravOdp = (float) EpoAmount::wholeCzk($this->deductionAdjustments->totalForReturn(
+            $upravOdp += (float) EpoAmount::wholeCzk($this->deductionAdjustments->totalForReturn(
                 $supplierId,
                 $year,
                 $annualCoef !== null ? (int) $annualCoef['final_percent'] : null,
@@ -851,8 +855,7 @@ final class DphPriznaniBuilder
         } else {
             $veta6->setAttribute('dan_zocelk', $this->formatAmount($totalDanZdanitelne));
             $veta6->setAttribute('odp_zocelk', $this->formatAmount($totalDanOdpocitatelne));
-            // ř.60 úprava odpočtu (§ 78 a násl.) — jen v posledním období roku a jen
-            // když je nenulová.
+            // ř.60 úprava odpočtu (§ 78 a násl.) — jen když je nenulová.
             if ($upravOdp !== 0.0) {
                 $veta6->setAttribute('uprav_odp', $this->formatAmount($upravOdp));
             }

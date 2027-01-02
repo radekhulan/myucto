@@ -345,8 +345,8 @@ final class DpfoReturnDataProvider
             $residualExpense = 0.0;
             foreach ($residuals['rows'] as $row) {
                 $deductibility = DisposalResiduals::deductibility($row['disposal_type']);
-                if ($deductibility === 'full' && $row['tax_residual_value'] !== null) {
-                    $residualExpense += $row['tax_residual_value'];
+                if ($deductibility === 'full' && $row['tax_deductible_value'] !== null) {
+                    $residualExpense += $row['tax_deductible_value'];
                 } elseif ($deductibility === 'limited') {
                     $warn[] = 'Majetek ' . $row['inventory_number'] . ' vyřazený jako škoda: daňová zůstatková cena je výdajem jen '
                         . 'do výše náhrad, nebo při živelní pohromě či neznámém pachateli (§ 24 odst. 2 písm. l) ZDP). '

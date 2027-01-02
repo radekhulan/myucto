@@ -187,14 +187,36 @@ zhodnocení založte samostatnou kartu odpisovanou ve skupině 2.
 
 Rychlejší cesta, která šetří ruční vyřazování:
 
-1. V editoru vydané faktury zaškrtněte **Prodej majetku**.
-2. U položky vyberte kartu z našeptávače.
-3. Fakturu vystavte.
+1. Na kartě majetku klikněte na **Prodat**. Otevře se nová faktura s vybranou kartou. Stejně to jde z editoru vydané faktury: zaškrtněte **Prodej majetku** a u položky vyberte kartu z našeptávače.
+2. Doplňte odběratele a prodejní cenu.
+3. Fakturu vystavte. Karta se uzavře i při automatickém vystavení po schválení klientem.
 
 **Jak poznáte, že je hotovo:** řádek zaúčtuje výnos na **641** (u drobného majetku na 642) a aplikace sama provede vyřazení typu
 Prodej se všemi kroky popsanými v [§ 28.12.7](#28127-vyrazeni), včetně vazby karty na doklad. Faktura navíc dostane klasifikaci DPH
 **1m/2m**, protože prodej dlouhodobého majetku se podle § 76 odst. 4 ZDPH nezapočítává do koeficientu. Storno faktury vyřazení
-vrátí (jen dokud je období otevřené).
+vrátí (jen dokud je období otevřené). V daňové evidenci se karta vyřadí a potvrdí se daňový odpis roku, do deníku se nic neúčtuje.
+
+Když kartu nejde vyřadit, třeba kvůli zavřenému období nebo chybějícímu odpisu, faktura zůstane vystavená a v jejím detailu je upozornění s odkazem **Otevřít kartu**. Dobropis kartu nevrací. Vrátí-li kupující věc, vraťte vyřazení na kartě.
+
+### 28.8.2.1 Úprava odpočtu DPH při prodeji
+
+Prodáte-li majetek ve lhůtě pro úpravu odpočtu (5 let, u staveb, pozemků a jejich technického zhodnocení 10 let od roku pořízení), může se změnit nárok na odpočet (§ 78d ZDPH). Nejčastěji jde o osvobozený prodej nemovitosti nebo o majetek pořízený bez odpočtu či s kráceným odpočtem.
+
+1. Otevřete kartu prodaného majetku a v části **Úprava odpočtu DPH při prodeji** klikněte na **Zobrazit výpočet**.
+2. Zkontrolujte, zda byl prodej zdanitelný, nebo osvobozený bez nároku na odpočet. Aplikace to předvyplní z faktury.
+3. Zkontrolujte **DPH na vstupu** a **Původní odpočet**. Předvyplní se z pořizovacího dokladu. U převzatých karet, přenesené daňové povinnosti a kráceného odpočtu je doplňte ručně, u kráceného odpočtu vypořádacím koeficientem roku pořízení.
+4. U nemovitosti přidejte významné opravy (§ 78da), u kterých přijatá plnění přesáhla 200 000 Kč bez daně.
+5. Klikněte na **Přepočítat a uložit**.
+
+Částka = DPH na vstupu × (nárok při prodeji − původní odpočet) ÷ lhůta × zbývající roky včetně roku prodeje. Nárok při prodeji je 100 % u zdanitelného a 0 % u osvobozeného plnění. Rozdíl do 10 procentních bodů se neupravuje.
+
+Příklad: budova pořízená v roce 2022 s DPH 2 100 000 Kč a plným odpočtem se v roce 2027 prodá osvobozeně. Zbývá 5 let z 10, odpočet se sníží o 1 050 000 Kč.
+
+Uložená částka jde na ř. 60 přiznání za období prodeje. Neuloženou úpravu přiznání jen připomene. Záporná úprava je povinná, kladnou uplatnit můžete. Do deníku ji zapište interním dokladem (343 proti 548 nebo 648). Vrácením vyřazení úprava zaniká. Nedoložené zničení, ztrátu a odcizení (§ 78e) aplikace nepočítá.
+
+### 28.8.2.2 Prodej majetku vyloučeného z odpisování se ztrátou
+
+U hmotného majetku vyloučeného z odpisování, například uměleckého díla, je cena daňovým výdajem jen do výše příjmu z prodeje (§ 24 odst. 2 písm. t) ZDP). U pozemku to platí jen pro fyzickou osobu, právnická osoba uplatní celou cenu. Každý prodej se posuzuje zvlášť. Přiznání nedaňovou část vyloučí samo a upozorní na ni. Bez prodejní ceny na kartě počítá s celou cenou a žádá o ověření.
 
 ### 28.8.3 Vrátit vyřazení
 

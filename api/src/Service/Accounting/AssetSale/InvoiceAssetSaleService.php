@@ -71,10 +71,7 @@ final class InvoiceAssetSaleService
                 if ($item['small_asset_id'] !== null) {
                     $this->sellSmallAsset($supplierId, (int) $item['small_asset_id'], $invoiceId, $header['sale_date'], $price, $meta);
                 } elseif ($item['asset_id'] !== null) {
-                    $skipped = $this->sellAsset($supplierId, (int) $item['asset_id'], $invoiceId, $header['sale_date'], $price, $meta);
-                    if ($skipped !== null) {
-                        $warnings[] = $skipped;
-                    }
+                    $this->sellAsset($supplierId, (int) $item['asset_id'], $invoiceId, $header['sale_date'], $price, $meta);
                 }
             } catch (\Throwable $e) {
                 // Odvolanou transakci zopakoval vlastník (AssetService::dispose); uvnitř cizí
@@ -139,35 +136,13 @@ final class InvoiceAssetSaleService
         );
     }
 
-    /** @return array{code:string, name:string, message:string}|null varování, když se vyřazení nespustilo */
-    private function sellAsset(int $supplierId, int $assetId, int $invoiceId, string $soldAt, float $price, array $meta): ?array
+    /** V daňové evidenci {@see AssetService::dispose()} jen potvrdí daňový odpis roku a kartu vyřadí, do deníku neúčtuje. */
+    private function sellAsset(int $supplierId, int $assetId, int $invoiceId, string $soldAt, float $price, array $meta): void
     {
         $card = $this->cardState('assets', $supplierId, $assetId);
         if ($card === null || ($card['status'] === 'disposed' && (int) $card['sale_invoice_id'] === $invoiceId)) {
-            return null;
+            return;
         }
-        // Vyřazení dlouhodobého majetku JE účetní zápis (541/08x + 08x/02x). V daňové evidenci
-        // se deník nevede a celý modul majetku je za GuardsAccountingMode::requireDoubleEntry —
-        // volat sem dispose() by skončilo chybou období. Radši explicitní audit záznam.
-        if (!$this->isDoubleEntry($supplierId)) {
-            $this->activity->log(
-                'asset_sale.auto_skipped',
-                $meta['user_id'] ?? null,
-                'invoice',
-                $invoiceId,
-                ['asset_id' => $assetId, 'reason' => 'single_entry_mode'],
-                $meta['ip'] ?? null,
-                $meta['user_agent'] ?? null,
-                $supplierId,
-            );
-            return [
-                'code' => 'single_entry_mode',
-                'name' => (string) ($card['name'] ?? ('#' . $assetId)),
-                'message' => 'Vyřazení dlouhodobého majetku je účetní zápis — v daňové evidenci se neprovádí. '
-                    . 'Kartu vyřaďte ručně v evidenci majetku.',
-            ];
-        }
-
         $this->assets->dispose($supplierId, $assetId, [
             'date'  => $soldAt,
             'type'  => 'sold',
@@ -189,7 +164,6 @@ final class InvoiceAssetSaleService
             $meta['user_agent'] ?? null,
             $supplierId,
         );
-        return null;
     }
 
     /**
@@ -294,12 +268,5 @@ final class InvoiceAssetSaleService
         $stmt->execute([$id, $supplierId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row === false ? null : $row;
-    }
-
-    private function isDoubleEntry(int $supplierId): bool
-    {
-        $stmt = $this->db->pdo()->prepare('SELECT accounting_mode FROM supplier WHERE id = ?');
-        $stmt->execute([$supplierId]);
-        return $stmt->fetchColumn() === 'double_entry';
     }
 }

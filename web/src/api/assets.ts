@@ -7,6 +7,28 @@ import { api } from './client'
  */
 
 export type AssetKind = 'tangible' | 'intangible'
+export interface AssetVatAdjustmentItem {
+  kind: 'asset' | 'improvement' | 'repair'
+  label: string
+  acquired_on: string
+  period_years: number
+  input_vat: number | null
+  original_ratio_pct: number | null
+  remaining_years: number
+  amount: number | null
+}
+/** Úprava odpočtu DPH při prodeji (§ 78d ZDPH): uložená, nebo navržená z karty a dokladů. */
+export interface AssetVatAdjustment {
+  state: 'not_applicable' | 'saved' | 'needs_input' | 'proposed' | 'not_needed'
+  sale_date: string | null
+  supply_ratio_pct: 0 | 100 | null
+  total: number
+  items: AssetVatAdjustmentItem[]
+}
+export interface AssetVatAdjustmentPayload {
+  supply_ratio_pct?: 0 | 100
+  items: Array<Pick<AssetVatAdjustmentItem, 'kind' | 'label' | 'acquired_on' | 'period_years'> & { input_vat: number; original_ratio_pct: number }>
+}
 export type AssetStatus = 'draft' | 'in_use' | 'disposed'
 export type TaxMethod = 'straight' | 'accelerated' | 'extraordinary' | 'by_accounting' | 'none'
 export type FirstYearIncrease = 'none' | 'p10' | 'p15' | 'p20'
@@ -383,6 +405,10 @@ export const assetsApi = {
     api.post<ImprovementResult>(`/accounting/assets/${id}/improvements`, payload).then(r => r.data),
   deleteImprovement: (id: number, impId: number) =>
     api.delete(`/accounting/assets/${id}/improvements/${impId}`).then(r => r.data),
+  vatAdjustment: (id: number) =>
+    api.get<AssetVatAdjustment>(`/accounting/assets/${id}/vat-adjustment`).then(r => r.data),
+  saveVatAdjustment: (id: number, payload: AssetVatAdjustmentPayload) =>
+    api.put<AssetVatAdjustment>(`/accounting/assets/${id}/vat-adjustment`, payload).then(r => r.data),
   dispose: (id: number, payload: DisposePayload) =>
     api.post<AssetSaveResult>(`/accounting/assets/${id}/dispose`, payload).then(r => r.data),
   revertDisposal: (id: number) =>

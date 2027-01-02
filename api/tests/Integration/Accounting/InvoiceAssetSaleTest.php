@@ -167,21 +167,18 @@ final class InvoiceAssetSaleTest extends BankPostingTestCase
         self::assertSame([], $this->sale->applyForIssuedInvoice($this->supplierId, $invoiceId, ['user_id' => $this->userId]));
     }
 
-    public function testAssetSaleIsSkippedForSingleEntryTenant(): void
+    public function testTaxEvidenceSaleDisposesCardWithoutJournalEntry(): void
     {
-        // V daňové evidenci se deník nevede a celý modul majetku je za requireDoubleEntry —
-        // automat proto vyřazení nespouští (skončilo by chybou období), jen to zaznamená.
-        $assetId   = $this->assetInUse('INV-SALE-SE', self::YEAR . '-01-15', 120000.00);
-        $invoiceId = $this->invoice('FV-DHM-SE', [['net' => 90000.00, 'asset_id' => $assetId]]);
         $this->db->pdo()->prepare("UPDATE supplier SET accounting_mode = 'tax_evidence' WHERE id = ?")
             ->execute([$this->supplierId]);
+        $assetId   = $this->assetInUse('INV-SALE-SE', self::YEAR . '-01-15', 120000.00);
+        $invoiceId = $this->invoice('FV-DHM-SE', [['net' => 90000.00, 'asset_id' => $assetId]]);
 
-        $warnings = $this->sale->applyForIssuedInvoice($this->supplierId, $invoiceId, ['user_id' => $this->userId]);
+        self::assertSame([], $this->sale->applyForIssuedInvoice($this->supplierId, $invoiceId, ['user_id' => $this->userId]));
 
-        self::assertSame('in_use', $this->assets->find($this->supplierId, $assetId)['status'],
-            'Bez podvojného účetnictví se karta nevyřazuje.');
-        self::assertSame('single_entry_mode', $warnings[0]['code'] ?? null,
-            'I vědomé přeskočení musí uživatel vidět — karta zůstala v evidenci.');
+        $asset = $this->assets->find($this->supplierId, $assetId);
+        self::assertSame(['disposed', $invoiceId, 90000.0], [$asset['status'], (int) $asset['sale_invoice_id'], (float) $asset['disposal_price']]);
+        self::assertNull($this->journalRepo->findBySource($this->supplierId, 'asset_disposal', $assetId), 'Daňová evidence vyřazení neúčtuje.');
     }
 
     // ── storno ───────────────────────────────────────────────────────────────

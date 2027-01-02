@@ -42,7 +42,46 @@ final class AssetLifecycleAction
         private readonly IpMatcher $ipMatcher,
         private readonly LoggerInterface $log,
         private readonly Connection $db,
+        private readonly \MyInvoice\Service\Accounting\AssetSale\AssetSaleVatAdjustmentService $vatAdjustments,
     ) {}
+
+    /** GET /api/accounting/assets/{id}/vat-adjustment: úprava odpočtu při prodeji (§ 78d ZDPH), uložená nebo navržená. */
+    public function vatAdjustment(Request $request, Response $response, array $args): Response
+    {
+        $supplierId = $this->currentSupplierId($request);
+        if (!$this->requireAccountingMode($this->db, $supplierId, $response, $err)) return $err;
+        try {
+            return Json::ok($response, $this->vatAdjustments->forAsset($supplierId, (int) ($args['id'] ?? 0)));
+        } catch (AssetException $e) {
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+        }
+    }
+
+    /** PUT uloží řádky úpravy, prázdný seznam uloženou úpravu zruší. */
+    public function saveVatAdjustment(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->requireWrite($request, $response, $err)) return $err;
+        $supplierId = $this->currentSupplierId($request);
+        if (!$this->requireAccountingMode($this->db, $supplierId, $response, $err)) return $err;
+        $id = (int) ($args['id'] ?? 0);
+        $body = (array) ($request->getParsedBody() ?? []);
+        $items = $body['items'] ?? null;
+        if (!is_array($items) || !array_is_list($items)) {
+            return Json::error($response, 'validation_failed', 'items musí být seznam řádků.', 422);
+        }
+        try {
+            if ($items === []) {
+                $this->vatAdjustments->delete($supplierId, $id);
+                $result = $this->vatAdjustments->forAsset($supplierId, $id);
+            } else {
+                $result = $this->vatAdjustments->save($supplierId, $id, $body['supply_ratio_pct'] ?? null, $items, $this->auditMeta($request)['user_id'] ?? null);
+            }
+        } catch (AssetException $e) {
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+        }
+        $this->logEvent($request, 'asset.vat_adjustment_saved', $id, ['state' => $result['state'], 'total' => $result['total']]);
+        return Json::ok($response, $result);
+    }
 
     public function putIntoUse(Request $request, Response $response, array $args): Response
     {

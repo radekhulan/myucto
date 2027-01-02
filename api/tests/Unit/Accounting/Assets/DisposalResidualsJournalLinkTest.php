@@ -28,7 +28,7 @@ final class DisposalResidualsJournalLinkTest extends TestCase
         $this->pdo->exec('CREATE TABLE journal_entry_lines (id INTEGER PRIMARY KEY, supplier_id INTEGER, entry_id INTEGER, account_id INTEGER, side TEXT, amount REAL, is_red_storno INTEGER NOT NULL DEFAULT 0, signed_amount REAL GENERATED ALWAYS AS (CASE WHEN is_red_storno = 1 THEN -amount ELSE amount END) VIRTUAL)');
         $this->pdo->exec('CREATE TABLE assets (id INTEGER PRIMARY KEY, supplier_id INTEGER, inventory_number TEXT, name TEXT, disposal_date TEXT,
             disposal_type TEXT, disposal_price REAL, input_price REAL, opening_tax_years INTEGER DEFAULT 0, opening_tax_amount REAL DEFAULT 0,
-            opening_acc_amount REAL DEFAULT 0, tax_method TEXT, asset_account_code TEXT, accumulated_account_code TEXT, status TEXT, disposal_entry_id INTEGER)');
+            opening_acc_amount REAL DEFAULT 0, tax_method TEXT, asset_account_code TEXT, accumulated_account_code TEXT, status TEXT, disposal_entry_id INTEGER, kind TEXT DEFAULT "tangible")');
         $this->pdo->exec('CREATE TABLE asset_improvements (id INTEGER PRIMARY KEY, supplier_id INTEGER, asset_id INTEGER, completed_on TEXT, amount REAL)');
         $this->pdo->exec('CREATE TABLE depreciation_entries (id INTEGER PRIMARY KEY, supplier_id INTEGER, asset_id INTEGER, kind TEXT, fiscal_year INTEGER, amount REAL, residual_value_end REAL)');
         $this->pdo->exec("INSERT INTO chart_of_accounts VALUES (1,'541','expense'),(2,'082','asset'),(3,'022','asset'),(4,'518','expense'),(5,'221','asset')");

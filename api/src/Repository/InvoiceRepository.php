@@ -903,7 +903,8 @@ final class InvoiceRepository
                     ii.small_asset_id, ii.asset_id, ii.accrual_from, ii.accrual_to, ii.revenue_account_code,
                     ii.counter_account_code, ii.posting_rule_key,
                     ii.seller_item_code, ii.stock_item_code, ii.stock_item_ean,
-                    sa.name AS small_asset_name, a.name AS asset_name' . $ossSelect . ',
+                    sa.name AS small_asset_name, a.name AS asset_name,
+                    sa.status AS small_asset_status, a.status AS asset_status' . $ossSelect . ',
                     vr.code AS vat_code, vr.label_cs AS vat_label_cs, vr.label_en AS vat_label_en
                FROM invoice_items ii
                JOIN vat_rates vr ON vr.id = ii.vat_rate_id

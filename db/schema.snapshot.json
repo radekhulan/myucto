@@ -1466,7 +1466,8 @@
         "2560_portfolio_watch_from.sql",
         "2561_supplier_tax_office_from_workplace.sql",
         "2562_nonprofit_funding_work_dimensions.sql",
-        "2563_nonprofit_funding_work_items.sql"
+        "2563_nonprofit_funding_work_items.sql",
+        "2564_asset_sale_vat_adjustments.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -3107,6 +3108,40 @@
                 "fk_ai_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": []
+        },
+        "asset_sale_vat_adjustments": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "acquired_on": "date NOT NULL",
+                "amount": "decimal(14,2) NOT NULL",
+                "asset_id": "bigint(20) unsigned NOT NULL",
+                "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "input_vat": "decimal(14,2) NOT NULL",
+                "kind": "enum('asset','improvement','repair') NOT NULL",
+                "label": "varchar(190) NOT NULL",
+                "original_ratio_pct": "tinyint(3) unsigned NOT NULL",
+                "period_years": "tinyint(3) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "supply_ratio_pct": "tinyint(3) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_asva_asset": "BTREE (asset_id)",
+                "idx_asva_supplier_asset": "BTREE (supplier_id, asset_id)"
+            },
+            "foreign_keys": {
+                "fk_asva_asset": "(asset_id) -> assets (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_asva_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_asva_original": "`original_ratio_pct` between 0 and 100",
+                "chk_asva_period": "`period_years` in (5,10)",
+                "chk_asva_supply": "`supply_ratio_pct` in (0,100)"
+            }
         },
         "assets": {
             "type": "BASE TABLE",

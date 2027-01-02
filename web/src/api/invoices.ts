@@ -319,6 +319,9 @@ export interface InvoiceItem {
   /** Název karty z JOINu (read-only) — našeptávač jím zobrazí vybranou položku bez dalšího dotazu. */
   small_asset_name?: string | null
   asset_name?: string | null
+  /** Stav navázané karty: po vystavení faktury nemá zůstat `in_use`. */
+  small_asset_status?: string | null
+  asset_status?: string | null
   oss_applicable?: boolean
   oss_consumer_country?: string | null
   oss_rate_type?: 'standard' | 'reduced' | 'second_reduced' | 'super_reduced' | 'parking' | string | null

@@ -126,6 +126,10 @@ final class TaxBaseReportAction
         $out = [];
         foreach ($residuals['rows'] as $row) {
             [$deductibility, $note] = $this->classifyDisposal($row['disposal_type']);
+            if ($row['tax_residual_value'] !== null && $row['tax_deductible_value'] < $row['tax_residual_value']) {
+                $deductibility = 'limited';
+                $note = 'Prodej majetku vyloučeného z odpisování, cena je uznatelná jen do výše příjmu z prodeje (§ 24 odst. 2 písm. t) ZDP).';
+            }
 
             $out[] = [
                 'asset_id'                  => $row['asset_id'],

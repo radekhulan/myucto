@@ -22,6 +22,7 @@ import { appIsoDate } from '@/utils/date'
 import DateInput from '@/components/ui/DateInput.vue'
 import DocumentDimensionsPanel from '@/components/dimensions/DocumentDimensionsPanel.vue'
 import AssetPlanRevisionModal from '@/components/accounting/AssetPlanRevisionModal.vue'
+import AssetVatAdjustment from '@/components/accounting/AssetVatAdjustment.vue'
 import ImportedAssetPlanAudit from '@/components/accounting/ImportedAssetPlanAudit.vue'
 import { fiscalPeriodLabel, compareFiscalPeriods } from '@/utils/accountingPeriod'
 
@@ -396,6 +397,14 @@ const assetActions = computed<ActionItem[]>(() => {
       run: () => { void runRevertDisposal() },
     },
     {
+      key: 'sell',
+      label: t('accounting.assets.lifecycle.sell'),
+      icon: 'coin',
+      tier: 'secondary',
+      show: canWrite && inUse && auth.canWrite('invoices.create'),
+      to: { name: 'invoice-new', query: { asset_id: String(a.id) } },
+    },
+    {
       key: 'sync_summary',
       label: t('accounting.assets.account_summary.sync'),
       icon: 'cycle',
@@ -580,6 +589,8 @@ const yearOptions = computed(() => {
           </RouterLink>
         </div>
       </div>
+
+      <AssetVatAdjustment v-if="asset.status === 'disposed' && asset.disposal_type === 'sold'" :asset-id="asset.id" :can-write="auth.canWrite('assets.write')" />
 
       <!-- Souhrn -->
       <div v-if="summary" class="grid grid-cols-2 gap-3 mb-4" :class="isTaxEvidence ? 'sm:grid-cols-3' : 'sm:grid-cols-5'">

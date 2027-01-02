@@ -387,7 +387,7 @@ final class GlobalSeedTables
         'ai_assistant_conversations', 'ai_assistant_messages',
         'ai_daily_usage', 'ai_embeddings', 'ai_jobs', 'ai_metrics', 'ai_suggestions',
         'api_request_log',
-        'asset_improvements',
+        'asset_improvements', 'asset_sale_vat_adjustments',
         'assets',
         'attachment_checks',
         'automation_recommendation_coverage', 'automation_recommendation_dismissals', 'automation_recommendation_items',

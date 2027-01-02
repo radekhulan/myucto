@@ -1119,9 +1119,9 @@ async function hydrateStockSelections(only?: Set<number>): Promise<InvoiceItem[]
 // (642 / 641) i to, že se má karta po vystavení uzavřít. Proto se checkbox nikam
 // neukládá — po znovunačtení se sám zapne, když má aspoň jeden řádek vazbu.
 const assetSaleMode = ref(false)
-// Evidence majetku je součást podvojného účetnictví; v daňové evidenci by našeptávač
-// nabízel prázdno (a vyřazení DHM se stejně neúčtuje).
-const assetSaleAvailable = computed(() => supplierStore.currentSupplier?.accounting_mode === 'double_entry')
+const doubleEntry = computed(() => supplierStore.currentSupplier?.accounting_mode === 'double_entry')
+// Daňová evidence vede karty dlouhodobého majetku také, prodej kartu vyřadí bez zápisu do deníku.
+const assetSaleAvailable = computed(() => doubleEntry.value || supplierStore.currentSupplier?.accounting_mode === 'tax_evidence')
 
 type AssetOption = { value: string; label: string; secondary?: string }
 const assetRowOptions = reactive<Record<number, AssetOption[]>>({})
@@ -1194,6 +1194,25 @@ function onAssetSelect(rowIndex: number, key: string | null) {
   if (opt && !item.description.trim()) item.description = opt.label
 }
 
+/** Prodej z karty majetku (`?asset_id=`): první řádek nese kartu, cenu a odběratele doplní uživatel. */
+async function applyAssetSalePreset() {
+  const id = Number(route.query.asset_id)
+  if (!Number.isInteger(id) || id <= 0 || !assetSaleAvailable.value) return
+  try {
+    const asset = await assetsApi.get(id)
+    if (asset.status !== 'in_use') {
+      toast.warning(t('invoice.asset_sale.not_in_use', { name: asset.name }))
+      return
+    }
+    const key = `dhm:${asset.id}`
+    assetOptionByKey[key] = { value: key, label: asset.name, secondary: `${t('invoice.asset_sale.kind_long')} · ${asset.inventory_number}` }
+    assetSaleMode.value = true
+    onAssetSelect(0, key)
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
+  }
+}
+
 /** Po načtení faktury: zapni režim, když už nějaký řádek kartu nese. */
 function hydrateAssetSelections() {
   if (form.value.items.some(it => it.small_asset_id || it.asset_id)) {
@@ -1212,7 +1231,7 @@ function hydrateAssetSelections() {
 // kategorie, pravidlo výnosů, jinak předkontace dokladu — totéž rozhodne zaúčtování.
 const resultAccounts = useResultAccounts()
 const itemDetailsOpen = reactive(new Set<InvoiceItem>())
-const itemAccountsAvailable = computed(() => assetSaleAvailable.value && resultAccounts.available.value)
+const itemAccountsAvailable = computed(() => doubleEntry.value && resultAccounts.available.value)
 onMounted(() => { void resultAccounts.load() })
 
 function itemAccountEditable(item: InvoiceItem): boolean {
@@ -1228,7 +1247,7 @@ function itemDetailsAvailable(item: InvoiceItem): boolean {
 const accountColumn = computed(() => accountingView.value && itemAccountsAvailable.value)
 /** Účetní pohled nese účet, členění DPH i časové rozlišení položky. */
 const accountingViewAvailable = computed(() => form.value.items.some(it => !isTextItem(it)
-  && (itemDetailsAvailable(it) || assetSaleAvailable.value || hasAccrual(it))))
+  && (itemDetailsAvailable(it) || doubleEntry.value || hasAccrual(it))))
 
 // ─── ZAÚČTOVÁNÍ UŽ PŘI ZADÁNÍ (předkontace a protiúčet řádku, náhled, Uložit a zaúčtovat) ───
 const editorPosting = useEditorPosting()
@@ -2065,6 +2084,7 @@ onMounted(async () => {
       form.value.items = [blankItem()]
     }
     applyReceiptPreset()
+    await applyAssetSalePreset()
     // Bez klienta i zakázky: splatnost z výchozího nastavení dodavatele
     // (supplier store je teď spolehlivě načtený, na rozdíl od init form refu).
     if (!form.value.client_id && !form.value.project_id) {
@@ -4569,7 +4589,7 @@ const tipDismissed = ref(false)
                       @update:modelValue="(v: string | null) => onAssetSelect(i, v)"
                     />
                   </div>
-                  <span v-if="assetKeyOf(item)" class="text-xs text-neutral-400">
+                  <span v-if="doubleEntry && assetKeyOf(item)" class="text-xs text-neutral-400">
                     {{ item.asset_id ? t('invoice.asset_sale.posts_641') : t('invoice.asset_sale.posts_642') }}
                   </span>
                 </div>

@@ -3587,6 +3587,8 @@ final class Routes
             $g->post  ('/assets/{id:[0-9]+}/put-into-use/revert',   [AssetLifecycleAction::class, 'revertPutIntoUse']);
             $g->post  ('/assets/{id:[0-9]+}/improvements',          [AssetLifecycleAction::class, 'addImprovement']);
             $g->delete('/assets/{id:[0-9]+}/improvements/{impId:[0-9]+}', [AssetLifecycleAction::class, 'deleteImprovement']);
+            $g->get   ('/assets/{id:[0-9]+}/vat-adjustment',        [AssetLifecycleAction::class, 'vatAdjustment']);
+            $g->put   ('/assets/{id:[0-9]+}/vat-adjustment',        [AssetLifecycleAction::class, 'saveVatAdjustment']);
             $g->post  ('/assets/{id:[0-9]+}/dispose',               [AssetLifecycleAction::class, 'dispose']);
             $g->post  ('/assets/{id:[0-9]+}/dispose/revert',        [AssetLifecycleAction::class, 'revertDisposal']);
             $g->post('/assets/{id:[0-9]+}/depreciation/revision/preview', [DepreciationAction::class, 'previewRevision']);

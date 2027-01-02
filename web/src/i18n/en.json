@@ -26150,7 +26150,8 @@
         "download_card_error": "Could not download the asset card.",
         "revert_put_into_use": "Return to draft",
         "revert_put_into_use_confirm": "Return the card to draft? The put-into-use journal entry will be deleted and the card can be edited (including the put-into-use date) and put into use again. Allowed only without confirmed or posted depreciation and technical improvements.",
-        "revert_put_into_use_done": "The card is back in draft."
+        "revert_put_into_use_done": "The card is back in draft.",
+        "sell": "Sell"
       },
       "improvement": {
         "list_title": "Technical improvements (§33)",
@@ -26274,6 +26275,39 @@
         "err_extraordinary": "Extraordinary depreciation §30a requires a zero-emission vehicle and first depreciator.",
         "err_acc_months": "Accounting useful life in months is required for depreciated assets.",
         "err_historical_date": "A historical asset requires a put-into-use date."
+      },
+      "vat_adjustment": {
+        "title": "VAT deduction adjustment on sale",
+        "show": "Show calculation",
+        "hide": "Hide calculation",
+        "supply": "The sale was",
+        "choose": "Select…",
+        "taxed": "taxable (including reverse charge)",
+        "exempt": "exempt without the right to deduct",
+        "acquired": "Acquired",
+        "completed": "Completed",
+        "period": "Period",
+        "years": "{n} years",
+        "input_vat": "Input VAT (CZK)",
+        "original": "Original deduction (%)",
+        "amount": "Adjustment",
+        "hint": "Adjustment = input VAT × change in entitlement ÷ period × remaining years including the year of sale. Once saved it goes to line 60 of the return for the period of sale; a positive amount increases the deduction. Post it with an internal document (343 against 548 or 648). Add a major repair only for real estate when the received supplies exceeded CZK 200,000 excluding VAT.",
+        "save": "Recalculate and save",
+        "add_repair": "Add major repair",
+        "clear": "Cancel adjustment",
+        "done": "The deduction adjustment has been saved.",
+        "cleared": "The deduction adjustment has been cancelled.",
+        "kind": {
+          "asset": "Asset",
+          "improvement": "Technical improvement",
+          "repair": "Major repair"
+        },
+        "state": {
+          "saved": "Saved, {amount} goes to line 60 of the return.",
+          "proposed": "The documents give an adjustment of {amount}. Check and save it, otherwise it will not be in the return.",
+          "needs_input": "The sale falls within the adjustment period but data is missing. Fill in the input VAT and the original deduction.",
+          "not_needed": "No adjustment is needed: the entitlement did not change or the period has expired."
+        }
       }
     },
     "closing_package": {
@@ -31794,7 +31828,10 @@
       "kind_long": "Fixed asset",
       "posts_641": "Revenue to 641",
       "posts_642": "Revenue to 642",
-      "not_closed": "The invoice was issued, but the card “{name}” could not be closed:"
+      "not_closed": "The invoice was issued, but the card “{name}” could not be closed:",
+      "not_in_use": "The card “{name}” is no longer in use and cannot be sold.",
+      "still_in_use": "The asset “{name}” is sold by this invoice but its card is still in use. Dispose of it as a sale on the invoice date.",
+      "open_card": "Open card"
     },
     "summary": "Summary",
     "discount": {

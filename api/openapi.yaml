@@ -24395,6 +24395,54 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
 
+  /api/v1/accounting/assets/{id}/vat-adjustment:
+    get:
+      tags: [Accounting]
+      summary: Úprava odpočtu DPH při prodeji majetku (§ 78d a § 78da ZDPH)
+      description: |
+        Uložená úprava, jinak návrh z karty, pořizovacího dokladu a prodejní faktury.
+        Do ř. 60 přiznání za období prodeje vstupuje jen uložená úprava.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AssetVatAdjustment' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Accounting]
+      summary: Uloží úpravu odpočtu DPH při prodeji majetku
+      description: Nahradí dříve uloženou úpravu, prázdný seznam ji zruší. Částky počítá server.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                supply_ratio_pct: { type: integer, enum: [0, 100], description: "100 = zdanitelný prodej, 0 = osvobozený bez nároku na odpočet." }
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [kind, label, acquired_on, period_years, input_vat, original_ratio_pct]
+                    properties:
+                      kind: { type: string, enum: [asset, improvement, repair] }
+                      label: { type: string }
+                      acquired_on: { type: string, format: date }
+                      period_years: { type: integer, enum: [5, 10] }
+                      input_vat: { type: number }
+                      original_ratio_pct: { type: integer, minimum: 0, maximum: 100 }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AssetVatAdjustment' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
   /api/v1/accounting/assets/{id}/dispose:
     post:
       tags: [Accounting]
@@ -46506,6 +46554,26 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
   schemas:
+    AssetVatAdjustment:
+      type: object
+      properties:
+        state: { type: string, enum: [not_applicable, saved, needs_input, proposed, not_needed] }
+        sale_date: { type: [string, "null"], format: date }
+        supply_ratio_pct: { type: [integer, "null"] }
+        total: { type: number, description: Částka pro ř. 60 přiznání. }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              kind: { type: string, enum: [asset, improvement, repair] }
+              label: { type: string }
+              acquired_on: { type: string, format: date }
+              period_years: { type: integer }
+              input_vat: { type: [number, "null"] }
+              original_ratio_pct: { type: [integer, "null"] }
+              remaining_years: { type: integer }
+              amount: { type: [number, "null"] }
     StockAllowanceReconciliation:
       type: object
       required: [gross, correction, net, accounts, rows, count, blocking, review_count]

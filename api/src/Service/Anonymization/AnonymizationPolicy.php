@@ -972,6 +972,7 @@ final class AnonymizationPolicy
         'users' => ['email' => 'email', 'last_login_ip' => 'wipe', 'last_login_ua' => 'wipe', 'name' => 'person_name', 'password_hash' => 'password', 'totp_secret' => 'wipe', 'webauthn_user_handle' => 'wipe'],
         'vat_classifications' => ['code' => 'keep', 'dphdp3_line' => 'keep', 'dphdp3_line_secondary' => 'keep', 'kh_bad_debt' => 'keep', 'kh_regime_code' => 'keep', 'kh_section' => 'keep', 'kod_pred_pl' => 'keep', 'label' => 'keep'],
         'vat_clearing_runs' => ['status' => 'keep', 'submission_form' => 'keep', 'submission_variant' => 'keep'],
+        'asset_sale_vat_adjustments' => ['label' => 'text'],
         'vat_deduction_adjustments' => ['label' => 'text', 'note' => 'text'],
         'vat_rates' => ['code' => 'keep', 'country' => 'keep', 'label_cs' => 'keep', 'label_en' => 'keep'],
         'vat_registration_corrections' => ['label' => 'text', 'note' => 'text'],

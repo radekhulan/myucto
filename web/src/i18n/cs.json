@@ -26150,7 +26150,8 @@
         "download_card_error": "Inventární kartu se nepodařilo stáhnout.",
         "revert_put_into_use": "Vrátit do konceptu",
         "revert_put_into_use_confirm": "Vrátit kartu do konceptu? Zápis o zařazení se smaže a kartu půjde upravit (včetně data zařazení) a zařadit znovu. Jde to jen u karty bez potvrzených nebo zaúčtovaných odpisů a technického zhodnocení.",
-        "revert_put_into_use_done": "Karta je zpět v konceptu."
+        "revert_put_into_use_done": "Karta je zpět v konceptu.",
+        "sell": "Prodat"
       },
       "improvement": {
         "list_title": "Technická zhodnocení (§33)",
@@ -26274,6 +26275,39 @@
         "err_extraordinary": "Mimořádné odpisy §30a vyžadují bezemisní vozidlo a prvního odpisovatele.",
         "err_acc_months": "Účetní životnost v měsících je povinná pro odpisovaný majetek.",
         "err_historical_date": "Historický majetek vyžaduje datum zařazení do užívání."
+      },
+      "vat_adjustment": {
+        "title": "Úprava odpočtu DPH při prodeji",
+        "show": "Zobrazit výpočet",
+        "hide": "Skrýt výpočet",
+        "supply": "Prodej byl",
+        "choose": "Vyberte…",
+        "taxed": "zdanitelný (i přenesená daňová povinnost)",
+        "exempt": "osvobozený bez nároku na odpočet",
+        "acquired": "Pořízeno",
+        "completed": "Dokončeno",
+        "period": "Lhůta",
+        "years": "{n} let",
+        "input_vat": "DPH na vstupu (Kč)",
+        "original": "Původní odpočet (%)",
+        "amount": "Úprava",
+        "hint": "Úprava = DPH na vstupu × rozdíl nároku ÷ lhůta × zbývající roky včetně roku prodeje. Po uložení vstoupí na ř. 60 přiznání za období prodeje, kladná částka odpočet zvyšuje. Do deníku ji zapište interním dokladem (343 proti 548 nebo 648). Významnou opravu přidejte jen u nemovitosti, když přijatá plnění přesáhla 200 000 Kč bez daně.",
+        "save": "Přepočítat a uložit",
+        "add_repair": "Přidat významnou opravu",
+        "clear": "Zrušit úpravu",
+        "done": "Úprava odpočtu je uložená.",
+        "cleared": "Úprava odpočtu je zrušená.",
+        "kind": {
+          "asset": "Majetek",
+          "improvement": "Technické zhodnocení",
+          "repair": "Významná oprava"
+        },
+        "state": {
+          "saved": "Uloženo, na ř. 60 přiznání jde {amount}.",
+          "proposed": "Podle dokladů vychází úprava {amount}. Zkontrolujte ji a uložte, jinak v přiznání nebude.",
+          "needs_input": "Prodej je ve lhůtě pro úpravu odpočtu, chybí ale údaje k výpočtu. Doplňte DPH na vstupu a původní odpočet.",
+          "not_needed": "Úprava není potřeba: nárok se prodejem nezměnil, nebo už lhůta uplynula."
+        }
       }
     },
     "closing_package": {
@@ -31787,14 +31821,17 @@
     "price_list_requires_context": "Před vložením z ceníku vyberte zákazníka a měnu dokladu.",
     "asset_sale": {
       "toggle": "Prodej majetku",
-      "hint": "Zapne u položek našeptávač karet majetku. Vybraná karta určí výnosový účet a po vystavení faktury se sama uzavře - drobný majetek přejde na prodáno, dlouhodobý se vyřadí včetně doúčtování zůstatkové ceny.",
+      "hint": "Zapne u položek našeptávač karet majetku. Vybraná karta určí výnosový účet a po vystavení faktury se sama uzavře - drobný majetek přejde na prodáno, dlouhodobý se vyřadí včetně doúčtování zůstatkové ceny. V daňové evidenci se karta vyřadí bez zápisu do deníku.",
       "card": "Karta majetku",
       "search_placeholder": "Hledat kartu majetku…",
       "kind_small": "Drobný majetek",
       "kind_long": "Dlouhodobý majetek",
       "posts_641": "Výnos na 641",
       "posts_642": "Výnos na 642",
-      "not_closed": "Faktura je vystavená, ale kartu „{name}\" se nepodařilo uzavřít:"
+      "not_closed": "Faktura je vystavená, ale kartu „{name}\" se nepodařilo uzavřít:",
+      "not_in_use": "Karta „{name}“ už není v užívání, prodat ji nejde.",
+      "still_in_use": "Majetek „{name}“ je prodaný touto fakturou, ale jeho karta zůstala v užívání. Vyřaďte ji jako prodej k datu faktury.",
+      "open_card": "Otevřít kartu"
     },
     "summary": "Sumace",
     "discount": {

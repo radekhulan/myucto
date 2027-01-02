@@ -95,6 +95,7 @@ final class InvoiceIssuedByTest extends TestCase
         $sid = $this->supplierId;
         $pdo->prepare('DELETE ii FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id WHERE i.supplier_id = ?')
             ->execute([$sid]);
+        $pdo->prepare('DELETE FROM assets WHERE supplier_id = ?')->execute([$sid]);
         $pdo->prepare('DELETE FROM invoices WHERE supplier_id = ? AND parent_invoice_id IS NOT NULL')->execute([$sid]);
         $pdo->prepare('DELETE FROM invoices WHERE supplier_id = ?')->execute([$sid]);
         $pdo->prepare('DELETE FROM invoice_counters WHERE supplier_id = ?')->execute([$sid]);
@@ -134,6 +135,28 @@ final class InvoiceIssuedByTest extends TestCase
 
         self::assertSame('issued', $this->invoiceStatus($id));
         self::assertSame([null, null], $this->issuer($id));
+    }
+
+    /** Automatické vystavení uzavře kartu prodaného majetku stejně jako ruční. */
+    public function testAutomaticIssueDisposesSoldAsset(): void
+    {
+        $container = Bootstrap::buildContainer();
+        $assets = $container->get(\MyInvoice\Service\Accounting\Assets\AssetService::class);
+        $bought = date('Y') . '-01-01';
+        $assetId = (int) $assets->create($this->supplierId, [
+            'inventory_number' => 'AUTO-SALE', 'name' => 'Stroj', 'input_price' => 120000.0,
+            'acquisition_date' => $bought, 'tax_method' => 'straight', 'tax_group' => 2,
+        ])['asset']['id'];
+        $assets->putIntoUse($this->supplierId, $assetId, $bought, true, ['user_id' => $this->userId]);
+        $id = $this->draft();
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE invoice_items SET asset_id = ? WHERE invoice_id = ?')->execute([$assetId, $id]);
+
+        $container->get(AutoIssueAndSendService::class)->run($id, null, '127.0.0.1', 'phpunit');
+
+        $stmt = $pdo->prepare('SELECT status, disposal_type, sale_invoice_id FROM assets WHERE id = ?');
+        $stmt->execute([$assetId]);
+        self::assertSame(['disposed', 'sold', $id], array_map(static fn ($v) => is_numeric($v) ? (int) $v : $v, $stmt->fetch(PDO::FETCH_NUM)));
     }
 
     /** Pravidelná fakturace volá automat s autorem šablony jen kvůli auditu, vystavitelem není. */

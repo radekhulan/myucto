@@ -865,9 +865,10 @@ final class DppoReturnDataProvider
 
             $taxIncrease = 0.0;
             $taxDecrease = 0.0;
-            if ($deductibility === 'full' && $taxResidual !== null) {
-                $taxIncrease = max(0.0, round($bookResidual - $taxResidual, 2));
-                $taxDecrease = max(0.0, round($taxResidual - $bookResidual, 2));
+            $deductible = $row['tax_deductible_value'];
+            if ($deductibility === 'full' && $deductible !== null) {
+                $taxIncrease = max(0.0, round($bookResidual - $deductible, 2));
+                $taxDecrease = max(0.0, round($deductible - $bookResidual, 2));
                 $increase += $taxIncrease;
                 $decrease += $taxDecrease;
                 if ($taxIncrease > 0.0) {
@@ -893,7 +894,7 @@ final class DppoReturnDataProvider
                 'journal_residual_value' => $row['journal_residual_value'],
                 'expense_group' => $row['expense_group'],
                 'deductibility' => $deductibility,
-                'non_deductible_part' => 0.0,
+                'non_deductible_part' => $taxResidual !== null && $deductible !== null ? round($taxResidual - $deductible, 2) : 0.0,
                 'tax_increase' => $taxIncrease,
                 'tax_decrease' => $taxDecrease,
             ];
