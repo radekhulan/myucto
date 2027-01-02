@@ -187,11 +187,11 @@ async function loadAssessed() {
  try {
   // Zobrazená stránka vazeb; po nepovedeném stránkování je `detailPage` o jednu jinde.
   const data = await api.detail(props.supplier, period.value, target, detail.value?.allocations_page || detailPage.value)
-  if (alive && ticket === costsRun && selected.value === target) detail.value = data
+  if (alive && ticket === costsRun && selected.value === target) { detail.value = data; stateLoaded() }
  } catch { if (alive && ticket === costsRun) assessedFailed.value = true }
 }
 const costsText = computed(() => costs.value === 'failed' ? '—' : t('nonprofitFunding.dim.countingCosts'))
-function allocationsPage(delta: number) { detailPage.value = Math.max(1, detailPage.value + delta); void (fromDimensions.value ? loadCosts() : loadDetail()) }
+function allocationsPage(delta: number) { detailPage.value = Math.max(1, (detail.value?.allocations_page || detailPage.value) + delta); void (fromDimensions.value ? loadCosts() : loadDetail()) }
 /** Od důvodu v souhrnu k prvnímu dokladu, kterého se týká, i na dalších stránkách. */
 async function showReason(code: FundingReasonCode) {
  if (code === 'value_unavailable' || code === 'value_outside_branch') { if (detailEditable.value) await editSource(); return }

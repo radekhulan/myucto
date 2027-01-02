@@ -342,6 +342,9 @@ describe('Funding work panel (#403)', () => {
   await w.get('[data-action="retry-assessed"]').trigger('click'); await flushPromises()
   expect(api.detail.mock.calls.map(call => [call[3], call[4]])).toEqual([[1, false], [1, undefined], [2, false], [1, undefined]])
   expect(w.find('[data-section="assessed-pending"]').exists()).toBe(false)
+  // Po nepovedené stránce 2 se zkusí znovu ona, ne stránka 3.
+  await w.get('[data-action="allocations-next"]').trigger('click'); await flushPromises()
+  expect(api.detail.mock.calls.at(-1)!.slice(3)).toEqual([2, false])
  })
 
  it('does not mention J6 for a source without an assessment', async () => {
