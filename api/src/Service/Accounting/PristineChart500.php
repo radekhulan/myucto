@@ -99,6 +99,7 @@ final class PristineChart500
      * Stejné číslo má v osnově 504 jiný význam, vyplněný seznam proto výměnu zakáže i u zrušeného zdroje.
      */
     public const ACCOUNT_PREFIX_REFERENCES = [
+        'nonprofit_funding_work_items' => ['account_prefixes'],
         'nonprofit_funding_work_sources' => ['account_prefixes', 'action_account_prefixes'],
     ];
 

@@ -383,6 +383,25 @@ final class CreateSupplierInitializationTest extends TestCase
         }
     }
 
+    /** Účty položky rozpočtu drží osnovu stejně, i když zdroj sám žádné účty nemá. */
+    public function testFundingBudgetItemAccountsBlockSwitchTo504(): void
+    {
+        $id = $this->create([
+            'company_name'  => '__TEST Založení položka rozpočtu',
+            'taxpayer_type' => 'po',
+            'is_vat_payer'  => false,
+        ]);
+        $pdo = $this->db->pdo();
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare("INSERT INTO nonprofit_funding_work_items (supplier_id, source_id, item_order, title, account_prefixes, limit_cents) VALUES (?, ?, 1, 'Syntetická položka', '[\"543\"]', 10000)")
+                ->execute([$id, $this->fundingSource($id, [])]);
+            $this->assertSwitchTo504($id, false);
+        } finally {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+        }
+    }
+
     public function testExplicitTaxpayerTypeWinsOverAres(): void
     {
         $this->db->pdo()->prepare(

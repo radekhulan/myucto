@@ -30,6 +30,7 @@ final class FundingWorkSources
         $q->execute([$supplier, ...$providers]);
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $c) $labels[(int) $c['id']] = self::partyLabel($c);
         $conditions = $this->conditions($supplier, array_map(static fn(array $r) => (int) $r['id'], $rows));
+        $items = $this->items($supplier, array_map(static fn(array $r) => (int) $r['id'], $rows));
         $out = [];
         foreach ($rows as $r) {
             $id = (int) $r['id'];
@@ -43,6 +44,7 @@ final class FundingWorkSources
                 'action_account_prefixes' => $r['action_account_prefixes'] === null ? [] : array_map('strval', json_decode($r['action_account_prefixes'], true) ?: []),
                 'action_budget_cents' => $r['action_budget_cents'] === null ? null : (int) $r['action_budget_cents'],
                 'max_share_percent' => $r['max_share_percent'],
+                'budget_items' => $items[$id] ?? [],
                 'legacy_source_key' => $r['legacy_source_key'], 'status' => $r['status'], 'row_version' => (int) $r['row_version'],
                 'created_at' => $r['created_at'], 'updated_at' => $r['updated_at'],
             ];
@@ -80,6 +82,26 @@ final class FundingWorkSources
             array_push($params, $supplier, $source, $role, $item['type_id'], $item['value_id']);
         }
         if ($values !== []) $this->db->pdo()->prepare('INSERT INTO nonprofit_funding_work_conditions (supplier_id, source_id, role, dimension_type_id, dimension_value_id) VALUES ' . implode(', ', $values))->execute($params);
+    }
+
+    /** @param list<array{title:string,account_prefixes:list<string>,limit_cents:?int,limit_percent:?string}> $items */
+    public function saveItems(int $supplier, int $source, array $items): void
+    {
+        $this->db->pdo()->prepare('DELETE FROM nonprofit_funding_work_items WHERE supplier_id = ? AND source_id = ?')->execute([$supplier, $source]);
+        $params = [];
+        foreach ($items as $order => $item) array_push($params, $supplier, $source, $order, $item['title'], json_encode($item['account_prefixes']), $item['limit_cents'], $item['limit_percent']);
+        if ($items !== []) $this->db->pdo()->prepare('INSERT INTO nonprofit_funding_work_items (supplier_id, source_id, item_order, title, account_prefixes, limit_cents, limit_percent) VALUES ' . implode(', ', array_fill(0, count($items), '(?, ?, ?, ?, ?, ?, ?)')))->execute($params);
+    }
+
+    /** @param non-empty-list<int> $sources @return array<int,list<array{title:string,account_prefixes:list<string>,limit_cents:?int,limit_percent:?string}>> */
+    private function items(int $supplier, array $sources): array
+    {
+        $q = $this->db->pdo()->prepare('SELECT source_id, title, account_prefixes, limit_cents, limit_percent FROM nonprofit_funding_work_items WHERE supplier_id = ? AND source_id IN (' . self::marks($sources) . ') ORDER BY source_id, item_order');
+        $q->execute([$supplier, ...$sources]);
+        $out = [];
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $out[(int) $r['source_id']][] = ['title' => $r['title'], 'account_prefixes' => array_map('strval', json_decode($r['account_prefixes'], true) ?: []),
+            'limit_cents' => $r['limit_cents'] === null ? null : (int) $r['limit_cents'], 'limit_percent' => $r['limit_percent']];
+        return $out;
     }
 
     /** @param non-empty-list<int> $sources @return array<int,array{action:list<array{type_id:int,value_id:int}>,funded:list<array{type_id:int,value_id:int}>}> */

@@ -82,7 +82,7 @@ Dokud některý doklad čeká na rozhodnutí, je uznatelná dotace označená **
 
 #### Ruční částka dokladu
 
-Kde zdroj hradí jinou částku, než plyne z dimenzí, zvolte u dokladu **Upravit částku**. Tlačítkem **Přidat náklady** zadáte ruční částku i u dokladu, který podmínkám neodpovídá. Ruční částka platí pro jeden doklad a účet a nahradí výpočet z dimenzí. Nula s důvodem doklad vyřadí. Pole **Náklady akce** nechte prázdné, mají-li se dál počítat z dimenzí. **Zrušit ruční částku** vrátí výpočet z dimenzí. Změní-li se doklad, než ruční částku uložíte, uložení se zastaví. Zadané hodnoty zůstanou a u změněných údajů uvidíte i původní částku.
+Kde zdroj hradí jinou částku, než plyne z dimenzí, zvolte u dokladu **Upravit částku**. Tlačítkem **Přidat náklady** zadáte ruční částku i u dokladu, který podmínkám neodpovídá. Ruční částka platí pro jeden doklad a účet a nahradí výpočet z dimenzí. Zadejte proto, kolik má zdroj z dokladu a účtu hradit celkem. Nula s důvodem doklad vyřadí. Pole **Náklady akce** nechte prázdné, mají-li se dál počítat z dimenzí. **Zrušit ruční částku** vrátí výpočet z dimenzí. Změní-li se doklad, než ruční částku uložíte, uložení se zastaví. Zadané hodnoty zůstanou a u změněných údajů uvidíte i původní částku. Jen u dokladu vybraného přes **Přidat náklady** se částka vymaže a zadáte ji znovu.
 
 *Mzda opravená po konci platnosti: dotace platí do 30. 6. a hradí červnovou mzdu 30 000 Kč. V červenci se mzda opraví o −2 000 Kč. Oprava mzdy je samostatný zápis s vlastním datem, které je mimo platnost zdroje, proto zdroj ukazuje dál 30 000 Kč. U červnové mzdy zadejte ruční částku 28 000 Kč a důvod.*
 
@@ -103,6 +103,21 @@ Zdroj s náklady z dimenzí se ukládá přes náhled. Ukáže hrazenou částku
 Částky náhledu platí k okamžiku výpočtu, po uložení detail ukáže aktuální. Změní-li se mezitím ruční částky nebo přiřazení, o kterých rozhodujete, náhled se spočítá znovu a rozhodnutí u nezměněných řádků zůstanou. Zdroj s ručními částkami jde zrušit až po jejich zrušení.
 
 V přehledu se náklady zdrojů z dimenzí dopočítávají postupně. Má-li firma takový zdroj, hledá se i v nabídce nákladů po částech: řádky přibývají, hledání můžete zastavit a později v něm pokračovat.
+
+### Položky rozpočtu
+
+Omezuje-li poskytovatel, kolik z dotace smí jít na některé náklady, rozbalte ve formuláři zdroje **Položky rozpočtu** a přidejte je. Jde to u zdroje s náklady z dimenzí i u zdroje, kterému náklady přiřazujete ručně. Položka má název, jeden nebo víc účtů a limit:
+
+- **Limit v Kč**, nebo **Limit v % ze schváleného rozpočtu**. Vyplníte-li oba, platí nižší. Procento se zaokrouhluje na haléře dolů.
+- Účet zahrnuje i své analytické účty. Má-li analytický účet vlastní položku, patří do ní. Stejný účet ve dvou položkách zadat nejde, stejně jako položku, do které nepatří žádný způsobilý účet zdroje.
+
+Souhrn zdroje ukáže u každé položky, kolik je z ní hrazeno, její limit a kolik zbývá, nebo kolik je **přes limit**. Náklady mimo položky jsou na zvláštním řádku a limit nemají. Řádek **Hrazeno po limitech položek** nahradí při určení uznatelné dotace částku hrazenou ze zdroje.
+
+*Příklad: k předchozímu příkladu přidáte položku Materiál s účtem 501 a limitem 30 % z 60 000 Kč, tedy 18 000 Kč. Z 50 000 Kč hrazených ze zdroje je materiál 21 000 Kč, přes limit jsou 3 000 Kč. Hrazeno po limitech je 47 000 Kč, uznatelná dotace 47 000 Kč a k vrácení je 13 000 Kč.*
+
+Limity mění jen uznatelnou dotaci a částku k vrácení. Hrazeno, **Doloženo**, zbývající rozpočet i soupiska dokladů obsahují celé částky. Dobropis sníží náklad položky dřív, než se limit použije. Vyžaduje-li některý náklad nebo výnos kontrolu, je uznatelná dotace označená **zatím**.
+
+Zdroj s položkami se ukládá přes stejný náhled jako zdroj s náklady z dimenzí.
 
 ## 117.7 Soupiska dokladů zdroje
 

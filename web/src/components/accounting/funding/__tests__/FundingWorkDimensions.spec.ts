@@ -3,6 +3,7 @@ import { defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Panel from '../FundingWorkPanel.vue'
+import MultiSelectFilter from '@/components/ui/MultiSelectFilter.vue'
 import type { FundingPreviewException, FundingWorkCandidate, FundingWorkDetail, FundingWorkGroup, FundingWorkPreview, FundingWorkTotals } from '@/api/nonprofitFundingWork'
 import cs from '@/i18n/cs.json'
 import en from '@/i18n/en.json'
@@ -230,18 +231,19 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(w.get('[data-action="save"]').attributes('disabled')).toBeDefined()
  })
 
- it('adds the free part of an offered line to what the source already pays and takes the current state from a conflict', async () => {
+ it('leaves the amount of an offered line to the user and takes the current state from a conflict', async () => {
   const w = await opened([])
   const manual = { net_cents: 150000, dimension_cents: 100000, claimed_cents: 100000, action_cents: 100000, available_cents: 150000, unresolved_cents: 200, exception: null }
   api.costCandidates.mockResolvedValue({ rows: [{ ...line(99), amount_cents: 50000, capacity_cents: 50000, manual }], more: false, next: null, searched_to: null })
   await click(w, 'add-costs'); await click(w, 'pick-line')
-  expect((w.get('[data-field="amount"]').element as HTMLInputElement).value).toBe('1500.00')
+  expect((w.get('[data-field="amount"]').element as HTMLInputElement).value).toBe('')
+  await w.get('[data-field="amount"]').setValue('1500')
   expect(w.get('[data-fact="claimedSoFar"] dd').text()).toContain('1\u00a0000,00')
   await w.get('[data-field="action-amount"]').setValue('1500')
   api.saveManual.mockRejectedValueOnce(failure('funding_work_version_conflict', { unresolved_cents: 0, current: { ...manual, unresolved_cents: 0, exception: { id: 3, amount_cents: 100000, action_cents: null, unresolved_cents: 0, reason: null, row_version: 5 } } })).mockResolvedValueOnce(quick())
   await click(w, 'save')
   expect(api.saveManual.mock.calls[0]![3]).toMatchObject({ line_id: 99, unresolved_cents: 200, expected_version: null })
-  await click(w, 'save')
+  await w.get('[data-field="amount"]').setValue('1500'); await click(w, 'save')
   expect(api.saveManual.mock.calls[1]![3]).toMatchObject({ amount_cents: 150000, unresolved_cents: 0, expected_version: 5 })
  })
 
@@ -757,7 +759,9 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(w.get('[data-field="other-reason"]').text()).toContain('Synthetic')
   const other = await opened([])
   api.costCandidates.mockResolvedValue({ rows: [line(99)], more: false, next: null, searched_to: null })
-  await click(other, 'add-costs'); await click(other, 'pick-line'); await click(other, 'save')
+  await click(other, 'add-costs'); await click(other, 'pick-line')
+  const again = async () => { await other.get('[data-field="amount"]').setValue('1000'); await click(other, 'save') }
+  await again()
   expect(other.get('[data-section="dialog-error"]').text()).toBe(cs.nonprofitFunding.dim.documentChanged)
   expect(other.find('[data-field="fact-before"]').exists()).toBe(false)
   expect(other.get('[data-fact="net"]').text()).toContain('1\u00a0000,00')
@@ -765,7 +769,7 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(other.get('[data-field="other-reason"]').text()).toContain('Synthetic')
   // Druhý konflikt už porovnává se skutečnými částkami, doklad otevřený potom s vlastními.
   api.saveManual.mockRejectedValue(failure('funding_work_version_conflict', { unresolved_cents: 0, current: { ...current, claimed_cents: 90000 } }))
-  await click(other, 'save')
+  await again()
   expect(other.get('[data-fact="claimedSoFar"]').text()).toMatch(/900,00[\s\S]*Dřív 800,00/)
   expect(other.get('[data-field="other-reason"]').text()).toContain('Synthetic')
   const both = await opened([g])
@@ -862,6 +866,7 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(w.findAll('[data-line]')).toHaveLength(2)
   await w.get('[data-line="2"] [data-action="pick-line"]').trigger('click')
   api.saveManual.mockResolvedValue(quick())
+  await w.get('[data-field="amount"]').setValue('200')
   await click(w, 'save')
   expect(api.saveManual.mock.calls[0]![3]).toMatchObject({ line_id: 2, amount_cents: 20000, expected_version: null })
  })
@@ -880,5 +885,123 @@ describe('Funding source with costs from dimensions (#403)', () => {
   const reader = await opened([group()], { editable: false }, 'cs', false)
   expect(reader.find('[data-action="manual"]').exists()).toBe(false)
   expect(reader.get('[data-section="work-groups"]').text()).toContain('SYN-5')
+ })
+
+ it('never fills in the amount of an offered line, clears it after every conflict and says why', async () => {
+  // Řádek 600 z dokladu 1 000; kolega mezitím uloží ruční částku 600, potom 300. Ze které části dokladu je, nejde poznat.
+  const manual = { net_cents: 100000, dimension_cents: 0, claimed_cents: 0, action_cents: 0, available_cents: 100000, unresolved_cents: 0, exception: null }
+  const exception = (cents: number, row_version: number) => ({ id: 7, amount_cents: cents, action_cents: null, unresolved_cents: 0, reason: 'Synthetic', row_version })
+  const offered = async (state: object) => {
+   const w = await opened([])
+   api.costCandidates.mockResolvedValue({ rows: [{ ...line(99), amount_cents: 60000, capacity_cents: 40000, manual: state }], more: false, next: null, searched_to: null })
+   await click(w, 'add-costs'); await click(w, 'pick-line')
+   return w
+  }
+  const empty = async (w: Awaited<ReturnType<typeof offered>>, help: string) => {
+   expect((w.get('[data-field="amount"]').element as HTMLInputElement).value).toBe('')
+   expect(w.get('[data-field="manual-total"]').text()).toBe(help)
+   // Prázdná částka není nula, ani když je vyplněný důvod.
+   await w.get('[data-field="manual-reason"]').setValue('Synthetic')
+   expect(w.get('[data-action="save"]').attributes('disabled')).toBeDefined()
+  }
+  // Ruční částka, kterou doklad měl už před otevřením okna.
+  await empty(await offered({ ...manual, claimed_cents: 60000, exception: exception(60000, 1) }), cs.nonprofitFunding.dim.totalHelp)
+  const w = await offered(manual)
+  await empty(w, cs.nonprofitFunding.dim.totalHelp)
+  for (const [cents, version] of [[60000, 1], [30000, 2]] as const) {
+   api.saveManual.mockRejectedValueOnce(failure('funding_work_version_conflict', { unresolved_cents: 0, current: { ...manual, claimed_cents: cents, exception: exception(cents, version) } }))
+   await w.get('[data-field="amount"]').setValue('600'); await click(w, 'save')
+   expect(w.get('[data-section="dialog-error"]').text()).toBe(cs.nonprofitFunding.dim.documentChanged)
+   await empty(w, cs.nonprofitFunding.dim.totalAgain)
+  }
+  api.saveManual.mockResolvedValueOnce(quick())
+  await w.get('[data-field="amount"]').setValue('600'); await click(w, 'save')
+  expect(api.saveManual.mock.lastCall![3]).toMatchObject({ amount_cents: 60000, seen_claimed_cents: 30000, expected_version: 2 })
+ })
+})
+
+describe('Budget items of a funding source (#403)', () => {
+ const item = { title: 'Synthetic material', account_prefixes: ['501'], limit_cents: null, limit_percent: '30.0000' }
+ const plainSource = { ...source, conditions: { action: [], funded: [] }, max_share_percent: null }
+ const { dimension: _, ...plainTotals } = { ...totals, allocation_count: 1 }
+ const result = { ...dimension, limited_cents: 47000, outside_cents: 29000, eligible_cents: 47000, return_cents: 13000, decided_by: ['funded' as const],
+  items: [{ title: 'Synthetic material', account_prefixes: ['501', '502'], limit_cents: 18000, claimed_cents: 21000, counted_cents: 18000, remaining_cents: 0, over_cents: 3000 }, { title: 'Synthetic travel', account_prefixes: ['512'], limit_cents: 5000, claimed_cents: 0, counted_cents: 0, remaining_cents: 5000, over_cents: 0 }] }
+
+ it('shows paid, limit and the rest of every item and the costs outside items', async () => {
+  const w = await opened([group()], { totals: { ...totals, dimension: result } })
+  const section = w.get('[data-section="eligible"]')
+  expect(section.get('[data-limit="funded"]').text()).toContain(cs.nonprofitFunding.items.limited)
+  expect(section.get('[data-limit="funded"]').text()).toContain('470,00')
+  const [over, rest, outside] = ['0', '1', 'outside'].map(key => section.get(`[data-item="${key}"]`).text())
+  expect(over).toContain('501, 502'); expect(over).toContain('210,00'); expect(over).toContain('180,00'); expect(over).toMatch(/přes limit 30,00/)
+  expect(rest).toContain('50,00'); expect(rest).not.toContain('přes limit')
+  expect(outside).toContain('290,00')
+  w.unmount()
+  const without = await opened()
+  expect(without.find('[data-section="items"]').exists()).toBe(false)
+  expect(without.get('[data-limit="funded"]').text()).toContain(cs.nonprofitFunding.dim.funded)
+ })
+
+ it('a source with assigned costs shows the eligible grant too and leads to the costs to review', async () => {
+  const eligible = { ...result, action_cents: null, share_cents: null, final: false, return_cents: null, pay_cents: null, reasons: [{ code: 'cost_review' as const, class: 'blokuje', open: true, count: 2, cents: 9000 }] }
+  api.detail.mockResolvedValue(detail([], { source: { ...plainSource, budget_items: [item] }, totals: { ...plainTotals, eligible } }))
+  api.overview.mockResolvedValue({ period, editable: true, sources: [{ ...plainSource, totals: { ...plainTotals, eligible }, costs_pending: false }] })
+  const w = mounted(); await flushPromises()
+  expect(w.find('[data-badge="dimensions"]').exists()).toBe(false)
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.get('[data-total="eligible"]').text()).toContain('470,00')
+  expect(w.find('[data-limit="share"]').exists()).toBe(false)
+  const reason = w.get('[data-reason="cost_review"]')
+  expect(reason.text()).toContain(cs.nonprofitFunding.dim.reason_cost_review)
+  const scroll = vi.fn(); w.get('[data-section="work-costs-card"]').element.scrollIntoView = scroll
+  await reason.get('[data-action="show-reason"]').trigger('click'); await flushPromises()
+  expect(scroll).toHaveBeenCalledOnce()
+  expect(api.detail).toHaveBeenCalledTimes(1)
+ })
+
+ it('sends items through the preview, also for a source with assigned costs, and an incomplete item cannot be saved', async () => {
+  api.detail.mockResolvedValue(detail([], { source: plainSource, totals: plainTotals }))
+  api.preview.mockResolvedValue(preview({ before: plainTotals, after: { ...plainTotals, eligible: result } }))
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  await editing(w)
+  await w.get('[data-section="source-items"] button').trigger('click')
+  await click(w, 'add-item')
+  const save = () => w.findAll('[role="dialog"] button').find(b => ['save', 'preview'].includes(b.attributes('data-action') || ''))!
+  const problem = () => w.get('[data-field="item-problem"]').text()
+  expect(save().attributes('disabled')).toBeDefined()
+  expect(problem()).toBe(cs.nonprofitFunding.items.problem_incomplete)
+  expect(w.get('[data-field="items-incomplete"]').element.closest('[data-section="source-items"]')).toBeNull()
+  await w.get('[data-field="item-title"]').setValue(' Synthetic material ')
+  w.findAllComponents(MultiSelectFilter).find(c => c.attributes('data-field') === 'item-accounts')!.vm.$emit('update:modelValue', ['501']); await flushPromises()
+  expect(save().attributes('disabled')).toBeDefined()
+  await w.get('[data-field="item-cents"]').setValue('0'); expect(problem()).toBe(cs.nonprofitFunding.items.problem_cents)
+  await w.get('[data-field="item-cents"]').setValue(''); await w.get('[data-field="item-percent"]').setValue('101'); expect(problem()).toBe(cs.nonprofitFunding.items.problem_percent)
+  expect(['item-cents', 'item-percent'].map(f => w.get(`[data-field="${f}"]`).attributes('aria-invalid'))).toEqual([undefined, 'true'])
+  expect(save().attributes('disabled')).toBeDefined()
+  await w.get('[data-field="item-percent"]').setValue('33,5'); await w.get('[data-field="item-cents"]').setValue('180,50')
+  expect(problem()).toBe('')
+  expect(w.find('[data-field="items-incomplete"]').exists()).toBe(false)
+  await save().trigger('click'); await flushPromises()
+  expect(api.update).not.toHaveBeenCalled()
+  expect(api.preview.mock.calls[0]![2]).toMatchObject({ conditions: { action: [], funded: [] }, budget_items: [{ title: 'Synthetic material', account_prefixes: ['501'], limit_cents: 18050, limit_percent: '33.5' }] })
+  expect(w.get('[data-row="limited"]').text()).toContain('470,00')
+  expect(w.get('[data-row="eligible"]').text()).toContain('470,00')
+  expect(w.find('[data-section="switched-off"]').exists()).toBe(false)
+ })
+
+ it('removing the last item goes through the preview and a source that never had any keeps the direct save', async () => {
+  for (const items of [[item], []]) {
+   api.preview.mockClear(); api.update.mockClear(); api.preview.mockResolvedValue(preview({ before: plainTotals, after: plainTotals })); api.update.mockResolvedValue(detail([], { source: plainSource, totals: plainTotals }))
+   api.detail.mockResolvedValue(detail([], { source: { ...plainSource, budget_items: items }, totals: plainTotals }))
+   const w = mounted(); await flushPromises()
+   await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+   await editing(w)
+   if (items.length) { expect((w.get('[data-field="item-percent"]').element as HTMLInputElement).value).toBe('30'); await click(w, 'remove-item') }
+   await w.findAll('[role="dialog"] button').find(b => ['save', 'preview'].includes(b.attributes('data-action') || ''))!.trigger('click'); await flushPromises()
+   if (items.length) expect(api.preview.mock.calls[0]![2]).toMatchObject({ budget_items: [] })
+   else { expect(api.preview).not.toHaveBeenCalled(); expect(api.update.mock.calls[0]![3]).not.toHaveProperty('budget_items') }
+   w.unmount()
+  }
  })
 })

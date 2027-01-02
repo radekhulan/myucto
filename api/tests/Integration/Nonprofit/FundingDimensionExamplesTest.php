@@ -949,17 +949,4 @@ final class FundingDimensionExamplesTest extends TestCase
         self::assertCount(2, $moved);
         foreach ($moved as $id) $this->dimensions((int) $id, ['B']);
     }
-
-    /** @return array{0:int,1:int,2:list<int>} faktura, zápis a řádky */
-    private function bill(array $lines, string $date = '2026-06-01'): array
-    {
-        $invoice = $this->invoice();
-        return [$invoice, ...$this->post($lines, $date, ['purchase_invoice', $invoice])];
-    }
-
-    /** @return array{0:int,1:list<int>} */
-    private function note(int $invoice, array $lines, string $date = '2026-07-01'): array
-    {
-        return $this->post($lines, $date, ['purchase_invoice', $this->invoice($invoice)]);
-    }
 }

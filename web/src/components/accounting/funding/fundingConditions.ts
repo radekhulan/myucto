@@ -20,7 +20,7 @@ export function percent(value: string): string | null {
 }
 
 /** Nastavení k uložení; null = podíl není vyplněný správně. Bez nákladů akce ostatní pole neplatí, formulář si je jen pamatuje. */
-export function conditionsInput(form: ConditionsForm): Required<FundingDimensionSettings> | null {
+export function conditionsInput(form: ConditionsForm): Required<Omit<FundingDimensionSettings, 'budget_items'>> | null {
  if (!form.action.length) return { conditions: { action: [], funded: [] }, action_account_prefixes: [], max_share_percent: null, action_budget_cents: null }
  const share = form.share === 'percent' ? percent(form.percent) : null, budget = form.share === 'budget' ? fundingCents(form.budget) : null
  if ((form.share === 'percent' && !share) || (form.share === 'budget' && !budget)) return null

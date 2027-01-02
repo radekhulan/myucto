@@ -11,8 +11,9 @@ use PDO;
 final class FundingConditions
 {
     /** Pole, která starší rozhraní neposílá; chybějící pole se při úpravě zdroje nemění. */
-    public const FIELDS = ['conditions', 'action_account_prefixes', 'action_budget_cents', 'max_share_percent'];
+    public const FIELDS = ['conditions', 'action_account_prefixes', 'action_budget_cents', 'max_share_percent', 'budget_items'];
     private const MAX_VALUES = 50;
+    private const MAX_ITEMS = 50;
 
     public function __construct(private readonly Connection $db, private readonly DimensionService $dimensions) {}
 
@@ -41,8 +42,45 @@ final class FundingConditions
             if ($budget !== null && (!is_int($budget) || $budget <= 0 || $budget > $maxCents)) self::invalid('Rozpočet akce musí být kladná částka v haléřích.');
             $out['action_budget_cents'] = $budget;
         }
-        if (array_key_exists('max_share_percent', $input)) $out['max_share_percent'] = self::percent($input['max_share_percent']);
+        if (array_key_exists('max_share_percent', $input)) $out['max_share_percent'] = self::percent($input['max_share_percent'], 'Podíl dotace musí být větší než 0 a nejvýše 100 %, nejvýše na čtyři desetinná místa.');
+        if (array_key_exists('budget_items', $input)) $out['budget_items'] = self::items($input['budget_items'], $maxCents);
         return $out;
+    }
+
+    /** @return list<array{title:string,account_prefixes:list<string>,limit_cents:?int,limit_percent:?string}> */
+    private static function items(mixed $items, int $maxCents): array
+    {
+        if (!is_array($items) || !array_is_list($items) || count($items) > self::MAX_ITEMS) self::invalid('Neplatný seznam položek rozpočtu.');
+        return array_map(static function (mixed $item) use ($maxCents): array {
+            if (!is_array($item) || array_diff(array_keys($item), ['title', 'account_prefixes', 'limit_cents', 'limit_percent']) !== []) self::invalid('Neplatný seznam položek rozpočtu.');
+            $title = is_string($item['title'] ?? null) ? trim($item['title']) : '';
+            if ($title === '' || mb_strlen($title) > 255) self::invalid('Název položky rozpočtu je povinný (nejvýše 255 znaků).');
+            $prefixes = self::prefixes($item['account_prefixes'] ?? []);
+            if ($prefixes === []) self::invalid('Položka rozpočtu musí mít aspoň jeden účet.');
+            $cents = $item['limit_cents'] ?? null;
+            if ($cents !== null && (!is_int($cents) || $cents <= 0 || $cents > $maxCents)) self::invalid('Limit položky rozpočtu musí být kladná částka v haléřích.');
+            $percent = self::percent($item['limit_percent'] ?? null, 'Limit položky rozpočtu v procentech musí být větší než 0 a nejvýše 100 %, nejvýše na čtyři desetinná místa.');
+            if ($cents === null && $percent === null) self::invalid('Položka rozpočtu musí mít limit částkou nebo v procentech z přiznané dotace.');
+            return ['title' => $title, 'account_prefixes' => $prefixes, 'limit_cents' => $cents, 'limit_percent' => $percent];
+        }, $items);
+    }
+
+    /**
+     * Každý účet má nejvýš jednu položku a na každou položku dosáhne aspoň jeden způsobilý účet zdroje. Posuzují se začátky čísel
+     * účtů, ne účtová osnova: účet, který v ní ještě není, může přibýt.
+     *
+     * @param list<array{title:string,account_prefixes:list<string>}> $items @param list<string> $eligible způsobilé účty zdroje, [] = všechny
+     */
+    private static function assertItems(array $items, array $eligible): void
+    {
+        $prefixes = array_merge(...array_column($items, 'account_prefixes'));
+        $twice = array_keys(array_filter(array_count_values($prefixes), static fn(int $count): bool => $count > 1));
+        if ($twice !== []) self::invalid('Stejný účet je ve více položkách rozpočtu: ' . $twice[0]);
+        foreach ($items as $i => $item) {
+            $reached = $eligible === [] || array_any($eligible, static fn(string $account): bool => FundingClaimMath::itemOf($account, $items) === $i
+                || array_any($item['account_prefixes'], static fn(string $prefix): bool => str_starts_with($prefix, $account)));
+            if (!$reached) self::invalid('Žádný způsobilý účet zdroje nepatří do položky rozpočtu: ' . $item['title']);
+        }
     }
 
     /** @return list<string> */
@@ -55,12 +93,12 @@ final class FundingConditions
         return $prefixes;
     }
 
-    private static function percent(mixed $value): ?string
+    private static function percent(mixed $value, string $message): ?string
     {
         if ($value === null) return null;
         if (is_float($value)) $value = rtrim(rtrim(sprintf('%.10F', $value), '0'), '.');
         $value = is_int($value) || is_string($value) ? (string) $value : '';
-        if (!preg_match('/^[0-9]{1,3}(\.[0-9]{1,4})?$/D', $value) || bccomp($value, '0', 4) <= 0 || bccomp($value, '100', 4) > 0) self::invalid('Podíl dotace musí být větší než 0 a nejvýše 100 %, nejvýše na čtyři desetinná místa.');
+        if (!preg_match('/^[0-9]{1,3}(\.[0-9]{1,4})?$/D', $value) || bccomp($value, '0', 4) <= 0 || bccomp($value, '100', 4) > 0) self::invalid($message);
         return bcadd($value, '0', 4);
     }
 
@@ -72,6 +110,7 @@ final class FundingConditions
      */
     public function assert(int $supplier, array $data, ?array $existing, bool $lock = true): void
     {
+        self::assertItems($data['budget_items'], $data['account_prefixes']);
         ['action' => $action, 'funded' => $funded] = $data['conditions'];
         if ($action === []) {
             if ($funded !== []) self::invalid('Podmínka „hrazeno ze zdroje“ jen zužuje náklady akce. Nejdřív zadejte podmínku nákladů akce.');

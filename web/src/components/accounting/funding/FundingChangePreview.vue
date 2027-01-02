@@ -14,7 +14,8 @@ const money = useFundingMoney()
 
 const rows = computed(() => {
  const pick: Array<[string, (x: FundingWorkTotals) => number | null | undefined]> = [
-  ['funded', x => x.allocated_cents], ['action', x => x.dimension?.action_cents], ['eligible', x => x.dimension?.eligible_cents],
+  ['funded', x => x.allocated_cents], ['action', x => x.dimension?.action_cents],
+  ['limited', x => (x.dimension ?? x.eligible)?.limited_cents], ['eligible', x => (x.dimension ?? x.eligible)?.eligible_cents],
  ]
  return pick.map(([key, get]) => {
   const before = props.preview.before ? get(props.preview.before) : null, after = get(props.preview.after)
@@ -33,7 +34,7 @@ function choose(list: string[], decision: FundingDecision) { emit('decide', { ..
   <!-- Na telefonu je popis nad částkami, tři částky vedle popisu se do okna nevejdou. -->
   <table class="w-full text-sm" data-section="preview-totals">
    <thead class="bg-neutral-50 text-xs uppercase tracking-wide text-neutral-500"><tr class="grid grid-cols-3 sm:table-row"><th class="sr-only text-left font-medium sm:not-sr-only sm:px-3 sm:py-2"><span class="sr-only">{{ t('common.amount') }}</span></th><th class="px-2 py-2 text-right sm:px-3 font-medium">{{ t('nonprofitFunding.dim.before') }}</th><th class="px-2 py-2 text-right sm:px-3 font-medium">{{ t('nonprofitFunding.dim.after') }}</th><th class="px-2 py-2 text-right sm:px-3 font-medium">{{ t('nonprofitFunding.dim.change') }}</th></tr></thead>
-   <tbody class="divide-y divide-neutral-100"><tr v-for="r in rows" class="grid grid-cols-3 sm:table-row" :key="r.key" :data-row="r.key"><th scope="row" class="col-span-3 px-3 pt-2 text-left sm:col-span-1 sm:py-2 font-normal">{{ t(`nonprofitFunding.dim.${r.key}`) }}</th><td class="whitespace-nowrap px-2 py-2 text-right sm:px-3 font-mono tabular-nums">{{ money(r.before) }}</td><td class="whitespace-nowrap px-2 py-2 text-right sm:px-3 font-mono font-medium tabular-nums">{{ money(r.after) }}</td><td class="whitespace-nowrap px-2 py-2 text-right sm:px-3 font-mono tabular-nums">{{ money(r.change) }}</td></tr></tbody>
+   <tbody class="divide-y divide-neutral-100"><tr v-for="r in rows" class="grid grid-cols-3 sm:table-row" :key="r.key" :data-row="r.key"><th scope="row" class="col-span-3 px-3 pt-2 text-left sm:col-span-1 sm:py-2 font-normal">{{ t(r.key === 'limited' ? 'nonprofitFunding.items.limited' : `nonprofitFunding.dim.${r.key}`) }}</th><td class="whitespace-nowrap px-2 py-2 text-right sm:px-3 font-mono tabular-nums">{{ money(r.before) }}</td><td class="whitespace-nowrap px-2 py-2 text-right sm:px-3 font-mono font-medium tabular-nums">{{ money(r.after) }}</td><td class="whitespace-nowrap px-2 py-2 text-right sm:px-3 font-mono tabular-nums">{{ money(r.change) }}</td></tr></tbody>
   </table>
 
   <p v-if="switchedOff" class="rounded-lg border border-warning-500/30 bg-warning-50 p-3 text-sm text-warning-700" data-section="switched-off">{{ t('nonprofitFunding.dim.switchedOff') }}</p>
