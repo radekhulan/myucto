@@ -58,6 +58,29 @@ describe('Funding purpose workspace', () => {
   const more = await openNew(); await more.get('[data-field="prefill"]').setValue('7'); await flushPromises()
   expect(value(more, 'source')).toBe(''); expect(more.get('[data-section="prefill-note"]').text()).toBe(cs.nonprofitFunding.prefillMoreSources); more.unmount()
  })
+ it.each([
+  { incomes: [41, 77], members: ['line:41'] },
+  { incomes: [41], members: ['line:41', 'line:77'] },
+ ])('requires manual selection for a partial income match $incomes / $members', async ({ incomes, members }) => {
+  const base = await api.choices()
+  api.choices.mockResolvedValue({ ...base, sources: [{ ...base.sources[0], members }] })
+  work.prefill.mockResolvedValue({ ...filled, income_line_ids: incomes })
+  const w = await openNew()
+  await w.get('[data-field="prefill"]').setValue('7'); await flushPromises()
+  expect(value(w, 'source')).toBe('')
+  expect(w.get('[data-section="prefill-note"]').text()).toBe(cs.nonprofitFunding.prefillPartial)
+  expect(w.get('[data-action="preview"]').attributes('disabled')).toBeDefined()
+  w.unmount()
+ })
+ it('matches the complete set of incomes regardless of order', async () => {
+  const base = await api.choices()
+  api.choices.mockResolvedValue({ ...base, sources: [{ ...base.sources[0], members: ['line:41', 'line:77'] }] })
+  work.prefill.mockResolvedValue({ ...filled, income_line_ids: [77, 41] })
+  const w = await openNew()
+  await w.get('[data-field="prefill"]').setValue('7'); await flushPromises()
+  expect(value(w, 'source')).toBe('line:41')
+  w.unmount()
+ })
  it('#403: matches analytic accounts of the drawdown regardless of letter case', async () => {
   api.choices.mockResolvedValue({ ...(await api.choices()), accounts: [{ code: '518', label: '518 - Services' }, { code: '518.A1', label: '518.A1 - Analytic' }] })
   work.prefill.mockResolvedValue({ ...filled, account_codes: [], account_prefixes: ['518.a'] })

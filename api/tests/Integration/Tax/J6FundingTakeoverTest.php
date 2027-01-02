@@ -103,6 +103,42 @@ final class J6FundingTakeoverTest extends TestCase
     }
 
     /** Detail zdroje v Grantech: převzato, jiná částka po změně podmínek a neaktuální posouzení po změně deníku. */
+    public function testConfirmedTakeoverReachesFinalDppoAndArchivedXmlOnlyOnce(): void
+    {
+        [$source] = $this->example(30000);
+        $this->grant($source, 60000);
+        self::assertSame(167000, $this->confirmed($this->plan([$source])));
+
+        $container = $this->property('container');
+        \MyInvoice\Tests\Support\NonprofitDppoAcceptanceFixture::accept($this->property('db'), $this->supplier, $this->actor, 'dppdp9');
+        $notes = $container->get(\MyInvoice\Service\Accounting\Reports\StatementNotesService::class);
+        foreach ($notes->build($this->supplier, $this->period)['sections'] as $section) {
+            $notes->saveSection($this->supplier, 2026, $section['key'], 'Synthetic reviewed disclosure', $this->actor);
+        }
+        $service = $container->get(\MyInvoice\Service\Tax\Return\TaxReturnService::class);
+        $read = $service->getReturn($this->supplier, 2026, 'po', $this->actor);
+        $draft = $service->saveInputs($this->supplier, 2026, 'po', [
+            'nonprofit' => ['reduction_kc' => 0, 'reduction_evidence' => 'Synthetic election'],
+        ], $read['return']['row_version'], $this->actor, partial: true);
+        $final = $service->finalize($this->supplier, 2026, 'po', $draft['return']['row_version'], $this->actor,
+            expectedNonprofitFilingProofHash: $draft['nonprofit_filing_proof_hash']);
+        self::assertSame(35070, (int) $final['computed']['tax']);
+
+        $built = $service->generateXml($this->supplier, 2026, 'po', $this->actor);
+        self::assertSame([], $built['business_errors']);
+        self::assertSame('passed', $built['validation_status']);
+        self::assertGreaterThan(0, $built['submission_id']);
+        $xml = new \DOMDocument();
+        self::assertTrue($xml->loadXML($built['xml']));
+        $rows = $xml->getElementsByTagName('VetaO')->item(0);
+        self::assertInstanceOf(\DOMElement::class, $rows);
+        self::assertSame('180000', $rows->getAttribute('kc_ii10_10'));
+        self::assertSame('47000', $rows->getAttribute('kc_ii50_40'));
+        self::assertSame('60000', $rows->getAttribute('kc_ii111_101'));
+        self::assertSame('167000', $rows->getAttribute('kc_ii200_200'));
+        self::assertSame('35070', $rows->getAttribute('kc_ii_340'));
+    }
+
     public function testSourceDetailShowsConfirmedTakeover(): void
     {
         [$source] = $this->example(30000);
@@ -205,6 +241,27 @@ final class J6FundingTakeoverTest extends TestCase
         $this->plan([$source, $lowered]);
         $this->confirmed($this->compute([$source, $lowered], ['pools' => [$lowered]]), ['pools' => [$lowered]]);
         foreach ([[$source, true], [$lowered, false]] as [$id, $exact]) self::assertSame(['same', $exact], array_values(array_intersect_key($this->work()->detail($this->supplier, $this->period, $id)['assessed'], ['state' => 1, 'exact' => 1])));
+    }
+
+    public function testMatchingTotalDoesNotHideAnAllocationBelowConfirmedUse(): void
+    {
+        [$first] = $this->post([['518', 10000]], $this->purchase());
+        [$second] = $this->post([['518', 10000]], $this->purchase());
+        $source = $this->source([], false);
+        $this->work()->allocate($this->supplier, $this->period, $source, [['line_id' => $first, 'amount_cents' => 1000000], ['line_id' => $second, 'amount_cents' => 1000000]], $this->actor);
+        $this->grant($source, 5000);
+        $plan = $this->plan([$source]);
+        $this->assertLinks([$first => 250000, $second => 250000], $plan);
+        $this->confirmed($plan);
+        $detail = fn (): array => $this->work()->detail($this->supplier, $this->period, $source);
+        $before = $detail();
+        self::assertSame('same', $before['assessed']['state']);
+        $allocation = array_column($before['allocations'], null, 'linked_line_id')[$first];
+        $this->work()->updateAllocation($this->supplier, $this->period, $allocation['id'], 10000, null, $allocation['row_version'], $this->actor);
+        $after = $detail();
+        self::assertSame(500000, $after['assessed']['expected_cents']);
+        self::assertSame('different', $after['assessed']['state']);
+        self::assertSame(250000, array_column($after['allocations'], 'assessed_cents', 'linked_line_id')[$first]);
     }
 
     /** Náklad, kterému dělení dalo nulu, rozdíl není; nově přidaný náklad se pozná i u krácené dotace. */
@@ -914,6 +971,7 @@ final class J6FundingTakeoverTest extends TestCase
     #[\PHPUnit\Framework\Attributes\TestWith(['journal', 'nonprofit_tax_draft_source_stale'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['module', 'nonprofit_tax_draft_source_stale'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['source', 'nonprofit_tax_funding_takeover_changed'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['same_amount', 'nonprofit_tax_funding_takeover_changed'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['choice', 'nonprofit_tax_funding_takeover_changed'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['draft', 'nonprofit_tax_draft_changed'])]
     public function testChangeAfterPlanIsRefused(string $change, string $code): void
@@ -926,6 +984,7 @@ final class J6FundingTakeoverTest extends TestCase
             'journal' => $this->post([['518', 100, 'A']]),
             'module' => $this->release($lines[2], 1000),
             'source' => $this->share($source, '50'),
+            'same_amount' => $this->share($source, '70'),
             'draft' => $this->patch('activities', [['activity_kind_id' => (string) $this->property('kind'), 'payload' => ['evidence' => 'Synthetic change']]]),
             'choice' => null,
         };

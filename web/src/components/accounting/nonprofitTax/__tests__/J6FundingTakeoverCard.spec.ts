@@ -77,6 +77,23 @@ describe('takeover of the drawdown into the draft', () => {
     expect(w.get(at('takeover-run')).attributes('disabled')).toBeUndefined()
   })
 
+  it.each(['conflict', 'revision'])('clears overwrite decisions after a %s but retains selected sources', async change => {
+    const w = await card(plan({ sources: [source({ links: [link({ state: 'higher', draft_cents: 1100000 })] })] }))
+    takeover.plan.mockResolvedValue(plan({ sources: [source({ links: [link({ state: 'higher', draft_cents: 1100000, choice: 'use' })] })] }))
+    await w.get(at('takeover-choice')).setValue('use')
+    await flushPromises()
+    expect(takeover.plan.mock.lastCall![3].choices.links).toEqual({ [KEY]: 'use' })
+    if (change === 'conflict') {
+      takeover.write.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_funding_takeover_changed' } } } })
+      await w.get(at('takeover-run')).trigger('click')
+      await flushPromises()
+      await w.get(at('takeover-plan')).trigger('click')
+    } else await w.setProps({ draft: { ...draft, revision_no: 5 } })
+    await flushPromises()
+    expect(takeover.plan.mock.lastCall![3]).toMatchObject({ sources: [5], choices: { links: {}, sources: {}, pools: [] } })
+    expect(takeover.plan.mock.lastCall![3].choices.links).toEqual({})
+  })
+
   it('lets a whole-source choice replace the choices of its rows', async () => {
     const w = await card(plan({ sources: [source({ links: [link({ state: 'higher', draft_cents: 1100000 })] })] }))
     await w.get(at('takeover-choice')).setValue('keep')
@@ -127,15 +144,17 @@ describe('takeover of the drawdown into the draft', () => {
     expect(w.emitted('failed')).toEqual([[error]])
   })
 
-  it('continues from the written revision when the draft could not be reloaded', async () => {
+  it('retries only the draft read after a successful write', async () => {
     const w = await card()
-    j6.getDraft.mockRejectedValue(new Error('Synthetic'))
+    j6.getDraft.mockRejectedValueOnce(new Error('Synthetic'))
     await w.get(at('takeover-run')).trigger('click')
     await flushPromises()
-    expect(w.emitted('failed')).toHaveLength(1)
-    await w.get(at('takeover-plan')).trigger('click')
+    expect(w.get(at('takeover-error')).text()).toContain(cs.nonprofitTaxJ6.takeover.savedReloadFailed)
+    await w.get(at('takeover-reload')).trigger('click')
     await flushPromises()
-    expect(takeover.plan.mock.lastCall![3].revision).toBe(5)
+    expect(takeover.write).toHaveBeenCalledTimes(1)
+    expect(j6.getDraft).toHaveBeenCalledTimes(2)
+    expect(w.emitted('changed')).toEqual([[{ draft: { ...draft, revision_no: 5 } }]])
   })
 
   it('reloads the preview for a new draft revision and ignores the older answer', async () => {

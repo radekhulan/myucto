@@ -630,8 +630,8 @@ final class FundingDimensionWorkTest extends TestCase
     /** A24: ukázková data se s použitou hodnotou neodeberou, období se zdrojem nejde smazat a klon nezná žádný nový sloupec bez pravidla. */
     public function testSampleDataPeriodDeletionAndCloneRules(): void
     {
-        $this->grant();
-        $this->pdo->prepare("INSERT INTO sample_data_entries(supplier_id, entity_type, entity_id) VALUES (?, 'dimension_value', ?)")->execute([$this->supplier, $this->values['A']]);
+        $this->grant(['A1']);
+        $this->pdo->prepare("INSERT INTO sample_data_entries(supplier_id, entity_type, entity_id) VALUES (?, 'dimension_value', ?)")->execute([$this->supplier, $this->values['A1']]);
         try {
             $this->c->get(SampleDimensionPurger::class)->purge($this->supplier);
             self::fail('Hodnotu použitou v podmínce zdroje nejde odebrat s ukázkovými daty.');

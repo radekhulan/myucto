@@ -58,7 +58,9 @@ final class FundingWorkCosts
         $least = 1;
         foreach ($items as $item) if ($item['claimed_cents'] > 0) $least = min($least, $item['counted_cents'] / $item['claimed_cents']);
         $same = array_sum($used) === $expected && $extra === []
-            && !array_any($valid, static fn(int $cents, string $key): bool => $exact ? $costs[$key] !== $cents : ($cents <= 0 ? $costs[$key] > 0 : $costs[$key] === 0 && !$lowered && $cents * $least * $expected >= $total));
+            && !array_any($valid, static fn(int $cents, string $key): bool => $exact ? $costs[$key] !== $cents : (
+                $costs[$key] > max(0, $cents) || ($cents > 0 && $costs[$key] === 0 && !$lowered && $cents * $least * $expected >= $total)
+            ));
         return ['same' => $same, 'exact' => $exact, 'costs' => $costs, 'extra' => ['count' => count($extra), 'cents' => array_sum($extra), 'rows' => $same ? [] : $this->described($supplier, $extra)]];
     }
 

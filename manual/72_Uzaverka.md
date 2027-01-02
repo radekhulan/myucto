@@ -1293,7 +1293,7 @@ V záložce **Použití prostředků** zvolte u uložené vazby **Upravit**. Mů
 
 1. Vyberte zdroje, najednou nejvýše 50, a zvolte **Zobrazit náhled**. U každého zdroje uvidíte částku, náklady a případně důvod, proč převzít nejde.
 2. Vyřešte, co náhled žádá. Zdroj s náklady z dimenzí nebo s položkami rozpočtu se převezme celý, nebo vůbec. U zdroje s ručně přiřazenými náklady se vynechají jen vazby, které nejsou v pořádku; je-li jich dohromady víc, než kolik jste přijali, rozdělí se přijatá částka poměrně.
-3. Zvolte **Převzít do konceptu**. Všechny vybrané zdroje se zapíšou najednou.
+3. Zvolte **Převzít do konceptu**. Všechny převzatelné zdroje se zapíšou najednou. U zdrojů označených **Nelze převzít** zůstane původní stav. Pokud se po uložení nepodaří otevřít aktualizovaný koncept, zvolte **Načíst koncept**. Tím se zápis neopakuje.
 
 Titul výnosu, uznatelnost nákladů ani uznatelnou část čerpání převzetí nerozhodne, ty zadáváte vy. Je-li náklad uznatelný jen zčásti, náhled řekne, v jakém rozmezí má uznatelná část čerpání být.
 

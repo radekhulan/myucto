@@ -36,8 +36,7 @@ const loading = ref(false)
 const running = ref(false)
 const root = useTemplateRef<HTMLElement>('root')
 let ticket = 0
-/** Revize po zápisu: platí, i když se koncept po něm nepodařilo načíst. */
-let written = 0
+const written = ref(false)
 /** Komu řádek patří, i když ho server u zastaveného zdroje už nevrátí. */
 const owners = new Map<string, number>()
 let gone = false
@@ -45,12 +44,12 @@ let gone = false
 const amount = (cents: number | null | undefined) => money(locale.value, cents)
 const undecided = (link: TakeoverLink) => link.choice === null && (link.state === 'higher' || link.state === 'gone')
 const openChoices = computed(() => plan.value?.sources.reduce((sum, source) => sum + source.links.filter(undecided).length, 0) ?? 0)
-const locked = computed(() => loading.value || running.value || !props.editable)
+const locked = computed(() => loading.value || running.value || written.value || !props.editable)
 const changes = computed(() => plan.value ? plan.value.pools.length + plan.value.sources.reduce((sum, source) => sum + source.links.filter(link => link.final_cents !== link.draft_cents).length, 0) : 0)
 const rows = (source: TakeoverSource) => source.links.slice(0, shown.value[source.id] ?? PAGE)
 const costLabel = (key: string) => fundingLineLabel(t, key.split('|').pop() ?? '', plan.value?.entries)
 const choosable = (source: TakeoverSource) => source.links.some(link => link.state !== 'new' && link.state !== 'same')
-const allChosen = computed(() => !!sources.value?.length && selected.value.length === Math.min(sources.value.length, MAX_SOURCES))
+const allChosen = computed(() => !!sources.value?.length && sources.value.slice(0, MAX_SOURCES).every(s => selected.value.includes(s.id)))
 
 /** Důvod z Grantů má text v Grantech, ostatní tady. */
 function reasonText(reason: TakeoverReason): string {
@@ -91,8 +90,9 @@ onBeforeUnmount(() => {
 })
 function toggleAll() { selected.value = allChosen.value ? [] : (sources.value ?? []).slice(0, MAX_SOURCES).map(source => source.id) }
 
-const body = () => ({ revision: Math.max(props.draft.revision_no, written), sources: [...selected.value].sort((a, b) => a - b), choices: { links: { ...choices.value.links }, sources: { ...choices.value.sources }, pools: [...choices.value.pools] } })
+const body = () => ({ revision: props.draft.revision_no, sources: [...selected.value].sort((a, b) => a - b), choices: { links: { ...choices.value.links }, sources: { ...choices.value.sources }, pools: [...choices.value.pools] } })
 async function load() {
+  if (written.value) return
   const current = ++ticket
   loading.value = true
   failure.value = null
@@ -103,6 +103,7 @@ async function load() {
     for (const source of result.sources) for (const link of source.links) owners.set(link.key, source.id)
   } catch (value) {
     if (current !== ticket) return
+    resetChoices()
     failure.value = value
     plan.value = null
     emit('failed', value)
@@ -135,24 +136,38 @@ function join(source: TakeoverSource, on: boolean) {
   void load()
 }
 /** Jiný výběr zdrojů nebo jiná revize konceptu: náhled už neplatí. */
-watch(selected, () => { ticket++; loading.value = false; plan.value = null; choices.value = { links: {}, sources: {}, pools: [] }; shown.value = {} }, { deep: true })
-watch(() => props.draft.revision_no, () => { if (!running.value && selected.value.length && (plan.value || loading.value || failure.value)) void load() })
+function resetChoices() {
+  choices.value = { links: {}, sources: {}, pools: [] }
+  shown.value = {}
+  owners.clear()
+}
+watch(selected, () => { ticket++; loading.value = false; plan.value = null; resetChoices() }, { deep: true })
+watch(() => props.draft.revision_no, () => {
+  resetChoices()
+  if (!running.value && selected.value.length && (plan.value || loading.value || failure.value)) void load()
+})
 
 async function run() {
-  if (!plan.value || running.value || props.busy || !props.editable || openChoices.value || !changes.value) return
+  if (running.value || props.busy) return
+  const preview = plan.value
+  if (!written.value && (!preview || !props.editable || loading.value || openChoices.value || !changes.value)) return
   running.value = true
   failure.value = null
   emit('busy', true)
   const { supplierId, periodId, draft } = props
   try {
-    written = (await nonprofitTaxFundingTakeoverApi.write(supplierId, periodId, draft.id, { ...body(), revision: plan.value.revision, hash: plan.value.hash })).revision
+    if (!written.value && preview) {
+      await nonprofitTaxFundingTakeoverApi.write(supplierId, periodId, draft.id, { ...body(), revision: preview.revision, hash: preview.hash })
+      written.value = true
+      plan.value = null
+    }
     const envelope = await nonprofitTaxJ6Api.getDraft(supplierId, periodId, draft.id)
     if (gone) return
     toast.success(t('nonprofitTaxJ6.takeover.done'))
     emit('changed', envelope)
     emit('close')
   } catch (value) {
-    // Zápis nic neprovedl, nebo se nepodařilo načíst koncept: náhled znovu, důvod zůstane vidět.
+    resetChoices()
     failure.value = value
     plan.value = null
     emit('failed', value)
@@ -175,13 +190,13 @@ async function run() {
     <EmptyState v-else-if="sources && !sources.length" data-test="takeover-empty" icon="inbox" :title="t('nonprofitTaxJ6.takeover.noSources')" :message="t('nonprofitTaxJ6.takeover.noSourcesHint')" dense />
     <fieldset v-else-if="sources" class="space-y-2" :disabled="locked">
       <legend class="font-medium">{{ t('nonprofitTaxJ6.takeover.choose') }}</legend>
-      <label v-if="sources.length > 1" class="flex items-center gap-2"><input type="checkbox" data-test="takeover-all" :checked="allChosen" @change="toggleAll" />{{ t('nonprofitTaxJ6.takeover.all') }}</label>
+      <label v-if="sources.length > 1" class="flex items-center gap-2"><input type="checkbox" data-test="takeover-all" :checked="allChosen" @change="toggleAll" />{{ sources.length > MAX_SOURCES ? t('nonprofitTaxJ6.takeover.first', { count: MAX_SOURCES }) : t('nonprofitTaxJ6.takeover.all') }}</label>
       <label v-for="source in sources" :key="source.id" class="flex items-start gap-2"><input v-model="selected" type="checkbox" class="mt-0.5" :value="source.id" :data-source="source.id" :disabled="!selected.includes(source.id) && selected.length >= MAX_SOURCES" />
         <span class="min-w-0 break-words">{{ source.title }}<span class="text-neutral-600"> · {{ source.provider_label }}<template v-if="source.contract_ref"> · {{ source.contract_ref }}</template></span></span></label>
       <p v-if="sources.length > MAX_SOURCES" class="text-xs text-neutral-600">{{ t('nonprofitTaxJ6.takeover.limit', { count: MAX_SOURCES }) }}</p>
     </fieldset>
 
-    <p v-if="failure" role="alert" data-test="takeover-error" class="text-danger-700">{{ periodErrorMessage(t, te, failure) }}</p>
+    <p v-if="failure" role="alert" data-test="takeover-error" class="text-danger-700">{{ written ? t('nonprofitTaxJ6.takeover.savedReloadFailed') : periodErrorMessage(t, te, failure) }}</p>
     <p v-if="loading" role="status" class="text-neutral-600">{{ t('nonprofitTaxJ6.takeover.counting') }}</p>
 
     <template v-if="plan">
@@ -254,7 +269,10 @@ async function run() {
     </template>
 
     <div class="flex flex-wrap gap-2">
-      <button v-if="plan" type="button" data-test="takeover-run" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!editable || busy || running || loading || !!openChoices || !changes" @click="run">
+      <button v-if="written" type="button" data-test="takeover-reload" :class="btnOutline('primary')" :disabled="busy || running" @click="run">
+        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitTaxJ6.takeover.reloadDraft') }}
+      </button>
+      <button v-else-if="plan" type="button" data-test="takeover-run" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!editable || busy || running || loading || !!openChoices || !changes" @click="run">
         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.takeover.run') }}
       </button>
       <button v-else-if="sources?.length" type="button" data-test="takeover-plan" class="whitespace-nowrap" :class="btnFilled('primary')" :disabled="!editable || busy || loading || !selected.length" @click="load">

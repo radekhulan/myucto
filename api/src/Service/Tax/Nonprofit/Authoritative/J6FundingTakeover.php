@@ -172,7 +172,7 @@ final readonly class J6FundingTakeover
         $plans = [];
         foreach ($sources as $id => $source) {
             $totals = $source['totals']['dimension'] ?? $source['totals']['eligible'] ?? null;
-            $plans[$id] = ['id' => $id, 'title' => $source['title'], 'contract_ref' => $source['contract_ref'], 'whole' => $totals !== null,
+            $plans[$id] = ['id' => $id, 'row_version' => $source['row_version'], 'title' => $source['title'], 'contract_ref' => $source['contract_ref'], 'whole' => $totals !== null,
                 'received_cents' => $source['totals']['received_cents'], 'eligible_cents' => $totals['eligible_cents'] ?? null, 'cents' => 0, 'anchor' => null,
                 'blocks' => array_values(array_map(static fn (array $reason): array => ['reason' => 'work', 'code' => $reason['code'], 'cents' => $reason['cents']],
                     array_filter($totals['reasons'] ?? [], static fn (array $reason): bool => $reason['class'] === 'blokuje'))),
