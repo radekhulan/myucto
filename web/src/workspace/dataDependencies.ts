@@ -164,6 +164,8 @@ const ROUTE_RULES: readonly RouteRule[] = [
   [/^tax-evidence(?:\/|$)/, ['settings'], 'manual'],
   [/^(?:stats|purchase-stats|group-stats|dimension-stats)$/, REPORT_READ],
   [/^reports\/(?:dph-book|vat-by-dimension|cnb-rate-audit|invoice-series-completeness)$/, REPORT_READ],
+  // Evidence úpravy odpočtu (§ 78a) vyhledává karty majetku.
+  [/^reports\/vat-corrections$/, [...REPORT_READ, 'assets'], 'manual'],
   [/^reports(?:\/|$)/, REPORT_READ, 'manual'],
   [/^tax$/, REPORT_READ],
   [/^stock\/reports$/, ['stock', 'tax']],
