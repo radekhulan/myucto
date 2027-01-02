@@ -21,30 +21,28 @@ final readonly class J6JournalCostOrigins implements J6CostOrigins
 
     public function of(array $lineIds): array
     {
-        return $this->read($lineIds, static fn (CostCorrections $corrections, int $line): array => ['document' => $corrections->of($line)['group'],
-            'linked' => $corrections->linked($line), 'earlier' => $corrections->earlier($line), 'offset' => $corrections->offset($line)]);
+        return $this->read($lineIds, static function (CostCorrections $corrections) use ($lineIds): array {
+            $out = [];
+            foreach ($lineIds as $line) {
+                $out[$line] = ['document' => $corrections->of($line)['group'], 'linked' => $corrections->linked($line),
+                    'earlier' => $corrections->earlier($line), 'offset' => $corrections->offset($line)];
+            }
+
+            return $out;
+        });
     }
 
-    public function costs(array $lineIds): array
+    public function misplaced(array $lineIds): array
     {
-        return $this->read($lineIds, static fn (CostCorrections $corrections, int $line): array => $corrections->documentCosts($line));
+        return $this->read($lineIds, static fn (CostCorrections $corrections): array => $corrections->misplaced($lineIds));
     }
 
-    /**
-     * @template T
-     * @param list<int> $lineIds
-     * @param callable(CostCorrections,int):T $fact
-     * @return array<int,T>
-     */
-    private function read(array $lineIds, callable $fact): array
+    /** @param list<int> $lineIds @param callable(CostCorrections):array $facts */
+    private function read(array $lineIds, callable $facts): array
     {
         if ($lineIds === []) return [];
         try {
-            $corrections = CostCorrections::forLines($this->db, $this->supplier, $lineIds, $this->period, $this->lock);
-            $out = [];
-            foreach ($lineIds as $line) $out[$line] = $fact($corrections, $line);
-
-            return $out;
+            return $facts(CostCorrections::forLines($this->db, $this->supplier, $lineIds, $this->period, $this->lock));
         } catch (JointAllocationException $e) {
             throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed', $e->getMessage(), 409, previous: $e);
         } catch (PostingException $e) {

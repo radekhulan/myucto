@@ -163,7 +163,7 @@ final class ErrorCatalogTest extends TestCase
             'Náklad je na dobropisu bez vazby na fakturu. Stornujte jeho zaúčtování, doplňte původní fakturu a zaúčtujte ho znovu.',
             'Faktura nákladu má dobropis, který není zaúčtovaný na nákladový účet, takže ho nejde dát do fondu nákladů. Financovat ji nejde, dokud dobropis nebude zaúčtovaný do nákladů.',
             'Financovat jde jen náklad z přijaté faktury nebo účtenky. Tento náklad je zaúčtovaný z jiného druhu dokladu, nebo jeho doklad už neexistuje.',
-            'Na fakturu nebo zápis tohoto nákladu je čerpáno víc, než z nich po dobropisech a stornech zbývá. Do čerpání se počítají všechny jejich nákladové řádky, všechny fondy nákladů i krytí z jiných modulů. Snižte čerpání.',
+            'Na fakturu nebo zápis tohoto nákladu je čerpáno víc, než z nich po dobropisech a stornech zbývá. Do čerpání se počítají všechny jejich nákladové řádky, všechny fondy nákladů i krytí z jiných modulů. Snižte čerpání, nebo krytí tam, kde vzniklo.',
             'Náklad je ke konci období stornovaný, takže na něj čerpat nejde. Financování přesuňte na nový zápis nákladu, nebo ho zrušte.',
             'Dobropis nebo storno nákladu má řádky ve více činnostech a jeden fond nákladů smí mít jen jednu. Takový náklad financovat nejde, financování na něj zrušte.',
             'Faktura nákladu je rozdělená společnou alokací do více činností, její dobropis ale ne stejně. Rozdělte dobropis společnou alokací podle stejného klíče jako fakturu a jeho cílové řádky přidejte do fondů nákladů ke stejným činnostem.',
@@ -171,7 +171,7 @@ final class ErrorCatalogTest extends TestCase
             'Na tutéž fakturu nebo zápis čerpá i potvrzené posouzení pozdějšího období a dohromady je to víc, než z nich po opravách zbývá. Snižte čerpání, nebo nejdřív odvolejte pozdější posouzení.',
             'Náklad je na dobropisu k faktuře, která v tomto období nemá nákladový řádek, takže k němu do fondu nákladů není co přidat. Financování na něj zrušte.',
             'Řetěz storen nákladu je v deníku zacyklený. Opravte vazby storen v účetnictví.',
-            'Součet potvrzeného financování převyšuje skutečný náklad po opravách a přímém krytí.',
+            'Součet potvrzeného financování převyšuje skutečný náklad po opravách a přímém krytí. Snižte čerpání, nebo krytí tam, kde vzniklo.',
             'Dříve potvrzené financování nákladu vyžaduje nové posouzení účetních podkladů.',
             'Nativní výsledovka 504 neobsahuje řádek 62 výsledku hospodaření před zdaněním.',
             'Posouzení J6 je ruční (doložená metoda mimo ověřenou metodiku); DPPO 504 ho nepřevezme, ani když postavení odpovídá právnímu profilu.'];

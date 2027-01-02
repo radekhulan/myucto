@@ -19,10 +19,10 @@ interface J6CostOrigins
     public function of(array $lineIds): array;
 
     /**
-     * Náklady posuzovaného období, ke kterým navázaná oprava může patřit ({@see \MyInvoice\Service\Accounting\Funding\CostCorrections::documentCosts()}).
+     * Navázané opravy v činnosti, ve které jejich doklad nemá dost vlastního nákladu ({@see \MyInvoice\Service\Accounting\Funding\CostCorrections::misplaced()}).
      *
      * @param list<int> $lineIds
-     * @return array<int,list<int>> oprava => řádky nákladů
+     * @return list<int>
      */
-    public function costs(array $lineIds): array;
+    public function misplaced(array $lineIds): array;
 }

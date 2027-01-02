@@ -254,13 +254,15 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $this->account('648', 'revenue');
         [$second, $third] = [$this->activityKind('ACT2'), $this->activityKind('ACT3')];
         $invoice = $this->purchase();
-        $old = $this->post('518', '100.00');
+        if ($case === 'rest30earlier') $this->property('container')->get(AccountingPeriodRepository::class)->create($this->supplier, 2025, '2024-07-01', '2025-06-30');
+        $old = $this->post('518', '100.00', $case === 'rest30earlier' ? '2025-06-01' : '2025-08-01');
         $this->pdo->prepare('UPDATE journal_entry_line_dimensions SET dimension_value_id=? WHERE line_id=? AND dimension_value_id=?')->execute([$second, $old, $this->property('kind')]);
         $this->adopt($invoice, $old);
         $own = [];
+        if (str_starts_with($case, 'rest')) $this->adopt($invoice, $this->postLines([['518', $case === 'rest29' ? '29.99' : '30.00', ['kind' => $second]]])[0]);
         if ($case === 'allocated') $this->allocate($old, '2025-09-01', $third);
         elseif ($case !== 'untouched') $own[] = $this->reverse($old, '2025-08-01', $case === 'storno' ? 'exempt' : null);
-        if ($case !== 'storno') $own = [$this->postLines([['518', '-30.00', ['kind' => $second]]], source: $this->purchase($invoice))[0]];
+        if ($case !== 'storno') $own = [...$case === 'rest30earlier' ? $own : [], $this->postLines([['518', '-30.00', ['kind' => $second]]], source: $this->purchase($invoice))[0]];
         [$covered] = $this->postLines([['518', '100.00'], ['648', '20.00']]);
         $this->adopt($invoice, $covered);
         $cost = $this->post('518', '100.00');
@@ -274,10 +276,13 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         yield 'řádek v činnosti dobropisu platí' => ['untouched', null];
         yield 'řádek stornovaný a zaúčtovaný jinde' => ['reversed', self::NOT_POOLED];
         yield 'řádek převzatý společnou alokací' => ['allocated', self::NOT_POOLED];
+        yield 'zbylý náklad na dobropis stačí' => ['rest30', null];
+        yield 'loňský zápis stornovaný letos zbylý náklad nesnižuje' => ['rest30earlier', null];
+        yield 'zbylý náklad je menší než dobropis' => ['rest29', self::NOT_POOLED];
         yield 'storno patří k řádku, který ruší' => ['storno', null];
     }
 
-    /** Náklad krytý už v zápisu nad částku po dobropisu: společný fond odmítne a řekne, že posouzením to opravit nejde. */
+    /** Náklad krytý už v zápisu nad částku po dobropisu: fond odmítne i s cizím nákladem a pošle tam, kde krytí vzniklo. */
     public function testDirectCoverageAboveCorrectedCostPointsToItsOrigin(): void
     {
         $this->account('648', 'revenue');
@@ -285,9 +290,12 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $credit = $this->post('518', '-30.00', source: $this->purchase($invoice));
         [$covered] = $this->postLines([['518', '100.00'], ['648', '100.00']], source: $invoice);
         $cost = $this->post('518', '100.00');
-        $outcome = $this->confirm([$cost => 10000], [[$covered, $credit]]);
-        $this->assertOutcome('nonprofit_funding_cost_overcovered', $outcome);
-        self::assertStringContainsString('snižte proto krytí tam, kde vzniklo', $outcome[1]['error']['message']);
+        $foreign = $this->post('518', '100.00');
+        foreach ([[$covered, $credit], [$covered, $credit, $foreign]] as $pool) {
+            $outcome = $this->confirm([$cost => 10000], [$pool]);
+            $this->assertOutcome('nonprofit_funding_cost_overcovered', $outcome);
+            self::assertStringContainsString('nebo krytí tam, kde vzniklo', $outcome[1]['error']['message']);
+        }
     }
 
     /** Seznam se prochází před potvrzením, proto ho náhled nezkracuje. Řádky téhož zápisu doklad rozliší číslem řádku. */

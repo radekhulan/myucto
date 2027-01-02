@@ -182,11 +182,7 @@ final class J6FundingCapacity
                     if(bccomp($rowUse,(string)$cost['amount_cents'],0)>0)$this->overcovered();
                     $total=bcadd($total,$rowUse,0);
                 }
-                if(bccomp($total,(string)max(0,$net),0)>0){
-                    // Bez čerpání v posouzení ho nemá co snížit: převyšuje krytí, které vzniklo jinde.
-                    if(array_intersect_key($byCost,array_flip($pool['members']))===[])throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Krytí nákladu v zápisu, v modulu fondů nebo v jiné evidenci převyšuje to, co z něj po dobropisech a stornech zbývá. Posouzení na něj nečerpá, snižte proto krytí tam, kde vzniklo.',422,null,$pool['members'][0]);
-                    $this->overcovered();
-                }
+                if(bccomp($total,(string)max(0,$net),0)>0)$this->overcovered();
             }
             $this->assertSeparateCorrections($supplier,$period,$facts);
             // Cizí náklad ve fondu nezvyšuje, kolik jde čerpat na opravenou fakturu: strop platí na všechny její řádky ze všech fondů a modulů.
@@ -198,7 +194,7 @@ final class J6FundingCapacity
                     $total=self::covered($limit,$claim);
                     // Bez letošního krytí (první strop) není co snížit, dřívější čerpání vypořádá přiznání roku opravy.
                     if(bccomp($total,'0',0)===0)break;
-                    if(bccomp($total,(string)$limit['net_cents'],0)>0)throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Na fakturu nebo zápis tohoto nákladu je čerpáno víc, než z nich po dobropisech a stornech zbývá. Do čerpání se počítají všechny jejich nákladové řádky, všechny fondy nákladů i krytí z jiných modulů. Snižte čerpání.',422,null,$id);
+                    if(bccomp($total,(string)$limit['net_cents'],0)>0)throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Na fakturu nebo zápis tohoto nákladu je čerpáno víc, než z nich po dobropisech a stornech zbývá. Do čerpání se počítají všechny jejich nákladové řádky, všechny fondy nákladů i krytí z jiných modulů. Snižte čerpání, nebo krytí tam, kde vzniklo.',422,null,$id);
                 }
                 if(isset($funded[$group]))foreach($corrections->laterLimits($group) as $limit){
                     if(bccomp(self::covered($limit,$claim),(string)$limit['net_cents'],0)<=0)continue;
@@ -300,32 +296,19 @@ final class J6FundingCapacity
         $covered=(new CostCoverage($this->db))->outsideAssessment($supplier,array_values($costs),$direct);
         try{$capital=(new CapitalCapacity($this->db))->costAmounts($supplier);}catch(CapitalException $e){throw new NonprofitTaxAssessmentException($e->errorCode,$e->getMessage(),$e->httpStatus,previous:$e);}
         foreach($capital as $cost=>$cents)if(isset($costs[$cost]))$covered[$cost]=($covered[$cost]??0)+$cents;
-        // Náklady, ke kterým oprava může patřit: stornovaný ani společnou alokací převzatý řádek dokladu mezi nimi není.
-        $belongs=[];
-        foreach($separate as [,$own])foreach($own as $line)$belongs[$line]=$corrections->documentCosts($line);
-        $activities=$this->activityKinds($supplier,[...array_values($costs),...$lines,...array_merge(...array_values($belongs))]);
-        $kinds=array_map(static fn(array $lines):array=>array_fill_keys(array_map(static fn(int $line):int=>$activities[$line]??0,$lines),true),$belongs);
+        if(array_filter($covered,static fn(int $cents):bool=>$cents>0)===[])return;
+        $activities=CostCorrections::activityKinds($this->db,$supplier,[...array_values($costs),...$lines]);
+        $misplaced=array_fill_keys($corrections->misplaced(array_merge(...array_column($separate,1))),true);
         foreach($separate as [$originals,$own]){
             foreach($originals as $cost){
                 if(($covered[$cost]??0)<=0)continue;
-                // Oprava v jiné činnosti, ve které má doklad vlastní náklad, patří k němu.
-                $missing=array_values(array_filter($own,static fn(int $line):bool=>($activities[$line]??0)===($activities[$cost]??0)||!isset($kinds[$line][$activities[$line]??0])));
+                // Oprava v jiné činnosti patří k nákladu dokladu v ní, pokud na ni stačí.
+                $missing=array_values(array_filter($own,static fn(int $line):bool=>($activities[$line]??0)===($activities[$cost]??0)||isset($misplaced[$line])));
                 if($missing!==[])$this->missingCorrection($supplier,'line:'.$cost,$missing,$corrections->fullyAllocated($cost),null);
             }
         }
     }
 
-    /** Druh činnosti řádků deníku. @param list<int> $lines @return array<int,int> */
-    private function activityKinds(int $supplier,array $lines):array
-    {
-        $out=[];
-        foreach(array_chunk(array_values(array_unique($lines)),500) as $ids){
-            $q=$this->db->pdo()->prepare("SELECT d.line_id,d.dimension_value_id FROM journal_entry_line_dimensions d JOIN dimension_types t ON t.id=d.dimension_type_id AND t.system_key='activity_kind' WHERE t.supplier_id=? AND d.line_id IN (".implode(',',array_fill(0,count($ids),'?')).")");
-            $q->execute([$supplier,...$ids]);
-            foreach($q->fetchAll(\PDO::FETCH_KEY_PAIR) as $line=>$kind)$out[(int)$line]=(int)$kind;
-        }
-        return $out;
-    }
     /**
      * Řádky opravy, které ve fondu nákladu chybí. Hláška poradí jen to, co jde udělat: řádek jiné činnosti
      * do téhož fondu nepatří, u rozdělené faktury ho ale do činností rozdělí stejná alokace dobropisu.
@@ -339,7 +322,7 @@ final class J6FundingCapacity
     private function missingCorrection(int $supplier,string $cost,array $missing,bool $allocated,?callable $funded):void
     {
         $lines=[(int)substr($cost,strlen('line:')),...$missing];
-        $split=count(array_unique($this->activityKinds($supplier,$lines)))>1;
+        $split=count(array_unique(CostCorrections::activityKinds($this->db,$supplier,$lines)))>1;
         if($split&&!$allocated&&$funded!==null&&!$funded())return;
         throw new NonprofitTaxAssessmentException('nonprofit_tax_funding_native_credit_note',match(true){
             $split&&$allocated=>'Faktura nákladu je rozdělená společnou alokací do více činností, její dobropis ale ne stejně. Rozdělte dobropis společnou alokací podle stejného klíče jako fakturu a jeho cílové řádky přidejte do fondů nákladů ke stejným činnostem.',
@@ -482,6 +465,6 @@ final class J6FundingCapacity
             if($row['ruleset']!==NonprofitTaxRules::VERSION||NonprofitTaxRules::hash($input)!==$row['input_hash']||($row['snapshot']['input_hash']??null)!==$row['input_hash']||NonprofitTaxRules::hash($request)!==$row['request_hash']||NonprofitTaxRules::hash(NonprofitTaxCalculator::forConnection($this->db)->calculate($row['snapshot'],$row['assessment']))!==NonprofitTaxRules::hash($row['result']))self::changed();
         });
     }
-    private function overcovered():never{throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Součet potvrzeného financování převyšuje skutečný náklad po opravách a přímém krytí.',422);}
+    private function overcovered():never{throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Součet potvrzeného financování převyšuje skutečný náklad po opravách a přímém krytí. Snižte čerpání, nebo krytí tam, kde vzniklo.',422);}
     private static function changed():never{throw new NonprofitTaxAssessmentException('nonprofit_tax_funding_changed','Dříve potvrzené financování nákladu vyžaduje nové posouzení účetních podkladů.',409);}
 }

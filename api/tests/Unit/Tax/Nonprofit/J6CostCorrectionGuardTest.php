@@ -58,7 +58,7 @@ final class J6CostCorrectionGuardTest extends TestCase
             'zdaněné čerpání náklad nekrátí' => [$partial, [[1, 40000, 'taxed']], [], true],
             'čerpání stornované' => [$partial, [[1, 40000, 'exempt'], [1, -40000, 'exempt']], [], true],
             'zčásti uznatelný, oprava téhož dokladu v jiné činnosti' => [[8 => [-50000, -30000, 'cost', 2]] + $partial, $exempt, [1 => $cost(1), 8 => $of('hrazený')], false],
-            'oprava téhož dokladu v činnosti, kde má vlastní náklad' => [[2 => [70000, 70000, 'cost', 2], 8 => [-50000, -30000, 'cost', 2]] + $partial, $exempt, [1 => $cost(1), 8 => ['costs' => [1, 2]] + $of('hrazený')], true],
+            'oprava téhož dokladu v činnosti, kde má vlastní náklad' => [[2 => [70000, 70000, 'cost', 2], 8 => [-50000, -30000, 'cost', 2]] + $partial, $exempt, [1 => $cost(1), 8 => ['misplaced' => false] + $of('hrazený')], true],
             'storno dřívějšího zápisu téhož dokladu' => [$partial, $exempt, [1 => $cost(1), 8 => ['earlier' => true] + $of('hrazený')], true],
             'oprava jiné činnosti' => [[8 => [-50000, -30000, 'cost', 2]] + $partial, $exempt, [], true],
         ] as $name => [$costs, $releases, $origins, $passes]) {
@@ -277,9 +277,9 @@ final class J6CostCorrectionGuardTest extends TestCase
                 return $out;
             }
 
-            public function costs(array $lineIds): array
+            public function misplaced(array $lineIds): array
             {
-                return array_combine($lineIds, array_map(fn (int $line): array => $this->origins[$line]['costs'] ?? [], $lineIds));
+                return array_values(array_filter($lineIds, fn (int $line): bool => $this->origins[$line]['misplaced'] ?? true));
             }
         };
         try {

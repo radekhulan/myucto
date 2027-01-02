@@ -521,25 +521,51 @@ final class CostCorrections
     }
 
     /**
-     * Náklady posuzovaného období, ke kterým oprava může patřit: u storna řádky zápisu, který ruší, u dobropisu náklady dokladu platné ke konci
-     * období. Stornovaný řádek dokladu dobropis nesnižuje a řádek převzatý společnou alokací zastupují její cíle.
+     * Opravy v činnosti, ve které jejich doklad nemá dost vlastního nákladu: jeho řádky této činnosti dávají za posuzované období záporný součet.
+     * Oprava pak aspoň zčásti patří k nákladu dokladu v jiné činnosti. Stornovaný náklad a náklad převzatý společnou alokací se v součtu vyruší samy.
+     * Řádky zápisu z dřívějšího období součet nesnižují, opravují náklad onoho roku (stejně jako v {@see limits()}).
      *
+     * @param list<int> $lines navázané opravy
      * @return list<int>
      */
-    public function documentCosts(int $line): array
+    public function misplaced(array $lines): array
     {
-        $source = $this->sourceOf[$line] ?? $line;
-        if (!isset($this->lines[$line], $this->lines[$source])) return [];
-        ['entry_id' => $entry, 'pair_no' => $pair] = $this->lines[$source];
-        $reversed = $this->corrected($source);
-        $until = $this->period['ends_on'];
-        $costs = $reversed !== null
-            ? $this->costLines([$reversed], isset($this->reverses[$entry]) ? null : $this->mirrors[$entry][$pair ?? 0][1])
-            : array_filter($this->costLines(array_filter($this->groups[$this->groupOf[$entry]], fn (int $id): bool => !isset($this->noteOf[$id]))),
-                fn (int $id): bool => $this->valid($id, $until));
-        $costs = array_filter($costs, fn (int $id): bool => $this->current($id) && $this->lines[$id]['cost_cents'] > 0);
+        $groups = [];
+        foreach ($lines as $line) if (($group = $this->of($line)['group']) !== null) $groups[$group][] = $line;
+        $rows = [];
+        foreach (array_keys($groups) as $group) {
+            $rows[$group] = array_values(array_filter(array_unique($this->groupLines($group)),
+                fn (int $id): bool => $this->current($id) && self::cost($this->lines[$id]) && !$this->moved($id)));
+        }
+        $kinds = self::activityKinds($this->db, $this->supplier, array_merge($lines, ...array_values($rows)));
+        $out = [];
+        foreach ($groups as $group => $own) {
+            $net = $earlier = [];
+            foreach ($rows[$group] as $id) {
+                $kind = $kinds[$id] ?? 0;
+                $root = $this->root($id);
+                if ($this->inPeriod($root)) $net[$kind] = ($net[$kind] ?? 0) + $this->lines[$id]['cost_cents'];
+                else $earlier[$root][$kind] = ($earlier[$root][$kind] ?? 0) + $this->lines[$id]['cost_cents'];
+            }
+            foreach ($earlier as $sums) foreach ($sums as $kind => $cents) $net[$kind] = ($net[$kind] ?? 0) + max(0, $cents);
+            foreach ($own as $line) if (($net[$kinds[$line] ?? 0] ?? 0) < 0) $out[] = $line;
+        }
 
-        return array_values(array_filter($this->allocatedTo(array_values($costs), $line, $until), $this->current(...)));
+        return $out;
+    }
+
+    /** Druh činnosti řádků deníku. @param list<int> $lines @return array<int,int> */
+    public static function activityKinds(Connection $db, int $supplier, array $lines): array
+    {
+        $out = [];
+        foreach (array_chunk(array_values(array_unique($lines)), self::BATCH) as $ids) {
+            $stmt = $db->pdo()->prepare("SELECT d.line_id,d.dimension_value_id FROM journal_entry_line_dimensions d
+                JOIN dimension_types t ON t.id=d.dimension_type_id AND t.system_key='activity_kind' WHERE t.supplier_id=? AND d.line_id IN (" . self::marks($ids) . ')');
+            $stmt->execute([$supplier, ...$ids]);
+            foreach ($stmt->fetchAll(PDO::FETCH_KEY_PAIR) as $line => $kind) $out[(int) $line] = (int) $kind;
+        }
+
+        return $out;
     }
 
     /** Kompenzace rozděleného nákladu: jen vyrovnává svůj zdrojový řádek, náklad přešel na cíle alokace. */
