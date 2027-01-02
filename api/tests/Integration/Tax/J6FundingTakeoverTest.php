@@ -141,6 +141,23 @@ final class J6FundingTakeoverTest extends TestCase
             array_map(static fn (array $row): array => [$row['line_id'], $row['account_code'], $row['cents']], $after['assessed']['extra']['rows'])]);
     }
 
+    /** Obrazovka otevírá detail bez nákladů z dimenzí a podruhé ho čte jen u zdroje, který je má. Zdroj s vazbami musí srovnání dostat hned. */
+    public function testQuickDetailComparesManualSource(): void
+    {
+        [$cost] = $this->post([['518', 6000]], $this->purchase());
+        [$dimensioned] = $this->simple(50000);
+        $manual = $this->source([], false);
+        $this->work()->allocate($this->supplier, $this->period, $manual, [['line_id' => $cost, 'amount_cents' => 600000]], $this->actor);
+        $this->grant($manual, 50000);
+        $this->confirmed($this->plan([$dimensioned, $manual]));
+        $quick = fn (int $source): array => $this->work()->detail($this->supplier, $this->period, $source, costs: false);
+        self::assertSame([false, ['state' => 'same', 'cents' => 600000, 'expected_cents' => 600000, 'exact' => true]], [$quick($manual)['costs_pending'], $quick($manual)['assessed']]);
+        self::assertSame([true, null], [$quick($dimensioned)['costs_pending'], $quick($dimensioned)['assessed']]);
+        $row = $quick($manual)['allocations'][0];
+        $this->work()->updateAllocation($this->supplier, $this->period, $row['id'], 500000, null, $row['row_version'], $this->actor);
+        self::assertSame(['different', 600000], [$quick($manual)['assessed']['state'], $quick($manual)['allocations'][0]['assessed_cents']]);
+    }
+
     /** Stejný součet nestačí: náklad nahrazený jiným ve stejné výši je rozdíl, stejně jako přesunutá částka. */
     #[\PHPUnit\Framework\Attributes\TestWith([true])]
     #[\PHPUnit\Framework\Attributes\TestWith([false])]

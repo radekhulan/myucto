@@ -146,7 +146,9 @@ final class FundingWorkService
                 'reason' => $r['reason'], 'created_at' => $r['created_at'], 'actor' => $r['actor_name'],
             ], $history->fetchAll(PDO::FETCH_ASSOC));
             $groups = $dimension === null || $groups === [] ? [] : $this->withOverlaps($supplier, $sourceId, $this->withEntries($supplier, $dimension->page($sourceId, $groups)));
-            $assessed = $costs ? $this->assessed($supplier, $periodRow, $source, $dimension, $index, $incomes, $totals) : null;
+            // Srovnání s posouzením čeká jen na náklady z dimenzí. Zdroj s vazbami se podruhé nenačítá, musí ho mít hned.
+            $pending = $dimension === null && array_key_exists('dimension', $totals);
+            $assessed = $costs || !$pending ? $this->assessed($supplier, $periodRow, $source, $dimension, $index, $incomes, $totals) : null;
             if (isset($assessed['costs'])) {
                 foreach ($groups as &$group) $group['assessed_cents'] = $assessed['costs'][$group['key']] ?? 0;
                 foreach ($allocations as &$allocation) $allocation['assessed_cents'] = $assessed['costs']['allocation:' . $allocation['id']] ?? 0;
@@ -157,7 +159,7 @@ final class FundingWorkService
                 'editable' => !AccountingPeriodStatus::isClosed($periodRow['status']) && $source['status'] === 'active',
                 'source' => $source,
                 'totals' => $totals,
-                'costs_pending' => $dimension === null && array_key_exists('dimension', $totals),
+                'costs_pending' => $pending,
                 'incomes' => $incomes,
                 'allocations' => $allocations,
                 'allocations_page' => max(1, $page),
