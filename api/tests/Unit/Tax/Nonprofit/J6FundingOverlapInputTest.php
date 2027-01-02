@@ -115,15 +115,20 @@ final class J6FundingOverlapInputTest extends TestCase
         self::assertStringContainsString('snižte čerpanou částku', NonprofitTaxAssessmentException::MSG_OVERLAP_COST);
     }
 
-    /** Součet se ověřuje u každého nákladu zvlášť i ve fondu, opravu (−300) ve fondu ale nebere v úvahu: posouzení neví, ke kterému nákladu patří. */
+    /**
+     * Součet se ověřuje u každého nákladu zvlášť i ve fondu, opravu (−300) ve fondu ale nebere v úvahu. Uznatelná část čerpání nad uznatelný náklad po
+     * opravě základ jen zvýší; v ročním testu ji odmítne až kontrola opraveného nákladu ({@see J6CostCorrectionGuardTest}).
+     */
     public function testPoolWithCorrectionIsNotLimitedAsAWhole(): void
     {
-        foreach ([40000 => true, 50001 => false] as $sum => $accepted) {
+        foreach ([['cost', 40000, null], ['cost', 50001, 'line:1 50001 50000 0'], ['nonbusiness_cost', 40000, 'činnost je v ročním testu'], ['nonbusiness_cost', 50001, 'line:1 50001 50000 0']] as [$title, $sum, $refused]) {
             [$snapshot, $assessment] = $this->input([['grant', 30000], ['grant', $sum - 30000]], [[30000, 30000], [$sum - 30000, $sum - 30000]], 50000, 'revenue', 'nonbusiness');
             $snapshot['sources'][] = self::source(30, 'expense', -30000);
-            $assessment['decisions']['line:30'] = self::cost('nonbusiness_cost', -30000);
+            [$assessment['decisions']['line:1'], $assessment['decisions']['line:30']] = [self::cost($title, 50000), self::cost($title, -30000)];
             $assessment['funding_costs'] = [['anchor' => 'line:1', 'members' => ['line:1', 'line:30'], 'evidence' => 'Syntetický fond']];
-            self::assertSame($accepted ? self::outcome($snapshot, $assessment, false) : 'line:1 50001 50000 0', self::outcome($snapshot, $assessment, true));
+            $new = self::outcome($snapshot, $assessment, true);
+            if ($refused === null) self::assertSame(self::outcome($snapshot, $assessment, false), $new);
+            else self::assertStringContainsString($refused, is_string($new) ? $new : 'prošlo');
         }
     }
 

@@ -520,6 +520,15 @@ final class CostCorrections
         return $original !== null && !in_array((int) $this->period['id'], array_column($original['lines'], 'period_id'), true);
     }
 
+    /** Kladné nákladové řádky dokladu zaúčtované v posuzovaném období. @return list<int> */
+    public function documentCosts(int $line): array
+    {
+        $group = $this->of($line)['group'];
+
+        return $group === null ? [] : array_values(array_filter($this->groupLines($group),
+            fn (int $id): bool => $this->current($id) && self::cost($this->lines[$id]) && $this->lines[$id]['cost_cents'] > 0));
+    }
+
     /** Kompenzace rozděleného nákladu: jen vyrovnává svůj zdrojový řádek, náklad přešel na cíle alokace. */
     public function offset(int $line): bool
     {

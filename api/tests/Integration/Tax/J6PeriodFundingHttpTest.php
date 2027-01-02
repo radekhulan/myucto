@@ -529,7 +529,7 @@ final class J6PeriodFundingHttpTest extends TestCase
         $draft = $this->patch($draft, 'funding-pools', [['pool_kind' => 'expense', 'anchor' => $anchor, 'payload' => ['evidence' => 'Syntetický dobropis']]]);
         $draft = $this->patch($draft, 'funding-pools/expense/' . rawurlencode($anchor) . '/members', [$anchor, $credit]);
         [$status, $body] = $this->http('POST', $this->path($draft) . '/preview', ['expected_revision' => $draft['revision_no']]);
-        self::assertSame([422, 'Financovaná neuznatelná část nákladu je mezi zdroji nebo opravami použita opakovaně.'], [$status, $body['error']['message']]);
+        self::assertSame([422, $anchor, 300000], [$status, $body['error']['source_id'], $body['error']['correction_excess_cents'] ?? null]);
         self::assertSame(300000, $this->preview($this->patch($draft, 'funding-links', [$this->drawdown(300000)]))['summary']['cost_addbacks_cents']);
     }
 

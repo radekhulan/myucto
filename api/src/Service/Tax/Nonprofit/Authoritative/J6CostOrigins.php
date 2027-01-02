@@ -14,7 +14,7 @@ interface J6CostOrigins
      * - `offset`: kompenzace společné alokace, která jen vyrovnává svůj rozdělený náklad.
      *
      * @param list<int> $lineIds
-     * @return array<int,array{document:?string,linked:bool,earlier:bool,offset:bool}>
+     * @return array<int,array{document:?string,linked:bool,earlier:bool,offset:bool,costs:list<int>}> `costs` = u navázané opravy náklady jejího dokladu v posuzovaném období
      */
     public function of(array $lineIds): array;
 }

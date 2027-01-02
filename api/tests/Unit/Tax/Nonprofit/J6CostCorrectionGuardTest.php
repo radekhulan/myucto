@@ -57,6 +57,9 @@ final class J6CostCorrectionGuardTest extends TestCase
             'roční test rozhoduje i o čerpání' => [$tested + [2 => [1000000, 1000000, 'nonbusiness_cost']], [[1, 40000, 'tested']], [], false],
             'zdaněné čerpání náklad nekrátí' => [$partial, [[1, 40000, 'taxed']], [], true],
             'čerpání stornované' => [$partial, [[1, 40000, 'exempt'], [1, -40000, 'exempt']], [], true],
+            'zčásti uznatelný, oprava téhož dokladu v jiné činnosti' => [[8 => [-50000, -30000, 'cost', 2]] + $partial, $exempt, [1 => $cost(1), 8 => $of('hrazený')], false],
+            'oprava téhož dokladu v činnosti, kde má vlastní náklad' => [[2 => [70000, 70000, 'cost', 2], 8 => [-50000, -30000, 'cost', 2]] + $partial, $exempt, [1 => $cost(1), 8 => ['costs' => [1, 2]] + $of('hrazený')], true],
+            'storno dřívějšího zápisu téhož dokladu' => [$partial, $exempt, [1 => $cost(1), 8 => ['earlier' => true] + $of('hrazený')], true],
             'oprava jiné činnosti' => [[8 => [-50000, -30000, 'cost', 2]] + $partial, $exempt, [], true],
         ] as $name => [$costs, $releases, $origins, $passes]) {
             $input = $this->input($costs, [], $releases, []);
@@ -64,7 +67,7 @@ final class J6CostCorrectionGuardTest extends TestCase
             self::assertIsArray($stored, $name . ': ' . json_encode($stored, JSON_UNESCAPED_UNICODE));
             $new = $this->outcome($input, true, $origins);
             if ($passes) self::assertSame($stored, $new, $name);
-            else self::assertStringContainsString('není v žádném fondu nákladů', is_string($new) ? $new : 'prošlo', $name);
+            else self::assertStringContainsString(str_contains($name, 'v jiné činnosti') ? 'má ale jiný druh činnosti' : 'není v žádném fondu nákladů', is_string($new) ? $new : 'prošlo', $name);
         }
         // Cesta z hlášky projde: oprava jiného nákladu patří do fondu jen z oprav (1 000 − 600 + 300).
         self::assertSame(70000, $this->outcome($this->input($partial, [], $exempt, [[8]]), true, [])['assessed_result_cents']);
@@ -80,8 +83,8 @@ final class J6CostCorrectionGuardTest extends TestCase
         $own = static fn (int ...$lines): array => array_fill_keys($lines, ['document' => 'A', 'linked' => false, 'earlier' => false, 'offset' => false]);
         $pair = [1 => [100000, 60000], 8 => [-50000, -30000]];
         $energy = $paid = [];
-        for ($line = 1; $line <= 6; ++$line) [$energy[$line], $paid[]] = [[20000, 20000], [$line, 17500, 17500]];
-        $energy[8] = [-15000, -15000];
+        for ($line = 1; $line <= 12; ++$line) [$energy[$line], $paid[]] = [[20000, 20000], [$line, 17500, 17500]];
+        $energy[20] = [-30000, -30000];
         foreach ([
             // název => [náklady, vazby, čerpání modulu, fond, původ, odmítne, základ po zadání]
             'jediný náklad' => [$pair, [[1, 40000, 0]], [], [1, 8], [], true, null],
@@ -96,7 +99,8 @@ final class J6CostCorrectionGuardTest extends TestCase
             'nejhorší je jen část opravy' => [[1 => [100000, 60000], 2 => [100000, 100000], 8 => [-90000, -60000]], [[1, 40000, 0]], [], [1, 2, 8], [], true, null],
             'oprava s vazbou na nehrazený náklad' => [$pair + [2 => [100000, 60000]], [[1, 40000, 0]], [], [1, 2, 8], [8 => $linked('doklad 2')], false, 10000],
             'oprava s vazbou na druhý hrazený náklad' => [$pair + [2 => [100000, 60000]], [[1, 40000, 0], [2, 10000, 0]], [], [1, 2, 8], [8 => $linked('doklad 2')], false, 10000],
-            'plně uznatelné doklady s vyúčtováním' => [$energy, $paid, [], [1, 2, 3, 4, 5, 6, 8], [], false, 100000],
+            'haléř ze zaokrouhlení poměrných částí' => [[1 => [100001, 60001], 2 => [100001, 60001], 8 => [-40004, -24002]], [[1, 60004, 36002], [2, 60004, 36002]], [], [1, 2, 8], [], false, 76004],
+            'plně uznatelné doklady s vyúčtováním' => [$energy, $paid, [], [...range(1, 12), 20], [], false, 100000],
         ] as $name => [$costs, $links, $releases, $pool, $origins, $refused, $base]) {
             // Řádek 3 drží financování tam, kde na zkoumaný náklad čerpá jen modul fondů.
             if ($links === [[3, 1000, 1000]]) $costs[3] = [1000, 1000];
@@ -146,6 +150,29 @@ final class J6CostCorrectionGuardTest extends TestCase
     }
 
     /**
+     * Dar v ročním testu hradí náklad své činnosti (kruh). Čerpání nad náklad po opravě kruhu vezme jediné řešení, zadání proto odmítne už kontrola
+     * kruhu; s čerpáním v mezích projde.
+     */
+    public function testOverdrawnCorrectedCostInCycleIsRefused(): void
+    {
+        $input = function (int $drawn): array {
+            [$facts, $assessment] = $this->input([1 => [50000, 50000, 'nonbusiness_cost'], 2 => [30000, 30000, 'nonbusiness_cost'], 3 => [50000, 50000, 'nonbusiness_cost'], 8 => [-30000, -30000, 'nonbusiness_cost']],
+                [[1, $drawn, $drawn]], [], [[1, 2, 8]]);
+            $facts['sources'][] = ['id' => 'line:30', 'line_id' => 30, 'kind' => 'revenue', 'amount_cents' => 30000, 'activity' => 'main', 'activity_kind_id' => 1, 'tax_regime' => 'subject', 'account_code' => '682'];
+            $assessment['decisions']['line:30'] = ['title' => 'gift', 'evidence' => 'Syntetický dar', 'facts' => ['claim_exemption' => false, 'income_treatment' => 'nonbusiness_activity', 'income_attribution_evidence' => 'Syntetický doklad']];
+            $assessment['funding'][] = ['source_id' => 'line:30', 'cost_id' => 'line:3', 'amount_cents' => 30000, 'deductible_funded_cents' => 30000, 'evidence' => 'Syntetické použití daru'];
+
+            return [$facts, $assessment];
+        };
+        foreach ([false, true] as $new) {
+            $refused = $this->outcome($input(50000), $new, []);
+            self::assertStringContainsString('Kruhová závislost', is_string($refused) ? $refused : 'prošlo');
+            $allowed = $this->outcome($input(20000), $new, []);
+            self::assertSame(100000, is_array($allowed) ? $allowed['assessed_result_cents'] : $allowed);
+        }
+    }
+
+    /**
      * Oprava bez vazby k více zčásti uznatelným fakturám: společný fond nutí krátit obě faktury, jako by oprava patřila celá ke každé.
      * Rady z hlášky projdou a vyšší daň nevynucují: s vazbou i po rozdělení na doklady stačí dohromady uznatelná část čerpání 200.
      */
@@ -177,7 +204,7 @@ final class J6CostCorrectionGuardTest extends TestCase
         mt_srand(20270101);
         $accepted = $refused = $lowerBefore = 0;
         for ($round = 0; $round < 250; ++$round) {
-            $costs = $links = $releases = $truth = [];
+            $costs = $links = $releases = $truth = $origins = [];
             $count = mt_rand(1, 3);
             for ($line = 1; $line <= $count; ++$line) {
                 $amount = mt_rand(5, 10) * 10000;
@@ -197,6 +224,12 @@ final class J6CostCorrectionGuardTest extends TestCase
                 $amount = mt_rand(1, 2) * 10000;
                 $deductible = intdiv($amount * mt_rand(0, 10), 10);
                 $costs[$line] = [-$amount, -$deductible];
+                if (mt_rand(0, 2) === 0) {
+                    $document = mt_rand(1, $count);
+                    $origins[$line] = ['document' => 'doklad ' . $document, 'linked' => true, 'earlier' => false, 'offset' => false];
+                    $truth[$document] = [$truth[$document][0] - $amount, $truth[$document][1] - $deductible];
+                    continue;
+                }
                 $left = [$amount, $deductible];
                 foreach (range(1, $count) as $document) {
                     $share = $document === $count ? $left : [0, 0];
@@ -214,15 +247,15 @@ final class J6CostCorrectionGuardTest extends TestCase
             $funded = array_column([...$links, ...$releases], 0);
             foreach ($truth as $line => [$unpaid, $deductible]) $lowest -= in_array($line, $funded, true) ? max(0, min($unpaid, $deductible)) : $deductible;
             $input = $this->input($costs, $links, $releases, [array_values(array_diff(array_keys($costs), [5]))]);
-            $before = $this->outcome($input, false, []);
+            $before = $this->outcome($input, false, $origins);
             if (is_array($before) && $before['assessed_result_cents'] < $lowest) ++$lowerBefore;
-            $new = $this->outcome($input, true, []);
+            $new = $this->outcome($input, true, $origins);
             if (is_string($new)) {
                 ++$refused;
                 continue;
             }
             ++$accepted;
-            self::assertGreaterThanOrEqual($lowest, $new['assessed_result_cents'], json_encode([$costs, $links, $releases, $truth]));
+            self::assertGreaterThanOrEqual($lowest, $new['assessed_result_cents'], json_encode([$costs, $links, $releases, $truth, $origins]));
         }
         self::assertGreaterThan(30, $accepted);
         self::assertGreaterThan(30, $refused);
@@ -238,7 +271,7 @@ final class J6CostCorrectionGuardTest extends TestCase
             public function of(array $lineIds): array
             {
                 $out = [];
-                foreach ($lineIds as $line) $out[$line] = $this->origins[$line] ?? ['document' => 'doklad ' . $line, 'linked' => false, 'earlier' => false, 'offset' => false];
+                foreach ($lineIds as $line) $out[$line] = ($this->origins[$line] ?? ['document' => 'doklad ' . $line, 'linked' => false, 'earlier' => false, 'offset' => false]) + ['costs' => []];
 
                 return $out;
             }
@@ -251,7 +284,7 @@ final class J6CostCorrectionGuardTest extends TestCase
     }
 
     /**
-     * @param array<int,array{0:int,1:int,2?:string,3?:int}> $costs řádek (1 až 9) => [částka, uznatelná část, titul, činnost]
+     * @param array<int,array{0:int,1:int,2?:string,3?:int}> $costs řádek (1 až 99) => [částka, uznatelná část, titul, činnost]
      * @param list<array{int,int,int}> $links náklad, čerpání dotace, uznatelná část čerpání
      * @param list<array{int,int,string}> $releases čerpání modulu fondů: náklad, částka (záporná = řízené storno), exempt | taxed | tested
      * @param list<list<int>> $pools fondy nákladů, první člen je kotva
@@ -261,24 +294,24 @@ final class J6CostCorrectionGuardTest extends TestCase
     {
         $source = static fn (int $line, string $kind, int $cents): array => ['id' => 'line:' . $line, 'line_id' => $line, 'kind' => $kind, 'amount_cents' => $cents,
             'activity' => 'main', 'activity_kind_id' => 1, 'tax_regime' => 'subject', 'account_code' => '518'];
-        $sources = [$source(10, 'revenue', 100000)];
-        $decisions = ['line:10' => ['title' => 'rent', 'evidence' => 'Syntetický nájem']];
+        $sources = [$source(100, 'revenue', 100000)];
+        $decisions = ['line:100' => ['title' => 'rent', 'evidence' => 'Syntetický nájem']];
         foreach ($costs as $line => $cost) {
             $sources[] = ['activity_kind_id' => $cost[3] ?? 1] + $source($line, 'expense', $cost[0]);
             $decisions['line:' . $line] = ['title' => $cost[2] ?? 'cost', 'evidence' => 'Syntetický náklad', 'legal_basis' => 'zdp_24_1', 'deductible_cents' => $cost[1]];
         }
         $funding = [];
         foreach ($links as $index => [$cost, $cents, $part]) {
-            $id = 20 + $index;
+            $id = 200 + $index;
             $sources[] = $source($id, 'revenue', $cents);
             $decisions['line:' . $id] = ['title' => 'public_operating_grant', 'evidence' => 'Syntetická dotace', 'facts' => ['public_budget' => true]];
             $funding[] = ['source_id' => 'line:' . $id, 'cost_id' => 'line:' . $cost, 'amount_cents' => $cents, 'deductible_funded_cents' => $part, 'evidence' => 'Syntetické použití'];
         }
         foreach ($releases as $index => [$cost, $cents, $regime]) {
-            $id = 40 + $index;
+            $id = 400 + $index;
             $sources[] = $source($id, 'revenue', $cents) + ['fund_release' => ['mode' => 'capital', 'operation' => $cents < 0 ? 'reverse' : 'release',
-                'receipt_line_id' => 60, 'cost_line_id' => $cost, 'capital_endowment' => false]];
-            $decisions['line:' . $id] = ['title' => 'gift', 'evidence' => 'Syntetický dar', 'facts' => ['receipt' => ['line_id' => 60]] + ($regime === 'exempt' ? ['claim_exemption' => true]
+                'receipt_line_id' => 600, 'cost_line_id' => $cost, 'capital_endowment' => false]];
+            $decisions['line:' . $id] = ['title' => 'gift', 'evidence' => 'Syntetický dar', 'facts' => ['receipt' => ['line_id' => 600]] + ($regime === 'exempt' ? ['claim_exemption' => true]
                 : ['claim_exemption' => false, 'asset_purpose' => true, 'income_treatment' => $regime === 'taxed' ? 'separate_taxable_income' : 'nonbusiness_activity', 'income_attribution_evidence' => 'Syntetický doklad'])];
         }
         $id = static fn (int $line): string => 'line:' . $line;

@@ -47,7 +47,8 @@ final readonly class J6CostCorrectionGuard
      * Posouzení bez financování, ve kterém modul fondů krátí náklad: oprava téhož nákladu mimo fondy by nechala uznatelnou i část, kterou modul
      * fondů zaplatil. Odmítne se oprava kráceného nákladu a oprava bez vazby v jeho činnosti, je-li náklad uznatelný jen zčásti nebo je činnost
      * v ročním testu. U plně uznatelného nákladu mimo test rozdíl v základu dává jen čerpání nad náklad po opravě, proto se jen upozorní. Oprava,
-     * která prokazatelně patří jinému nákladu, a kompenzace společné alokace se vynechají. Řešením je fond nákladů, pak platí
+     * která prokazatelně patří jinému nákladu nebo jinému období, a kompenzace společné alokace se vynechají. Oprava hrazeného dokladu v jiné činnosti
+     * patří k jeho nákladu v té činnosti; když tam doklad žádný nemá, opravuje hrazený náklad a posuzuje se stejně. Řešením je fond nákladů, pak platí
      * {@see J6FundingResolver::prepare()} jako u každého financování.
      *
      * @param list<array<string,mixed>> $costs náklady, které čerpání po odečtení storen krátí, v podobě před krácením
@@ -63,27 +64,43 @@ final readonly class J6CostCorrectionGuard
             $strict = ($cost['classification']['regime'] ?? null) === 'pending' || ($cost['deductible_cents'] !== 0 && $cost['deductible_cents'] !== $cost['amount_cents']);
             $activities[$activity] = ($activities[$activity] ?? false) || $strict;
             $document = $known[self::line($cost['id'])]['document'] ?? null;
-            if ($document !== null) $documents[$activity][$document] = ($documents[$activity][$document] ?? false) || $strict;
+            if ($document !== null) $documents[$document][$activity] = ($documents[$document][$activity] ?? false) || $strict;
         }
         $rows = [];
         foreach ($this->store->stream("SELECT s.source_id,s.activity_kind_id,s.amount_cents,COALESCE(JSON_VALUE(s.row_json,'$.account_code'),'') AS account_code
                 FROM {sources} s WHERE s.current_row=1 AND s.kind='expense' AND s.amount_cents<0", [], 'source_id') as $row) {
-            if (isset($activities[$row['activity_kind_id']])) $rows[self::line($row['source_id'])] = $row;
+            $rows[self::line($row['source_id'])] = $row;
         }
         $origins = $rows === [] ? [] : $this->origins?->of(array_keys($rows)) ?? [];
         $out = [];
         foreach ($rows as $line => $row) {
             $origin = $origins[$line] ?? null;
-            $strict = $activities[$row['activity_kind_id']];
+            $activity = (string) $row['activity_kind_id'];
+            $strict = $activities[$activity] ?? null;
             if ($origin !== null && $origin['linked']) {
-                $strict = $origin['offset'] ? null : $documents[$row['activity_kind_id']][$origin['document']] ?? null;
-                if ($strict === null) continue;
+                $paid = $origin['offset'] || $origin['earlier'] ? [] : $documents[$origin['document']] ?? [];
+                $strict = $paid[$activity] ?? null;
+                if ($strict === null && $paid !== [] && !$this->hasCost($origin['costs'], $activity)) {
+                    $strict = in_array(true, $paid, true);
+                    if ($strict) throw NonprofitTaxAssessmentException::capitalCorrectionInOtherActivity((string) $row['source_id']);
+                }
             }
+            if ($strict === null) continue;
             if ($strict) throw NonprofitTaxAssessmentException::correctionBesideCapital((string) $row['source_id']);
             $out[] = ['source_id' => (string) $row['source_id'], 'account_code' => (string) $row['account_code'], 'amount_cents' => (int) $row['amount_cents']];
         }
 
         return $out;
+    }
+
+    /** @param list<int> $lines náklady dokladu */
+    private function hasCost(array $lines, string $activity): bool
+    {
+        foreach (J6InBatch::chunks(array_map(static fn (int $line): string => 'line:' . $line, $lines)) as $ids) {
+            if ($this->store->scalar('SELECT 1 FROM {sources} WHERE current_row=1 AND activity_kind_id=? AND source_id IN (' . J6InBatch::marks($ids) . ') LIMIT 1', [$activity, ...$ids]) !== false) return true;
+        }
+
+        return false;
     }
 
     /**
@@ -160,7 +177,8 @@ final readonly class J6CostCorrectionGuard
             $own = $known[$document] ?? [];
             $all = self::sum([...$costs, ...$own]);
             $excess = self::excess($all, $loose);
-            if ($excess > 0) throw NonprofitTaxAssessmentException::correctedCostExceeded($paid[0]['source_id'], $excess);
+            // Haléř je zaokrouhlení: uznatelné části dokladů a společné opravy se zaokrouhlují každá zvlášť.
+            if ($excess > ($loose === [] ? 0 : 1)) throw NonprofitTaxAssessmentException::correctedCostExceeded($paid[0]['source_id'], $excess);
             $excess = count($paid) === count($costs) ? 0 : self::excess(self::sum([...$paid, ...$own]), $loose);
             if ($excess > 0) $out[self::MIXED_ROWS][] = self::notice($paid[0], $excess);
             $total = ['left' => $total['left'] + $all['left'], 'deductible' => $total['deductible'] + $all['deductible']];

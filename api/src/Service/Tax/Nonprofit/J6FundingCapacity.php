@@ -14,6 +14,7 @@ use MyInvoice\Service\Accounting\Funding\CostCoverage;
 use MyInvoice\Service\Accounting\Funding\NativeCostCoverage;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Nonprofit\Capital\CapitalCapacity;
+use MyInvoice\Service\Nonprofit\Capital\CapitalException;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 final class J6FundingCapacity
@@ -293,31 +294,49 @@ final class J6FundingCapacity
             return !$state['reversed']&&!$state['restored'];
         }));
         $covered=(new CostCoverage($this->db))->outsideAssessment($supplier,array_values($costs),$direct);
-        foreach((new CapitalCapacity($this->db))->costAmounts($supplier) as $cost=>$cents)if(isset($costs[$cost]))$covered[$cost]=($covered[$cost]??0)+$cents;
-        foreach($separate as [$originals,$own])foreach($originals as $cost)
-            if(($covered[$cost]??0)>0)$this->missingCorrection($supplier,'line:'.$cost,$own,$corrections->fullyAllocated($cost),static fn():bool=>true);
+        try{$capital=(new CapitalCapacity($this->db))->costAmounts($supplier);}catch(CapitalException $e){throw new NonprofitTaxAssessmentException($e->errorCode,$e->getMessage(),$e->httpStatus,previous:$e);}
+        foreach($capital as $cost=>$cents)if(isset($costs[$cost]))$covered[$cost]=($covered[$cost]??0)+$cents;
+        $activities=$this->activityKinds($supplier,[...array_values($costs),...$lines]);
+        foreach($separate as [$originals,$own]){
+            $kinds=array_map(static fn(int $cost):int=>$activities[$cost]??0,$originals);
+            foreach($originals as $cost){
+                if(($covered[$cost]??0)<=0)continue;
+                // Oprava v jiné činnosti, ve které má doklad vlastní náklad, patří k němu.
+                $missing=array_values(array_filter($own,static fn(int $line):bool=>($activities[$line]??0)===($activities[$cost]??0)||!in_array($activities[$line]??0,$kinds,true)));
+                if($missing!==[])$this->missingCorrection($supplier,'line:'.$cost,$missing,$corrections->fullyAllocated($cost),null);
+            }
+        }
     }
 
+    /** Druh činnosti řádků deníku. @param list<int> $lines @return array<int,int> */
+    private function activityKinds(int $supplier,array $lines):array
+    {
+        $out=[];
+        foreach(array_chunk(array_values(array_unique($lines)),500) as $ids){
+            $q=$this->db->pdo()->prepare("SELECT d.line_id,d.dimension_value_id FROM journal_entry_line_dimensions d JOIN dimension_types t ON t.id=d.dimension_type_id AND t.system_key='activity_kind' WHERE t.supplier_id=? AND d.line_id IN (".implode(',',array_fill(0,count($ids),'?')).")");
+            $q->execute([$supplier,...$ids]);
+            foreach($q->fetchAll(\PDO::FETCH_KEY_PAIR) as $line=>$kind)$out[(int)$line]=(int)$kind;
+        }
+        return $out;
+    }
     /**
      * Řádky opravy, které ve fondu nákladu chybí. Hláška poradí jen to, co jde udělat: řádek jiné činnosti
      * do téhož fondu nepatří, u rozdělené faktury ho ale do činností rozdělí stejná alokace dobropisu.
-     * @param list<int> $missing
-     */
-    /**
+     *
      * Oprava ve více činnostech se do jednoho fondu nákladů nevejde. Nečerpá-li se na nákladový doklad nic, nemá ji co omezit
      * a posouzení neblokuje; stropy čerpání platí dál.
      *
-     * @param callable():bool $funded čerpá se na některý řádek téhož nákladového dokladu
+     * @param list<int> $missing
+     * @param ?callable():bool $funded čerpá se na některý řádek téhož nákladového dokladu; null = náklad je krytý mimo posouzení, zrušit financování by nepomohlo
      */
-    private function missingCorrection(int $supplier,string $cost,array $missing,bool $allocated,callable $funded):void
+    private function missingCorrection(int $supplier,string $cost,array $missing,bool $allocated,?callable $funded):void
     {
         $lines=[(int)substr($cost,strlen('line:')),...$missing];
-        $q=$this->db->pdo()->prepare("SELECT COUNT(DISTINCT d.dimension_value_id) FROM journal_entry_line_dimensions d JOIN dimension_types t ON t.id=d.dimension_type_id AND t.system_key='activity_kind' WHERE t.supplier_id=? AND d.line_id IN (".implode(',',array_fill(0,count($lines),'?')).")");
-        $q->execute([$supplier,...$lines]);
-        $split=(int)$q->fetchColumn()>1;
-        if($split&&!$allocated&&!$funded())return;
+        $split=count(array_unique($this->activityKinds($supplier,$lines)))>1;
+        if($split&&!$allocated&&$funded!==null&&!$funded())return;
         throw new NonprofitTaxAssessmentException('nonprofit_tax_funding_native_credit_note',match(true){
             $split&&$allocated=>'Faktura nákladu je rozdělená společnou alokací do více činností, její dobropis ale ne stejně. Rozdělte dobropis společnou alokací podle stejného klíče jako fakturu a jeho cílové řádky přidejte do fondů nákladů ke stejným činnostem.',
+            $split&&$funded===null=>NonprofitTaxAssessmentException::MSG_CORRECTION_OTHER_ACTIVITY,
             $split=>'Dobropis nebo storno nákladu má řádky ve více činnostech a jeden fond nákladů smí mít jen jednu. Takový náklad financovat nejde, financování na něj zrušte.',
             default=>'Náklad má dobropis nebo storno, které s ním není ve stejném fondu nákladů. Založte pro náklad fond nákladů a přidejte do něj všechny nákladové řádky dobropisu, storna i původní faktury.',
         },409,null,$cost,context:['missing_source_ids'=>array_map(static fn(int $line):string=>'line:'.$line,array_slice($missing,0,J6InterestMismatch::MAX_ROWS)),'missing_count'=>count($missing)]);

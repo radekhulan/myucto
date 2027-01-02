@@ -217,6 +217,33 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $this->assertOutcome(null, $this->confirm([$cost => 10000], [[$covered, ...$credits]]));
     }
 
+    /**
+     * Dobropis přímo krytého nákladu v jiné činnosti do fondu k němu nejde a zrušit krytí v posouzení také ne: hláška poradí sjednotit činnost. Má-li
+     * faktura v činnosti dobropisu vlastní náklad, patří dobropis k němu a fond jen z oprav projde.
+     */
+    public function testCorrectionOfDirectlyCoveredCostInOtherActivity(): void
+    {
+        $this->account('648', 'revenue');
+        $second = $this->activityKind('ACT2');
+        $settled = [];
+        foreach ([false, true] as $own) {
+            $invoice = $this->purchase();
+            [$credit] = $this->postLines([['518', '-30.00', ['kind' => $second]]], source: $this->purchase($invoice));
+            [$covered] = $this->postLines([['518', '100.00'], ['648', '20.00']], source: $invoice);
+            // Přímé krytí platí pro celý zápis, vlastní náklad je proto v jiném zápisu téže faktury.
+            if ($own) $this->adopt($invoice, ...$this->postLines([['518', '40.00', ['kind' => $second]]]));
+            $cost = $this->post('518', '100.00');
+            $outcome = $this->confirm([$cost => 10000], [...$settled, [$credit]], [$second]);
+            $this->assertOutcome($own ? null : self::NOT_POOLED, $outcome);
+            if ($own) continue;
+            self::assertSame('line:' . $covered, $outcome[1]['error']['source_id']);
+            self::assertStringContainsString('Sjednoťte v účetnictví jejich druh činnosti', $outcome[1]['error']['message']);
+            // Po sjednocení činnosti projde společný fond.
+            $this->pdo->prepare("UPDATE journal_entry_line_dimensions SET dimension_value_id=? WHERE line_id=? AND dimension_value_id=?")->execute([$this->property('kind'), $credit, $second]);
+            $this->assertOutcome(null, $this->confirm([$cost => 10000], $settled = [[$covered, $credit]], [$second]));
+        }
+    }
+
     /** Seznam se prochází před potvrzením, proto ho náhled nezkracuje. Řádky téhož zápisu doklad rozliší číslem řádku. */
     public function testPreviewListsEveryCorrectionOfThePool(): void
     {
