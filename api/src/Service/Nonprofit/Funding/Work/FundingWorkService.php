@@ -5,6 +5,7 @@ namespace MyInvoice\Service\Nonprofit\Funding\Work;
 use MyInvoice\Http\IsoDate;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\ReadOnlySnapshot;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Repository\Nonprofit\FundingRepository;
 use MyInvoice\Service\Accounting\AccountingPeriodStatus;
@@ -461,11 +462,15 @@ final class FundingWorkService
         $data = $this->normalize($input, true);
         if ($token !== null && !preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/D', $token)) self::invalid('Neplatný identifikátor požadavku.');
         $request = $token === null ? null : hash('sha256', json_encode([$period, $actor, $data], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
-        $id = $this->guard->transaction(function () use ($supplier, $period, $data, $actor, $token, $request): int {
-            $periodRow = $this->period($supplier, $period, true);
-            // Už provedený požadavek se vrátí i po uzavření období.
-            return ($token === null ? null : $this->createdBefore($supplier, $token, $request)) ?? $this->insertSource($supplier, self::assertOpen($periodRow), $data, $actor, $token, $request);
-        });
+        // Už provedený požadavek se vrátí i po uzavření období. Klíč se hledá mimo transakci zápisu, aby v ní nedržel zámek ani snímek.
+        $id = $token === null ? null : $this->createdBefore($supplier, $token, $request);
+        try {
+            $id ??= $this->guard->transaction(fn(): int => $this->insertSource($supplier, $this->lockPeriod($supplier, $period), $data, $actor, $token, $request));
+        } catch (FundingWorkException|\PDOException $e) {
+            // Totéž mezitím uložilo souběžné odeslání: zápis narazil na jeho klíč nebo na výnosy, které už patří jeho zdroji.
+            $id = $token === null || TransactionFailure::lockConflict($e) ? null : $this->createdBefore($supplier, $token, $request, true);
+            if ($id === null) throw $e;
+        }
         return $this->detail($supplier, $period, $id, costs: false);
     }
 
@@ -491,16 +496,18 @@ final class FundingWorkService
      * Náhled uložení zdroje: souhrny před a po, osud ručních vazeb při zapnutí podmínek a ruční částky, na které změněný zdroj nedosáhne. Nic se neuloží.
      *
      * @param array<string,mixed> $input @param array<int,string> $decisions @param array<int,string> $exceptions
+     * @param ?string $token identifikátor formuláře nového zdroje; je-li z něj zdroj už uložený, náhled by ho počítal jako cizí, proto skončí chybou
      * @return array{before:?array<string,mixed>,after:array<string,mixed>,links:list<array<string,mixed>>,exceptions:list<array<string,mixed>>,preview_hash:string}
      */
-    public function preview(int $supplier, int $period, ?int $sourceId, array $input, ?int $expectedVersion, array $decisions, int $actor, array $exceptions = []): array
+    public function preview(int $supplier, int $period, ?int $sourceId, array $input, ?int $expectedVersion, array $decisions, int $actor, array $exceptions = [], ?string $token = null): array
     {
         $data = $this->normalize($input, $sourceId === null);
         // Náhled nic nezapisuje ani nezamyká: uložení zdroje by jinak čekalo na celý výpočet, a s ním i účtování v období.
-        return ReadOnlySnapshot::run($this->db->pdo(), function () use ($supplier, $period, $sourceId, $data, $expectedVersion, $decisions, $exceptions): array {
+        return ReadOnlySnapshot::run($this->db->pdo(), function () use ($supplier, $period, $sourceId, $data, $expectedVersion, $decisions, $exceptions, $token): array {
             $periodRow = $this->period($supplier, $period, false);
             self::assertOpen($periodRow);
             if ($sourceId === null) {
+                if ($token !== null) $this->assertNotCreated($supplier, $token);
                 [$target, $incomes] = $this->newSource($supplier, $data, false);
                 // Id nového zdroje zatím není; řadí se za uložené, stejně jako po uložení.
                 $target = ['id' => $id = PHP_INT_MAX, 'period_id' => $periodRow['id'], 'status' => 'active'] + $target;
@@ -534,15 +541,23 @@ final class FundingWorkService
         return hash('sha256', json_encode($fate, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
     }
 
-    /** Zdroj založený dřívějším odesláním téhož požadavku. Souběžné odeslání drží zámek období; čtení je bez zámku, aby se zakládání v různých obdobích nezablokovala. */
-    private function createdBefore(int $supplier, string $token, string $request): ?int
+    /** Zdroj založený dřívějším odesláním téhož požadavku. @param bool $latest i kdyby vznikl až po začátku okolní transakce */
+    private function createdBefore(int $supplier, string $token, string $request, bool $latest = false): ?int
     {
-        $q = $this->db->pdo()->prepare('SELECT id, request_hash FROM nonprofit_funding_work_sources WHERE supplier_id = ? AND idempotency_key = ?');
+        $q = $this->db->pdo()->prepare('SELECT id, request_hash FROM nonprofit_funding_work_sources WHERE supplier_id = ? AND idempotency_key = ?' . ($latest ? ' LOCK IN SHARE MODE' : ''));
         $q->execute([$supplier, $token]);
         $row = $q->fetch(PDO::FETCH_ASSOC);
         if (!$row) return null;
         if (!hash_equals($row['request_hash'], $request)) throw new FundingWorkException('funding_work_idempotency_conflict', 'Zdroj z tohoto formuláře už je uložený s jinými údaji. Zavřete formulář a upravte uložený zdroj.', 409, ['source_id' => (int) $row['id']]);
         return (int) $row['id'];
+    }
+
+    private function assertNotCreated(int $supplier, string $token): void
+    {
+        $q = $this->db->pdo()->prepare('SELECT id FROM nonprofit_funding_work_sources WHERE supplier_id = ? AND idempotency_key = ?');
+        $q->execute([$supplier, $token]);
+        $id = $q->fetchColumn();
+        if ($id !== false) throw new FundingWorkException('funding_work_idempotency_conflict', 'Zdroj z tohoto formuláře už je uložený. Zavřete formulář a otevřete zdroj v přehledu.', 409, ['source_id' => (int) $id]);
     }
 
     /** Ověřený nový zdroj a jeho výnosové řádky; nic nezapisuje. @return array{0:array<string,mixed>,1:list<int>} */

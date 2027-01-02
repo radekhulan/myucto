@@ -273,6 +273,7 @@ final class ErrorCatalog
         'Neplatné tělo požadavku.' => 'Invalid request body.',
         'Evidenci právě mění jiný uživatel. Zkuste to prosím znovu.' => 'Another user is changing the records right now. Please try again.',
         'Řádek nelze přiřadit.' => 'The line cannot be allocated.',
+        'Zdroj z tohoto formuláře už je uložený. Zavřete formulář a otevřete zdroj v přehledu.' => 'The source from this form is already saved. Close the form and open the source in the overview.',
         'Zdroj nebyl nalezen.' => 'The source was not found.',
         'Soupisku se nepodařilo vytvořit.' => 'The document list could not be created.',
         'Neplatný seznam zdrojů.' => 'Invalid list of sources.',

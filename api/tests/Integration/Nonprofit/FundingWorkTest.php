@@ -240,6 +240,10 @@ final class FundingWorkTest extends TestCase
         $source = $create(['income_line_ids' => [$income]], 'form-1');
         self::assertSame($source, $create(['income_line_ids' => [$income]], 'form-1'));
         self::assertSame(1, $count());
+        // Náhled by už uložený zdroj počítal jako cizí.
+        $preview = fn(?string $token): array => $this->work->preview($this->supplier, $this->period, null, $this->input(), null, [], $this->actor, [], $token);
+        $this->expectError(fn() => $preview('form-1'), 'funding_work_idempotency_conflict', ['source_id' => $source]);
+        self::assertNull($preview('form-2')['before']);
         $this->expectError(fn() => $create(['title' => 'Synthetic changed'], 'form-1'), 'funding_work_idempotency_conflict', ['source_id' => $source]);
         foreach (['', ' ', "form-1\n", str_repeat('a', 81)] as $wrong) $this->expectError(fn() => $create([], $wrong), 'funding_work_invalid');
         self::assertNotSame($source, $create([], 'FORM-1'), 'Jiný formulář je jiný zdroj.');

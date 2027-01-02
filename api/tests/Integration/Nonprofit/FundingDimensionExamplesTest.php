@@ -110,7 +110,8 @@ final class FundingDimensionExamplesTest extends TestCase
         $source = $this->grant(['A'], ['S'], ['max_share_percent' => '50']);
         self::assertSame([[1000, 500, 0], ['later_correction' => -300]], [$this->state($source), $this->reasonCents($source)]);
         $next = $this->work->create($this->supplier, $this->periods[2027], $this->input(['valid_from' => '2027-01-01', 'valid_to' => '2027-12-31', 'conditions' => $this->conditions(['A'], ['S']), 'max_share_percent' => '50']), $this->actor)['source']['id'];
-        self::assertSame(['earlier_correction' => -30000], array_column($this->work->detail($this->supplier, $this->periods[2027], $next)['totals']['dimension']['reasons'], 'cents', 'code'));
+        // V roce dobropisu je oprava započtená v nároku zdroje, proto jen hrazená část.
+        self::assertSame(['earlier_correction' => -10000], array_column($this->work->detail($this->supplier, $this->periods[2027], $next)['totals']['dimension']['reasons'], 'cents', 'code'));
         // Na účtu, který mezi náklady akce nepatří, zbývá oprava hrazené části.
         $other = $this->grant(['A'], ['S'], ['action_account_prefixes' => ['501']]);
         self::assertSame(-100, $this->reasonCents($other)['later_correction']);

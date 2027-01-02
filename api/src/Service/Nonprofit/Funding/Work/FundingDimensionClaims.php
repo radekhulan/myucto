@@ -902,7 +902,8 @@ final class FundingDimensionClaims
                 }
                 if (isset($open[$account])) $reasons['unresolved_correction'] = $open[$account];
                 if (($laterCents[$account] ?? 0) !== 0) $reasons['later_correction'] = $laterCents[$account];
-                $earlier = $part['earlier_action'] ?: $part['earlier_funded']; // stejně jako laterCents()
+                // Na rozdíl od laterCents() jen hrazená část: tahle oprava je v nároku zdroje započtená a v J6 se zařazuje do jeho fondu.
+                $earlier = $part['earlier_funded'] !== 0 ? $part['earlier_funded'] : $part['earlier_action'];
                 if ($earlier !== 0) $reasons['earlier_correction'] = $earlier;
                 elseif ($cost <= 0 && array_sum($net) < 0 && ($claimed < 0 || $action < 0)) $reasons['unlinked_correction'] = $claimed < 0 ? $claimed : $action;
                 if ($unreadable && $own !== []) $reasons = ['group_unreadable' => $part['funded']];

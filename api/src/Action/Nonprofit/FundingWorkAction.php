@@ -99,7 +99,9 @@ final class FundingWorkAction
             [$version, $decisions] = [$source === null ? null : $this->version($body), $this->decisions($body, 'review_links', 'allocation_id')];
             $exceptions = $this->decisions($body, 'review_exceptions', 'exception_id');
             unset($body['source_id'], $body['expected_version'], $body['reason'], $body['review_links'], $body['review_exceptions'], $body['preview_hash']);
-            return $this->service->preview($s, (int) $args['id'], $source, $body, $version, $decisions, $actor, $exceptions);
+            $token = isset($body['idempotency_key']) ? $this->text($body, 'idempotency_key') : null;
+            unset($body['idempotency_key']);
+            return $this->service->preview($s, (int) $args['id'], $source, $body, $version, $decisions, $actor, $exceptions, $token);
         });
     }
 

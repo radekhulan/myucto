@@ -50332,6 +50332,7 @@
       "assessed_total": "Součet odpovídá potvrzenému posouzení období.",
       "assessed_composition": "Potvrzené posouzení má stejný součet, ale jinak rozdělený na náklady.",
       "assessed_shared": "Výnosy zdroje jsou v posouzení ve společném fondu s jiným zdrojem. Částka zahrnuje čerpání celého fondu, na jednotlivé zdroje ho rozdělit nejde.",
+      "createUnclear": "Server neodpověděl, zdroj se ale mohl uložit. Uložte ho znovu, podruhé se nezaloží.",
       "assessed_outdated": "Potvrzené posouzení není aktuální, účetnictví se od něj změnilo.",
       "help": "Pracovní evidence: průběžně přiřazujte výnosy a náklady z deníku k dotaci nebo účelovému daru. Daňový výpočet J6 z ní sám nečte, do konceptu daňového posouzení ji ale můžete převzít. Potvrzené zdroje zůstávají na druhé záložce.",
       "readOnly": "Evidenci čerpání můžete jen prohlížet.",

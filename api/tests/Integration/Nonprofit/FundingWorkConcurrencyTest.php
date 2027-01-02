@@ -169,6 +169,20 @@ final class FundingWorkConcurrencyTest extends TestCase
         $pdo->commit();
         self::assertSame($twice, $workB->create($supplier, $period, ['title' => 'Synthetic double'] + $input, $actor, 'form-double')['source']['id']);
 
+        // Souběžné odeslání, které při hledání klíče první zdroj ještě nevidělo: zápis narazí na klíč a vrátí tentýž zdroj, jiné údaje odmítne.
+        $b->pdo()->beginTransaction();
+        $b->pdo()->query('SELECT COUNT(*) FROM nonprofit_funding_work_sources')->fetchColumn();
+        $raced = $workA->create($supplier, $period, ['title' => 'Synthetic raced'] + $input, $actor, 'form-raced')['source']['id'];
+        $createdBefore = new \ReflectionMethod($workB, 'createdBefore');
+        self::assertNull($createdBefore->invoke($workB, $supplier, 'form-raced', str_repeat('0', 64)), 'Druhé spojení zdroj ve svém snímku nevidí.');
+        try {
+            $workB->create($supplier, $period, ['title' => 'Synthetic changed'] + $input, $actor, 'form-raced');
+            self::fail('Jiné údaje pod týmž klíčem.');
+        } catch (FundingWorkException $e) {
+            self::assertSame(['funding_work_idempotency_conflict', $raced], [$e->errorCode, $e->extra['source_id']]);
+        }
+        $b->pdo()->rollBack();
+
         // Zdroj z dimenzí (#403): B čeká, než A zdroj uloží, a pak vidí, že jeho nárok řádek vyčerpal.
         $pdo->prepare("INSERT INTO dimension_types(supplier_id, code, name) VALUES (?, 'syn_akce', 'Synthetic action')")->execute([$supplier]);
         $type = (int) $pdo->lastInsertId();

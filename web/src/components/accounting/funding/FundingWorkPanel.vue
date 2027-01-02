@@ -70,12 +70,13 @@ function message(e: unknown) {
  return response?.data?.error?.message || t('nonprofitFunding.error')
 }
 
+/** Poslední zápis skončil bez jasné odpovědi, mohl se uložit. */
+let unclear = false
+
 /**
  * Novější požadavek zahodí odpověď staršího. Zápis (`hold`) předběhnout nejde: jeho výsledek se musí zpracovat,
  * jinak by okno zůstalo otevřené a další uložení by záznam založilo podruhé.
  */
-/** Poslední zápis skončil bez jasné odpovědi, mohl se uložit. */
-let unclear = false
 async function run<T>(work: () => Promise<T>, done?: (result: T) => void, hold = false): Promise<boolean> {
  if (held) return false
  held = hold
@@ -106,7 +107,7 @@ async function loadOverview() {
  stopTotals()
  if (!period.value) { overview.value = null; return }
  const target = period.value
- const loaded = await run(() => api.overview(props.supplier, target), data => { if (period.value === target) overview.value = data })
+ const loaded = await run(() => api.overview(props.supplier, target), data => { if (period.value === target) { overview.value = data; maybeCreated = false } })
  if (loaded && !selected.value && period.value === target) void loadTotals()
 }
 
@@ -228,6 +229,7 @@ async function reload() {
  // Změnu období obslouží watch(period); jinak by se přehled stahoval dvakrát.
  if (period.value !== before) return
  await loadOverview()
+ if (maybeCreated) missed = true
  if (selected.value) await loadDetail()
 }
 function open(id: number) { conflict.value = ''; stopTotals(); detail.value = null; selected.value = id; detailPage.value = 1; notice.value = ''; void loadDetail() }
@@ -277,13 +279,21 @@ const edited = ref<FundingWorkDetail['source'] | null>(null)
 const editingSource = computed(() => edited.value !== null)
 /** Identifikátor nového zdroje: opakované odeslání téhož formuláře druhý zdroj nezaloží. */
 let newSourceKey = ''
+/** Nový zdroj se mohl uložit a přehled to ještě neukázal: další formulář nese týž identifikátor, aby nezaložil druhý. */
+let maybeCreated = false
+async function createSource(body: FundingWorkSourceInput): Promise<boolean> {
+ const ok = await save(() => api.create(props.supplier, period.value, { ...body, idempotency_key: newSourceKey }), t('nonprofitFunding.work.saved'))
+ if (ok) maybeCreated = false
+ else if (unclear) { maybeCreated = true; error.value = t('nonprofitFunding.work.createUnclear') }
+ return ok
+}
 /** Popisek vybraného poskytovatele; hledání ho může z nabídky vyřadit. */
 const providerLabel = ref('')
 watch(() => form.value?.provider_id, id => { providerLabel.value = choices.value?.providers.find(p => p.id === id)?.label ?? (edited.value?.provider_id === id ? edited.value?.provider_label ?? '' : '') })
 async function loadChoices() { await run(() => api.choices(props.supplier, period.value, providerSearch.value), data => { choices.value = data }) }
 async function newSource() {
  const p = periods.value.find(x => x.id === period.value)
- newSourceKey = requestKey()
+ if (!maybeCreated) newSourceKey = requestKey()
  edited.value = null; budget.value = ''; providerSearch.value = ''; reason.value = ''
  conditions.value = conditionsForm(); items.value = []
  form.value = { provider_id: 0, kind: 'operating_grant', title: '', contract_ref: null, budget_cents: 0, valid_from: p?.starts_on || appIsoDate(), valid_to: p?.ends_on || appIsoDate(), activity_kind_ids: [], account_prefixes: [], legacy_source_key: null }
@@ -314,7 +324,7 @@ async function saveSource() {
  if (d) {
   await guarded(() => api.update(props.supplier, period.value, d.id, { ...body, expected_version: d.row_version, reason: reason.value }), t('nonprofitFunding.work.saved'))
  } else {
-  await save(() => api.create(props.supplier, period.value, { ...body, idempotency_key: newSourceKey }), t('nonprofitFunding.work.saved'))
+  await createSource(body)
  }
 }
 
@@ -349,7 +359,7 @@ async function computePreview(chosen = decisions.value): Promise<'ok' | 'failed'
  const ticket = ++previewRun, key = decisionKey(chosen)
  previewing.value = true; previewedWith.value = ''; error.value = ''; failure = {}; blockedLink.value = null
  try {
-  const data = await api.preview(props.supplier, period.value, { ...body, source_id: d?.id ?? null, ...(d ? { expected_version: d.row_version } : {}), ...decisionBody(chosen) })
+  const data = await api.preview(props.supplier, period.value, { ...body, source_id: d?.id ?? null, ...(d ? { expected_version: d.row_version } : { idempotency_key: newSourceKey }), ...decisionBody(chosen) })
   if (!alive || ticket !== previewRun) return 'left'
   const before = preview.value && previewRows(preview.value), now = previewRows(data)
   preview.value = data; previewedWith.value = key
@@ -361,6 +371,7 @@ async function computePreview(chosen = decisions.value): Promise<'ok' | 'failed'
  } catch (e) {
   if (!alive || ticket !== previewRun) return 'left'
   error.value = message(e)
+  if (failure.code === 'funding_work_idempotency_conflict') missed = true
   if (failure.document_key) blockedLink.value = { document_key: failure.document_key, account_id: failure.account_id ?? 0, text: error.value }
   return 'failed'
  } finally { if (alive && ticket === previewRun) previewing.value = false }
@@ -394,10 +405,10 @@ async function refreshPreview() {
 async function confirmSource() {
  const body = sourceBody(), d = edited.value
  if (!body || !previewReady.value) return
- const ok = await save(() => d ? api.update(props.supplier, period.value, d.id, { ...body, expected_version: d.row_version, reason: reason.value, preview_hash: preview.value!.preview_hash, ...decisionBody() })
-  : api.create(props.supplier, period.value, { ...body, idempotency_key: newSourceKey }), t('nonprofitFunding.work.saved'))
+ const ok = d ? await save(() => api.update(props.supplier, period.value, d.id, { ...body, expected_version: d.row_version, reason: reason.value, preview_hash: preview.value!.preview_hash, ...decisionBody() }), t('nonprofitFunding.work.saved'))
+  : await createSource(body)
  if (ok) return
- // Nový zdroj už může být uložený: nový náhled by ho počítal jako cizí, opakované potvrzení téhož náhledu ho vrátí.
+ // Nový zdroj už může být uložený: opakované potvrzení téhož náhledu ho vrátí, nový náhled server odmítne.
  if (!d && unclear) return
  // Změna podkladů se může ohlásit i jiným kódem než konfliktem, proto se před dalším potvrzením vždy počítá znovu.
  previewedWith.value = ''

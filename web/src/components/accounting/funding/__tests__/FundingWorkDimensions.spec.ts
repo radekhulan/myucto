@@ -781,6 +781,36 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(w.find('[role="dialog"]').exists()).toBe(false)
  })
 
+ it('a new source that may be saved is not calculated as somebody else: the preview names the form and the refusal closes into current sources', async () => {
+  const w = mounted(); await flushPromises(); await click(w, 'new')
+  await w.get('[data-field="provider"]').setValue('21'); await w.get('[data-field="title"]').setValue('Synthetic new'); await w.get('[data-field="budget"]').setValue('600')
+  w.findAllComponents({ name: 'DimensionReportFilters' })[0]!.vm.$emit('update:valueIds', [31]); await flushPromises()
+  api.preview.mockResolvedValueOnce(preview({ before: null })); await click(w, 'save')
+  api.create.mockRejectedValueOnce({ response: { status: 504, data: '' } }); await click(w, 'save')
+  expect(w.get('[data-section="dialog-error"]').text()).toBe(cs.nonprofitFunding.work.createUnclear)
+  await click(w, 'back-to-form')
+  api.preview.mockRejectedValueOnce(failure('funding_work_idempotency_conflict', { source_id: 9 })); await click(w, 'save')
+  const sent = api.create.mock.calls[0]![2] as { idempotency_key: string }
+  expect(api.preview.mock.calls.map(call => call[2].idempotency_key)).toEqual([sent.idempotency_key, sent.idempotency_key])
+  confirmDiscard.mockResolvedValueOnce(true); await click(w, 'close'); await flushPromises()
+  expect(api.overview).toHaveBeenCalledTimes(2)
+ })
+
+ it('keeps the identifier for the next form until the sources are really loaded again', async () => {
+  const w = mounted(); await flushPromises()
+  const fill = async () => { await click(w, 'new'); await w.get('[data-field="provider"]').setValue('21'); await w.get('[data-field="title"]').setValue('Synthetic new'); await w.get('[data-field="budget"]').setValue('600') }
+  const close = async () => { confirmDiscard.mockResolvedValueOnce(true); await click(w, 'close'); await flushPromises() }
+  api.create.mockRejectedValue(new Error('Network Error'))
+  await fill(); await click(w, 'save')
+  api.overview.mockRejectedValueOnce(new Error('Network Error'))
+  await close(); await fill(); await click(w, 'save')
+  await close(); await fill(); await click(w, 'save')
+  const keys = api.create.mock.calls.map(call => (call[2] as { idempotency_key: string }).idempotency_key)
+  expect(keys[1]).toBe(keys[0])
+  expect(keys[2]).not.toBe(keys[0])
+  expect(api.overview).toHaveBeenCalledTimes(3)
+ })
+
  it.each([['a lost answer', new Error('Network Error')], ['a proxy timeout', { response: { status: 504, data: '' } }], ['a source already saved with other details', failure('funding_work_idempotency_conflict', { source_id: 9 })]])('closing the form of a new source after %s loads the current sources', async (_, error) => {
   const w = mounted(); await flushPromises(); await click(w, 'new')
   await w.get('[data-field="provider"]').setValue('21'); await w.get('[data-field="title"]').setValue('Synthetic new'); await w.get('[data-field="budget"]').setValue('600')
