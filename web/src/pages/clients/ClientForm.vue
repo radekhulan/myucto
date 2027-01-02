@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AutomaticRemindersField from '@/components/documents/AutomaticRemindersField.vue'
 import { useWindowTitle } from '@/composables/useWindowTitle'
 import { ref, computed, nextTick, onMounted, watch } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
@@ -1087,13 +1088,7 @@ if (!props.embedded) {
                      class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface" />
             </div>
           </div>
-          <div>
-            <label class="flex items-center gap-2 text-sm">
-              <input v-model="form.auto_send_reminders" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
-              <span>{{ t('client.auto_send_reminders') }}</span>
-            </label>
-            <p class="text-xs text-neutral-500 mt-1 ml-6">{{ t('client.auto_send_reminders_hint') }}</p>
-          </div>
+          <AutomaticRemindersField v-model="form.auto_send_reminders" context="client" />
 
           <!-- OSS: výchozí nastavení pro odběratele. Vědomě tu NENÍ „vždy OSS" ani
                výchozí země spotřeby — obojí by přebilo rozhodnutí o místě plnění,
