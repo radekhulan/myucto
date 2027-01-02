@@ -61,6 +61,7 @@ final class FundingClaimMath
         return $found;
     }
 
+    /** Účet začíná daným číslem. Velikost písmen analytiky nerozhoduje, stejně jako v osnově (kód účtu je v ní bez rozlišení jedinečný). */
     public static function matchesPrefix(string $code, string $prefix): bool
     {
         return strncasecmp($code, $prefix, strlen($prefix)) === 0;

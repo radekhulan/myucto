@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace MyInvoice\Service\Nonprofit\Capital;
+use MyInvoice\Service\Nonprofit\Funding\Work\FundingClaimMath;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 final class CapitalPolicy
 {
@@ -28,7 +29,7 @@ final class CapitalPolicy
     }
     public static function assertCost(array $policy,array $cost):void
     {
-        $eligible=false;foreach($policy['account_prefixes']as$prefix)if(str_starts_with($cost['account_code'],$prefix))$eligible=true;
+        $eligible=false;foreach($policy['account_prefixes']as$prefix)if(FundingClaimMath::matchesPrefix($cost['account_code'],$prefix))$eligible=true;
         if(!$eligible||$cost['side']!=='debit'||$cost['amount_cents']<=0||$cost['date']<$policy['valid_from']||$cost['date']>$policy['valid_to']||!in_array($cost['activity_kind_id'],$policy['activity_kind_ids'],true))self::invalid('Náklad nesplňuje doložené podmínky zdroje.','nonprofit_capital_cost_ineligible');
     }
     public static function date(mixed $date):void

@@ -142,6 +142,14 @@ final class FundingNativeTest extends TestCase
         $this->expectException(\MyInvoice\Service\Accounting\Reports\ReportException::class);
         $list->confirmed($this->createIsolatedSupplier($this->pdo,$this->supplier),'gift-sport');
     }
+    /** Účet zdroje a účet v osnově se liší jen velikostí písmen analytiky; osnova je nerozlišuje. */
+    public function testConfirmedSourceIgnoresLetterCaseOfAnalyticAccount():void
+    {
+        $this->pdo->prepare("INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES (?,'518.a1','Synthetic analytic','expense')")->execute([$this->supplier]);
+        self::assertNotEmpty($this->funding->preview($this->supplier,$this->period,'gift-sport',['account_prefixes'=>['518.A']]+$this->policy)['input_hash']);
+        $this->expectException(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException::class);
+        $this->funding->preview($this->supplier,$this->period,'gift-sport',['account_prefixes'=>['518.B']]+$this->policy);
+    }
     /** #356 B2 u potvrzeného zdroje: dva čerpané řádky jedné faktury jsou jeden doklad, i po smazání zápisu. */
     public function testConfirmedUsesOfOneInvoiceAreOneDocument():void
     {

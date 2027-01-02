@@ -112,6 +112,15 @@ final class CapitalNativeTest extends TestCase
         $preview=$this->capital->previewReverse($this->supplier,$event['id'],'2026-12-31');$this->capital->confirmReverse($this->supplier,$event['id'],'2026-12-31',$preview['input_hash'],'Synthetic controlled reversal','reverse-investment-j6',$this->actor);
         self::assertSame([],$revenues());
     }
+    /** Účet zdroje a účet v osnově se liší jen velikostí písmen analytiky; osnova je nerozlišuje. */
+    public function testCapitalSourceIgnoresLetterCaseOfAnalyticAccount():void
+    {
+        $this->pdo->prepare("INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES (?,'518.a1','Synthetic analytic','expense')")->execute([$this->supplier]);
+        $policy=$this->policy('fund',$this->posted('911','1000.00'));
+        self::assertNotEmpty($this->capital->previewSource($this->supplier,['account_prefixes'=>['518.A']]+$policy)['input_hash']);
+        $this->expectException(\MyInvoice\Service\Nonprofit\Capital\CapitalException::class);
+        $this->capital->previewSource($this->supplier,['account_prefixes'=>['518.B']]+$policy);
+    }
     public function testSourceRegistrationIsImmutableTenantBoundAndIdempotent():void
     {
         $line=$this->posted('901','300000.00');$policy=$this->policy('investment',$line);$p=$this->capital->previewSource($this->supplier,$policy);$source=$this->capital->confirmSource($this->supplier,$policy,$p['input_hash'],'Synthetic approved registration','registered',$this->actor);
