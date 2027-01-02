@@ -194,6 +194,9 @@ describe('takeover of the drawdown into the draft', () => {
     const w = await card(plan({ sources: [source({ notices, outside: [9] })] }))
     expect(w.text()).toContain(cs.nonprofitTaxJ6.takeover.notice.unlinked_outside)
     expect(w.find(at('takeover-join')).exists()).toBe(false)
+    const both = await card(plan({ sources: [source({ notices, unlinked: [8], unpooled: true, outside: [9] })] }))
+    expect(both.text()).toContain('Zaškrtněte společný fond níže')
+    expect(both.text()).toContain(cs.nonprofitTaxJ6.takeover.notice.unlinked_outside)
   })
 
   it('locks every choice in a read-only draft', async () => {

@@ -63,10 +63,11 @@ function reasonText(reason: TakeoverReason): string {
 }
 /** Upozornění z Grantů. Opravu, která není v konceptu ve fondu, J6 nepřijme, i když ji Granty už započetly. */
 function noticeText(source: TakeoverSource, notice: { code: string; cents: number }): string {
-  if (notice.code === 'unlinked_correction' && !source.unpooled && source.outside.length) return t('nonprofitTaxJ6.takeover.notice.unlinked_outside')
   const own = 'nonprofitTaxJ6.takeover.notice.' + notice.code
   const key = te(own) && (notice.code !== 'unlinked_correction' || source.unpooled) ? own : 'nonprofitFunding.dim.info_' + notice.code
-  return te(key) ? t(key, { amount: amount(notice.cents) }) : notice.code
+  const text = te(key) ? t(key, { amount: amount(notice.cents) }) : notice.code
+  if (notice.code !== 'unlinked_correction' || !source.outside.length) return text
+  return [...source.unpooled ? [text] : [], t('nonprofitTaxJ6.takeover.notice.unlinked_outside')].join(' ')
 }
 /** Řádek, kterého se důvod týká: náklad, u chybějící opravy oprava. */
 function reasonLine(reason: TakeoverReason & { key?: string }): string {

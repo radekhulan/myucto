@@ -52216,14 +52216,14 @@
       "done": "Čerpání je převzaté do konceptu.",
       "forget": "Zrušit volby u zdroje",
       "notice": {
-        "unlinked_outside": "Dobropis bez vazby na původní doklad patří k části akce, kterou zdroj nehradí. Převzatou částku nemění, J6 ho ale potřebuje ve fondu: založte v konceptu fond nákladů s nákladem, ke kterému patří, nebo mu doplňte vazbu na fakturu.",
+        "unlinked_outside": "Dobropis bez vazby na původní doklad patří k části akce, kterou zdroj nehradí. Převzatá částka s ním už počítá, J6 ho ale potřebuje ve fondu: založte v konceptu fond nákladů s nákladem, ke kterému patří, nebo mu doplňte vazbu na fakturu.",
         "unlinked_correction": "Snížení {amount} bez vazby na původní doklad není v konceptu ve fondu. Zaškrtněte společný fond níže, nebo doplňte vazbu na fakturu.",
         "earlier_correction": "Oprava {amount} nákladu z dřívějšího období. Není-li v konceptu ve fondu, zařaďte ji v záložce Fondy a skupiny, jinak náhled J6 financování odmítne."
       },
       "why": {
         "skipped_exceeded": "I s vazbami, které převzetí nechá v konceptu beze změny, by zdroj dal {amount}, přijato je {free}. Snižte nebo odeberte je v záložce Použití prostředků:",
         "incomes_confirmed": "Potvrzené posouzení čerpá z více výnosů zdroje. Založte v konceptu fond výnosů se všemi výnosy zdroje, převzetí pak použije jeho kotvu:",
-        "pool_overcovered": "Ve fondu nákladů by bylo čerpáno {amount}, po opravách v něm zbývá {free}. Doplňte do fondu další náklady zdroje, nebo snižte čerpání:",
+        "pool_overcovered": "Ve fondu nákladů by bylo čerpáno {amount}, po opravách v něm zbývá {free}. Doplňte do fondu další náklady zdroje (u dobropisu děleného i na část, kterou zdroj nehradí, také její náklady), nebo snižte čerpání:",
         "cost_blocked_unlinked": "Náklad je na dobropisu bez vazby na fakturu. Doplňte původní fakturu a dobropis znovu zaúčtujte.",
         "cost_blocked_without_cost": "Faktura má dobropis, který není zaúčtovaný na nákladový účet. Přeúčtujte ho do nákladů, nebo doklad v Grantech vyřaďte nulou s důvodem.",
         "cost_blocked_document": "Financovat jde jen náklad z přijaté faktury nebo účtenky. Opravte zaúčtování, nebo doklad v Grantech vyřaďte nulou s důvodem.",

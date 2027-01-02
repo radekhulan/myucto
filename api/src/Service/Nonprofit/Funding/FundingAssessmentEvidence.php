@@ -63,7 +63,7 @@ final readonly class FundingAssessmentEvidence
     /** Má období potvrzené posouzení? Jen stav, čerpání čte {@see drawdown()}. */
     public function confirmed(int $supplier, int $period): bool
     {
-        return ($this->legacy->latest($supplier, $period)['status'] ?? null) === 'confirmed';
+        return $this->legacy->latestStatus($supplier, $period) === 'confirmed';
     }
 
     /**

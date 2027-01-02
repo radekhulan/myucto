@@ -157,6 +157,7 @@ async function loadDetail(hold = false): Promise<boolean> {
  }, hold)
  // Rozběhnutý výpočet nákladů se zahodil a nový nezačal; bez tlačítka k opakování by čekání neskončilo.
  if (!ok && alive && ticket === costsRun && costs.value === 'loading') { costs.value = 'failed'; costsError.value = '' }
+ if (!ok && alive && ticket === costsRun && detail.value?.assessed_pending) assessedFailed.value = true
  return ok
 }
 function show(data: FundingWorkDetail) { detail.value = data; costs.value = 'idle'; if (data.costs_pending) void loadCosts(); else if (data.assessed_pending) void loadAssessed() }
@@ -178,16 +179,15 @@ async function loadCosts(): Promise<boolean> {
   return false
  }
 }
-/** Srovnání s posouzením J6 u zdroje s vazbami; doplní se do načteného detailu, na nic dalšího se nečeká. */
+/** Srovnání s posouzením J6 u zdroje s vazbami druhým požadavkem; zbytek detailu jde mezitím číst i upravovat. */
 const assessedFailed = ref(false)
 async function loadAssessed() {
  const ticket = ++costsRun, target = selected.value
  assessedFailed.value = false
  try {
-  const data = await api.detail(props.supplier, period.value, target, detailPage.value)
-  if (!alive || ticket !== costsRun || selected.value !== target || !detail.value) return
-  const cents = new Map(data.allocations.map(a => [a.id, a.assessed_cents]))
-  detail.value = { ...detail.value, assessed: data.assessed, assessed_pending: false, allocations: detail.value.allocations.map(a => ({ ...a, assessed_cents: cents.get(a.id) })) }
+  // Zobrazená stránka vazeb; po nepovedeném stránkování je `detailPage` o jednu jinde.
+  const data = await api.detail(props.supplier, period.value, target, detail.value?.allocations_page || detailPage.value)
+  if (alive && ticket === costsRun && selected.value === target) detail.value = data
  } catch { if (alive && ticket === costsRun) assessedFailed.value = true }
 }
 const costsText = computed(() => costs.value === 'failed' ? '—' : t('nonprofitFunding.dim.countingCosts'))

@@ -49161,14 +49161,14 @@
       "done": "The drawdown has been taken over into the draft.",
       "forget": "Clear the choices for this source",
       "notice": {
-        "unlinked_outside": "A credit note with no link to an original document belongs to the part of the action this source does not fund. It does not change the amount taken over, but J6 needs it in a pool: create an expense pool in the draft with the expense it belongs to, or link it to its invoice.",
+        "unlinked_outside": "A credit note with no link to an original document belongs to the part of the action this source does not fund. The amount taken over already accounts for it, but J6 needs it in a pool: create an expense pool in the draft with the expense it belongs to, or link it to its invoice.",
         "unlinked_correction": "The reduction {amount} without a link to the original document is not in any pool of the draft. Tick the joint pool below, or add the link to the invoice.",
         "earlier_correction": "Correction {amount} of a cost from an earlier period. If it is not in a pool of the draft, add it on the Pools and groups tab, otherwise the J6 preview refuses the funding."
       },
       "why": {
         "skipped_exceeded": "With the links the takeover leaves unchanged in the draft, the source would total {amount}, {free} was received. Reduce or remove them on the Funding usage tab:",
         "incomes_confirmed": "The confirmed assessment draws on several revenues of the source. Create a revenue pool with all revenues of the source in the draft; the takeover then uses its anchor:",
-        "pool_overcovered": "The expense pool would be drawn by {amount}, {free} is left in it after corrections. Add more expenses of the source to the pool, or reduce the drawdown:",
+        "pool_overcovered": "The expense pool would be drawn by {amount}, {free} is left in it after corrections. Add more expenses of the source to the pool (for a credit note that also covers the unfunded part, its expenses too), or reduce the drawdown:",
         "cost_blocked_unlinked": "The expense is on a credit note with no link to an invoice. Add the original invoice and post the credit note again.",
         "cost_blocked_without_cost": "The invoice has a credit note that is not posted to an expense account. Repost it to expenses, or exclude the document in Grants with zero and a reason.",
         "cost_blocked_document": "Only an expense from a received invoice or receipt can be funded. Correct the posting, or exclude the document in Grants with zero and a reason.",

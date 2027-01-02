@@ -331,6 +331,19 @@ describe('Funding work panel (#403)', () => {
   expect(api.detail.mock.calls.map(call => call[4])).toEqual([false, undefined, undefined])
  })
 
+ it('offers a retry when paging fails while the comparison is still loading', async () => {
+  api.overview.mockResolvedValue(overview([{ ...source, totals }]))
+  const quick = { ...detail([]), allocations_page: 1, allocations_more: true, assessed: null, assessed_pending: true }
+  api.detail.mockResolvedValueOnce(quick).mockReturnValueOnce(new Promise(() => {})).mockRejectedValueOnce(new Error('Synthetic failure')).mockResolvedValueOnce({ ...quick, assessed_pending: false })
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.find('[data-action="retry-assessed"]').exists()).toBe(false)
+  await w.get('[data-action="allocations-next"]').trigger('click'); await flushPromises()
+  await w.get('[data-action="retry-assessed"]').trigger('click'); await flushPromises()
+  expect(api.detail.mock.calls.map(call => [call[3], call[4]])).toEqual([[1, false], [1, undefined], [2, false], [1, undefined]])
+  expect(w.find('[data-section="assessed-pending"]').exists()).toBe(false)
+ })
+
  it('does not mention J6 for a source without an assessment', async () => {
   api.overview.mockResolvedValue(overview([{ ...source, totals }]))
   const w = mounted(); await flushPromises()

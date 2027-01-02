@@ -202,7 +202,7 @@ final readonly class J6FundingTakeover
         foreach ($taken as $claim) if (isset($plans[$claim['source_id']], $claim['reasons']['unlinked_correction'])) foreach ($claim['lines'] as $line) {
             if ($facts->amount($line['line_id']) >= 0) continue;
             if ($line['funded_share_cents'] < 0) $plans[$claim['source_id']]['unlinked'][] = $line['line_id'];
-            // Dobropis k části akce, kterou zdroj nehradí, převzatou částku nemění a náklad, ke kterému patří, zná jen účetní: fond mu převzetí neskládá.
+            // Dobropis k části akce, kterou zdroj nehradí: převzatá částka s ním už počítá (přes podíl) a náklad, ke kterému patří, zná jen účetní: fond mu převzetí neskládá.
             elseif (($line['action_share_cents'] ?? 0) < 0) $plans[$claim['source_id']]['outside'][] = $line['line_id'];
         }
 

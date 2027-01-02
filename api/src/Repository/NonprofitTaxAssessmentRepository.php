@@ -18,6 +18,15 @@ final class NonprofitTaxAssessmentRepository
         return $this->one('supplier_id = ? AND period_id = ? ORDER BY revision_no DESC LIMIT 1', [$supplierId, $periodId], $currentRead);
     }
 
+    /** Stav poslední revize období bez čtení uloženého posouzení. */
+    public function latestStatus(int $supplierId, int $periodId): ?string
+    {
+        $q = $this->db->pdo()->prepare('SELECT status FROM nonprofit_tax_assessments WHERE supplier_id = ? AND period_id = ? ORDER BY revision_no DESC LIMIT 1');
+        $q->execute([$supplierId, $periodId]);
+        $status = $q->fetchColumn();
+        return $status === false ? null : (string) $status;
+    }
+
     public function find(int $supplierId, int $id): array
     {
         return $this->one('supplier_id = ? AND id = ?', [$supplierId, $id], false)
