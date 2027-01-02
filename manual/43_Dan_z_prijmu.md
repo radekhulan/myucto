@@ -892,9 +892,8 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   a oprava, u které účetnictví původní náklad neprokazuje (kromě oprav na nedaňovém účtu nebo dokladu). Patří sem i oprava loňského
   nákladu ve stejném fondu nákladů s letošním nákladem hrazeným z dotace nebo daru, když fond je čerpáním vyplněný a některá dotace
   nebo dar v letošním posouzení má ještě zbytek. Příklad: na náklad 100 Kč je dotace 100 Kč, dobropis 30 Kč k loňsku je ve stejném fondu a zadat jde
-  jen 70 Kč. Zaplatilo-li se z dotace celých 100 Kč, přesuňte opravu do fondu jiného letošního nákladu téže činnosti a čerpání
-  doplňte. Není-li takový náklad, zrušte vazbu na dotaci a jako uznatelnou zadejte jen část, kterou dotace nepokryje;
-  dotace se pak v posouzení dál ukazuje jako nevyčerpaná, další rok ji proto znovu nečerpejte. Použilo-li se jen 70 Kč, protože se dobropis započetl proti platbě, je posouzení správné. Upozornění se ukáže i tehdy, když kontrolu
+  jen 70 Kč. Zaplatilo-li se z dotace celých 100 Kč, přesuňte opravu do fondu jen z oprav
+  ([§ 72.13](72_Uzaverka.md#7213-danove-posouzeni-cinnosti-v-ramci-504)) a čerpání doplňte. Použilo-li se jen 70 Kč, protože se dobropis započetl proti platbě, je posouzení správné. Upozornění se ukáže i tehdy, když kontrolu
   nejde provést kvůli poškozeným vazbám zápisů nebo dřívějšího posouzení. Rezerv, opravných položek, aktivace,
   změny stavu zásob a odkladu nákladů na příští období se kontrola netýká. Ruční odklad v jednom zápisu s dalšími
   protiúčty (třeba 389 nebo 321) vypíše k ověření, protože v něm nejde poznat, co k čemu patří.

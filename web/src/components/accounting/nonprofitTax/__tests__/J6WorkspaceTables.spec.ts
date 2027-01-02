@@ -132,6 +132,21 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
     expect(w.find('[data-test=confirm]').exists()).toBe(true)
   })
 
+  it('lists negative costs in funds without drawing and still offers the confirmation', async () => {
+    const receipt = await api.preview()
+    api.preview.mockResolvedValue({ ...receipt, warnings: [{ code: 'funding_unfunded_correction', account_code: '518', count: 1, amount_cents: -3000, rows: [{ source_id: 'line:8', amount_cents: -3000 }] }],
+      lines: { 'line:8': { entry_id: 4, date: '2026-02-01', document_no: 'SYN-8', description: 'Dobropis', partner: null } } })
+    const w = render()
+    await flushPromises()
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    const text = w.get('[data-test=preview-warning]').text()
+    expect(text).toContain('nonprofitTaxJ6.previewWarnings.funding_unfunded_correction')
+    expect(text).toContain('SYN-8')
+    for (const messages of [cs, en]) for (const part of ['{account}', '{count}', '{amount}']) for (const code of ['funding_unfunded_correction', 'funding_correction_beside_capital', 'funding_corrected_overdrawn', 'funding_corrected_rows'] as const) expect(messages.nonprofitTaxJ6.previewWarnings[code]).toContain(part)
+    expect(w.find('[data-test=confirm]').exists()).toBe(true)
+  })
+
   it('warns about a zero deductible part with its allowed range and still offers the confirmation', async () => {
     const receipt = await api.preview()
     const row = (source: string) => ({ source_id: 'line:8', funding_source_id: source, amount_cents: 300000, max_cents: 250000 })
@@ -164,6 +179,16 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
     expect(w.text()).toContain('Synthetic remedy. nonprofitTaxJ6.fundedCostRow {"row":"SYN-5 · Synthetic · 518 nonprofitTaxJ6.jointChange.sides.debit · 80,00')
     expect(w.text()).toContain('nonprofitTaxJ6.missingCorrectionRows {"rows":"SYN-6')
     expect(w.text()).toContain('nonprofitTaxJ6.missingCorrectionMore {"count":2}')
+  })
+
+  it('tells by how much a corrected funded cost exceeds its unpaid part', async () => {
+    api.preview.mockRejectedValue({ response: { data: { error: { code: 'nonprofit_tax_review_required', message: 'Synthetic corrected.', source_id: 'line:1',
+      correction_excess_cents: 20000, lines: { 'line:1': { entry_id: 3, date: null, document_no: 'SYN-1', description: null, partner: null } } } } } })
+    const w = render()
+    await flushPromises()
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text().replace(/\s/g, ' ')).toMatch(/^Synthetic corrected\. .*SYN-1.*errorCorrectionExcess \{"excess":"200,00 Kč"\}/)
   })
 
   it('names the row of an error by its document with a link to the entry, never by an internal id', async () => {
@@ -238,6 +263,7 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
     await flushPromises()
     expect(w.get('[role=alert]').text().replace(/\s/g, ' ')).toContain('errorOverlapShort {"sum":"0,00 Kč","min":"2 000,00 Kč","capital":"7 000,00 Kč"}')
     for (const messages of [cs, en]) expect(messages.nonprofitTaxJ6.errorOverlapShort).toMatch(/\{sum\}.*\{min\}.*\{capital\}/)
+    for (const messages of [cs, en]) expect(messages.nonprofitTaxJ6.errorCorrectionExcess).toContain('{excess}')
     // Zápis bez čísla dokladu ani řádek, který už v deníku není, číslo řádku neukáže.
     refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: null, description: 'Synthetic refund', partner: null } })
     await w.get('[data-action=preview]').trigger('click')

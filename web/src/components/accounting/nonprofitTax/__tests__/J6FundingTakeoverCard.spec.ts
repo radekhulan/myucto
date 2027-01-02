@@ -41,6 +41,11 @@ beforeEach(() => {
 })
 
 describe('takeover of the drawdown into the draft', () => {
+  it('names the pool of a skipped link', async () => {
+    const w = await card(plan({ sources: [source({ skipped: [{ reason: 'correction_apart', key: KEY, cents: 100, pools: ['expense|line:7'] }] as never })] }))
+    expect(text(w.get(at('takeover-skipped')).text())).toContain('PF-7')
+  })
+
   it('previews active sources and writes exactly the previewed plan', async () => {
     const w = await card()
     const choices = { links: {}, sources: {}, pools: [] }
@@ -279,6 +284,6 @@ describe('takeover of the drawdown into the draft', () => {
     // Důvody, které vrací J6FundingTakeover a J6TakeoverCosts.
     expect(Object.keys(cs.nonprofitTaxJ6.takeover.why)).toEqual(expect.arrayContaining(['work', 'no_income', 'income_missing', 'income_not_owned', 'incomes_differ', 'incomes_in_pools', 'incomes_shared', 'incomes_linked', 'incomes_confirmed',
       'not_fitting', 'manual_split', 'lines_missing', 'source_exceeded', 'skipped_exceeded', 'line_overcovered', 'document_overcovered', 'pool_overcovered', 'cost_blocked', 'cost_missing', 'correction_missing', 'correction_activity',
-      'costs_in_pools', 'joined_activities']))
+      'costs_in_pools', 'correction_apart', 'joined_activities']))
   })
 })

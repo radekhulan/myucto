@@ -26,6 +26,13 @@ final class NonprofitTaxAssessmentException extends \RuntimeException
 
     public const MSG_CAPITAL_REVERSAL = 'Řízené storno čerpání z modulu fondů musí mít stejný právní titul, daňové zařazení i skupinu činnosti jako čerpání, které ruší. Rušené čerpání má stejnou částku i náklad jako storno. Upravte rozhodnutí storna nebo čerpání, aby se shodovala.';
 
+    private const MSG_CORRECTED_EXCEEDED = 'Po opravách ve fondu zůstává z hrazeného nákladu uznatelná vyšší část, než kolik z něj nezaplatily zdroje osvobozené nebo mimo předmět daně. Patří-li oprava k tomuto nákladu, zvyšte v záložce Použití prostředků uznatelnou část čerpání, nebo snižte uznatelnou část nákladu. Patří-li k jinému nákladu, přesuňte ji do fondu k němu, a nečerpáte-li na něj, do fondu jen z oprav. Týká-li se oprava bez vazby více nákladů, doplňte její vazbu na původní doklad, nebo ji v účetnictví rozdělte na řádky podle dokladů a každý doklad dejte s jeho částí opravy do vlastního fondu.';
+    private const MSG_CORRECTED_OVERDRAWN = 'Na hrazené náklady ve fondu se čerpá víc, než z nich po opravách zbývá, a činnost je v ročním testu, takže by čerpání mohlo změnit její výsledek. Náklady ve fondu, na které se nečerpá, se nezapočítávají. Snižte čerpání nebo jeho uznatelnou část. Nepatří-li oprava k hrazenému nákladu, přesuňte ji do fondu nákladů jen z oprav.';
+    public const MSG_CORRECTION_OTHER_ACTIVITY = 'Dobropis nebo storno patří k nákladu krytému v modulu fondů nebo přímo v zápisu, má ale jiný druh činnosti, takže s ním nemůže být ve fondu nákladů. Sjednoťte v účetnictví jejich druh činnosti. U společně alokované faktury rozdělte dobropis podle stejného klíče jako fakturu.';
+    private const MSG_CORRECTION_BESIDE_CAPITAL = 'Na náklad ve stejné činnosti čerpá modul fondů, tento záporný řádek ale není v žádném fondu nákladů. Patří-li k hrazenému nákladu, dejte oba do jednoho fondu nákladů. Jinak založte fond nákladů jen ze záporných řádků téže činnosti a doložte, že na původní náklad letos nečerpáte.';
+    private const MSG_EARLIER_CORRECTION = 'Oprava ve fondu patří podle vazby v účetnictví k nákladu z jiného období, ale na tento fond se letos čerpá. Snížila by letošní náklad, ke kterému nepatří. Přesuňte ji do fondu nákladů jen ze záporných řádků téže činnosti a doložte, že na původní náklad letos nečerpáte.';
+    private const MSG_UNLINKED_COST = 'Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování. Patří-li záporný řádek k nákladu, na který letos čerpáte, přidejte ho do fondu s tímto nákladem. Jinak založte fond nákladů jen ze záporných řádků téže činnosti a doložte, že na původní náklad letos nečerpáte.';
+
     public function __construct(
         public readonly string $errorCode,
         string $message,
@@ -38,11 +45,41 @@ final class NonprofitTaxAssessmentException extends \RuntimeException
         parent::__construct($message, 0, $previous);
     }
 
-    public static function unlinkedFundingCorrection(string $sourceId): self
+    public static function unlinkedFundingCorrection(string $sourceId, bool $expense): self
     {
-        return new self('nonprofit_tax_review_required',
-            'Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování. Přidejte vratku do fondu s původním řádkem.',
+        return new self('nonprofit_tax_review_required', $expense ? self::MSG_UNLINKED_COST
+            : 'Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování. Přidejte vratku do fondu s původním řádkem.',
             sourceId: $sourceId);
+    }
+
+    /** Uznatelný zbytek hrazeného dokladu po opravách je o `$excess` vyšší, než kolik z něj nezaplatily krátící zdroje. */
+    public static function correctedCostExceeded(string $sourceId, int $excess): self
+    {
+        return new self('nonprofit_tax_review_required', self::MSG_CORRECTED_EXCEEDED, sourceId: $sourceId, context: ['correction_excess_cents' => $excess]);
+    }
+
+    /** Čerpání v činnosti v ročním testu je o `$excess` vyšší, než kolik z hrazených nákladů po opravách zbývá. */
+    public static function correctedCostOverdrawn(string $sourceId, int $excess): self
+    {
+        return new self('nonprofit_tax_review_required', self::MSG_CORRECTED_OVERDRAWN, sourceId: $sourceId, context: ['correction_excess_cents' => $excess]);
+    }
+
+    /** Oprava mimo fondy nákladů vedle nákladu, který krátí modul fondů. */
+    public static function correctionBesideCapital(string $sourceId): self
+    {
+        return new self('nonprofit_tax_review_required', self::MSG_CORRECTION_BESIDE_CAPITAL, sourceId: $sourceId);
+    }
+
+    /** Oprava nákladu, na který čerpá modul fondů, v jiné činnosti: do společného fondu nákladů nejde. */
+    public static function capitalCorrectionInOtherActivity(string $sourceId): self
+    {
+        return new self('nonprofit_tax_review_required', self::MSG_CORRECTION_OTHER_ACTIVITY, sourceId: $sourceId);
+    }
+
+    /** Oprava nákladu jiného období ve fondu, na který se čerpá. */
+    public static function earlierCorrectionInFundedPool(string $sourceId): self
+    {
+        return new self('nonprofit_tax_review_required', self::MSG_EARLIER_CORRECTION, sourceId: $sourceId);
     }
 
     public static function capitalReversalMismatch(string $sourceId): self

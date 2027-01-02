@@ -221,6 +221,26 @@ final readonly class J6FundingProjection
             'rows' => $this->rowsOf($source, $needed, ['id', 'line_id', 'kind', 'amount_cents'])];
     }
 
+    /** Opravy nákladů ve fondech, na které revize nečerpá. */
+    public function unfundedCorrections(array $revision): J6UnfundedCorrections
+    {
+        $source = $this->open($revision);
+        $out = new J6UnfundedCorrections();
+        $pooled = false;
+        foreach ($this->poolPagesOf($source) as $page) foreach ($page as $pool) {
+            if ($pool['pool_kind'] !== 'expense') continue;
+            $out->pool($pool['anchor'], (string) ($pool['payload']['evidence'] ?? ''));
+            $pooled = true;
+        }
+        if (!$pooled) return $out;
+        foreach ($this->memberPagesOf($source) as $page) foreach ($page as $member) {
+            if ($member['pool_kind'] === 'expense') $out->member($member['anchor'], $member['member_id']);
+        }
+        foreach ($this->linkPagesOf($source) as $page) foreach ($page as $link) $out->link($link['cost_id'], $link['amount_cents']);
+        foreach ($this->resultPagesOf($source) as $page) $out->add($page);
+        return $out;
+    }
+
     /** Stránky řádků výsledku (bez historických zdrojů). */
     public function resultPages(array $revision): iterable
     {

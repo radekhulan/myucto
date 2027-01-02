@@ -52379,15 +52379,15 @@
       "more": "Další řádky ({shown} z {total})",
       "pools": "Doplní se fondy",
       "added": "přidaných řádků: {count}",
-      "corrections": "Opravy a vratky mimo fondy: {count}. Dokud je nezařadíte do fondu s původním řádkem, náhled J6 odmítne každé použití prostředků.",
+      "corrections": "Opravy a vratky mimo fondy: {count}. Dokud je nezařadíte do fondu s původním řádkem, nebo opravy nákladů, na které nečerpáte, do fondu jen z oprav, náhled J6 odmítne každé použití prostředků.",
       "open": "Zbývá rozhodnout o částkách: {count}",
       "nothing": "Není co převzít. Koncept už čerpání odpovídá, nebo převzetí zdrojů něco brání.",
       "run": "Převzít do konceptu",
       "done": "Čerpání je převzaté do konceptu.",
       "forget": "Zrušit volby u zdroje",
       "notice": {
-        "unlinked_outside": "Dobropis bez vazby na původní doklad patří k části akce, kterou zdroj nehradí. Převzatá částka s ním už počítá, J6 ho ale potřebuje ve fondu: založte v konceptu fond nákladů s nákladem, ke kterému patří, nebo mu doplňte vazbu na fakturu.",
-        "unlinked_correction": "Snížení {amount} bez vazby na původní doklad není v konceptu ve fondu. Zaškrtněte společný fond níže, nebo doplňte vazbu na fakturu.",
+        "unlinked_outside": "Dobropis bez vazby na původní doklad patří k části akce, kterou zdroj nehradí. Převzatá částka s ním už počítá, J6 ho ale potřebuje ve fondu: založte v konceptu fond nákladů s nákladem, ke kterému patří, nebo fond jen z oprav. Můžete mu také doplnit vazbu na fakturu.",
+        "unlinked_correction": "Snížení {amount} bez vazby na původní doklad není v konceptu ve fondu. Zaškrtněte společný fond níže, nebo doplňte vazbu na fakturu. Patří-li k nákladu, na který nečerpáte, dejte ho do fondu jen z oprav.",
         "earlier_correction": "Oprava {amount} nákladu z dřívějšího období. Není-li v konceptu ve fondu, zařaďte ji v záložce Fondy a skupiny, jinak náhled J6 financování odmítne."
       },
       "why": {
@@ -52414,6 +52414,7 @@
         "correction_activity": "Oprava a náklad jsou v různých činnostech. Opravte zaúčtování; u společné alokace rozdělte dobropis stejně jako fakturu. Jinak doklad v Grantech vyřaďte nulou s důvodem.",
         "line_overcovered": "Převzetí by pokrylo {amount}, na řádku je volno {free}. Snižte částku v Grantech nebo v druhém modulu.",
         "document_overcovered": "Převzetí by pokrylo {amount}, po opravách dokladu je volno {free}. Snižte částku v Grantech nebo v druhém modulu.",
+        "correction_apart": "Dobropis nebo storno dokladu, na který čerpáte, je v konceptu ve fondu jen z oprav. Odeberte ho z něj. Je-li kotvou, fond odeberte celý a zbylé opravy dejte do nového. Převzetí pak dobropis přidá k nákladu. Fond:",
         "costs_in_pools": "Řádky dokladu jsou v konceptu ve více fondech. Nechte je v jednom.",
         "source_exceeded": "Vazby zdroje by daly {amount}, převzít jde nejvýše {free}. Zrušte volby u zdroje a u některých řádků pak zvolte Použít čerpání.",
         "joined_activities": "Společný fond jde vytvořit jen z nákladů a dobropisů jedné činnosti."
@@ -52434,6 +52435,7 @@
     "missingCorrectionMore": "Další řádky: {count}.",
     "errorOverlap": "Součet uznatelných částí čerpání je {sum}, nejvýš může být {max}.",
     "errorOverlapCapital": "Součet uznatelných částí čerpání je {sum}, nejvýš může být {max}. Připadá v něm {capital} na čerpání z modulu fondů.",
+    "errorCorrectionExcess": "Uznatelná část nebo čerpání je vyšší o {excess}.",
     "errorOverlapShort": "Součet uznatelných částí čerpání bez modulu fondů je {sum}, nejméně musí být {min}. Čerpání z modulu fondů, které náklad krátí, je {capital}.",
     "scope": "Pracovní plocha načítá vždy jen jednu stránku podkladů. Daňové posouzení ukládáte po dávkách a potvrzení se znovu vypočte z aktuálních účetních podkladů.",
     "currentSource": "Aktuální zdrojové podklady",
@@ -52567,7 +52569,11 @@
       "interest_tax_in_base": "Účet {account}: samostatný řádek úroku nebo sražené daně má konečnou srážku, ale záporné řádky ({count}, celkem {amount}) zůstaly v základu daně. Je-li mezi nimi sražená daň, základ neprávem snižuje: posuďte úrok i daň stejným titulem a stejným způsobem zdanění. Storno jiného výnosu nechte beze změny.",
       "interest_gross_in_base": "Účet {account}: sražená daň (řádky: {count}, celkem {amount}) má konečnou srážku, ale žádný úrok v období ji nemá. Zůstal-li úrok v základu daně, zdanil by se podruhé: posuďte ho stejným titulem a způsobem zdanění jako daň. Storno loňského úroku je v pořádku.",
       "funding_later_correction": "Účet {account}: financovaný náklad má dobropis nebo storno zaúčtované až po konci tohoto období (řádky: {count}, celkem {amount}). Toto posouzení se jím nemění. Oprava patří do posouzení a přiznání období, ve kterém je zaúčtovaná.",
+      "funding_correction_beside_capital": "Účet {account}: na náklad stejné činnosti čerpá modul fondů a mimo fondy nákladů jsou záporné řádky nákladů (řádky: {count}, celkem {amount}). Patří-li některý k hrazenému nákladu, dejte oba do jednoho fondu nákladů a ověřte, že čerpání není vyšší než náklad po opravě. Jinak nemusíte nic měnit.",
+      "funding_corrected_overdrawn": "Účet {account}: na hrazené náklady ve fondech s opravou se čerpá víc, než z nich po opravách zbývá (náklady: {count}, celkem o {amount}). Náklady ve fondu, na které se nečerpá, se nezapočítávají. Základ daně vyjde vyšší. Snižte čerpání nebo jeho uznatelnou část. Nepatří-li oprava k hrazenému nákladu, přesuňte ji do fondu jen z oprav.",
+      "funding_corrected_rows": "Účet {account}: opravený doklad má řádky, na které se čerpá, i řádky, na které ne (doklady: {count}). Patří-li oprava k hrazeným řádkům, zůstává uznatelných až o {amount} víc, než kolik nezaplatily zdroje osvobozené nebo mimo předmět daně, a základ daně vyjde nižší. V tom případě zvyšte uznatelnou část čerpání.",
       "funding_zero_overlap": "Účet {account}: u čerpání na částečně uznatelný náklad je uznatelná část 0 Kč (vazby: {count}, čerpání celkem {amount}). Hradí-li prostředky opravdu jen neuznatelnou část nákladu, nic neměňte. V opačném případě uznatelnou část doplňte v záložce Použití prostředků, bez ní může být uznatelný náklad nebo výsledek ročního testu činnosti nesprávný. Uvedený rozsah platí pro samotnou vazbu. Výpočet posuzuje i ostatní zdroje a opravy nákladu.",
+      "funding_unfunded_correction": "Účet {account}: záporné řádky nákladů ve fondech, na které se nečerpá (řádky: {count}, celkem {amount}). Posouzení tím tvrdí, že na původní náklad letos nečerpáte. U řádků bez vazby na původní doklad to program neověří. Patří-li některý z nich k nákladu hrazenému letos z dotace nebo daru, přidejte ho do fondu s tímto nákladem a upravte čerpání, jinak může být základ daně nesprávný.",
       "zeroOverlapRange": "přípustná uznatelná část 0 až {max}",
       "moreLinks": "Další takové vazby: {count}. Všechny najdete v záložce Použití prostředků.",
       "more": "Další takové řádky: {count}. Všechny najdete v podkladech účtu {account}."
@@ -52943,6 +52949,8 @@
       "linkSaved": "Použití prostředků je uložené.",
       "membersUnchanged": "Členové fondu se nezměnili.",
       "memberAdded": "Řádek je přidaný do fondu.",
+      "expensePoolHint": "Do fondu s nákladem, na který letos čerpáte, patří všechny jeho opravy a kotvou je kladný řádek nákladu. Opravy ostatních nákladů dejte do samostatného fondu: jako kotvu vyberte jednu z nich a přidejte další záporné řádky téže činnosti.",
+      "correctionsPoolWarning": "Fond jen z oprav znamená, že na původní náklad letos nečerpáte. U ručně zapsané opravy nebo dobropisu bez vazby na fakturu to program neověří. Patří-li taková oprava ve skutečnosti k nákladu hrazenému letos z dotace nebo daru, vyjde základ daně nesprávně. V doložení uveďte původní náklad a z čeho byl zaplacený.",
       "noPoolsHint": "Fond založíte výběrem kotvy, doložením a uložením.",
       "noLinksHint": "Vyberte výnos a náklad, zadejte částku a doložení.",
       "noMembers": "Fond zatím nemá žádné další řádky."

@@ -14,6 +14,7 @@ use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\Reports\StatementNotesService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CorrectedCalculation;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6Correction;
+use MyInvoice\Service\Tax\Nonprofit\J6AuthoritativeCalculator;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoAssessmentSource;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
@@ -27,6 +28,7 @@ use Slim\Psr7\Factory\ServerRequestFactory;
 trait NonprofitDppoCorrectionScenario
 {
     private NonprofitDppoDataProviderTest $fixture;
+    private EarlierRulesJ6Calculator $calculator;
     private \Slim\App $app;
     private PDO $pdo;
     private int $supplier;
@@ -59,6 +61,7 @@ trait NonprofitDppoCorrectionScenario
         $this->actor = $this->property('actor');
         $this->pdo = $this->property('pdo');
         $container = $this->property('container');
+        $container->set(J6AuthoritativeCalculator::class, $this->calculator = new EarlierRulesJ6Calculator($this->property('db')));
         (new NonprofitLegalProfileService($this->property('db')))->confirm($this->supplier, $this->period, ['expected_revision' => 0,
             'idempotency_key' => 'legal', 'reason' => 'Synthetic review', 'profile' => ['kind' => 'narrow_vpp',
                 'entity_type' => 'association', 'main_activity_nonbusiness' => true, 'legal_basis' => 'zdp_17a', 'evidence' => 'Synthetic statutes']], $this->actor);
@@ -116,6 +119,17 @@ trait NonprofitDppoCorrectionScenario
         self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
 
         return (int) array_column($body['computed']['lines'], 'value', 'line')[200];
+    }
+
+    /** Posouzení uložené dřív, než platila pravidla pro opravy ve fondu, na který se čerpá. Jeho kontrola v přiznání platí dál. */
+    private function confirmEarlier(array $funding, array $pools, array $deductible = []): void
+    {
+        $this->calculator->earlierRules = true;
+        try {
+            $this->confirm($funding, $pools, $deductible);
+        } finally {
+            $this->calculator->earlierRules = false;
+        }
     }
 
     /** Potvrdí posouzení a připraví období k finalizaci. */

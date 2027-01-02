@@ -1218,6 +1218,7 @@ async function confirmAssessment(retry = false) {
 function overlapText(value: unknown): string {
   const error = (value as { response?: { data?: { error?: Record<string, unknown> } } }).response?.data?.error
   const sum = error?.overlap_sum_cents, max = error?.overlap_max_cents, min = error?.overlap_min_cents, capital = error?.overlap_capital_cents
+  if (typeof error?.correction_excess_cents === 'number') return ' ' + t('nonprofitTaxJ6.errorCorrectionExcess', { excess: money(error.correction_excess_cents) })
   if (typeof sum !== 'number') return ''
   if (typeof min === 'number' && typeof capital === 'number') return ' ' + t('nonprofitTaxJ6.errorOverlapShort', { sum: money(sum), min: money(min), capital: money(capital) })
   if (typeof max !== 'number') return ''
@@ -1587,7 +1588,7 @@ onMounted(() => {
           <StepPanel :title="t('nonprofitTaxJ6.previewSummary')"><J6PreviewTables :kind="previewKind" :rows="[]" :summary="preview.summary" summary-only /></StepPanel>
           <div v-for="warning in preview.warnings ?? []" :key="warning.code + warning.account_code" role="status" data-test="preview-warning" class="space-y-2 rounded-lg border border-warning-300 bg-warning-50 p-4 text-sm text-warning-800">
             <p>{{ t('nonprofitTaxJ6.previewWarnings.' + warning.code, { account: warning.account_code, count: warning.count, amount: money(warning.amount_cents) }) }}</p>
-            <ul class="space-y-1">
+            <ul class="max-h-80 space-y-1 overflow-y-auto">
               <li v-for="row in warning.rows" :key="row.source_id + '|' + (row.funding_source_id ?? '')"><strong class="whitespace-nowrap">{{ money(row.amount_cents) }}</strong> · <template v-if="row.funding_source_id">{{ journalLineLabel(t, lang, row.funding_source_id, contextMap(preview.lines)[row.funding_source_id]) }} → </template>{{ journalLineLabel(t, lang, row.source_id, contextMap(preview.lines)[row.source_id]) }}<template v-if="row.max_cents !== undefined"> · {{ t('nonprofitTaxJ6.previewWarnings.zeroOverlapRange', { max: money(row.max_cents) }) }}</template></li>
             </ul>
             <p v-if="warning.count > warning.rows.length" class="text-xs">{{ t('nonprofitTaxJ6.previewWarnings.' + (warning.code === 'funding_zero_overlap' ? 'moreLinks' : 'more'), { count: warning.count - warning.rows.length, account: warning.account_code }) }}</p>

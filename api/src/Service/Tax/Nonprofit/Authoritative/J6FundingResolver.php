@@ -158,7 +158,7 @@ final readonly class J6FundingResolver
      * Uznatelné části vazeb na náklad dohromady nesmějí převýšit jeho uznatelnou část ani to, co z něj zbude po čerpání modulu fondů. Součet
      * platí stejně jako mez jednotlivé vazby v {@see links()}: před ročním testem a pro každou činnost. Počítá se zdroj, který náklad krátí,
      * i ten, o kterém teprve rozhodne test, ať rozhodne jakkoli. Fond nákladů s opravou jako celek se
-     * neomezuje: posouzení nezná vazbu opravy na původní náklad. Dolní mez hlídá {@see NonprofitTaxRules::cumulativeFundingOverlap()} a {@see assertResolvedOverlap()}.
+     * neomezuje. Opravy hlídá {@see J6CostCorrectionGuard::assertCorrectedCosts()}, dolní mez {@see NonprofitTaxRules::cumulativeFundingOverlap()} a {@see assertResolvedOverlap()}.
      * Volá se po {@see prepare()}, jen pro nové posouzení.
      */
     public function assertOverlapInput(): void
@@ -190,7 +190,8 @@ final readonly class J6FundingResolver
      * Náklad, na který čerpají všechny vazby a modul fondů dohromady víc než 100 %, se vynechá: přípustnou část nemá a v obou cestách potvrzení
      * ho odmítne {@see \MyInvoice\Service\Tax\Nonprofit\J6FundingCapacity}. Ta sčítá všechna čerpání bez ohledu na režim, proto je stejně sčítá i tato podmínka;
      * počítat jen krátící by u zdanitelného čerpání vedlo k mezi, která odporuje {@see assertOverlapInput()}.
-     * Volá se po {@see resolveActivities()}, jen pro nové posouzení; výsledek nemění.
+     * Volá se z {@see resolveActivities()} po ročním testu, jen pro nové posouzení; výsledek nemění. Nechá tabulku {resolved_capital} pro
+     * {@see J6CostCorrectionGuard::assertCorrectedCosts()}.
      */
     public function assertResolvedOverlap(): void
     {
@@ -204,9 +205,7 @@ final readonly class J6FundingResolver
                     FROM {funding_link_eval} l JOIN {sources} src ON src.source_id=l.source_anchor GROUP BY l.cost_id) e
                 JOIN {sources} s ON s.source_id=e.cost_id
                 LEFT JOIN {resolved_capital} k ON k.cost_id=e.cost_id
-                LEFT JOIN (SELECT CAST(CONCAT('line:',JSON_VALUE(r.row_json,'$.fund_release.cost_line_id')) AS CHAR(160) CHARACTER SET ascii) COLLATE ascii_bin AS cost_id,
-                        SUM(r.amount_cents) AS drawn_cents FROM {sources} r
-                    WHERE r.current_row=1 AND r.kind='revenue' AND JSON_VALUE(r.row_json,'$.fund_release.mode')='capital' GROUP BY 1) m ON m.cost_id=e.cost_id) c
+                LEFT JOIN (" . self::capitalDrawnSql() . ") m ON m.cost_id=e.cost_id) c
             WHERE c.drawn_cents<=c.amount_cents AND c.funded_cents-c.overlap_cents>c.left_cents-LEAST(c.deductible_cents,c.left_cents)
             ORDER BY c.source_id LIMIT 1", [], 'source_id');
         foreach ($short as $cost) {
@@ -216,7 +215,16 @@ final readonly class J6FundingResolver
         }
     }
 
-    public function resolveActivities(): int
+    /** Čerpání modulu fondů na náklady po odečtení storen, bez ohledu na režim zdroje: cost_id, drawn_cents. */
+    public static function capitalDrawnSql(): string
+    {
+        return "SELECT CAST(CONCAT('line:',JSON_VALUE(r.row_json,'$.fund_release.cost_line_id')) AS CHAR(160) CHARACTER SET ascii) COLLATE ascii_bin AS cost_id,
+                SUM(r.amount_cents) AS drawn_cents FROM {sources} r
+            WHERE r.current_row=1 AND r.kind='revenue' AND JSON_VALUE(r.row_json,'$.fund_release.mode')='capital' GROUP BY 1";
+    }
+
+    /** @param ?\Closure():void $beforePools kontrola zadání, když je znám výsledek testu a náklady samostatně vyhověly, před kontrolou fondů jako celku */
+    public function resolveActivities(?\Closure $beforePools = null): int
     {
         $id = self::ID;
         $this->receiptTakeoverTable();
@@ -275,7 +283,7 @@ final readonly class J6FundingResolver
             throw new \UnexpectedValueException('J6 activity result of fund receipt is missing.');
         }
         $this->assertRevenuePoolRegimes();
-        $this->resolvedFunding();
+        $this->resolvedFunding($beforePools);
         return $groups;
     }
 
@@ -461,7 +469,7 @@ final readonly class J6FundingResolver
     private function declaredPools(): void
     {
         $rows = $this->store->stream("SELECT p.pool_kind,p.anchor,p.payload_json,a.member_count,a.source_count,a.anchor_count,
-                a.valid_anchor_count,a.unowned_count,a.eligible_count,a.current_count,a.activity_count,a.title_count,
+                a.valid_anchor_count,a.negative_count,a.unowned_count,a.eligible_count,a.current_count,a.activity_count,a.title_count,
                 a.amount_cents,a.deductible_cents
             FROM {funding_pools} p JOIN (
                 SELECT p.pool_kind,p.anchor,
@@ -470,6 +478,7 @@ final readonly class J6FundingResolver
                     COALESCE(SUM(m.member_id=p.anchor),0) AS anchor_count,
                     COALESCE(SUM(p.pool_kind='revenue' AND s.funding_owner=0),0) AS unowned_count,
                     COALESCE(SUM(m.member_id=p.anchor AND s.source_id IS NOT NULL AND s.amount_cents>0),0) AS valid_anchor_count,
+                    COALESCE(SUM(s.amount_cents<0),0) AS negative_count,
                     COALESCE(SUM(CASE WHEN p.pool_kind='expense' THEN s.kind='expense'
                         ELSE s.kind='revenue' AND s.title IN ('gift','public_operating_grant','public_investment_grant') END),0) AS eligible_count,
                     COALESCE(SUM(s.current_row=1 OR s.reference_current=1),0) AS current_count,
@@ -497,7 +506,8 @@ final readonly class J6FundingResolver
 
     /**
      * Složení fondu ze souhrnu jeho členů ({@see declaredPools()}): totéž pravidlo a tytéž chyby má výpočet i uložení
-     * fondu k období. Doložení fondu a shodu režimů ({@see assertPoolRegimes()}) kontroluje volající zvlášť.
+     * fondu k období. Kotvou je kladný řádek. Jen fond nákladů smí být složený ze samých záporných řádků: dokládá, že tyto opravy
+     * nepatří k nákladu, na který se letos čerpá. Doložení fondu a shodu režimů ({@see assertPoolRegimes()}) kontroluje volající zvlášť.
      *
      * @param array<string,mixed> $row
      */
@@ -505,7 +515,8 @@ final readonly class J6FundingResolver
     {
         $count = (int) $row['member_count'];
         if ((int) $row['unowned_count'] !== 0) NonprofitTaxRules::fundingSourceNotOwned();
-        if ($count === 0 || (int) $row['anchor_count'] !== 1 || (int) $row['valid_anchor_count'] !== 1) {
+        $correctionsOnly = $row['pool_kind'] === 'expense' && (int) $row['negative_count'] === $count;
+        if ($count === 0 || (int) $row['anchor_count'] !== 1 || ((int) $row['valid_anchor_count'] !== 1 && !$correctionsOnly)) {
             self::review('Financování vyžaduje jednoznačný původní kladný řádek a doložené členy včetně oprav.');
         }
         if ((int) $row['source_count'] !== $count || (int) $row['eligible_count'] !== $count) {
@@ -540,7 +551,7 @@ final readonly class J6FundingResolver
 
     /**
      * Každý výnos a náklad mimo zadané fondy je fond sám o sobě. Záporný řádek mezi nimi zastaví posouzení: program neví, který zdroj
-     * nebo náklad snižuje. Výjimku má jen řízené storno čerpání modulu fondů ({@see NonprofitTaxRules::capitalReversalSql()}); že je
+     * nebo náklad snižuje. U nákladu to doloží fond s původním nákladem, nebo fond jen z oprav ({@see assertPoolComposition()}). Výjimku má jen řízené storno čerpání modulu fondů ({@see NonprofitTaxRules::capitalReversalSql()}); že je
      * posouzené stejně jako stornované čerpání, hlídá {@see assertCapitalReversals()}.
      */
     private function implicitPools(): void
@@ -549,7 +560,10 @@ final readonly class J6FundingResolver
         $negative = $this->store->scalar("SELECT s.source_id FROM {sources} s LEFT JOIN {funding_members} m
             ON m.pool_kind=s.kind AND m.member_id=s.source_id
             WHERE s.current_row=1 AND m.member_id IS NULL AND " . NonprofitTaxRules::fundingCorrectionSql('s') . " ORDER BY s.source_id LIMIT 1");
-        if ($negative !== false) throw NonprofitTaxAssessmentException::unlinkedFundingCorrection((string) $negative);
+        if ($negative !== false) {
+            throw NonprofitTaxAssessmentException::unlinkedFundingCorrection((string) $negative,
+                $this->store->scalar('SELECT kind FROM {sources} WHERE source_id=?', [$negative]) === 'expense');
+        }
         $this->store->exec("INSERT INTO {resolved_pools}(pool_kind,anchor,amount_cents,deductible_cents,payload_json)
             SELECT s.kind,s.source_id,s.amount_cents,s.deductible_cents,'{}'
             FROM {sources} s LEFT JOIN {funding_members} m ON m.pool_kind=s.kind AND m.member_id=s.source_id
@@ -964,7 +978,7 @@ final readonly class J6FundingResolver
             FROM {candidate_group_totals} g JOIN {candidate_activity_mix} m ON m.activity_kind_id=g.activity_kind_id");
     }
 
-    private function resolvedFunding(): void
+    private function resolvedFunding(?\Closure $beforePools = null): void
     {
         $costs = $this->store->stream("SELECT s.source_id,s.amount_cents,s.deductible_cents,
                 COALESCE(SUM(CASE WHEN src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ") THEN e.amount_cents ELSE 0 END),0) AS exempt_total,
@@ -973,6 +987,7 @@ final readonly class J6FundingResolver
             JOIN {sources} src ON src.source_id=e.source_anchor GROUP BY s.source_id,s.amount_cents,s.deductible_cents", [], 'source_id');
         foreach ($costs as $row) NonprofitTaxRules::cumulativeFundingOverlap(
             (int) $row['exempt_total'], (int) $row['excluded_total'], (int) $row['amount_cents'], (int) $row['deductible_cents']);
+        if ($beforePools !== null) $beforePools();
         $pools = $this->store->stream("SELECT p.anchor,p.amount_cents,p.deductible_cents,
                 COALESCE(SUM(CASE WHEN src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ") THEN e.amount_cents ELSE 0 END),0) AS exempt_total,
                 COALESCE(SUM(CASE WHEN src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ") THEN e.overlap_cents ELSE 0 END),0) AS excluded_total

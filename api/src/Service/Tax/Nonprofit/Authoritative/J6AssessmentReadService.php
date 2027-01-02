@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 use MyInvoice\Repository\NonprofitTaxPagedAssessmentRepository;
 use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
 use MyInvoice\Service\Tax\Nonprofit\J6AuthoritativeCalculator;
+use MyInvoice\Service\Tax\Nonprofit\J6FundingCapacity;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\SnapshotCursor;
@@ -24,6 +25,7 @@ final readonly class J6AssessmentReadService
         private J6SourceEvidencePageHasher $evidenceHasher,
         private J6AuthoritativeCalculator $calculator,
         private J6LegalProfileMatch $legalMatch,
+        private J6FundingCapacity $funding,
     ) {}
 
     public function currentSourceHeader(int $supplierId, int $periodId): array
@@ -87,6 +89,7 @@ final readonly class J6AssessmentReadService
             // U odvolání popisuje dokument odvolané rozhodnutí (postavení i připnutí), souhrn revize připnutí nenese.
             'legal_profile' => $decisionHeader['legal_profile'] ?? null,
             'bridge' => $receipt->summary,
+            'unfunded_corrections' => $this->funding->documentCorrections($supplierId, $assessment),
             'current_confirmed' => $head['assessment_id'] === $assessmentId && $head['status'] === 'confirmed',
             'full_evidence_format' => 'application/x-ndjson'];
     }

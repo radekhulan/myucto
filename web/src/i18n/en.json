@@ -49319,15 +49319,15 @@
       "more": "More lines ({shown} of {total})",
       "pools": "Pools to be completed",
       "added": "lines added: {count}",
-      "corrections": "Corrections and refunds outside pools: {count}. Until you put them into a pool with the original line, the J6 preview will refuse any funding usage.",
+      "corrections": "Corrections and refunds outside pools: {count}. Until you put them into a pool with the original line, or corrections of expenses you do not draw on into a pool of corrections only, the J6 preview will refuse any funding usage.",
       "open": "Amounts still to decide: {count}",
       "nothing": "There is nothing to take over. The draft already matches the drawdown, or something prevents the takeover.",
       "run": "Take over into the draft",
       "done": "The drawdown has been taken over into the draft.",
       "forget": "Clear the choices for this source",
       "notice": {
-        "unlinked_outside": "A credit note with no link to an original document belongs to the part of the action this source does not fund. The amount taken over already accounts for it, but J6 needs it in a pool: create an expense pool in the draft with the expense it belongs to, or link it to its invoice.",
-        "unlinked_correction": "The reduction {amount} without a link to the original document is not in any pool of the draft. Tick the joint pool below, or add the link to the invoice.",
+        "unlinked_outside": "A credit note with no link to an original document belongs to the part of the action this source does not fund. The amount taken over already accounts for it, but J6 needs it in a pool: create an expense pool in the draft with the expense it belongs to, or a pool of corrections only. You can also link it to its invoice.",
+        "unlinked_correction": "The reduction {amount} without a link to the original document is not in any pool of the draft. Tick the joint pool below, or add the link to the invoice. If it belongs to an expense you do not draw on, put it into a pool of corrections only.",
         "earlier_correction": "Correction {amount} of a cost from an earlier period. If it is not in a pool of the draft, add it on the Pools and groups tab, otherwise the J6 preview refuses the funding."
       },
       "why": {
@@ -49354,6 +49354,7 @@
         "correction_activity": "The correction and the expense are in different activities. Correct the posting; for a joint allocation, split the credit note the same way as the invoice. Otherwise exclude the document in Grants with zero and a reason.",
         "line_overcovered": "The takeover would cover {amount}, the line has {free} free. Reduce the amount in Grants or in the other module.",
         "document_overcovered": "The takeover would cover {amount}, the document has {free} free after corrections. Reduce the amount in Grants or in the other module.",
+        "correction_apart": "A credit note or reversal of a document you draw on is in a pool of corrections only in the draft. Remove it from that pool. If it is the anchor, remove the whole pool and put the other corrections into a new one. The takeover will then add the credit note to its expense. Pool:",
         "costs_in_pools": "The lines of the document are in several pools of the draft. Keep them in one.",
         "source_exceeded": "The links of the source would total {amount}, at most {free} can be taken over. Clear the choices for the source and then choose Use drawdown for some lines.",
         "joined_activities": "A shared pool can only hold expenses and credit notes of one activity."
@@ -49374,6 +49375,7 @@
     "missingCorrectionMore": "Further rows: {count}.",
     "errorOverlap": "The deductible parts of the funding add up to {sum}; the maximum is {max}.",
     "errorOverlapCapital": "The deductible parts of the funding add up to {sum}; the maximum is {max}. Of that sum, {capital} comes from drawdowns in the funds module.",
+    "errorCorrectionExcess": "The deductible part or the drawdown is too high by {excess}.",
     "errorOverlapShort": "The deductible parts of the funding, excluding the funds module, add up to {sum}; the minimum is {min}. Drawdowns in the funds module that restrict the expense amount to {capital}.",
     "scope": "The workspace loads one evidence page at a time. Tax decisions are saved in bounded batches and confirmation is recomputed from the current accounting source.",
     "currentSource": "Current source evidence",
@@ -49507,7 +49509,11 @@
       "interest_tax_in_base": "Account {account}: a separate row of interest or withheld tax is subject to final withholding, but negative rows ({count}, {amount} in total) stayed in the tax base. If the withheld tax is among them, it wrongly reduces the base: assess the interest and the tax under the same title and the same taxation method. Leave a reversal of other revenue unchanged.",
       "interest_gross_in_base": "Account {account}: the withheld tax (rows: {count}, {amount} in total) is subject to final withholding, but no interest in the period is. If the interest stayed in the tax base, it would be taxed twice: assess it under the same title and taxation method as the tax. A reversal of last year's interest is fine.",
       "funding_later_correction": "Account {account}: a funded cost has a credit note or a reversal posted after the end of this period (rows: {count}, {amount} in total). This assessment does not change. The correction belongs to the assessment and tax return of the period in which it is posted.",
+      "funding_correction_beside_capital": "Account {account}: the funds module draws on a cost of the same activity and there are negative cost lines outside cost funds (lines: {count}, total {amount}). If any of them belongs to the funded cost, put both in one cost fund and check that the drawdown does not exceed the cost after the correction. Otherwise no change is needed.",
+      "funding_corrected_overdrawn": "Account {account}: the drawdown on funded costs in funds with a correction exceeds what remains of them after the corrections (costs: {count}, {amount} in total). Costs in the fund that are not drawn on do not count. The tax base will be higher. Decrease the drawdown or its deductible part. If the correction does not belong to the funded cost, move it to a fund of corrections only.",
+      "funding_corrected_rows": "Account {account}: a corrected document has both lines that are drawn on and lines that are not (documents: {count}). If the correction belongs to the funded lines, up to {amount} more remains deductible than the sources that are exempt or outside the scope of tax left unpaid, and the tax base will be lower. In that case increase the deductible part of the drawdown.",
       "funding_zero_overlap": "Account {account}: a drawdown on a partially deductible cost has a deductible part of CZK 0 (links: {count}, drawdowns {amount} in total). If the funds really cover only the non-deductible part of the cost, change nothing. Otherwise enter the deductible part in the Funding usage tab; without it the deductible cost or the result of the annual activity test may be wrong. The range shown applies to the link alone. The calculation also checks the other sources and corrections of the cost.",
+      "funding_unfunded_correction": "Account {account}: negative cost lines in funds that are not drawn on (lines: {count}, total {amount}). The assessment thereby states that the original cost is not drawn on this year. The program cannot verify this for lines without a link to the original document. If any of them belongs to a cost funded this year by a grant or gift, add it to the fund containing that cost and adjust the drawing, otherwise the tax base may be incorrect.",
       "zeroOverlapRange": "allowed deductible part 0 to {max}",
       "moreLinks": "More such links: {count}. You will find them all in the Funding usage tab.",
       "more": "More such rows: {count}. You will find them all in the source rows of account {account}."
@@ -49883,6 +49889,8 @@
       "linkSaved": "The use of funds is saved.",
       "membersUnchanged": "The fund members have not changed.",
       "memberAdded": "The row is added to the fund.",
+      "expensePoolHint": "The fund of a cost you are funding this year must contain all its corrections, and its anchor is the positive cost line. Put corrections of other costs in a separate fund: choose one of them as the anchor and add other negative lines of the same activity.",
+      "correctionsPoolWarning": "A fund of corrections only means that the original cost is not drawn on this year. The program cannot verify this for a correction posted manually or a credit note without a link to its invoice. If such a correction actually belongs to a cost funded this year by a grant or gift, the tax base will be incorrect. In the evidence, name the original cost and how it was paid.",
       "noPoolsHint": "Create a fund by choosing its anchor, documenting it and saving.",
       "noLinksHint": "Choose the revenue and the cost, enter the amount and the evidence.",
       "noMembers": "The fund has no further rows yet."

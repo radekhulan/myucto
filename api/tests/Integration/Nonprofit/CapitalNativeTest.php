@@ -391,10 +391,27 @@ final class CapitalNativeTest extends TestCase
         $reversal=$this->posting->reverse($this->supplier,$first,['entry_date'=>'2026-08-01','posted_by'=>$this->actor,'user_id'=>$this->actor]);$storno=(int)$this->pdo->query("SELECT l.id FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id=l.account_id WHERE l.entry_id={$reversal} AND a.account_code='518'")->fetchColumn();
         $gift=$this->posted('682','1000.00','credit','2026-09-01');$second=$this->posted('518','100.00','debit','2026-09-01');$adopt($invoice,$second);$foreign=$this->posted('518','800.00','debit','2026-09-01');
         // Faktura po opravách stojí 400 (800 + 100 − 500 − 100 + 100), 300 z ní kryl fond 911.
-        $pool=['anchor'=>'line:'.$second,'members'=>['line:'.$second,'line:'.$storno,'line:'.$foreign],'evidence'=>'Synthetic reposted invoice with another cost'];self::assertGreaterThan(0,$this->taxAssessment($gift,$second,10000,'j6-within-reposted',[$pool]));
+        $pools=[['anchor'=>'line:'.$second,'members'=>['line:'.$second,'line:'.$foreign],'evidence'=>'Synthetic reposted invoice with another cost'],['anchor'=>'line:'.$storno,'members'=>['line:'.$storno],'evidence'=>'Synthetic reversal of the earlier posting']];
+        self::assertGreaterThan(0,$this->taxAssessment($gift,$second,10000,'j6-within-reposted',$pools));
         try{$this->capital->previewFund($this->supplier,$source['id'],$kept,1,'2026-06-30');self::fail('911 must respect funding in the later period');}catch(CapitalException $e){self::assertSame('nonprofit_capital_cost_overcovered',$e->errorCode);}
         $adopt($purchase($invoice),$this->posted('518','1.00','credit','2026-06-30'));
-        try{$this->taxAssessment($gift,$second,10000,'j6-over-reposted',[$pool]);self::fail('Earlier 911 use must count toward the reposted invoice');}catch(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException $e){self::assertSame('nonprofit_funding_cost_overcovered',$e->errorCode);}
+        try{$this->taxAssessment($gift,$second,10000,'j6-over-reposted',$pools);self::fail('Earlier 911 use must count toward the reposted invoice');}catch(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException $e){self::assertSame('nonprofit_funding_cost_overcovered',$e->errorCode);}
+    }
+    /** Storno loňského zápisu patří do fondu jen z oprav i tehdy, když nové letošní zaúčtování téže faktury kryje fond 911. */
+    public function testReversalOfEarlierPostingStaysApartFromRepostedCostCoveredByFund():void
+    {
+        $purchase=function(?int $parent):int{$this->pdo->prepare("INSERT INTO purchase_invoices(supplier_id,vendor_id,vendor_invoice_number,document_kind,parent_purchase_invoice_id,issue_date,due_date,received_at,currency_id,vendor_snapshot,created_by)VALUES(?,?,?,?,?,'2026-01-01','2026-01-15','2026-01-01',(SELECT id FROM currencies ORDER BY id LIMIT 1),'{}',?)")->execute([$this->supplier,$this->provider,'SYNTHETIC-'.bin2hex(random_bytes(4)),$parent===null?'invoice':'credit_note',$parent,$this->actor]);return (int)$this->pdo->lastInsertId();};
+        $adopt=function(int $document,int $line):int{$entry=(int)$this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id='.$line)->fetchColumn();$this->pdo->prepare("INSERT INTO journal_document_postings(supplier_id,doc_type,doc_id,entry_id)VALUES(?,'purchase_invoice',?,?)")->execute([$this->supplier,$document,$entry]);return $entry;};
+        // Metodika J6 končí rokem 2026, rok se proto rozdělí na dvě období.
+        $this->pdo->prepare("UPDATE accounting_periods SET ends_on='2026-06-30' WHERE id=?")->execute([$this->period]);
+        $invoice=$purchase(null);$first=$adopt($invoice,$this->posted('518','100.00','debit'));
+        $this->period=Bootstrap::buildContainer()->get(AccountingPeriodRepository::class)->create($this->supplier,2027,'2026-07-01','2026-12-31');
+        $reversal=$this->posting->reverse($this->supplier,$first,['entry_date'=>'2026-08-01','posted_by'=>$this->actor,'user_id'=>$this->actor]);$storno=(int)$this->pdo->query("SELECT l.id FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id=l.account_id WHERE l.entry_id={$reversal} AND a.account_code='518'")->fetchColumn();
+        $gift=$this->posted('682','1000.00','credit','2026-09-01');$second=$this->posted('518','100.00','debit','2026-09-01');$adopt($invoice,$second);$foreign=$this->posted('518','800.00','debit','2026-09-01');
+        $this->fundUse($this->enroll('fund',$this->posted('911','1000.00','credit','2026-09-01')),$second,10000,date:'2026-12-31');
+        $drawn=['anchor'=>'line:'.$foreign,'members'=>['line:'.$foreign],'evidence'=>'Synthetic funded cost'];
+        self::assertGreaterThan(0,$this->taxAssessment($gift,$foreign,10000,'j6-reversal-apart',[$drawn,['anchor'=>'line:'.$storno,'members'=>['line:'.$storno],'evidence'=>'Synthetic reversal of the earlier posting']]));
+        try{$this->taxAssessment($gift,$foreign,10000,'j6-reversal-pooled',[['members'=>['line:'.$foreign,'line:'.$storno]]+$drawn]);self::fail('Reversal of an earlier cost must not lower the funded cost');}catch(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException $e){self::assertSame('nonprofit_tax_review_required',$e->errorCode);}
     }
     public function testFundPreviewBindsExactOtherCapitalClaimsEvenWhenTheirAmountStaysTheSame():void
     {

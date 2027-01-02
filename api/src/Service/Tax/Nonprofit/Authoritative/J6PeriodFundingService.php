@@ -634,8 +634,9 @@ final readonly class J6PeriodFundingService
         [$kind, $anchor] = explode('|', $key);
         $revenue = $kind === 'revenue';
         $activities = $titles = $regimes = [];
-        $unowned = $eligible = 0;
+        $unowned = $eligible = $negative = 0;
         foreach ($rows as $row) {
+            if ($row['amount_cents'] < 0) $negative++;
             $title = $row['decision']['title'] ?? null;
             $activities[(string) ($row['activity_kind_id'] ?? '')] = true;
             if ($revenue && $title !== null) $titles[(string) $title] = true;
@@ -646,7 +647,7 @@ final readonly class J6PeriodFundingService
         $count = count($rows);
         $anchored = isset($rows[$anchor]);
         return [['pool_kind' => $kind, 'member_count' => $count, 'source_count' => $count, 'current_count' => $count, 'unowned_count' => $unowned,
-            'anchor_count' => $anchored ? 1 : 0, 'valid_anchor_count' => $anchored && $rows[$anchor]['amount_cents'] > 0 ? 1 : 0,
+            'anchor_count' => $anchored ? 1 : 0, 'valid_anchor_count' => $anchored && $rows[$anchor]['amount_cents'] > 0 ? 1 : 0, 'negative_count' => $negative,
             'eligible_count' => $eligible, 'activity_count' => count($activities), 'title_count' => count($titles)], count($regimes)];
     }
 

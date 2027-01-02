@@ -494,6 +494,85 @@ final class CostCorrections
         return $source !== null && $this->entries[$this->lines[$source]['entry_id']]['period_id'] !== $this->entries[$this->lines[$line]['entry_id']]['period_id'];
     }
 
+    /**
+     * Řádek dokazatelně patří k původnímu nákladu: je to kompenzace rozděleného nákladu, storno zápisu s nákladem nebo dobropis
+     * k faktuře s nákladem (i z dřívějšího období a rozdělený společnou alokací). Ručně zapsaná oprava, dobropis bez faktury
+     * ani záporný řádek původního dokladu vazbu nemají. Na rozdíl od {@see original()} neřeší, který z řádků dokladu oprava snižuje.
+     */
+    public function linked(int $line): bool
+    {
+        $source = $this->sourceOf[$line] ?? $line;
+        if (!isset($this->lines[$line], $this->lines[$source])) return false;
+        if ($source !== $line && $this->lines[$source]['cost_cents'] > 0) return true;
+        $entry = $this->lines[$source]['entry_id'];
+        if (!isset($this->noteOf[$entry]) && $this->corrected($source) === null) return false;
+        foreach ($this->costLines($this->groups[$this->groupOf[$entry]]) as $id) {
+            if ($this->lines[$id]['cost_cents'] > 0 && !isset($this->noteOf[$this->lines[$id]['entry_id']]) && $this->corrected($id) === null) return true;
+        }
+        return false;
+    }
+
+    /** Oprava podle vazby snižuje jen náklad jiného období: žádný z řádků, které opravuje, do posuzovaného období nepatří ({@see original()}). */
+    public function earlier(int $line): bool
+    {
+        $original = $this->original($line);
+
+        return $original !== null && !in_array((int) $this->period['id'], array_column($original['lines'], 'period_id'), true);
+    }
+
+    /**
+     * Opravy v činnosti, ve které jejich doklad nemá dost vlastního nákladu: jeho řádky této činnosti dávají za posuzované období záporný součet.
+     * Oprava pak aspoň zčásti patří k nákladu dokladu v jiné činnosti. Stornovaný náklad a náklad převzatý společnou alokací se v součtu vyruší samy.
+     * Letošní opravy zápisů z dřívějšího období se nepočítají: patří k nákladu onoho roku, ani storno loňského dobropisu letošním nákladem není.
+     *
+     * @param list<int> $lines navázané opravy
+     * @return list<int>
+     */
+    public function misplaced(array $lines): array
+    {
+        $groups = [];
+        foreach ($lines as $line) if (isset($this->lines[$line])) $groups[$this->groupOf[$this->lines[$this->sourceOf[$line] ?? $line]['entry_id']]][] = $line;
+        $rows = [];
+        foreach (array_keys($groups) as $group) {
+            $rows[$group] = array_values(array_filter(array_unique($this->groupLines($group)),
+                fn (int $id): bool => $this->current($id) && self::cost($this->lines[$id]) && !$this->moved($id) && $this->inPeriod($this->root($id))));
+        }
+        $kinds = self::activityKinds($this->db, $this->supplier, array_merge($lines, ...array_values($rows)));
+        $out = [];
+        foreach ($groups as $group => $own) {
+            $net = [];
+            foreach ($rows[$group] as $id) {
+                $kind = $kinds[$id] ?? 0;
+                $net[$kind] = ($net[$kind] ?? 0) + $this->lines[$id]['cost_cents'];
+            }
+            foreach ($own as $line) if (($net[$kinds[$line] ?? 0] ?? 0) < 0) $out[] = $line;
+        }
+
+        return $out;
+    }
+
+    /** Druh činnosti řádků deníku. @param list<int> $lines @return array<int,int> */
+    public static function activityKinds(Connection $db, int $supplier, array $lines): array
+    {
+        $out = [];
+        foreach (array_chunk(array_values(array_unique($lines)), self::BATCH) as $ids) {
+            $stmt = $db->pdo()->prepare("SELECT d.line_id,d.dimension_value_id FROM journal_entry_line_dimensions d
+                JOIN dimension_types t ON t.id=d.dimension_type_id AND t.system_key='activity_kind' WHERE t.supplier_id=? AND d.line_id IN (" . self::marks($ids) . ')');
+            $stmt->execute([$supplier, ...$ids]);
+            foreach ($stmt->fetchAll(PDO::FETCH_KEY_PAIR) as $line => $kind) $out[(int) $line] = (int) $kind;
+        }
+
+        return $out;
+    }
+
+    /** Kompenzace rozděleného nákladu: jen vyrovnává svůj zdrojový řádek, náklad přešel na cíle alokace. */
+    public function offset(int $line): bool
+    {
+        $source = $this->sourceOf[$line] ?? null;
+
+        return $source !== null && isset($this->lines[$line], $this->lines[$source]) && $this->lines[$line]['cost_cents'] < 0 && $this->lines[$source]['cost_cents'] > 0;
+    }
+
     /** Řádek je cíl společné alokace a rozdělené jsou všechny náklady jeho faktury z tohoto období; dobropis pak jde rozdělit stejně. */
     public function fullyAllocated(int $line): bool
     {

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
+use MyInvoice\Service\Pdf\ChunkedHtmlWriter;
 use MyInvoice\Service\Pdf\ReportPdfRendererBase;
+use MyInvoice\Service\Tax\Nonprofit\J6UnfundedCorrections;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -59,6 +61,7 @@ final class J6AssessmentDocumentRenderer extends ReportPdfRendererBase
                 ['Otisk zmrazeného podkladu', $assessment['snapshot_input_hash']],
                 ['Otisk potvrzení', $assessment['receipt_hash']],
                 ['Úplný důkaz', 'Stránkovaný NDJSON export ověřeného neměnného grafu'],
+                ...J6UnfundedCorrections::note($payload['unfunded_corrections'] ?? []),
             ]],
             'Přechod výsledku' => [['Položka', 'Kč'], [
                 ['Účetní výsledek před daní', self::money($bridge['accounting_result_cents'])],
@@ -66,6 +69,7 @@ final class J6AssessmentDocumentRenderer extends ReportPdfRendererBase
                 ['Přičitatelná část nákladů', self::money($bridge['cost_addbacks_cents'])],
                 ['Výsledek klasifikačního posouzení', self::money($bridge['assessed_result_cents'])],
             ]],
+            ...J6UnfundedCorrections::table($payload['unfunded_corrections'] ?? []),
         ];
     }
 
@@ -86,7 +90,7 @@ final class J6AssessmentDocumentRenderer extends ReportPdfRendererBase
         $pdf = $this->mpdf();
         $pdf->SetTitle('Souhrn daňového posouzení');
         $this->withPageNumbers($pdf, 'Daňové posouzení, revize ' . $payload['assessment']['revision_no']);
-        $pdf->WriteHTML($html);
+        ChunkedHtmlWriter::write($pdf, $html);
         return $pdf->Output('', 'S');
     }
 

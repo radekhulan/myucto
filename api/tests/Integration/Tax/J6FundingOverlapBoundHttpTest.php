@@ -94,13 +94,17 @@ final class J6FundingOverlapBoundHttpTest extends TestCase
     }
 
     /**
-     * Oprava loňského, plně uznaného nákladu (−30) ve fondu letošního nákladu (100, uznatelných 60) čerpání na něj neomezuje: z dotace 70
-     * s částí 50 zbude 10 a oprava základ zvýší o 30. Posouzení nepozná, ke kterému nákladu oprava patří, a část 30 by daň snížila.
+     * Oprava loňského, plně uznaného nákladu (−30) nesmí být ve fondu letošního nákladu (100, uznatelných 60), na který se čerpá 70 s částí 50.
+     * Ve fondu jen z oprav čerpání neomezuje: z nákladu zbude 10 a oprava základ zvýší o 30.
      */
-    public function testCorrectionOfPriorYearCostInPoolDoesNotLimitTheLink(): void
+    public function testCorrectionOfPriorYearCostIsRefusedInFundedPool(): void
     {
         [$cost, $credit] = $this->ledger(10000);
-        $this->confirm([[$this->grant, $cost, 7000, 5000]], [[$cost, $credit]], [$cost => 6000, $credit => -3000]);
+        $funding = [[$this->grant, $cost, 7000, 5000]];
+        [$status, $refused] = $this->assess($funding, [[$cost, $credit]], [$cost => 6000, $credit => -3000]);
+        self::assertSame([422, 'nonprofit_tax_review_required', 'line:' . $credit], [$status, $refused['error']['code'], $refused['error']['source_id']]);
+        self::assertStringContainsString('k nákladu z jiného období', $refused['error']['message']);
+        $this->confirm($funding, [[$credit]], [$cost => 6000, $credit => -3000]);
         self::assertSame(1020, $this->taxBase());
     }
 
