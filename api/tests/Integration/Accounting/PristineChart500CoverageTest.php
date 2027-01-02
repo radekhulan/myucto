@@ -46,6 +46,18 @@ final class PristineChart500CoverageTest extends TestCase
         self::assertSame([], $missing);
     }
 
+    /** Odkazy na účty se hledají jen v řádcích firmy, ne v celých tabulkách instalace. */
+    public function testAccountReferencesAreSearchedWithinTheCompany(): void
+    {
+        foreach (PristineChart500::ACCOUNT_ID_REFERENCES as $table => $columns) foreach ($columns as $column) {
+            $sql = PristineChart500::accountReferenceSql($table, $column);
+            self::assertStringContainsString(' WHERE supplier_id = ? AND ', $sql);
+            $stmt = $this->db->pdo()->prepare($sql);
+            $stmt->execute([0, 0]);
+            self::assertFalse($stmt->fetchColumn(), $table . '.' . $column);
+        }
+    }
+
     public function testEveryAccountCodeColumnIsChecked(): void
     {
         $stmt = $this->db->pdo()->query(

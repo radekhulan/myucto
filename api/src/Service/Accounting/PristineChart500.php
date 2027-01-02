@@ -136,10 +136,7 @@ final class PristineChart500
         }
         foreach (self::ACCOUNT_ID_REFERENCES as $table => $columns) {
             foreach ($columns as $column) {
-                $sql = "SELECT 1 FROM {$table}
-                         WHERE {$column} IN (SELECT id FROM chart_of_accounts WHERE supplier_id = ?)
-                         LIMIT 1";
-                if ($this->exists($sql, [$supplierId])) {
+                if ($this->exists(self::accountReferenceSql($table, $column), [$supplierId, $supplierId])) {
                     return false;
                 }
             }
@@ -287,5 +284,11 @@ final class PristineChart500
         $stmt = $this->db->pdo()->prepare($sql);
         $stmt->execute($params);
         return $stmt->fetchColumn() !== false;
+    }
+
+    /** Odkazuje tabulka na účet firmy? Omezení na firmu je nutné, bez něj by se četly řádky všech firem instalace. */
+    public static function accountReferenceSql(string $table, string $column): string
+    {
+        return "SELECT 1 FROM {$table} WHERE supplier_id = ? AND {$column} IN (SELECT id FROM chart_of_accounts WHERE supplier_id = ?) LIMIT 1";
     }
 }
