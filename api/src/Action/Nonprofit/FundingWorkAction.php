@@ -28,6 +28,16 @@ final class FundingWorkAction
         return $this->read($request, $response, fn(int $s) => $this->service->overview($s, (int) $args['id']));
     }
 
+    /** Souhrny dávky zdrojů, `sources` = id oddělená čárkou. */
+    public function sourceTotals(Request $request, Response $response, array $args): Response
+    {
+        return $this->read($request, $response, function (int $s) use ($request, $args): array {
+            $ids = $this->query($request, 'sources');
+            if (preg_match('/^[1-9][0-9]{0,17}(,[1-9][0-9]{0,17})*$/D', $ids) !== 1) throw new FundingWorkException('funding_work_invalid', 'Neplatný seznam zdrojů.');
+            return $this->service->sourceTotals($s, (int) $args['id'], array_map(intval(...), explode(',', $ids)));
+        });
+    }
+
     public function choices(Request $request, Response $response, array $args): Response
     {
         return $this->read($request, $response, fn(int $s) => $this->service->choices($s, (int) $args['id'], $this->query($request, 'search')));
@@ -40,12 +50,12 @@ final class FundingWorkAction
 
     public function detail(Request $request, Response $response, array $args): Response
     {
-        return $this->read($request, $response, fn(int $s) => $this->service->detail($s, (int) $args['id'], (int) $args['sid'], $this->page($request)));
+        return $this->read($request, $response, fn(int $s) => $this->service->detail($s, (int) $args['id'], (int) $args['sid'], $this->page($request), $this->query($request, 'costs') !== '0'));
     }
 
     public function costCandidates(Request $request, Response $response, array $args): Response
     {
-        return $this->read($request, $response, fn(int $s) => $this->service->costCandidates($s, (int) $args['id'], (int) $args['sid'], $this->query($request, 'search'), $this->page($request)));
+        return $this->read($request, $response, fn(int $s) => $this->service->costCandidates($s, (int) $args['id'], (int) $args['sid'], $this->query($request, 'search'), $this->page($request), $this->query($request, 'after') ?: null));
     }
 
     public function costLine(Request $request, Response $response, array $args): Response
@@ -64,9 +74,34 @@ final class FundingWorkAction
     {
         return $this->write($request, $response, function (int $s, array $body, int $actor) use ($args) {
             [$version, $reason] = [$this->version($body), $this->text($body, 'reason')];
-            unset($body['expected_version'], $body['reason']);
-            return $this->service->update($s, (int) $args['id'], (int) $args['sid'], $body, $version, $reason, $actor);
+            $decisions = $this->decisions($body, 'review_links', 'allocation_id');
+            [$hash, $exceptions] = [$this->text($body, 'preview_hash') ?: null, $this->decisions($body, 'review_exceptions', 'exception_id')];
+            unset($body['expected_version'], $body['reason'], $body['review_links'], $body['review_exceptions'], $body['preview_hash']);
+            return $this->service->update($s, (int) $args['id'], (int) $args['sid'], $body, $version, $reason, $actor, $decisions, $hash, $exceptions);
         });
+    }
+
+    /** Náhled uložení zdroje; `source_id` = úprava existujícího zdroje, jinak nový. Nic neuloží. */
+    public function preview(Request $request, Response $response, array $args): Response
+    {
+        return $this->write($request, $response, function (int $s, array $body, int $actor) use ($args) {
+            $source = $body['source_id'] ?? null;
+            if ($source !== null && (!is_int($source) || $source <= 0)) throw new FundingWorkException('funding_work_invalid', 'Neplatný zdroj.');
+            [$version, $decisions] = [$source === null ? null : $this->version($body), $this->decisions($body, 'review_links', 'allocation_id')];
+            $exceptions = $this->decisions($body, 'review_exceptions', 'exception_id');
+            unset($body['source_id'], $body['expected_version'], $body['reason'], $body['review_links'], $body['review_exceptions'], $body['preview_hash']);
+            return $this->service->preview($s, (int) $args['id'], $source, $body, $version, $decisions, $actor, $exceptions);
+        });
+    }
+
+    public function saveException(Request $request, Response $response, array $args): Response
+    {
+        return $this->write($request, $response, fn(int $s, array $body, int $actor) => $this->service->saveException($s, (int) $args['id'], (int) $args['sid'], $body, $actor));
+    }
+
+    public function removeException(Request $request, Response $response, array $args): Response
+    {
+        return $this->write($request, $response, fn(int $s, array $body, int $actor) => $this->service->removeException($s, (int) $args['id'], (int) $args['xid'], $this->version($body), $this->text($body, 'reason'), $actor));
     }
 
     public function cancel(Request $request, Response $response, array $args): Response
@@ -164,6 +199,19 @@ final class FundingWorkAction
         $line = $body['line_id'] ?? null;
         if (!is_int($line) || $line <= 0) throw new FundingWorkException('funding_work_invalid', 'Neplatný řádek deníku.');
         return $line;
+    }
+
+    /** Rozhodnutí o vazbách a ručních částkách z náhledu. @return array<int,string> id => remove | keep */
+    private function decisions(array $body, string $field, string $id): array
+    {
+        $items = $body[$field] ?? [];
+        if (!is_array($items)) throw new FundingWorkException('funding_work_invalid', 'Neplatné rozhodnutí o vazbě nebo ruční částce.');
+        $out = [];
+        foreach ($items as $item) {
+            if (!is_array($item) || !is_int($item[$id] ?? null) || !in_array($item['decision'] ?? null, ['remove', 'keep'], true)) throw new FundingWorkException('funding_work_invalid', 'Neplatné rozhodnutí o vazbě nebo ruční částce.');
+            $out[$item[$id]] = $item['decision'];
+        }
+        return $out;
     }
 
     private function text(array $body, string $key): string

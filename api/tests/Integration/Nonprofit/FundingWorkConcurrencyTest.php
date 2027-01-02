@@ -9,6 +9,7 @@ use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\Nonprofit\FundingRepository;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
+use MyInvoice\Service\Accounting\ManualJournalEntryService;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Anonymization\DatabaseCloner;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkException;
@@ -18,6 +19,7 @@ use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Psr\Container\ContainerInterface;
 
 /**
  * R3 (#403): dva uživatelé přiřazují náklady k témuž zdroji současně. Druhý čeká na zámek
@@ -154,12 +156,148 @@ final class FundingWorkConcurrencyTest extends TestCase
         $q = $pdo->prepare("SELECT COALESCE(SUM(amount_cents), 0) FROM nonprofit_funding_work_allocations WHERE supplier_id = ? AND source_id = ? AND status = 'active'");
         $q->execute([$supplier, $source]);
         self::assertSame(100000, (int) $q->fetchColumn());
+
+        // Zdroj z dimenzí (#403): B čeká, než A zdroj uloží, a pak vidí, že jeho nárok řádek vyčerpal.
+        $pdo->prepare("INSERT INTO dimension_types(supplier_id, code, name) VALUES (?, 'syn_akce', 'Synthetic action')")->execute([$supplier]);
+        $type = (int) $pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO dimension_values(type_id, supplier_id, code, name) VALUES (?, ?, 'A', 'Synthetic A')")->execute([$type, $supplier]);
+        $value = (int) $pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO journal_entries(supplier_id, period_id, entry_date, source_type, posted_at) VALUES (?, ?, '2026-05-01', 'manual', NOW())")->execute([$supplier, $period]);
+        $entry = (int) $pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO journal_entry_lines(supplier_id, entry_id, line_no, account_id, side, amount) VALUES (?, ?, 1, ?, 'credit', 100), (?, ?, 0, ?, 'debit', 100)")->execute([$supplier, $entry, $accounts['221'], $supplier, $entry, $accounts['518']]);
+        $q = $pdo->prepare("SELECT id FROM journal_entry_lines WHERE entry_id = ? AND side = 'debit'");
+        $q->execute([$entry]);
+        $line = (int) $q->fetchColumn();
+        $pdo->prepare("INSERT INTO journal_entry_line_dimensions(supplier_id, line_id, dimension_type_id, dimension_value_id, assignment_origin) VALUES (?, ?, ?, ?, 'explicit')")->execute([$supplier, $line, $type, $value]);
+        $pdo->beginTransaction();
+        $grant = $workA->create($supplier, $period, ['title' => 'Synthetic grant', 'conditions' => ['action' => [['type_id' => $type, 'value_id' => $value]], 'funded' => []]] + $input, $actor)['source']['id'];
+        try {
+            $workB->allocate($supplier, $period, $other, [['line_id' => $line, 'amount_cents' => 1]], $actor);
+            self::fail('Souběžný zápis musí čekat na zámek.');
+        } catch (\PDOException $e) {
+            self::assertTrue(TransactionFailure::lockConflict($e), $e->getMessage());
+        }
+        $pdo->commit();
+        try {
+            $workB->allocate($supplier, $period, $other, [['line_id' => $line, 'amount_cents' => 1]], $actor);
+            self::fail('Nárok z dimenzí a ruční vazba nesmí souběhem přetéct.');
+        } catch (FundingWorkException $e) {
+            self::assertSame(['funding_work_capacity_exceeded', 0, [$grant]], [$e->errorCode, $e->extra['capacity_cents'], $e->extra['source_ids']]);
+        }
+        // Dvě uložení nad stejným stavem: druhé narazí, i když ruční částka při otevření okna ještě nebyla.
+        $seen = ['line_id' => $line, 'reason' => 'Synthetic', 'expected_version' => null, 'seen_claimed_cents' => 10000, 'seen_action_cents' => 10000];
+        $workB->saveException($supplier, $period, $grant, ['amount_cents' => 4000] + $seen, $actor);
+        try {
+            $workA->saveException($supplier, $period, $grant, ['amount_cents' => 5000] + $seen, $actor);
+            self::fail('Druhé uložení nad starým stavem musí skončit konfliktem.');
+        } catch (FundingWorkException $e) {
+            self::assertSame(['funding_work_version_conflict', 4000, 10000], [$e->errorCode, $e->extra['current']['claimed_cents'], $e->extra['current']['action_cents']]);
+        }
+        self::assertSame(4000, $workA->detail($supplier, $period, $grant)['totals']['dimension']['claimed_cents']);
+
+        // Přehled, náhled nového i měněného zdroje, detail, souhrny a nabídka počítají náklady bez zámků: druhé spojení mezitím zamkne období i firmu,
+        // zaúčtuje ruční zápis účtovací službou a uloží týž i jiný zdroj.
+        $journalB = self::container($b)->get(ManualJournalEntryService::class);
+        $free = 0;
+        $probe = new class($pdo, function () use ($b, $workB, $journalB, $supplier, $period, $grant, $other, $seen, $lines, $actor, &$free): void {
+            $second = $b->pdo();
+            $second->beginTransaction();
+            foreach (['accounting_periods' => $period, 'supplier' => $supplier, 'clients' => (int) $second->query("SELECT provider_id FROM nonprofit_funding_work_sources WHERE id = $grant")->fetchColumn()] as $table => $id) $second->query("SELECT id FROM $table WHERE id = $id FOR UPDATE")->fetchAll();
+            $posted = $journalB->post($supplier, [['account_code' => '518', 'side' => 'debit', 'amount' => 10.0], ['account_code' => '221', 'side' => 'credit', 'amount' => 10.0]],
+                ['entry_date' => '2026-05-02', 'description' => 'Synthetic', 'document_no' => null]);
+            self::assertNotFalse($second->query("SELECT posted_at FROM journal_entries WHERE id = $posted AND posted_at IS NOT NULL")->fetchColumn());
+            $workB->saveException($supplier, $period, $grant, ['amount_cents' => 3000, 'seen_claimed_cents' => 4000, 'expected_version' => 1] + $seen, $actor);
+            $workB->allocate($supplier, $period, $other, [['line_id' => $lines[1], 'amount_cents' => 100]], $actor);
+            $second->rollBack();
+            ++$free;
+        }) extends PDO {
+            /** Dotaz, u kterého se ozve druhé spojení. */
+            public string $at = 'journal_entry_line_dimensions';
+
+            public function __construct(private readonly PDO $inner, private readonly \Closure $check) {}
+
+            public function prepare(string $query, array $options = []): \PDOStatement|false
+            {
+                if (str_contains($query, $this->at)) ($this->check)();
+                return $this->inner->prepare($query, $options);
+            }
+
+            public function query(string $query, ?int $fetchMode = null, mixed ...$args): \PDOStatement|false
+            {
+                return $fetchMode === null ? $this->inner->query($query) : $this->inner->query($query, $fetchMode, ...$args);
+            }
+
+            public function exec(string $statement): int|false
+            {
+                return $this->inner->exec($statement);
+            }
+
+            public function inTransaction(): bool
+            {
+                return $this->inner->inTransaction();
+            }
+
+            public function beginTransaction(): bool
+            {
+                return $this->inner->beginTransaction();
+            }
+
+            public function commit(): bool
+            {
+                return $this->inner->commit();
+            }
+
+            public function rollBack(): bool
+            {
+                return $this->inner->rollBack();
+            }
+
+            public function lastInsertId(?string $name = null): string|false
+            {
+                return $this->inner->lastInsertId($name);
+            }
+        };
+        $property = new \ReflectionProperty(Connection::class, 'pdo');
+        $property->setValue($a, $probe);
+        try {
+            $conditions = ['action' => [['type_id' => $type, 'value_id' => $value]], 'funded' => []];
+            $preview = $workA->preview($supplier, $period, null, ['title' => 'Synthetic preview', 'conditions' => $conditions] + $input, null, [], $actor);
+            $version = $workA->detail($supplier, $period, $grant, costs: false)['source']['row_version'];
+            $reads = [
+                'zúžení zdroje' => fn(): array => $workA->preview($supplier, $period, $grant, ['valid_to' => '2026-04-30', 'conditions' => $conditions] + $input, $version, [], $actor),
+                'zapnutí podmínek' => fn(): array => $workA->preview($supplier, $period, $source, ['conditions' => $conditions] + $input, 1, [], $actor),
+                'detail' => fn(): array => $workA->detail($supplier, $period, $grant),
+                'souhrny' => fn(): array => $workA->sourceTotals($supplier, $period, [$grant]),
+                'nabídka' => fn(): array => $workA->costCandidates($supplier, $period, $other, '', 1),
+            ];
+            $checked = [$free];
+            $free = 0;
+            $probe->at = 'nonprofit_funding_work_allocations';
+            $workA->overview($supplier, $period);
+            $checked['přehled'] = $free;
+            $probe->at = 'journal_entry_line_dimensions';
+            foreach ($reads as $name => $read) {
+                $free = 0;
+                $read();
+                $checked[$name] = $free;
+            }
+        } finally {
+            $property->setValue($a, $pdo);
+        }
+        self::assertSame(10000, $preview['after']['dimension']['claimed_cents']);
+        self::assertGreaterThan(0, min($checked), (string) json_encode($checked));
+        self::assertFalse($pdo->inTransaction());
     }
 
     private static function service(Connection $db): FundingWorkService
     {
+        return self::container($db)->get(FundingWorkService::class);
+    }
+
+    private static function container(Connection $db): ContainerInterface
+    {
         $container = Bootstrap::buildContainer();
         $container->set(Connection::class, $db);
-        return $container->get(FundingWorkService::class);
+        return $container;
     }
 }

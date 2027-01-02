@@ -11,9 +11,11 @@ const funding = vi.hoisted(() => ({ periods: vi.fn() }))
 const api = vi.hoisted(() => ({
  overview: vi.fn(), choices: vi.fn(), incomeCandidates: vi.fn(), costCandidates: vi.fn(), documentList: vi.fn(), startPackage: vi.fn(), detail: vi.fn(), create: vi.fn(), update: vi.fn(), cancel: vi.fn(),
  addIncomes: vi.fn(), removeIncome: vi.fn(), relinkIncome: vi.fn(), allocate: vi.fn(), updateAllocation: vi.fn(), removeAllocation: vi.fn(), relinkAllocation: vi.fn(),
+ totals: vi.fn(), preview: vi.fn(), saveManual: vi.fn(), removeManual: vi.fn(),
 }))
 vi.mock('@/api/nonprofitFunding', () => ({ fundingApi: funding }))
 vi.mock('@/api/nonprofitFundingWork', () => ({ fundingWorkApi: api }))
+vi.mock('@/composables/useDimensions', async () => ({ useDimensions: (await import('./dimensionsMock')).dimensionsMock }))
 
 type Action = { key: string; label: string; disabled?: boolean; disabledReason?: string; show?: unknown; run?: () => void }
 const buttons = (actions: Action[]) => actions.filter(a => a.show !== false).map(a => h('button', { 'data-action': a.key, disabled: a.disabled, title: a.disabledReason, onClick: a.run }, a.label))
@@ -35,7 +37,7 @@ const overview = (sources: FundingWorkOverview['sources'] = []): FundingWorkOver
 const detail = (allocations: FundingWorkAllocation[] = [removed]): FundingWorkDetail => ({ period, editable: true, source, totals, incomes: [], allocations, allocations_page: 1, allocations_more: false, history: [] })
 
 function mounted(locale = 'cs', canManage = true) {
- return mount(Panel, { props: { supplier: 5, canManage }, global: { plugins: [createI18n({ legacy: false, locale, messages: { cs, en } })], stubs: { ActionBar, DialogActions, Modal, JournalDocumentPackage, DateInput: true, MultiSelectFilter: true } } })
+ return mount(Panel, { props: { supplier: 5, canManage }, global: { plugins: [createI18n({ legacy: false, locale, messages: { cs, en } })], stubs: { ActionBar, DialogActions, Modal, JournalDocumentPackage, DimensionReportFilters: true, DateInput: true, MultiSelectFilter: true } } })
 }
 
 beforeEach(() => {
@@ -254,7 +256,7 @@ describe('Funding work panel (#403)', () => {
  it('R11: reloads the overview when the page is activated again (KeepAlive)', async () => {
   const show = ref(true)
   const Host = defineComponent({ setup: () => () => h(KeepAlive, null, [show.value ? h(Panel, { supplier: 5, canManage: true }) : h('div')]) })
-  const w = mount(Host, { global: { plugins: [createI18n({ legacy: false, locale: 'cs', messages: { cs, en } })], stubs: { ActionBar, DialogActions, Modal, JournalDocumentPackage, DateInput: true, MultiSelectFilter: true } } })
+  const w = mount(Host, { global: { plugins: [createI18n({ legacy: false, locale: 'cs', messages: { cs, en } })], stubs: { ActionBar, DialogActions, Modal, JournalDocumentPackage, DimensionReportFilters: true, DateInput: true, MultiSelectFilter: true } } })
   await flushPromises()
   expect(api.overview).toHaveBeenCalledTimes(1)
   show.value = false; await flushPromises()
@@ -273,6 +275,6 @@ describe('Funding work panel (#403)', () => {
   expect(w.get('[data-allocation="3"] [data-reason="review"]').text()).toBe(cs.nonprofitFunding.work.reason_credit_note)
   expect(w.get('[data-allocation="3"] [data-warning="confirmed"]').text()).toBe(cs.nonprofitFunding.work.costInConfirmed)
   await w.get('[data-action="allocations-next"]').trigger('click'); await flushPromises()
-  expect(api.detail).toHaveBeenLastCalledWith(5, 11, 7, 2)
+  expect(api.detail).toHaveBeenLastCalledWith(5, 11, 7, 2, false)
  })
 })

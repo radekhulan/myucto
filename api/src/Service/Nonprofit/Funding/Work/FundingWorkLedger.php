@@ -32,9 +32,12 @@ final class FundingWorkLedger
      * Náklad: MD na nákladovém účtu třídy 5 mimo daň z příjmů 59x (shodně s CapitalLedger::cost),
      * mimo uzávěrkové, otevírací a modulové zápisy financování (NativeCostCoverage::EXCLUDED_INCOME_SOURCES),
      * v období zdroje, v rozsahu způsobilosti, na způsobilém účtu a druhu činnosti (rozpad druhu = nesplňuje).
-     * Výnos: Dal na výnosovém účtu třídy 6 v období zdroje.
+     * Výnos: Dal na výnosovém účtu třídy 6 v období zdroje. Zdroj z dimenzí počítá i vratku, přijme proto i Má dáti
+     * (zaúčtovanou vratku dotace), a to jako záporný výnos.
+     *
+     * @param ?string $dimensioned podmínka, že zdroj bere náklady z dimenzí; jen u náhledu, jinak podle uložených podmínek
      */
-    public static function problemSql(string $kind): string
+    public static function problemSql(string $kind, ?string $dimensioned = null): string
     {
         $excluded = "'" . implode("','", NativeCostCoverage::EXCLUDED_INCOME_SOURCES) . "'";
         $common = "WHEN e.posted_at IS NULL THEN 'not_posted'
@@ -43,8 +46,9 @@ final class FundingWorkLedger
             WHEN l.is_red_storno = 1 OR l.amount <= 0 THEN 'amount'
             WHEN e.source_type IN ($excluded) THEN 'not_" . $kind . "'";
         if ($kind === 'income') {
+            $dimensioned ??= 'EXISTS(SELECT 1 FROM nonprofit_funding_work_conditions fc WHERE fc.supplier_id = s.supplier_id AND fc.source_id = s.id)';
             return "CASE $common
-                WHEN l.side <> 'credit' OR a.account_type <> 'revenue' OR a.account_code NOT LIKE '6%' THEN 'not_income'
+                WHEN (l.side <> 'credit' AND NOT $dimensioned) OR a.account_type <> 'revenue' OR a.account_code NOT LIKE '6%' THEN 'not_income'
                 ELSE NULL END";
         }
         return "CASE $common
@@ -76,20 +80,20 @@ final class FundingWorkLedger
      * a typu dimenze; účetní cesty zamykají nejdřív období, které evidence drží také, takže s nimi se pořadí
      * nekříží. Souběžná úprava účtu nebo dimenze mimo zámek období může skončit uváznutím, akce ho vrátí
      * jako 409 funding_work_busy (opakovatelné).
-     * @param list<int> $ids @return array<int,array<string,mixed>>
+     * @param list<int> $ids @param ?array<string,mixed> $draft neuložený zdroj z náhledu; řádky se pak čtou bez zámku @return array<int,array<string,mixed>>
      */
-    public function linesFor(int $supplier, int $sourceId, string $kind, array $ids): array
+    public function linesFor(int $supplier, int $sourceId, string $kind, array $ids, ?array $draft = null): array
     {
         $ids = self::ids($ids);
         if ($ids === []) return [];
-        $q = $this->db->pdo()->prepare('SELECT ' . self::LINE_COLUMNS . ', ' . self::problemSql($kind) . ' AS problem, ' . self::creditNotesSql() . ' AS credit_notes
+        $q = $this->db->pdo()->prepare('SELECT ' . self::LINE_COLUMNS . ', ' . self::problemSql($kind, $draft === null ? null : (FundingWorkSources::fromDimensions($draft) ? 'TRUE' : 'FALSE')) . ' AS problem, ' . self::creditNotesSql() . ' AS credit_notes
             FROM journal_entry_lines l ' . self::LINE_JOINS . '
-            JOIN nonprofit_funding_work_sources s ON s.supplier_id = l.supplier_id AND s.id = ?
-            WHERE l.supplier_id = ? AND l.id IN (' . self::marks($ids) . ') LOCK IN SHARE MODE');
-        $q->execute([$sourceId, $supplier, ...$ids]);
+            JOIN ' . ($draft === null ? 'nonprofit_funding_work_sources' : FundingWorkSources::DRAFT_SQL) . ' s ON s.supplier_id = l.supplier_id AND s.id = ?
+            WHERE l.supplier_id = ? AND l.id IN (' . self::marks($ids) . ')' . ($draft === null ? ' LOCK IN SHARE MODE' : ''));
+        $q->execute([...($draft === null ? [] : FundingWorkSources::draftParams($supplier, $draft)), $sourceId, $supplier, ...$ids]);
         $out = [];
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $line = self::line($row);
+            $line = self::line($row, $kind);
             $line['problem'] = $row['problem'];
             $line['credit_notes'] = (int) $row['credit_notes'];
             $out[$line['id']] = $line;
@@ -121,14 +125,16 @@ final class FundingWorkLedger
     /**
      * Kandidáti k přiřazení: způsobilé řádky období, které tento zdroj (u výnosu žádný aktivní zdroj)
      * ještě nemá a u nákladu mají volnou kapacitu.
+     * @param array{0:string,1:int,2:int}|null $after čte se až za tímto řádkem (datum, zápis, řádek), místo čísla stránky
      * @return array{rows:list<array<string,mixed>>,more:bool}
      */
-    public function candidates(int $supplier, array $source, array $period, string $kind, string $search, int $page): array
+    public function candidates(int $supplier, array $source, array $period, string $kind, string $search, int $page, int $limit = 50, ?array $after = null): array
     {
         // Období a rozsah dat jako konstanty: jen tak optimalizátor čte idx_je_supplier_entry_date v pořadí
         // (podmínka přes sloupce zdroje vede na idx_je_supplier_period a filesort celého období).
         $from = $kind === 'cost' ? max($period['starts_on'], $source['valid_from']) : $period['starts_on'];
         $to = $kind === 'cost' ? min($period['ends_on'], $source['valid_to']) : $period['ends_on'];
+        if ($after !== null) $from = max($from, $after[0]);
         $where = 'e.supplier_id = ? AND e.period_id = ? AND e.entry_date >= ? AND e.entry_date <= ? AND (' . self::problemSql($kind) . ') IS NULL';
         $params = [$source['id'], $supplier, $source['period_id'], $from, $to];
         if ($kind === 'income') {
@@ -138,21 +144,25 @@ final class FundingWorkLedger
                 AND ROUND(l.amount * 100) > ' . self::allocatedSql('l.id');
             array_push($params, $supplier, $source['id']);
         }
+        if ($after !== null) {
+            $where .= ' AND (e.entry_date > ? OR e.id > ? OR (e.id = ? AND l.id > ?))';
+            array_push($params, $after[0], $after[1], $after[1], $after[2]);
+        }
         $search = trim($search);
         if ($search !== '') {
             $like = '%' . addcslashes($search, '%_\\') . '%';
             $where .= ' AND (e.document_no LIKE ? OR e.description LIKE ? OR a.account_code LIKE ? OR a.name LIKE ?)';
             array_push($params, $like, $like, $like, $like);
         }
-        $limit = 50;
         $offset = max(0, $page - 1) * $limit;
         // Řazení jen podle sloupců zápisu: idx_je_supplier_entry_date (supplier_id, entry_date, id) pak čte
         // v pořadí indexu a skončí po naplnění stránky. Sloupec řádku (l.id) v ORDER BY vynutí filesort přes
-        // celé období (100 tis. zápisů: 2,4 s proti setinám). Řádky jednoho zápisu jdou v pořadí idx_jel_entry.
+        // celé období (100 tis. zápisů: 2,4 s proti setinám). Řádky jednoho zápisu jdou v pořadí čísel, které dá vynucený
+        // idx_jel_supplier_entry; spoléhá na ně pozice `$after`.
         $q = $this->db->pdo()->prepare('SELECT ' . self::LINE_COLUMNS . ', ' . self::allocatedSql('l.id') . ' AS allocated_cents
             FROM nonprofit_funding_work_sources s
             JOIN journal_entries e FORCE INDEX (idx_je_supplier_entry_date) ON e.supplier_id = s.supplier_id
-            JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
+            JOIN journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
             JOIN chart_of_accounts a FORCE INDEX (PRIMARY) ON a.id = l.account_id AND a.supplier_id = l.supplier_id
             LEFT JOIN dimension_types t ON t.supplier_id = l.supplier_id AND t.system_key = \'activity_kind\'
             LEFT JOIN journal_entry_line_dimensions d ON d.line_id = l.id AND d.dimension_type_id = t.id
@@ -160,7 +170,7 @@ final class FundingWorkLedger
         $q->execute($params);
         $rows = [];
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $line = self::line($row);
+            $line = self::line($row, $kind);
             if ($kind === 'cost') {
                 $line['allocated_cents'] = (int) $row['allocated_cents'];
                 $line['capacity_cents'] = $line['amount_cents'] - $line['allocated_cents'];
@@ -212,7 +222,7 @@ final class FundingWorkLedger
               AND (' . self::problemSql($kind) . ') IS NULL
             ORDER BY e.id, l.line_no, l.id LIMIT 5000');
         $q->execute($params);
-        return array_map(self::line(...), $q->fetchAll(PDO::FETCH_ASSOC));
+        return array_map(static fn(array $row): ?array => self::line($row, $kind), $q->fetchAll(PDO::FETCH_ASSOC));
     }
 
     /** Do nabídky doplní počet dobropisů k přijaté faktuře řádku (upozornění před přiřazením). @param list<array<string,mixed>> $rows */
@@ -238,25 +248,25 @@ final class FundingWorkLedger
     }
 
     /**
-     * Součet aktivních přiřazení na řádcích (zamykací čtení uvnitř zápisu).
+     * Součet aktivních přiřazení na řádcích (zamykací čtení uvnitř zápisu, v náhledu bez zámku).
      * @param list<int> $lineIds @return array<int,int>
      */
-    public function allocatedOnLines(int $supplier, array $lineIds, ?int $exceptAllocation = null): array
+    public function allocatedOnLines(int $supplier, array $lineIds, ?int $exceptAllocation = null, bool $lock = true): array
     {
         $lineIds = self::ids($lineIds);
         if ($lineIds === []) return [];
         $q = $this->db->pdo()->prepare('SELECT x.linked_line_id, SUM(x.amount_cents) FROM nonprofit_funding_work_allocations x
             JOIN nonprofit_funding_work_sources s ON s.supplier_id = x.supplier_id AND s.id = x.source_id AND s.status = \'active\'
             WHERE x.supplier_id = ? AND x.status = \'active\' AND x.id <> ? AND x.linked_line_id IN (' . self::marks($lineIds) . ')
-            GROUP BY x.linked_line_id LOCK IN SHARE MODE');
+            GROUP BY x.linked_line_id' . ($lock ? ' LOCK IN SHARE MODE' : ''));
         $q->execute([$supplier, $exceptAllocation ?? 0, ...$lineIds]);
         $out = [];
         foreach ($q->fetchAll(PDO::FETCH_NUM) as [$line, $sum]) $out[(int) $line] = (int) $sum;
         return $out;
     }
 
-    /** Řádek z výsledku s LINE_COLUMNS; null, když řádek už neexistuje. @param array<string,mixed> $row */
-    public static function line(array $row): ?array
+    /** Řádek z výsledku s LINE_COLUMNS; null, když řádek už neexistuje. Výnos na straně Má dáti (vratka) je záporný. @param array<string,mixed> $row */
+    public static function line(array $row, string $kind = 'cost'): ?array
     {
         if (($row['line_id_now'] ?? null) === null) return null;
         return [
@@ -267,7 +277,7 @@ final class FundingWorkLedger
             'account_code' => (string) $row['line_account_code'],
             'account_name' => (string) $row['line_account_name'],
             'side' => (string) $row['line_side'],
-            'amount_cents' => JournalLineAmount::signedCents(['amount' => $row['line_amount'], 'is_red_storno' => $row['line_red']]),
+            'amount_cents' => JournalLineAmount::signedCents(['amount' => $row['line_amount'], 'is_red_storno' => $row['line_red']]) * ($kind === 'income' && $row['line_side'] === 'debit' ? -1 : 1),
             'date' => (string) $row['line_date'],
             'document_no' => $row['line_document_no'],
             'description' => $row['line_description'],

@@ -24,7 +24,10 @@ use PDO;
  */
 final class PristineChart500
 {
-    /** Cizí klíče na chart_of_accounts.id: tabulka => sloupce. */
+    /**
+     * Odkazy na chart_of_accounts.id: tabulka => sloupce. Vazby výnosů a nákladů zdroje cizí klíč nemají, po smazání
+     * zápisu si ale účet pamatují a podle něj se znovu navazují.
+     */
     public const ACCOUNT_ID_REFERENCES = [
         'accounting_account_definition_history' => ['account_id'],
         'accrual_entry_links' => ['account_id'],
@@ -36,6 +39,9 @@ final class PristineChart500
         'journal_entry_lines' => ['account_id'],
         'journal_line_pairings' => ['account_id'],
         'journal_settlement_allocations' => ['account_id'],
+        'nonprofit_funding_work_allocations' => ['account_id'],
+        'nonprofit_funding_work_exceptions' => ['account_id'],
+        'nonprofit_funding_work_incomes' => ['account_id'],
         'nonprofit_membership_charge_operations' => ['receivable_account_id', 'revenue_account_id'],
     ];
 
@@ -89,6 +95,14 @@ final class PristineChart500
     ];
 
     /**
+     * Začátky čísel účtů uložené jako JSON seznam v tabulkách se supplier_id: tabulka => sloupce.
+     * Stejné číslo má v osnově 504 jiný význam, vyplněný seznam proto výměnu zakáže i u zrušeného zdroje.
+     */
+    public const ACCOUNT_PREFIX_REFERENCES = [
+        'nonprofit_funding_work_sources' => ['account_prefixes', 'action_account_prefixes'],
+    ];
+
+    /**
      * Sloupce s kódem účtu, které nejsou odkazem na osnovu firmy: vlastní
      * osnova, globální katalog bez firmy, kód pro export do POHODY a nastavení
      * účetnictví, které se kontroluje zvlášť proti předvolbám seederu.
@@ -131,6 +145,12 @@ final class PristineChart500
         }
         foreach (self::ACCOUNT_CODE_REFERENCES as $table => $columns) {
             $any = implode(' OR ', array_map(static fn (string $c): string => "{$c} IS NOT NULL", $columns));
+            if ($this->exists("SELECT 1 FROM {$table} WHERE supplier_id = ? AND ({$any}) LIMIT 1", [$supplierId])) {
+                return false;
+            }
+        }
+        foreach (self::ACCOUNT_PREFIX_REFERENCES as $table => $columns) {
+            $any = implode(' OR ', array_map(static fn (string $c): string => "JSON_LENGTH({$c}) > 0", $columns));
             if ($this->exists("SELECT 1 FROM {$table} WHERE supplier_id = ? AND ({$any}) LIMIT 1", [$supplierId])) {
                 return false;
             }

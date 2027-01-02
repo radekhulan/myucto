@@ -10,11 +10,13 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Service\Accounting\AccountingFrameworkException;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
 use MyInvoice\Service\Accounting\ChartOfAccountsTemplate;
 use MyInvoice\Service\Accounting\ChartOfAccountsTemplate504;
 use MyInvoice\Service\Accounting\PristineChart500;
 use MyInvoice\Service\Ares\AresClient;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
@@ -325,6 +327,62 @@ final class CreateSupplierInitializationTest extends TestCase
         self::assertSame($this->templateCodes(ChartOfAccountsTemplate504::ACCOUNTS), $this->chartCodes($id));
     }
 
+    /** @return array<string,array{array<string,mixed>,?array{string,string},bool}> sloupce zdroje, záznam s účtem a jeho stav, smí se osnova vyměnit */
+    public static function fundingSourcesOnPristineChart(): array
+    {
+        return [
+            'zdroj bez účtů' => [[], null, true],
+            'prázdný seznam účtů akce' => [['action_account_prefixes' => '[]'], null, true],
+            'účty zdroje' => [['account_prefixes' => '["543"]'], null, false],
+            'účty zrušeného zdroje' => [['account_prefixes' => '["543"]', 'status' => 'cancelled'], null, false],
+            'účty akce' => [['action_account_prefixes' => '["543"]'], null, false],
+            'ruční částka' => [[], ['exceptions', 'active'], false],
+            'zrušená ruční částka' => [[], ['exceptions', 'removed'], false],
+            'náklad po smazaném zápisu' => [[], ['allocations', 'active'], false],
+            'odebraný náklad' => [[], ['allocations', 'removed'], false],
+            'výnos po smazaném zápisu' => [[], ['incomes', 'active'], false],
+            'odebraný výnos' => [[], ['incomes', 'removed'], false],
+        ];
+    }
+
+    /**
+     * Zdroj čerpání bez jediného zápisu v deníku: vybrané účty by po výměně osnovy znamenaly něco jiného
+     * (543 jsou v osnově 500 dary, v osnově 504 odpis nedobytné pohledávky), ruční částka drží účet cizím klíčem
+     * a vazba po smazaném zápisu by se bez svého účtu už nedala znovu navázat.
+     *
+     * @param array<string,mixed> $columns
+     * @param ?array{string,string} $link
+     */
+    #[DataProvider('fundingSourcesOnPristineChart')]
+    public function testFundingSourceWithAccountsBlocksSwitchTo504(array $columns, ?array $link, bool $allowed): void
+    {
+        $id = $this->create([
+            'company_name'  => '__TEST Založení zdroj čerpání',
+            'taxpayer_type' => 'po',
+            'is_vat_payer'  => false,
+        ]);
+        $pdo = $this->db->pdo();
+        $pdo->beginTransaction();
+        try {
+            $source = $this->fundingSource($id, $columns);
+            if ($link !== null) {
+                [$table, $status] = $link;
+                $columns = match ($table) {
+                    'exceptions' => ['doc_type' => "'purchase_invoice'", 'doc_id' => '1', 'amount_cents' => '10000'],
+                    'allocations' => ['linked_line_id' => '1', 'entry_id' => '1', 'line_amount_cents' => '10000', 'amount_cents' => '10000', 'entry_date' => "'2026-06-01'"],
+                    'incomes' => ['linked_line_id' => '1', 'entry_id' => '1', 'amount_cents' => '10000', 'entry_date' => "'2026-06-01'"],
+                };
+                $pdo->prepare("INSERT INTO nonprofit_funding_work_{$table} (supplier_id, source_id, account_id, status, created_by, " . implode(', ', array_keys($columns)) . ')
+                    SELECT supplier_id, ?, id, ?, ?, ' . implode(', ', $columns) . ' FROM chart_of_accounts WHERE supplier_id = ? AND account_code = ?')
+                    ->execute([$source, $status, $this->userId, $id, $table === 'incomes' ? '602' : '518']);
+                self::assertSame(1, (int) $this->scalar("SELECT COUNT(*) FROM nonprofit_funding_work_{$table} WHERE source_id = ?", [$source]));
+            }
+            $this->assertSwitchTo504($id, $allowed);
+        } finally {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+        }
+    }
+
     public function testExplicitTaxpayerTypeWinsOverAres(): void
     {
         $this->db->pdo()->prepare(
@@ -343,6 +401,37 @@ final class CreateSupplierInitializationTest extends TestCase
         ]);
 
         self::assertSame('tax_evidence', (string) $this->supplierRow($id)['accounting_mode']);
+    }
+
+    private function assertSwitchTo504(int $id, bool $allowed): void
+    {
+        self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM journal_entries WHERE supplier_id = ?', [$id]));
+        self::assertSame($allowed, (new PristineChart500($this->db))->isPristineForUpdate($id));
+        $code = null;
+        try {
+            $this->container->get(AccountingFrameworkService::class)->changeFromSettings($id,
+                (string) $this->scalar('SELECT MIN(starts_on) FROM accounting_periods WHERE supplier_id = ?', [$id]), AccountingFrameworkService::CZ_504, $this->userId);
+        } catch (AccountingFrameworkException $e) {
+            $code = $e->errorCode;
+        }
+        self::assertSame($allowed ? null : AccountingFrameworkService::CONVERSION_REQUIRED, $code);
+        self::assertSame($this->templateCodes($allowed ? ChartOfAccountsTemplate504::ACCOUNTS : ChartOfAccountsTemplate::ACCOUNTS), $this->chartCodes($id));
+    }
+
+    /** @param array<string,mixed> $columns */
+    private function fundingSource(int $id, array $columns): int
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO clients (supplier_id, company_name, street, city, zip, country_id, main_email, language, currency_default_id)
+            SELECT id, 'Syntetický poskytovatel', 'Ukázková 5', 'Praha', '11000', country_id, 'poskytovatel@example.invalid', 'cs', default_currency_id FROM supplier WHERE id = ?")->execute([$id]);
+        $provider = (int) $pdo->lastInsertId();
+        $row = $columns + ['supplier_id' => $id, 'period_id' => $this->scalar('SELECT MIN(id) FROM accounting_periods WHERE supplier_id = ?', [$id]),
+            'provider_id' => $provider, 'kind' => 'operating_grant', 'title' => 'Syntetická dotace', 'budget_cents' => 100000,
+            'valid_from' => '2026-01-01', 'valid_to' => '2026-12-31', 'activity_kind_ids' => '[]', 'account_prefixes' => '[]', 'created_by' => $this->userId];
+        $pdo->prepare('INSERT INTO nonprofit_funding_work_sources (' . implode(', ', array_keys($row)) . ') VALUES (' . implode(', ', array_fill(0, count($row), '?')) . ')')
+            ->execute(array_values($row));
+
+        return (int) $pdo->lastInsertId();
     }
 
     /** @param array<string,mixed> $data */

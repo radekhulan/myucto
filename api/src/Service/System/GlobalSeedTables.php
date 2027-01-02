@@ -363,6 +363,7 @@ final class GlobalSeedTables
         'nonprofit_dppo_acceptances', 'nonprofit_source_classification_batches',
         'nonprofit_legal_profiles', 'nonprofit_tax_saving_sources', 'nonprofit_tax_saving_commands', 'nonprofit_tax_saving_events', 'nonprofit_tax_saving_cost_bindings',
         'nonprofit_funding_work_sources', 'nonprofit_funding_work_incomes', 'nonprofit_funding_work_allocations', 'nonprofit_funding_work_history',
+        'nonprofit_funding_work_conditions', 'nonprofit_funding_work_exceptions',
         'property_module_profiles', 'property_objects', 'property_revisions', 'property_revision_groups',
         'property_revision_members', 'property_revision_roles', 'property_revision_identifiers',
         'property_revision_services', 'property_audit',

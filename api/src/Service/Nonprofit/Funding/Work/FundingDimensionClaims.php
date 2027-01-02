@@ -1,0 +1,1229 @@
+<?php
+declare(strict_types=1);
+namespace MyInvoice\Service\Nonprofit\Funding\Work;
+
+use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\DimensionRepository;
+use MyInvoice\Repository\JournalEntryDocuments;
+use MyInvoice\Service\Accounting\Dimension\DimensionFilter;
+use MyInvoice\Service\Accounting\Dimension\DimensionService;
+use MyInvoice\Service\Accounting\Dimension\DimensionSplitAllocation;
+use MyInvoice\Service\Accounting\Funding\NativeCostCoverage;
+use PDO;
+
+/**
+ * Nároky zdrojů, které berou náklady z hodnot dimenzí (#403), za jedno účetní období. Objekt je na jedno čtení
+ * ({@see self::open()}): drží nastavení zdrojů a jejich filtry, vlastní transakci ani snímek neotevírá.
+ *
+ * Náklad zdroje je součet dílů řádků deníku se znaménkem podle jejich vlastních dimenzí, stejně jako ve Výsledovce. Mezi řádky se nic
+ * nepřenáší a záporný díl se neořezává. Doklad (faktura i se svými dobropisy a storny) slouží jen k tomu, aby:
+ * - se přímo navázaná oprava téhož období řadila do platnosti zdroje podle data původního zápisu ({@see self::relate()}),
+ * - se oprava, u které z účetních dat neplyne, komu patří, ukázala k dořešení ({@see self::unresolved()}); částka se neodhaduje,
+ * - šla místo dílu z dimenzí zadat ruční částka za doklad a účet ({@see self::manual()}).
+ *
+ * „Nákladový doklad“ je doklad, jehož původní zápisy (bez storen a dobropisů) dávají v období dohromady kladný náklad. Interní doklad, který
+ * náklad jen přesouvá, a společná alokace jím nejsou.
+ */
+final class FundingDimensionClaims
+{
+    /** Nic se nepřekrývá ({@see FundingClaimFlow::solve()}). */
+    private const FITS = ['over' => [], 'disputed' => 0, 'named' => 0, 'tolerance' => 0, 'groups' => [], 'free' => []];
+
+    /** Účty zdroje podle role. */
+    private const PREFIXES = ['action' => 'action_account_prefixes', 'funded' => 'account_prefixes'];
+    /** Po tolika zápisech a dokladech se hledají vazby a čtou řádky dokladů. */
+    private const LOOKUP = 2500;
+    /** Nejvýš tolik řádků v jednom čtení dílů: jejich čísla jsou parametry dotazu a těch smí být 65 535. */
+    private const LINES = 20000;
+    /** Po tolika zápisech se čtou díly vybraných zápisů; od desetinásobku je levnější přečíst celé období. */
+    private const ENTRIES = 5000;
+    /** Nejvýš tolik podmínek v jednom hledání zápisů (UNION ALL). */
+    private const FILTERS = 25;
+    /** Mez řetězu storen; skutečné řetězy mají jednotky kroků, delší je cyklus v datech. */
+    private const CHAIN = 64;
+
+    /**
+     * Důvody: `blocks` = zdroj nejde převzít do J6, `open` = výsledek zdroje není konečný.
+     */
+    public const REASONS = [
+        'value_unavailable' => ['blocks' => true, 'open' => true],
+        'value_outside_branch' => ['blocks' => true, 'open' => true],
+        'income_review' => ['blocks' => true, 'open' => true],
+        'exception_stale' => ['blocks' => true, 'open' => true],
+        'exception_account' => ['blocks' => true, 'open' => true],
+        'overclaimed' => ['blocks' => true, 'open' => true],
+        'group_unreadable' => ['blocks' => true, 'open' => true],
+        'unresolved_correction' => ['blocks' => true, 'open' => true],
+        'later_correction' => ['blocks' => false, 'open' => false],
+        'earlier_correction' => ['blocks' => false, 'open' => false],
+        'unlinked_correction' => ['blocks' => false, 'open' => false],
+        'discount_elsewhere' => ['blocks' => false, 'open' => false],
+    ];
+
+    /** @var array<int,array<string,mixed>> zdroj => nastavení, `action` a `funded` = klíče filtrů, `reasons` = důvody podmínek */
+    private array $sources = [];
+    /** @var array<int,DimensionFilter> */
+    private array $filters = [];
+    /** @var array<int,array<string,list<int>>> filtr => role => zdroje */
+    private array $use = [];
+    /** @var array<string,array<int,array{code:string,sources:array<int,array<string,mixed>>}>> doklad => účet => ruční částky zdrojů */
+    private array $exceptions = [];
+    /** @var ?array<int,array<int,int>> zápis => řádek => částka vazeb zdrojů bez dimenzí */
+    private ?array $links = null;
+    /** @var array<int,array<int,array<int,int>>> */
+    private array $criteria = [];
+    /** @var array<string,bool> */
+    private array $matched = [];
+
+    /** @param array{id:int,starts_on:string,ends_on:string} $period @param array<int,list<array<string,mixed>>> $manual viz {@see self::open()} */
+    private function __construct(private readonly Connection $db, private readonly int $supplier, private readonly array $period, private readonly bool $lock, private readonly array $manual) {}
+
+    /**
+     * @param array<int,array<string,mixed>> $sources všechny aktivní zdroje období s podmínkami (kvůli souběhu nároků), podle id
+     * @param array{id:int,starts_on:string,ends_on:string} $period
+     * @param bool $lock zamykací čtení souvislostí; volající pak drží zámek období od začátku transakce
+     * @param array<int,list<array<string,mixed>>> $manual zdroj z náhledu => jeho ruční částky místo uložených (sloupce tabulky a `account_code`); uložené vazby takového zdroje neplatí
+     */
+    public static function open(Connection $db, DimensionService $dimensions, int $supplier, array $period, array $sources, bool $lock = false, array $manual = []): self
+    {
+        $self = new self($db, $supplier, $period, $lock, $manual);
+        $sets = $keys = [];
+        foreach ($sources as $id => $source) {
+            $conditions = $source['conditions'];
+            foreach (['action' => $conditions['action'], 'funded' => self::fundedValues($conditions)] as $role => $values) {
+                $values = array_column($values, 'value_id');
+                sort($values, SORT_NUMERIC);
+                $key = implode(',', $values);
+                $keys[$key] ??= count($keys);
+                $sets[$keys[$key]] = $values;
+                $source[$role] = $keys[$key];
+            }
+            $self->sources[$id] = $source + ['reasons' => []];
+        }
+        ksort($self->sources, SORT_NUMERIC);
+        $found = $dimensions->filtersFor($supplier, $sets);
+        $self->filters = array_filter($found);
+        foreach ($self->sources as &$source) {
+            if ($found[$source['action']] === null || $found[$source['funded']] === null) {
+                $source['action'] = $source['funded'] = null;
+                $source['reasons']['value_unavailable'] = true;
+            }
+            if ($source['reasons'] === [] && !self::withinAction($source['conditions'], $found[$source['action']])) $source['reasons']['value_outside_branch'] = true;
+        }
+        unset($source);
+        foreach ($self->sources as $id => $source) foreach (self::PREFIXES as $role => $_) if ($source[$role] !== null) $self->use[$source[$role]][$role][] = $id;
+        $self->loadExceptions();
+        return $self;
+    }
+
+    /**
+     * Podmínky „hrazeno ze zdroje“: podmínky akce, kde typ uvedený i ve zúžení nahradí jeho užší hodnoty.
+     *
+     * @param array{action:list<array{type_id:int,value_id:int}>,funded:list<array{type_id:int,value_id:int}>} $conditions
+     * @return list<array{type_id:int,value_id:int}>
+     */
+    public static function fundedValues(array $conditions): array
+    {
+        $narrowed = array_column($conditions['funded'], 'type_id');
+        return [...array_filter($conditions['action'], static fn(array $c): bool => !in_array($c['type_id'], $narrowed, true)), ...$conditions['funded']];
+    }
+
+    /** Zužující hodnota typu, který je i v podmínce akce, musí ležet ve větvi akce. */
+    public static function withinAction(array $conditions, DimensionFilter $action): bool
+    {
+        foreach ($conditions['funded'] as $condition) {
+            $criterion = $action->criterion($condition['type_id']);
+            if ($criterion !== null && !in_array($condition['value_id'], $criterion->valueIds, true)) return false;
+        }
+        return true;
+    }
+
+    // ---------------------------------------------------------------- souhrny a stránka
+
+    /**
+     * Souhrny vybraných zdrojů a pořadí jejich skupin pro stránkování ({@see self::page()}). Ostatní zdroje období se počítají jen
+     * na dokladech, kterých se vybrané týkají; výsledek nezávisí na tom, které zdroje se čtou spolu.
+     *
+     * @param list<int> $ids @param ?array<int,list<string>> $index výstup: řaditelné klíče skupin podle zdroje
+     * @return array<int,array<string,mixed>> podle zdroje
+     */
+    public function totals(array $ids, ?array &$index = null): array
+    {
+        $index = array_fill_keys($ids, []);
+        $totals = array_map(static fn(array $source): array => ['claimed_cents' => 0, 'action_cents' => 0, 'blocked_cents' => 0, 'group_count' => 0, 'reasons' => array_map(static fn(): array => ['count' => 1, 'cents' => 0], $source['reasons'])],
+            array_intersect_key($this->sources, $index));
+        foreach ($this->read($ids, false) as $doc) foreach ($doc['accounts'] as $account => $group) foreach (array_intersect_key($group['sources'], $totals) as $id => $row) {
+            foreach (['claimed_cents', 'action_cents'] as $field) $totals[$id][$field] += $row[$field];
+            if (FundingClaims::blocking($row['reasons']) !== null) $totals[$id]['blocked_cents'] += $row['claimed_cents'];
+            ++$totals[$id]['group_count'];
+            foreach ($row['reasons'] as $code => $cents) {
+                $reason = &$totals[$id]['reasons'][$code];
+                $reason = ['count' => ($reason['count'] ?? 0) + 1, 'cents' => ($reason['cents'] ?? 0) + $cents];
+                unset($reason);
+            }
+            $index[$id][] = $row['order'] . '|' . $group['code'] . '|' . $account . '|' . $doc['key'];
+        }
+        foreach ($index as &$rows) sort($rows, SORT_STRING);
+        return $totals;
+    }
+
+    /**
+     * Skupiny zdroje podle klíčů z {@see self::totals()}, ve stejném pořadí.
+     *
+     * @param list<string> $index @return list<array<string,mixed>>
+     */
+    public function page(int $source, array $index): array
+    {
+        $rows = array_map(static fn(string $row): array => array_slice(explode('|', $row, 5), 3), $index);
+        $docs = $this->documentsOf(array_values(array_unique(array_column($rows, 1))));
+        $out = [];
+        foreach ($rows as [$account, $key]) if (isset($docs[$key]['accounts'][(int) $account]['sources'][$source])) {
+            $overlap = $docs[$key]['accounts'][(int) $account]['overlaps'][$source] ?? ['sources' => [], 'lines' => []];
+            $out[] = array_diff_key(self::row($docs[$key], (int) $account, $source), ['document_entries' => true]) + ['overlap' => ['sources' => array_keys(array_diff_key($overlap['sources'], [$source => true])), 'lines' => $overlap['lines']]];
+        }
+        return $out;
+    }
+
+    /** Skupina jednoho zdroje bez údajů ostatních zdrojů; kdo s ním náklad čerpá, přidává jen stránka ({@see self::page()}). @return array<string,mixed> */
+    private static function row(array $doc, int $account, int $source): array
+    {
+        $group = $doc['accounts'][$account];
+        return ['key' => $doc['key'] . ':' . $account, 'document_key' => $doc['key'], 'document_type' => $doc['type'], 'document_id' => $doc['id'], 'entry_id' => $doc['entry_id'], 'date' => $doc['date'],
+            'account_id' => $account, 'account_code' => $group['code'], 'document_entries' => $doc['entries']] + array_diff_key($group['sources'][$source], ['order' => true]);
+    }
+
+    /**
+     * Všechny skupiny vybraných zdrojů s řádky, po dávkách.
+     *
+     * @param list<int> $sources @return \Generator<int,array<string,mixed>> `source_id`, `document_entries` = zápisy dokladu, a tvar {@see self::page()}
+     */
+    public function claims(array $sources): \Generator
+    {
+        foreach ($this->read($sources, true) as $doc) foreach ($doc['accounts'] as $account => $group) foreach (array_intersect_key($group['sources'], array_flip($sources)) as $source => $_) {
+            yield ['source_id' => $source] + self::row($doc, $account, $source);
+        }
+    }
+
+    /**
+     * Doklady s nároky všech zdrojů a volnou částkou ({@see self::compute()}); doklad, který v období nemá náklad ani ruční částku, chybí.
+     *
+     * @param list<string> $keys @return array<string,array<string,mixed>> podle klíče dokladu
+     */
+    public function documentsOf(array $keys): array
+    {
+        $out = [];
+        foreach (array_chunk($keys, self::LOOKUP) as $chunk) {
+            $docs = $this->context($chunk);
+            $owner = [];
+            foreach ($docs as $key => $doc) foreach ($doc['entries'] as $entry => $row) if ($row['period'] === $this->period['id']) $owner[$entry] = $key;
+            if ($owner !== []) foreach ($this->stream(array_keys($owner)) as $entry => $data) self::attach($docs[$owner[$entry]], $entry, $data);
+            foreach ($this->finish($docs, true) as $doc) if ($doc['accounts'] !== []) $out[$doc['key']] = $doc;
+        }
+        return $out;
+    }
+
+    /** Účet patří mezi způsobilé účty zdroje. */
+    public function eligible(int $source, string $code): bool
+    {
+        return self::matches($code, $this->sources[$source]['account_prefixes']);
+    }
+
+    /** Účet patří mezi účty nákladů akce zdroje. */
+    public function inAction(int $source, string $code): bool
+    {
+        return self::matches($code, $this->sources[$source]['action_account_prefixes']);
+    }
+
+    // ---------------------------------------------------------------- čtení období
+
+    /**
+     * Doklady, na které vybrané zdroje dosáhnou podmínkou nebo ruční částkou. Doklad se vydá, jakmile proud mine jeho poslední zápis,
+     * takže v paměti zůstávají jen rozečtené doklady.
+     *
+     * @param list<int> $ids @param bool $whole i s řádky, které zdrojům nic nedávají (detail a převzetí do J6)
+     * @return \Generator<int,array<string,mixed>>
+     */
+    private function read(array $ids, bool $whole): \Generator
+    {
+        $open = $buffer = [];
+        $rest = array_filter($this->exceptions, static fn(array $accounts): bool => array_any($accounts, static fn(array $account): bool => array_intersect_key($account['sources'], array_flip($ids)) !== []));
+        $flush = function (bool $end) use (&$open, &$buffer, &$rest, $whole): \Generator {
+            $last = $end ? PHP_INT_MAX : (int) array_key_last($buffer);
+            $rows = $own = [];
+            $keys = $this->keys(array_keys($buffer), $own, $rows);
+            $open += $this->context(array_values(array_diff(array_unique($keys), array_keys($open))), $keys, $own, $rows);
+            foreach ($buffer as $entry => $data) self::attach($open[$keys[$entry]], $entry, $data);
+            $buffer = $ready = [];
+            foreach ($open as $key => $doc) if ($doc['last'] <= $last) $ready[$key] = $doc;
+            $open = array_diff_key($open, $ready);
+            $rest = array_diff_key($rest, $ready);
+            yield from $this->finish($ready, $whole);
+        };
+        foreach ($this->touched(array_fill_keys($ids, true)) as $entry => $data) {
+            $buffer[$entry] = $data;
+            if (count($buffer) === self::LOOKUP) yield from $flush(false);
+        }
+        yield from $flush(true);
+        // Ruční částka mimo podmínky zdroje a doklad, kterému mezitím zmizely zápisy.
+        foreach (array_chunk(array_map(strval(...), array_keys($rest)), self::LOOKUP) as $keys) yield from $this->documentsOf($keys);
+    }
+
+    /** Přidá dokladu řádky a díly jednoho zápisu z proudu. */
+    private static function attach(array &$doc, int $entry, array $data): void
+    {
+        foreach ($data['lines'] as $line => [$account, $cents]) if ($cents !== 0) $doc['lines'][$line] = [$entry, $account, $cents];
+        $doc['codes'] += $data['codes'];
+        $doc['shares'] += $data['shares'];
+    }
+
+    /** Zápisy, na které vybrané zdroje svými podmínkami dosáhnou, i s díly „hrazeno“ ostatních zdrojů. @param array<int,true> $wanted */
+    private function touched(array $wanted): \Generator
+    {
+        $own = $funded = [];
+        foreach ($this->sources as $id => $source) if ($source['action'] !== null) {
+            $funded[] = $source['funded'];
+            if (isset($wanted[$id])) array_push($own, $source['action'], $source['funded']);
+        }
+        if ($own === []) return;
+        $filters = array_values(array_unique([...$own, ...$funded]));
+        if (array_diff($filters, $own) === []) {
+            yield from $this->stream(null, $filters);
+            return;
+        }
+        $entries = $this->reached($own);
+        ksort($entries);
+        if (count($entries) > 10 * self::ENTRIES) {
+            foreach ($this->stream(null, $filters) as $entry => $data) if (isset($entries[$entry])) yield $entry => $data;
+            return;
+        }
+        foreach (array_chunk(array_keys($entries), self::ENTRIES) as $chunk) yield from $this->stream($chunk, $filters);
+    }
+
+    /**
+     * Zápisy období s nákladovým řádkem v některém z filtrů, stejné jako v {@see self::stream()}. Jen čísla zápisů, díly se
+     * neskládají, proto stačí {@see DimensionFilter::lineSource()} po jednotlivých filtrech.
+     *
+     * @param list<int> $filters @return array<int,true>
+     */
+    private function reached(array $filters): array
+    {
+        $out = [];
+        foreach (array_chunk(array_intersect_key($this->filters, array_flip($filters)), self::FILTERS) as $chunk) {
+            $parts = $params = [];
+            foreach ($chunk as $filter) {
+                [$lines, $lineParams] = $filter->lineSource($this->supplier, 's', $this->period['starts_on'], $this->period['ends_on']);
+                $parts[] = "SELECT s.entry_id, s.account_id FROM {$lines}";
+                array_push($params, ...$lineParams);
+            }
+            $stmt = $this->db->pdo()->prepare('SELECT DISTINCT z.entry_id FROM (' . implode(' UNION ALL ', $parts) . ') z
+                JOIN chart_of_accounts a FORCE INDEX (PRIMARY) ON a.id = z.account_id AND ' . self::costAccount('a') . '
+                JOIN journal_entries e FORCE INDEX (PRIMARY) ON e.id = z.entry_id AND e.supplier_id = ? AND e.posted_at IS NOT NULL AND e.period_id = ? AND e.source_type NOT IN (' . self::excluded() . ')');
+            $stmt->execute([...$params, $this->supplier, $this->period['id']]);
+            while (($entry = $stmt->fetchColumn()) !== false) $out[(int) $entry] = true;
+        }
+        return $out;
+    }
+
+    /**
+     * Díly nákladových řádků podle filtrů, po zápisech: celé období, nebo jen vybrané zápisy (i z jiných období).
+     *
+     * @param ?list<int> $entries
+     * @param ?list<int> $filters jen tyto filtry
+     * @return \Generator<int,array{date:string,codes:array<int,string>,lines:array<int,array{0:int,1:int}>,shares:array<int,array<int,int>>}>
+     */
+    private function stream(?array $entries = null, ?array $filters = null): \Generator
+    {
+        if ($entries === null) {
+            yield from $this->parts(null, $filters);
+            return;
+        }
+        // Dávka končí vždy celým zápisem, řádky jednoho zápisu se nesmí rozdělit.
+        $batch = [];
+        foreach ($this->costLines($entries) as $lines) {
+            if ($batch !== [] && count($batch) + count($lines) > self::LINES) {
+                yield from $this->parts($batch, $filters);
+                $batch = [];
+            }
+            array_push($batch, ...$lines);
+        }
+        if ($batch !== []) yield from $this->parts($batch, $filters);
+    }
+
+    /** @param ?list<int> $lineIds null = celé období @param ?list<int> $filters @return \Generator<int,array<string,mixed>> */
+    private function parts(?array $lineIds, ?array $filters): \Generator
+    {
+        $wanted = $filters === null ? $this->filters : array_intersect_key($this->filters, array_flip($filters));
+        if ($wanted === []) return;
+        [$lines, $params] = $lineIds === null ? DimensionFilter::manyLineSource($wanted, $this->supplier, 'z', $this->period['starts_on'], $this->period['ends_on'])
+            : DimensionFilter::manyLineSourceOf($wanted, $this->supplier, 'z', $lineIds);
+        $stmt = $this->db->pdo()->prepare("SELECT z.entry_id, z.id, z.k, z.account_id, a.account_code, e.entry_date,
+                ROUND(z.line_signed_amount * 100) * IF(z.side = 'debit', 1, -1), ROUND(z.signed_amount * 100) * IF(z.side = 'debit', 1, -1)
+            FROM {$lines}
+            JOIN chart_of_accounts a FORCE INDEX (PRIMARY) ON a.id = z.account_id AND " . self::costAccount('a') . '
+            JOIN journal_entries e FORCE INDEX (PRIMARY) ON e.id = z.entry_id AND e.supplier_id = ? AND e.posted_at IS NOT NULL' . ($lineIds === null ? ' AND e.period_id = ?' : '') . ' AND e.source_type NOT IN (' . self::excluded() . ')
+            ORDER BY z.entry_id, z.id, z.k');
+        $stmt->execute([...$params, $this->supplier, ...($lineIds === null ? [$this->period['id']] : [])]);
+        $current = null;
+        $data = [];
+        while (($row = $stmt->fetch(PDO::FETCH_NUM)) !== false) {
+            $entry = (int) $row[0];
+            if ($entry !== $current) {
+                if ($current !== null) yield $current => $data;
+                $current = $entry;
+                $data = ['date' => $row[5], 'codes' => [], 'lines' => [], 'shares' => []];
+            }
+            [$line, $account] = [(int) $row[1], (int) $row[3]];
+            $data['codes'][$account] = $row[4];
+            $data['lines'][$line] = [$account, (int) $row[6]];
+            $data['shares'][$line][(int) $row[2]] = (int) $row[7];
+        }
+        if ($current !== null) yield $current => $data;
+    }
+
+    // ---------------------------------------------------------------- souvislosti dokladu
+
+    /**
+     * Doklady se zápisy všech období a vazbami oprav. Zápis patří právě k jednomu dokladu ({@see self::keys()}).
+     *
+     * @param list<string> $keys @param array<int,string> $known už zjištěné klíče zápisů, `$own` a `$rows` k nim
+     * @return array<string,array<string,mixed>>
+     */
+    private function context(array $keys, array $known = [], array $own = [], array $rows = []): array
+    {
+        if ($keys === []) return [];
+        $found = array_fill_keys($this->entriesOf($keys), true) + array_intersect($known, $keys);
+        $links = [];
+        for ($next = array_keys($found), $step = 0; $next !== [] && $step < self::CHAIN; ++$step) {
+            $by = [];
+            foreach ($this->reversals($next, true) as $link) {
+                $links[$link['id'] . '/' . $link['by'] . '/' . (int) $link['whole']] ??= $link;
+                $by[$link['by']] = true;
+            }
+            $next = array_keys(array_diff_key($by, $found));
+            $found += $by;
+        }
+        $others = array_keys(array_diff_key($found, $rows));
+        if ($others !== []) {
+            $otherOwn = $otherRows = [];
+            $known += $this->keys($others, $otherOwn, $otherRows);
+            $own += $otherOwn;
+            $rows += $otherRows;
+        }
+        $docs = array_fill_keys($keys, []);
+        foreach ($found as $entry => $_) if (isset($known[$entry]) && isset($docs[$known[$entry]]) && $rows[$entry]['posted']) {
+            $docs[$known[$entry]][$entry] = ['date' => $rows[$entry]['date'], 'period' => $rows[$entry]['period'],
+                'credit_note' => $own[$entry] === $known[$entry] ? null : (int) substr((string) strstr($own[$entry], ':'), 1), 'corrects' => null, 'pair' => false, 'broken' => $rows[$entry]['broken']];
+        }
+        $out = [];
+        $owned = [];
+        foreach ($links as $link) if (isset($known[$link['id']], $known[$link['by']]) && $known[$link['id']] === $known[$link['by']]) $owned[$known[$link['id']]][] = $link;
+        foreach ($docs as $key => $entries) {
+            $entries = $this->relate($entries, $owned[$key] ?? []);
+            $current = array_keys(array_filter($entries, fn(array $entry): bool => $entry['period'] === $this->period['id']));
+            $out[$key] = ['key' => (string) $key, 'entries' => $entries, 'last' => $current === [] ? 0 : max($current), 'lines' => [], 'codes' => [], 'shares' => []];
+        }
+        return $out;
+    }
+
+    /**
+     * Jediné místo, kde se čtou vazby storen: storno celého zápisu (`reversed_by`), oprava dvojice jednoduchého zápisu
+     * (`journal_pair_reversals`), zrušení společné alokace (`joint_allocation_cancellations`) a protidoklad skladového dokladu
+     * ({@see self::stockReversals()}).
+     *
+     * @param list<int> $entries @param bool $forward true = storna daných zápisů, false = zápisy, které dané zápisy stornují
+     * @return list<array{id:int,by:int,whole:bool,source_type:string,source_id:?int,unsettled?:int,replaced?:bool}> `whole` = storno celého zápisu, ne jen dvojice, `replaced` = nový náklad je v témže zápisu
+     */
+    private function reversals(array $entries, bool $forward): array
+    {
+        $out = [];
+        foreach (array_chunk($entries, self::LOOKUP) as $chunk) {
+            $marks = self::marks($chunk);
+            $header = 'JOIN journal_entries o FORCE INDEX (uq_je_supplier_id) ON o.supplier_id = r.supplier_id AND o.id = ';
+            $stmt = $this->db->pdo()->prepare('SELECT o.id, o.reversed_by, 1, o.source_type, o.source_id, 0 FROM journal_entries o FORCE INDEX (' . ($forward ? 'uq_je_supplier_id' : 'idx_je_supplier_reversed_by') . ")
+                    WHERE o.supplier_id = ? AND o." . ($forward ? 'id' : 'reversed_by') . " IN ({$marks}) AND o.reversed_by IS NOT NULL
+                UNION ALL SELECT o.id, r.reversal_entry_id, 0, o.source_type, o.source_id, r.replacement_pair_no IS NOT NULL FROM journal_pair_reversals r FORCE INDEX (" . ($forward ? 'PRIMARY' : 'idx_jpr_reversal') . ") {$header} r.entry_id
+                    WHERE r.supplier_id = ? AND r." . ($forward ? 'entry_id' : 'reversal_entry_id') . " IN ({$marks})
+                UNION ALL SELECT o.id, c.reversal_entry_id, 1, o.source_type, o.source_id, 0 FROM " . ($forward ? 'joint_allocation_batches r FORCE INDEX (uq_joint_batch_entry) STRAIGHT_JOIN joint_allocation_cancellations c FORCE INDEX (uq_joint_cancel_batch)'
+                        : 'joint_allocation_cancellations c FORCE INDEX (uq_joint_cancel_entry) STRAIGHT_JOIN joint_allocation_batches r FORCE INDEX (PRIMARY)') . " ON c.batch_id = r.id AND c.supplier_id = r.supplier_id {$header} r.journal_entry_id
+                    WHERE r.supplier_id = ? AND " . ($forward ? 'r.journal_entry_id' : 'c.reversal_entry_id') . " IN ({$marks}) AND c.reversal_entry_id IS NOT NULL
+                ORDER BY 1, 2");
+            $stmt->execute([$this->supplier, ...$chunk, $this->supplier, ...$chunk, $this->supplier, ...$chunk]);
+            foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$id, $by, $whole, $type, $source, $replaced]) $out[] = ['id' => (int) $id, 'by' => (int) $by, 'whole' => (bool) $whole, 'replaced' => (bool) $replaced, 'source_type' => $type, 'source_id' => $source === null ? null : (int) $source];
+            array_push($out, ...$this->stockReversals($chunk, $forward));
+        }
+        return $out;
+    }
+
+    /**
+     * Storno skladového dokladu ruší čistý stav dokladu i s jeho rozdílovými úpravami a vazbu nese jen doklad. Proběhlo-li v témže období,
+     * patří úpravy k původnímu zápisu a protidoklad je ruší také; jinak jsou úpravy samostatné. `unsettled` je náklad téhož dokladu z dodatečného
+     * ocenění: to rozepisuje rozdíl na víc dokladů, proto se k žádnému nepřiřazuje a protidoklad ho neruší.
+     *
+     * @param list<int> $entries @return list<array<string,mixed>>
+     */
+    private function stockReversals(array $entries, bool $forward): array
+    {
+        $marks = self::marks($entries);
+        $stmt = $this->db->pdo()->prepare('SELECT o.id, c.journal_entry_id, a.journal_entry_id, o.source_type, o.source_id, o.period_id = r.period_id,
+                (SELECT ROUND(SUM(b.amount) * 100) FROM stock_dated_cost_breakdown b FORCE INDEX (idx_sdcb_target) WHERE b.supplier_id = d.supplier_id AND b.target_document_id = d.id AND b.kind = \'expense\')
+            FROM (SELECT ' . ($forward ? 's.id AS document_id FROM stock_documents s FORCE INDEX (fk_sd_entry)' : 'x.id AS document_id FROM stock_documents s FORCE INDEX (fk_sd_entry) STRAIGHT_JOIN stock_documents x FORCE INDEX (idx_sd_reversal) ON x.reversal_document_id = s.id') . "
+                    WHERE s.supplier_id = ? AND s.journal_entry_id IN ({$marks})
+                UNION SELECT document_id FROM stock_accounting_adjustments FORCE INDEX (uq_stock_adjustment_entry) WHERE supplier_id = ? AND journal_entry_id IN ({$marks})) k
+            STRAIGHT_JOIN stock_documents d FORCE INDEX (PRIMARY) ON d.id = k.document_id AND d.supplier_id = ?
+            STRAIGHT_JOIN stock_documents c FORCE INDEX (PRIMARY) ON c.id = d.reversal_document_id AND c.supplier_id = d.supplier_id
+            STRAIGHT_JOIN journal_entries o FORCE INDEX (PRIMARY) ON o.id = d.journal_entry_id AND o.supplier_id = d.supplier_id
+            STRAIGHT_JOIN journal_entries r FORCE INDEX (PRIMARY) ON r.id = c.journal_entry_id AND r.supplier_id = d.supplier_id
+            LEFT JOIN stock_accounting_adjustments a FORCE INDEX (uq_stock_adjustment_revision) ON a.supplier_id = d.supplier_id AND a.document_id = d.id AND a.journal_entry_id IS NOT NULL AND o.period_id = r.period_id
+            ORDER BY o.id, a.journal_entry_id");
+        $stmt->execute([$this->supplier, ...$entries, $this->supplier, ...$entries, $this->supplier]);
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$id, $by, $adjustment, $type, $source, $same, $dated]) {
+            $link = ['id' => (int) $id, 'by' => (int) $by, 'whole' => true, 'source_type' => $type, 'source_id' => $source === null ? null : (int) $source];
+            $out[] = $link + ($same ? ['unsettled' => (int) $dated] : []);
+            if ($adjustment === null) continue;
+            $out[] = ['by' => (int) $adjustment, 'whole' => false] + $link;
+            $out[] = ['id' => (int) $adjustment] + $link;
+        }
+        return $out;
+    }
+
+    /**
+     * Doplní zápisům jednoho dokladu:
+     * - `corrects` = zápis, který stornuje, `pair` = jen jeho dvojici,
+     * - `effective` = datum pro platnost zdroje. Storno a dobropis téhož období mají datum původního zápisu, za každé platné storno převezme
+     *   datum původního zápisu právě jeden nový zápis dokladu (nejdřív nejstarší datum; je-li náhrada už v opravném zápisu, žádný další), vše ostatní má datum vlastní,
+     * - `earlier` = oprava nákladu z jiného období, `later` = přímo navázaná oprava z dalšího období,
+     * - `live` = zápis v období platí (není stornem ani stornovaný), `reposted` = nové zaúčtování po stornu,
+     * - `unsettled` = jen u skladového dokladu stornovaného v témže období: náklad, který jeho protidoklad neruší ({@see self::stockReversals()}),
+     * - `unreadable` = storna tvoří cyklus nebo řetěz delší než mez.
+     *
+     * @param array<int,array<string,mixed>> $entries @param list<array<string,mixed>> $links vazby z {@see self::reversals()} @return array<int,array<string,mixed>>
+     */
+    private function relate(array $entries, array $links): array
+    {
+        ksort($entries);
+        $links = array_filter($links, static fn(array $link): bool => isset($entries[$link['id']], $entries[$link['by']]));
+        $reversedBy = [];
+        // Storno celého zápisu má přednost před opravou dvojice, mezi stejnými rozhoduje starší zápis.
+        foreach ([true, false] as $whole) foreach ($links as ['id' => $id, 'by' => $by, 'whole' => $all]) if ($all === $whole) {
+            if ($whole) $reversedBy[$id] ??= $by;
+            if ($entries[$by]['corrects'] !== null) continue;
+            $entries[$by]['corrects'] = $id;
+            $entries[$by]['pair'] = !$whole;
+        }
+        foreach ($links as $link) if (isset($link['unsettled'])) $entries[$link['id']]['unsettled'] = $link['unsettled'];
+        $original = static fn(array $entry): bool => $entry['corrects'] === null && $entry['credit_note'] === null;
+        $first = [];
+        foreach ($entries as $entry) if ($original($entry)) $first[$entry['period']] = min($first[$entry['period']] ?? $entry['date'], $entry['date']);
+        // Kolikrát za sebou je zápis v témže období stornovaný; lichý počet = neplatí.
+        $undone = static function (int $id) use ($entries, $reversedBy): int {
+            for ($by = $reversedBy[$id] ?? null, $count = 0; $by !== null && isset($entries[$by]) && $entries[$by]['period'] === $entries[$id]['period'] && $count < self::CHAIN; ++$count) $by = $reversedBy[$by] ?? null;
+            return $count;
+        };
+        $vacant = $posted = [];
+        foreach (array_filter($links, static fn(array $link): bool => !($link['replaced'] ?? false)) as ['id' => $id, 'by' => $by]) if ($original($entries[$id]) && $entries[$id]['period'] === $entries[$by]['period'] && $undone($by) % 2 === 0) $vacant[$id . '/' . $by] = [$id, $by];
+        foreach ($entries as $id => $entry) if ($original($entry)) {
+            $from = null;
+            foreach ($vacant as $key => [$of, $by]) if ($by < $id && isset($posted[$of]) && $entries[$of]['period'] === $entry['period'] && ($from === null || $posted[$of][0] < $posted[$vacant[$from][0]][0])) $from = $key;
+            $posted[$id] = $from === null ? [$entry['date'], false] : [$posted[$vacant[$from][0]][0], true];
+            unset($vacant[$from ?? '']);
+        }
+        // [datum, oprava jiného období, nečitelné, nové zaúčtování]
+        $origin = static function (int $id) use ($entries, $first, $posted): array {
+            for ($step = 0; ($corrects = $entries[$id]['corrects']) !== null; ++$step) {
+                if ($step === self::CHAIN) return [$entries[$id]['date'], false, true, false];
+                if ($entries[$corrects]['period'] !== $entries[$id]['period']) return [$entries[$id]['date'], true, false, false];
+                $id = $corrects;
+            }
+            $entry = $entries[$id];
+            if ($entry['credit_note'] !== null) return [$first[$entry['period']] ?? $entry['date'], $first !== [] && !isset($first[$entry['period']]), false, false];
+            return [$posted[$id][0], false, false, $posted[$id][1]];
+        };
+        $period = $this->period['id'];
+        $out = [];
+        foreach ($entries as $id => $entry) {
+            [$date, $earlier, $unreadable, $reposted] = $origin($id);
+            $later = false;
+            if ($entry['date'] > $this->period['ends_on']) {
+                for ($at = $id, $step = 0; !$later && $step < self::CHAIN; ++$step) {
+                    $corrects = $entries[$at]['corrects'];
+                    if ($corrects === null) {
+                        $later = $entries[$at]['credit_note'] !== null && isset($first[$period]);
+                        $date = $first[$period] ?? $date;
+                        break;
+                    }
+                    $later = $entries[$corrects]['period'] === $period;
+                    if ($later) $date = $origin($corrects)[0];
+                    $at = $corrects;
+                }
+            }
+            $out[$id] = $entry + ['effective' => $date, 'earlier' => $earlier, 'later' => $later, 'live' => ($entry['corrects'] === null || $entry['pair']) && $undone($id) % 2 === 0, 'reposted' => $reposted, 'unreadable' => $unreadable || $entry['broken']];
+        }
+        return $out;
+    }
+
+    /** Zápisy dokladů podle klíče, u faktury i zápisy jejích dobropisů. @param list<string> $keys @return list<int> */
+    private function entriesOf(array $keys): array
+    {
+        $out = $documents = [];
+        foreach ($keys as $key) $documents[(string) strstr($key, ':', true)][] = (int) substr((string) strstr($key, ':'), 1);
+        foreach ($documents as $type => $all) {
+            foreach (array_chunk($all, self::LOOKUP) as $ids) {
+                if ($type === 'purchase_invoice') $ids = [...$ids, ...$this->column("SELECT id FROM purchase_invoices FORCE INDEX (idx_pi_parent) WHERE parent_purchase_invoice_id IN (" . self::marks($ids) . ") AND supplier_id = ? AND document_kind = 'credit_note'", [...$ids, $this->supplier])];
+                $marks = self::marks($ids);
+                $found = match ($type) {
+                    'entry' => $this->column("SELECT id FROM journal_entries FORCE INDEX (uq_je_supplier_id) WHERE supplier_id = ? AND id IN ({$marks})", [$this->supplier, ...$ids]),
+                    JournalEntryDocuments::INTERNAL_DOCUMENT => $this->column("SELECT journal_entry_id FROM internal_documents WHERE supplier_id = ? AND id IN ({$marks}) AND journal_entry_id IS NOT NULL", [$this->supplier, ...$ids]),
+                    default => $this->column("SELECT id FROM journal_entries FORCE INDEX (idx_je_supplier_source) WHERE supplier_id = ? AND source_type = ? AND source_id IN ({$marks})", [$this->supplier, $type, ...$ids]),
+                };
+                if (in_array($type, ['invoice', 'purchase_invoice'], true)) {
+                    $found = [...$found, ...$this->column("SELECT entry_id FROM journal_document_postings FORCE INDEX (uq_jdp_doc_entry) WHERE supplier_id = ? AND doc_type = ? AND doc_id IN ({$marks})", [$this->supplier, $type, ...$ids]),
+                        ...(new JournalEntryDocuments($this->db))->detachedEntries($this->supplier, $type, $ids)];
+                } elseif ($type === 'other_item') {
+                    $found = [...$found, ...$this->column("SELECT entry_id FROM journal_settlement_allocations WHERE supplier_id = ? AND doc_type = 'other_item' AND kind = 'origin' AND released_on IS NULL AND doc_id IN ({$marks})", [$this->supplier, ...$ids])];
+                }
+                foreach ($found as $id) $out[$id] = true;
+            }
+        }
+        return array_keys($out);
+    }
+
+    /** @return list<int> */
+    private function column(string $sql, array $params): array
+    {
+        $stmt = $this->db->pdo()->prepare($sql);
+        $stmt->execute($params);
+        return array_map(intval(...), $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /**
+     * Klíč dokladu zápisů: doklad (u dobropisu jeho faktura), jinak zdroj původního zápisu, jinak sám původní zápis. Storno patří
+     * k dokladu zápisu, který ruší.
+     *
+     * @param list<int> $entries @param ?array<int,string> $own výstup: klíč před převedením dobropisu na fakturu
+     * @param ?array<int,array{period:int,date:string,posted:bool,broken:bool}> $rows výstup: hlavičky zápisů @return array<int,string>
+     */
+    public function keys(array $entries, ?array &$own = null, ?array &$rows = null): array
+    {
+        $own = $rows = [];
+        foreach (array_chunk($entries, self::LOOKUP) as $chunk) {
+            $stmt = $this->db->pdo()->prepare('SELECT id, source_type, source_id, period_id, entry_date, posted_at IS NOT NULL AS posted FROM journal_entries FORCE INDEX (uq_je_supplier_id) WHERE supplier_id = ? AND id IN (' . self::marks($chunk) . ')' . ($this->lock ? ' LOCK IN SHARE MODE' : ''));
+            $stmt->execute([$this->supplier, ...$chunk]);
+            $found = [];
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $found[(int) $row['id']] = ['source_type' => $row['source_type'], 'source_id' => $row['source_id'] === null ? null : (int) $row['source_id']];
+                $rows[(int) $row['id']] = ['period' => (int) $row['period_id'], 'date' => $row['entry_date'], 'posted' => (bool) $row['posted']];
+            }
+            $owners = (new JournalEntryDocuments($this->db))->owners($this->supplier, $found);
+            [$roots, $broken] = $this->roots(array_diff_key($found, $owners));
+            foreach ($found as $id => $source) {
+                $rows[$id]['broken'] = isset($broken[$id]);
+                $root = $roots[$id] ?? ['id' => $id] + $source;
+                $own[$id] = match (true) {
+                    isset($owners[$id]) => $owners[$id]['type'] . ':' . $owners[$id]['id'],
+                    $root['source_id'] !== null => $root['source_type'] . ':' . $root['source_id'],
+                    default => 'entry:' . $root['id'],
+                };
+            }
+        }
+        return $this->invoices($own);
+    }
+
+    /**
+     * Původní zápis storna bez dokladu. Storno v cyklu nebo v řetězu delším než mez ho nemá, zůstane samo a jeho doklad je nečitelný.
+     *
+     * @param array<int,mixed> $entries @return array{0:array<int,array{id:int,source_type:string,source_id:?int}>,1:array<int,int>} [původní zápisy, nečitelná storna]
+     */
+    private function roots(array $entries): array
+    {
+        $roots = [];
+        $at = array_combine(array_keys($entries), array_keys($entries));
+        for ($step = 0; $at !== []; ++$step) {
+            $targets = [];
+            foreach ($this->reversals(array_values(array_unique($at)), false) as $link) $targets[$link['by']] ??= ['id' => $link['id'], 'source_type' => $link['source_type'], 'source_id' => $link['source_id']];
+            if ($step === self::CHAIN) {
+                $broken = array_filter($at, static fn(int $id): bool => isset($targets[$id]));
+                return [array_diff_key($roots, $broken), $broken];
+            }
+            $next = [];
+            foreach ($at as $entry => $id) if (isset($targets[$id])) {
+                $roots[$entry] = $targets[$id];
+                $next[$entry] = $targets[$id]['id'];
+            }
+            $at = $next;
+        }
+        return [$roots, []];
+    }
+
+    /** Klíč dobropisu nahradí klíčem jeho faktury. @template K of array-key @param array<K,string> $keys @return array<K,string> */
+    public function invoices(array $keys): array
+    {
+        $ids = [];
+        foreach ($keys as $key) if (str_starts_with($key, 'purchase_invoice:')) $ids[(int) substr($key, 17)] = true;
+        $parents = [];
+        foreach (array_chunk(array_keys($ids), self::LOOKUP) as $chunk) {
+            $stmt = $this->db->pdo()->prepare('SELECT id, parent_purchase_invoice_id FROM purchase_invoices FORCE INDEX (PRIMARY) WHERE supplier_id = ? AND id IN (' . self::marks($chunk) . ") AND document_kind = 'credit_note' AND parent_purchase_invoice_id IS NOT NULL");
+            $stmt->execute([$this->supplier, ...$chunk]);
+            $parents += $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+        }
+        return $parents === [] ? $keys : array_map(static fn(string $key): string => str_starts_with($key, 'purchase_invoice:') && isset($parents[(int) substr($key, 17)]) ? 'purchase_invoice:' . $parents[(int) substr($key, 17)] : $key, $keys);
+    }
+
+    /**
+     * Dočte, co výpočet dokladu potřebuje navíc, a spočítá ho. Všechny nákladové řádky a hodnoty dimenzí stačí číst u dokladů, kde
+     * mohou výsledek změnit: záporný řádek, ruční částka, vazba zdroje bez dimenzí, pozdější oprava a řádek rozpadlý mezi zdroje.
+     *
+     * @param array<string,array<string,mixed>> $docs @return \Generator<int,array<string,mixed>>
+     */
+    private function finish(array $docs, bool $whole): \Generator
+    {
+        $this->loadLinks();
+        $current = $later = $full = $valued = [];
+        foreach ($docs as $key => $doc) {
+            foreach ($doc['entries'] as $entry => $row) {
+                if ($row['period'] === $this->period['id']) $current[$entry] = $key;
+                elseif ($row['later']) $later[$entry] = $key;
+            }
+            if ($whole || isset($this->exceptions[$key])) $full[$key] = true;
+        }
+        foreach (array_keys(array_intersect_key($this->links, $current)) as $entry) $full[$current[$entry]] = true;
+        foreach (array_chunk(array_keys($current), self::LOOKUP) as $chunk) {
+            foreach ($this->column('SELECT DISTINCT l.entry_id FROM journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) JOIN chart_of_accounts a FORCE INDEX (PRIMARY) ON a.id = l.account_id AND ' . self::costAccount('a') . '
+                WHERE l.supplier_id = ? AND l.entry_id IN (' . self::marks($chunk) . ") AND (l.side = 'credit' OR l.is_red_storno = 1)", [$this->supplier, ...$chunk]) as $entry) $full[$current[$entry]] = $valued[$current[$entry]] = true;
+        }
+        $laterLines = [];
+        foreach ($later === [] ? [] : $this->stream(array_keys($later)) as $data) $laterLines += $data['shares'];
+        // Souběh s ruční částkou nebo vazbou sčítá nároky všech zdrojů; zápisy, na které čtené zdroje nedosáhly, proud nevydal.
+        $checked = array_intersect_key($this->exceptions, $docs) + array_fill_keys(array_intersect_key($current, $this->links), true);
+        $missing = array_filter($current, static fn(string $key): bool => isset($checked[$key]));
+        foreach (array_intersect_key($docs, $checked) as $doc) foreach ($doc['lines'] as [$entry]) unset($missing[$entry]);
+        if ($missing !== []) foreach ($this->stream(array_keys($missing)) as $entry => $data) self::attach($docs[$missing[$entry]], $entry, $data);
+        // Až s připojenými zápisy: rozdělený řádek bez hodnot by vypadal, že na něj nikdo nedosáhne.
+        foreach ($docs as $key => $doc) if (!isset($valued[$key]) && array_any($doc['lines'], fn(array $line, int $id): bool => $this->divided($doc['shares'][$id] ?? [], abs($line[2])))) $valued[$key] = true;
+        $entries = array_filter($current, static fn(string $key): bool => isset($full[$key])) + $later;
+        foreach (array_chunk(array_keys($entries), self::LOOKUP) as $chunk) {
+            $stmt = $this->db->pdo()->prepare("SELECT l.id, l.entry_id, l.account_id, a.account_code, ROUND(l.signed_amount * 100) * IF(l.side = 'debit', 1, -1) FROM journal_entries e FORCE INDEX (uq_je_supplier_id) JOIN journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) ON l.supplier_id = e.supplier_id AND l.entry_id = e.id
+                JOIN chart_of_accounts a FORCE INDEX (PRIMARY) ON a.id = l.account_id AND " . self::costAccount('a') . ' WHERE e.supplier_id = ? AND e.id IN (' . self::marks($chunk) . ') AND e.source_type NOT IN (' . self::excluded() . ') AND l.amount <> 0');
+            $stmt->execute([$this->supplier, ...$chunk]);
+            while (($row = $stmt->fetch(PDO::FETCH_NUM)) !== false) {
+                $doc = &$docs[$entries[(int) $row[1]]];
+                $doc['codes'][(int) $row[2]] = $row[3];
+                $doc[isset($later[(int) $row[1]]) ? 'later' : 'lines'][(int) $row[0]] = [(int) $row[1], (int) $row[2], (int) $row[4]];
+                if (isset($laterLines[(int) $row[0]])) $doc['shares'][(int) $row[0]] = $laterLines[(int) $row[0]];
+                unset($doc);
+            }
+        }
+        $owner = [];
+        foreach ($docs as $key => $doc) foreach ((isset($valued[$key]) ? $doc['lines'] : []) + ($doc['later'] ?? []) as $line => $_) $owner[$line] = $key;
+        $this->loadValues($docs, $owner);
+        foreach ($docs as $doc) yield $this->compute($doc, $whole);
+    }
+
+    /** Řádek, na kterém se dva různé filtry „hrazeno“ mohou potkat jen v části rozpadu; ostatní souběhy pozná {@see self::shared()} z dílů. @param array<int,int> $shares */
+    private function divided(array $shares, int $amount): bool
+    {
+        $parts = [];
+        foreach ($shares as $filter => $share) if (isset($this->use[$filter]['funded']) && $share !== 0 && abs($share) < $amount) $parts[] = $filter;
+        foreach ($parts as $i => $a) foreach (array_slice($parts, $i + 1) as $b) if ($this->meet($a, $b)) return true;
+        return false;
+    }
+
+    /** Dva filtry se můžou potkat: v žádném společném typu nemají hodnoty zcela různé. */
+    private function meet(int $a, int $b): bool
+    {
+        return $this->matched["$a/$b"] ??= !array_any(array_intersect_key($this->criteria($a), $this->criteria($b)), fn(array $values, int $type): bool => array_intersect_key($values, $this->criteria($b)[$type]) === []);
+    }
+
+    /**
+     * Doplní `values` řádků: řádek => typ => hodnota => haléře. Středisko zadané jen textem se počítá jako hodnota, na kterou je
+     * navázané, stejně jako ve filtru.
+     *
+     * @param array<string,array<string,mixed>> $docs @param array<int,string> $owner řádek => doklad
+     */
+    private function loadValues(array &$docs, array $owner): void
+    {
+        foreach (array_chunk(array_keys($owner), self::LOOKUP) as $chunk) {
+            [$parts, $params] = DimensionSplitAllocation::linePartsSql($this->supplier, $chunk);
+            $marks = self::marks($chunk);
+            $stmt = $this->db->pdo()->prepare("SELECT p.line_id, p.type_id, p.value_id, ROUND(p.amount * 100) FROM ({$parts}) p
+                UNION ALL SELECT l.id, d.dimension_type_id, d.dimension_value_id, ROUND(l.amount * 100) FROM journal_entry_lines l FORCE INDEX (PRIMARY) JOIN journal_entry_line_dimensions d ON d.line_id = l.id
+                    WHERE l.supplier_id = ? AND l.id IN ({$marks})
+                UNION ALL SELECT l.id, c.type_id, MIN(c.id), ROUND(l.amount * 100) FROM journal_entry_lines l FORCE INDEX (PRIMARY) JOIN (" . DimensionRepository::costCenterLinksSql() . ") c ON c.supplier_id = l.supplier_id AND c.code = l.cost_center
+                    WHERE l.supplier_id = ? AND l.id IN ({$marks})
+                      AND NOT EXISTS (SELECT 1 FROM journal_entry_line_dimensions d WHERE d.line_id = l.id AND d.dimension_type_id = c.type_id)
+                      AND NOT EXISTS (SELECT 1 FROM journal_entry_line_dimension_splits d WHERE d.line_id = l.id AND d.dimension_type_id = c.type_id)
+                    GROUP BY l.id, c.type_id, l.amount");
+            $stmt->execute([...$params, $this->supplier, ...$chunk, $this->supplier, ...$chunk]);
+            foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$line, $type, $value, $cents]) $docs[$owner[$line]]['values'][(int) $line][(int) $type][(int) $value] = (int) $cents;
+        }
+    }
+
+    private function loadLinks(): void
+    {
+        if ($this->links !== null) return;
+        $this->links = [];
+        $stmt = $this->db->pdo()->prepare("SELECT l.entry_id, l.id, SUM(x.amount_cents) FROM nonprofit_funding_work_sources s JOIN nonprofit_funding_work_allocations x ON x.supplier_id = s.supplier_id AND x.source_id = s.id AND x.status = 'active' AND x.line_id IS NOT NULL
+            JOIN journal_entry_lines l FORCE INDEX (PRIMARY) ON l.id = x.linked_line_id AND l.supplier_id = x.supplier_id WHERE s.supplier_id = ? AND s.period_id = ? AND s.status = 'active'" . ($this->manual === [] ? '' : ' AND s.id NOT IN (' . self::marks($this->manual) . ')') . ' GROUP BY l.entry_id, l.id');
+        $stmt->execute([$this->supplier, $this->period['id'], ...array_keys($this->manual)]);
+        foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$entry, $line, $cents]) $this->links[(int) $entry][(int) $line] = (int) $cents;
+    }
+
+    private function loadExceptions(): void
+    {
+        foreach ($this->manual as $rows) foreach ($rows as $row) $this->addException($row);
+        $stored = array_diff_key($this->sources, $this->manual);
+        if ($stored === []) return;
+        $stmt = $this->db->pdo()->prepare("SELECT x.id, x.source_id, x.doc_type, x.doc_id, x.account_id, x.amount_cents, x.action_cents, x.unresolved_cents, x.reason, x.row_version, COALESCE(a.account_code, '') AS account_code
+            FROM nonprofit_funding_work_exceptions x FORCE INDEX (idx_nfwe_source) LEFT JOIN chart_of_accounts a ON a.id = x.account_id AND a.supplier_id = x.supplier_id
+            WHERE x.supplier_id = ? AND x.source_id IN (" . self::marks($stored) . ") AND x.status = 'active'");
+        $stmt->execute([$this->supplier, ...array_keys($stored)]);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $this->addException($row);
+    }
+
+    /** @param array<string,mixed> $row */
+    private function addException(array $row): void
+    {
+        $account = &$this->exceptions[$row['doc_type'] . ':' . $row['doc_id']][(int) $row['account_id']];
+        $account['code'] = $row['account_code'];
+        $account['sources'][(int) $row['source_id']] = ['id' => (int) $row['id'], 'row_version' => (int) $row['row_version'], 'amount_cents' => (int) $row['amount_cents'],
+            'action_cents' => $row['action_cents'] === null ? null : (int) $row['action_cents'], 'unresolved_cents' => (int) $row['unresolved_cents'], 'reason' => $row['reason']];
+    }
+
+    // ---------------------------------------------------------------- výpočet dokladu
+
+    /**
+     * Nároky všech zdrojů na doklad. `available` je čistá částka účtu v platnosti zdroje, `room_cents` kolik z účtu ještě nikdo
+     * nenárokuje bez překryvu jmenovaných zdrojů, `free` kolik jde ještě navázat na řádek, `unresolved` kolik má zdroj na celém dokladu k dořešení.
+     *
+     * @param array<string,mixed> $doc @param bool $whole výsledek i s řádky
+     * @return array{key:string,type:string,id:int,entry_id:int,date:string,unreadable:bool,unresolved:array<int,int>,entries:array<int,array<string,mixed>>,accounts:array<int,array{code:string,net_cents:int,room_cents:int,free:array<int,int>,available:array<int,int>,sources:array<int,array<string,mixed>>}>}
+     */
+    private function compute(array $doc, bool $whole): array
+    {
+        ['key' => $key, 'entries' => $entries, 'lines' => $lines, 'shares' => $shares] = $doc;
+        $exceptions = $this->exceptions[$key] ?? [];
+        $codes = $doc['codes'] + array_map(static fn(array $account): string => $account['code'], $exceptions);
+        ksort($lines);
+        uksort($codes, static fn(int $a, int $b): int => [$codes[$a], $a] <=> [$codes[$b], $b]);
+        $unreadable = array_any($entries, fn(array $entry): bool => $entry['unreadable'] && $entry['period'] === $this->period['id']);
+
+        // Součty: účet => čistá částka; zdroj => účet => díly.
+        $net = $linked = $rounded = $live = $parts = $reached = $twice = $common = $spread = $order = [];
+        $cost = 0;
+        $undone = self::undoneLines($entries, $lines, $shares);
+        $tied = array_any($entries, fn(array $entry, int $id): bool => isset($this->links[$id]));
+        foreach ($lines as $line => [$entry, $account, $cents]) {
+            $head = $entries[$entry];
+            $net[$account] = ($net[$account] ?? 0) + $cents;
+            $linked[$account] = ($linked[$account] ?? 0) + ($this->links[$entry][$line] ?? 0);
+            // Náhrada uvnitř opravy dvojice je nové zaúčtování nákladu.
+            if ($head['credit_note'] === null && ($head['corrects'] === null || $head['pair'] && $head['live'] && !$head['earlier'] && !isset($undone[$line]))) $cost += $cents;
+            if ($head['live']) $live[$account] = true;
+            $on = [];
+            foreach ($shares[$line] ?? [] as $filter => $share) if ($share !== 0) foreach ($this->use[$filter] ?? [] as $role => $sources) foreach ($sources as $id) {
+                if (!$this->covers($id, $role, $codes[$account], $head['effective'])) continue;
+                $part = &$parts[$id][$account];
+                $part ??= ['action' => 0, 'funded' => 0, 'positive' => 0, 'kept' => 0, 'divided_action' => 0, 'divided_funded' => 0, 'earlier_action' => 0, 'earlier_funded' => 0];
+                $part[$role] += $share;
+                if (abs($share) < abs($cents) && !$head['earlier']) ++$part['divided_' . $role];
+                if ($head['earlier']) $part['earlier_' . $role] += $share;
+                if ($role === 'funded') {
+                    if ($head['live'] && $share > 0) $part['positive'] += $share;
+                    if ($head['live'] && $share > 0 && !isset($undone[$line])) $part['kept'] += $share;
+                    $reached[$id][$account] = true;
+                    $on[$id] = [$filter, $share];
+                }
+                unset($part);
+                $order[$id] ??= $head['date'] . '|' . sprintf('%020d', $entry);
+            }
+            if ($whole || $tied || isset($exceptions[$account])) $spread[$account][$line] = [$on, $cents, $doc['values'][$line] ?? [], $this->links[$entry][$line] ?? 0];
+            if (count($on) > 1) foreach ($on as $id => [$filter, $share]) {
+                if (abs($share) < abs($cents)) $rounded[$account][$id] = ($rounded[$account][$id] ?? 0) + 1;
+                foreach ($on as $other => [$with, $otherShare]) if ($other !== $id && !isset($exceptions[$account]['sources'][$id]) && !isset($exceptions[$account]['sources'][$other])) {
+                    $both = $this->shared($filter, $share, $with, $otherShare, $cents, $doc['values'][$line] ?? []);
+                    $twice[$id][$account][$other] = ($twice[$id][$account][$other] ?? 0) + $both;
+                    if ($both !== 0 && abs($both) < abs($cents)) $common[$id][$account][$other] = ($common[$id][$account][$other] ?? 0) + 1;
+                }
+            }
+        }
+
+        $unsettled = 0;
+        foreach ($entries as $entry) if (isset($entry['unsettled']) && $entry['period'] === $this->period['id']) $unsettled += abs($entry['unsettled']) + array_sum(array_map(abs(...), $net));
+        $accounts = [];
+        foreach ($codes as $account => $code) $accounts[$account] = ['code' => $code, 'net_cents' => $net[$account] ?? 0, 'room_cents' => 0, 'free' => [], 'available' => [], 'reached' => [], 'sources' => []];
+        $manualOf = [];
+        foreach ($exceptions as $account => $group) foreach ($group['sources'] as $id => $manual) $manualOf[$id][$account] = $manual;
+        $unresolvedOf = $within = [];
+        foreach ($whole || $exceptions !== [] ? $this->sources : array_intersect_key($this->sources, $parts) as $id => $source) {
+            $available = array_map(static fn(): int => 0, $codes);
+            foreach ($lines as [$entry, $account, $cents]) if ($entries[$entry]['effective'] >= $source['valid_from'] && $entries[$entry]['effective'] <= $source['valid_to']) {
+                $available[$account] += $cents;
+                $within[$id][$account] = true;
+            }
+            foreach ($available as $account => $cents) $accounts[$account]['available'][$id] = $cents;
+            if (!isset($parts[$id]) && !isset($manualOf[$id])) continue;
+            $own = $parts[$id] ?? [];
+            foreach ($own as $account => $_) if (isset($reached[$id][$account])) $accounts[$account]['reached'][$id] = true;
+            $manuals = $manualOf[$id] ?? [];
+            $open = $own === [] || $unreadable ? [] : $this->unresolved($source, $doc, $own, $codes, $cost > 0);
+            // Stornovaný skladový doklad má dát nulu; co po stornu zůstalo, se nikam nepřiřazuje.
+            if ($unsettled > 0 && $own !== [] && !$unreadable) $open[array_key_first($own)] = ($open[array_key_first($own)] ?? 0) + $unsettled;
+            $unresolvedOf[$id] = $total = array_sum($open);
+            // Ruční částka spor vyřídí, jen platí-li pro jeho dnešní výši a zná-li zdroj s podílem i náklady akce (podíl mohl přibýt až po ní).
+            $shared = FundingClaimMath::needsAction($source) && array_any($codes, fn(string $code): bool => $this->inAction($id, $code));
+            if (array_any($manuals, static fn(array $manual): bool => $manual['unresolved_cents'] === $total && ($manual['action_cents'] !== null || !$shared))) $open = [];
+            $laterCents = $own === [] ? [] : $this->laterCents($source, $doc, $codes);
+            foreach ($codes as $account => $code) {
+                $part = $own[$account] ?? ['action' => 0, 'funded' => 0, 'positive' => 0, 'kept' => 0, 'divided_action' => 0, 'divided_funded' => 0, 'earlier_action' => 0, 'earlier_funded' => 0];
+                $manual = $manuals[$account] ?? null;
+                [$claimed, $action] = $this->manual($source, $code, $part, $manual, $available[$account], $cost > 0, array_sum($net) === 0);
+                $reasons = [];
+                $empty = $unsettled === 0 && ($net[$account] ?? 0) === 0 && ($cost > 0 || !isset($live[$account]));
+                if ($manual !== null && ($empty || !isset($within[$id][$account]))) $reasons['exception_stale'] = $manual['amount_cents'];
+                if ($manual !== null && !self::matches($code, $source['account_prefixes'])) $reasons['exception_account'] = $manual['amount_cents'];
+                // Překryv se počítá s každým zdrojem zvlášť, oprava u jednoho ho u druhého nevyruší.
+                $others = array_filter($twice[$id][$account] ?? [], static fn(int $both, int $other): bool => $both > FundingClaimFlow::tolerance($common[$id][$account][$other] ?? 0), ARRAY_FILTER_USE_BOTH);
+                if ($others !== []) {
+                    $reasons['overclaimed'] = min(array_sum($others), $part['positive']);
+                    $accounts[$account]['overlaps'][$id] = ['sources' => array_fill_keys(array_keys($others), true), 'lines' => []];
+                }
+                if (isset($open[$account])) $reasons['unresolved_correction'] = $open[$account];
+                if (($laterCents[$account] ?? 0) !== 0) $reasons['later_correction'] = $laterCents[$account];
+                $earlier = $part['earlier_funded'] !== 0 ? $part['earlier_funded'] : $part['earlier_action'];
+                if ($earlier !== 0) $reasons['earlier_correction'] = $earlier;
+                elseif ($cost <= 0 && array_sum($net) < 0 && ($claimed < 0 || $action < 0)) $reasons['unlinked_correction'] = $claimed < 0 ? $claimed : $action;
+                if ($unreadable && $own !== []) $reasons = ['group_unreadable' => $part['funded']];
+                if ($claimed === 0 && $action === 0 && $reasons === [] && $manual === null && $part['positive'] === 0) continue;
+                $accounts[$account]['sources'][$id] = ['net_cents' => $available[$account], 'dimension_cents' => $part['funded'], 'claimed_cents' => $claimed, 'action_cents' => $action, 'origin' => $manual === null ? 'dimension' : 'manual',
+                    'later_cents' => $laterCents[$account] ?? 0, 'unresolved_cents' => $total, 'exception' => $manual, 'reasons' => $reasons, 'positive' => $part['positive'], 'order' => $order[$id] ?? $this->period['starts_on'] . '|' . sprintf('%020d', 0)];
+            }
+            $elsewhere = $unreadable ? 0 : $this->elsewhere($source, $doc, $codes);
+            if ($elsewhere > 0) foreach ($accounts as $account => $group) if (($group['sources'][$id]['claimed_cents'] ?? 0) > 0) {
+                $accounts[$account]['sources'][$id]['reasons']['discount_elsewhere'] = $elsewhere;
+                break;
+            }
+        }
+
+        foreach ($accounts as $account => &$group) {
+            // Nárok nad čistou částku se hlídá, jen je-li v dokladu částka zadaná ručně; součet dílů z dimenzí ji dá vždy sám.
+            $over = array_sum(array_column($group['sources'], 'claimed_cents')) + ($linked[$account] ?? 0) - $group['net_cents'];
+            $manual = isset($exceptions[$account]) || ($linked[$account] ?? 0) > 0;
+            ['over' => $overlaps, 'disputed' => $disputed, 'named' => $named, 'tolerance' => $tolerance, 'groups' => $groups, 'free' => $group['free']] = $unreadable ? self::FITS : $this->overlaps($group['sources'], $spread[$account] ?? [], $rounded[$account] ?? [], $manual, $whole);
+            $group['room_cents'] = $over - $disputed > 0 && $over - $disputed <= $tolerance ? 0 : $disputed - $over;
+            foreach ($group['free'] as &$free) $free = min($free, $group['room_cents']);
+            unset($free);
+            if ($manual) foreach ($groups as $overlap) foreach ($overlap['sources'] as $id => $_) self::join($group['overlaps'][$id], $overlap['sources'], $overlap['lines']);
+            if ($manual) foreach ($overlaps as $id => $cents) $group['sources'][$id]['reasons']['overclaimed'] = max($cents, $group['sources'][$id]['reasons']['overclaimed'] ?? 0);
+            // Co vysvětlí překryv jmenovaných zdrojů, se ostatních netýká.
+            if (!$unreadable && $over - $named > $tolerance && $manual) foreach ($group['sources'] as $id => &$row) if ($row['claimed_cents'] > 0 || $cost <= 0 && $row['positive'] > 0 && $row['exception'] === null) {
+                $row['reasons']['overclaimed'] = max($over, $row['reasons']['overclaimed'] ?? 0);
+                self::join($group['overlaps'][$id], array_filter($group['sources'], static fn(array $other): bool => $other['claimed_cents'] > 0), array_keys(array_filter($spread[$account] ?? [], static fn(array $line): bool => $line[3] > 0)));
+            }
+            unset($row);
+            $group['sources'] = array_filter($group['sources'], static fn(array $row): bool => $row['claimed_cents'] !== 0 || $row['action_cents'] !== 0 || $row['reasons'] !== [] || $row['exception'] !== null);
+            foreach ($group['sources'] as $id => &$row) {
+                unset($row['positive']);
+                uksort($row['reasons'], static fn(string $a, string $b): int => array_search($a, array_keys(self::REASONS), true) <=> array_search($b, array_keys(self::REASONS), true));
+                if (!$whole) continue;
+                $row['lines'] = $row['later_lines'] = [];
+                foreach (['lines' => $lines, 'later_lines' => $doc['later'] ?? []] as $field => $from) foreach ($from as $line => [$entry, $at, $cents]) if ($at === $account) $row[$field][] = $this->describe($line, $entry, $entries[$entry], $account, $group['code'], $cents, $this->sources[$id], $shares[$line] ?? []);
+            }
+            unset($row);
+        }
+        unset($group);
+        $first = $dates = $related = [];
+        foreach ($lines + ($doc['later'] ?? []) as $line => [$entry, $account]) {
+            $head = $entries[$entry];
+            $related[$entry] ??= ['date' => $head['date'], 'line_id' => $line, 'account_id' => $account, 'later' => $head['later'], 'current' => $head['period'] === $this->period['id'], 'credit_note' => $head['credit_note'] !== null, 'corrects' => $head['corrects']];
+            if ($head['period'] !== $this->period['id']) continue;
+            $first[] = $entry;
+            $dates[] = $head['date'];
+        }
+        return ['key' => $key, 'type' => (string) strstr($key, ':', true), 'id' => (int) substr((string) strstr($key, ':'), 1), 'entry_id' => $first === [] ? 0 : min($first), 'date' => $dates === [] ? $this->period['starts_on'] : min($dates),
+            'unreadable' => $unreadable, 'unresolved' => $unresolvedOf, 'entries' => $related, 'accounts' => $accounts];
+    }
+
+    /** Přidá, s kým se zdroj o náklad přetahuje. @param ?array{sources:array<int,true>,lines:list<int>} $overlap @param array<int,mixed> $sources @param list<int> $lines řádky s vazbou */
+    private static function join(?array &$overlap, array $sources, array $lines): void
+    {
+        $overlap = ['sources' => ($overlap['sources'] ?? []) + array_fill_keys(array_keys($sources), true), 'lines' => array_values(array_unique([...($overlap['lines'] ?? []), ...$lines]))];
+    }
+
+    /**
+     * Řádky, které zrušila oprava dvojice, i s jejich protějšky v opravném zápisu. Zápis po ní platí dál, proto se hledají podle účtu,
+     * částky a dílů. @return array<int,true>
+     */
+    private static function undoneLines(array $entries, array $lines, array $shares): array
+    {
+        $pairs = array_filter($entries, static fn(array $entry): bool => $entry['live'] && ($entry['pair'] ?? false) && ($entries[$entry['corrects']]['live'] ?? false));
+        if ($pairs === []) return [];
+        $of = $out = [];
+        foreach ($lines as $line => [$entry]) $of[$entry][] = $line;
+        foreach ($pairs as $id => $entry) foreach ($of[$id] ?? [] as $line) foreach ($of[$entry['corrects']] ?? [] as $original) {
+            if (isset($out[$original]) || $lines[$original][1] !== $lines[$line][1] || $lines[$original][2] !== -$lines[$line][2]) continue;
+            if (array_map(static fn(int $share): int => -$share, $shares[$line] ?? []) != ($shares[$original] ?? [])) continue;
+            $out[$original] = $out[$line] = true;
+            break;
+        }
+        return $out;
+    }
+
+    /** Účet a datum patří zdroji v dané roli. */
+    private function covers(int $source, string $role, string $code, string $date): bool
+    {
+        if ($date < $this->sources[$source]['valid_from'] || $date > $this->sources[$source]['valid_to']) return false;
+        return $this->matched["$source:$role:$code"] ??= self::matches($code, $this->sources[$source][self::PREFIXES[$role]]);
+    }
+
+    /** Kolik z řádku berou dva zdroje zároveň, se znaménkem řádku. @param array<int,array<int,int>> $values typ => hodnota => haléře */
+    private function shared(int $a, int $shareA, int $b, int $shareB, int $cents, array $values): int
+    {
+        if ($a === $b) return $shareA;
+        if (!$this->meet($a, $b)) return 0;
+        if (abs($shareA) === abs($cents)) return $shareB;
+        if (abs($shareB) === abs($cents)) return $shareA;
+        $criteria = $this->criteria($a);
+        foreach ($this->criteria($b) as $type => $allowed) $criteria[$type] = isset($criteria[$type]) ? array_intersect_key($criteria[$type], $allowed) : $allowed;
+        return self::fit($values, $criteria, abs($cents))[0] * ($cents < 0 ? -1 : 1);
+    }
+
+    /**
+     * Překryv zdrojů, ručních částek a vazeb na účtu a volný zbytek řádků. Bez ruční částky a vazby bere každý zdroj přesně svůj díl.
+     *
+     * @param array<int,array<string,mixed>> $claims nároky na účet podle zdroje @param array<int,array{0:array<int,array{0:int,1:int}>,1:int,2:array<int,array<int,int>>,3:int}> $spread řádky účtu: zdroj => [filtr, díl], částka, hodnoty, navázáno
+     * @param array<int,int> $divided zdroj => počet zaokrouhlených dílů @return array{over:array<int,int>,disputed:int,named:int,tolerance:int,groups:list<array<string,mixed>>,free:array<int,int>} viz {@see FundingClaimFlow::solve()}
+     */
+    private function overlaps(array $claims, array $spread, array $divided, bool $manual, bool $whole): array
+    {
+        $claims = array_filter(array_map(static fn(array $row): int => $row['claimed_cents'], $claims), static fn(int $cents): bool => $cents > 0);
+        if (!$whole && (!$manual || count($claims) + count(array_filter(array_column($spread, 3))) < 2)) return ['tolerance' => FundingClaimFlow::tolerance(array_sum(array_intersect_key($divided, $claims)))] + self::FITS;
+        $lines = [];
+        foreach ($spread as $line => [$on, $cents, $values, $link]) $lines[$line] = ['parts' => $this->reachedParts(array_intersect_key($on, $claims), $cents, $values), 'cents' => $cents, 'link' => $link];
+        if ($manual) return FundingClaimFlow::solve($claims, $lines, $divided, $whole);
+        $blank = array_map(static fn(array $line): int => $line['parts'][''] ?? 0, $lines);
+        return ['disputed' => array_sum($claims) - array_sum(array_column($lines, 'cents')) + array_sum($blank), 'free' => array_filter($blank, static fn(int $cents, int $line): bool => $lines[$line]['cents'] > 0, ARRAY_FILTER_USE_BOTH)] + self::FITS;
+    }
+
+    /**
+     * Rozdělí řádek na díly podle toho, které zdroje na ně dosáhnou ({@see FundingClaimFlow}).
+     *
+     * @param array<int,array{0:int,1:int}> $on zdroj => [filtr, díl] @param array<int,array<int,int>> $values @return array<string,int>
+     */
+    private function reachedParts(array $on, int $cents, array $values): array
+    {
+        ksort($on);
+        $full = array_filter($on, static fn(array $part): bool => abs($part[1]) === abs($cents));
+        if (count($full) === count($on)) return [implode(',', array_keys($on)) => $cents];
+        $sources = $shares = [];
+        foreach ($on as $id => [$filter, $share]) {
+            $sources[$filter][$id] = true;
+            $shares[$filter] = $share;
+        }
+        $out = [];
+        $left = $cents;
+        $apart = true;
+        foreach (array_keys($shares) as $i => $a) foreach (array_slice(array_keys($shares), $i + 1) as $b) $apart = $apart && !$this->meet($a, $b);
+        if ($apart) $cells = array_map(static fn(int $share, int $filter): array => [[$filter => true], $share], $shares, array_keys($shares));
+        else {
+            $cells = [];
+            $before = $share = 0.0;
+            foreach (self::cells(array_map($this->criteria(...), array_combine(array_keys($shares), array_keys($shares))), $values, abs($cents)) as [$filters, $fraction]) {
+                $share += $fraction;
+                $cells[] = [$filters, (int) (round($share * $cents) - round($before * $cents))];
+                $before = $share;
+            }
+        }
+        foreach ($cells as [$filters, $part]) {
+            if ($filters === [] || $part === 0) continue;
+            $ids = array_replace([], ...array_values(array_intersect_key($sources, $filters)));
+            ksort($ids);
+            $key = implode(',', array_keys($ids));
+            $out[$key] = ($out[$key] ?? 0) + $part;
+            $left -= $part;
+        }
+        return $left === 0 || $left < 0 !== $cents < 0 ? $out : $out + ['' => $left];
+    }
+
+    /**
+     * Kombinace hodnot řádku podle toho, kterým podmínkám vyhoví. @param array<int,array<int,array<int,int>>> $sets filtr => typ => hodnoty
+     * @param array<int,array<int,int>> $values @return list<array{0:array<int,mixed>,1:float}> filtry a podíl řádku
+     */
+    private static function cells(array $sets, array $values, int $amount): array
+    {
+        $type = array_key_first(array_replace([], ...array_values($sets)));
+        if ($type === null) return [[$sets, 1.0]];
+        $alive = [];
+        foreach (($values[$type] ?? []) + [0 => $amount - array_sum($values[$type] ?? [])] as $value => $cents) {
+            if ($cents === 0) continue;
+            $rest = array_map(static fn(array $set): array => array_diff_key($set, [$type => true]), array_filter($sets, static fn(array $set): bool => !isset($set[$type]) || isset($set[$type][$value])));
+            $key = implode(',', array_keys($rest));
+            $alive[$key] = [$rest, ($alive[$key][1] ?? 0) + $cents];
+        }
+        $out = [];
+        foreach ($alive as [$rest, $cents]) foreach (self::cells($rest, $values, $amount) as [$filters, $fraction]) $out[] = [$filters, $fraction * $cents / $amount];
+        return $out;
+    }
+
+    /**
+     * Díl řádku, který podmínkám patří, a díl, kterému některá hodnota chybí a vyplněné podmínkám neodporují.
+     *
+     * @param array<int,array<int,int>> $values @param array<int,array<int,int>> $criteria @return array{0:int,1:int}
+     */
+    private static function fit(array $values, array $criteria, int $amount): array
+    {
+        $inside = $possible = (float) $amount;
+        foreach ($criteria as $type => $allowed) {
+            $in = array_sum(array_intersect_key($values[$type] ?? [], $allowed));
+            $inside *= $in / $amount;
+            $possible *= ($in + $amount - array_sum($values[$type] ?? [])) / $amount;
+        }
+        return [(int) round($inside), (int) round($possible) - (int) round($inside)];
+    }
+
+    /**
+     * K dořešení u zdroje, který z dokladu něco bere, a jen u nákladového dokladu: účet => částka.
+     * a) Řádky účtu, kterým chybí hodnota a jejichž vyplněné hodnoty podmínce neodporují, jsou dohromady záporné. Storno a nové zaúčtování
+     *    neoznačeného řádku se tím vyruší samy.
+     * b) Díl zdroje za celý doklad je záporný; patří k účtu, kde je nejnižší.
+     * Oprava nákladu z jiného období se sem nepočítá, má vlastní upozornění. Haléře ze zaokrouhlení dílů se nehlásí.
+     *
+     * @param array<int,array<string,int>> $parts @param array<int,string> $codes @return array<int,int>
+     */
+    private function unresolved(array $source, array $doc, array $parts, array $codes, bool $costs): array
+    {
+        if (!$costs) return [];
+        $out = [];
+        foreach (self::PREFIXES as $role => $_) {
+            $missing = $divided = [];
+            foreach ($doc['lines'] as $line => [$entry, $account, $cents]) {
+                $head = $doc['entries'][$entry];
+                if ($head['earlier'] || !isset($doc['values']) || !$this->covers($source['id'], $role, $codes[$account], $head['effective'])) continue;
+                $open = self::fit($doc['values'][$line] ?? [], $this->criteria($source[$role]), abs($cents))[1];
+                $missing[$account] = ($missing[$account] ?? 0) + $open * ($cents < 0 ? -1 : 1);
+                if ($open !== 0 && $open !== abs($cents)) $divided[$account] = ($divided[$account] ?? 0) + 1;
+            }
+            foreach ($missing as $account => $cents) if ($cents < -FundingClaimFlow::tolerance($divided[$account] ?? 0)) $out[$account] = max($out[$account] ?? 0, -$cents);
+        }
+        $below = [];
+        foreach (self::PREFIXES as $role => $_) {
+            $sums = array_map(static fn(array $part): int => $part[$role] - $part['earlier_' . $role], $parts);
+            if (array_sum($sums) < min(-FundingClaimFlow::tolerance(array_sum(array_column($parts, 'divided_' . $role))), array_sum($below))) $below = $sums;
+        }
+        if ($below !== []) {
+            $account = array_search(min($below), $below, true);
+            $out[$account] = ($out[$account] ?? 0) - array_sum($below);
+        }
+        return $out;
+    }
+
+    /** Přímo navázané opravy z dalšího období, které zdroji patří nebo patřit můžou. @param array<int,string> $codes @return array<int,int> účet => haléře */
+    private function laterCents(array $source, array $doc, array $codes): array
+    {
+        $out = [];
+        foreach ($doc['later'] ?? [] as $line => [$entry, $account, $cents]) foreach (['funded', 'action'] as $role) {
+            if (!$this->covers($source['id'], $role, $codes[$account], $doc['entries'][$entry]['effective'])) continue;
+            $out[$account] = ($out[$account] ?? 0) + array_sum(self::fit($doc['values'][$line] ?? [], $this->criteria($source[$role]), abs($cents))) * ($cents < 0 ? -1 : 1);
+            break;
+        }
+        return $out;
+    }
+
+    /** Záporný náklad dokladu na účtech, které zdroj nehradí, a jeho hodnoty podmínce neodporují (sleva zaúčtovaná jinam). @param array<int,string> $codes */
+    private function elsewhere(array $source, array $doc, array $codes): int
+    {
+        if (!isset($doc['values']) || $source['account_prefixes'] === [] || $source['funded'] === null) return 0;
+        $sums = [];
+        foreach ($doc['lines'] as $line => [$entry, $account, $cents]) {
+            $head = $doc['entries'][$entry];
+            if ($head['earlier'] || self::matches($codes[$account], $source['account_prefixes']) || $head['effective'] < $source['valid_from'] || $head['effective'] > $source['valid_to']) continue;
+            $sums[$account] = ($sums[$account] ?? 0) + array_sum(self::fit($doc['values'][$line] ?? [], $this->criteria($source['funded']), abs($cents))) * ($cents < 0 ? -1 : 1);
+        }
+        return -array_sum(array_filter($sums, static fn(int $cents): bool => $cents < 0));
+    }
+
+    /**
+     * Hrazeno a náklady akce skupiny. Náklady akce jsou jen na účtech akce; ruční částka je na nich zvýší nejméně na hrazenou, jinde jen
+     * když je uživatel vyplní. Ruční částka nahradí díl „hrazeno“, nejvýš do čisté částky účtu. Nula podle součtu nákladů dokladu: nákladový
+     * doklad i samostatné snížení vyřadí celé, u přesunu (součet nula) jen kladné díly. Záporné tam ubývají dál, jinak by přesunutý
+     * náklad zůstal i v původním dokladu. Náklady akce tam snižuje vždy, ani zadat jinak je nejde.
+     *
+     * @param array<string,int> $part @param ?array<string,mixed> $manual @param bool $costs nákladový doklad @param bool $moves náklady celého dokladu dají nulu
+     * @return array{0:int,1:int}
+     */
+    private function manual(array $source, string $code, array $part, ?array $manual, int $net, bool $costs, bool $moves): array
+    {
+        if ($manual === null) return [$part['funded'], $part['action']];
+        $limit = max(0, $net);
+        $claimed = match (true) {
+            !self::matches($code, $source['account_prefixes']) => 0,
+            $manual['amount_cents'] === 0 && !$costs && $moves => $part['funded'] - $part['kept'],
+            default => min($manual['amount_cents'], $limit),
+        };
+        $action = match (true) {
+            $costs && $manual['action_cents'] !== null => max($claimed, min($manual['action_cents'], $limit)),
+            !self::matches($code, $source['action_account_prefixes']) => $part['action'],
+            $costs => min(max($part['action'], $claimed), $limit),
+            $claimed > 0 => max($part['action'], $claimed),
+            default => $part['action'],
+        };
+        return [$claimed, $action];
+    }
+
+    /** Řádek skupiny pro detail a převzetí do J6. @param array<string,mixed> $head zápis řádku @param array<int,int> $shares */
+    private function describe(int $line, int $entry, array $head, int $account, string $code, int $cents, array $source, array $shares): array
+    {
+        $share = fn(string $role): int => $source[$role] !== null && $this->covers($source['id'], $role, $code, $head['effective']) ? $shares[$source[$role]] ?? 0 : 0;
+        return ['line_id' => $line, 'entry_id' => $entry, 'period_id' => $head['period'], 'date' => $head['date'], 'effective_date' => $head['effective'], 'account_id' => $account, 'signed_cents' => $cents,
+            'action_share_cents' => $share('action'), 'funded_share_cents' => $share('funded'),
+            'role' => match (true) { $head['corrects'] !== null => 'reversal', $head['credit_note'] !== null => 'credit_note', $head['reposted'] => 'reposted', default => 'original' },
+            'corrects_entry_id' => $head['corrects'], 'credit_note_id' => $head['credit_note']];
+    }
+
+    // ---------------------------------------------------------------- pomocné
+
+    /** @return array<int,array<int,int>> typ => povolené hodnoty filtru */
+    private function criteria(int $filter): array
+    {
+        if (isset($this->criteria[$filter])) return $this->criteria[$filter];
+        $out = [];
+        foreach ($this->filters[$filter]->criteria() as $criterion) $out[$criterion->typeId] = array_flip($criterion->valueIds);
+        return $this->criteria[$filter] = $out;
+    }
+
+    /** @param list<string> $prefixes */
+    private static function matches(string $code, array $prefixes): bool
+    {
+        if ($prefixes === []) return true;
+        foreach ($prefixes as $prefix) if (str_starts_with($code, $prefix)) return true;
+        return false;
+    }
+
+    /** Nákladové řádky podle zápisu. @param list<int> $entries @return array<int,list<int>> */
+    private function costLines(array $entries): array
+    {
+        $out = [];
+        foreach (array_chunk($entries, self::LOOKUP) as $chunk) {
+            $stmt = $this->db->pdo()->prepare('SELECT l.id, l.entry_id FROM journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) JOIN chart_of_accounts a FORCE INDEX (PRIMARY) ON a.id = l.account_id AND ' . self::costAccount('a') . ' WHERE l.supplier_id = ? AND l.entry_id IN (' . self::marks($chunk) . ')');
+            $stmt->execute([$this->supplier, ...$chunk]);
+            foreach ($stmt->fetchAll(PDO::FETCH_KEY_PAIR) as $id => $entry) $out[(int) $entry][] = (int) $id;
+        }
+        ksort($out);
+        return $out;
+    }
+
+    /** Nákladové účty, které čte i J6 (5 bez 59). */
+    private static function costAccount(string $alias): string
+    {
+        return "{$alias}.account_code LIKE '5%' AND {$alias}.account_code NOT LIKE '59%'";
+    }
+
+    private static function excluded(): string
+    {
+        return "'" . implode("','", NativeCostCoverage::EXCLUDED_INCOME_SOURCES) . "'";
+    }
+
+    private static function marks(array $values): string
+    {
+        return implode(',', array_fill(0, count($values), '?'));
+    }
+}

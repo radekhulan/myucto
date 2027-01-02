@@ -51,7 +51,7 @@ Vyberte účetní období a zvolte **Nový zdroj**. Vyplňte poskytovatele, druh
 
 Tlačítkem **Přidat výnos** v detailu zdroje vyberte zaúčtovaný řádek přijaté dotace nebo daru na účtu třídy 6. Zdroj může mít více výnosových řádků (splátek), jeden výnosový řádek ale patří jen jednomu zdroji. Tlačítkem **Přidat náklady** vyberte zaúčtované nákladové řádky téhož období a u každého částku, kterou zdroj nese. Jeden náklad mohou nést i dva zdroje, dohromady nejvýše do výše řádku. Součet přiřazených nákladů nesmí překročit rozpočet; aplikace v takovém případě uloží všechny vybrané řádky, nebo žádný, a ukáže zbývající částku.
 
-Souhrn zdroje ukazuje rozpočet, přijatou částku, přiřazené a doložené náklady, zůstatek rozpočtu a vazby, které vyžadují kontrolu. U nákladu z přijaté faktury je pro informaci uveden stav její úhrady.
+Souhrn zdroje ukazuje rozpočet, zaúčtovaný výnos, přiřazené a doložené náklady, zůstatek rozpočtu a vazby, které vyžadují kontrolu. U nákladu z přijaté faktury je pro informaci uveden stav její úhrady.
 
 Evidence nebrání opravám v účetnictví. Když se nákladový nebo výnosový řádek po přiřazení přeúčtuje, stornuje nebo změní, vazba zůstane a ukáže se ke kontrole i s důvodem. Ke kontrole se ukáže také náklad z přijaté faktury, ke které je zaúčtovaný dobropis (i když vznikl už před přiřazením; nabídka nákladů na něj upozorní), a náklad, jehož podmínky zdroj po úpravě už nesplňuje. Po přeúčtování zvolte **Navázat znovu** a vyberte aktuální řádek téhož zápisu nebo téhož dokladu se stejným účtem; nabídka pracuje i po odúčtování a novém zaúčtování dokladu. U dobropisu upravte částku a vazbu potvrďte stejným tlačítkem. Po stornu se nabídne řádek nového zápisu téhož dokladu, pokud doklad znovu zaúčtujete (například oprava převzatého dokladu); jinak vazbu odeberte.
 
@@ -59,13 +59,58 @@ Pracovní evidence potvrzené zdroje J6 neodečítá. Výnos, který je i v potv
 
 Každá změna se zapisuje do **Historie změn** zdroje i do auditní stopy. Upravit evidenci může uživatel s právem zápisu do účetnictví z přihlášené relace; v uzavřeném účetním období je evidence jen ke čtení.
 
+### Náklady z dimenzí
+
+Označujete-li náklady [dimenzemi](114_Dimenze.md), může si je zdroj brát sám a ručně je nepřiřazujete. Ve formuláři zdroje rozbalte **Náklady z dimenzí** a zadejte:
+
+- **Náklady akce**: hodnota, kterou nesou všechny náklady podporované akce nebo projektu. Platí i pro podřízené hodnoty. Víc hodnot téže dimenze znamená kteroukoli z nich, hodnoty různých dimenzí musí platit zároveň.
+- **Hrazeno ze zdroje**: nepovinné zúžení na část nákladů akce, kterou platí tento zdroj, například středisko dotace.
+- **Účty nákladů akce**: nepovinné, prázdné znamená všechny nákladové účty.
+- **Nejvyšší podíl dotace**: procento z nákladů akce, nebo podíl podle rozpočtu akce (schválený rozpočet dotace ÷ rozpočet akce).
+
+Po uložení podmínek se náklady řídí dimenzemi na dokladech. Opravíte-li dimenzi na faktuře, opraví se zdroj i Výsledovka. Do nákladu se započtou dobropisy, storna a další opravy navázané na původní doklad. Rozhoduje datum původního dokladu: dobropis přijatý po konci platnosti zdroje, ale ve stejném účetním období, částku původní faktury sníží. Opravu v pozdějším účetním období aplikace jen oznámí a výsledek nezmění.
+
+**Uznatelná dotace** je nejnižší ze schváleného rozpočtu, podílu na nákladech akce a částky hrazené ze zdroje. Souhrn ukáže všechny a označí tu, která určuje výši. **K vrácení** nebo **K doplacení** je rozdíl mezi zaúčtovaným výnosem zdroje a uznatelnou dotací; výnos je částka z výnosového účtu, ne z banky.
+
+*Příklad: schválený rozpočet i zaúčtovaná dotace 60 000 Kč, nejvýše 60 % nákladů akce. Náklady akce jsou 80 000 Kč, ze zdroje je hrazeno 50 000 Kč. Podíl je 48 000 Kč, uznatelná dotace 48 000 Kč a k vrácení je 12 000 Kč.*
+
+Dokud některý doklad čeká na rozhodnutí, je uznatelná dotace označená **zatím** a částka k vrácení se neukáže. Souhrn vyjmenuje, co zbývá vyřešit, a tlačítko **Ukázat** vede na první takový doklad.
+
+- **K dořešení**: oprava dokladu nemá dimenze, ze kterých by plynulo, zda patří zdroji. Otevřete doklad a dimenzi doplňte. Když doklad upravit nejde, zadejte ruční částku. Má-li zdroj podíl, vyplňte i náklady akce.
+- **Zdroje dohromady čerpají víc, než náklad unese**: aplikace jmenuje ostatní zdroje a název vede na jejich detail. Upravte částku nebo podmínku jednoho z nich.
+- Šedé poznámky jen vysvětlují výsledek a nic po vás nechtějí, například sleva na účtu, který zdroj nehradí.
+
+#### Ruční částka dokladu
+
+Kde zdroj hradí jinou částku, než plyne z dimenzí, zvolte u dokladu **Upravit částku**. Tlačítkem **Přidat náklady** zadáte ruční částku i u dokladu, který podmínkám neodpovídá. Ruční částka platí pro jeden doklad a účet a nahradí výpočet z dimenzí. Nula s důvodem doklad vyřadí. Pole **Náklady akce** nechte prázdné, mají-li se dál počítat z dimenzí. **Zrušit ruční částku** vrátí výpočet z dimenzí. Změní-li se doklad, než ruční částku uložíte, uložení se zastaví. Zadané hodnoty zůstanou a u změněných údajů uvidíte i původní částku.
+
+*Mzda opravená po konci platnosti: dotace platí do 30. 6. a hradí červnovou mzdu 30 000 Kč. V červenci se mzda opraví o −2 000 Kč. Oprava mzdy je samostatný zápis s vlastním datem, které je mimo platnost zdroje, proto zdroj ukazuje dál 30 000 Kč. U červnové mzdy zadejte ruční částku 28 000 Kč a důvod.*
+
+#### Přesun nákladu na jinou akci
+
+Patří-li náklad jiné akci, změňte dimenzi na původním dokladu nebo doklad přeúčtujte. Nepřesouvejte ho samostatným interním dokladem: aplikace neví, že oba doklady patří k sobě, a u zdrojů, které se překrývají, hlásí čerpání nad náklad. Interní doklad v takovém případě zrušte a původní doklad přeúčtujte.
+
+*Příklad: faktura 1 000 Kč má akci Tábor a interní doklad ji přesune na akci Výprava. Jeden zdroj hradí jen Tábor, druhý Tábor i Výpravu. Prvnímu vyjde 1 000 − 1 000 = 0 Kč a druhému 1 000 Kč, na faktuře ale čerpají oba, a proto je ke kontrole. Když na faktuře prvnímu zdroji zadáte ruční nulu, interní doklad mu dál ubírá a vyjde −1 000 Kč. Správný postup je interní doklad zrušit a na faktuře změnit akci.*
+
+#### Náhled změny
+
+Zdroj s náklady z dimenzí se ukládá přes náhled. Ukáže hrazenou částku, náklady akce a uznatelnou dotaci dnes a po změně. Uloží se až tlačítkem **Potvrdit změnu**; u velkých období výpočet trvá několik sekund.
+
+- Zapnete-li podmínky u zdroje s přiřazenými náklady, přiřazení nahradí dimenze. Kde se částka liší, zůstane jako ruční. O vazbách ke kontrole rozhodnete sami.
+- Když změna některé ruční částce ubere, zvolte u ní **ponechat**, nebo **zrušit**; jde to i pro všechny najednou.
+- Když podmínky vypnete, ponechaná ruční částka se převede na běžné přiřazení. Jde to jen u dokladu, který má na účtu jediný řádek nákladu s dost velkou volnou částí, jinak ji zbývá zrušit.
+
+Částky náhledu platí k okamžiku výpočtu, po uložení detail ukáže aktuální. Změní-li se mezitím ruční částky nebo přiřazení, o kterých rozhodujete, náhled se spočítá znovu a rozhodnutí u nezměněných řádků zůstanou. Zdroj s ručními částkami jde zrušit až po jejich zrušení.
+
+V přehledu se náklady zdrojů z dimenzí dopočítávají postupně. Má-li firma takový zdroj, hledá se i v nabídce nákladů po částech: řádky přibývají, hledání můžete zastavit a později v něm pokračovat.
+
 ## 117.7 Soupiska dokladů zdroje
 
 Tlačítko **Soupiska dokladů** stáhne XLSX se seznamem dokladů, jejichž náklady zdroj nese. V záložce **Průběžné čerpání** je v detailu zdroje, v záložce **Potvrzené zdroje (J6)** u každého zdroje. Doklady jsou seskupené stejně jako v [soupisce z Účetního deníku](52_Ucetni_denik.md): faktura s více řádky nebo zápisy je jeden doklad a sloupce mají stejný význam. Stáhnout ji může každý, kdo smí číst účetnictví.
 
 Částka **K doložení** je díl nákladu přiřazený tomuto zdroji. Nese-li náklad více zdrojů, má doklad v každé soupisce jen částku daného zdroje, **Celkem dokladu** zůstává celé. Hlavička uvádí zdroj, poskytovatele, smlouvu nebo podklad, období, rozpočet, čerpání, zbývající rozpočet, datum vytvoření a druh podkladu.
 
-- **Průběžné čerpání** dává pracovní evidenci. Vazby, které vyžadují kontrolu (storno, přeúčtovaný, smazaný nebo změněný řádek, nový dobropis, přečerpaný řádek), mají částku ve sloupci **Ke kontrole** a důvod ve sloupci **K ověření**. Do částky K doložení se nepočítají. Oba součty odpovídají souhrnu zdroje, položkám **Doloženo** a **Vyžaduje kontrolu**.
+- **Průběžné čerpání** dává pracovní evidenci. Vazby, které vyžadují kontrolu (storno, přeúčtovaný, smazaný nebo změněný řádek, nový dobropis, přečerpaný řádek), mají částku ve sloupci **Ke kontrole** a důvod ve sloupci **K ověření**. Do částky K doložení se nepočítají. Oba součty odpovídají souhrnu zdroje, položkám **Doloženo** a **Vyžaduje kontrolu**. U zdroje s náklady z dimenzí odpovídá součet **K doložení** sloupci **Doloženo** v přehledu a oba součty dohromady částce **Hrazeno ze zdroje**; **Vyžaduje kontrolu** tam uvádí jen počet. V soupisce je i doklad, který čeká na rozhodnutí, a sloupec **K ověření** vysvětluje opravy, překryv zdrojů i šedé poznámky z detailu.
 - **Potvrzený zdroj** dává použití z potvrzených daňových posouzení. Součet odpovídá položce **Potvrzené použití**. Obsahuje i použití z posouzení, které už není aktuální; takový doklad má důvod ve sloupci **K ověření** a hlavička uvádí, jaká část čerpání na neaktuální posouzení připadá.
 
 Doklad, jehož zápis byl po přiřazení odúčtován, v soupisce průběžného čerpání zůstává i se svým číslem. V soupisce potvrzeného zdroje zůstává faktura a pokladní doklad; u interního dokladu se ukáže číslo zápisu a upozornění, že doklad je potřeba dohledat. Náklad rozdělený [společnou alokací](114_Dimenze.md) je v soupisce u původní faktury nebo jiného dokladu, s částkou přiřazenou zdroji. Když původní doklad určit nejde, zůstane účetním zápisem s důvodem ke kontrole. Soupiska platí ke dni vytvoření, pozdější přeúčtování nebo úprava vazeb ji změní. Obsahuje nejvýše 5 000 dokladů a 20 000 přiřazených řádků.

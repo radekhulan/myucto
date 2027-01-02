@@ -2801,17 +2801,7 @@ final class DimensionService
      */
     public function filter(int $supplierId, int $valueId, bool $withDescendants = true): DimensionFilter
     {
-        $value = $this->requireValue($supplierId, $valueId);
-        $ids = $withDescendants ? $this->repo->descendantIds($supplierId, $valueId) : [$valueId];
-        $type = $this->repo->findType($supplierId, (int) $value['type_id']);
-        return new DimensionFilter(
-            $value['type_id'],
-            $valueId,
-            $ids,
-            array_values($this->repo->costCenterCodes($supplierId, $ids)),
-            trim(($type !== null ? $type['name'] . ': ' : '') . DimensionValueLabel::full($value))
-                . ($withDescendants && count($ids) > 1 ? ' (vč. podřízených)' : ''),
-        );
+        return $this->valueFilters($supplierId, [$valueId], $withDescendants)[$valueId] ?? throw self::valueNotFound();
     }
 
     /**
@@ -2822,11 +2812,72 @@ final class DimensionService
      */
     public function filters(int $supplierId, array $valueIds, bool $withDescendants = true): DimensionFilter
     {
-        $byType = [];
-        foreach (array_values(array_unique($valueIds)) as $valueId) {
-            $filter = $this->filter($supplierId, $valueId, $withDescendants);
-            $byType[$filter->typeId][] = $filter;
+        return $this->filtersFor($supplierId, [$valueIds], $withDescendants)[0] ?? throw self::valueNotFound();
+    }
+
+    /**
+     * Více filtrů {@see filters()} najednou se stálým počtem dotazů. Sada s hodnotou, kterou firma nevidí
+     * (smazaná, nebo hodnota skupiny, ze které firma odešla), je null a ostatní sady neovlivní.
+     *
+     * @template K of array-key
+     * @param array<K,non-empty-list<int>> $sets
+     * @return array<K,?DimensionFilter>
+     */
+    public function filtersFor(int $supplierId, array $sets, bool $withDescendants = true): array
+    {
+        $types = [];
+        $known = $sets === [] ? [] : $this->valueFilters($supplierId, array_merge(...array_values($sets)), $withDescendants, $types);
+        $out = [];
+        foreach ($sets as $key => $valueIds) {
+            $byType = [];
+            foreach (array_unique($valueIds) as $valueId) {
+                if (!isset($known[$valueId])) {
+                    $out[$key] = null;
+                    continue 2;
+                }
+                $byType[$known[$valueId]->typeId][] = $known[$valueId];
+            }
+            $out[$key] = self::combine($byType, $types);
         }
+        return $out;
+    }
+
+    /**
+     * @param list<int> $valueIds
+     * @param array<int,array<string,mixed>> $types typy firmy podle id (výstup)
+     * @return array<int,DimensionFilter> hodnota => její filtr; nedostupné hodnoty chybí
+     */
+    private function valueFilters(int $supplierId, array $valueIds, bool $withDescendants, array &$types = []): array
+    {
+        $values = $this->repo->valuesByIds($supplierId, $valueIds);
+        if ($values === []) {
+            return [];
+        }
+        $types = array_column($this->repo->listTypes($supplierId), null, 'id');
+        $branches = $withDescendants ? $this->repo->branches(array_column($values, 'type_id', 'id'))
+            : array_map(static fn (array $value): array => [$value['id']], $values);
+        $codes = $this->repo->costCenterCodes($supplierId, array_merge(...array_values($branches)));
+        $out = [];
+        foreach ($values as $id => $value) {
+            $type = $types[$value['type_id']] ?? null;
+            $out[$id] = new DimensionFilter(
+                $value['type_id'],
+                $id,
+                $branches[$id],
+                array_values(array_intersect_key($codes, array_flip($branches[$id]))),
+                trim(($type !== null ? $type['name'] . ': ' : '') . DimensionValueLabel::full($value))
+                    . ($withDescendants && count($branches[$id]) > 1 ? ' (vč. podřízených)' : ''),
+            );
+        }
+        return $out;
+    }
+
+    /**
+     * @param array<int,non-empty-list<DimensionFilter>> $byType
+     * @param array<int,array<string,mixed>> $types
+     */
+    private static function combine(array $byType, array $types): DimensionFilter
+    {
         $criteria = [];
         foreach ($byType as $filters) {
             $first = $filters[0];
@@ -2834,7 +2885,7 @@ final class DimensionService
                 $criteria[] = $first;
                 continue;
             }
-            $type = $this->repo->findType($supplierId, $first->typeId);
+            $type = $types[$first->typeId] ?? null;
             $prefix = $type !== null ? $type['name'] . ': ' : '';
             $criteria[] = new DimensionFilter(
                 $first->typeId,
@@ -2937,10 +2988,12 @@ final class DimensionService
     public function requireValue(int $supplierId, int $valueId): array
     {
         $value = $this->repo->findValue($supplierId, $valueId);
-        if ($value === null) {
-            throw new DimensionException('not_found', 'Hodnota dimenze nenalezena.', 404);
-        }
-        return $value;
+        return $value ?? throw self::valueNotFound();
+    }
+
+    private static function valueNotFound(): DimensionException
+    {
+        return new DimensionException('not_found', 'Hodnota dimenze nenalezena.', 404);
     }
 
     /** Zápis hodnot dimenzí mimo doklady (pravidlo bankovních pohybů) jen se zapnutými dimenzemi. */

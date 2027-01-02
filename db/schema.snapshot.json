@@ -1464,7 +1464,8 @@
         "2558_license_write_tokens_read_only.sql",
         "2559_email_logo_show_name.sql",
         "2560_portfolio_watch_from.sql",
-        "2561_supplier_tax_office_from_workplace.sql"
+        "2561_supplier_tax_office_from_workplace.sql",
+        "2562_nonprofit_funding_work_dimensions.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -10432,6 +10433,75 @@
                 "chk_nfwa_amount": "`amount_cents` > 0"
             }
         },
+        "nonprofit_funding_work_conditions": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "dimension_type_id": "bigint(20) unsigned NOT NULL",
+                "dimension_value_id": "bigint(20) unsigned NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "role": "enum('action','funded') NOT NULL",
+                "source_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "idx_nfwc_type_value": "BTREE (dimension_type_id, dimension_value_id)",
+                "uq_nfwc_value": "UNIQUE BTREE (supplier_id, source_id, role, dimension_value_id)"
+            },
+            "foreign_keys": {
+                "fk_nfwc_source": "(supplier_id, source_id) -> nonprofit_funding_work_sources (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "fk_nfwc_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_nfwc_value": "(dimension_type_id, dimension_value_id) -> dimension_values (type_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+            },
+            "checks": []
+        },
+        "nonprofit_funding_work_exceptions": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "account_id": "bigint(20) unsigned NOT NULL",
+                "action_cents": "bigint(20) unsigned NULL DEFAULT NULL",
+                "active_flag": "tinyint(4) NULL DEFAULT NULL STORED GENERATED AS (if(`status` = 'active',1,NULL))",
+                "amount_cents": "bigint(20) unsigned NOT NULL",
+                "created_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "created_by": "bigint(20) unsigned NOT NULL",
+                "doc_id": "bigint(20) unsigned NOT NULL",
+                "doc_type": "varchar(40) NOT NULL COLLATE ascii_bin",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "reason": "varchar(500) NULL DEFAULT NULL",
+                "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
+                "source_id": "bigint(20) unsigned NOT NULL",
+                "status": "enum('active','removed') NOT NULL DEFAULT 'active'",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "unresolved_cents": "bigint(20) unsigned NOT NULL DEFAULT 0",
+                "updated_at": "datetime NULL DEFAULT NULL",
+                "updated_by": "bigint(20) unsigned NULL DEFAULT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_nfwe_created_by": "BTREE (created_by)",
+                "fk_nfwe_updated_by": "BTREE (updated_by)",
+                "idx_nfwe_account": "BTREE (supplier_id, account_id)",
+                "idx_nfwe_document": "BTREE (supplier_id, doc_type, doc_id, status)",
+                "idx_nfwe_source": "BTREE (supplier_id, source_id, status)",
+                "uq_nfwe_active": "UNIQUE BTREE (supplier_id, source_id, doc_type, doc_id, account_id, active_flag)",
+                "uq_nfwe_tenant": "UNIQUE BTREE (supplier_id, id)"
+            },
+            "foreign_keys": {
+                "fk_nfwe_account": "(supplier_id, account_id) -> chart_of_accounts (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "fk_nfwe_created_by": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "fk_nfwe_source": "(supplier_id, source_id) -> nonprofit_funding_work_sources (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "fk_nfwe_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_nfwe_updated_by": "(updated_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+            },
+            "checks": {
+                "chk_nfwe_action": "`action_cents` is null or `action_cents` >= `amount_cents`",
+                "chk_nfwe_reason": "`reason` is not null or `amount_cents` > 0"
+            }
+        },
         "nonprofit_funding_work_history": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -10443,6 +10513,7 @@
                 "before_json": "longtext NULL DEFAULT NULL",
                 "created_at": "datetime NOT NULL DEFAULT current_timestamp()",
                 "created_by": "bigint(20) unsigned NOT NULL",
+                "exception_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "income_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "reason": "text NULL DEFAULT NULL",
@@ -10453,6 +10524,7 @@
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "fk_nfwh_allocation": "BTREE (supplier_id, allocation_id)",
                 "fk_nfwh_created_by": "BTREE (created_by)",
+                "fk_nfwh_exception": "BTREE (supplier_id, exception_id)",
                 "fk_nfwh_income": "BTREE (supplier_id, income_id)",
                 "idx_nfwh_source": "BTREE (supplier_id, source_id, id)",
                 "uq_nfwh_tenant": "UNIQUE BTREE (supplier_id, id)"
@@ -10460,6 +10532,7 @@
             "foreign_keys": {
                 "fk_nfwh_allocation": "(supplier_id, allocation_id) -> nonprofit_funding_work_allocations (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
                 "fk_nfwh_created_by": "(created_by) -> users (id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "fk_nfwh_exception": "(supplier_id, exception_id) -> nonprofit_funding_work_exceptions (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
                 "fk_nfwh_income": "(supplier_id, income_id) -> nonprofit_funding_work_incomes (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
                 "fk_nfwh_source": "(supplier_id, source_id) -> nonprofit_funding_work_sources (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
                 "fk_nfwh_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
@@ -10517,6 +10590,8 @@
             "collation": "utf8mb4_unicode_ci",
             "columns": {
                 "account_prefixes": "longtext NOT NULL",
+                "action_account_prefixes": "longtext NULL DEFAULT NULL",
+                "action_budget_cents": "bigint(20) unsigned NULL DEFAULT NULL",
                 "activity_kind_ids": "longtext NOT NULL",
                 "budget_cents": "bigint(20) unsigned NOT NULL",
                 "contract_ref": "varchar(100) NULL DEFAULT NULL",
@@ -10525,6 +10600,7 @@
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "kind": "enum('operating_grant','investment_grant','gift') NOT NULL",
                 "legacy_source_key": "varchar(80) NULL DEFAULT NULL COLLATE ascii_bin",
+                "max_share_percent": "decimal(7,4) NULL DEFAULT NULL",
                 "period_id": "bigint(20) unsigned NOT NULL",
                 "provider_id": "bigint(20) unsigned NOT NULL",
                 "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
@@ -10553,9 +10629,11 @@
             },
             "checks": {
                 "account_prefixes": "json_valid(`account_prefixes`)",
+                "action_account_prefixes": "`action_account_prefixes` is null or json_valid(`action_account_prefixes`)",
                 "activity_kind_ids": "json_valid(`activity_kind_ids`)",
                 "chk_nfws_budget": "`budget_cents` > 0",
-                "chk_nfws_range": "`valid_from` <= `valid_to`"
+                "chk_nfws_range": "`valid_from` <= `valid_to`",
+                "chk_nfws_share": "(`action_budget_cents` is null or `max_share_percent` is null) and (`max_share_percent` is null or `max_share_percent` > 0 and `max_share_percent` <= 100) and (`action_budget_cents` is null or `action_budget_cents` >= `budget_cents`)"
             }
         },
         "nonprofit_legal_profiles": {

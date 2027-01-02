@@ -38,6 +38,17 @@ final class FundingDocumentListService
         'activity'        => 'Druh činnosti neodpovídá zdroji',
         'overallocated'   => 'Zdroje dohromady nesou víc, než je částka řádku',
         'credit_note'     => 'K faktuře byl zaúčtován dobropis',
+        // Zdroj s náklady z dimenzí.
+        'exception_stale'         => 'Doklad už zdroji žádný náklad nenese, ruční částka zdroje čeká na zrušení',
+        'exception_account'       => 'Účet s ruční částkou nepatří mezi způsobilé účty zdroje; upravte nastavení zdroje, nebo ruční částku zrušte',
+        'overclaimed'             => 'Zdroje dohromady čerpají víc, než kolik náklad unese. Upravte jejich částky nebo podmínku jednoho z nich. Byl-li náklad přesunut samostatným interním dokladem, zrušte ho a přeúčtujte původní doklad',
+        'group_unreadable'        => 'Vazby oprav dokladu nejde přečíst, platnost zdroje u něj nejde ověřit',
+        'unresolved_correction'   => 'Oprava dokladu, u které z dimenzí neplyne, zda patří zdroji; doplňte jí dimenze, nebo zadejte ruční částku',
+        'later_correction'        => 'Doklad má opravu v pozdějším období, částku zdroje nemění',
+        'earlier_correction'      => 'Oprava nákladu z jiného období',
+        'discount_elsewhere'      => 'Doklad snižuje účet, který zdroj nehradí',
+        'unlinked_correction'     => 'Snížení nákladů bez vazby na původní doklad',
+        'credit_included'         => 'Dobropis je už odečtený v částce své faktury',
         self::NOT_CURRENT => 'Posouzení tohoto použití už není aktuální',
     ];
 
@@ -76,7 +87,7 @@ final class FundingDocumentListService
             'remaining'       => round($totals['remaining_cents'] / 100, 2),
             'not_current'     => null,
             'basis'           => 'Pracovní evidence průběžného čerpání, nejde o potvrzené posouzení',
-            'status'          => $cancelled ? 'zdroj je zrušený' : ($totals['review_cents'] > 0 ? 'některé vazby vyžadují kontrolu' : 'vazby v pořádku'),
+            'status'          => $cancelled ? 'zdroj je zrušený' : ($totals['review_cents'] > 0 || ($totals['dimension']['blocked'] ?? false) ? 'některé vazby vyžadují kontrolu' : 'vazby v pořádku'),
             'separate_review' => true,
             'cancelled'       => $cancelled,
         ], $preparedBy, $maxDocuments);

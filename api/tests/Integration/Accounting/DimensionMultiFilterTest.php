@@ -170,6 +170,36 @@ final class DimensionMultiFilterTest extends TestCase
         self::assertStringContainsString('MF-OR-D', $label);
     }
 
+    /** #403: sady filtrů najednou dají totéž co jednotlivě, nedostupná hodnota vyřadí jen svou sadu a počet dotazů neroste. */
+    public function testManyFiltersAtOnceMatchTheSingleOnes(): void
+    {
+        $parent = $this->value($this->projectType, 'MF-M-A');
+        $child = $this->dimensions->createValue($this->supplierId, $this->projectType, ['code' => 'MF-M-A1', 'name' => 'Synthetic child', 'parent_id' => $parent], $this->userId)['id'];
+        $grant = $this->value($this->centerType, 'MF-M-D');
+        $other = $this->value($this->centerType, 'MF-M-E');
+        $sets = ['a' => [$parent], 'b' => [$parent, $grant], 'c' => [$grant, $other, $child], 'gone' => [$grant, PHP_INT_MAX]];
+
+        $many = $this->dimensions->filtersFor($this->supplierId, $sets);
+        self::assertSame(array_keys($sets), array_keys($many));
+        self::assertNull($many['gone']);
+        self::assertSame([$parent, $child], $many['a']->valueIds);
+        self::assertSame([[$this->centerType, [$grant, $other]], [$this->projectType, [$child]]], array_map(static fn (DimensionFilter $c): array => [$c->typeId, $c->valueIds], $many['c']->criteria()));
+        foreach (['a', 'b', 'c'] as $key) self::assertEquals($this->dimensions->filters($this->supplierId, $sets[$key]), $many[$key]);
+
+        $queries = fn (): int => (int) $this->db->pdo()->query("SHOW SESSION STATUS LIKE 'Com_select'")->fetchColumn(1);
+        $before = $queries();
+        $this->dimensions->filtersFor($this->supplierId, ['a' => $sets['a']]);
+        $one = $queries() - $before;
+        $before = $queries();
+        $this->dimensions->filtersFor($this->supplierId, array_fill(0, 50, $sets['b']) + $sets);
+        self::assertSame($one, $queries() - $before);
+        self::assertGreaterThan(0, $one);
+        self::assertSame([], $this->dimensions->filtersFor($this->supplierId, []));
+
+        $this->expectException(DimensionException::class);
+        $this->dimensions->filters($this->supplierId, $sets['gone']);
+    }
+
     public function testJournalFilterRequiresAllDimensionsOnTheSameLine(): void
     {
         $action = $this->value($this->projectType, 'MF-J-A');

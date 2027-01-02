@@ -614,6 +614,38 @@ final class FundingDocumentListTest extends TestCase
                 [$e->errorCode, $e->httpStatus, ErrorCatalog::lookup($e->getMessage(), 'en')]);
         }
     }
+    /** #403: přehled, detail i soupiska zdroje s vazbami na řádky dávají nad týmiž daty stejný výsledek jako před zavedením nákladů z dimenzí. */
+    public function testSourceLinkedToLinesHasOneResultEverywhere(): void
+    {
+        [, [$kept]] = $this->post(['purchase_invoice', $this->purchase('PF-A', 800)], [['518', 'debit', 800], ['321', 'credit', 800]]);
+        [$entry, [$reversed]] = $this->post(['purchase_invoice', $this->purchase('PF-B', 300)], [['501', 'debit', 300], ['321', 'credit', 300]]);
+        [, [$credited]] = $this->post(['purchase_invoice', $invoice = $this->purchase('PF-C', 1000)], [['518', 'debit', 1000], ['321', 'credit', 1000]]);
+        $a = $this->source('Synthetic A');
+        $b = $this->source('Synthetic B');
+        $this->allocate($a, [$kept => 50000, $reversed => 30000, $credited => 60000]);
+        $this->allocate($b, [$kept => 30000]);
+        $this->c->get(PostingService::class)->reverse($this->supplier, $entry, ['entry_date' => '2026-06-30', 'user_id' => $this->actor, 'posted_by' => $this->actor]);
+        $this->post(['purchase_invoice', $this->purchase('PF-D', 200, $invoice)], [['321', 'debit', 200], ['518', 'credit', 200]]);
+
+        $expected = [
+            $a => ['budget_cents' => 2000000, 'received_cents' => 0, 'allocated_cents' => 140000, 'documented_cents' => 50000, 'remaining_cents' => 1860000,
+                'review_count' => 2, 'review_cents' => 90000, 'income_count' => 0, 'allocation_count' => 3],
+            $b => ['budget_cents' => 2000000, 'received_cents' => 0, 'allocated_cents' => 30000, 'documented_cents' => 30000, 'remaining_cents' => 1970000,
+                'review_count' => 0, 'review_cents' => 0, 'income_count' => 0, 'allocation_count' => 1],
+        ];
+        self::assertSame($expected, array_column($this->work->overview($this->supplier, $this->period)['sources'], 'totals', 'id'));
+        foreach ($expected as $source => $totals) self::assertSame($totals, $this->work->detail($this->supplier, $this->period, $source)['totals']);
+        self::assertSame([[$kept, 50000, 'ok', null], [$reversed, 30000, 'reversed', 'reversed'], [$credited, 60000, 'changed', 'credit_note']], array_map(
+            static fn(array $r): array => [$r['line_id'], $r['amount_cents'], $r['state'], $r['review_reason']], $this->work->detail($this->supplier, $this->period, $a)['allocations']));
+        self::assertSame([[$kept, 50000, null], [$reversed, 30000, 'reversed'], [$credited, 60000, 'credit_note']], array_map(
+            static fn(array $r): array => [$r['line_id'], $r['amount_cents'], $r['reason']], $this->work->costLinks($this->supplier, $this->period, $a, 10)['links']));
+        $list = $this->build($a);
+        self::assertEqualsCanonicalizing([['PF-A', 500.0, 0.0], ['PF-B', 0.0, 300.0], ['PF-C', 0.0, 600.0]], array_map(
+            static fn(array $d): array => [$d['our_no'], $d['amount'], $d['review_amount']], $list['documents']));
+        self::assertSame([20000.0, 1400.0, 18600.0], [$list['funding']['budget'], $list['funding']['drawdown'], $list['funding']['remaining']]);
+        self::assertSame([300.0], array_column($this->build($b)['documents'], 'amount'));
+    }
+
 
     // ------------------------------------------------------------------ pomocníci
 
