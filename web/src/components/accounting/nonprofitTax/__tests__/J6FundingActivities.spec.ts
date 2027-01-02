@@ -12,6 +12,9 @@ const api = vi.hoisted(() => ({
   patchFundingPools: vi.fn(), patchFundingLinks: vi.fn(), patchFundingMembers: vi.fn(), patchActivities: vi.fn(),
 }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
+const takeover = vi.hoisted(() => ({ overview: vi.fn(), plan: vi.fn(), write: vi.fn() }))
+vi.mock('@/api/nonprofitFundingWork', () => ({ fundingWorkApi: takeover }))
+vi.mock('@/api/nonprofitTaxFundingTakeover', () => ({ nonprofitTaxFundingTakeoverApi: takeover }))
 vi.mock('@/api/nonprofitTaxPeriodFunding', () => ({ nonprofitTaxPeriodFundingApi: { missing: () => Promise.resolve({ count: 0, hash: null, rows: [], entries: [], next: null, head: 0 }) } }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
@@ -68,6 +71,7 @@ async function pick(w: ReturnType<typeof funding>, button: string, index: number
 
 beforeEach(() => {
   vi.resetAllMocks()
+  takeover.overview.mockResolvedValue({ sources: [] })
   api.draftSource.mockResolvedValue(sourcePage)
   api.fundingPools.mockResolvedValue({ draft, rows: [], after: null })
   api.fundingLinks.mockResolvedValue({ draft, rows: [], after: null })
@@ -77,6 +81,38 @@ beforeEach(() => {
 })
 
 describe('J6 funding and activities without typed identifiers', () => {
+  it.each([['draft', { draft: { ...draft, id: 12, revision_no: 1 } }, [1, 7, 12, 1]], ['period', { periodId: 6, draft: { ...draft, revision_no: 1 } }, [1, 6, 11, 1]]] as const)('starts the takeover anew for another %s', async (_, props, expected) => {
+    takeover.overview.mockResolvedValue({ sources: [{ id: 5, title: 'Synthetic grant', contract_ref: null, provider_label: 'Synthetic city', status: 'active' }] })
+    const link = { key: 'line:1|line:2', state: 'new', choice: null, claimed_cents: 100, cents: 100, draft_cents: null, final_cents: 100, deductible: null }
+    takeover.plan.mockResolvedValue({ sources: [{ id: 5, title: 'Synthetic grant', contract_ref: null, state: 'ready', received_cents: 100, eligible_cents: 100, cents: 100, final_cents: 100, unused_cents: 0, blocks: [], notices: [], skipped: [], affects_base: false, unlinked: [], joined: false, unpooled: false, outside: [], links: [link] }], pools: [], corrections: { count: 0, rows: [] }, entries: {}, hash: 'h', revision: 3 })
+    takeover.write.mockResolvedValue({ revision: 9, written: 1, removed: 0, pools: 0 })
+    const w = funding('links'); await flushPromises()
+    await w.get('[data-test=takeover-open-card]').trigger('click'); await flushPromises()
+    await w.get('[data-test=takeover-plan]').trigger('click'); await flushPromises()
+    // Zápis projde, načtení konceptu ne: karta zůstane otevřená a pamatuje si zapsanou revizi.
+    await w.get('[data-test=takeover-run]').trigger('click'); await flushPromises()
+    expect(takeover.write).toHaveBeenCalledTimes(1)
+    await w.setProps(props as never); await flushPromises()
+    await w.get('[data-test=takeover-plan]').trigger('click'); await flushPromises()
+    const [supplier, period, id, body] = takeover.plan.mock.lastCall!
+    expect([supplier, period, id, body.revision]).toEqual(expected)
+    expect(takeover.overview).toHaveBeenLastCalledWith(1, expected[1])
+  })
+
+  it('offers the takeover from the drawdown on both tabs and only in an editable draft', async () => {
+    for (const section of ['pools', 'links'] as const) {
+      const w = funding(section)
+      await flushPromises()
+      expect(w.find('[data-test=funding-takeover]').exists()).toBe(false)
+      await w.get('[data-test=takeover-open-card]').trigger('click')
+      expect(w.find('[data-test=funding-takeover]').exists()).toBe(true)
+      await w.get('[data-test=takeover-close]').trigger('click')
+      expect(w.find('[data-test=funding-takeover]').exists()).toBe(false)
+      await w.setProps({ editable: false })
+      expect(w.find('[data-test=takeover-open-card]').exists()).toBe(false)
+    }
+  })
+
   it('chooses the fund anchor from the source table and sends the prior period adjustment in cents', async () => {
     const w = funding('pools')
     await flushPromises()

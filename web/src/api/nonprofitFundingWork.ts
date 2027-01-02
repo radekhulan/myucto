@@ -52,6 +52,8 @@ export interface FundingWorkGroup {
  net_cents: number; dimension_cents: number; claimed_cents: number; action_cents: number; origin: 'dimension' | 'manual'; later_cents: number; unresolved_cents: number
  exception: FundingManualAmount | null; reasons: Partial<Record<FundingReasonCode, number>> | []; overlap_sources: Array<{ id: number; title: string }>
  lines: Array<{ line_id: number; entry_id: number }>
+ /** Čerpání nákladu v potvrzeném J6, jen když se součet zdroje liší; 0 = v posouzení není. */
+ assessed_cents?: number
 }
 interface FundingWorkLink {
  id: number; source_id: number; line_id: number | null; linked_line_id: number; entry_id: number; account_id: number; account_code: string | null
@@ -59,14 +61,23 @@ interface FundingWorkLink {
  review_reason: string | null; document_no: string | null; line: FundingWorkLine | null; relink_candidates?: FundingWorkLine[]; confirmed_source_key?: string | null
 }
 export type FundingWorkIncome = FundingWorkLink
-export interface FundingWorkAllocation extends FundingWorkLink { line_amount_cents: number; note: string | null; payment_state?: 'paid' | 'partial' | 'unpaid' | null }
+export interface FundingWorkAllocation extends FundingWorkLink { line_amount_cents: number; note: string | null; payment_state?: 'paid' | 'partial' | 'unpaid' | null; assessed_cents?: number }
 export interface FundingWorkHistory { id: number; income_id: number | null; allocation_id: number | null; action: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null; reason: string | null; created_at: string; actor: string | null }
 export interface FundingWorkOverview { period: FundingWorkPeriod; editable: boolean; totals_batch?: number; sources: Array<FundingWorkSource & { totals: FundingWorkTotals; costs_pending?: boolean }> }
 export interface FundingWorkSourceTotals { period_id: number; sources: Array<{ id: number; row_version: number; totals: FundingWorkTotals }> }
 export interface FundingWorkDetail {
  period: FundingWorkPeriod; editable: boolean; source: FundingWorkSource; totals: FundingWorkTotals
  incomes: FundingWorkIncome[]; allocations: FundingWorkAllocation[]; allocations_page: number; allocations_more: boolean
- costs_pending?: boolean; groups?: FundingWorkGroup[]; groups_more?: boolean; history: FundingWorkHistory[]
+ costs_pending?: boolean; assessed_pending?: boolean; groups?: FundingWorkGroup[]; groups_more?: boolean; history: FundingWorkHistory[]
+ /** Čerpání zdroje v posledním potvrzeném posouzení J6; `cents` null = posouzení nejde ověřit, `exact` false = částky nákladů porovnat nešlo, sedí součet. */
+ assessed?: { state: 'same' | 'different' | 'outdated'; cents: number | null; expected_cents: number; exact?: boolean; extra?: FundingAssessedExtra } | null
+}
+/** Náklady, které potvrzené posouzení ze zdroje čerpá a v Grantech u něj nejsou; `rows` jen prvních 50. */
+export interface FundingAssessedExtra { count: number; cents: number; rows: Array<{ line_id: number; date: string; document_no: string | null; account_code: string; description: string | null; cents: number }> }
+/** Údaje průběžného zdroje pro formulář potvrzeného zdroje. */
+export interface FundingWorkPrefill {
+ id: number; kind: FundingKind; title: string; contract_ref: string | null; provider_id: number; provider_label: string; budget_cents: number; valid_from: string; valid_to: string
+ account_prefixes: string[]; income_line_ids: number[]; account_codes: string[]; activity_kind_ids: number[]
 }
 export interface FundingWorkChoices {
  providers: Array<{ id: number; label: string }>; providers_more: boolean; activities: Array<{ id: number; label: string }>
@@ -101,6 +112,7 @@ export const fundingWorkApi = {
  costCandidates: (supplier: number, period: number, source: number, search: string, page: number, after?: string) => api.get<FundingWorkCandidates>(`${base(period)}/sources/${source}/cost-candidates`, { ...options(supplier), params: { search, page, ...(after ? { after } : {}) } }).then(r => r.data),
  /** `costs = false` náklady z dimenzí nepočítá, detail je hned a částky jsou null. */
  detail: (supplier: number, period: number, source: number, page = 1, costs = true) => api.get<FundingWorkDetail>(`${base(period)}/sources/${source}`, { ...options(supplier), params: { page, ...(costs ? {} : { costs: 0 }) } }).then(r => r.data),
+ prefill: (supplier: number, period: number, source: number) => api.get<FundingWorkPrefill>(`${base(period)}/sources/${source}/confirmed-prefill`, options(supplier)).then(r => r.data),
  documentList: (supplier: number, period: number, source: number) => downloadApiFile(`${base(period)}/sources/${source}/document-list`, 'soupiska-dokladu.xlsx', options(supplier).headers),
  startPackage: (supplier: number, period: number, source: number, body: PackageOptions) => api.post<PackageStarted>(`${base(period)}/sources/${source}/document-package/start`, body, options(supplier)).then(r => r.data),
  create: (supplier: number, period: number, body: FundingWorkSourceInput) => api.post<FundingWorkDetail>(`${base(period)}/sources`, body, options(supplier)).then(r => r.data),

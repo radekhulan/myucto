@@ -277,4 +277,80 @@ describe('Funding work panel (#403)', () => {
   await w.get('[data-action="allocations-next"]').trigger('click'); await flushPromises()
   expect(api.detail).toHaveBeenLastCalledWith(5, 11, 7, 2, false)
  })
+ it.each(['same', 'different', 'outdated'] as const)('shows the amount taken over into J6: %s', async state => {
+  api.overview.mockResolvedValue(overview([{ ...source, totals }]))
+  api.detail.mockResolvedValue({ ...detail([]), assessed: { state, cents: state === 'outdated' ? null : 123400, expected_cents: 567800 } })
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  const row = w.get('[data-section="assessed"]')
+  expect(row.attributes('data-state')).toBe(state)
+  expect(row.text().replace(/\s/g, ' ').includes('1 234,00')).toBe(state !== 'outdated')
+  expect(row.text().replace(/\s/g, ' ').includes('5 678,00')).toBe(state === 'different')
+ })
+
+ it('shows at each cost how the confirmed assessment differs and which costs it has on top', async () => {
+  const flat = (value: string) => value.replace(/\s/g, ' ')
+  const extra = { count: 1, cents: 60000, rows: [{ line_id: 80, date: '2026-03-04', document_no: 'PF-9', account_code: '518', description: 'Synthetic cost', cents: 60000 }] }
+  const rows = [{ ...removed, id: 3, assessed_cents: 0 }, { ...removed, id: 4, assessed_cents: removed.amount_cents }, { ...removed, id: 5, assessed_cents: 12300 }, { ...removed, id: 6, amount_cents: -3000, assessed_cents: 0 }]
+  api.overview.mockResolvedValue(overview([{ ...source, totals }]))
+  api.detail.mockResolvedValue({ ...detail(rows), assessed: { state: 'different', cents: 123400, expected_cents: 567800, extra } })
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.get('[data-allocation="3"] [data-note="assessed"]').text()).toBe(cs.nonprofitFunding.work.assessedCostNone)
+  expect(w.find('[data-allocation="4"] [data-note="assessed"]').exists()).toBe(false)
+  expect(flat(w.get('[data-allocation="5"] [data-note="assessed"]').text())).toContain('123,00')
+  expect(w.find('[data-allocation="6"] [data-note="assessed"]').exists()).toBe(false)
+  expect(flat(w.get('[data-section="assessed-extra"]').text())).toContain('PF-9 · 518 · Synthetic cost · 600,00')
+ })
+
+ it.each([[true, 'assessed_same'], [false, 'assessed_total']] as const)('claims only the total when the costs could not be compared (exact %s)', async (exact, key) => {
+  api.overview.mockResolvedValue(overview([{ ...source, totals }]))
+  api.detail.mockResolvedValue({ ...detail([]), assessed: { state: 'same', cents: 123400, expected_cents: 123400, exact } })
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.get('[data-section="assessed"]').text()).toContain(cs.nonprofitFunding.work[key])
+ })
+ it('says that the same total is split across other costs', async () => {
+  api.overview.mockResolvedValue(overview([{ ...source, totals }]))
+  api.detail.mockResolvedValue({ ...detail([]), assessed: { state: 'different', cents: 123400, expected_cents: 123400, extra: { count: 0, cents: 0, rows: [] } } })
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.get('[data-section="assessed"]').text()).toContain(cs.nonprofitFunding.work.assessed_composition)
+ })
+
+ it('adds the comparison of a linked source without waiting for it and offers a retry', async () => {
+  api.overview.mockResolvedValue(overview([{ ...source, totals }]))
+  const quick = { ...detail([]), assessed: null, assessed_pending: true }
+  api.detail.mockResolvedValueOnce(quick).mockRejectedValueOnce(new Error('Synthetic failure')).mockResolvedValueOnce({ ...detail([]), assessed: { state: 'same', cents: 123400, expected_cents: 123400, exact: true } })
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.get('[data-section="assessed-pending"]').text()).toContain(cs.nonprofitFunding.work.assessedFailed)
+  await w.get('[data-action="retry-assessed"]').trigger('click'); await flushPromises()
+  expect(w.find('[data-section="assessed-pending"]').exists()).toBe(false)
+  expect(w.get('[data-section="assessed"]').text()).toContain(cs.nonprofitFunding.work.assessed_same)
+  expect(api.detail.mock.calls.map(call => call[4])).toEqual([false, undefined, undefined])
+ })
+
+ it('offers a retry when paging fails while the comparison is still loading', async () => {
+  api.overview.mockResolvedValue(overview([{ ...source, totals }]))
+  const quick = { ...detail([]), allocations_page: 1, allocations_more: true, assessed: null, assessed_pending: true }
+  api.detail.mockResolvedValueOnce(quick).mockReturnValueOnce(new Promise(() => {})).mockRejectedValueOnce(new Error('Synthetic failure')).mockResolvedValueOnce({ ...quick, assessed_pending: false })
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.find('[data-action="retry-assessed"]').exists()).toBe(false)
+  await w.get('[data-action="allocations-next"]').trigger('click'); await flushPromises()
+  await w.get('[data-action="retry-assessed"]').trigger('click'); await flushPromises()
+  expect(api.detail.mock.calls.map(call => [call[3], call[4]])).toEqual([[1, false], [1, undefined], [2, false], [1, undefined]])
+  expect(w.find('[data-section="assessed-pending"]').exists()).toBe(false)
+  // Po nepovedené stránce 2 se zkusí znovu ona, ne stránka 3.
+  await w.get('[data-action="allocations-next"]').trigger('click'); await flushPromises()
+  expect(api.detail.mock.calls.at(-1)!.slice(3)).toEqual([2, false])
+ })
+
+ it('does not mention J6 for a source without an assessment', async () => {
+  api.overview.mockResolvedValue(overview([{ ...source, totals }]))
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.find('[data-section="assessed"]').exists()).toBe(false)
+ })
 })

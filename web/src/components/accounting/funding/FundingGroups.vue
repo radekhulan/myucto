@@ -4,7 +4,7 @@ import { RouterLink } from 'vue-router'
 import { btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import { formatDate } from '@/composables/useFormat'
 import type { FundingWorkGroup } from '@/api/nonprofitFundingWork'
-import { groupDocument, groupLink, groupReasons, useFundingMoney } from './fundingDimensions'
+import { groupDocument, groupLink, groupReasons, useAssessedNote, useFundingMoney } from './fundingDimensions'
 import { loudBadge, quietBadge } from '../membership/membershipFormat'
 
 /** Náklady zdroje z dimenzí po dokladu a účtu; stejná tabulka a karty jako u přiřazených nákladů. */
@@ -12,6 +12,7 @@ defineProps<{ groups: FundingWorkGroup[]; editable: boolean; busy: boolean }>()
 const emit = defineEmits<{ amount: [group: FundingWorkGroup]; remove: [group: FundingWorkGroup]; source: [id: number] }>()
 const { t } = useI18n()
 const money = useFundingMoney()
+const assessedNote = useAssessedNote()
 const th = 'whitespace-nowrap px-4 py-2 text-left font-medium'
 const thRight = 'whitespace-nowrap px-4 py-2 text-right font-medium'
 
@@ -50,6 +51,7 @@ function actions(group: FundingWorkGroup) {
       <td class="min-w-[16rem] px-4 py-2.5">
        <span v-if="g.entry?.description" class="block break-words">{{ g.entry.description }}</span>
        <span v-if="g.exception?.reason" class="block text-xs text-neutral-500">{{ g.exception.reason }}</span>
+       <span v-if="assessedNote(g.assessed_cents, g.claimed_cents)" class="block text-xs text-neutral-600" data-note="assessed">{{ assessedNote(g.assessed_cents, g.claimed_cents) }}</span>
        <span v-for="r in groupReasons(g)" :key="r.code" class="block text-xs" :class="r.info ? 'text-neutral-500' : 'text-warning-700'" :data-reason="r.code">
         <template v-if="r.code === 'overclaimed' && g.overlap_sources.length">{{ t('nonprofitFunding.dim.overlap', { amount: money(r.cents) }) }} <template v-for="(s, i) in g.overlap_sources" :key="s.id"><template v-if="i">, </template><button type="button" class="font-medium underline hover:no-underline" :disabled="busy" data-action="open-overlap" @click="emit('source', s.id)">{{ s.title }}</button></template></template>
         <template v-else>{{ t(`nonprofitFunding.dim.${r.info ? 'info' : 'reason'}_${r.code}`, { amount: money(r.cents) }) }}<template v-if="r.code === 'unresolved_correction' && r.cents"> {{ t('nonprofitFunding.dim.unresolvedAmount', { amount: money(r.cents) }) }}</template></template>
@@ -70,6 +72,7 @@ function actions(group: FundingWorkGroup) {
     <p v-if="g.entry?.description" class="break-words">{{ g.entry.description }}</p>
     <dl class="space-y-0.5"><div v-for="[key, cents] in ([['funded', g.claimed_cents], ['net', g.net_cents], ['action', g.action_cents]] as const)" :key="key" class="flex justify-between gap-2"><dt class="text-neutral-500">{{ t(`nonprofitFunding.dim.${key}`) }}</dt><dd class="font-mono tabular-nums" :class="key === 'funded' ? 'font-medium' : 'text-neutral-600'">{{ money(cents) }}</dd></div></dl>
     <p v-if="g.origin === 'manual'" class="text-xs text-neutral-500">{{ t('nonprofitFunding.dim.manualNote', { amount: money(g.dimension_cents) }) }}<template v-if="g.exception?.reason"> · {{ g.exception.reason }}</template></p>
+    <p v-if="assessedNote(g.assessed_cents, g.claimed_cents)" class="text-xs text-neutral-600" data-note="assessed">{{ assessedNote(g.assessed_cents, g.claimed_cents) }}</p>
     <p v-for="r in groupReasons(g)" :key="r.code" class="text-xs" :class="r.info ? 'text-neutral-500' : 'text-warning-700'">
      <template v-if="r.code === 'overclaimed' && g.overlap_sources.length">{{ t('nonprofitFunding.dim.overlap', { amount: money(r.cents) }) }} <template v-for="(s, i) in g.overlap_sources" :key="s.id"><template v-if="i">, </template><button type="button" class="font-medium underline" :disabled="busy" @click="emit('source', s.id)">{{ s.title }}</button></template></template>
      <template v-else>{{ t(`nonprofitFunding.dim.${r.info ? 'info' : 'reason'}_${r.code}`, { amount: money(r.cents) }) }}<template v-if="r.code === 'unresolved_correction' && r.cents"> {{ t('nonprofitFunding.dim.unresolvedAmount', { amount: money(r.cents) }) }}</template></template>

@@ -10,14 +10,16 @@ use MyInvoice\Repository\Nonprofit\FundingRepository;
 use MyInvoice\Service\Accounting\AccountingPeriodStatus;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Nonprofit\Funding\FundingAssessmentEvidence;
 use MyInvoice\Service\Nonprofit\Funding\FundingService;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Support\Sql\PurchaseSettledExpr;
 use PDO;
 
 /**
  * Pracovní evidence čerpání dotací a účelových darů (#403): průběžné přiřazení výnosových
  * a nákladových řádků deníku ke zdroji. Je to pracovní podklad vedle potvrzených zdrojů
- * a J6 ({@see FundingService}); daňový výpočet z něj nečte.
+ * a J6 ({@see FundingService}). Daňový výpočet z něj nečte; do konceptu J6 ho na pokyn účetní převezme J6FundingTakeover.
  *
  * Vazba na řádek účetnictví neblokuje. Přeúčtování řádek smaže (vazba ztratí line_id),
  * storno označí zápis `reversed_by`, dobropis přijaté faktury přibude; vše se při čtení ukáže
@@ -58,7 +60,9 @@ final class FundingWorkService
         private readonly ActivityLogger $activity,
         // Čerpání nákladů v potvrzeném J6 jen jako upozornění (rozhodnutí uživatele 23. 11.).
         private readonly FundingService $confirmedUse,
+        private readonly FundingAssessmentEvidence $assessments,
         private readonly JournalEntryRepository $journal,
+        private readonly FundingWorkCosts $costs,
     ) {}
 
     // ---------------------------------------------------------------- čtení
@@ -112,6 +116,7 @@ final class FundingWorkService
     /**
      * Detail zdroje: souhrn, výnosy, stránka přiřazených nákladů se stavem, nabídka k opětovnému navázání a historie. Bez `$costs`
      * se náklady z dimenzí nepočítají (`costs_pending`, částky null), nastavení zdroje tak jde otevřít a uložit vždy.
+     * Srovnání s posouzením J6 v něm také není; `assessed_pending` říká, že u zdroje s vazbami má smysl si o něj říct.
      */
     public function detail(int $supplier, int $period, int $sourceId, int $page = 1, bool $costs = true): array
     {
@@ -141,21 +146,67 @@ final class FundingWorkService
                 'after' => $r['after_json'] === null ? null : json_decode($r['after_json'], true),
                 'reason' => $r['reason'], 'created_at' => $r['created_at'], 'actor' => $r['actor_name'],
             ], $history->fetchAll(PDO::FETCH_ASSOC));
+            $groups = $dimension === null || $groups === [] ? [] : $this->withOverlaps($supplier, $sourceId, $this->withEntries($supplier, $dimension->page($sourceId, $groups)));
+            $pending = $dimension === null && array_key_exists('dimension', $totals);
+            // Vazby posouzení se čtou s ověřením celé revize (kolem 1 ms na vazbu), rychlé otevření na ně nečeká.
+            $assessed = !$costs ? null : $this->assessed($supplier, $periodRow, $source, $dimension, $index, $incomes, $totals);
+            if (isset($assessed['costs'])) {
+                foreach ($groups as &$group) $group['assessed_cents'] = $assessed['costs'][$group['key']] ?? 0;
+                foreach ($allocations as &$allocation) $allocation['assessed_cents'] = $assessed['costs']['allocation:' . $allocation['id']] ?? 0;
+                unset($group, $allocation, $assessed['costs']);
+            }
             return [
                 'period' => $periodRow,
                 'editable' => !AccountingPeriodStatus::isClosed($periodRow['status']) && $source['status'] === 'active',
                 'source' => $source,
                 'totals' => $totals,
-                'costs_pending' => $dimension === null && array_key_exists('dimension', $totals),
+                'costs_pending' => $pending,
+                'assessed_pending' => !$costs && !$pending && $incomes !== [] && $this->assessments->confirmed($supplier, $period),
                 'incomes' => $incomes,
                 'allocations' => $allocations,
                 'allocations_page' => max(1, $page),
                 'allocations_more' => $more,
-                'groups' => $dimension === null || $groups === [] ? [] : $this->withOverlaps($supplier, $sourceId, $this->withEntries($supplier, $dimension->page($sourceId, $groups))),
+                'groups' => $groups,
                 'groups_more' => count($index) > max(1, $page) * FundingClaims::PAGE,
                 'history' => $rows,
+                'assessed' => $assessed,
             ];
         });
+    }
+
+    /** Údaje aktivního zdroje pro formulář potvrzeného zdroje; nic nezapisuje. @return array<string,mixed> */
+    public function prefill(int $supplier, int $period, int $sourceId): array
+    {
+        return ReadOnlySnapshot::run($this->db->pdo(), function () use ($supplier, $period, $sourceId): array {
+            $periodRow = $this->period($supplier, $period, false);
+            $source = $this->source($supplier, $period, $sourceId, false);
+            if ($source['status'] !== 'active') throw new FundingWorkException('funding_work_not_found', 'Zdroj je zrušený.', 404);
+            return $this->costs->prefill($supplier, $periodRow, $source, $this->dimension($supplier, $periodRow, [$source]));
+        });
+    }
+
+    /**
+     * Kolik ze zdroje čerpá poslední potvrzené posouzení J6 období a jestli to sedí s dnešní uznatelnou dotací, nejvýš přijatou
+     * (u zdroje jen s vazbami s vazbami v pořádku). Liší-li se součet nebo složení, přidá částky posouzení po nákladech
+     * a náklady navíc. Evidenci nemění.
+     *
+     * @param array<string,mixed> $source @param list<string> $index @param list<array<string,mixed>> $incomes @param array<string,mixed> $totals
+     * @return ?array{state:'same'|'different'|'outdated',cents:?int,expected_cents:int,exact?:bool,costs?:array<string,int>,extra?:array<string,mixed>} null = zdroj v potvrzeném posouzení není
+     */
+    private function assessed(int $supplier, array $period, array $source, ?FundingDimensionClaims $dimension, array $index, array $incomes, array $totals): ?array
+    {
+        $expected = max(0, min($totals['received_cents'], ($totals['dimension'] ?? $totals['eligible'] ?? [])['eligible_cents'] ?? $totals['documented_cents']));
+        try {
+            $used = $this->assessments->drawdown($supplier, $period['id'], array_map(static fn(array $income): string => 'line:' . $income['linked_line_id'], $incomes));
+        } catch (NonprofitTaxAssessmentException) {
+            // Posouzení, které nejde přečíst nebo ověřit, aktuální není; důvod ukáže J6.
+            return ['state' => 'outdated', 'cents' => null, 'expected_cents' => $expected];
+        }
+        if ($used === null) return null;
+        $result = ['cents' => $used['cents'], 'expected_cents' => $expected];
+        if (!$used['current']) return ['state' => 'outdated'] + $result;
+        $found = $this->costs->compare($supplier, $period, $source['id'], $dimension, $index, $used['costs'], $expected, ($totals['dimension'] ?? $totals['eligible'] ?? [])['items'] ?? []);
+        return $found['same'] ? ['state' => 'same'] + $result + ['exact' => $found['exact']] : ['state' => 'different'] + $result + ['costs' => $found['costs'], 'extra' => $found['extra']];
     }
 
     /** Ke skupinám první zápis dokladu v období: číslo, popis a zdroj pro odkaz. @param list<array<string,mixed>> $groups @return list<array<string,mixed>> */

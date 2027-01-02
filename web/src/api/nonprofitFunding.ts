@@ -19,6 +19,8 @@ export interface FundingChoices {
  period: AccountingPeriod; assessment_current: boolean; providers: Array<{ id: number; label: string }>; providers_more: boolean
  activities: Array<{ id: number; label: string }>; accounts: Array<{ code: string; label: string }>
  sources: Array<{ anchor: string; members: string[]; kind: FundingKind; date: string; account_code: string; amount_cents: number; evidence: string }>
+ /** Nabídka zdrojů je zkrácená. */
+ sources_more?: boolean
 }
 export interface FundingPreview { source_key: string; policy: FundingPolicy; input_hash: string; expected_revision: number; report: FundingAmounts; financial_authorization: false }
 export interface FundingConfirmation { source_key: string; policy: FundingPolicy; input_hash: string; expected_revision: number; reason: string; idempotency_key: string }

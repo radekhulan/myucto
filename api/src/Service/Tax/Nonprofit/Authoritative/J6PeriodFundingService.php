@@ -338,7 +338,7 @@ final readonly class J6PeriodFundingService
     }
 
     /** Doklady řádků, o kterých odpověď mluví. @return array<string,array{document_no:?string, description:?string}> */
-    private function entries(int $supplierId, array $items): array
+    public function entries(int $supplierId, array $items): array
     {
         $ids = [];
         foreach ($items as $item) {
@@ -656,7 +656,7 @@ final readonly class J6PeriodFundingService
      * @param list<string> $costs
      * @return array<string,list<string>> náklad => řádky výnosu
      */
-    private function releases(J6DraftContext $context, array $draft, array $costs): array
+    public function releases(J6DraftContext $context, array $draft, array $costs): array
     {
         $lines = array_map(static fn (string $cost): int => (int) substr($cost, 5), $costs);
         $entries = J6InBatch::fetchAll($this->db->pdo(), 'SELECT entry_id FROM nonprofit_capital_events WHERE supplier_id=? AND cost_line_id IN ({in})',
@@ -812,7 +812,7 @@ final readonly class J6PeriodFundingService
     }
 
     /** @return array<string,array{payload:array, origin:?int, members:list<string>}> */
-    private function draftPools(J6DraftContext $context): array
+    public function draftPools(J6DraftContext $context): array
     {
         $out = [];
         $after = null;
@@ -829,7 +829,7 @@ final readonly class J6PeriodFundingService
     }
 
     /** @return array<string,array{payload:array, origin:?int, record_hash:string}> */
-    private function draftLinks(J6DraftContext $context): array
+    public function draftLinks(J6DraftContext $context): array
     {
         $out = [];
         $after = null;

@@ -79,7 +79,14 @@ final class J6DraftElectionRowsQueryGuardTest extends TestCase
         }
         foreach ($sites as &$files) sort($files);
         unset($files);
-        self::assertSame(['new J6DraftElectionRows(' => ['J6ReceiptCandidates.php'], '->rowsByLine(' => ['J6DraftElectionRows.php', 'J6GroupTemplateCheck.php', 'J6PeriodFundingService.php', 'J6PeriodRecordService.php', 'J6ReceiptCandidates.php']], $sites);
+        self::assertSame(['new J6DraftElectionRows(' => ['J6ReceiptCandidates.php'], '->rowsByLine(' => ['J6DraftElectionRows.php', 'J6FundingTakeover.php', 'J6GroupTemplateCheck.php', 'J6PeriodFundingService.php', 'J6PeriodRecordService.php', 'J6ReceiptCandidates.php']], $sites);
+
+        // Převzetí čerpání ověří podklady před výpočtem plánu v náhledu i pod zámkem v zápisu.
+        foreach (['plan', 'write'] as $method) {
+            $code = $this->method(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6FundingTakeover::class, $method);
+            self::assertMatchesRegularExpression('/->staleness->assertCurrent\(\$draft\);.*->computed\(/s', $code, $method);
+            self::assertSame(1, substr_count($code, '->computed('), $method);
+        }
 
         $missing = 'if (count($found) !== count($lines)) $this->staleness->assertCurrent($draft);';
         // Výpis zaniklých ověří podklady jednou za průchod: další stránky nesou ověření v lhůtě, neplatné se zahodí před podmínkou.

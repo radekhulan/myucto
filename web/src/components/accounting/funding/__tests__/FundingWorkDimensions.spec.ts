@@ -517,6 +517,17 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(w.find('[data-section="costs-error"]').exists()).toBe(false)
  })
 
+ it('a comparison loaded again after a failed load also confirms the current state', async () => {
+  const w = await opened([group()]), never = new Promise<FundingWorkDetail>(() => {})
+  api.detail.mockResolvedValueOnce(detail([group()], { assessed_pending: true })).mockReturnValueOnce(never); await reloaded(w)
+  await editing(w)
+  api.preview.mockRejectedValue(failure('funding_work_version_conflict')); api.detail.mockReset(); api.detail.mockRejectedValueOnce(failure('synthetic_network')).mockResolvedValue(detail())
+  await click(w, 'save')
+  expect(w.get('[data-section="work-error"]').text()).toBe(cs.nonprofitFunding.work.staleNotLoaded)
+  await click(w, 'retry-assessed')
+  expect(w.get('[data-section="work-error"]').text()).toBe(cs.nonprofitFunding.work.stale)
+ })
+
  it('an overtaken load does not report running costs as failed', async () => {
   const w = mounted(); await flushPromises()
   const late = deferred<FundingWorkDetail>()

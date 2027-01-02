@@ -60,6 +60,34 @@ final readonly class FundingAssessmentEvidence
         return $row === null ? null : $this->receipt($supplier, $row, $lock);
     }
 
+    /** Má období potvrzené posouzení? Jen stav, čerpání čte {@see drawdown()}. */
+    public function confirmed(int $supplier, int $period): bool
+    {
+        return $this->legacy->latestStatus($supplier, $period) === 'confirmed';
+    }
+
+    /**
+     * Kolik z výnosů čerpá poslední revize období, je-li potvrzená. Vazby v posouzení stojí na jednom z výnosů zdroje.
+     *
+     * @param list<string> $incomes
+     * @return ?array{cents:int,current:bool,costs:array<int,int>} řádek nákladu => čerpáno; null = potvrzené posouzení není, nebo z výnosů nečerpá
+     */
+    public function drawdown(int $supplier, int $period, array $incomes): ?array
+    {
+        $row = $incomes === [] ? null : $this->legacy->latest($supplier, $period);
+        if ($row === null || $row['status'] !== 'confirmed') return null;
+        // Kotvou fondu výnosů může být i výnos, který v Grantech přiřazený není.
+        $known = array_fill_keys($incomes, true);
+        foreach ($this->projection->usage($row, $incomes) as $pool) if (array_intersect($pool['members'], $incomes) !== []) $known[$pool['anchor']] = true;
+        $costs = [];
+        foreach ($this->projection->links($row, array_keys($known), []) as $link) if (isset($known[$link['source_id']])) {
+            $line = (int) substr($link['cost_id'], 5);
+            $costs[$line] = ($costs[$line] ?? 0) + $link['amount_cents'];
+        }
+        $cents = array_sum($costs);
+        return $cents === 0 ? null : ['cents' => $cents, 'costs' => $costs, 'current' => $this->receipt($supplier, $row, false)['current']];
+    }
+
     /**
      * Omezená projekce potvrzeného posouzení pro vybrané zdroje (J6FundingProjection, legacy i stránkované).
      *

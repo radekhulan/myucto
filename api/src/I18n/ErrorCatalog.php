@@ -734,6 +734,8 @@ final class ErrorCatalog
         'Řádek v podkladech konceptu není. Načtěte podklady znovu.' => 'The line is not in the draft sources. Reload the sources.',
         'Nejdřív uložte k období to, na čem záznam stojí.' => 'First save for the period what this record is based on.',
         'Některý řádek fondu už je v konceptu v jiném fondu. Nejdřív ho z něj odeberte.' => 'A line of this pool already belongs to another pool in the draft. Remove it from that pool first.',
+        'Čerpání, účetnictví nebo koncept se od náhledu změnily. Zkontrolujte nový náhled převzetí.' => 'The drawdown, the accounting or the draft has changed since the preview. Review the new takeover preview.',
+        'U každé vazby, která je v konceptu vyšší nebo v čerpání už není, zvolte Ponechat, nebo Použít čerpání.' => 'For every link that is higher in the draft or no longer in the drawdown, choose Keep or Use drawdown.',
         'Koncept má na tomto místě vlastní ruční záznam. Potvrďte jeho nahrazení.' => 'The draft has its own manual record here. Confirm that it should be replaced.',
         'Koncept nepoužívá všechny fondy a vazby uložené k období, nebo se jejich seznam změnil. Projděte ho v náhledu a odsouhlaste.' => 'The draft does not use all funding pools and links saved for the period, or their list has changed. Review it in the preview and accept it.',
         'Uveďte důvod zrušení, nejvýše 500 znaků.' => 'Enter a reason for the cancellation, up to 500 characters.',

@@ -133,6 +133,18 @@ final readonly class J6FundingProjection
     }
 
     /**
+     * Použití fondů příjmů, ke kterým patří vybrané řádky. Řádky výsledku nečte, jejich ověření je z celé revize nejdražší.
+     *
+     * @param list<string> $sources
+     * @return list<array>
+     */
+    public function usage(array $revision, array $sources): array
+    {
+        $set = array_fill_keys($sources, true);
+        return $this->usageOf($this->open($revision), $set, $set);
+    }
+
+    /**
      * Deklarované fondy nákladů, které obsahují vybrané nákladové řádky.
      *
      * @param list<string> $costs

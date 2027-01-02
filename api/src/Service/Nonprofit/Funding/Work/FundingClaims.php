@@ -184,7 +184,7 @@ final class FundingClaims
             LEFT JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
             LEFT JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
             LEFT JOIN dimension_types t ON t.supplier_id = x.supplier_id AND t.system_key = 'activity_kind'
-            LEFT JOIN journal_entry_line_dimensions d ON d.line_id = l.id AND d.dimension_type_id = t.id
+            LEFT JOIN journal_entry_line_dimensions d FORCE INDEX (PRIMARY) ON d.line_id = l.id AND d.dimension_type_id = t.id
             $used
             WHERE x.supplier_id = ? AND x.status = 'active' AND x.source_id IN ($marks)";
     }
@@ -277,6 +277,20 @@ final class FundingClaims
             foreach (array_diff(array_keys($sources), $fromDimensions) as $id) yield from $this->linkClaims($supplier, $period, $id);
             if ($dimension !== null) yield from $dimension->claims($fromDimensions);
         })()];
+    }
+
+    /** Nákladové nároky jednoho zdroje ve tvaru {@see self::handover()}, bez hlavičky. @param array<string,mixed> $source @return \Generator<int,array<string,mixed>> */
+    public function costs(int $supplier, array $period, array $source, ?FundingDimensionClaims $dimension): \Generator
+    {
+        return $dimension !== null && FundingWorkSources::fromDimensions($source) ? $dimension->claims([$source['id']]) : $this->linkClaims($supplier, $period, $source['id']);
+    }
+
+    /** Všechny nákladové vazby zdroje jedním dotazem. @return list<array{id:int,line_id:?int,cents:int,review:bool}> */
+    public function linkAmounts(int $supplier, int $source): array
+    {
+        $q = $this->db->pdo()->prepare('SELECT z.id, z.line_id, z.amount_cents, z.review_reason FROM (' . self::linksSql('cost', 1) . ') z');
+        $q->execute(self::linksParams('cost', $supplier, [$source]));
+        return array_map(static fn(array $r): array => ['id' => (int) $r['id'], 'line_id' => $r['line_id'] === null ? null : (int) $r['line_id'], 'cents' => (int) $r['amount_cents'], 'review' => $r['review_reason'] !== null], $q->fetchAll(PDO::FETCH_ASSOC));
     }
 
     /** Vazby zdroje ve tvaru nároku {@see FundingDimensionClaims::page()}, se stejným klíčem dokladu jako zdroje z dimenzí. */

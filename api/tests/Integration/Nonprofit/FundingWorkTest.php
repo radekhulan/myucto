@@ -15,6 +15,7 @@ use MyInvoice\Security\RoutePermissionMap;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Nonprofit\Funding\FundingService;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkException;
+use MyInvoice\Service\Nonprofit\Funding\Work\FundingClaims;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkLedger;
 use MyInvoice\Service\Nonprofit\Funding\Work\FundingWorkService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentService;
@@ -437,6 +438,20 @@ final class FundingWorkTest extends TestCase
         $entry = (int) $this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id = ' . $noteLine)->fetchColumn();
         $this->pdo->prepare('UPDATE journal_entries SET reversed_by = ? WHERE id = ?')->execute([(int) $this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id = ' . $line)->fetchColumn(), $entry]);
         self::assertSame(0, $count(), 'Stornovaný dobropis.');
+    }
+
+    /** Druh činnosti se připojuje podle řádku; podle typu dimenze by se pro každou vazbu prošly všechny řádky s činností. */
+    public function testActivityIsReadByLineNotByDimensionType(): void
+    {
+        $q = $this->pdo->prepare('EXPLAIN SELECT ' . FundingWorkLedger::LINE_COLUMNS . ' FROM journal_entry_lines l ' . FundingWorkLedger::LINE_JOINS . ' WHERE l.supplier_id = ?');
+        $q->execute([$this->supplier]);
+        $plan = array_values(array_filter($q->fetchAll(PDO::FETCH_ASSOC), static fn(array $r): bool => $r['table'] === 'd'));
+        self::assertSame([['PRIMARY', 'PRIMARY']], array_map(static fn(array $r): array => [$r['possible_keys'], $r['key']], $plan), json_encode($plan));
+        // Ostatní čtení mají vlastní spojení a plán závisí na statistikách databáze, znění dotazu ne.
+        foreach ([FundingWorkLedger::class => 3, FundingClaims::class => 1] as $class => $count) {
+            $code = (string) file_get_contents((string) (new \ReflectionClass($class))->getFileName());
+            self::assertSame([$count, $count], [substr_count($code, 'LEFT JOIN journal_entry_line_dimensions d '), substr_count($code, 'LEFT JOIN journal_entry_line_dimensions d FORCE INDEX (PRIMARY)')], $class);
+        }
     }
 
     /** Dobropisy se hledají od faktury přes idx_pi_parent, ne průchodem deníku pro každou vazbu. */

@@ -11,6 +11,7 @@ import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput, formLabel, formTextarea } from '@/components/ui/formStyles'
 import { useToast } from '@/composables/useToast'
 import { centsText, parseCents } from '@/utils/nonprofitTaxDraft'
+import J6FundingTakeoverCard from './J6FundingTakeoverCard.vue'
 import J6PeriodFundingMissing from './J6PeriodFundingMissing.vue'
 import J6PeriodFundingStep from './J6PeriodFundingStep.vue'
 import J6SourceTable from './J6SourceTable.vue'
@@ -47,6 +48,8 @@ const links = ref<J6LinkRow[]>([])
 const states = ref<Record<string, J6PeriodState>>({})
 const step = ref<{ key: string; mode: 'save' | 'apply' } | null>(null)
 const missingToken = ref(0)
+/** Rozbalená karta převzetí průběžného čerpání z Grantů. */
+const takingOver = ref(false)
 /** PHP prázdnou mapu posílá jako []. */
 const stateMap = (map: Record<string, J6PeriodState> | [] | undefined): Record<string, J6PeriodState> => !map || Array.isArray(map) ? {} : map
 const stateOf = (key: string): J6PeriodState => states.value[key] ?? 'none'
@@ -361,6 +364,12 @@ onMounted(() => { void load(null) })
     <template v-else>
     <J6PeriodFundingMissing :supplier-id="supplierId" :period-id="periodId" :draft="draft" :editable="editable" :busy="busy" :reload-token="missingToken"
       @changed="value => emit('changed', value)" @done="load(cursor); emit('stored')" @failed="(value: unknown) => emit('failed', value)" @busy="value => emit('busy', value)" />
+    <!-- Zapsaná revize, volby i zdroje platí jen pro jeden koncept, jiný dostane novou kartu. -->
+    <J6FundingTakeoverCard v-if="takingOver" :key="`${supplierId}-${periodId}-${draft.id}`" :supplier-id="supplierId" :period-id="periodId" :draft="draft" :editable="editable" :busy="busy"
+      @changed="value => emit('changed', value)" @failed="(value: unknown) => emit('failed', value)" @busy="value => emit('busy', value)" @close="takingOver = false" />
+    <button v-else-if="editable" type="button" data-test="takeover-open-card" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="busy" @click="takingOver = true">
+      <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.download" /></svg>{{ t('nonprofitTaxJ6.takeover.title') }}
+    </button>
     <template v-if="section === 'pools'">
       <div class="grid gap-3 rounded-lg border border-neutral-200 bg-surface p-4 md:grid-cols-2">
         <label :class="formLabel">{{ t('nonprofitTaxJ6.poolKind') }}

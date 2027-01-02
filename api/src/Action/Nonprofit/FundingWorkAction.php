@@ -53,6 +53,12 @@ final class FundingWorkAction
         return $this->read($request, $response, fn(int $s) => $this->service->detail($s, (int) $args['id'], (int) $args['sid'], $this->page($request), $this->query($request, 'costs') !== '0'));
     }
 
+    /** Údaje zdroje pro formulář potvrzeného zdroje. */
+    public function prefill(Request $request, Response $response, array $args): Response
+    {
+        return $this->read($request, $response, fn(int $s) => $this->service->prefill($s, (int) $args['id'], (int) $args['sid']));
+    }
+
     public function costCandidates(Request $request, Response $response, array $args): Response
     {
         return $this->read($request, $response, fn(int $s) => $this->service->costCandidates($s, (int) $args['id'], (int) $args['sid'], $this->query($request, 'search'), $this->page($request), $this->query($request, 'after') ?: null));

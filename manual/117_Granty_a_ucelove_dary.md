@@ -14,6 +14,8 @@ Ve výběru nového zdroje jsou aktuálně potvrzené provozní dotace a dary. Z
 
 Vyberte otevřené účetní období a zvolte **Nový účelový zdroj**. Vyberte konkrétní účetní zdroj a poskytovatele nebo dárce. Poskytovatele můžete vyhledat podle názvu či jména.
 
+Vedete-li zdroj už v záložce **Průběžné čerpání**, vyberte ho v poli **Předvyplnit z průběžného čerpání**. Aplikace vyplní název, druh, poskytovatele, rozpočet, období a smlouvu, podle výnosů zdroje najde potvrzený účetní zdroj a činnosti i účty převezme z přiřazených nákladů. Zdroj bez nákladů použije své podmínky. Účel a důvod revize doplňte sami a předvyplněné údaje zkontrolujte. Nabízejí se aktivní zdroje období, které ještě nejsou přiřazené k potvrzenému zdroji. Jsou-li výnosy v posouzení jako více účetních zdrojů, nebo v něm chybí, vyberte účetní zdroj ručně. Druh zdroje platí podle posouzení; je-li v Grantech jiný, formulář to napíše. Změníte-li potom období, předvyplněné údaje, které jste neupravili, se vymažou.
+
 Vyplňte název, účel, odkaz na smlouvu nebo rozhodnutí, schválený rozpočet, časové rozmezí způsobilých nákladů, druhy činností a nákladové účty. Podmínky musí odpovídat doloženému titulu. Uveďte důvod revize a otevřete náhled.
 
 Náhled ukazuje účetně doloženou částku, rozpočet, potvrzené použití a nevyčerpaný rozpočet. Rozpočet může zahrnovat i dosud nečerpanou část schváleného titulu. Ověřte podklady a výslovně potvrďte revizi. Potvrzování podmínek vyžaduje oprávnění k účetní uzávěrce a přihlášenou
@@ -45,7 +47,7 @@ Pro potvrzení o daru nabízí REST API a MCP server čtení ověřitelných pod
 
 ## 117.6 Průběžné čerpání
 
-Záložka **Průběžné čerpání** slouží k evidenci čerpání v průběhu roku, ještě před daňovým posouzením. Daňový výpočet J6 z ní nečte a potvrzené zdroje nemění. Nevytváří ani účetní zápis.
+Záložka **Průběžné čerpání** slouží k evidenci čerpání v průběhu roku, ještě před daňovým posouzením. Daňový výpočet J6 z ní sám nečte a potvrzené zdroje nemění; do konceptu posouzení ji převezmete na vyžádání (viz [Převzetí do daňového posouzení](#prevzeti-do-danoveho-posouzeni)). Nevytváří ani účetní zápis.
 
 Vyberte účetní období a zvolte **Nový zdroj**. Vyplňte poskytovatele, druh zdroje, název, číslo smlouvy nebo rozhodnutí, schválený rozpočet a období způsobilosti. Druhy činnosti a nákladové účty jsou nepovinné; pokud je vyplníte, nabídka nákladů je respektuje. Odpovídá-li zdroj už potvrzenému zdroji J6, můžete ho k němu přiřadit.
 
@@ -120,6 +122,16 @@ Souhrn zdroje ukáže u každé položky, kolik je z ní hrazeno, její limit a 
 Limity mění jen uznatelnou dotaci a částku k vrácení. Hrazeno, **Doloženo**, zbývající rozpočet i soupiska dokladů obsahují celé částky. Dobropis sníží náklad položky dřív, než se limit použije. Vyžaduje-li některý náklad nebo výnos kontrolu, je uznatelná dotace označená **zatím**.
 
 Zdroj s položkami se ukládá přes stejný náhled jako zdroj s náklady z dimenzí.
+
+### Převzetí do daňového posouzení
+
+Čerpání nemusíte do daňového posouzení opisovat. V uzávěrce otevřete koncept posouzení, záložku **Fondy a skupiny** nebo **Použití prostředků**, a zvolte **Převzít z průběžného čerpání**. Postup popisuje kapitola [72. Uzávěrka](72_Uzaverka.md).
+
+Převezme se uznatelná dotace, nejvýše však přijatá částka. U zdroje s ručně přiřazenými náklady bez položek rozpočtu se převezmou přiřazené částky, které jsou v pořádku.
+
+Jakmile je posouzení období potvrzené, souhrn zdroje ukáže řádek **Převzato do J6** s částkou. Upozorní také, že posouzení má jinou částku než dnešní čerpání, nebo že už není aktuální, protože se od něj změnilo účetnictví. Samotné čerpání se tím nemění.
+
+Liší-li se součet nebo náklady, ze kterých je složený, uvidíte rozdíl i u jednotlivých nákladů: pod nákladem je částka z potvrzeného posouzení, nebo poznámka, že v něm není. Náklady, které má posouzení navíc a zdroj je v Grantech už nenese, jsou vypsané pod souhrnem. Je-li uznatelná dotace nižší než přiřazené náklady, má posouzení u nákladu méně i jen proto, že se dotace na náklady rozdělila. U takového zdroje, a také u zdroje s dobropisem bez vazby na fakturu, se částky jednotlivých nákladů porovnat nedají. Aplikace pak napíše jen to, že odpovídá **součet**, a upozorní na náklad, který v posouzení chybí nebo přebývá.
 
 ## 117.7 Soupiska dokladů zdroje
 

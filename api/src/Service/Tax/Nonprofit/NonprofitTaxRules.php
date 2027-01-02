@@ -204,6 +204,23 @@ final class NonprofitTaxRules
         return "(COALESCE(JSON_VALUE($json,'$.fund_release.mode'),'')='capital' AND COALESCE(JSON_VALUE($json,'$.fund_release.operation'),'')='reverse')";
     }
 
+    /**
+     * Záporný řádek, který bez fondu zastaví financování: oprava nákladu a vratka daru nebo dotace, ne řízené storno čerpání modulu fondů.
+     * Totéž pravidlo v SQL je {@see fundingCorrectionSql()}.
+     */
+    public static function fundingCorrection(array $row, ?string $title): bool
+    {
+        return $row['amount_cents'] < 0 && ($row['kind'] === 'expense'
+            || $row['kind'] === 'revenue' && in_array($title, self::FUNDING_SOURCE_TITLES, true) && !self::capitalReversal($row));
+    }
+
+    /** {@see fundingCorrection()} nad řádky pracovní tabulky podkladů s aliasem `$s`. */
+    public static function fundingCorrectionSql(string $s): string
+    {
+        $titles = implode(',', array_map(static fn (string $title): string => "'" . $title . "'", self::FUNDING_SOURCE_TITLES));
+        return "($s.amount_cents<0 AND ($s.kind='expense' OR $s.kind='revenue' AND $s.title IN ($titles) AND NOT " . self::capitalReversalSql($s . '.row_json') . '))';
+    }
+
     /** Výnos zapojený do financování musí splnit {@see fundingSourceOwned()}; chyba je táž jako při potvrzení krytí. */
     public static function assertFundingSourceOwned(array $row): void
     {
