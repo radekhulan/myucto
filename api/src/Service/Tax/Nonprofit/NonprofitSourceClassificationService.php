@@ -41,6 +41,14 @@ use PDO;
  * Implikace má přednost před pravidlem dimenze i zvolenou hodnotou, ty doplní jen řádky,
  * kterým implikace činnost neurčí.
  *
+ * Režim `values` umí rozhodnout řádek od řádku:
+ *   - `kind_from` určí druh činnosti podle hodnoty vlastní dimenze řádku (typicky střediska); řádek rozdělený mezi víc druhů
+ *     nechá být, patří do společné alokace,
+ *   - `suggest_regime` navrhne předběžné zařazení podle činnosti a účtu ({@see NonprofitTaxRegimeSuggestion}).
+ *   - `keep_existing` doloží hodnoty, které řádek má bez známého původu (převzatá historie), a nic u nich nepřepíše.
+ * První dvě ustoupí pravidlu dimenze a má přednost před zvolenou hodnotou, která doplní zbytek. Jde o jednorázové rozhodnutí
+ * potvrzené náhledem, proto nese původ `explicit` a odkaz na dávku; budoucí zaúčtování se jím neřídí.
+ *
  * Zápis jde po zápisech přes {@see DimensionService::classifyEntryLines()}, tedy stejnými
  * pojistkami jako ruční úprava zápisu (uzavřené a zmrazené období, povinné dimenze, účtotvorná
  * dimenze, moduly vlastnící řádky). Odmítnutý zápis se přeskočí s důvodem. Přiřazení nese
@@ -106,7 +114,7 @@ final class NonprofitSourceClassificationService
         }
         $this->db->pdo()->prepare('INSERT INTO nonprofit_source_classification_batches (supplier_id, period_id, filter, assignments, reason, created_by)
             VALUES (?, ?, ?, ?, ?, ?)')->execute([$supplierId, $periodId, json_encode($request['filter'], JSON_THROW_ON_ERROR),
-            json_encode(['values' => $request['values'], 'apply_rules' => $request['apply_rules'], 'mode' => $request['mode']], JSON_THROW_ON_ERROR), $reason, $userId]);
+            json_encode(self::choices($request), JSON_THROW_ON_ERROR), $reason, $userId]);
         $batchId = (int) $this->db->pdo()->lastInsertId();
         $reference = 'j6_bulk:' . $batchId;
         $changed = $documented = 0;
@@ -221,10 +229,97 @@ final class NonprofitSourceClassificationService
                     'Žádná hodnota dimenze nemá nastavenou odvozenou činnost. Nastavte ji u hodnot střediska ve Firma → Dimenze (pole Činnost (Rámec 504)).', 422);
             }
         }
-        if ($values === [] && !($applyRules && $rules !== []) && $mode !== 'derive') {
+        $kindMap = $mode === 'values' ? $this->kindMap($supplierId, $types, $body['kind_from'] ?? null) : null;
+        $regimes = $mode === 'values' && !empty($body['suggest_regime']) ? $this->regimeValues($supplierId, $types) : [];
+        $keepExisting = $mode === 'values' && !empty($body['keep_existing']);
+        if ($values === [] && !($applyRules && $rules !== []) && $kindMap === null && $regimes === [] && !$keepExisting && $mode !== 'derive') {
             throw new NonprofitTaxAssessmentException('nonprofit_source_classification_nothing', 'Zvolte alespoň jednu hodnotu nebo použití pravidel dimenzí.', 422);
         }
-        return ['filter' => $filter, 'values' => $values, 'apply_rules' => $applyRules, 'types' => $types, 'rules' => $rules, 'mode' => $mode, 'map' => $map];
+        return ['filter' => $filter, 'values' => $values, 'apply_rules' => $applyRules, 'types' => $types, 'rules' => $rules, 'mode' => $mode, 'map' => $map,
+            'kind_map' => $kindMap, 'regimes' => $regimes, 'keep_existing' => $keepExisting];
+    }
+
+    /** Volby rozhodnutí do otisku plánu a evidence dávky. */
+    private static function choices(array $request): array
+    {
+        return ['values' => $request['values'], 'apply_rules' => $request['apply_rules'], 'mode' => $request['mode']]
+            + ($request['kind_map'] === null ? [] : ['kind_from' => $request['kind_map']['by_value']])
+            + ($request['regimes'] === [] ? [] : ['suggest_regime' => true])
+            + ($request['keep_existing'] ? ['keep_existing' => true] : []);
+    }
+
+    /**
+     * Druh činnosti podle hodnot jedné vlastní dimenze ve tvaru mapy implikací.
+     *
+     * @param mixed $raw hodnota vlastní dimenze => druh činnosti
+     * @return array{type_id:int, by_value:array<int,int>, by_cost_center:array<string,int>}|null
+     */
+    private function kindMap(int $supplierId, array $types, mixed $raw): ?array
+    {
+        if ($raw === null || $raw === []) return null;
+        if (!is_array($raw) || count($raw) > 1000) throw new \InvalidArgumentException('Invalid kind mapping.');
+        if (!isset($types['activity_kind'])) {
+            throw new NonprofitTaxAssessmentException('nonprofit_source_classification_type', 'Firma nemá systémovou dimenzi této osy. Zapněte ji v Nastavení dimenzí.', 422);
+        }
+        $map = [];
+        foreach ($raw as $source => $kind) {
+            if ((int) $source <= 0 || !is_numeric($kind) || (int) $kind <= 0) throw new \InvalidArgumentException('Invalid kind mapping.');
+            $map[(int) $source] = (int) $kind;
+        }
+        ksort($map);
+        $repo = new DimensionRepository($this->db);
+        $known = $repo->valuesByIds($supplierId, [...array_keys($map), ...array_unique(array_values($map))]);
+        $system = array_column(array_filter($repo->listTypes($supplierId), static fn (array $type): bool => !empty($type['system_key'])), 'id', 'id');
+        $sourceTypes = [];
+        foreach ($map as $source => $kind) {
+            $sourceType = (int) ($known[$source]['type_id'] ?? 0);
+            if ($sourceType === 0 || isset($system[$sourceType]) || (int) ($known[$kind]['type_id'] ?? 0) !== $types['activity_kind'] || empty($known[$kind]['is_active'])) {
+                throw new NonprofitTaxAssessmentException('nonprofit_source_classification_value', 'Zvolená hodnota nepatří dimenzi firmy nebo je uzavřená.', 422);
+            }
+            $sourceTypes[$sourceType] = true;
+        }
+        if (count($sourceTypes) > 1) {
+            throw new NonprofitTaxAssessmentException('nonprofit_source_classification_value', 'Druh činnosti jde určit podle hodnot jedné dimenze.', 422);
+        }
+        $marks = implode(',', array_fill(0, count($map), '?'));
+        $stmt = $this->db->pdo()->prepare("SELECT cc.code, v.id FROM dimension_values v JOIN cost_centers cc ON cc.id = v.cost_center_id AND cc.supplier_id = ? WHERE v.id IN ({$marks}) ORDER BY v.id");
+        $stmt->execute([$supplierId, ...array_keys($map)]);
+        $costCenters = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $costCenters[(string) $row['code']] ??= (int) $row['id'];
+        return ['type_id' => $types['activity_kind'], 'by_value' => $map, 'by_cost_center' => $costCenters];
+    }
+
+    /** @return array<string,int> význam předběžného zařazení => hodnota firmy */
+    private function regimeValues(int $supplierId, array $types): array
+    {
+        if (!isset($types['tax_regime'])) {
+            throw new NonprofitTaxAssessmentException('nonprofit_source_classification_type', 'Firma nemá systémovou dimenzi této osy. Zapněte ji v Nastavení dimenzí.', 422);
+        }
+        $stmt = $this->db->pdo()->prepare("SELECT semantic_key, id FROM dimension_values WHERE supplier_id = ? AND type_id = ? AND is_active = 1 AND semantic_key IN ('subject','out_of_scope','exempt')");
+        $stmt->execute([$supplierId, $types['tax_regime']]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
+    }
+
+    /** Význam činnosti řádku po tomto rozhodnutí: dosavadní, nebo právě doplněný; rozpad činnosti význam nemá. */
+    private function activityOf(array $row, array $assigned): ?string
+    {
+        foreach ($assigned as $assignment) {
+            if ($assignment['axis'] === 'activity') return $assignment['value_id'] === null ? null : $this->activitySemantic($assignment['value_id']);
+        }
+        return $row['activity'] ?? null;
+    }
+
+    /** @var array<int,?string> */
+    private array $semantics = [];
+
+    private function activitySemantic(int $valueId): ?string
+    {
+        if (!array_key_exists($valueId, $this->semantics)) {
+            $stmt = $this->db->pdo()->prepare('SELECT semantic_key FROM dimension_values WHERE id = ?');
+            $stmt->execute([$valueId]);
+            $this->semantics[$valueId] = $stmt->fetchColumn() ?: null;
+        }
+        return $this->semantics[$valueId];
     }
 
     /**
@@ -242,7 +337,7 @@ final class NonprofitSourceClassificationService
         $entries = $accounts = $sample = [];
         $lineCount = $assignmentCount = $untouched = 0;
         $hash = hash_init('sha256');
-        hash_update($hash, json_encode([$filter, $request['values'], $request['apply_rules'], $request['mode']], JSON_THROW_ON_ERROR));
+        hash_update($hash, json_encode([$filter, self::choices($request)], JSON_THROW_ON_ERROR));
         $cursor = null;
         do {
             $page = $this->current->page($supplierId, $periodId, $cursor, self::PAGE);
@@ -258,8 +353,10 @@ final class NonprofitSourceClassificationService
             $candidates = $this->ofDocuments($supplierId, $candidates, $filter);
             $derived = $request['map'] === null ? [] : $this->implications()->deriveForLines($supplierId, array_values(array_map(static fn (array $row): int => (int) $row['line_id'],
                 array_filter($candidates, static fn (array $row): bool => isset($row['codes']['missing_activity'])))), $request['map']);
+            $kinds = $request['kind_map'] === null ? [] : $this->implications()->deriveForLines($supplierId, array_values(array_map(static fn (array $row): int => (int) $row['line_id'],
+                array_filter($candidates, static fn (array $row): bool => isset($row['codes']['missing_activity_kind'])))), $request['kind_map']);
             foreach ($candidates as $row) {
-                $axes = $this->lineAssignments($row, $request, $byAxis, $derived[(int) $row['line_id']] ?? null);
+                $axes = $this->lineAssignments($row, $request, $byAxis, $derived[(int) $row['line_id']] ?? null, $kinds[(int) $row['line_id']] ?? null);
                 if ($axes === []) { ++$untouched; continue; }
                 ++$lineCount;
                 $assignmentCount += count($axes);
@@ -289,9 +386,10 @@ final class NonprofitSourceClassificationService
      * protože obojí firma pro hodnotu nebo účet výslovně určila.
      *
      * @param array<string,mixed>|null $derived odvozená činnost řádku ({@see DimensionImplicationService::derive()})
+     * @param array<string,mixed>|null $kind druh činnosti podle vlastní dimenze řádku, stejný tvar
      * @return list<array{axis:string, type_id:int, value_id:?int, shares:?array<int,float>, origin:string, rule_id:?int, implication:?string, action:string}>
      */
-    private function lineAssignments(array $row, array $request, array &$byAxis, ?array $derived = null): array
+    private function lineAssignments(array $row, array $request, array &$byAxis, ?array $derived = null, ?array $kind = null): array
     {
         $out = [];
         foreach (self::AXES as $axis) {
@@ -314,8 +412,25 @@ final class NonprofitSourceClassificationService
                 }
             }
             $current = $missing ? null : (int) ($row['axes'][$axis]['value_id'] ?? 0);
+            if ($request['keep_existing'] && $current !== null && $current > 0) {
+                ++$byAxis[$axis]['document'];
+                $out[] = ['axis' => $axis, 'type_id' => $typeId, 'value_id' => $current, 'shares' => null, 'origin' => 'explicit', 'rule_id' => null, 'implication' => null, 'action' => 'document'];
+                continue;
+            }
             $rule = $request['apply_rules'] ? $this->ruleValue($request['rules'], $typeId, (string) $row['account_code'], (string) $row['date']) : null;
-            $target = $rule ?? (isset($request['values'][$axis]) ? ['value_id' => $request['values'][$axis]['value_id'], 'rule_id' => null] : null);
+            if ($rule === null && $axis === 'activity_kind' && $kind !== null && isset($row['codes']['missing_activity_kind'])) {
+                // Rozpad mezi víc druhů posouzení bere jen ze společné alokace: zvolená hodnota by ho zakryla, řádek proto zůstane k rozhodnutí.
+                if (!isset($kind['dimensions'][$typeId])) { ++$byAxis[$axis]['kept']; continue; }
+                ++$byAxis[$axis]['set'];
+                ++$byAxis[$axis]['derived'];
+                $out[] = ['axis' => $axis, 'type_id' => $typeId, 'value_id' => (int) $kind['dimensions'][$typeId], 'shares' => null,
+                    'origin' => 'explicit', 'rule_id' => null, 'implication' => null, 'action' => 'set'];
+                continue;
+            }
+            $suggested = $rule === null && $axis === 'tax_regime' && $request['regimes'] !== []
+                ? $request['regimes'][NonprofitTaxRegimeSuggestion::forLine($this->activityOf($row, $out), (string) $row['account_code']) ?? ''] ?? null : null;
+            if ($suggested !== null) ++$byAxis[$axis]['derived'];
+            $target = $rule ?? ($suggested !== null ? ['value_id' => $suggested, 'rule_id' => null] : null) ?? (isset($request['values'][$axis]) ? ['value_id' => $request['values'][$axis]['value_id'], 'rule_id' => null] : null);
             if ($target === null) { ++$byAxis[$axis]['kept']; continue; }
             $action = $current === null ? 'set' : ($current === $target['value_id'] ? 'document' : 'replace');
             ++$byAxis[$axis][$action];

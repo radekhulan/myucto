@@ -49630,6 +49630,15 @@
       "openJointAllocations": "Open joint allocations"
     },
     "bulk": {
+      "kindFrom": "Activity type by dimension",
+      "kindFromNone": "Do not use",
+      "kindFromHint": "Each line gets its type from its own value, for example its cost centre. Lines without a mapped value get the type chosen above. A line split between several types is left for a decision and belongs to a joint allocation.",
+      "kindFromEmpty": "As chosen above",
+      "kindFromCreate": "Create missing types ({count})",
+      "suggestRegime": "Suggest the preliminary tax treatment by account",
+      "suggestRegimeHint": "Economic activity and interest: taxable. Gifts and membership fees: exempt. Operating grants: outside the scope of tax. Other lines get the value chosen above. The tax itself is decided in the assessment.",
+      "keepExisting": "Keep existing values and document them",
+      "keepExistingHint": "Lines that already have a value without a documented origin keep it. Without this option the value chosen above replaces it.",
       "open": "Bulk classification",
       "openForAccount": "Bulk",
       "title": "Bulk classification",

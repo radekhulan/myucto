@@ -52690,6 +52690,15 @@
       "openJointAllocations": "Otevřít společné alokace"
     },
     "bulk": {
+      "kindFrom": "Druh činnosti podle dimenze",
+      "kindFromNone": "Nepoužít",
+      "kindFromHint": "Řádek dostane druh podle své hodnoty, například podle střediska. Řádkům bez přiřazené hodnoty se doplní druh zvolený výše. Řádek rozdělený mezi víc druhů zůstane k rozhodnutí, patří do společné alokace.",
+      "kindFromEmpty": "Podle volby výše",
+      "kindFromCreate": "Založit chybějící druhy ({count})",
+      "suggestRegime": "Navrhnout předběžné zařazení podle účtu",
+      "suggestRegimeHint": "Hospodářská činnost a úroky: předmět daně. Dary a členské příspěvky: osvobozeno. Provozní dotace: mimo předmět daně. Ostatní řádky dostanou hodnotu zvolenou výše. O dani rozhodne až posouzení.",
+      "keepExisting": "Ponechat dosavadní hodnoty a doložit je",
+      "keepExistingHint": "Řádkům, které hodnotu mají, jen bez doloženého původu, zůstane. Bez této volby ji nahradí hodnota zvolená výše.",
       "open": "Hromadně doplnit členění",
       "openForAccount": "Hromadně",
       "title": "Hromadné doplnění členění",

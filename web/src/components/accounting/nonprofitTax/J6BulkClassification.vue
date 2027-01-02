@@ -40,6 +40,10 @@ const form = reactive({
   dateTo: '',
   values: { activity: null, activity_kind: null, tax_regime: null } as Record<J6ClassificationAxis, number | null>,
   applyRules: true,
+  keepExisting: true,
+  suggestRegime: true,
+  kindType: null as number | null,
+  kindFrom: {} as Record<number, number | null>,
   mode: 'values' as J6ClassificationMode,
   reason: '',
   confirmed: false,
@@ -56,6 +60,13 @@ function options(axis: J6ClassificationAxis): DimensionValue[] {
   const type = typeByAxis.value[axis]
   return type ? values.value.filter(value => value.type_id === type.id && value.is_active) : []
 }
+/** Vlastní dimenze s hodnotami, podle kterých jde určit druh činnosti (typicky Středisko). */
+const kindSources = computed(() => types.value.filter(type => !type.system_key && type.is_active && values.value.some(value => value.type_id === type.id && value.is_active)))
+const kindSourceValues = computed(() => values.value.filter(value => value.type_id === form.kindType && value.is_active))
+const unmapped = computed(() => kindSourceValues.value.filter(value => !form.kindFrom[value.id]))
+const sameName = (value: DimensionValue) => options('activity_kind').find(kind => kind.name.trim().toLowerCase() === value.name.trim().toLowerCase())?.id ?? null
+watch(() => form.kindType, () => { form.kindFrom = Object.fromEntries(kindSourceValues.value.map(value => [value.id, sameName(value)])) })
+const kindFrom = computed(() => Object.fromEntries(kindSourceValues.value.flatMap(value => form.kindFrom[value.id] ? [[value.id, form.kindFrom[value.id]!]] : [])) as Record<number, number>)
 const missingKinds = computed(() => typeByAxis.value.activity_kind !== null && options('activity_kind').length === 0)
 const request = computed<J6ClassificationRequest>(() => ({
   filter: {
@@ -68,6 +79,10 @@ const request = computed<J6ClassificationRequest>(() => ({
   values: form.mode === 'derive' ? {} : { ...form.values },
   apply_rules: form.mode === 'derive' ? false : form.applyRules,
   mode: form.mode,
+  ...(form.mode === 'values' ? {
+    suggest_regime: form.suggestRegime, keep_existing: form.keepExisting,
+    ...(Object.keys(kindFrom.value).length ? { kind_from: kindFrom.value } : {}),
+  } : {}),
 }))
 /** Náhled platí jen pro zadání, ze kterého vznikl; po změně filtru nebo hodnot se musí spočítat znovu. */
 const previewCurrent = computed(() => preview.value !== null && previewKey.value === JSON.stringify(request.value))
@@ -106,6 +121,22 @@ async function createKind() {
     form.values.activity_kind = created.id
     newKind.code = ''
     newKind.name = ''
+  })
+}
+/** Hodnotám dimenze bez druhu založí druh se stejným kódem a názvem; už založený druh téhož názvu použije. */
+async function createKindsFromSource() {
+  const type = typeByAxis.value.activity_kind
+  if (!type) return
+  await run(async () => {
+    for (const source of unmapped.value) {
+      let id = sameName(source)
+      if (!id) {
+        const created = await dimensionsApi.createValue(type.id, { code: source.code, name: source.name })
+        values.value = [...values.value, created]
+        id = created.id
+      }
+      form.kindFrom[source.id] = id
+    }
   })
 }
 const filterBox = ref<HTMLElement | null>(null)
@@ -228,6 +259,29 @@ onMounted(loadDimensions)
         </select>
       </label>
     </fieldset>
+    <div v-if="typeByAxis.activity_kind && kindSources.length" class="space-y-2 rounded-lg border border-neutral-200 bg-surface p-3 text-sm" data-test="bulk-kind-from">
+      <label class="flex flex-wrap items-center gap-2"><span class="font-medium">{{ t('nonprofitTaxJ6.bulk.kindFrom') }}</span>
+        <select v-model="form.kindType" data-test="bulk-kind-type" :class="formControl">
+          <option :value="null">{{ t('nonprofitTaxJ6.bulk.kindFromNone') }}</option>
+          <option v-for="type in kindSources" :key="type.id" :value="type.id">{{ type.name }}</option>
+        </select>
+      </label>
+      <p class="text-neutral-500">{{ t('nonprofitTaxJ6.bulk.kindFromHint') }}</p>
+      <template v-if="form.kindType !== null">
+        <div class="grid gap-x-4 gap-y-2 md:grid-cols-2">
+          <label v-for="source in kindSourceValues" :key="source.id" class="grid grid-cols-2 items-center gap-2">
+            <span class="min-w-0 truncate" :title="source.name">{{ source.name }}</span>
+            <select v-model="form.kindFrom[source.id]" :data-test="'bulk-kind-from-' + source.id" :class="formInput">
+              <option :value="null">{{ t('nonprofitTaxJ6.bulk.kindFromEmpty') }}</option>
+              <option v-for="kind in options('activity_kind')" :key="kind.id" :value="kind.id">{{ kind.name }}</option>
+            </select>
+          </label>
+        </div>
+        <button v-if="unmapped.length" type="button" class="whitespace-nowrap" :class="btnOutline('primary')" data-test="bulk-kind-from-create" :disabled="loading" @click="createKindsFromSource">
+          <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.plus" /></svg>{{ t('nonprofitTaxJ6.bulk.kindFromCreate', { count: unmapped.length }) }}
+        </button>
+      </template>
+    </div>
     <div v-if="missingKinds" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800" data-test="bulk-kind-missing">
       <p>{{ t('nonprofitTaxJ6.bulk.kindMissing') }}</p>
       <div class="mt-2 flex flex-wrap items-end gap-2">
@@ -240,6 +294,14 @@ onMounted(loadDimensions)
         </button>
       </div>
     </div>
+    <label class="flex items-start gap-2 text-sm">
+      <input v-model="form.suggestRegime" type="checkbox" class="mt-0.5" data-test="bulk-suggest-regime">
+      <span>{{ t('nonprofitTaxJ6.bulk.suggestRegime') }}<span class="block text-neutral-500">{{ t('nonprofitTaxJ6.bulk.suggestRegimeHint') }}</span></span>
+    </label>
+    <label class="flex items-start gap-2 text-sm">
+      <input v-model="form.keepExisting" type="checkbox" class="mt-0.5" data-test="bulk-keep-existing">
+      <span>{{ t('nonprofitTaxJ6.bulk.keepExisting') }}<span class="block text-neutral-500">{{ t('nonprofitTaxJ6.bulk.keepExistingHint') }}</span></span>
+    </label>
     <label class="flex items-start gap-2 text-sm">
       <input v-model="form.applyRules" type="checkbox" class="mt-0.5" data-test="bulk-apply-rules">
       <span>{{ t('nonprofitTaxJ6.bulk.applyRules') }}

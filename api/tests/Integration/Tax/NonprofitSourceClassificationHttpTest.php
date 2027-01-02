@@ -562,6 +562,65 @@ final class NonprofitSourceClassificationHttpTest extends TestCase
         self::assertSame([], array_intersect_key($this->assignments($without), ['activity' => true]), 'Středisko bez implikace zůstane k rozhodnutí.');
     }
 
+    public function testOnePreviewFillsKindFromCostCenterAndSuggestsRegimeByAccount(): void
+    {
+        $dimensions = $this->container->get(\MyInvoice\Service\Accounting\Dimension\DimensionService::class);
+        $center = $dimensions->ensureDefaultTypes($this->supplier, ['stredisko'])['cost_center'];
+        $camp = (int) $dimensions->createValue($this->supplier, $center, ['code' => 'TABOR', 'name' => 'Tábor'], $this->actor)['id'];
+        $club = (int) $dimensions->createValue($this->supplier, $center, ['code' => 'KLUB', 'name' => 'Klub'], $this->actor)['id'];
+        $kindType = $this->catalog['activity_kind']['id'];
+        $campKind = (int) $dimensions->createValue($this->supplier, $kindType, ['code' => 'TABOR', 'name' => 'Tábor'], $this->actor)['id'];
+        foreach (['682' => 'revenue', '691' => 'revenue'] as $code => $type) {
+            $this->pdo->prepare('INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES(?,?,?,?)')
+                ->execute([$this->supplier, (string) $code, 'Syntetický účet ' . $code, $type]);
+            $this->accounts[(string) $code] = (int) $this->pdo->lastInsertId();
+        }
+        $main = ['activity' => ['main', 'explicit']];
+        $gift = $this->entry('2025-02-01', '682', 'credit', 'bank', $main);
+        $this->lineDimension($gift, $center, $camp);
+        $grant = $this->entry('2025-02-02', '691', 'credit', 'bank', $main);
+        $fee = $this->entry('2025-02-03', '602', 'credit', 'invoice', $main);
+        $rent = $this->entry('2025-02-04', '602', 'credit', 'invoice', ['activity' => ['economic', 'explicit']]);
+        // Převzatá hospodářská činnost bez původu: doloží se a hlavní ji nepřepíše.
+        $history = $this->entry('2025-02-05', '602', 'credit', 'manual', ['activity' => ['economic', 'unknown']]);
+        $split = $this->entry('2025-03-01', '518', 'debit', 'manual', $main);
+        foreach ([[$camp, 0.4], [$club, 0.6]] as [$value, $share]) {
+            $this->pdo->prepare('INSERT INTO journal_entry_line_dimension_splits(supplier_id,line_id,dimension_type_id,dimension_value_id,share) VALUES(?,?,?,?,?)')
+                ->execute([$this->supplier, $this->line($split), $center, $value, $share]);
+        }
+        $regimes = $this->catalog['tax_regime']['values'];
+        $body = ['filter' => [], 'mode' => 'values', 'kind_from' => [$camp => $campKind, $club => $this->kind], 'suggest_regime' => true, 'keep_existing' => true,
+            'values' => ['activity' => $this->catalog['activity']['values']['main'], 'activity_kind' => $this->kind, 'tax_regime' => $regimes['out_of_scope']]];
+
+        // Cizí nebo systémová hodnota druh činnosti neurčí.
+        foreach ([[$this->kind => $campKind], [$camp => $regimes['subject']], [999999999 => $campKind]] as $wrong) {
+            self::assertSame(422, $this->http('POST', '/source-classification/preview', ['kind_from' => $wrong] + $body)[0]);
+        }
+        [$status, $preview] = $this->http('POST', '/source-classification/preview', $body);
+        self::assertSame(200, $status, json_encode($preview));
+        self::assertSame(['set' => 5, 'replace' => 0, 'document' => 0, 'from_rule' => 0, 'derived' => 1, 'kept' => 1], $preview['by_axis']['activity_kind']);
+        self::assertSame(['set' => 6, 'replace' => 0, 'document' => 0, 'from_rule' => 0, 'derived' => 4, 'kept' => 0], $preview['by_axis']['tax_regime']);
+        self::assertSame(['set' => 0, 'replace' => 0, 'document' => 1, 'from_rule' => 0, 'derived' => 0, 'kept' => 0], $preview['by_axis']['activity']);
+        $confirm = ['plan_hash' => $preview['plan_hash'], 'reason' => 'Členění podle středisek', 'confirm' => true];
+        self::assertSame(409, $this->http('POST', '/source-classification', ['suggest_regime' => false] + $confirm + $body)[0], 'Jiná volba než v náhledu se neprovede.');
+        [$status, $result] = $this->http('POST', '/source-classification', $confirm + $body);
+        self::assertSame(200, $status, json_encode($result));
+        self::assertSame([6, 0], [$result['changed_lines'], $result['skipped_lines']]);
+        self::assertSame(1, $this->findingLines(), 'Zbyde jen řádek rozdělený mezi dva druhy, ten patří do společné alokace.');
+
+        foreach ([[$gift, $campKind, 'exempt'], [$grant, $this->kind, 'out_of_scope'], [$fee, $this->kind, 'out_of_scope'], [$rent, $this->kind, 'subject'], [$history, $this->kind, 'subject']] as [$entry, $kind, $regime]) {
+            $assigned = $this->assignments($entry);
+            self::assertSame([$kind, $regimes[$regime]], [(int) $assigned['activity_kind']['dimension_value_id'], (int) $assigned['tax_regime']['dimension_value_id']]);
+            self::assertSame(['explicit', 'j6_bulk:' . $result['batch_id']], [$assigned['activity_kind']['assignment_origin'], $assigned['activity_kind']['assignment_origin_ref']]);
+        }
+        self::assertArrayNotHasKey('activity_kind', $this->assignments($split));
+        self::assertSame([$this->catalog['activity']['values']['economic'], 'explicit'],
+            [(int) $this->assignments($history)['activity']['dimension_value_id'], $this->assignments($history)['activity']['assignment_origin']]);
+        $stored = json_decode((string) $this->scalar('SELECT assignments FROM nonprofit_source_classification_batches WHERE id=?', [$result['batch_id']]), true);
+        self::assertSame([$camp => $campKind, $club => $this->kind], $stored['kind_from']);
+        self::assertTrue($stored['suggest_regime']);
+    }
+
     /** @return array<string,mixed> */
     private function body(array $filter = []): array
     {

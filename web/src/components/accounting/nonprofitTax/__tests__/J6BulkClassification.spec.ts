@@ -41,7 +41,7 @@ describe('J6 bulk classification', () => {
     await flushPromises()
     expect(api.classificationPreview).toHaveBeenCalledWith(1, 7, {
       filter: { accounts: ['602'], source_types: ['invoice'], partner_id: null, date_from: null, date_to: null },
-      values: { activity: null, activity_kind: 30, tax_regime: 20 }, apply_rules: true, mode: 'values',
+      values: { activity: null, activity_kind: 30, tax_regime: 20 }, apply_rules: true, mode: 'values', suggest_regime: true, keep_existing: true,
     })
     expect(w.get('[data-test=bulk-preview-total]').text()).toContain('"lines":3')
     const apply = w.get('[data-test=bulk-apply]')
@@ -55,6 +55,24 @@ describe('J6 bulk classification', () => {
       values: { activity: null, activity_kind: 30, tax_regime: 20 } }))
     expect(w.get('[data-test=bulk-result]').text()).toContain('"changed":3')
     expect(w.emitted('applied')).toHaveLength(1)
+  })
+
+  it('maps the activity kind from a cost centre and creates only the kinds that are missing', async () => {
+    const base = overview()
+    dims.overview.mockResolvedValue({ ...base, types: [...base.types, { ...type(9, ''), system_key: null, name: 'Cost centre' }],
+      values: [...base.values, value(90, 9, 'culture'), value(91, 9, 'Camp')] })
+    dims.createValue.mockResolvedValue(value(31, 3, 'Camp'))
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=bulk-kind-type]').setValue('9')
+    await w.get('[data-test=bulk-kind-from-create]').trigger('click')
+    await flushPromises()
+    expect(dims.createValue).toHaveBeenCalledTimes(1)
+    expect(dims.createValue).toHaveBeenCalledWith(3, { code: 'Camp', name: 'Camp' })
+    expect(w.find('[data-test=bulk-kind-from-create]').exists()).toBe(false)
+    await w.get('[data-test=bulk-preview]').trigger('click')
+    await flushPromises()
+    expect(api.classificationPreview).toHaveBeenCalledWith(1, 7, expect.objectContaining({ kind_from: { 90: 30, 91: 31 }, suggest_regime: true, keep_existing: true }))
   })
 
   it('explains a preview that would not complete any line', async () => {

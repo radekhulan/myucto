@@ -254,7 +254,13 @@ export type J6ClassificationAxis = 'activity' | 'activity_kind' | 'tax_regime'
 export interface J6ClassificationFilter { accounts?: string[]; source_types?: string[]; partner_id?: number | null; date_from?: string | null; date_to?: string | null }
 /** `values` = zvolené hodnoty os, `derive` = Činnost odvozená z implikací hodnot jiné dimenze (Středisko). */
 export type J6ClassificationMode = 'values' | 'derive'
-export interface J6ClassificationRequest { filter: J6ClassificationFilter; values: Partial<Record<J6ClassificationAxis, number | null>>; apply_rules: boolean; mode?: J6ClassificationMode }
+export interface J6ClassificationRequest { filter: J6ClassificationFilter; values: Partial<Record<J6ClassificationAxis, number | null>>; apply_rules: boolean; mode?: J6ClassificationMode
+  /** Druh činnosti podle vlastní dimenze řádku: hodnota dimenze → druh. */
+  kind_from?: Record<number, number>
+  /** Předběžné zařazení navržené podle činnosti a účtu. */
+  suggest_regime?: boolean
+  /** Hodnoty bez doloženého původu doložit beze změny. */
+  keep_existing?: boolean }
 export interface J6ClassificationAxisCounts { set: number; replace: number; document: number; from_rule: number; derived: number; kept: number }
 export interface J6ClassificationPreview {
   line_count: number
