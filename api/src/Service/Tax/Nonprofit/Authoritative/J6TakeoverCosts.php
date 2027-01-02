@@ -78,15 +78,10 @@ final readonly class J6TakeoverCosts
         return $out;
     }
 
-    public function activity(int $line): string
-    {
-        return (string) ($this->rows[$line]['activity_kind_id'] ?? '');
-    }
-
     /** @param list<int> $lines */
     public function sameActivity(array $lines): bool
     {
-        return count(array_unique(array_map($this->activity(...), $lines))) <= 1;
+        return count(array_unique(array_map(fn (int $line): string => (string) ($this->rows[$line]['activity_kind_id'] ?? ''), $lines))) <= 1;
     }
 
     /** Všechny náklady jsou rozhodnuté jako plně uznatelné a v jedné činnosti. @param list<int> $lines */

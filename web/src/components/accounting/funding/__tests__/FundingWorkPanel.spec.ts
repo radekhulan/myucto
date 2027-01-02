@@ -318,6 +318,19 @@ describe('Funding work panel (#403)', () => {
   expect(w.get('[data-section="assessed"]').text()).toContain(cs.nonprofitFunding.work.assessed_composition)
  })
 
+ it('adds the comparison of a linked source without waiting for it and offers a retry', async () => {
+  api.overview.mockResolvedValue(overview([{ ...source, totals }]))
+  const quick = { ...detail([]), assessed: null, assessed_pending: true }
+  api.detail.mockResolvedValueOnce(quick).mockRejectedValueOnce(new Error('Synthetic failure')).mockResolvedValueOnce({ ...detail([]), assessed: { state: 'same', cents: 123400, expected_cents: 123400, exact: true } })
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.get('[data-section="assessed-pending"]').text()).toContain(cs.nonprofitFunding.work.assessedFailed)
+  await w.get('[data-action="retry-assessed"]').trigger('click'); await flushPromises()
+  expect(w.find('[data-section="assessed-pending"]').exists()).toBe(false)
+  expect(w.get('[data-section="assessed"]').text()).toContain(cs.nonprofitFunding.work.assessed_same)
+  expect(api.detail.mock.calls.map(call => call[4])).toEqual([false, undefined, undefined])
+ })
+
  it('does not mention J6 for a source without an assessment', async () => {
   api.overview.mockResolvedValue(overview([{ ...source, totals }]))
   const w = mounted(); await flushPromises()

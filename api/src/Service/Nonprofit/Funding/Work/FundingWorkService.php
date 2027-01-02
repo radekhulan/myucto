@@ -116,6 +116,7 @@ final class FundingWorkService
     /**
      * Detail zdroje: souhrn, výnosy, stránka přiřazených nákladů se stavem, nabídka k opětovnému navázání a historie. Bez `$costs`
      * se náklady z dimenzí nepočítají (`costs_pending`, částky null), nastavení zdroje tak jde otevřít a uložit vždy.
+     * Srovnání s posouzením J6 v něm také není; `assessed_pending` říká, že u zdroje s vazbami má smysl si o něj říct.
      */
     public function detail(int $supplier, int $period, int $sourceId, int $page = 1, bool $costs = true): array
     {
@@ -146,9 +147,9 @@ final class FundingWorkService
                 'reason' => $r['reason'], 'created_at' => $r['created_at'], 'actor' => $r['actor_name'],
             ], $history->fetchAll(PDO::FETCH_ASSOC));
             $groups = $dimension === null || $groups === [] ? [] : $this->withOverlaps($supplier, $sourceId, $this->withEntries($supplier, $dimension->page($sourceId, $groups)));
-            // Srovnání s posouzením čeká jen na náklady z dimenzí. Zdroj s vazbami se podruhé nenačítá, musí ho mít hned.
             $pending = $dimension === null && array_key_exists('dimension', $totals);
-            $assessed = $pending ? null : $this->assessed($supplier, $periodRow, $source, $dimension, $index, $incomes, $totals);
+            // Vazby posouzení se čtou s ověřením celé revize (kolem 1 ms na vazbu), rychlé otevření na ně nečeká.
+            $assessed = !$costs ? null : $this->assessed($supplier, $periodRow, $source, $dimension, $index, $incomes, $totals);
             if (isset($assessed['costs'])) {
                 foreach ($groups as &$group) $group['assessed_cents'] = $assessed['costs'][$group['key']] ?? 0;
                 foreach ($allocations as &$allocation) $allocation['assessed_cents'] = $assessed['costs']['allocation:' . $allocation['id']] ?? 0;
@@ -160,6 +161,7 @@ final class FundingWorkService
                 'source' => $source,
                 'totals' => $totals,
                 'costs_pending' => $pending,
+                'assessed_pending' => !$costs && !$pending && $incomes !== [] && $this->assessments->confirmed($supplier, $period),
                 'incomes' => $incomes,
                 'allocations' => $allocations,
                 'allocations_page' => max(1, $page),

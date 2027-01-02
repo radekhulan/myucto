@@ -159,7 +159,7 @@ async function loadDetail(hold = false): Promise<boolean> {
  if (!ok && alive && ticket === costsRun && costs.value === 'loading') { costs.value = 'failed'; costsError.value = '' }
  return ok
 }
-function show(data: FundingWorkDetail) { detail.value = data; costs.value = 'idle'; if (data.costs_pending) void loadCosts() }
+function show(data: FundingWorkDetail) { detail.value = data; costs.value = 'idle'; if (data.costs_pending) void loadCosts(); else if (data.assessed_pending) void loadAssessed() }
 
 // Náklady z dimenzí druhým požadavkem; zbytek detailu jde mezitím číst i upravovat.
 const costs = ref<'idle' | 'loading' | 'failed'>('idle'), costsError = ref('')
@@ -177,6 +177,18 @@ async function loadCosts(): Promise<boolean> {
   if (alive && ticket === costsRun) { costs.value = 'failed'; costsError.value = message(e) }
   return false
  }
+}
+/** Srovnání s posouzením J6 u zdroje s vazbami; doplní se do načteného detailu, na nic dalšího se nečeká. */
+const assessedFailed = ref(false)
+async function loadAssessed() {
+ const ticket = ++costsRun, target = selected.value
+ assessedFailed.value = false
+ try {
+  const data = await api.detail(props.supplier, period.value, target, detailPage.value)
+  if (!alive || ticket !== costsRun || selected.value !== target || !detail.value) return
+  const cents = new Map(data.allocations.map(a => [a.id, a.assessed_cents]))
+  detail.value = { ...detail.value, assessed: data.assessed, assessed_pending: false, allocations: detail.value.allocations.map(a => ({ ...a, assessed_cents: cents.get(a.id) })) }
+ } catch { if (alive && ticket === costsRun) assessedFailed.value = true }
 }
 const costsText = computed(() => costs.value === 'failed' ? '—' : t('nonprofitFunding.dim.countingCosts'))
 function allocationsPage(delta: number) { detailPage.value = Math.max(1, detailPage.value + delta); void (fromDimensions.value ? loadCosts() : loadDetail()) }
@@ -736,6 +748,7 @@ defineExpose({ reload })
       </template>
      </dl>
      <FundingEligible v-if="detail.totals.dimension || detail.totals.eligible" :editable="canManage && detailEditable" :source="detail.source" :totals="detail.totals" :busy="busy || costs === 'loading'" @reason="showReason" />
+     <p v-if="detail.assessed_pending" role="status" class="mt-4 flex flex-wrap items-center gap-2 border-t border-neutral-100 pt-3 text-sm text-neutral-500" data-section="assessed-pending"><span>{{ t('nonprofitFunding.work.assessed') }}</span><span>{{ t(assessedFailed ? 'nonprofitFunding.work.assessedFailed' : 'nonprofitFunding.dim.counting') }}</span><button v-if="assessedFailed" type="button" :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']" data-action="retry-assessed" @click="loadAssessed"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitFunding.dim.retry') }}</button></p>
      <p v-if="detail.assessed" class="mt-4 border-t border-neutral-100 pt-3 text-sm" data-section="assessed" :data-state="detail.assessed.state"><span class="text-neutral-500">{{ t('nonprofitFunding.work.assessed') }}</span><span v-if="detail.assessed.cents !== null" class="ml-2 font-mono tabular-nums">{{ money(detail.assessed.cents) }}</span>
       <span class="ml-2" :class="detail.assessed.state === 'same' ? 'text-neutral-600' : 'text-warning-700'">{{ t(`nonprofitFunding.work.assessed_${assessedText(detail.assessed)}`, { amount: money(detail.assessed.expected_cents) }) }}</span></p>
      <div v-if="detail.assessed?.extra?.count" class="mt-2 text-sm text-warning-700" data-section="assessed-extra"><p>{{ t('nonprofitFunding.work.assessedExtra', { count: detail.assessed.extra.count, amount: money(detail.assessed.extra.cents) }) }}</p>
