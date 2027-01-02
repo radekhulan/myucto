@@ -15,9 +15,10 @@ final class NonprofitTaxCalculator
         return new self(new J6AuthoritativeCalculator($db));
     }
 
-    public function calculate(array $snapshot, array $assessment): array
+    /** @param bool $newAssessment {@see J6AuthoritativeCalculator::calculate()} */
+    public function calculate(array $snapshot, array $assessment, bool $newAssessment = false): array
     {
-        return $this->authoritative->calculateLegacyArray($snapshot, $assessment);
+        return $this->authoritative->calculateLegacyArray($snapshot, $assessment, $newAssessment);
     }
 
     public function fundingIncomePools(array $result, array $snapshot, array $assessment): array

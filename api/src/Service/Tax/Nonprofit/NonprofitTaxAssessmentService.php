@@ -35,6 +35,8 @@ final class NonprofitTaxAssessmentService
         $result = $this->calculate($snapshot, $assessment);
         $interest = new J6InterestMismatch();
         $interest->add($result['rows']);
+        // Upozornění na nulový překryv (J6FundingResolver::zeroOverlaps) tu záměrně není: vazby zadává volající v těle
+        // požadavku a prázdné pole formuláře, kvůli kterému vzniklo, touto cestou neprochází.
         return ['snapshot' => $snapshot, 'result' => $result, 'warnings' => [...$interest->warnings(),
             ...$this->fundingCapacity->laterCorrections($supplierId, $periodId, array_column($result['funding'], 'cost_id'))],
             'previous_assessment_id' => $this->assessments->latest($supplierId, $periodId)['id'] ?? null];
@@ -102,7 +104,7 @@ final class NonprofitTaxAssessmentService
             if (str_starts_with($finding['code'], 'fund_')) throw new NonprofitTaxAssessmentException('nonprofit_tax_sources_incomplete', NonprofitTaxAssessmentException::MSG_FUND_REQUIRES_PAGED);
         }
         if ($snapshot['findings'] !== []) throw new NonprofitTaxAssessmentException('nonprofit_tax_sources_incomplete', NonprofitTaxAssessmentException::MSG_SOURCES_INCOMPLETE);
-        $result = $this->calculator->calculate($snapshot, $assessment);
+        $result = $this->calculator->calculate($snapshot, $assessment, newAssessment: true);
         if ($result['accounting_result_cents'] !== $snapshot['accounting_result_cents']) {
             throw new NonprofitTaxAssessmentException('nonprofit_tax_reconciliation_failed', 'Posouzení nesouhlasí s výsledkem účetního deníku.');
         }

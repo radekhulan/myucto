@@ -115,7 +115,7 @@ final readonly class J6SourcePageContext
     public function withErrorLines(int $supplierId, string $code, array $details): array
     {
         if (!isset($details['source_id']) || !in_array($code, self::NAMED_ROW_ERRORS, true)) return $details;
-        $lines = $this->forLines($supplierId, [$details['source_id'], ...$details['pool_anchors'] ?? [], ...$details['missing_source_ids'] ?? []]);
+        $lines = $this->forLines($supplierId, [$details['source_id'], ...isset($details['funding_source_id']) ? [$details['funding_source_id']] : [], ...$details['pool_anchors'] ?? [], ...$details['missing_source_ids'] ?? []]);
         if ($lines === []) return $details + ['lines' => []];
         // Zápis s více řádky: text, účet, strana a částka z deníku řeknou, který z nich to je.
         $stmt = $this->db->pdo()->prepare('SELECT l.id, l.line_text, l.side, l.amount, l.is_red_storno, a.account_code FROM journal_entry_lines l

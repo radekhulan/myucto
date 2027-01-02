@@ -132,6 +132,27 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
     expect(w.find('[data-test=confirm]').exists()).toBe(true)
   })
 
+  it('warns about a zero deductible part with its allowed range and still offers the confirmation', async () => {
+    const receipt = await api.preview()
+    const row = (source: string) => ({ source_id: 'line:8', funding_source_id: source, amount_cents: 300000, max_cents: 250000 })
+    api.preview.mockResolvedValue({ ...receipt, warnings: [{ code: 'funding_zero_overlap', account_code: '518', count: 22, amount_cents: 6600000, rows: [row('line:5'), row('line:6')] }],
+      lines: { 'line:8': { entry_id: 4, date: '2026-02-01', document_no: 'SYN-8', description: 'Nákup', partner: null },
+        'line:5': { entry_id: 3, date: '2026-01-01', document_no: 'SYN-5', description: 'Dotace', partner: null } } })
+    const w = render()
+    await flushPromises()
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    const warning = w.get('[data-test=preview-warning]')
+    const text = warning.text().replace(/\s/g, ' ')
+    expect(warning.findAll('li')).toHaveLength(2)
+    expect(text).toContain('nonprofitTaxJ6.previewWarnings.funding_zero_overlap')
+    expect(text).toMatch(/SYN-5.* → .*SYN-8/)
+    expect(text).toMatch(/zeroOverlapRange \{"max":"2 500,00 Kč"\}/)
+    expect(text).toContain('nonprofitTaxJ6.previewWarnings.moreLinks {"count":20')
+    for (const messages of [cs, en]) expect(messages.nonprofitTaxJ6.previewWarnings.zeroOverlapRange).toContain('{max}')
+    expect(w.find('[data-test=confirm]').exists()).toBe(true)
+  })
+
   it('names the funded cost and the missing rows of its credit note instead of internal ids', async () => {
     const context = (document_no: string) => ({ entry_id: 3, date: '2026-05-31', document_no, description: 'Synthetic', partner: null, account_code: '518', side: 'debit', amount_cents: 8000 })
     api.preview.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_funding_native_credit_note', message: 'Synthetic remedy.',
@@ -183,6 +204,40 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
     await w.get('[data-action=preview]').trigger('click')
     await flushPromises()
     expect(w.get('[role=alert]').text()).toMatch(/errorRow \{"row":"SYN-1.*errorPools \{"rows":"SYN-2 · 648 \S+debit · 40,00.*; SYN-2 · 648 \S+credit · 70,00/)
+    // Chybějící uznatelná část čerpání: hláška pojmenuje zdroj vazby a řekne, kde údaj doplnit.
+    api.preview.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_facts_incomplete', message: 'Synthetic overlap.', source_id: 'line:1', field: 'deductible_funded_cents', funding_source_id: 'line:2', deductible_min_cents: 100000, deductible_max_cents: 500000,
+      lines: { 'line:1': { entry_id: 3, date: null, document_no: 'SYN-1', description: null, partner: null }, 'line:2': { entry_id: 4, date: null, document_no: 'SYN-GRANT', description: null, partner: null } } } } } })
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text().replace(/\s/g, ' ')).toMatch(/errorRow \{"row":"SYN-1"\} nonprofitTaxJ6\.errorLinkDeductible \{"source":"SYN-GRANT","min":"1 000,00 Kč","max":"5 000,00 Kč"\}/)
+    // Čerpání nad náklad: chyba je v částce, rozsah uznatelné části se neukáže.
+    api.preview.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_facts_incomplete', message: 'Synthetic overlap.', source_id: 'line:1', field: 'amount_cents', funding_source_id: 'line:2',
+      lines: { 'line:1': { entry_id: 3, date: null, document_no: 'SYN-1', description: null, partner: null }, 'line:2': { entry_id: 4, date: null, document_no: 'SYN-GRANT', description: null, partner: null } } } } } })
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text()).toContain('nonprofitTaxJ6.errorLinkAmount {"source":"SYN-GRANT"}')
+    expect(w.get('[role=alert]').text()).not.toContain('errorLinkDeductible')
+    // Součet uznatelných částí čerpání nad mezí: hláška řekne součet i nejvyšší povolenou částku.
+    api.preview.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_facts_incomplete', message: 'Synthetic bound.', source_id: 'line:1', field: 'deductible_funded_cents',
+      overlap_sum_cents: 400000, overlap_max_cents: 0, lines: { 'line:1': { entry_id: 3, date: null, document_no: 'SYN-1', description: null, partner: null } } } } } })
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text().replace(/\s/g, ' ')).toMatch(/^Synthetic bound\. .*SYN-1.*errorOverlap \{"sum":"4 000,00 Kč","max":"0,00 Kč"\}/)
+    for (const messages of [cs, en]) expect(messages.nonprofitTaxJ6.errorOverlap).toMatch(/\{sum\}.*\{max\}/)
+    // Je-li v součtu i čerpání z modulu fondů, hláška řekne kolik.
+    api.preview.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_facts_incomplete', message: 'Synthetic bound.', source_id: 'line:1', field: 'deductible_funded_cents',
+      overlap_sum_cents: 60000, overlap_max_cents: 50000, overlap_capital_cents: 30000, lines: { 'line:1': { entry_id: 3, date: null, document_no: 'SYN-1', description: null, partner: null } } } } } })
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text().replace(/\s/g, ' ')).toContain('errorOverlapCapital {"sum":"600,00 Kč","max":"500,00 Kč","capital":"300,00 Kč"}')
+    for (const messages of [cs, en]) expect(messages.nonprofitTaxJ6.errorOverlapCapital).toMatch(/\{sum\}.*\{max\}.*\{capital\}/)
+    // Součet pod nejnižší možnou částkou: hláška řekne součet, minimum a čerpání modulu fondů.
+    api.preview.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_facts_incomplete', message: 'Synthetic bound.', source_id: 'line:1', field: 'deductible_funded_cents',
+      overlap_sum_cents: 0, overlap_min_cents: 200000, overlap_capital_cents: 700000, lines: { 'line:1': { entry_id: 3, date: null, document_no: 'SYN-1', description: null, partner: null } } } } } })
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text().replace(/\s/g, ' ')).toContain('errorOverlapShort {"sum":"0,00 Kč","min":"2 000,00 Kč","capital":"7 000,00 Kč"}')
+    for (const messages of [cs, en]) expect(messages.nonprofitTaxJ6.errorOverlapShort).toMatch(/\{sum\}.*\{min\}.*\{capital\}/)
     // Zápis bez čísla dokladu ani řádek, který už v deníku není, číslo řádku neukáže.
     refuse({ 'line:26159': { entry_id: 3, date: '2026-05-31', document_no: null, description: 'Synthetic refund', partner: null } })
     await w.get('[data-action=preview]').trigger('click')
@@ -201,6 +256,8 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
     for (const messages of [cs, en]) {
       expect(messages.nonprofitTaxJ6.errorRow).toContain('{row}')
       expect(messages.nonprofitTaxJ6.errorPools).toContain('{rows}')
+      for (const name of ['{source}', '{min}', '{max}']) expect(messages.nonprofitTaxJ6.errorLinkDeductible).toContain(name)
+      expect(messages.nonprofitTaxJ6.errorLinkAmount).toContain('{source}')
     }
   })
 

@@ -839,6 +839,193 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertSame(0, $this->bridge($assessment)['line_cents'][109] ?? 0);
     }
 
+    /**
+     * Čerpání modulu fondů 700, jeho řízené storno a nové čerpání 600 z jiného daru na tentýž náklad 1 000. Dotace hradí jiný náklad, se stornem
+     * nesouvisí: posouzení projde náhledem i potvrzením a náklad krátí jen nové čerpání. Dřív storno chtělo fond příjmů, do kterého patřit nesmí.
+     *
+     * @return array<string,array{bool,int}> osvobozený dar, uznatelná část nákladu
+     */
+    public static function reversedReleases(): array
+    {
+        return ['osvobozený dar' => [true, 40000], 'zdaněný dar' => [false, 100000]];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('reversedReleases')]
+    public function testReversedCapitalReleaseDoesNotBlockUnrelatedFunding(bool $exempt, int $deductible): void
+    {
+        [$cost, $reversal, $decisions] = $this->reversedRelease($exempt);
+        $other = $this->lineOf($this->entryOf($this->post('2026-06-25', [['518', 'debit', '300.00'], ['221', 'credit', '300.00']])), '518');
+        $confirm = $this->grantBeside(2026, $other, [...$decisions, $this->nonbusinessCost($cost, 100000)]);
+        $assessment = $confirm(30000, 30000, null);
+        $rows = $this->rows($assessment);
+        self::assertSame([-70000, $deductible, 0], [$rows['line:' . $reversal]['amount_cents'], $rows['line:' . $cost]['deductible_cents'], $rows['line:' . $other]['deductible_cents']]);
+        $draft = $this->container->get(J6AssessmentDraftQueryService::class)->current($this->supplier, $this->periods[2026], $this->actor);
+        $preview = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentPreviewService::class)->prepare($this->contextOf($draft, 2026));
+        self::assertNotEmpty($preview->summary);
+        self::assertNotEmpty($this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentReadService::class)
+            ->verify($this->supplier, $this->periods[2026], $assessment['id'])->summary, 'Uložené posouzení se přepočte stejně.');
+    }
+
+    /**
+     * Totéž bez financování. Činnost je ztrátová: čerpání 700 vyjde mimo předmět daně a storno posouzené jako samostatný zdanitelný příjem by základ snížilo
+     * o 700. Odmítne ho náhled i potvrzení, shodné storno projde a uložené posouzení se přepočte stejně. Starou cestou takové období potvrdit nejde.
+     */
+    public function testReversedCapitalReleaseNeedsTheSameDecisionWithoutFunding(): void
+    {
+        [$cost, $reversal, $decisions] = $this->reversedRelease(false, true);
+        $loss = $this->lineOf($this->entryOf($this->post('2026-06-25', [['518', 'debit', '9000.00'], ['221', 'credit', '9000.00']])), '518');
+        $same = [...$decisions, $this->nonbusinessCost($cost, 100000), $this->nonbusinessCost($loss, 900000)];
+        $changed = $same;
+        self::assertSame('line:' . $reversal, $changed[1]['source_id']);
+        $changed[1]['payload']['facts']['income_treatment'] = 'separate_taxable_income';
+        $mismatch = ['nonprofit_tax_review_required', NonprofitTaxAssessmentException::MSG_CAPITAL_REVERSAL, ['source_id' => 'line:' . $reversal]];
+        $this->expectFailure($mismatch[0], fn () => $this->confirm(2026, 'narrow_vpp', $changed, 'storno-jinak'), $mismatch[1], $mismatch[2]);
+        $draft = $this->container->get(J6AssessmentDraftQueryService::class)->current($this->supplier, $this->periods[2026], $this->actor);
+        $this->expectFailure($mismatch[0], fn () => $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentPreviewService::class)
+            ->prepare($this->contextOf($draft, 2026)), $mismatch[1], $mismatch[2]);
+        $legacy = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentService::class);
+        $this->expectFailure('nonprofit_tax_paged_history_required', fn () => $legacy->confirm($this->supplier, $this->periods[2026], ['profile' => ['kind' => 'narrow_vpp', 'evidence' => self::EVIDENCE],
+            'activities' => [$this->kind => ['evidence' => self::EVIDENCE]], 'decisions' => array_column($changed, 'payload', 'source_id'), 'funding' => []],
+            $legacy->read($this->supplier, $this->periods[2026])['snapshot']['input_hash'], self::EVIDENCE, 'storno-stara-cesta', $this->actor));
+        $assessment = $this->confirm(2026, 'narrow_vpp', $same, 'storno-stejne');
+        $rows = $this->rows($assessment);
+        self::assertSame([-70000, 'out_of_scope'], [$rows['line:' . $reversal]['amount_cents'], $rows['line:' . $reversal]['classification']['regime']]);
+        self::assertNotEmpty($this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentReadService::class)
+            ->verify($this->supplier, $this->periods[2026], $assessment['id'])->summary, 'Uložené posouzení se přepočte stejně.');
+    }
+
+    /**
+     * Titul, zařazení i skupinu činnosti (cenovou kohortu) jde srovnat u storna i u čerpání. Úplná shoda se žádá i tam, kde by rozdíl základ nezměnil: jiný
+     * zdanitelný a podnikatelský příjem se daní stejně.
+     */
+    public function testUserCanAlignEveryComparedFieldOnEitherLine(): void
+    {
+        $receipt = $this->post('2025-03-02', [['221', 'debit', '50000.00'], ['911', 'credit', '50000.00', true]]);
+        $this->confirm(2025, 'narrow_vpp', [['source_id' => 'line:' . $receipt, 'payload' => ['title' => 'not_income', 'evidence' => self::EVIDENCE]]]);
+        [$cost, $release] = $this->releaseThroughCapital($receipt, '2026-06-01', '1000.00', 70000);
+        $capital = new CapitalService($this->db, $this->container->get(PostingService::class));
+        $preview = $capital->previewReverse($this->supplier, $this->lastEvent, '2026-06-10');
+        $reversal = $this->lineOf((int) $capital->confirmReverse($this->supplier, $this->lastEvent, '2026-06-10', $preview['input_hash'], self::EVIDENCE, 'fund-reverse-' . $receipt, $this->actor)['entry_id'], '648');
+        $activities = [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => self::EVIDENCE, 'cohorts' => ['clen' => self::EVIDENCE, 'verejnost' => self::EVIDENCE]]]];
+        $base = ['title' => 'other_taxable', 'evidence' => self::EVIDENCE, 'cohort' => 'clen'];
+        $attempt = 0;
+        $confirm = function (array $first, array $second) use ($release, $reversal, $cost, $activities, &$attempt): array {
+            $decision = $this->nonbusinessCost($cost, 100000);
+            $decision['payload']['cohort'] = 'clen';
+            return $this->confirm(2026, 'narrow_vpp', [['source_id' => 'line:' . $release, 'payload' => $first], ['source_id' => 'line:' . $reversal, 'payload' => $second], $decision],
+                'srovnani-' . ++$attempt, activities: $activities);
+        };
+        foreach ([['title' => 'business'], ['title' => 'nonbusiness'], ['cohort' => 'verejnost']] as $change) {
+            $other = array_replace($base, $change);
+            $this->expectFailure('nonprofit_tax_review_required', fn () => $confirm($base, $other), NonprofitTaxAssessmentException::MSG_CAPITAL_REVERSAL, ['source_id' => 'line:' . $reversal]);
+            self::assertSame(-70000, $this->rows($confirm($other, $other))['line:' . $reversal]['amount_cents'], 'Srovnané čerpání.');
+            self::assertSame(-70000, $this->rows($confirm($base, $base))['line:' . $reversal]['amount_cents'], 'Srovnané storno.');
+        }
+    }
+
+    /** Dotace na tentýž náklad: obě meze uznatelné části počítají jen platné čerpání 600, ne stornovaných 700. Náklad se nezkrátí dvakrát ani málo. */
+    public function testReversedCapitalReleaseCountsOnceBesideGrantOnTheSameCost(): void
+    {
+        [$cost, , $decisions] = $this->reversedRelease(true);
+        $confirm = $this->grantBeside(2026, $cost, $decisions);
+        try {
+            $confirm(50000, 40000, 39999);
+            self::fail('Zaplacený haléř nesmí zůstat uznatelný.');
+        } catch (NonprofitTaxAssessmentException $error) {
+            self::assertSame(['overlap_sum_cents' => 39999, 'overlap_min_cents' => 40000, 'overlap_capital_cents' => 60000], $error->context, $error->getMessage());
+        }
+        $this->expectFailure('nonprofit_funding_cost_overcovered', fn () => $confirm(50000, 40001, 40000));
+        self::assertSame(0, $this->rows($confirm(50000, 40000, 40000))['line:' . $cost]['deductible_cents']);
+        self::assertSame(10000, $this->rows($confirm(50000, 30000, 30000))['line:' . $cost]['deductible_cents']);
+    }
+
+    /** O novém čerpání i stornu rozhoduje roční test: činnost vyjde zdaněná, náklad se nekrátí vůbec. */
+    public function testReversedCapitalReleaseInAnnualTestDoesNotReduceTheCost(): void
+    {
+        [$cost, , $decisions] = $this->reversedRelease(false, true);
+        $rows = $this->rows($this->grantBeside(2026, $cost, $decisions)(50000, 40000, 0));
+        self::assertSame(50000, $rows['line:' . $cost]['deductible_cents']);
+    }
+
+    /**
+     * Přijetí je v ročním testu téhož posouzení a čerpání i storno převezmou jeho výsledek. Uvedený a neuvedený výsledek testu znamenají totéž, storno
+     * se proto pozná jako shodné, ať ho uvádí kterýkoli z řádků.
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith([0])]
+    #[\PHPUnit\Framework\Attributes\TestWith([1])]
+    public function testReversedCapitalReleaseTakesOverReceiptTestWithOrWithoutStatedResult(int $stated): void
+    {
+        $receipt = $this->post('2025-03-01', [['221', 'debit', '500.00'], ['911', 'credit', '500.00', true]]);
+        [$cost, $reversed] = $this->releaseThroughCapital($receipt, '2025-04-01', '800.00', 20000);
+        $capital = new CapitalService($this->db, $this->container->get(PostingService::class));
+        $preview = $capital->previewReverse($this->supplier, $this->lastEvent, '2025-04-10');
+        $reverse = $capital->confirmReverse($this->supplier, $this->lastEvent, '2025-04-10', $preview['input_hash'], self::EVIDENCE, 'fund-reverse-' . $receipt, $this->actor);
+        $loss = $this->lineOf($this->entryOf($this->post('2025-05-01', [['518', 'debit', '9000.00'], ['221', 'credit', '9000.00']])), '518');
+        $decisions = [$this->releaseDecision($reversed, $receipt, false), $this->releaseDecision($this->lineOf((int) $reverse['entry_id'], '648'), $receipt, false)];
+        $decisions[$stated]['payload']['facts']['receipt']['regime'] = 'out_of_scope';
+        $confirm = $this->grantBeside(2025, $cost, [...$decisions, $this->receiptDecision($receipt, false, false, 'nonbusiness_activity'), $this->nonbusinessCost($loss, 900000)]);
+        $rows = $this->rows($confirm(40000, 60000, 20000));
+        self::assertSame(['out_of_scope', 'out_of_scope'], array_map(static fn (array $decision): string => $rows[$decision['source_id']]['classification']['regime'], $decisions));
+        self::assertSame(0, $rows['line:' . $cost]['fund_exempt_cents'] ?? 0);
+    }
+
+    /** Fond příjmů z čerpání modulu a jeho storna dál založit nejde: vazba financování by náklad zkrátila podruhé. */
+    public function testReversedCapitalReleaseStillCannotFormARevenuePool(): void
+    {
+        [$cost, $reversal, $decisions, $reversed] = $this->reversedRelease(true);
+        $this->expectFailure('accounting_cost_coverage_source_invalid', fn () => $this->confirm(2026, 'non_vpp', [...$decisions, $this->costDecision($cost, 100000)], 'fond', null,
+            [['pool_kind' => 'revenue', 'anchor' => 'line:' . $reversed, 'payload' => ['evidence' => self::EVIDENCE], 'members' => ['line:' . $reversed, 'line:' . $reversal]]]));
+    }
+
+    /** Ruční zúčtování 911/648 a jeho storno: bez fondu se posouzení s financováním dál zastaví, s fondem příjmů z obou řádků projde. */
+    public function testReversedManualReleaseBesideFundingStillNeedsRevenuePool(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true)]);
+        $fundLine = $this->post('2026-04-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]);
+        $release = $this->lineOf($this->entryOf($fundLine), '648');
+        $returned = $this->post('2026-04-05', [['648', 'debit', '300.00'], ['911', 'credit', '300.00']]);
+        $this->pdo->prepare('UPDATE journal_entries SET reversed_by=? WHERE supplier_id=? AND id=?')
+            ->execute([$this->entryOf($returned), $this->supplier, $this->entryOf($fundLine)]);
+        $reversal = $this->lineOf($this->entryOf($returned), '648');
+        [$cost, $credit] = [$this->lineOf($this->entryOf($this->post('2026-06-01', [['518', 'debit', '1000.00'], ['221', 'credit', '1000.00']])), '518'),
+            $this->lineOf($this->entryOf($this->post('2026-06-25', [['518', 'credit', '250.00'], ['221', 'debit', '250.00']])), '518')];
+        $pool = static fn (string $kind, int ...$lines): array => ['pool_kind' => $kind, 'anchor' => 'line:' . $lines[0], 'payload' => ['evidence' => self::EVIDENCE],
+            'members' => array_map(static fn (int $line): string => 'line:' . $line, $lines)];
+        $confirm = fn (string $key, array ...$pools): array => $this->confirm(2026, 'non_vpp', [$this->releaseDecision($release, $receipt, true), $this->releaseDecision($reversal, $receipt, true),
+            $this->costDecision($cost, 100000), $this->costDecision($credit, -25000)], $key, null, [$pool('expense', $cost, $credit), ...$pools]);
+        $this->expectFailure('nonprofit_tax_review_required', fn () => $confirm('bez-fondu'), 'musí mít doloženou vazbu');
+        self::assertSame(100000, $this->rows($confirm('s-fondem', $pool('revenue', $release, $reversal)))['line:' . $cost]['deductible_cents']);
+    }
+
+    /**
+     * Čerpání 700, jeho řízené storno a nové čerpání 600 z jiného daru na náklad 1 000.
+     *
+     * @return array{int,int,list<array<string,mixed>>,int} náklad, storno, rozhodnutí čerpání a storna, stornované čerpání
+     */
+    private function reversedRelease(bool $exempt, bool $tested = false): array
+    {
+        $receipts = [$this->receive('2025-03-02', '50000.00'), $this->receive('2025-03-03', '50000.00')];
+        $this->confirm(2025, 'broad_vpp', array_map(function (int $receipt) use ($exempt, $tested): array {
+            $decision = $this->receiptDecision($receipt, $exempt, $tested);
+            if ($tested) unset($decision['payload']['facts']['income_treatment'], $decision['payload']['facts']['income_attribution_evidence']);
+            return $decision;
+        }, $receipts));
+        [$cost, $reversed] = $this->releaseThroughCapital($receipts[0], '2026-06-01', '1000.00', 70000);
+        $capital = new CapitalService($this->db, $this->container->get(PostingService::class));
+        $preview = $capital->previewReverse($this->supplier, $this->lastEvent, '2026-06-10');
+        $reverse = $capital->confirmReverse($this->supplier, $this->lastEvent, '2026-06-10', $preview['input_hash'], self::EVIDENCE, 'fund-reverse-' . $receipts[0], $this->actor);
+        $reversal = $this->lineOf((int) $reverse['entry_id'], '648');
+        [, $release] = $this->releaseThroughCapital($receipts[1], '2026-06-20', '1000.00', 60000, costLine: $cost);
+        $decide = function (int $line, int $receipt) use ($exempt, $tested): array {
+            $decision = $this->releaseDecision($line, $receipt, $exempt, $tested ? ['income_treatment' => 'nonbusiness_activity', 'income_attribution_evidence' => self::EVIDENCE] : []);
+            if ($tested) $decision['payload']['facts']['asset_purpose'] = true;
+            return $decision;
+        };
+
+        return [$cost, $reversal, [$decide($reversed, $receipts[0]), $decide($reversal, $receipts[0]), $decide($release, $receipts[1])], $reversed];
+    }
+
     public function testReversedManualReleaseTakesOverReceiptDecisionAndIsNotAReceipt(): void
     {
         $receipt = $this->receive('2025-03-01', '1000.00');
@@ -1411,6 +1598,46 @@ final class J6FundGiftReceiptTest extends TestCase
         $completion = $this->container->get(J6AssessmentConfirmationService::class)->confirm($this->contextOf($draft, 2026),
             'revenue-pool-' . $key . '-' . $this->supplier, self::EVIDENCE, null);
         return ['supplier_id' => $this->supplier, 'id' => $completion->assessmentId, 'period_id' => $this->periods[2026]];
+    }
+
+    /** Plně uznatelný náklad, jehož část kryje osvobozený dar z fondu, je pro další financování uznatelný jen zčásti. */
+    public function testCostPartlyCoveredByExemptFundGiftNeedsTheDeductiblePartOfTheDrawdown(): void
+    {
+        $receipt = $this->receive('2025-03-01', '50000.00');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true)]);
+        [$cost, $release] = $this->releaseThroughCapital($receipt, '2026-06-01', '800.00', 60000);
+        $grant = $this->post('2026-07-01', [['221', 'debit', '100.00'], ['648', 'credit', '100.00']]);
+        $decisions = [$this->costDecision($cost, 80000), $this->releaseDecision($release, $receipt, true),
+            ['source_id' => 'line:' . $grant, 'payload' => ['title' => 'public_operating_grant', 'evidence' => self::EVIDENCE, 'facts' => ['public_budget' => true]]]];
+        $link = static fn (array $overlap): array => [['source_id' => 'line:' . $grant, 'cost_id' => 'line:' . $cost, 'payload' => ['amount_cents' => 10000, 'evidence' => self::EVIDENCE] + $overlap]];
+        $rows = $this->rows($this->confirm(2026, 'narrow_vpp', $decisions, 'fund-overlap-full', null, [], null, $link(['deductible_funded_cents' => 10000])));
+        self::assertSame(10000, $rows['line:' . $cost]['deductible_cents']);
+        // Náklad je jinak uznatelný celý, dotace proto nemůže hradit neuznatelnou část: s nulou by zůstalo uznatelné víc, než zbývá nezaplacené.
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'narrow_vpp', $decisions, 'fund-overlap-zero', null, [], null, $link(['deductible_funded_cents' => 0])),
+            NonprofitTaxAssessmentException::MSG_OVERLAP_SHORT, ['source_id' => 'line:' . $cost, 'overlap_sum_cents' => 0, 'overlap_min_cents' => 10000, 'overlap_capital_cents' => 60000]);
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'narrow_vpp', $decisions, 'fund-overlap-missing', null, [], null, $link([])),
+            'U částečně uznatelného nákladu musí být doložen překryv', ['source_id' => 'line:' . $cost, 'field' => 'deductible_funded_cents', 'funding_source_id' => 'line:' . $grant]);
+    }
+
+    /** Totéž u daru z fondu, který byl v roce přijetí mimo předmět daně; ten krátí náklad před vazbami stejně jako osvobozený. */
+    public function testCostPartlyCoveredByOutOfScopeFundGiftNeedsTheDeductiblePartOfTheDrawdown(): void
+    {
+        $receipt = $this->post('2025-03-01', [['221', 'debit', '500.00'], ['911', 'credit', '500.00', true]]);
+        $spent = $this->lineOf($this->entryOf($this->post('2025-04-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        $this->confirm(2025, 'narrow_vpp', [$this->receiptDecision($receipt, false, false, 'nonbusiness_activity'), $this->nonbusinessCost($spent, 80000)]);
+        [$cost, $release] = $this->releaseThroughCapital($receipt, '2026-06-01', '800.00', 30000);
+        $grant = $this->post('2026-07-01', [['221', 'debit', '100.00'], ['648', 'credit', '100.00']]);
+        $decisions = [$this->costDecision($cost, 80000),
+            array_replace_recursive($this->releaseDecision($release, $receipt, false), ['payload' => ['facts' => ['receipt' => ['regime' => 'out_of_scope']]]]),
+            ['source_id' => 'line:' . $grant, 'payload' => ['title' => 'public_operating_grant', 'evidence' => self::EVIDENCE, 'facts' => ['public_budget' => true]]]];
+        $link = static fn (array $overlap): array => [['source_id' => 'line:' . $grant, 'cost_id' => 'line:' . $cost, 'payload' => ['amount_cents' => 10000, 'evidence' => self::EVIDENCE] + $overlap]];
+        $rows = $this->rows($this->confirm(2026, 'narrow_vpp', $decisions, 'outside-overlap-full', null, [], null, $link(['deductible_funded_cents' => 10000])));
+        self::assertSame(40000, $rows['line:' . $cost]['deductible_cents']);
+        // Náklad je jinak uznatelný celý, dotace proto nemůže hradit neuznatelnou část: s nulou by zůstalo uznatelné víc, než zbývá nezaplacené.
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'narrow_vpp', $decisions, 'outside-overlap-zero', null, [], null, $link(['deductible_funded_cents' => 0])),
+            NonprofitTaxAssessmentException::MSG_OVERLAP_SHORT, ['source_id' => 'line:' . $cost, 'overlap_sum_cents' => 0, 'overlap_min_cents' => 10000, 'overlap_capital_cents' => 30000]);
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->confirm(2026, 'narrow_vpp', $decisions, 'outside-overlap-missing', null, [], null, $link([])),
+            'U částečně uznatelného nákladu musí být doložen překryv', ['source_id' => 'line:' . $cost, 'field' => 'deductible_funded_cents', 'funding_source_id' => 'line:' . $grant]);
     }
 
     /**
@@ -3679,6 +3906,138 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
+     * Čerpání modulu fondů 600 v ročním testu a dotace na tentýž náklad 1 000. Čerpání nakonec vyjde zdanitelné a náklad nekrátí, součet se ale ověřuje
+     * před testem: dotace 400 projde, o haléř víc ne. Takový náklad by byl zaplacený z víc než 100 % a potvrzení ho odmítá i s částí, kterou mez připouští.
+     */
+    public function testGrantBesideCapitalReleaseInTestFillsAtMostTheRestOfTheCost(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $decision = $this->receiptDecision($receipt, false, true);
+        unset($decision['payload']['facts']['income_treatment'], $decision['payload']['facts']['income_attribution_evidence']);
+        $this->confirm(2025, 'broad_vpp', [$decision]);
+        [$cost, $release] = $this->releaseThroughCapital($receipt, '2026-06-01', '1000.00', 60000);
+        $tested = $this->releaseDecision($release, $receipt, false, ['income_treatment' => 'nonbusiness_activity', 'income_attribution_evidence' => self::EVIDENCE]);
+        $tested['payload']['facts']['asset_purpose'] = true;
+        $confirm = $this->grantBeside(2026, $cost, [$tested]);
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $confirm(100000, 40001, null), NonprofitTaxAssessmentException::MSG_OVERLAP_COST);
+        $this->expectFailure('nonprofit_funding_cost_overcovered', fn () => $confirm(50000, 40001, 30000));
+        $rows = $this->rows($confirm(100000, 40000, null));
+        self::assertSame(['subject', 60000], [$rows['line:' . $release]['classification']['regime'], $rows['line:' . $cost]['deductible_cents']]);
+        // Zdanitelné čerpání náklad nekrátí: dotace může celá připadnout na neuznatelnou polovinu nákladu.
+        $rows = $this->rows($confirm(50000, 40000, 0));
+        self::assertSame(['subject', 50000], [$rows['line:' . $release]['classification']['regime'], $rows['line:' . $cost]['deductible_cents']]);
+    }
+
+    /** Osvobozené čerpání 600 a dotace 400 zaplatily celý náklad 1 000: žádná část uznatelné poloviny nezůstane. Dřív prošla dotace s částí 0 a uznatelných zbylo 400. */
+    public function testGrantBesideExemptCapitalReleaseLeavesNoPaidPartDeductible(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true)]);
+        [$cost, $release] = $this->releaseThroughCapital($receipt, '2026-06-01', '1000.00', 60000);
+        $confirm = $this->grantBeside(2026, $cost, [$this->releaseDecision($release, $receipt, true)]);
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $confirm(50000, 40000, 0), NonprofitTaxAssessmentException::MSG_OVERLAP_SHORT);
+        $draft = $this->container->get(J6AssessmentDraftQueryService::class)->current($this->supplier, $this->periods[2026], $this->actor);
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentPreviewService::class)
+            ->prepare($this->contextOf($draft, 2026)), NonprofitTaxAssessmentException::MSG_OVERLAP_SHORT);
+        $rows = $this->rows($confirm(50000, 40000, 40000));
+        self::assertSame(['exempt', 0], [$rows['line:' . $release]['classification']['regime'], $rows['line:' . $cost]['deductible_cents']]);
+    }
+
+    /** Totéž, když čerpání modulu fondů přebírá výsledek ročního testu od přijetí daru v témže roce. */
+    public function testGrantBesideCapitalReleaseWithReceiptInTestFillsAtMostTheRestOfTheCost(): void
+    {
+        $receipt = $this->post('2025-03-01', [['221', 'debit', '500.00'], ['911', 'credit', '500.00', true]]);
+        [$cost, $release] = $this->releaseThroughCapital($receipt, '2025-04-01', '800.00', 20000);
+        $confirm = $this->grantBeside(2025, $cost, [$this->receiptDecision($receipt, false, false, 'nonbusiness_activity'), $this->releaseDecision($release, $receipt, false)]);
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $confirm(80000, 60001, null), NonprofitTaxAssessmentException::MSG_OVERLAP_COST);
+        $rows = $this->rows($confirm(80000, 60000, null));
+        self::assertSame(['subject', 20000], [$rows['line:' . $release]['classification']['regime'], $rows['line:' . $cost]['deductible_cents']]);
+    }
+
+    /** Čerpání modulu fondů přebírá výsledek testu od přijetí daru v témže roce a činnost je ztrátová: čerpání 200 i dotace 600 náklad 800 zaplatily a nic z něj uznatelné nezůstane. */
+    public function testGrantBesideCapitalReleaseWithReceiptOutOfScopeLeavesNoPaidPartDeductible(): void
+    {
+        $receipt = $this->post('2025-03-01', [['221', 'debit', '500.00'], ['911', 'credit', '500.00', true]]);
+        [$cost, $release] = $this->releaseThroughCapital($receipt, '2025-04-01', '800.00', 20000);
+        $loss = $this->lineOf($this->entryOf($this->post('2025-05-01', [['518', 'debit', '9000.00'], ['221', 'credit', '9000.00']])), '518');
+        $confirm = $this->grantBeside(2025, $cost, [$this->receiptDecision($receipt, false, false, 'nonbusiness_activity'), $this->releaseDecision($release, $receipt, false), $this->nonbusinessCost($loss, 900000)]);
+        try {
+            $confirm(40000, 60000, 39999);
+            self::fail('Zaplacený haléř nesmí zůstat uznatelný.');
+        } catch (NonprofitTaxAssessmentException $error) {
+            self::assertSame(['overlap_sum_cents' => 39999, 'overlap_min_cents' => 40000, 'overlap_capital_cents' => 20000], $error->context, $error->getMessage());
+        }
+        self::assertSame('out_of_scope', $this->rows($confirm(40000, 60000, 40000))['line:' . $release]['classification']['regime']);
+    }
+
+    /**
+     * Na náklad 1 000 čerpá osvobozený dar 600, dar z ročního testu 100, který vyjde zdanitelný, a dotace. Přesně na 100 % dolní mez platí. Nad 100 % by
+     * odporovala horní, proto se vynechá: část 300 projde náhledem a potvrzení ji odmítne, protože čerpání převyšuje náklad.
+     * Potvrzení starou cestou čerpání modulu fondů nezná a takové období odmítne celé.
+     */
+    public function testOverpaidCostWithTaxedCapitalReleaseIsRefusedByCoverageAtConfirmation(): void
+    {
+        $gift = fn (string $amount): int => $this->post('2025-03-01', [['221', 'debit', $amount], ['911', 'credit', $amount, true]]);
+        [$exempt, $tested] = [$gift('1000.00'), $gift('500.00')];
+        [$cost, $first] = $this->releaseThroughCapital($exempt, '2025-06-01', '1000.00', 60000);
+        [, $second] = $this->releaseThroughCapital($tested, '2025-06-01', '', 10000, costLine: $cost);
+        $confirm = $this->grantBeside(2025, $cost, [$this->receiptDecision($exempt, true), $this->receiptDecision($tested, false, false, 'nonbusiness_activity'),
+            $this->releaseDecision($first, $exempt, true), $this->releaseDecision($second, $tested, false)], $decisions, $grant);
+        $legacy = function (int $amount, int $part) use (&$decisions, &$grant, $cost): mixed {
+            $service = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentService::class);
+            return $service->confirm($this->supplier, $this->periods[2025], ['profile' => ['kind' => 'narrow_vpp', 'evidence' => self::EVIDENCE],
+                'activities' => [$this->kind => ['evidence' => self::EVIDENCE]], 'decisions' => array_column([...$decisions, $this->nonbusinessCost($cost, 50000)], 'payload', 'source_id'),
+                'funding' => [['source_id' => 'line:' . $grant, 'cost_id' => 'line:' . $cost, 'amount_cents' => $amount, 'deductible_funded_cents' => $part, 'evidence' => self::EVIDENCE]]],
+                $service->read($this->supplier, $this->periods[2025])['snapshot']['input_hash'], self::EVIDENCE, 'legacy-' . $amount . '-' . $part, $this->actor);
+        };
+        $preview = function (): mixed {
+            $draft = $this->container->get(J6AssessmentDraftQueryService::class)->current($this->supplier, $this->periods[2025], $this->actor);
+            return $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentPreviewService::class)->prepare($this->contextOf($draft, 2025));
+        };
+        $incomplete = 'nonprofit_tax_facts_incomplete';
+        $this->expectFailure($incomplete, fn () => $confirm(50000, 30000, 29999), NonprofitTaxAssessmentException::MSG_OVERLAP_SHORT, ['overlap_min_cents' => 30000]);
+        $this->expectFailure($incomplete, $preview, NonprofitTaxAssessmentException::MSG_OVERLAP_SHORT);
+        $this->expectFailure($incomplete, fn () => $confirm(50000, 40000, 40000), NonprofitTaxAssessmentException::MSG_OVERLAP_COST);
+        foreach ([[40000, 30000], [30001, 29999]] as [$amount, $part]) {
+            $this->expectFailure('nonprofit_funding_cost_overcovered', fn () => $confirm(50000, $amount, $part));
+            self::assertNotEmpty($preview()->summary, 'Náhled vyjde, čerpání nad náklad odmítne až potvrzení.');
+            $this->expectFailure('nonprofit_tax_sources_incomplete', fn () => $legacy($amount, $part), NonprofitTaxAssessmentException::MSG_FUND_REQUIRES_PAGED);
+        }
+        $rows = $this->rows($confirm(50000, 30000, 30000));
+        self::assertSame(['subject', 10000], [$rows['line:' . $second]['classification']['regime'], $rows['line:' . $cost]['deductible_cents']]);
+    }
+
+    /** Osvobozené čerpání modulu fondů zaplatilo celý náklad 1 000, uznatelná část je nulová a mez nemá co měřit. Dotaci 500 navíc odmítne krytí nákladu při potvrzení. */
+    public function testGrantOnCostFullyPaidFromCapitalReleaseIsRefusedAtConfirmation(): void
+    {
+        $receipt = $this->receive('2025-03-01', '50000.00');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true)]);
+        [$cost, $release] = $this->releaseThroughCapital($receipt, '2026-06-01', '1000.00', 100000);
+        $confirm = $this->grantBeside(2026, $cost, [$this->releaseDecision($release, $receipt, true)]);
+        $this->expectFailure('nonprofit_funding_cost_overcovered', fn () => $confirm(100000, 50000, null));
+    }
+
+    /**
+     * Potvrzení s dotací na náklad, na který čerpá i modul fondů; činnost má další výnos 5 000, vyjde tedy zdaněná.
+     *
+     * @return \Closure(int,int,?int):array<string,mixed> uznatelná část nákladu, čerpáno z dotace, z toho uznatelná část
+     */
+    private function grantBeside(int $year, int $cost, array $decisions, ?array &$all = null, ?int &$grant = null): \Closure
+    {
+        $income = fn (string $amount): int => $this->lineOf($this->entryOf($this->post($year . '-07-01', [['221', 'debit', $amount], ['602', 'credit', $amount]])), '602');
+        $grant = $income('800.00');
+        $decisions[] = ['source_id' => 'line:' . $income('5000.00'), 'payload' => ['title' => 'nonbusiness', 'evidence' => self::EVIDENCE]];
+        $decisions[] = ['source_id' => 'line:' . $grant, 'payload' => ['title' => 'public_operating_grant', 'evidence' => self::EVIDENCE, 'facts' => ['public_budget' => true]]];
+        $all = $decisions;
+        $attempt = 0;
+
+        return function (int $deductible, int $amount, ?int $part) use ($year, $cost, $decisions, $grant, &$attempt): array {
+            return $this->confirm($year, 'narrow_vpp', [...$decisions, $this->nonbusinessCost($cost, $deductible)], 'vedle-modulu-' . ++$attempt, links: [['source_id' => 'line:' . $grant,
+                'cost_id' => 'line:' . $cost, 'payload' => ['amount_cents' => $amount, 'evidence' => self::EVIDENCE] + ($part === null ? [] : ['deductible_funded_cents' => $part])]]);
+        };
+    }
+
+    /**
      * Krácení nákladu podle čerpání, jehož režim určil až roční test činnosti, se sčítá s překryvem financování
      * nákladu (dotace): uznatelná část = náklad − čerpání − financování, ne jen náklad − čerpání.
      */
@@ -5258,7 +5617,7 @@ final class J6FundGiftReceiptTest extends TestCase
             $activities ?? [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => self::EVIDENCE]]], [], $this->actor);
         if ($pools !== []) $draft = $drafts->patchFundingPools($this->supplier, $this->periods[$year], $draft['id'], $draft['revision_no'], $pools, [], $this->actor);
         foreach ($pools as $pool) $draft = $drafts->patchFundingMembers($this->supplier, $this->periods[$year], $draft['id'], $draft['revision_no'],
-            $pool['pool_kind'], $pool['anchor'], [$pool['anchor']], [], $this->actor);
+            $pool['pool_kind'], $pool['anchor'], $pool['members'] ?? [$pool['anchor']], [], $this->actor);
         if ($links !== []) $draft = $drafts->patchFundingLinks($this->supplier, $this->periods[$year], $draft['id'], $draft['revision_no'], $links, [], $this->actor);
         $context = new J6DraftContext($this->supplier, $this->periods[$year], $draft['id'], $draft['revision_no'], $this->actor, $draft['source_input_hash']);
         $head = $this->pdo->prepare("SELECT CASE WHEN status='confirmed' THEN id END FROM nonprofit_tax_assessments
@@ -5406,7 +5765,8 @@ final class J6FundGiftReceiptTest extends TestCase
                 'facts' => ['receipt' => ['line_id' => $receipt]]]]], 'negative'), 'zápornou částkou');
     }
 
-    private function expectFailure(string $code, callable $action, ?string $message = null): void
+    /** @param array<string,mixed> $details očekávaná část doplňujících polí chyby */
+    private function expectFailure(string $code, callable $action, ?string $message = null, array $details = []): void
     {
         try {
             $action();
@@ -5414,6 +5774,7 @@ final class J6FundGiftReceiptTest extends TestCase
         } catch (NonprofitTaxAssessmentException $failure) {
             self::assertSame($code, $failure->errorCode, $failure->getMessage());
             if ($message !== null) self::assertStringContainsString($message, $failure->getMessage());
+            self::assertSame($details, array_intersect_key($failure->details(), $details));
         }
     }
 }

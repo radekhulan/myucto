@@ -8,6 +8,7 @@ use MyInvoice\Repository\Nonprofit\FundingRepository;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Nonprofit\Funding\FundingService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentService;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
@@ -39,7 +40,7 @@ final class FundingNativeTest extends TestCase
     protected function setUp():void
     {
         $c=Bootstrap::buildContainer();$db=$c->get(Connection::class);
-        if($this->name()==='testFullClonePreservesPurposeUseAndTaxElectionWithoutOriginalPrivateEvidence'){
+        if(str_starts_with($this->name(),'testFullClone')){
             $cfg=$c->get(\MyInvoice\Infrastructure\Config\Config::class);
             $base=(string)$db->pdo()->query('SELECT DATABASE()')->fetchColumn();self::assertStringEndsWith('_test',$base);
             $this->cloneSource='myucto_funding_src_'.bin2hex(random_bytes(5)).'_test';$this->cloneTarget='myucto_funding_dst_'.bin2hex(random_bytes(5)).'_test';
@@ -500,5 +501,44 @@ final class FundingNativeTest extends TestCase
         self::assertSame('0',$capacity->claimedCost($this->supplier,$this->expense,$this->period));
         try{$capacity->claimedCost($this->supplier,$this->expense);self::fail('Stale native J6 use must block capacity, never disappear');}
         catch(NonprofitTaxAssessmentException $e){self::assertSame('nonprofit_tax_funding_changed',$e->errorCode);}
+    }
+
+    /** Posouzení potvrzené dřív, než platila horní mez součtu překryvů, klonování ověří i přepíše se stejným výsledkem. */
+    public function testFullCloneKeepsAssessmentOverTheOverlapBound():void
+    {
+        $overlapping=$this->assessmentOverOverlapBound();
+        $this->pdo->commit();
+        (new \MyInvoice\Service\Anonymization\AnonymizationService($this->cloneConfig))->run(new \MyInvoice\Service\Anonymization\AnonymizationOptions(source:$this->cloneSource,target:$this->cloneTarget,seed:'synthetic-overlap-clone'),static function():void{});
+        $data=$this->cloneConfig->all();$data['db']['name']=$this->cloneTarget;
+        $target=Connection::withoutSharedTestConnection(fn()=>new Connection(new \MyInvoice\Infrastructure\Config\Config($data)));
+        try{
+            $q=$target->pdo()->prepare('SELECT result_json FROM nonprofit_tax_assessments WHERE id=?');$q->execute([$overlapping]);
+            self::assertSame(200000,json_decode((string)$q->fetchColumn(),true)['assessed_result_cents']);
+        }finally{$target->close();}
+    }
+
+    /** Starší posouzení roku 2025: na uznatelných 2 000 z nákladu 10 000 čerpají dvě dotace po 2 000. Nové by mez překryvů odmítla. */
+    private function assessmentOverOverlapBound():int
+    {
+        $this->pdo->prepare("INSERT INTO supplier_accounting_frameworks(supplier_id,effective_from,accounting_framework) VALUES (?,'2025-01-01','cz_504')")->execute([$this->supplier]);
+        $period=(new AccountingPeriodRepository($this->cloneConnection??throw new \LogicException("Clone fixture is missing.")))->create($this->supplier,2025,'2025-01-01','2025-12-31');
+        $row=static fn(int $id,string $kind,int $cents):array=>['id'=>'line:'.$id,'line_id'=>$id,'kind'=>$kind,'amount_cents'=>$cents,'activity'=>'main','activity_kind_id'=>1,
+            'tax_regime'=>'subject','mandatory_non_deductible'=>false,'module_facts'=>[]];
+        $snapshot=['supplier_id'=>$this->supplier,'period'=>['id'=>$period,'fiscal_year'=>2025,'starts_on'=>'2025-01-01','ends_on'=>'2025-12-31'],'frameworks'=>['cz_504'],'ruleset'=>NonprofitTaxRules::VERSION,
+            'assessment_support'=>['automatic'=>true,'documented_manual'=>false,'automatic_from'=>NonprofitTaxRules::AUTOMATIC_FROM,'automatic_to'=>NonprofitTaxRules::AUTOMATIC_TO],
+            'sources'=>[$row(1,'revenue',200000),$row(2,'revenue',200000),$row(3,'expense',1000000)],'findings'=>[],'accounting_result_cents'=>-600000,'ledger'=>[],'dimensions'=>[],'joint_projections'=>[],
+            'source_references'=>[],'neutral_line_ids'=>[],'funding_history'=>[],'funding_reference_sources'=>[]];
+        $snapshot['input_hash']=NonprofitTaxRules::hash($snapshot);
+        $grant=['title'=>'public_operating_grant','evidence'=>'Synthetic grant','facts'=>['public_budget'=>true]];
+        $use=static fn(int $source):array=>['source_id'=>'line:'.$source,'cost_id'=>'line:3','amount_cents'=>200000,'deductible_funded_cents'=>200000,'evidence'=>'Synthetic use'];
+        $assessment=['profile'=>['kind'=>'narrow_vpp','evidence'=>'Synthetic statutes'],'activities'=>['1'=>['evidence'=>'Synthetic activity']],
+            'decisions'=>['line:1'=>$grant,'line:2'=>$grant,'line:3'=>['title'=>'cost','evidence'=>'Synthetic cost','deductible_cents'=>200000,'legal_basis'=>'zdp_24_1']],
+            'funding_sources'=>[],'funding_costs'=>[],'funding'=>[$use(1),$use(2)]];
+        $result=\MyInvoice\Tests\Support\J6CalculatorFactory::legacy()->calculate($snapshot,$assessment);
+        $request=NonprofitTaxRules::hash(['action'=>'confirm','period_id'=>$period,'assessment'=>$assessment,'input_hash'=>$snapshot['input_hash'],'reason'=>'Synthetic','actor'=>$this->actor,'expected_assessment_id'=>null]);
+        $this->pdo->prepare("INSERT INTO nonprofit_tax_assessments(supplier_id,period_id,revision_no,status,reason,ruleset,storage_version,input_hash,request_hash,idempotency_key,snapshot_json,assessment_json,result_json,created_by)
+            VALUES (?,?,1,'confirmed','Synthetic',?,'legacy_json_v1',?,?,'over-bound',?,?,?,?)")->execute([$this->supplier,$period,NonprofitTaxRules::VERSION,$snapshot['input_hash'],$request,
+                NonprofitTaxRules::canonicalJson($snapshot),NonprofitTaxRules::canonicalJson($assessment),NonprofitTaxRules::canonicalJson($result),$this->actor]);
+        return (int)$this->pdo->lastInsertId();
     }
 }

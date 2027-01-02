@@ -118,6 +118,7 @@ final readonly class J6FundingResolver
             cost_anchor $id,
             amount_cents BIGINT NOT NULL CHECK(amount_cents>0),
             overlap_cents BIGINT NOT NULL CHECK(overlap_cents>=0),
+            max_overlap_cents BIGINT NOT NULL,
             payload_json $json CHECK(JSON_VALID(payload_json)),
             PRIMARY KEY(source_anchor,cost_id),
             KEY ix_j6_eval_cost(cost_id,source_anchor),
@@ -129,6 +130,90 @@ final readonly class J6FundingResolver
         $this->history();
         $this->links();
         $this->capacities();
+    }
+
+    /**
+     * Storno čerpání modulu fondů se s čerpáním vyrovná ve výnosech, v ročním testu i v krácení nákladu, jen když mají stejný titul, zařazení
+     * a skupinu činnosti. U ručního zúčtování to hlídá fond příjmů ({@see assertPoolComposition()}), tady fond být nemůže. Podklad nenese
+     * číslo stornované události, každé storno proto musí mít ve shodné skupině svoje čerpání téže částky, zdroje a nákladu; ze dvou takových
+     * čerpání s různým rozhodnutím smí být storno posouzené podle kteréhokoli. Způsob zdanění zúčtování, které teprve převezme výsledek testu přijetí
+     * ({@see deferReceiptTests()}), je prozatímní a neporovnává se. Volá se před krácením nákladů, jen pro nové posouzení: storno s jiným titulem
+     * než dar a dotace procházelo i dřív a uložené posouzení ho může mít.
+     */
+    public function assertCapitalReversals(): void
+    {
+        $reversal = NonprofitTaxRules::capitalReversalSql('s.row_json');
+        $unmatched = $this->store->scalar("SELECT MAX(CASE WHEN c.reversal THEN c.source_id END) AS reversal_id
+            FROM (SELECT s.source_id,s.title,s.regime,CASE WHEN s.regime='" . self::RECEIPT_TEST . "' THEN '' ELSE s.method END AS method,
+                    s.activity_kind_id,s.group_id,ABS(s.amount_cents) AS amount_cents,$reversal AS reversal,
+                    COALESCE(JSON_VALUE(s.row_json,'$.fund_release.capital_source_id'),'') AS capital_source_id,
+                    COALESCE(JSON_VALUE(s.row_json,'$.fund_release.cost_line_id'),'') AS cost_line_id
+                FROM {sources} s WHERE s.current_row=1 AND s.kind='revenue' AND JSON_VALUE(s.row_json,'$.fund_release.mode')='capital') c
+            GROUP BY c.capital_source_id,c.cost_line_id,c.amount_cents,c.title,c.regime,c.method,c.activity_kind_id,c.group_id
+            HAVING SUM(c.reversal)*2>COUNT(*) ORDER BY reversal_id LIMIT 1");
+        if ($unmatched !== false) throw NonprofitTaxAssessmentException::capitalReversalMismatch((string) $unmatched);
+    }
+
+    /**
+     * Uznatelné části vazeb na náklad dohromady nesmějí převýšit jeho uznatelnou část ani to, co z něj zbude po čerpání modulu fondů. Součet
+     * platí stejně jako mez jednotlivé vazby v {@see links()}: před ročním testem a pro každou činnost. Počítá se zdroj, který náklad krátí,
+     * i ten, o kterém teprve rozhodne test, ať rozhodne jakkoli. Fond nákladů s opravou jako celek se
+     * neomezuje: posouzení nezná vazbu opravy na původní náklad. Dolní mez hlídá {@see NonprofitTaxRules::cumulativeFundingOverlap()} a {@see assertResolvedOverlap()}.
+     * Volá se po {@see prepare()}, jen pro nové posouzení.
+     */
+    public function assertOverlapInput(): void
+    {
+        $exceeded = $this->store->stream("SELECT s.source_id,s.row_json,s.amount_cents,s.deductible_cents,e.overlap_cents,
+                LEAST(s.deductible_cents,COALESCE(k.left_cents,s.deductible_cents)) AS max_cents
+            FROM (SELECT l.cost_id,SUM(l.overlap_cents) AS overlap_cents FROM {funding_link_eval} l JOIN {sources} src ON src.source_id=l.source_anchor
+                WHERE src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ",'pending','" . self::RECEIPT_TEST . "') GROUP BY l.cost_id) e
+            JOIN {sources} s ON s.source_id=e.cost_id
+            LEFT JOIN (SELECT c.cost_id,b.base_cents-SUM(c.amount_cents) AS left_cents FROM {capital_links} c JOIN {capital_costs} b ON b.cost_id=c.cost_id
+                GROUP BY c.cost_id,b.base_cents) k ON k.cost_id=e.cost_id
+            WHERE e.overlap_cents>LEAST(s.deductible_cents,COALESCE(k.left_cents,s.deductible_cents)) ORDER BY s.source_id LIMIT 1", [], 'source_id');
+        foreach ($exceeded as $cost) {
+            $row = json_decode($cost['row_json'], true, flags: JSON_THROW_ON_ERROR);
+            $deductible = (int) $cost['deductible_cents'];
+            // Čerpání modulu fondů známé předem uznatelnou část už snížilo; uživatel zná částku ze svého rozhodnutí.
+            $known = (int) ($row['fund_exempt_cents'] ?? 0);
+            if ($known > 0 && $deductible === (int) $cost['amount_cents'] - $known) $deductible = (int) ($row['decision']['deductible_cents'] ?? $deductible);
+            $capital = $deductible - (int) $cost['max_cents'];
+            throw NonprofitTaxAssessmentException::fundingOverlapExceeded((string) $cost['source_id'], (int) $cost['overlap_cents'] + $capital, $deductible, $capital);
+        }
+    }
+
+    /**
+     * Uznatelná část nákladu, která zbude po čerpání modulu fondů a po financování, nesmí převýšit to, co z nákladu nezaplatily zdroje osvobozené nebo mimo předmět daně.
+     * Neuznatelnou část nákladu ubírá nejdřív modul fondů (J6AuthoritativeCalculator::exemptFundedCost), vazbám tak zbude jen zbytek.
+     * {@see NonprofitTaxRules::cumulativeFundingOverlap()} čerpání modulu fondů nezná. Počítají se jen zdroje a čerpání, které podle výsledku
+     * testu náklad opravdu krátí: předem by se odmítlo i správné zadání s čerpáním, které vyjde zdanitelné a jinak zadat nejde.
+     * Náklad, na který čerpají všechny vazby a modul fondů dohromady víc než 100 %, se vynechá: přípustnou část nemá a v obou cestách potvrzení
+     * ho odmítne {@see \MyInvoice\Service\Tax\Nonprofit\J6FundingCapacity}. Ta sčítá všechna čerpání bez ohledu na režim, proto je stejně sčítá i tato podmínka;
+     * počítat jen krátící by u zdanitelného čerpání vedlo k mezi, která odporuje {@see assertOverlapInput()}.
+     * Volá se po {@see resolveActivities()}, jen pro nové posouzení; výsledek nemění.
+     */
+    public function assertResolvedOverlap(): void
+    {
+        $this->materializeCapital('resolved_capital');
+        $restricts = 'src.regime IN (' . NonprofitTaxRules::costRestrictingRegimesSql() . ')';
+        $short = $this->store->stream("SELECT c.* FROM (SELECT s.source_id,s.amount_cents,s.deductible_cents,e.amount_cents AS funded_cents,e.overlap_cents,
+                    e.drawn_cents+COALESCE(m.drawn_cents,0) AS drawn_cents,
+                    s.amount_cents-COALESCE(CAST(JSON_VALUE(s.row_json,'$.fund_exempt_cents') AS SIGNED),0)-COALESCE(k.funded_cents,0) AS left_cents
+                FROM (SELECT l.cost_id,SUM(l.amount_cents) AS drawn_cents,SUM(CASE WHEN $restricts THEN l.amount_cents ELSE 0 END) AS amount_cents,
+                        SUM(CASE WHEN $restricts THEN l.overlap_cents ELSE 0 END) AS overlap_cents
+                    FROM {funding_link_eval} l JOIN {sources} src ON src.source_id=l.source_anchor GROUP BY l.cost_id) e
+                JOIN {sources} s ON s.source_id=e.cost_id
+                LEFT JOIN {resolved_capital} k ON k.cost_id=e.cost_id
+                LEFT JOIN (SELECT CAST(CONCAT('line:',JSON_VALUE(r.row_json,'$.fund_release.cost_line_id')) AS CHAR(160) CHARACTER SET ascii) COLLATE ascii_bin AS cost_id,
+                        SUM(r.amount_cents) AS drawn_cents FROM {sources} r
+                    WHERE r.current_row=1 AND r.kind='revenue' AND JSON_VALUE(r.row_json,'$.fund_release.mode')='capital' GROUP BY 1) m ON m.cost_id=e.cost_id) c
+            WHERE c.drawn_cents<=c.amount_cents AND c.funded_cents-c.overlap_cents>c.left_cents-LEAST(c.deductible_cents,c.left_cents)
+            ORDER BY c.source_id LIMIT 1", [], 'source_id');
+        foreach ($short as $cost) {
+            $left = (int) $cost['left_cents'];
+            throw NonprofitTaxAssessmentException::fundingOverlapShort((string) $cost['source_id'], (int) $cost['overlap_cents'],
+                (int) $cost['funded_cents'] - $left + min((int) $cost['deductible_cents'], $left), (int) $cost['amount_cents'] - $left);
+        }
     }
 
     public function resolveActivities(): int
@@ -453,13 +538,18 @@ final readonly class J6FundingResolver
             GROUP BY m.anchor HAVING COUNT(DISTINCT s.regime)>1 LIMIT 1"));
     }
 
+    /**
+     * Každý výnos a náklad mimo zadané fondy je fond sám o sobě. Záporný řádek mezi nimi zastaví posouzení: program neví, který zdroj
+     * nebo náklad snižuje. Výjimku má jen řízené storno čerpání modulu fondů ({@see NonprofitTaxRules::capitalReversalSql()}); že je
+     * posouzené stejně jako stornované čerpání, hlídá {@see assertCapitalReversals()}.
+     */
     private function implicitPools(): void
     {
         $revenue = "s.kind='revenue' AND s.title IN ('gift','public_operating_grant','public_investment_grant')";
         $negative = $this->store->scalar("SELECT s.source_id FROM {sources} s LEFT JOIN {funding_members} m
             ON m.pool_kind=s.kind AND m.member_id=s.source_id
             WHERE s.current_row=1 AND m.member_id IS NULL AND s.amount_cents<0
-                AND (s.kind='expense' OR $revenue) ORDER BY s.source_id LIMIT 1");
+                AND (s.kind='expense' OR $revenue AND NOT " . NonprofitTaxRules::capitalReversalSql('s.row_json') . ") ORDER BY s.source_id LIMIT 1");
         if ($negative !== false) throw NonprofitTaxAssessmentException::unlinkedFundingCorrection((string) $negative);
         $this->store->exec("INSERT INTO {resolved_pools}(pool_kind,anchor,amount_cents,deductible_cents,payload_json)
             SELECT s.kind,s.source_id,s.amount_cents,s.deductible_cents,'{}'
@@ -521,8 +611,8 @@ final readonly class J6FundingResolver
             LEFT JOIN {resolved_pools} r ON r.pool_kind='revenue' AND r.anchor=l.source_id
             LEFT JOIN {sources} c ON c.source_id=l.cost_id AND c.current_row=1
             LEFT JOIN {resolved_pool_members} m ON m.pool_kind='expense' AND m.member_id=l.cost_id", [], 'source_id,cost_id');
-        $insert = $this->store->prepare('INSERT INTO {funding_link_eval}(source_anchor,cost_id,cost_anchor,amount_cents,overlap_cents,payload_json)
-            VALUES(?,?,?,?,?,?)');
+        $insert = $this->store->prepare('INSERT INTO {funding_link_eval}(source_anchor,cost_id,cost_anchor,amount_cents,overlap_cents,max_overlap_cents,payload_json)
+            VALUES(?,?,?,?,?,?,?)');
         foreach ($rows as $row) {
             $payload = json_decode($row['payload_json'], true, flags: JSON_THROW_ON_ERROR);
             NonprofitTaxRules::evidence($payload['evidence'] ?? null);
@@ -534,10 +624,36 @@ final readonly class J6FundingResolver
             $allowed = (int) $row['deductible_cents'];
             $cost = (int) $row['cost_amount'];
             $overlap = $allowed === $cost ? $amount : ($allowed === 0 ? 0 : ($payload['deductible_funded_cents'] ?? null));
-            if (!is_int($overlap) || $overlap < max(0, $amount + $allowed - $cost) || $overlap > min($amount, $allowed)) {
-                NonprofitTaxRules::invalid('U částečně uznatelného nákladu musí být doložen překryv financované a uznatelné části.');
+            $min = max(0, $amount + $allowed - $cost);
+            $max = min($amount, $allowed);
+            if (!is_int($overlap) || $overlap < $min || $overlap > $max) {
+                NonprofitTaxRules::invalidRow('U částečně uznatelného nákladu musí být doložen překryv financované a uznatelné části.',
+                    (string) $row['cost_id'], $amount > $cost ? 'amount_cents' : 'deductible_funded_cents',
+                    ['funding_source_id' => (string) $row['source_id']] + ($amount > $cost ? [] : ['deductible_min_cents' => $min, 'deductible_max_cents' => $max]));
             }
-            $insert->execute([$row['source_id'], $row['cost_id'], $row['cost_anchor'], $amount, $overlap, $row['payload_json']]);
+            $insert->execute([$row['source_id'], $row['cost_id'], $row['cost_anchor'], $amount, $overlap, $max, $row['payload_json']]);
+        }
+    }
+
+    /**
+     * Vazby na částečně uznatelný náklad s nulovým překryvem, u kterých zdroj náklad krátí a rozsah samotné vazby připouští
+     * i vyšší překryv ({@see links()}). Plně uznatelný náklad má překryv roven čerpání a neuznatelný horní mez nula. Ostatní
+     * vazby nákladu se nezapočítávají a náklad vyřazený ročním testem se nevynechává: vyšší překryv ho v testu sníží.
+     * Volá se po {@see resolveActivities()}, výsledek nemění.
+     *
+     * @return iterable<array{source_id:string, funding_source_id:string, account_code:string, amount_cents:int, max_cents:int}>
+     */
+    public function zeroOverlaps(): iterable
+    {
+        $rows = $this->store->stream("SELECT e.cost_id,e.source_anchor,e.amount_cents,e.max_overlap_cents AS max_cents,c.row_json
+            FROM {funding_link_eval} e JOIN {sources} src ON src.source_id=e.source_anchor
+            JOIN {sources} c ON c.source_id=e.cost_id AND c.current_row=1
+            WHERE e.overlap_cents=0 AND e.max_overlap_cents>0
+                AND src.regime IN (" . NonprofitTaxRules::costRestrictingRegimesSql() . ")", [], 'cost_id,source_anchor');
+        foreach ($rows as $row) {
+            yield ['source_id' => (string) $row['cost_id'], 'funding_source_id' => (string) $row['source_anchor'],
+                'account_code' => (string) (json_decode($row['row_json'], true, flags: JSON_THROW_ON_ERROR)['account_code'] ?? ''),
+                'amount_cents' => (int) $row['amount_cents'], 'max_cents' => (int) $row['max_cents']];
         }
     }
 

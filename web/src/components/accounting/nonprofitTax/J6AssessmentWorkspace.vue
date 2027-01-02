@@ -405,13 +405,16 @@ function errorLineLabel(line: J6LineContext): string {
 function errorRowOf(value: unknown): { row: ErrorRow | null; text: string } {
   const id = sourceIdOf(value)
   if (id === null) return { row: null, text: '' }
-  const data = (value as { response: { data: { error: { pool_anchors?: unknown; lines?: Record<string, J6LineContext> | [] } } } }).response.data.error
+  const data = (value as { response: { data: { error: { field?: unknown; funding_source_id?: unknown; deductible_min_cents?: number; deductible_max_cents?: number; pool_anchors?: unknown; lines?: Record<string, J6LineContext> | [] } } } }).response.data.error
   const lines = contextMap(data.lines), line = lines[id]
   const view = data.lines ? null : sourceView(id)
   const row = line ? { label: errorLineLabel(line), entry: line.entry_id } : view ? { label: viewLabel(view), entry: view.row.entry_id } : null
   const pools = (Array.isArray(data.pool_anchors) ? data.pool_anchors : []).flatMap(anchor => typeof anchor === 'string' && lines[anchor] ? [errorLineLabel(lines[anchor])] : [])
+  const funding = typeof data.funding_source_id === 'string' ? lines[data.funding_source_id] : undefined
   return { row, text: (row ? ' ' + t('nonprofitTaxJ6.errorRow', { row: row.label }) : data.lines ? ' ' + t('nonprofitTaxJ6.errorRowGone') : '')
-    + (pools.length ? ' ' + t('nonprofitTaxJ6.errorPools', { rows: pools.join('; ') }) : '') }
+    + (pools.length ? ' ' + t('nonprofitTaxJ6.errorPools', { rows: pools.join('; ') }) : '')
+    + (funding && data.field === 'deductible_funded_cents' ? ' ' + t('nonprofitTaxJ6.errorLinkDeductible', { source: errorLineLabel(funding), min: money(data.deductible_min_cents ?? 0), max: money(data.deductible_max_cents ?? 0) }) : '')
+    + (funding && data.field === 'amount_cents' ? ' ' + t('nonprofitTaxJ6.errorLinkAmount', { source: errorLineLabel(funding) }) : '') }
 }
 function report(value: unknown) {
   const code = codeOf(value)
@@ -453,7 +456,7 @@ function report(value: unknown) {
   const message = joint
     ? t('nonprofitTaxJ6.jointChange.' + (joint.remedy === 'rebook' ? 'rebookIntro' : joint.reason === 'missing' ? 'missingIntro' : 'changedIntro'))
     : namesRow
-      ? apiErrorMessage(value, translated) + named!.text
+      ? apiErrorMessage(value, translated) + named!.text + overlapText(value)
       : (translated ?? apiErrorMessage(value))
         + (code === 'nonprofit_tax_funding_native_credit_note' || code === 'nonprofit_funding_cost_overcovered' ? fundingRowsOf(value) : '')
   // Nová hláška nahrazuje výsledky dřívějších obnov stavu profilu.
@@ -1211,6 +1214,16 @@ async function confirmAssessment(retry = false) {
   }
 }
 
+/** Součet uznatelných částí čerpání mimo přípustné meze nákladu: o kolik zadání snížit nebo zvýšit. */
+function overlapText(value: unknown): string {
+  const error = (value as { response?: { data?: { error?: Record<string, unknown> } } }).response?.data?.error
+  const sum = error?.overlap_sum_cents, max = error?.overlap_max_cents, min = error?.overlap_min_cents, capital = error?.overlap_capital_cents
+  if (typeof sum !== 'number') return ''
+  if (typeof min === 'number' && typeof capital === 'number') return ' ' + t('nonprofitTaxJ6.errorOverlapShort', { sum: money(sum), min: money(min), capital: money(capital) })
+  if (typeof max !== 'number') return ''
+  return ' ' + (typeof capital === 'number' ? t('nonprofitTaxJ6.errorOverlapCapital', { sum: money(sum), max: money(max), capital: money(capital) })
+    : t('nonprofitTaxJ6.errorOverlap', { sum: money(sum), max: money(max) }))
+}
 function money(cents: number | null | undefined) {
   if (typeof cents !== 'number') return '-'
   return new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'CZK' }).format(cents / 100)
@@ -1575,9 +1588,9 @@ onMounted(() => {
           <div v-for="warning in preview.warnings ?? []" :key="warning.code + warning.account_code" role="status" data-test="preview-warning" class="space-y-2 rounded-lg border border-warning-300 bg-warning-50 p-4 text-sm text-warning-800">
             <p>{{ t('nonprofitTaxJ6.previewWarnings.' + warning.code, { account: warning.account_code, count: warning.count, amount: money(warning.amount_cents) }) }}</p>
             <ul class="space-y-1">
-              <li v-for="row in warning.rows" :key="row.source_id"><strong class="whitespace-nowrap">{{ money(row.amount_cents) }}</strong> · {{ journalLineLabel(t, lang, row.source_id, contextMap(preview.lines)[row.source_id]) }}</li>
+              <li v-for="row in warning.rows" :key="row.source_id + '|' + (row.funding_source_id ?? '')"><strong class="whitespace-nowrap">{{ money(row.amount_cents) }}</strong> · <template v-if="row.funding_source_id">{{ journalLineLabel(t, lang, row.funding_source_id, contextMap(preview.lines)[row.funding_source_id]) }} → </template>{{ journalLineLabel(t, lang, row.source_id, contextMap(preview.lines)[row.source_id]) }}<template v-if="row.max_cents !== undefined"> · {{ t('nonprofitTaxJ6.previewWarnings.zeroOverlapRange', { max: money(row.max_cents) }) }}</template></li>
             </ul>
-            <p v-if="warning.count > warning.rows.length" class="text-xs">{{ t('nonprofitTaxJ6.previewWarnings.more', { count: warning.count - warning.rows.length, account: warning.account_code }) }}</p>
+            <p v-if="warning.count > warning.rows.length" class="text-xs">{{ t('nonprofitTaxJ6.previewWarnings.' + (warning.code === 'funding_zero_overlap' ? 'moreLinks' : 'more'), { count: warning.count - warning.rows.length, account: warning.account_code }) }}</p>
           </div>
           <div role="tablist" class="flex gap-1 overflow-x-auto border-b border-neutral-200" :aria-label="t('nonprofitTaxJ6.previewSections')">
             <button v-for="kind in PREVIEW_KINDS" :key="kind" type="button" v-bind="previewTabs.tab(kind)" :data-test="'preview-kind-' + kind"

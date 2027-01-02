@@ -330,6 +330,22 @@ final class J6FundingResolverTest extends TestCase
         return $out;
     }
 
+    /** Zúčtování daru s přijetím v ročním testu se do součtu uznatelných částí počítá: může náklad krátit, i když to před testem není jisté. */
+    public function testOverlapInputCountsReleaseWithReceiptInTest(): void
+    {
+        $this->row('cost', 'expense', 100000, 50000, 'nonbusiness_cost', 'pending', 'A');
+        $this->row('grant', 'revenue', 40000, 0, 'public_operating_grant', 'out_of_scope', 'A');
+        foreach (['grant' => 40000, $this->gift('release', 'gift', 40000, 'A') => 10001] as $source => $part) {
+            $this->store->appendLink($source, 'cost', ['amount_cents' => 40000, 'deductible_funded_cents' => $part, 'evidence' => 'Synthetic link'], hash('sha256', $source));
+        }
+        $resolver = new J6FundingResolver($this->store);
+        $resolver->deferReceiptTests(['gift' => 'gift-receipt']);
+        $resolver->deferCapitalReleases([]);
+        $resolver->prepare(true);
+        $this->expectExceptionObject(NonprofitTaxAssessmentException::fundingOverlapExceeded('cost', 50001, 50000, 0));
+        $resolver->assertOverlapInput();
+    }
+
     private function restart(): void
     {
         $this->store->closeAndDelete();

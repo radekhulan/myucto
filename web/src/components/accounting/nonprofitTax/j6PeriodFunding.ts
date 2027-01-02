@@ -27,11 +27,16 @@ export function fundingReasonText(t: Translate, reason: PeriodFundingReason, ent
   const what = reason.pool ? fundingKeyLabel(t, 'pool', reason.pool, entries) : reason.source_id ? fundingLineLabel(t, reason.source_id, entries) : ''
   return what ? `${what}: ${text}` : text
 }
-/** Obsah uloženého záznamu: u fondu zdroj, vratky a čistá částka, u vazby její částka. */
+/** Uznatelná část čerpání vazby; nezadaný údaj (chybí nebo je null) se odliší od nuly. */
+export function deductibleFundedText(t: Translate, locale: string, payload: { deductible_funded_cents?: number | null }): string {
+  return payload.deductible_funded_cents == null ? t('nonprofitTaxJ6.funding.deductibleMissing')
+    : t('nonprofitTaxJ6.funding.deductibleStated', { amount: money(locale, payload.deductible_funded_cents) })
+}
+/** Obsah uloženého záznamu: u fondu zdroj, vratky a čistá částka, u vazby její částka a uznatelná část. */
 export function fundingContent(t: Translate, locale: string, record: PeriodRecordFunding): string {
   const amounts = record.record_kind === 'pool'
     ? t('nonprofitTaxPeriodRecords.funding.poolAmounts', { members: record.row.member_count, source: money(locale, record.row.source_cents), refund: money(locale, record.row.refund_cents), net: money(locale, record.row.net_cents) })
-    : money(locale, record.payload.amount_cents)
+    : money(locale, record.payload.amount_cents) + ' · ' + deductibleFundedText(t, locale, record.payload)
   return [amounts, record.payload.evidence].filter(Boolean).join(' · ')
 }
 

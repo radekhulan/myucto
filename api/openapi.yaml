@@ -51383,6 +51383,7 @@ components:
                 type: string
               deductible_funded_cents:
                 type: integer
+                description: Část čerpání připadající na uznatelnou část nákladu. Chybějící údaj znamená nezadáno, 0 znamená, že prostředky hradí jen neuznatelnou část.
         funding_sources:
           type: array
           items:

@@ -11,6 +11,7 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationHeader;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationReceipt;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationSink;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ExternalSortQueue;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6FundingNoticeSink;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegacyProjectionSink;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6FundingResolver;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6WorkingStore;
@@ -23,8 +24,13 @@ final class J6AuthoritativeCalculator
 {
     public function __construct(private readonly Connection $db) {}
 
+    /**
+     * @param bool $newAssessment zadání nového posouzení (náhled a potvrzení): navíc ověří vstup podle {@see J6FundingResolver::assertOverlapInput()},
+     *     {@see J6FundingResolver::assertResolvedOverlap()} a {@see J6FundingResolver::assertCapitalReversals()}.
+     *     Přepočet uloženého posouzení ho nepoužije, mohlo vzniknout dřív, než pravidlo platilo. Výsledek na něm nezávisí.
+     */
     public function calculate(J6AuthoritativeSourceProvider $sources, J6AssessmentDecisionProvider $decisions, J6CalculationSink $sink,
-        ?string $expectedPreviewHash = null): J6CalculationReceipt
+        ?string $expectedPreviewHash = null, bool $newAssessment = false): J6CalculationReceipt
     {
         $queues = [];
         $working = new J6WorkingStore($this->db->pdo());
@@ -197,6 +203,7 @@ final class J6AuthoritativeCalculator
             // zúčtování => [přijetí, uvedený výsledek, krácený náklad, částka]; přijetí v testu => skupina činnosti.
             $releaseTests = [];
             $pendingReceipts = [];
+            $reversed = false;
             $sourceRows = $sourceQueue->records();
             $decisionRows = $decisionQueue->records();
             $sourceRows->rewind();
@@ -225,6 +232,7 @@ final class J6AuthoritativeCalculator
                 }
                 if ($row['kind'] === 'receipt' && $row['classification']['regime'] === 'pending') $pendingReceipts[(string) $row['id']] = (string) $row['group'];
                 if (!in_array($source['kind'] ?? null, ['receipt', 'fund_decrease'], true)) {
+                    $reversed = $reversed || NonprofitTaxRules::capitalReversal($source);
                     $release = $source['fund_release'] ?? null;
                     $cost = null;
                     // § 25 odst. 1 písm. i): náklad hrazený z daru nebo dotace osvobozené či mimo předmět daně (stejné
@@ -293,6 +301,15 @@ final class J6AuthoritativeCalculator
                     'group' => $pendingReceipts[$test['receipt']]];
             }
             unset($pendingReceipts);
+            $resolver = new J6FundingResolver($working);
+            // Storno čerpání posouzené jinak než čerpání mění základ i bez financování, nové posouzení proto shodu ověří vždy.
+            $checkReversals = $newAssessment && $reversed;
+            if ($hasFunding || $pendingFunded !== [] || $checkReversals) {
+                // Zúčtování s přijetím v ročním testu: jako zdroj financování krátí náklad až podle převzatého výsledku.
+                $resolver->deferReceiptTests(array_map(static fn (array $test): string => $test['receipt'], $releaseTests));
+                // Před krácením nákladů: neshodné storno by jinak skončilo chybou, že čerpání přesahuje náklad.
+                if ($checkReversals) $resolver->assertCapitalReversals();
+            }
 
             // § 25 odst. 1 písm. i): náklad, ke kterému modul fondů čerpal osvobozený dar, je v rozsahu čerpání
             // nedaňový. Čerpání patří vždy do období nákladu (CapitalService), náklad je tedy v tomto posouzení.
@@ -338,12 +355,11 @@ final class J6AuthoritativeCalculator
                 }
                 if ($fundingDecisionPage !== []) $sink->appendDecisionPage($fundingDecisionPage);
 
-                $resolver = new J6FundingResolver($working);
-                // Zúčtování s přijetím v ročním testu: jako zdroj financování krátí náklad až podle převzatého výsledku.
-                $resolver->deferReceiptTests(array_map(static fn (array $test): string => $test['receipt'], $releaseTests));
                 $resolver->deferCapitalReleases($capitalReleases);
                 $resolver->prepare($hasFunding);
+                if ($newAssessment && $hasFunding) $resolver->assertOverlapInput();
                 $groupCount = $resolver->resolveActivities();
+                if ($newAssessment && $hasFunding) $resolver->assertResolvedOverlap();
                 $lateFunded = [];
                 // Zúčtování po testu nese převzatý režim přijetí (J6FundingResolver::deferReceiptTests()).
                 $resolved = $resolver->resolvedRegimes(array_values(array_unique([...array_keys($pendingFunded), ...array_column($releaseTests, 'receipt')])));
@@ -351,6 +367,7 @@ final class J6AuthoritativeCalculator
                     $regime = $resolved[$releaseId] ?? throw new \UnexpectedValueException('J6 activity result is missing.');
                     if (NonprofitTaxRules::restrictsFundedCost($regime)) self::addLateFunded($lateFunded, $pending);
                 }
+                if ($hasFunding && $sink instanceof J6FundingNoticeSink) $sink->noteZeroOverlaps($resolver->zeroOverlaps());
                 if ($sink instanceof J6LegacyProjectionSink) {
                     $page = [];
                     foreach ($resolver->activityRows() as $activity) {
@@ -720,7 +737,7 @@ final class J6AuthoritativeCalculator
             'external_adjustment_cents' => 0, 'dppo_supported' => false];
     }
 
-    public function calculateLegacyArray(array $snapshot, array $assessment): array
+    public function calculateLegacyArray(array $snapshot, array $assessment, bool $newAssessment = false): array
     {
         NonprofitTaxRules::assessment($assessment);
         $sources = new LegacyArrayJ6SourceProvider($snapshot);
@@ -743,7 +760,7 @@ final class J6AuthoritativeCalculator
         }
         $sink = new LegacyArrayJ6CalculationSink($assessment, $sourceOrder,
             array_values(array_unique($groupOrder)), array_values(array_unique($poolOrder)));
-        $this->calculate($sources, $decisions, $sink);
+        $this->calculate($sources, $decisions, $sink, newAssessment: $newAssessment);
         return $sink->result();
     }
 
@@ -966,7 +983,7 @@ final class J6AuthoritativeCalculator
         foreach ($currentRows as $id => $row) {
             if (!$eligible($row) || isset($claimed[$id])) continue;
             // Vrácení zdroje vyžaduje posouzení bez ohledu na původ zápisu; zdrojem bez vlastníka účetního toku jen není.
-            if ($row['amount_cents'] < 0 && ($hasFunding || $kind === 'revenue')) $this->review('Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování.');
+            if ($row['amount_cents'] < 0 && ($hasFunding || $kind === 'revenue') && !NonprofitTaxRules::capitalReversal($row)) $this->review('Vrácení zdroje nebo nákladu musí mít doloženou vazbu na původní řádek financování.');
             if ($row['amount_cents'] <= 0 || !$owned($row)) continue;
             $pools[$id] = ['id' => $id, 'members' => [$id], 'amount_cents' => $row['amount_cents'],
                 'deductible_cents' => $row['deductible_cents'] ?? 0, 'classification' => $row['classification']];

@@ -304,7 +304,7 @@ export type J6FundRelease =
   | { mode: 'manual'; fund_line_id: number; prior_period_reversal?: true; reversed_line_id?: number }
 export interface J6TaxActivity { evidence: string; cohorts?: Record<string, string> }
 export interface J6TaxPool { evidence: string; prior_period_review?: { evidence: string; legal_basis: string; adjustment_cents: number } }
-export interface J6TaxFundingLink { amount_cents: number; evidence: string; deductible_funded_cents?: number }
+export interface J6TaxFundingLink { amount_cents: number; evidence: string; deductible_funded_cents?: number | null }
 export interface J6DecisionRow { source_id: string; payload: J6TaxDecision; record_hash: string }
 export interface J6ActivityRow { activity_kind_id: string; payload: J6TaxActivity; record_hash: string }
 export interface J6PoolRow { pool_kind: J6PoolKind; anchor: string; payload: J6TaxPool; record_hash: string }
@@ -387,13 +387,13 @@ export interface J6SourceGroupCheck {
   /** Doklad, datum a protistrana odmítnutých řádků (`errors[].source_id`) a řádků `opposite_sign`; prázdná mapa přichází jako pole. */
   lines?: Record<string, J6LineContext> | []
 }
-/** Upozornění náhledu: úrok a sražená daň na jednom účtu posouzené rozdílně (J6InterestMismatch), dobropis nebo storno financovaného nákladu z pozdějšího období (`funding_later_correction`). Neblokuje; `rows` je nejvýš 20 řádků z `count`. */
+/** Upozornění náhledu: úrok a sražená daň na jednom účtu posouzené rozdílně (J6InterestMismatch), dobropis nebo storno financovaného nákladu z pozdějšího období (`funding_later_correction`), nulová uznatelná část čerpání u částečně uznatelného nákladu (`funding_zero_overlap`: náklad, zdroj a nejvyšší přípustná část `max_cents`). Neblokuje; `rows` je nejvýš 20 řádků z `count`. */
 export interface J6PreviewWarning {
-  code: 'interest_tax_in_base' | 'interest_gross_in_base' | 'funding_later_correction'
+  code: 'interest_tax_in_base' | 'interest_gross_in_base' | 'funding_later_correction' | 'funding_zero_overlap'
   account_code: string
   count: number
   amount_cents: number
-  rows: { source_id: string; amount_cents: number }[]
+  rows: { source_id: string; amount_cents: number; funding_source_id?: string; max_cents?: number }[]
 }
 export interface J6PreviewReceipt {
   header: Record<string, unknown>

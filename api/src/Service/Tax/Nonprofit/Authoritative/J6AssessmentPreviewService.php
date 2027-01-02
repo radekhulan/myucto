@@ -36,7 +36,7 @@ final readonly class J6AssessmentPreviewService
             try {
                 $sink = $this->cache->createSink($identity);
                 $receipt = $this->calculator->calculate($this->sources->create($context->supplierId, $context->periodId, true, $rules),
-                    new DraftJ6DecisionProvider($this->drafts, $context), $sink);
+                    new DraftJ6DecisionProvider($this->drafts, $context), $sink, newAssessment: true);
                 return $receipt->withWarnings($this->funding->laterCorrections($context->supplierId, $context->periodId, $sink->fundedCosts()));
             } catch (NonprofitTaxAssessmentException $error) {
                 // Revizi a otisk konceptu ověřila brána; nesoulad otisku při výpočtu = změněné podklady.

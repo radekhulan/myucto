@@ -14,7 +14,7 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
  * ukládá souhrn ročního testu činností (stránky `activity`) z projekce kalkulátoru pro pracovní plochu:
  * ten do otisků, počtů ani potvrzení nevstupuje, je jen k zobrazení (#402 bod 5).
  */
-final class J6PreviewSpoolSink implements J6CalculationSink, J6LegacyProjectionSink
+final class J6PreviewSpoolSink implements J6CalculationSink, J6LegacyProjectionSink, J6FundingNoticeSink
 {
     public const string ACTIVITY_SCHEMA = 'nonprofit-j6-preview-activity.v1';
 
@@ -29,6 +29,8 @@ final class J6PreviewSpoolSink implements J6CalculationSink, J6LegacyProjectionS
     private readonly J6InterestMismatch $interest;
     /** @var array<string,true> náklady vazeb financování */
     private array $fundedCosts = [];
+    /** @var array<string,array<string,mixed>> upozornění na nulový překryv podle účtu nákladu */
+    private array $zeroOverlaps = [];
 
     public function __construct(
         private readonly J6PreviewCache $cache,
@@ -79,6 +81,22 @@ final class J6PreviewSpoolSink implements J6CalculationSink, J6LegacyProjectionS
     public function fundedCosts(): array
     {
         return array_map(strval(...), array_keys($this->fundedCosts));
+    }
+
+    /** Upozornění `funding_zero_overlap`: nejvýš {@see J6InterestMismatch::MAX_ROWS} vazeb na účet, počet a součet čerpání za všechny. */
+    public function noteZeroOverlaps(iterable $rows): void
+    {
+        foreach ($rows as $row) {
+            $code = $row['account_code'];
+            unset($row['account_code']);
+            $warning = &$this->zeroOverlaps['a' . $code];
+            $warning ??= ['code' => 'funding_zero_overlap', 'account_code' => $code, 'count' => 0, 'amount_cents' => 0, 'rows' => []];
+            ++$warning['count'];
+            $warning['amount_cents'] += $row['amount_cents'];
+            if (count($warning['rows']) < J6InterestMismatch::MAX_ROWS) $warning['rows'][] = $row;
+            unset($warning);
+        }
+        ksort($this->zeroOverlaps, SORT_STRING);
     }
 
     public function appendResultPage(array $rows): void
@@ -139,7 +157,7 @@ final class J6PreviewSpoolSink implements J6CalculationSink, J6LegacyProjectionS
             $this->write('metadata.json', $metadata);
             $receipt = new J6CalculationReceipt($header, [], $roots,
                 array_intersect_key($this->counts, array_flip(['decision', 'result', 'coverage', 'usage'])), $summary, $this->token,
-                [], $evidenceRoots, array_intersect_key($this->counts, array_flip(['funding_reference', 'funding_history'])), $this->interest->warnings());
+                [], $evidenceRoots, array_intersect_key($this->counts, array_flip(['funding_reference', 'funding_history'])), [...$this->interest->warnings(), ...array_values($this->zeroOverlaps)]);
             $target = $this->cache->previewPath($this->token, false);
             if (!rename($this->work, $target)) throw new \RuntimeException('J6 preview cannot be published.');
             $this->closed = true;

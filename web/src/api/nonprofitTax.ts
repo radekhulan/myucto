@@ -37,7 +37,7 @@ export interface TaxAssessment {
   profile: { kind: string; evidence: string; entity_kind?: string }
   activities: Record<string, { evidence: string; cohorts?: Record<string, string> }>
   decisions: Record<string, TaxDecision>
-  funding: { source_id: string; cost_id: string; amount_cents: number; evidence: string; deductible_funded_cents?: number }[]
+  funding: { source_id: string; cost_id: string; amount_cents: number; evidence: string; deductible_funded_cents?: number | null }[]
   funding_sources?: TaxPool[]
   funding_costs?: TaxPool[]
 }

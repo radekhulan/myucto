@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useId, watch } from 'vue'
+import { computed, onMounted, ref, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { accountingApi, type AccountingPeriod } from '@/api/accounting'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
@@ -15,6 +15,7 @@ import J6PeriodFundingMissing from './J6PeriodFundingMissing.vue'
 import J6PeriodFundingStep from './J6PeriodFundingStep.vue'
 import J6SourceTable from './J6SourceTable.vue'
 import { journalLineLabel, money } from './j6Labels'
+import { deductibleFundedText } from './j6PeriodFunding'
 import { contextMap, type J6SourceView } from './j6SourceView'
 import { fiscalPeriodLabel } from '@/utils/accountingPeriod'
 
@@ -34,6 +35,8 @@ const toast = useToast()
 // Fond a vazba mají vlastní chybu částky i její id: hláška jednoho formuláře se nesmí ukázat ani odkázat u druhého.
 const poolAmountErrorId = useId()
 const linkAmountErrorId = useId()
+const deductibleHintId = useId()
+const linkAmountInput = useTemplateRef<HTMLInputElement>('linkAmountInput')
 const lang = computed(() => locale.value)
 const PAGE_LIMIT = 100
 type PickTarget = 'anchor' | 'member' | 'source' | 'cost'
@@ -79,6 +82,7 @@ const poolDraft = ref({ pool_kind: 'revenue' as J6PoolKind, anchor: '', evidence
 const linkDraft = ref({ source_id: '', cost_id: '', amount: '', deductible: '', evidence: '' })
 const poolAmountError = ref('')
 const linkAmountError = ref('')
+const linkInvalid = ref({ amount: false, deductible: false })
 const memberPool = ref<J6PoolRow | null>(null)
 const members = ref<J6MemberRow[]>([])
 const memberAfter = ref<string | null>(null)
@@ -210,9 +214,9 @@ async function mutate(run: () => Promise<J6DraftEnvelope>, done?: () => void, no
   finally { emit('busy', false) }
 }
 
-/** Částka v Kč na haléře; prázdné pole = 0 jen tam, kde je pole volitelné. */
-function cents(value: string, optional: boolean): number | null {
-  if (!value.trim()) return optional ? 0 : null
+/** Povinná částka v Kč na haléře; null = prázdná nebo neplatná. */
+function cents(value: string): number | null {
+  if (!value.trim()) return null
   try { return parseCents(value) } catch { return null }
 }
 
@@ -221,7 +225,7 @@ function savePool() {
   if (!props.editable || !poolDraft.value.anchor || !poolDraft.value.evidence.trim()) return
   let review: { evidence: string; legal_basis: string; adjustment_cents: number } | undefined
   if (poolDraft.value.review) {
-    const adjustment = cents(poolDraft.value.reviewAdjustment, false)
+    const adjustment = cents(poolDraft.value.reviewAdjustment)
     if (adjustment === null) { poolAmountError.value = t('nonprofitTaxJ6.funding.amountInvalid'); return }
     review = { evidence: poolDraft.value.reviewEvidence.trim(), legal_basis: poolDraft.value.reviewBasis.trim(), adjustment_cents: adjustment }
   }
@@ -244,13 +248,26 @@ function deletePool(row: J6PoolRow) {
 }
 function saveLink() {
   linkAmountError.value = ''
+  linkInvalid.value = { amount: false, deductible: false }
   if (!props.editable || !linkDraft.value.source_id || !linkDraft.value.cost_id || !linkDraft.value.evidence.trim()) return
-  const amount = cents(linkDraft.value.amount, false)
-  const deductible = cents(linkDraft.value.deductible, true)
-  if (amount === null || deductible === null) { linkAmountError.value = t('nonprofitTaxJ6.funding.amountInvalid'); return }
-  const payload = { amount_cents: amount, evidence: linkDraft.value.evidence.trim(), deductible_funded_cents: deductible }
+  const amount = cents(linkDraft.value.amount)
+  // Prázdné pole údaj neodešle: nula je tvrzení uživatele, chybějící údaj si výpočet u částečně uznatelného nákladu vyžádá.
+  const stated = !!linkDraft.value.deductible.trim()
+  const deductible = cents(linkDraft.value.deductible)
+  linkInvalid.value = { amount: amount === null, deductible: stated && deductible === null }
+  if (amount === null || linkInvalid.value.deductible) { linkAmountError.value = t('nonprofitTaxJ6.funding.amountInvalid'); return }
+  const payload = { amount_cents: amount, evidence: linkDraft.value.evidence.trim(), ...(deductible === null ? {} : { deductible_funded_cents: deductible }) }
   const body = { expected_revision: props.draft.revision_no, upserts: [{ source_id: linkDraft.value.source_id, cost_id: linkDraft.value.cost_id, payload }], deletes: [] }
   void mutate(() => nonprofitTaxJ6Api.patchFundingLinks(props.supplierId, props.periodId, props.draft.id, body), undefined, t('nonprofitTaxJ6.funding.linkSaved'))
+}
+/** Uloženou vazbu vrátí do formuláře; uložením se zapíše celá jako ruční, i když pochází ze záznamu období. */
+function editLink(row: J6LinkRow) {
+  if (!props.editable || props.busy) return
+  linkAmountError.value = ''
+  linkInvalid.value = { amount: false, deductible: false }
+  linkDraft.value = { source_id: row.source_id, cost_id: row.cost_id, amount: centsText(row.payload.amount_cents),
+    deductible: centsText(row.payload.deductible_funded_cents ?? undefined), evidence: row.payload.evidence }
+  linkAmountInput.value?.focus()
 }
 function deleteLink(row: J6LinkRow) {
   const body = { expected_revision: props.draft.revision_no, upserts: [], deletes: [{ source_id: row.source_id, cost_id: row.cost_id }] }
@@ -411,10 +428,13 @@ onMounted(() => { void load(null) })
             </button>
           </div>
         </div>
-        <label :class="formLabel">{{ t('nonprofitTaxJ6.funding.amount') }}<input v-model="linkDraft.amount" data-test="link-amount" inputmode="decimal" :class="formInput" class="mt-1"
-          :aria-invalid="linkAmountError ? 'true' : undefined" :aria-describedby="linkAmountError ? linkAmountErrorId : undefined" /></label>
-        <label :class="formLabel">{{ t('nonprofitTaxJ6.funding.deductibleFunded') }}<input v-model="linkDraft.deductible" data-test="link-deductible" inputmode="decimal" :class="formInput" class="mt-1"
-          :aria-invalid="linkAmountError ? 'true' : undefined" :aria-describedby="linkAmountError ? linkAmountErrorId : undefined" /></label>
+        <label :class="formLabel">{{ t('nonprofitTaxJ6.funding.amount') }}<input ref="linkAmountInput" v-model="linkDraft.amount" data-test="link-amount" inputmode="decimal" :class="formInput" class="mt-1"
+          :aria-invalid="linkInvalid.amount ? 'true' : undefined" :aria-describedby="linkInvalid.amount ? linkAmountErrorId : undefined" /></label>
+        <div class="space-y-1">
+          <label :class="formLabel">{{ t('nonprofitTaxJ6.funding.deductibleFunded') }}<input v-model="linkDraft.deductible" data-test="link-deductible" inputmode="decimal" :class="formInput" class="mt-1"
+            :aria-invalid="linkInvalid.deductible ? 'true' : undefined" :aria-describedby="linkInvalid.deductible ? linkAmountErrorId + ' ' + deductibleHintId : deductibleHintId" /></label>
+          <p :id="deductibleHintId" data-test="link-deductible-hint" class="text-xs text-neutral-600">{{ t('nonprofitTaxJ6.funding.deductibleHint') }}</p>
+        </div>
         <label :class="formLabel" class="md:col-span-2">{{ t('nonprofitTaxJ6.evidence') }}<textarea v-model="linkDraft.evidence" data-test="link-evidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
         <FieldNote :id="linkAmountErrorId" role="alert" data-test="amount-error" class="md:col-span-2" :error="linkAmountError" />
         <div class="md:col-span-2">
@@ -429,9 +449,11 @@ onMounted(() => { void load(null) })
             <strong>{{ sourceLabel(row.source_id) }} → {{ sourceLabel(row.cost_id) }}</strong>
             <StatusBadge :tone="STATE_TONES[stateOf(row.source_id + '|' + row.cost_id)]" class="ml-2" data-test="period-state">{{ t('nonprofitTaxPeriodRecords.funding.states.' + stateOf(row.source_id + '|' + row.cost_id)) }}</StatusBadge>
             <p class="text-sm"><span class="font-mono">{{ money(lang, row.payload.amount_cents) }}</span> · {{ row.payload.evidence }}</p>
+            <p data-test="link-row-deductible" class="text-sm text-neutral-600">{{ deductibleFundedText(t, lang, row.payload) }}</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <button v-for="mode in periodSteps(row.source_id + '|' + row.cost_id)" :key="mode" type="button" :data-test="'period-' + mode" class="whitespace-nowrap" :class="btnOutline(mode === 'save' ? 'success' : 'primary')" :disabled="!editable || busy" @click="step = { key: row.source_id + '|' + row.cost_id, mode }"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="mode === 'save' ? ICONS.archive : ICONS.download" /></svg>{{ t(`nonprofitTaxPeriodRecords.funding.${mode}.action`) }}</button>
+            <button type="button" class="whitespace-nowrap" data-test="link-edit" :class="btnOutline('neutral')" :disabled="!editable || busy" @click="editLink(row)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.edit" /></svg>{{ t('nonprofitTaxJ6.edit') }}</button>
             <button type="button" class="whitespace-nowrap" :class="btnOutline('danger')" :disabled="!editable || busy" @click="deleteLink(row)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.remove') }}</button>
           </div>
         </div>

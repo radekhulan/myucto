@@ -21,7 +21,6 @@ use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\DraftJ6DecisionProvider;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationHeader;
-use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationReceipt;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CalculationSink;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentProviderFactory;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
@@ -33,6 +32,7 @@ use MyInvoice\Service\Tax\Nonprofit\J6AuthoritativeCalculator;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext;
 use MyInvoice\Service\Tenant\TenantDomainContext;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
+use MyInvoice\Tests\Support\J6PlainPreviewSink;
 use PDO;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -413,19 +413,7 @@ final class J6WorkspaceReadHttpTest extends TestCase
         // Tentýž výpočet do cache náhledu přes sink, který projekci činností nezná: otisky i počty se nemění.
         $spool = $this->container->get(J6PreviewCache::class)->createSink(new J6PreviewIdentity($this->actor, $this->supplier, $this->period,
             $draft['id'], $draft['revision_no'], $draft['source_input_hash']));
-        $plain = new class($spool) implements J6CalculationSink {
-            public function __construct(private J6CalculationSink $inner) {}
-            public function begin(J6CalculationHeader $header): void { $this->inner->begin($header); }
-            public function appendDecisionPage(array $rows): void { $this->inner->appendDecisionPage($rows); }
-            public function appendResultPage(array $rows): void { $this->inner->appendResultPage($rows); }
-            public function appendCoveragePage(array $rows): void { $this->inner->appendCoveragePage($rows); }
-            public function appendFundingUsagePage(array $rows): void { $this->inner->appendFundingUsagePage($rows); }
-            public function appendFundingReferencePage(array $rows): void { $this->inner->appendFundingReferencePage($rows); }
-            public function appendFundingHistoryPage(array $rows): void { $this->inner->appendFundingHistoryPage($rows); }
-            public function complete(array $summary): J6CalculationReceipt { return $this->inner->complete($summary); }
-            public function abort(): void { $this->inner->abort(); }
-        };
-        $receipt = $calculate($plain);
+        $receipt = $calculate(new J6PlainPreviewSink($spool));
         $this->previewTokens[] = (string) $receipt->previewToken;
         self::assertSame($preview['root_hashes'], $receipt->rootHashes);
         self::assertSame($preview['counts'], $receipt->counts);

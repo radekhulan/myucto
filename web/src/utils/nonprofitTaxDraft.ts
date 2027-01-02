@@ -43,7 +43,7 @@ export function legalProfileChoices(snapshot: TaxSnapshot | null): string[] {
 export function assessmentDraft(snapshot: TaxSnapshot, previous?: TaxAssessment): AssessmentDraft {
   const manual = snapshot.assessment_support?.automatic === false && snapshot.assessment_support.documented_manual
   const draft: AssessmentDraft = { ...(manual ? { method: previous?.method ? { ...previous.method } : { mode: 'documented_manual' as const, valid_from: snapshot.period.starts_on, valid_to: snapshot.period.ends_on, legal_basis: '', evidence: '' } } : {}), profile: previous ? { ...previous.profile } : { kind: '', evidence: '' }, activities: {}, decisions: {},
-    funding: previous?.funding.map(link => ({ source_id: link.source_id, cost_id: link.cost_id, amount: centsText(link.amount_cents), evidence: link.evidence, overlap: centsText(link.deductible_funded_cents) })) ?? [],
+    funding: previous?.funding.map(link => ({ source_id: link.source_id, cost_id: link.cost_id, amount: centsText(link.amount_cents), evidence: link.evidence, overlap: centsText(link.deductible_funded_cents ?? undefined) })) ?? [],
     funding_sources: previous?.funding_sources?.map(poolDraft) ?? [], funding_costs: previous?.funding_costs?.map(poolDraft) ?? [] }
   if (manual) draft.profile = { kind: 'documented', evidence: previous?.profile.evidence ?? '', ...(previous?.profile.entity_kind ? { entity_kind: previous.profile.entity_kind } : {}) }
   for (const source of snapshot.sources) {
