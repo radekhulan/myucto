@@ -523,7 +523,7 @@ final class CostCorrections
     /**
      * Opravy v činnosti, ve které jejich doklad nemá dost vlastního nákladu: jeho řádky této činnosti dávají za posuzované období záporný součet.
      * Oprava pak aspoň zčásti patří k nákladu dokladu v jiné činnosti. Stornovaný náklad a náklad převzatý společnou alokací se v součtu vyruší samy.
-     * Řádky zápisu z dřívějšího období součet nesnižují, opravují náklad onoho roku (stejně jako v {@see limits()}).
+     * Letošní opravy zápisů z dřívějšího období se nepočítají: patří k nákladu onoho roku, ani storno loňského dobropisu letošním nákladem není.
      *
      * @param list<int> $lines navázané opravy
      * @return list<int>
@@ -531,23 +531,20 @@ final class CostCorrections
     public function misplaced(array $lines): array
     {
         $groups = [];
-        foreach ($lines as $line) if (($group = $this->of($line)['group']) !== null) $groups[$group][] = $line;
+        foreach ($lines as $line) if (isset($this->lines[$line])) $groups[$this->groupOf[$this->lines[$this->sourceOf[$line] ?? $line]['entry_id']]][] = $line;
         $rows = [];
         foreach (array_keys($groups) as $group) {
             $rows[$group] = array_values(array_filter(array_unique($this->groupLines($group)),
-                fn (int $id): bool => $this->current($id) && self::cost($this->lines[$id]) && !$this->moved($id)));
+                fn (int $id): bool => $this->current($id) && self::cost($this->lines[$id]) && !$this->moved($id) && $this->inPeriod($this->root($id))));
         }
         $kinds = self::activityKinds($this->db, $this->supplier, array_merge($lines, ...array_values($rows)));
         $out = [];
         foreach ($groups as $group => $own) {
-            $net = $earlier = [];
+            $net = [];
             foreach ($rows[$group] as $id) {
                 $kind = $kinds[$id] ?? 0;
-                $root = $this->root($id);
-                if ($this->inPeriod($root)) $net[$kind] = ($net[$kind] ?? 0) + $this->lines[$id]['cost_cents'];
-                else $earlier[$root][$kind] = ($earlier[$root][$kind] ?? 0) + $this->lines[$id]['cost_cents'];
+                $net[$kind] = ($net[$kind] ?? 0) + $this->lines[$id]['cost_cents'];
             }
-            foreach ($earlier as $sums) foreach ($sums as $kind => $cents) $net[$kind] = ($net[$kind] ?? 0) + max(0, $cents);
             foreach ($own as $line) if (($net[$kinds[$line] ?? 0] ?? 0) < 0) $out[] = $line;
         }
 

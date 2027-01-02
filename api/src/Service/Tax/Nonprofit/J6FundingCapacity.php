@@ -142,6 +142,7 @@ final class J6FundingCapacity
             foreach($facts['cost_pools'] as $pool){
                 $total='0';
                 $net=0;
+                $covered=null;
                 $pooled=[];
                 foreach($pool['members'] as $id)if(isset($rows[$id]['line_id']))$pooled[(int)$rows[$id]['line_id']]=true;
                 foreach($pool['members'] as $id){
@@ -179,10 +180,11 @@ final class J6FundingCapacity
                     if($state['corrected'])$corrected[$state['group']]=true;
                     if(isset($byCost[$id]))$funded[$state['group']]=true;
                     $rowUse=bcadd($use[$line],(string)$native->periodCovered($supplier,$line,$state['reversed']||$state['restored']),0);
-                    if(bccomp($rowUse,(string)$cost['amount_cents'],0)>0)$this->overcovered();
+                    if(bccomp($rowUse,(string)$cost['amount_cents'],0)>0)$this->overcovered($id);
+                    if(bccomp($rowUse,'0',0)>0)$covered??=$id;
                     $total=bcadd($total,$rowUse,0);
                 }
-                if(bccomp($total,(string)max(0,$net),0)>0)$this->overcovered();
+                if(bccomp($total,(string)max(0,$net),0)>0)$this->overcovered($covered);
             }
             $this->assertSeparateCorrections($supplier,$period,$facts);
             // Cizí náklad ve fondu nezvyšuje, kolik jde čerpat na opravenou fakturu: strop platí na všechny její řádky ze všech fondů a modulů.
@@ -465,6 +467,6 @@ final class J6FundingCapacity
             if($row['ruleset']!==NonprofitTaxRules::VERSION||NonprofitTaxRules::hash($input)!==$row['input_hash']||($row['snapshot']['input_hash']??null)!==$row['input_hash']||NonprofitTaxRules::hash($request)!==$row['request_hash']||NonprofitTaxRules::hash(NonprofitTaxCalculator::forConnection($this->db)->calculate($row['snapshot'],$row['assessment']))!==NonprofitTaxRules::hash($row['result']))self::changed();
         });
     }
-    private function overcovered():never{throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Součet potvrzeného financování převyšuje skutečný náklad po opravách a přímém krytí. Snižte čerpání, nebo krytí tam, kde vzniklo.',422);}
+    private function overcovered(?string $row):never{throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Součet potvrzeného financování převyšuje skutečný náklad po opravách a přímém krytí. Snižte čerpání, nebo krytí tam, kde vzniklo.',422,null,$row);}
     private static function changed():never{throw new NonprofitTaxAssessmentException('nonprofit_tax_funding_changed','Dříve potvrzené financování nákladu vyžaduje nové posouzení účetních podkladů.',409);}
 }
