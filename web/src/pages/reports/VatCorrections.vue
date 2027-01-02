@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * Jednorázové opravy DPH mimo běžný chod dokladů — § 43 a § 79/§ 79a ZDPH.
+ * Opravy DPH mimo běžný chod dokladů — § 43, § 78a a § 79/§ 79a ZDPH.
  *
- * Obě evidence jsou na jedné stránce záměrně: potkají firmu nejvýš párkrát za život,
+ * Evidence jsou na jedné stránce záměrně: potkají firmu nejvýš jednou ročně,
  * takže samostatné položky v menu by jen zabíraly místo a nikdo by je nenašel. Věcně
  * spolu nesouvisí, proto jsou v oddělených záložkách s vlastním vysvětlením.
  *
@@ -29,13 +29,14 @@ import { useToast } from '@/composables/useToast'
 import { formatMoney } from '@/composables/useFormat'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DateInput from '@/components/ui/DateInput.vue'
+import VatAssetAdjustments from '@/components/reports/VatAssetAdjustments.vue'
 
 const { t, locale } = useI18n()
 const route = useRoute()
 const auth = useAuthStore()
 const toast = useToast()
 
-const tab = ref<'s43' | 's79'>('s43')
+const tab = ref<'s43' | 's78' | 's79'>('s43')
 const year = useYearQuery({ fallback: () => currentAppYear() })
 const yearOptions = useYearOptions('combined', year)
 
@@ -165,6 +166,10 @@ function fmtDate(iso: string | null | undefined): string {
 // záložku § 79 s předvyplněným druhem a rozhodným dnem (formulář jen pro toho,
 // kdo smí zapisovat).
 function applyQueryPrefill(): boolean {
+  if (route.query.tab === 's78') {
+    tab.value = 's78'
+    return false
+  }
   const kind = String(route.query.kind ?? '')
   if (route.query.tab !== 's79' && kind === '') return false
   tab.value = 's79'
@@ -206,6 +211,9 @@ onMounted(() => {
       <button type="button" class="px-4 py-2 text-sm -mb-px border-b-2"
               :class="tab === 's43' ? 'border-primary-600 text-primary-700 font-medium' : 'border-transparent text-neutral-500'"
               @click="tab = 's43'">{{ t('reports.vatCorrections.s43.tab') }}</button>
+      <button type="button" class="px-4 py-2 text-sm -mb-px border-b-2" data-test="tab-s78"
+              :class="tab === 's78' ? 'border-primary-600 text-primary-700 font-medium' : 'border-transparent text-neutral-500'"
+              @click="tab = 's78'">{{ t('reports.vatCorrections.s78.tab') }}</button>
       <button type="button" class="px-4 py-2 text-sm -mb-px border-b-2"
               :class="tab === 's79' ? 'border-primary-600 text-primary-700 font-medium' : 'border-transparent text-neutral-500'"
               @click="tab = 's79'">{{ t('reports.vatCorrections.s79.tab') }}</button>
@@ -264,6 +272,8 @@ onMounted(() => {
         </div>
       </div>
     </div>
+
+    <VatAssetAdjustments v-else-if="tab === 's78'" :year="year" />
 
     <!-- ── § 79 ─────────────────────────────────────────────────────────── -->
     <div v-else class="space-y-4">

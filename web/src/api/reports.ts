@@ -889,6 +889,41 @@ export interface S79Item {
   reason: string
 }
 
+export interface S78Item {
+  id: number
+  label: string
+  asset_id: number | null
+  acquired_on: string
+  period_years: number
+  original_vat: number
+  original_ratio_pct: number
+  ratio_source: 'coefficient' | 'usage'
+  current_ratio_pct: number | null
+  manual: boolean
+  amount: number
+  applies: boolean
+  needs_input: boolean
+  reason: string
+}
+/** Každoroční úprava odpočtu u dlouhodobého majetku (§ 78a ZDPH, ř. 60). */
+export interface S78Overview {
+  year: number
+  coefficient: number | null
+  coefficient_error: string | null
+  rows: S78Item[]
+  total: number
+  candidates: Array<{ id: number; name: string; inventory_number: string; acquired_on: string }>
+}
+export interface S78Payload {
+  label: string
+  acquired_on: string
+  period_years: number
+  original_vat: number
+  original_ratio_pct: number
+  ratio_source: 'coefficient' | 'usage'
+  asset_id: number | null
+}
+
 export interface S79Overview {
   from: string
   to: string
@@ -1198,6 +1233,15 @@ export const reportsApi = {
   s43Delete: (id: number) => api.delete(`/reports/s43/${id}`).then(r => r.data),
 
   // § 79 / § 79a — období vykázání řídí `effective_on`, ne datum pořízení majetku.
+  s78: (year: number) => api.get<S78Overview>('/reports/s78', { params: { year } }).then(r => r.data),
+  /** Údaje karty majetku pro předvyplnění; neznámá daň nebo nárok je null. */
+  s78Asset: (assetId: number) => api.get<{ items: Array<{ label: string; acquired_on: string; period_years: number; input_vat: number | null; original_ratio_pct: number | null }> }>(
+    `/reports/s78/asset/${assetId}`).then(r => r.data.items),
+  s78Create: (payload: S78Payload) => api.post<{ id: number }>('/reports/s78', payload).then(r => r.data),
+  s78Ratio: (id: number, year: number, ratio: number | null) =>
+    api.put<S78Overview>(`/reports/s78/${id}/ratio`, { year, ratio_pct: ratio }).then(r => r.data),
+  s78Delete: (id: number) => api.delete(`/reports/s78/${id}`).then(r => r.data),
+
   s79List: (from: string, to: string) =>
     api.get<S79Overview>('/reports/s79', { params: { from, to } }).then(r => r.data),
 

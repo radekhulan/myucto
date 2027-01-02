@@ -646,6 +646,10 @@ final class DphPriznaniBuilder
                 $year,
                 $annualCoef !== null ? (int) $annualCoef['final_percent'] : null,
             ));
+            if (!$isIdentified) {
+                array_push($warnings, ...$this->deductionAdjustments->warningsForReturn($supplierId, $year,
+                    $annualCoef !== null ? (int) $annualCoef['final_percent'] : null));
+            }
             // POZOR: `uprav_odp` je atribut Veta6 (rekapitulace), NE Veta5. Na Veta5
             // ho XSD odmítne — ověřeno validací, ne odhadem.
         }

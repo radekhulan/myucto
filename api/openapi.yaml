@@ -42666,6 +42666,98 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/reports/s78:
+    get:
+      tags:
+      - Reports
+      summary: Každoroční úprava odpočtu u dlouhodobého majetku podle § 78a
+      operationId: publicReportsS78Get
+      parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - name: year
+        in: query
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Úspěšná odpověď
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  year: { type: integer }
+                  coefficient: { type: [integer, "null"], description: Vypořádací koeficient roku. }
+                  total: { type: number, description: Částka pro ř. 60 přiznání. }
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        label: { type: string }
+                        asset_id: { type: [integer, "null"] }
+                        acquired_on: { type: string, format: date }
+                        period_years: { type: integer }
+                        original_vat: { type: number }
+                        original_ratio_pct: { type: integer }
+                        ratio_source: { type: string, enum: [coefficient, usage] }
+                        current_ratio_pct: { type: [integer, "null"] }
+                        manual: { type: boolean }
+                        amount: { type: number }
+                        applies: { type: boolean }
+                        needs_input: { type: boolean }
+                        reason: { type: string }
+                  candidates:
+                    type: array
+                    description: Karty s kráceným nebo poměrným odpočtem, které v evidenci nejsou.
+                    items:
+                      type: object
+                      additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/reports/s78/asset/{id}:
+    get:
+      tags:
+      - Reports
+      summary: Údaje karty majetku pro evidenci úpravy odpočtu podle § 78a
+      description: Daň na vstupu nebo původní odpočet, které z dokladů určit nejde, jsou null.
+      operationId: publicReportsS78AssetGet
+      parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Úspěšná odpověď
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        kind: { type: string, enum: [asset, improvement] }
+                        label: { type: string }
+                        acquired_on: { type: string, format: date }
+                        period_years: { type: integer }
+                        input_vat: { type: [number, "null"] }
+                        original_ratio_pct: { type: [integer, "null"] }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/reports/s79:
     get:
       tags:

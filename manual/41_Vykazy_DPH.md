@@ -33,7 +33,7 @@ Kontrolní hlášení právnické osoby zůstává měsíční. Měsíční náh
 | po skončení roku | Provést roční vypořádání koeficientu, vykáže se v přiznání za poslední období roku | `Nástroje → Koeficient krácení (§76)` |
 | měsíčně, kdy máte neuhrazené závazky | Zaevidovat opravu odpočtu u neuhrazených závazků | `Nástroje → Oprava odpočtu (§74b)` |
 | podle potřeby | Zaevidovat opravu u nedobytné pohledávky a obnovu po úhradě | `Nástroje → Nedobytné pohledávky (§46)` |
-| podle potřeby | Zaevidovat opravu § 43, odpočet při registraci nebo zrušení registrace | `Daně → Opravy DPH (§43, §79)` |
+| podle potřeby | Zaevidovat opravu § 43, odpočet při registraci nebo zrušení registrace | `Daně → Opravy DPH (§43, §78, §79)` |
 
 ## 41.2 Než začnete
 
@@ -213,7 +213,7 @@ Používáte ji jako věřitel: opravujete základ daně u pohledávky, kterou d
 
 ## 41.11 Krok za krokem: opravy DPH (§ 43, § 79, § 79a)
 
-1. Otevřete `Daně → Opravy DPH (§43, §79)`. Stránka má dvě záložky, vpravo nahoře zvolte rok.
+1. Otevřete `Daně → Opravy DPH (§43, §78, §79)`. Stránka má tři záložky, vpravo nahoře zvolte rok. Úpravu odpočtu u majetku popisuje [§ 41.11.1](#41111-kazdorocni-uprava-odpoctu-u-majetku-78a).
 2. Pro opravu výše daně použijte záložku **§ 43 - oprava výše daně**. Klikněte na **Zaevidovat opravu**.
 3. V okně vyberte **Druh dokladu**, zadejte ID dokladu, **Rok plnění** a **Měsíc plnění** podle PŮVODNÍHO plnění, **Sazbu**, **Změnu základu** a **Změnu daně**, **Doručení dokladu** a **Důvod**. Uložte.
 4. Pro odpočet při registraci nebo jeho snížení při zrušení registrace použijte záložku **§ 79 - registrace**. Klikněte na **Zaevidovat položku**.
@@ -223,6 +223,24 @@ Používáte ji jako věřitel: opravujete základ daně u pohledávky, kterou d
 
 > [!WARNING]
 > § 43 míří zpětně do období původního plnění a podává se dodatečné přiznání. Rozdíl od § 42 (dobropis) vysvětluje [§ 41.13.19](#411319-opravy-dph-43-79-a-79a-pravidla). Zápis vyžaduje oprávnění finalizovat výkazy.
+
+### 41.11.1 Každoroční úprava odpočtu u majetku (§ 78a)
+
+Když se u dlouhodobého majetku v dalších letech změní nárok na odpočet o víc než 10 procentních bodů, upraví se každý rok jedna pětina původní daně, u staveb, jednotek a pozemků jedna desetina. Týká se to hlavně firem s kráceným (§ 76) nebo poměrným (§ 75) odpočtem a majetku, kterému se změnilo použití, například když začnete budovu pronajímat osvobozeně.
+
+1. Otevřete `Daně → Opravy DPH (§43, §78, §79)`, záložku **§ 78 - úprava odpočtu u majetku**, a zvolte rok.
+2. Karty s kráceným nebo poměrným odpočtem, které v evidenci chybí, stránka vypíše nahoře. Klikněte na **Zaevidovat**. Ostatní majetek přidáte tlačítkem **Zaevidovat majetek**, kde můžete vybrat kartu a údaje se předvyplní.
+3. Zkontrolujte pořízení, lhůtu, **Daň na vstupu** (celou daň, i když jste uplatnili jen část) a **Původní odpočet**. U kráceného odpočtu je to vypořádací koeficient roku pořízení, aplikace ho nedoplňuje. Technické zhodnocení se eviduje jako samostatný majetek.
+4. Zvolte, čím se nárok v dalších letech řídí: **vypořádacím koeficientem**, nebo **skutečným použitím**. U skutečného použití zadáte procento každý rok. Když se nic nezměnilo, klikněte na **Beze změny**.
+
+**Jak poznáte, že je hotovo:** U žádného majetku není pole nároku zvýrazněné a řádek **Celkem do ř. 60** ukazuje částku, která jde do přiznání za poslední období roku.
+
+Příklad: budova z roku 2024 s daní 200 000 Kč a původním odpočtem 60 % má v roce 2026 nárok 90 %. Odpočet se zvýší o 200 000 × 30 % ÷ 10 = 6 000 Kč.
+
+- Snížení odpočtu je povinné. Zvýšení uplatnit můžete; když nechcete, zadejte u roku původní odpočet.
+- Rok pořízení se neupravuje. U majetku prodaného v daném roce se roční úprava neprovádí, nahrazuje ji jednorázová úprava na kartě majetku ([§ 28.8.2.1](28_Majetek.md#28821-uprava-odpoctu-dph-pri-prodeji)). Daň a původní odpočet převezme z této evidence.
+- Přiznání za poslední období roku upozorní na majetek bez zadaného nároku i na karty, které v evidenci chybí.
+- Do deníku úpravu zapište interním dokladem (343 proti 548 nebo 648).
 
 ## 41.12 Když něco nejde
 
@@ -833,7 +851,7 @@ Náhled nic nezapisuje ani neúčtuje do deníku.
 
 ### 41.13.19 Opravy DPH § 43, § 79 a § 79a: pravidla
 
-Stránka `Daně → Opravy DPH (§43, §79)` vede dvě samostatné evidence. Zápis vyžaduje oprávnění finalizovat výkazy, čtení běžné oprávnění k reportům.
+Stránka `Daně → Opravy DPH (§43, §78, §79)` vede tři samostatné evidence. Úpravu odpočtu u majetku podle § 78a popisuje [§ 41.11.1](#41111-kazdorocni-uprava-odpoctu-u-majetku-78a). Zápis vyžaduje oprávnění finalizovat výkazy, čtení běžné oprávnění k reportům.
 
 **§ 43 - oprava výše daně.** Používá se při chybně určené výši daně, například při nesprávné sazbě nebo výpočtu. Není to dobropis podle § 42: § 42 opravuje základ daně a patří do období, kdy byl opravný doklad doručen (tedy dopředu), kdežto § 43 patří zpětně do období původního plnění a vstupuje do dodatečného přiznání. Použije se sazba platná u původního plnění, ne dnešní.
 

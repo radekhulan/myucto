@@ -64,7 +64,7 @@ final class VatDeductionAdjustmentService
      *
      * @return list<array{
      *   id:int, label:string, acquired_on:string, period_years:int,
-     *   original_vat:float, original_ratio_pct:int, current_ratio_pct:?int,
+     *   original_vat:float, original_ratio_pct:int, ratio_source:string, asset_id:?int, manual:bool, current_ratio_pct:?int,
      *   amount:float, applies:bool, needs_input:bool, reason:string
      * }>
      */
@@ -78,7 +78,7 @@ final class VatDeductionAdjustmentService
 
             // Ruční hodnota roku má přednost — u § 75 je jediným zdrojem pravdy
             // a u § 76 umožňuje účetní koeficient přebít doloženým skutečným použitím.
-            $currentRatio = $manualRatio ?? $annualCoefficientPct;
+            $currentRatio = $manualRatio ?? ($row['ratio_source'] === 'coefficient' ? $annualCoefficientPct : null);
 
             if ($currentRatio === null) {
                 $out[] = $this->row($row, null, 0.0, false, true, 'Chybí poměr použití pro tento rok.');
@@ -127,9 +127,63 @@ final class VatDeductionAdjustmentService
     }
 
     /**
+     * Upozornění k ř. 60: majetek v evidenci bez nároku za rok a karty s kráceným nebo poměrným
+     * odpočtem, které v evidenci nejsou. Úprava se bez těchto údajů do přiznání nedostane.
+     *
+     * @return list<string>
+     */
+    public function warningsForReturn(int $supplierId, int $year, ?int $annualCoefficientPct = null): array
+    {
+        $where = ' Otevřete Daně → Opravy DPH, záložku § 78.';
+        $warnings = [];
+        foreach ($this->previewYear($supplierId, $year, $annualCoefficientPct) as $item) {
+            if ($item['needs_input']) {
+                $warnings[] = "Úprava odpočtu § 78a: u majetku „{$item['label']}“ není zadané použití za rok {$year}, ř. 60 ho nezahrnuje." . $where;
+            }
+        }
+        $candidates = array_column($this->candidates($supplierId, $year), 'name');
+        if ($candidates !== []) {
+            $warnings[] = 'Úprava odpočtu § 78a: majetek s kráceným nebo poměrným odpočtem není v evidenci ('
+                . implode(', ', array_slice($candidates, 0, 5)) . (count($candidates) > 5 ? ' a další' : '') . ').' . $where;
+        }
+
+        return $warnings;
+    }
+
+    /**
+     * Karty majetku ve lhůtě úpravy pořízené s kráceným nebo poměrným odpočtem, které evidence nemá.
+     *
+     * @return list<array{id:int, name:string, inventory_number:string, acquired_on:string}>
+     */
+    public function candidates(int $supplierId, int $year): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT a.id, a.name, a.inventory_number, a.acquisition_date
+               FROM assets a
+               JOIN purchase_invoices p ON p.id = a.purchase_invoice_id AND p.supplier_id = a.supplier_id
+              WHERE a.supplier_id = ? AND a.status <> 'draft' AND p.vat_deduction IN ('reduced', 'proportional')
+                AND (a.disposal_date IS NULL OR YEAR(a.disposal_date) > ?)
+                AND YEAR(a.acquisition_date) < ?
+                AND YEAR(a.acquisition_date) + IF(a.asset_account_code LIKE '021%' OR a.asset_account_code LIKE '031%'
+                                                  OR COALESCE(a.tax_group, 0) >= 4, 10, 5) > ?
+                AND NOT EXISTS (SELECT 1 FROM vat_deduction_adjustments v WHERE v.supplier_id = a.supplier_id AND v.asset_id = a.id)
+              ORDER BY a.acquisition_date, a.id"
+        );
+        $stmt->execute([$supplierId, $year, $year, $year]);
+
+        return array_map(static fn (array $r): array => [
+            'id' => (int) $r['id'],
+            'name' => (string) $r['name'],
+            'inventory_number' => (string) $r['inventory_number'],
+            'acquired_on' => (string) $r['acquisition_date'],
+        ], $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    /**
      * Zaeviduje majetek do lhůty úpravy. Vrací id záznamu.
      *
      * @param array{purchase_invoice_id?:?int, asset_id?:?int, note?:?string} $links
+     * @param 'coefficient'|'usage' $ratioSource odkud se bere nárok v dalších letech
      */
     public function register(
         int $supplierId,
@@ -139,6 +193,7 @@ final class VatDeductionAdjustmentService
         float $originalVat,
         int $originalRatioPct,
         array $links = [],
+        string $ratioSource = 'coefficient',
     ): int {
         $allowedPeriodYears = array_map('intval', (array) (
             $this->taxConstants->forYear((int) substr($acquiredOn, 0, 4))['vat_adjustment_period_years'] ?? self::PERIOD_YEARS
@@ -149,12 +204,18 @@ final class VatDeductionAdjustmentService
         if ($originalRatioPct < 0 || $originalRatioPct > 100) {
             throw new \InvalidArgumentException('Poměr uplatnění odpočtu musí být 0–100 %.');
         }
+        if (!in_array($ratioSource, ['coefficient', 'usage'], true)) {
+            throw new \InvalidArgumentException('Zvolte, zda se nárok řídí koeficientem, nebo skutečným použitím.');
+        }
+        if ($originalVat <= 0.0 || $originalVat > 99_999_999_999.0) {
+            throw new \InvalidArgumentException('Zadejte kladnou daň na vstupu.');
+        }
 
         $stmt = $this->db->pdo()->prepare(
             'INSERT INTO vat_deduction_adjustments
                 (supplier_id, purchase_invoice_id, asset_id, label, acquired_on,
-                 period_years, original_vat, original_ratio_pct, note)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                 period_years, original_vat, original_ratio_pct, ratio_source, note)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $supplierId,
@@ -165,15 +226,40 @@ final class VatDeductionAdjustmentService
             $periodYears,
             round($originalVat, 2),
             $originalRatioPct,
+            $ratioSource,
             $links['note'] ?? null,
         ]);
 
         return (int) $this->db->pdo()->lastInsertId();
     }
 
-    /** Ruční poměr použití pro rok (§ 75, nebo doložené skutečné použití u § 76). */
-    public function setYearRatio(int $supplierId, int $adjustmentId, int $year, int $ratioPct): void
+    /** Smaže majetek z evidence i s poměry za jednotlivé roky. */
+    public function delete(int $supplierId, int $id): bool
     {
+        $stmt = $this->db->pdo()->prepare('DELETE FROM vat_deduction_adjustments WHERE id = ? AND supplier_id = ?');
+        $stmt->execute([$id, $supplierId]);
+
+        return $stmt->rowCount() > 0;
+    }
+
+    /** Ruční poměr použití pro rok (§ 75, nebo doložené skutečné použití u § 76); null ho zruší. */
+    public function setYearRatio(int $supplierId, int $adjustmentId, int $year, ?int $ratioPct): void
+    {
+        $owned = $this->db->pdo()->prepare('SELECT YEAR(acquired_on) AS acquired, period_years FROM vat_deduction_adjustments WHERE id = ? AND supplier_id = ?');
+        $owned->execute([$adjustmentId, $supplierId]);
+        $item = $owned->fetch(PDO::FETCH_ASSOC);
+        if ($item === false) {
+            throw new \OutOfBoundsException('Majetek v evidenci není.');
+        }
+        if ($year <= (int) $item['acquired'] || $year >= (int) $item['acquired'] + (int) $item['period_years']) {
+            throw new \InvalidArgumentException('Rok je mimo lhůtu pro úpravu odpočtu.');
+        }
+        if ($ratioPct === null) {
+            $this->db->pdo()->prepare('DELETE FROM vat_deduction_adjustment_years WHERE adjustment_id = ? AND supplier_id = ? AND year = ?')
+                ->execute([$adjustmentId, $supplierId, $year]);
+
+            return;
+        }
         if ($ratioPct < 0 || $ratioPct > 100) {
             throw new \InvalidArgumentException('Poměr použití musí být 0–100 %.');
         }
@@ -199,7 +285,7 @@ final class VatDeductionAdjustmentService
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT a.id, a.label, a.acquired_on, a.period_years, a.original_vat,
-                    a.original_ratio_pct, y.current_ratio_pct
+                    a.original_ratio_pct, a.ratio_source, a.asset_id, y.current_ratio_pct
                FROM vat_deduction_adjustments a
           LEFT JOIN vat_deduction_adjustment_years y
                  ON y.adjustment_id = a.id AND y.year = ?
@@ -228,6 +314,9 @@ final class VatDeductionAdjustmentService
             'period_years'       => (int) $row['period_years'],
             'original_vat'       => round((float) $row['original_vat'], 2),
             'original_ratio_pct' => (int) $row['original_ratio_pct'],
+            'ratio_source'       => (string) $row['ratio_source'],
+            'asset_id'           => $row['asset_id'] !== null ? (int) $row['asset_id'] : null,
+            'manual'             => $row['current_ratio_pct'] !== null,
             'current_ratio_pct'  => $currentRatio,
             'amount'             => $amount,
             'applies'            => $applies,

@@ -1467,7 +1467,8 @@
         "2561_supplier_tax_office_from_workplace.sql",
         "2562_nonprofit_funding_work_dimensions.sql",
         "2563_nonprofit_funding_work_items.sql",
-        "2564_asset_sale_vat_adjustments.sql"
+        "2564_asset_sale_vat_adjustments.sql",
+        "2565_vat_deduction_adjustment_ratio_source.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -35035,6 +35036,7 @@
                 "original_vat": "decimal(14,2) NOT NULL",
                 "period_years": "tinyint(3) unsigned NOT NULL",
                 "purchase_invoice_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "ratio_source": "enum('coefficient','usage') NOT NULL DEFAULT 'coefficient'",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()"
             },

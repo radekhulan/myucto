@@ -213,6 +213,25 @@ final class ReportTenantReferenceIdorTest extends TestCase
         ));
     }
 
+    // ── Section78Action: karta majetku v evidenci úpravy odpočtu ─────────────
+
+    public function testSection78RejectsForeignAsset(): void
+    {
+        $assetA = $this->assetCard($this->supplierA, 'M-78-A', 'Vlastní majetek A');
+        $assetB = $this->assetCard($this->supplierB, 'M-78-B', self::CANARY . ' majetek');
+        $action = $this->container->get(\MyInvoice\Action\Report\Section78Action::class);
+        $body = ['label' => 'Budova', 'acquired_on' => '2024-06-01', 'period_years' => 10, 'original_vat' => 200000,
+            'original_ratio_pct' => 60, 'ratio_source' => 'usage'];
+
+        $res = $this->call($action, 'create', 'POST', ['asset_id' => $assetB] + $body);
+        self::assertSame([400, 'invalid_reference'], [$res['status'], $res['body']['error']['code'] ?? null]);
+        self::assertStringNotContainsString(self::CANARY, $this->json($res['body']));
+        self::assertSame(0, $this->rowCount('SELECT COUNT(*) FROM vat_deduction_adjustments WHERE supplier_id = ? AND asset_id = ?', [$this->supplierA, $assetB]));
+        self::assertSame(422, $this->call($action, 'create', 'POST', ['ratio_source' => 'guess'] + $body)['status']);
+
+        self::assertSame(201, $this->call($action, 'create', 'POST', ['asset_id' => $assetA] + $body)['status']);
+    }
+
     // ── whitelist: Section46Service::fetchInvoice($supplierId, …) ─────────────
 
     /**

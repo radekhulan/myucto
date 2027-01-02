@@ -4330,6 +4330,12 @@ final class Routes
         $app->delete ('/api/reports/s43/{id:[0-9]+}',  [\MyInvoice\Action\Report\Section43Action::class, 'delete']);
         // § 79 / § 79a odpočet při registraci a jeho snížení při zrušení registrace (ř. 45).
         // Eviduje účetní — podmínku „je součástí obchodního majetku" systém z dokladů nevidí.
+        // § 78a ZDPH: každoroční úprava odpočtu u dlouhodobého majetku (ř. 60).
+        $app->get    ('/api/reports/s78',                        [\MyInvoice\Action\Report\Section78Action::class, 'list']);
+        $app->get    ('/api/reports/s78/asset/{id:[0-9]+}',      [\MyInvoice\Action\Report\Section78Action::class, 'asset']);
+        $app->post   ('/api/reports/s78',                        [\MyInvoice\Action\Report\Section78Action::class, 'create']);
+        $app->put    ('/api/reports/s78/{id:[0-9]+}/ratio',      [\MyInvoice\Action\Report\Section78Action::class, 'ratio']);
+        $app->delete ('/api/reports/s78/{id:[0-9]+}',            [\MyInvoice\Action\Report\Section78Action::class, 'delete']);
         $app->get    ('/api/reports/s79',              [\MyInvoice\Action\Report\Section79Action::class, 'list']);
         $app->post   ('/api/reports/s79',              [\MyInvoice\Action\Report\Section79Action::class, 'create']);
         $app->delete ('/api/reports/s79/{id:[0-9]+}',  [\MyInvoice\Action\Report\Section79Action::class, 'delete']);

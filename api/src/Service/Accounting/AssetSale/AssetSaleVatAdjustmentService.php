@@ -228,11 +228,18 @@ final class AssetSaleVatAdjustmentService
     }
 
     /**
+     * Daň na vstupu a původní nárok majetku a jeho technických zhodnocení: z evidence § 78a, když
+     * v ní karta je, jinak z pořizovacích dokladů.
+     *
      * @param array<string,mixed> $asset
      * @return list<array<string,mixed>>
      */
-    private function proposal(int $supplierId, array $asset): array
+    public function proposal(int $supplierId, array $asset): array
     {
+        $registered = $this->registered($supplierId, (int) $asset['id']);
+        if ($registered !== []) {
+            return $registered;
+        }
         $years = self::periodYears($asset);
         [$vat, $ratio] = $this->inputVat(
             $supplierId,
@@ -253,6 +260,21 @@ final class AssetSaleVatAdjustmentService
         }
 
         return $items;
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function registered(int $supplierId, int $assetId): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT label, acquired_on, period_years, original_vat, original_ratio_pct
+               FROM vat_deduction_adjustments WHERE supplier_id = ? AND asset_id = ? ORDER BY acquired_on, id'
+        );
+        $stmt->execute([$supplierId, $assetId]);
+
+        return array_map(static fn (array $r): array => [
+            'kind' => 'asset', 'label' => (string) $r['label'], 'acquired_on' => (string) $r['acquired_on'],
+            'period_years' => (int) $r['period_years'], 'input_vat' => (float) $r['original_vat'], 'original_ratio_pct' => (int) $r['original_ratio_pct'],
+        ], $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
     /**

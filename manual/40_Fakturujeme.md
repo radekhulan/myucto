@@ -109,7 +109,7 @@ Pro službu klientovi mimo EU použijte sazbu `CZ-0` a do poznámky pod položka
    - chybné množství, cena nebo zrušená dodávka je opravný daňový doklad (dobropis),
    - doklad, který klientovi nikdy nešel, lze interně stornovat.
 2. U dobropisu otevřete původní fakturu a vystavte k ní opravný doklad (viz [Editor faktury](15_Faktura_editor.md#1599-storno-vs-dobropis)). Patří do období, kdy byl doručen odběrateli.
-3. Při opravě podle § 43 otevřete `Daně → Opravy DPH (§43, §79)` a opravu zadejte tam. Jde do dodatečného přiznání za období původního plnění.
+3. Při opravě podle § 43 otevřete `Daně → Opravy DPH (§43, §78, §79)` a opravu zadejte tam. Jde do dodatečného přiznání za období původního plnění.
 
 **Jak poznáte, že je hotovo:** Opravný doklad je vystavený a navázaný na původní fakturu, případně je oprava zadaná v agendě Opravy DPH.
 
@@ -237,7 +237,7 @@ Změna statusu má daňový dopad i na **majetek a zásoby, které firma už dr�
 - **při zrušení registrace** vzniká povinnost uplatněný odpočet snížit (**§ 79a**). U zásob se vrací celý, u dlouhodobého majetku jen podíl za roky zbývající z pěti- nebo desetileté lhůty.
 
 Jakmile do historie zapíšete registraci nebo její zrušení, aplikace na to
-**upozorní a nabídne proklik** do agendy `Daně → Opravy DPH (§43, §79)`. Položky
+**upozorní a nabídne proklik** do agendy `Daně → Opravy DPH (§43, §78, §79)`. Položky
 zadává účetní ručně, z dokladu nejde poznat, zda věc k rozhodnému dni pořád tvoří
 obchodní majetek. Součet se promítne na **ř. 45 přiznání k DPH**, evidence sama do
 deníku neúčtuje. Podrobně viz [Výkazy DPH](41_Vykazy_DPH.md#411319-opravy-dph-43-79-a-79a-pravidla).
@@ -367,7 +367,7 @@ aplikace odmítne.
 
 - **Dobropis (opravný daňový doklad, § 42)** je daňový doklad se zápornými částkami a vazbou na původní fakturu. Patří do období, kdy byl odběrateli doručen.
 - **Interní storno** je jen interní zrušení dokladu, klientovi se nevystavuje.
-- **Oprava chybně určené výše daně (§ 43)**, například špatná sazba, **není dobropis**. Patří zpětně do období původního plnění a jde do **dodatečného přiznání**. Eviduje se v `Daně → Opravy DPH (§43, §79)`.
+- **Oprava chybně určené výše daně (§ 43)**, například špatná sazba, **není dobropis**. Patří zpětně do období původního plnění a jde do **dodatečného přiznání**. Eviduje se v `Daně → Opravy DPH (§43, §78, §79)`.
 
 Rozhodovací pravidlo je v [Editoru faktury](15_Faktura_editor.md#1599-storno-vs-dobropis).
 
