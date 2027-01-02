@@ -254,7 +254,7 @@ final class AnonymizationPolicy
         'nonprofit_capital_sources' => ['policy_json'=>'keep','basis_json'=>'keep','record_hash'=>'keep'],
         'nonprofit_capital_commands' => ['idempotency_key'=>'keep','request_json'=>'keep','request_hash'=>'keep'],
         'nonprofit_capital_events' => ['parent_hash'=>'keep','snapshot_json'=>'keep','receipt_json'=>'keep','record_hash'=>'keep'],
-        'nonprofit_funding_work_sources' => ['title'=>'text','contract_ref'=>'text','activity_kind_ids'=>'keep','account_prefixes'=>'keep','action_account_prefixes'=>'keep','legacy_source_key'=>'keep'],
+        'nonprofit_funding_work_sources' => ['idempotency_key'=>'keep','request_hash'=>'keep','title'=>'text','contract_ref'=>'text','activity_kind_ids'=>'keep','account_prefixes'=>'keep','action_account_prefixes'=>'keep','legacy_source_key'=>'keep'],
         'nonprofit_funding_work_items' => ['title'=>'text','account_prefixes'=>'keep'],
         'nonprofit_funding_work_exceptions' => ['doc_type'=>'keep','reason'=>'text'],
         'nonprofit_funding_work_incomes' => ['entry_source_type'=>'keep'],

@@ -72,7 +72,10 @@ final class FundingWorkAction
     public function create(Request $request, Response $response, array $args): Response
     {
         return $this->write($request, $response, function (int $s, array $body, int $actor) use ($args) {
-            return $this->service->create($s, (int) $args['id'], $body, $actor);
+            $token = $this->text($body, 'idempotency_key');
+            if ($token === '') throw new FundingWorkException('funding_work_invalid', 'Chybí identifikátor požadavku. Načtěte stránku znovu.');
+            unset($body['idempotency_key']);
+            return $this->service->create($s, (int) $args['id'], $body, $actor, $token);
         }, 201);
     }
 

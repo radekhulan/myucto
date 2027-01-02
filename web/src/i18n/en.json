@@ -53876,6 +53876,7 @@
       "assessed_different": "The confirmed assessment has a different amount than the current drawdown ({amount}).",
       "assessed_total": "The total matches the confirmed assessment of the period.",
       "assessed_composition": "The confirmed assessment has the same total, but split across the expenses differently.",
+      "assessed_shared": "The assessment pools the income of this source with another source. The amount is for the whole pool and cannot be split between the sources.",
       "assessed_outdated": "The confirmed assessment is out of date, the accounting has changed since.",
       "help": "Working records: assign revenue and costs from the journal to a grant or earmarked gift as you go. The J6 tax calculation does not read them by itself, but you can take them over into the tax assessment draft. Confirmed sources stay on the other tab.",
       "readOnly": "You can only view the drawdown records.",

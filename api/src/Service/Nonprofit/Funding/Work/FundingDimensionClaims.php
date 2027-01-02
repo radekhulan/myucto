@@ -1129,7 +1129,10 @@ final class FundingDimensionClaims
         return $out;
     }
 
-    /** Přímo navázané opravy z dalšího období, které zdroji patří nebo patřit můžou. @param array<int,string> $codes @return array<int,int> účet => haléře */
+    /**
+     * Přímo navázané opravy z dalšího období, které zdroji patří nebo patřit můžou. Náklady akce zahrnují i hrazenou část, proto mají
+     * přednost; jen hrazená část se bere na účtu, který mezi náklady akce nepatří. @param array<int,string> $codes @return array<int,int> účet => haléře
+     */
     private function laterCents(array $source, array $doc, array $codes): array
     {
         $byRole = [];
@@ -1139,7 +1142,7 @@ final class FundingDimensionClaims
             $byRole[$account][$role] = ($byRole[$account][$role] ?? 0) + $matched * ($cents < 0 ? -1 : 1);
         }
         $out = [];
-        foreach ($byRole as $account => $sums) $out[$account] = ($sums['funded'] ?? 0) ?: ($sums['action'] ?? 0);
+        foreach ($byRole as $account => $sums) $out[$account] = ($sums['action'] ?? 0) ?: ($sums['funded'] ?? 0);
         return $out;
     }
 

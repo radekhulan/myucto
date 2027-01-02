@@ -76,6 +76,11 @@ final class FundingWorkService
 
     /** Uložení, při kterém není o vazbách ani ručních částkách co rozhodnout. */
     private const NO_FATE = ['links' => [], 'exceptions' => []];
+    /**
+     * Verze nové ruční částky navazuje na zrušené částky téhož dokladu a účtu. Začínala-li by znovu od jedné, uložení z okna otevřeného
+     * nad zrušenou částkou by novou přepsalo bez konfliktu.
+     */
+    private const FIRST_VERSION = '(SELECT COALESCE(MAX(p.row_version), 0) + 1 FROM nonprofit_funding_work_exceptions p WHERE p.supplier_id = ? AND p.source_id = ? AND p.doc_type = ? AND p.doc_id = ? AND p.account_id = ?)';
     private const NO_CHANGE = ['rows' => self::NO_FATE, 'manual' => null, 'events' => [], 'items' => [], 'lines' => []];
 
     /**
@@ -188,10 +193,10 @@ final class FundingWorkService
     /**
      * Kolik ze zdroje čerpá poslední potvrzené posouzení J6 období a jestli to sedí s dnešní uznatelnou dotací, nejvýš přijatou
      * (u zdroje jen s vazbami s vazbami v pořádku). Liší-li se součet nebo složení, přidá částky posouzení po nákladech
-     * a náklady navíc. Evidenci nemění.
+     * a náklady navíc. Čerpání fondu, do kterého patří i výnos jiného zdroje (`shared`), nejde mezi zdroje rozdělit, proto se neporovnává. Evidenci nemění.
      *
      * @param array<string,mixed> $source @param list<string> $index @param list<array<string,mixed>> $incomes @param array<string,mixed> $totals
-     * @return ?array{state:'same'|'different'|'outdated',cents:?int,expected_cents:int,exact?:bool,costs?:array<string,int>,extra?:array<string,mixed>} null = zdroj v potvrzeném posouzení není
+     * @return ?array{state:'same'|'different'|'outdated'|'shared',cents:?int,expected_cents:int,exact?:bool,costs?:array<string,int>,extra?:array<string,mixed>} null = zdroj v potvrzeném posouzení není
      */
     private function assessed(int $supplier, array $period, array $source, ?FundingDimensionClaims $dimension, array $index, array $incomes, array $totals): ?array
     {
@@ -205,8 +210,20 @@ final class FundingWorkService
         if ($used === null) return null;
         $result = ['cents' => $used['cents'], 'expected_cents' => $expected];
         if (!$used['current']) return ['state' => 'outdated'] + $result;
+        if ($this->othersIncome($supplier, $source['id'], $used['pooled'])) return ['state' => 'shared'] + $result;
         $found = $this->costs->compare($supplier, $period, $source['id'], $dimension, $index, $used['costs'], $expected, ($totals['dimension'] ?? $totals['eligible'] ?? [])['items'] ?? []);
         return $found['same'] ? ['state' => 'same'] + $result + ['exact' => $found['exact']] : ['state' => 'different'] + $result + ['costs' => $found['costs'], 'extra' => $found['extra']];
+    }
+
+    /** Patří některý výnosový řádek jinému aktivnímu zdroji? @param list<int> $lines */
+    private function othersIncome(int $supplier, int $sourceId, array $lines): bool
+    {
+        foreach (array_chunk($lines, 1000) as $chunk) {
+            $q = $this->db->pdo()->prepare('SELECT 1 FROM nonprofit_funding_work_incomes WHERE supplier_id = ? AND active_line_id IN (' . self::marks($chunk) . ') AND source_id <> ? LIMIT 1');
+            $q->execute([$supplier, ...$chunk, $sourceId]);
+            if ($q->fetchColumn() !== false) return true;
+        }
+        return false;
     }
 
     /** Ke skupinám první zápis dokladu v období: číslo, popis a zdroj pro odkaz. @param list<array<string,mixed>> $groups @return list<array<string,mixed>> */
@@ -434,11 +451,20 @@ final class FundingWorkService
 
     // ---------------------------------------------------------------- zdroj
 
-    /** @param array<string,mixed> $input */
-    public function create(int $supplier, int $period, array $input, int $actor): array
+    /**
+     * @param array<string,mixed> $input
+     * @param ?string $token identifikátor formuláře: opakované odeslání téhož (ztracená odpověď) vrátí už založený zdroj, jiné údaje odmítne
+     */
+    public function create(int $supplier, int $period, array $input, int $actor, ?string $token = null): array
     {
         $data = $this->normalize($input, true);
-        $id = $this->guard->transaction(fn(): int => $this->insertSource($supplier, $this->lockPeriod($supplier, $period), $data, $actor));
+        if ($token !== null && !preg_match('/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/D', $token)) self::invalid('Neplatný identifikátor požadavku.');
+        $request = $token === null ? null : hash('sha256', json_encode([$period, $actor, $data], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+        $id = $this->guard->transaction(function () use ($supplier, $period, $data, $actor, $token, $request): int {
+            $periodRow = $this->period($supplier, $period, true);
+            // Už provedený požadavek se vrátí i po uzavření období.
+            return ($token === null ? null : $this->createdBefore($supplier, $token, $request)) ?? $this->insertSource($supplier, self::assertOpen($periodRow), $data, $actor, $token, $request);
+        });
         return $this->detail($supplier, $period, $id, costs: false);
     }
 
@@ -507,6 +533,17 @@ final class FundingWorkService
         return hash('sha256', json_encode($fate, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
     }
 
+    /** Zdroj založený dřívějším odesláním téhož požadavku. */
+    private function createdBefore(int $supplier, string $token, string $request): ?int
+    {
+        $q = $this->db->pdo()->prepare('SELECT id, request_hash FROM nonprofit_funding_work_sources WHERE supplier_id = ? AND idempotency_key = ? FOR UPDATE');
+        $q->execute([$supplier, $token]);
+        $row = $q->fetch(PDO::FETCH_ASSOC);
+        if (!$row) return null;
+        if (!hash_equals($row['request_hash'], $request)) throw new FundingWorkException('funding_work_idempotency_conflict', 'Zdroj z tohoto formuláře už je uložený s jinými údaji. Zavřete formulář a upravte uložený zdroj.', 409, ['source_id' => (int) $row['id']]);
+        return (int) $row['id'];
+    }
+
     /** Ověřený nový zdroj a jeho výnosové řádky; nic nezapisuje. @return array{0:array<string,mixed>,1:list<int>} */
     private function newSource(int $supplier, array $data, bool $lock): array
     {
@@ -516,12 +553,12 @@ final class FundingWorkService
         return [$this->assertReferences($supplier, $data, null, $lock), $incomes];
     }
 
-    private function insertSource(int $supplier, array $period, array $data, int $actor): int
+    private function insertSource(int $supplier, array $period, array $data, int $actor, ?string $token, ?string $request): int
     {
         [$data, $incomeLines] = $this->newSource($supplier, $data, true);
         $this->db->pdo()->prepare('INSERT INTO nonprofit_funding_work_sources (supplier_id, period_id, provider_id, kind, title, contract_ref, budget_cents, valid_from, valid_to, activity_kind_ids, account_prefixes, legacy_source_key,
-            action_account_prefixes, action_budget_cents, max_share_percent, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-            ->execute([$supplier, $period['id'], ...$this->sourceColumns($data), $actor]);
+            action_account_prefixes, action_budget_cents, max_share_percent, created_by, idempotency_key, request_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$supplier, $period['id'], ...$this->sourceColumns($data), $actor, $token, $request]);
         $id = (int) $this->db->pdo()->lastInsertId();
         $this->sources->saveConditions($supplier, $id, $data['conditions']);
         $this->sources->saveItems($supplier, $id, $data['budget_items']);
@@ -563,7 +600,7 @@ final class FundingWorkService
         if (!FundingWorkSources::fromDimensions($target)) {
             $allocated = $this->allocatedOnSource($supplier, $sourceId, null, $lock);
             if ($target['budget_cents'] < $allocated) {
-                throw new FundingWorkException('funding_work_budget_below_allocated', 'Rozpočet nesmí být nižší než již přiřazené náklady (' . self::money($allocated) . ').', 422, ['allocated_cents' => $allocated]);
+                throw new FundingWorkException('funding_work_budget_below_allocated', 'Rozpočet nesmí být nižší než již přiřazené náklady. Přiřazeno: ' . self::money($allocated), 422, ['allocated_cents' => $allocated]);
             }
         } elseif (!FundingWorkSources::fromDimensions($source)) {
             $links = $this->claims->links($supplier, 'cost', [$sourceId], null);
@@ -1026,7 +1063,7 @@ final class FundingWorkService
      * dokud se to nezmění, je to vyřízené. Zdroj s podílem musí u takového dokladu zadat i náklady akce, jinak by se podíl
      * počítal z nejisté částky.
      *
-     * @param array<string,mixed> $input document_key a account_id, nebo line_id; amount_cents, action_cents (null = vypočtené), unresolved_cents (co uživatel viděl, u dokladu k dořešení povinné), seen_claimed_cents a seen_action_cents (hrazené a náklady akce, které uživatel viděl, povinné), reason, expected_version (null = nová)
+     * @param array<string,mixed> $input document_key a account_id, nebo line_id; amount_cents, action_cents (null = vypočtené), unresolved_cents (co uživatel viděl, u dokladu k dořešení povinné), seen_net_cents, seen_claimed_cents a seen_action_cents (náklad dokladu, hrazené a náklady akce, které uživatel viděl, povinné), reason, expected_version (null = nová)
      */
     public function saveException(int $supplier, int $period, int $sourceId, array $input, int $actor): array
     {
@@ -1044,8 +1081,8 @@ final class FundingWorkService
             $existing = $row['exception'] ?? null;
             $unresolved = $document['unresolved'][$sourceId] ?? 0;
             $current = self::manualState($document, $group, $sourceId);
-            // I bez změny ruční částky mohla jiná dimenze na dokladu změnit, co zdroj hradí; uložení by to tiše přepsalo.
-            if (($existing['row_version'] ?? 0) !== ($version ?? 0) || ($seen ?? 0) !== $unresolved || [$input['seen_claimed_cents'], $input['seen_action_cents']] !== [$current['claimed_cents'], $current['action_cents']]) {
+            // I bez změny ruční částky se mohl změnit náklad dokladu nebo to, co z něj zdroj hradí; uložení by to tiše přepsalo.
+            if (($existing['row_version'] ?? 0) !== ($version ?? 0) || ($seen ?? 0) !== $unresolved || [$input['seen_net_cents'], $input['seen_claimed_cents'], $input['seen_action_cents']] !== [$current['net_cents'], $current['claimed_cents'], $current['action_cents']]) {
                 // Doklad nemusí být na stránce, kterou má uživatel načtenou, proto odpověď nese aktuální podklady.
                 throw new FundingWorkException('funding_work_version_conflict', 'Doklad se mezitím změnil. Načtěte aktuální stav.', 409, ['unresolved_cents' => $unresolved, 'current' => $current]);
             }
@@ -1090,13 +1127,13 @@ final class FundingWorkService
     /** @param array<string,mixed> $input @return array{0:int,1:?string,2:?int} částka, důvod, očekávaná verze */
     private static function exceptionInput(array $input): array
     {
-        if (array_diff(array_keys($input), ['document_key', 'account_id', 'line_id', 'amount_cents', 'action_cents', 'unresolved_cents', 'seen_claimed_cents', 'seen_action_cents', 'reason', 'expected_version']) !== []) self::invalid('Neznámé pole ruční částky.');
+        if (array_diff(array_keys($input), ['document_key', 'account_id', 'line_id', 'amount_cents', 'action_cents', 'unresolved_cents', 'seen_net_cents', 'seen_claimed_cents', 'seen_action_cents', 'reason', 'expected_version']) !== []) self::invalid('Neznámé pole ruční částky.');
         $amount = $input['amount_cents'] ?? null;
         if (!is_int($amount) || $amount < 0 || $amount > self::MAX_CENTS) self::invalid('Částka nesmí být záporná a zadává se v haléřích.');
         $action = $input['action_cents'] ?? null;
         if ($action !== null && (!is_int($action) || $action < $amount || $action > self::MAX_CENTS)) self::invalid('Náklady akce se zadávají v haléřích a nesmí být nižší než částka hrazená ze zdroje.');
         if (isset($input['unresolved_cents']) && !is_int($input['unresolved_cents'])) self::invalid('Neplatná částka k dořešení.');
-        if (!is_int($input['seen_claimed_cents'] ?? null) || !is_int($input['seen_action_cents'] ?? null)) self::invalid('Chybí dosavadní částka hrazená ze zdroje a náklady akce, ze kterých ruční částka vychází.');
+        foreach (['seen_net_cents', 'seen_claimed_cents', 'seen_action_cents'] as $field) if (!is_int($input[$field] ?? null)) self::invalid('Chybí náklad dokladu, částka hrazená ze zdroje nebo náklady akce, ze kterých ruční částka vychází.');
         $reason = $input['reason'] ?? '';
         if (!is_string($reason) || mb_strlen($reason) > 500) self::invalid('Důvod je příliš dlouhý (nejvýše 500 znaků).');
         $version = $input['expected_version'] ?? null;
@@ -1132,14 +1169,17 @@ final class FundingWorkService
         throw new FundingWorkException('funding_work_document_unreadable', 'Opravy dokladu nejde spolehlivě určit, částku proto nejde změnit.', 409);
     }
 
-    /** Nové ruční částky zdroje najednou. @param list<array<string,mixed>> $rows */
+    /** Nové ruční částky zdroje najednou, s verzí podle {@see self::FIRST_VERSION}. @param list<array<string,mixed>> $rows */
     private function insertExceptions(int $supplier, int $sourceId, array $rows, int $actor): void
     {
         foreach (array_chunk($rows, 1000) as $chunk) {
             $params = [];
-            foreach ($chunk as $row) array_push($params, $supplier, $sourceId, $row['doc_type'], $row['doc_id'], $row['account_id'], $row['amount_cents'], $actor);
-            $this->db->pdo()->prepare("INSERT INTO nonprofit_funding_work_exceptions (supplier_id, source_id, doc_type, doc_id, account_id, amount_cents, created_by) VALUES "
-                . implode(', ', array_fill(0, count($chunk), '(?, ?, ?, ?, ?, ?, ?)')))->execute($params);
+            foreach ($chunk as $row) {
+                $key = [$supplier, $sourceId, $row['doc_type'], $row['doc_id'], $row['account_id']];
+                array_push($params, ...$key, ...[$row['amount_cents'], $actor], ...$key);
+            }
+            $this->db->pdo()->prepare("INSERT INTO nonprofit_funding_work_exceptions (supplier_id, source_id, doc_type, doc_id, account_id, amount_cents, created_by, row_version) VALUES "
+                . implode(', ', array_fill(0, count($chunk), '(?, ?, ?, ?, ?, ?, ?, ' . self::FIRST_VERSION . ')')))->execute($params);
         }
     }
 
@@ -1160,8 +1200,8 @@ final class FundingWorkService
             return $existing['id'];
         }
         [$type, $id] = explode(':', $key, 2);
-        $this->db->pdo()->prepare('INSERT INTO nonprofit_funding_work_exceptions (supplier_id, source_id, doc_type, doc_id, account_id, amount_cents, action_cents, unresolved_cents, reason, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-            ->execute([$supplier, $sourceId, $type, $id, $account, $amount, $action, $unresolved, $reason, $actor]);
+        $this->db->pdo()->prepare('INSERT INTO nonprofit_funding_work_exceptions (supplier_id, source_id, doc_type, doc_id, account_id, amount_cents, action_cents, unresolved_cents, reason, created_by, row_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ' . self::FIRST_VERSION . ')')
+            ->execute([$supplier, $sourceId, $type, $id, $account, $amount, $action, $unresolved, $reason, $actor, $supplier, $sourceId, $type, $id, $account]);
         return (int) $this->db->pdo()->lastInsertId();
     }
 
@@ -1275,7 +1315,7 @@ final class FundingWorkService
     {
         $free = $source['budget_cents'] - $allocated;
         if ($amount > $free) {
-            throw new FundingWorkException('funding_work_budget_exceeded', 'Přiřazení překračuje rozpočet zdroje. Zbývá ' . self::money(max(0, $free)) . '.', 422, ['remaining_cents' => max(0, $free)]);
+            throw new FundingWorkException('funding_work_budget_exceeded', 'Přiřazení překračuje rozpočet zdroje. Zbývá: ' . self::money(max(0, $free)), 422, ['remaining_cents' => max(0, $free)]);
         }
     }
 
@@ -1380,14 +1420,13 @@ final class FundingWorkService
     /** Uzavřené období evidenci nemění; zámek podaného DPH (locked_until) ji neblokuje, nejde o účetní zápis. */
     private function lockPeriod(int $supplier, int $period): array
     {
-        $row = $this->period($supplier, $period, true);
-        self::assertOpen($row);
-        return $row;
+        return self::assertOpen($this->period($supplier, $period, true));
     }
 
-    private static function assertOpen(array $period): void
+    private static function assertOpen(array $period): array
     {
         if (AccountingPeriodStatus::isClosed($period['status'])) throw new FundingWorkException('funding_work_period_closed', 'V uzavřeném účetním období nelze měnit evidenci čerpání.', 409);
+        return $period;
     }
 
     /** Výpočet z dimenzí, jen když ho některý ze zdrojů potřebuje. @param array<array<string,mixed>> $sources */

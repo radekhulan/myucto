@@ -102,6 +102,18 @@ final class FundingDimensionExamplesTest extends TestCase
         self::assertSame([[1000, 500, 0], ['later_correction' => -300]], [$this->state($source), $this->reasonCents($source)]);
     }
 
+    /** Dobropis v dalším roce na jednom účtu s hrazenou i nehrazenou částí akce: upozornění ukáže celou opravu nákladů akce, ne jen hrazenou část. */
+    public function testNextYearCorrectionOfFundedAndUnfundedPartOnOneAccount(): void
+    {
+        [$invoice] = $this->bill([['518', 500, ['A', 'S']], ['518', 500, ['A', 'T']]]);
+        $this->note($invoice, [['518', -100, ['A', 'S']], ['518', -200, ['A', 'T']]], '2027-02-01');
+        $source = $this->grant(['A'], ['S'], ['max_share_percent' => '50']);
+        self::assertSame([[1000, 500, 0], ['later_correction' => -300]], [$this->state($source), $this->reasonCents($source)]);
+        // Na účtu, který mezi náklady akce nepatří, zbývá oprava hrazené části.
+        $other = $this->grant(['A'], ['S'], ['action_account_prefixes' => ['501']]);
+        self::assertSame(-100, $this->reasonCents($other)['later_correction']);
+    }
+
     /** Příklad 10 a P9: oprava v dalším roce náklad roku faktury jen ohlásí a sníží náklady roku, do kterého je zaúčtovaná, jako ve Výsledovce. */
     public function testCorrectionInTheNextYear(): void
     {
@@ -632,7 +644,7 @@ final class FundingDimensionExamplesTest extends TestCase
         [$invoice, $entry, [$line]] = $this->bill([['518', 1000, ['A']]]);
         $source = $this->grant();
         $this->note($invoice, [['518', -300]]);
-        $save = fn(int $seen): array => $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line, 'amount_cents' => 70000, 'unresolved_cents' => $seen, 'seen_claimed_cents' => 100000, 'seen_action_cents' => 100000], $this->actor);
+        $save = fn(int $seen): array => $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line, 'amount_cents' => 70000, 'unresolved_cents' => $seen, 'seen_net_cents' => 70000, 'seen_claimed_cents' => 100000, 'seen_action_cents' => 100000], $this->actor);
         $this->expectError(fn() => $save(0), 'funding_work_version_conflict', ['unresolved_cents' => 30000]);
         $save(30000);
         self::assertSame([700, 700, 0], $this->state($source));
@@ -869,7 +881,7 @@ final class FundingDimensionExamplesTest extends TestCase
         [$invoice, , [$line]] = $this->bill([['518', 1000, ['A']]]);
         $this->note($invoice, [['518', -300]]);
         $source = $this->grant(['A']);
-        $this->expectError(fn() => $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line, 'amount_cents' => 50000, 'seen_claimed_cents' => 100000, 'seen_action_cents' => 100000, 'reason' => 'Synthetic', 'expected_version' => null], $this->actor), 'funding_work_version_conflict', ['unresolved_cents' => 30000]);
+        $this->expectError(fn() => $this->work->saveException($this->supplier, $this->periods[2026], $source, ['line_id' => $line, 'amount_cents' => 50000, 'seen_net_cents' => 70000, 'seen_claimed_cents' => 100000, 'seen_action_cents' => 100000, 'reason' => 'Synthetic', 'expected_version' => null], $this->actor), 'funding_work_version_conflict', ['unresolved_cents' => 30000]);
         self::assertSame([1000, 1000, 300], $this->state($source));
     }
 
