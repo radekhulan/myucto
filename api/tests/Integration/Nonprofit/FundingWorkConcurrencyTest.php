@@ -169,7 +169,7 @@ final class FundingWorkConcurrencyTest extends TestCase
         $pdo->commit();
         self::assertSame($twice, $workB->create($supplier, $period, ['title' => 'Synthetic double'] + $input, $actor, 'form-double')['source']['id']);
 
-        // Souběžné odeslání, které při hledání klíče první zdroj ještě nevidělo: zápis narazí na klíč a vrátí tentýž zdroj, jiné údaje odmítne.
+        // Souběžné odeslání, které při hledání klíče první zdroj ještě nevidělo: zápis narazí na klíč a jiné údaje odmítne, ne chybou databáze.
         $b->pdo()->beginTransaction();
         $b->pdo()->query('SELECT COUNT(*) FROM nonprofit_funding_work_sources')->fetchColumn();
         $raced = $workA->create($supplier, $period, ['title' => 'Synthetic raced'] + $input, $actor, 'form-raced')['source']['id'];

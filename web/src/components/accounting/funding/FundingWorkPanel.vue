@@ -107,7 +107,7 @@ async function loadOverview() {
  stopTotals()
  if (!period.value) { overview.value = null; return }
  const target = period.value
- const loaded = await run(() => api.overview(props.supplier, target), data => { if (period.value === target) { overview.value = data; maybeCreated = false } })
+ const loaded = await run(() => api.overview(props.supplier, target), data => { if (period.value === target) { overview.value = data; createdShown(data) } })
  if (loaded && !selected.value && period.value === target) void loadTotals()
 }
 
@@ -279,12 +279,15 @@ const edited = ref<FundingWorkDetail['source'] | null>(null)
 const editingSource = computed(() => edited.value !== null)
 /** Identifikátor nového zdroje: opakované odeslání téhož formuláře druhý zdroj nezaloží. */
 let newSourceKey = ''
-/** Nový zdroj se mohl uložit a přehled to ještě neukázal: další formulář nese týž identifikátor, aby nezaložil druhý. */
-let maybeCreated = false
+/** Nový zdroj se mohl uložit (nebo se teprve ukládá) a přehled období ho ještě neukázal: další formulář nese týž identifikátor, aby nezaložil druhý. */
+let maybeCreated: { period: number; known: Set<number> } | null = null
+function createdShown(data: FundingWorkOverview) {
+ if (maybeCreated?.period === data.period.id && data.sources.some(s => !maybeCreated!.known.has(s.id))) maybeCreated = null
+}
 async function createSource(body: FundingWorkSourceInput): Promise<boolean> {
  const ok = await save(() => api.create(props.supplier, period.value, { ...body, idempotency_key: newSourceKey }), t('nonprofitFunding.work.saved'))
- if (ok) maybeCreated = false
- else if (unclear) { maybeCreated = true; error.value = t('nonprofitFunding.work.createUnclear') }
+ if (ok) maybeCreated = null
+ else if (unclear) { maybeCreated ??= { period: period.value, known: new Set((overview.value?.sources || []).map(s => s.id)) }; error.value = t('nonprofitFunding.work.createUnclear') }
  return ok
 }
 /** Popisek vybraného poskytovatele; hledání ho může z nabídky vyřadit. */
@@ -293,7 +296,7 @@ watch(() => form.value?.provider_id, id => { providerLabel.value = choices.value
 async function loadChoices() { await run(() => api.choices(props.supplier, period.value, providerSearch.value), data => { choices.value = data }) }
 async function newSource() {
  const p = periods.value.find(x => x.id === period.value)
- if (!maybeCreated) newSourceKey = requestKey()
+ if (maybeCreated?.period !== period.value) { maybeCreated = null; newSourceKey = requestKey() }
  edited.value = null; budget.value = ''; providerSearch.value = ''; reason.value = ''
  conditions.value = conditionsForm(); items.value = []
  form.value = { provider_id: 0, kind: 'operating_grant', title: '', contract_ref: null, budget_cents: 0, valid_from: p?.starts_on || appIsoDate(), valid_to: p?.ends_on || appIsoDate(), activity_kind_ids: [], account_prefixes: [], legacy_source_key: null }

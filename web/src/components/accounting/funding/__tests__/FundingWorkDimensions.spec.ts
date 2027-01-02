@@ -796,7 +796,7 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(api.overview).toHaveBeenCalledTimes(2)
  })
 
- it('keeps the identifier for the next form until the sources are really loaded again', async () => {
+ it('keeps the identifier for the next form until the overview shows the new source', async () => {
   const w = mounted(); await flushPromises()
   const fill = async () => { await click(w, 'new'); await w.get('[data-field="provider"]').setValue('21'); await w.get('[data-field="title"]').setValue('Synthetic new'); await w.get('[data-field="budget"]').setValue('600') }
   const close = async () => { confirmDiscard.mockResolvedValueOnce(true); await click(w, 'close'); await flushPromises() }
@@ -804,11 +804,15 @@ describe('Funding source with costs from dimensions (#403)', () => {
   await fill(); await click(w, 'save')
   api.overview.mockRejectedValueOnce(new Error('Network Error'))
   await close(); await fill(); await click(w, 'save')
+  // Přehled se načetl, zdroj v něm ale ještě není: zápis může na serveru teprve dobíhat.
+  await close(); await fill(); await click(w, 'save')
+  const loaded = await api.overview(5, 11)
+  api.overview.mockResolvedValue({ ...loaded, sources: [...loaded.sources, { ...source, id: 99, totals }] }); api.overview.mockClear()
   await close(); await fill(); await click(w, 'save')
   const keys = api.create.mock.calls.map(call => (call[2] as { idempotency_key: string }).idempotency_key)
   expect(keys[1]).toBe(keys[0])
-  expect(keys[2]).not.toBe(keys[0])
-  expect(api.overview).toHaveBeenCalledTimes(3)
+  expect(keys[2]).toBe(keys[0])
+  expect(keys[3]).not.toBe(keys[0])
  })
 
  it.each([['a lost answer', new Error('Network Error')], ['a proxy timeout', { response: { status: 504, data: '' } }], ['a source already saved with other details', failure('funding_work_idempotency_conflict', { source_id: 9 })]])('closing the form of a new source after %s loads the current sources', async (_, error) => {
