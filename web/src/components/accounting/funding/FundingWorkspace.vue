@@ -110,7 +110,7 @@ async function prefill() {
   const incomes = work.income_line_ids.map(id => `line:${id}`), sources = (choices.value?.sources || []).filter(s => s.members.some(m => incomes.includes(m)))
   filledProvider.value = { id: work.provider_id, label: work.provider_label }; budget.value = (work.budget_cents / 100).toFixed(2)
   draft.value = { ...draft.value, kind: work.kind, title: work.title, evidence: work.contract_ref || '', provider_id: work.provider_id, valid_from: work.valid_from, valid_to: work.valid_to, activity_kind_ids: [...work.activity_kind_ids],
-   account_prefixes: work.account_codes.length ? [...work.account_codes] : accountOptions.value.map(a => a.value).filter(code => work.account_prefixes.some(prefix => code.startsWith(prefix))),
+   account_prefixes: work.account_codes.length ? [...work.account_codes] : accountOptions.value.map(a => a.value).filter(code => work.account_prefixes.some(prefix => code.toUpperCase().startsWith(prefix.toUpperCase()))),
    source_anchor: sources.length === 1 ? sources[0]!.anchor : '', source_members: [] }
   filled.value = { policy: structuredClone(toRaw(draft.value)), budget: budget.value }
   sourceChanged()

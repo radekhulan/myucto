@@ -58,6 +58,12 @@ describe('Funding purpose workspace', () => {
   const more = await openNew(); await more.get('[data-field="prefill"]').setValue('7'); await flushPromises()
   expect(value(more, 'source')).toBe(''); expect(more.get('[data-section="prefill-note"]').text()).toBe(cs.nonprofitFunding.prefillMoreSources); more.unmount()
  })
+ it('#403: matches analytic accounts of the drawdown regardless of letter case', async () => {
+  api.choices.mockResolvedValue({ ...(await api.choices()), accounts: [{ code: '518', label: '518 - Services' }, { code: '518.A1', label: '518.A1 - Analytic' }] })
+  work.prefill.mockResolvedValue({ ...filled, account_codes: [], account_prefixes: ['518.a'] })
+  const w = await openNew(); await w.get('[data-field="prefill"]').setValue('7'); await flushPromises()
+  expect(w.findAllComponents(MultiSelectFilter).find(c => c.attributes('data-field') === 'accounts')!.props('modelValue')).toEqual(['518.A1']); w.unmount()
+ })
  it('#403: says which type applies and that the list of accounting sources is cut off', async () => {
   const w = await openNew(); await w.get('[data-field="prefill"]').setValue('7'); await flushPromises()
   expect(w.get('[data-section="prefill-kind"]').text()).toBe('V Grantech je zdroj vedený jako Provozní dotace, v potvrzeném posouzení je Dar. Použije se druh z posouzení.'); w.unmount()

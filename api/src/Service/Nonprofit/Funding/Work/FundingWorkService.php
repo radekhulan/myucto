@@ -148,7 +148,7 @@ final class FundingWorkService
             $groups = $dimension === null || $groups === [] ? [] : $this->withOverlaps($supplier, $sourceId, $this->withEntries($supplier, $dimension->page($sourceId, $groups)));
             // Srovnání s posouzením čeká jen na náklady z dimenzí. Zdroj s vazbami se podruhé nenačítá, musí ho mít hned.
             $pending = $dimension === null && array_key_exists('dimension', $totals);
-            $assessed = $costs || !$pending ? $this->assessed($supplier, $periodRow, $source, $dimension, $index, $incomes, $totals) : null;
+            $assessed = $pending ? null : $this->assessed($supplier, $periodRow, $source, $dimension, $index, $incomes, $totals);
             if (isset($assessed['costs'])) {
                 foreach ($groups as &$group) $group['assessed_cents'] = $assessed['costs'][$group['key']] ?? 0;
                 foreach ($allocations as &$allocation) $allocation['assessed_cents'] = $assessed['costs']['allocation:' . $allocation['id']] ?? 0;
