@@ -199,9 +199,13 @@ final readonly class J6FundingTakeover
         // Vazba ke kontrole zůstává v konceptu i tehdy, když ji dřívější převzetí zapsalo na cíle společné alokace.
         foreach ($stays as $claim) foreach ($claim['lines'] as $line) foreach ($facts->assessed($line['line_id']) as $id) $plans[$claim['source_id']]['stays'][] = 'line:' . $id;
         $weights = $this->weights($context->supplierId, $taken, $facts, $plans, $lock);
+        // Dobropis bez vazby ve fondu jen z oprav doložil účetní jako opravu nákladu, na který se nečerpá: společný fond s náklady zdroje se pro něj nenabízí.
+        $apart = self::separate($facts, $pools);
         foreach ($taken as $claim) if (isset($plans[$claim['source_id']], $claim['reasons']['unlinked_correction'])) foreach ($claim['lines'] as $line) {
             if ($facts->amount($line['line_id']) >= 0) continue;
-            if ($line['funded_share_cents'] < 0) $plans[$claim['source_id']]['unlinked'][] = $line['line_id'];
+            if ($line['funded_share_cents'] < 0) {
+                if (!isset($apart[$line['line_id']])) $plans[$claim['source_id']]['unlinked'][] = $line['line_id'];
+            }
             // Dobropis k části akce, kterou zdroj nehradí: převzatá částka s ním už počítá (přes podíl) a náklad, ke kterému patří, zná jen účetní: fond mu převzetí neskládá.
             elseif (($line['action_share_cents'] ?? 0) < 0) $plans[$claim['source_id']]['outside'][] = $line['line_id'];
         }
@@ -334,6 +338,21 @@ final readonly class J6FundingTakeover
     }
 
     /**
+     * Řádky fondů jen z oprav: na takový fond J6 čerpat nedovolí, převzetí do něj proto nic nepřidá.
+     *
+     * @param array<string,array<string,mixed>> $pools @return array<int,string> řádek => klíč fondu
+     */
+    private static function separate(J6TakeoverCosts $facts, array $pools): array
+    {
+        $out = [];
+        foreach ($pools as $key => $pool) if (str_starts_with((string) $key, 'expense|') && $pool['members'] !== []) {
+            $lines = array_map(static fn (string $member): int => (int) substr($member, 5), $pool['members']);
+            if (!array_any($lines, static fn (int $line): bool => $facts->amount($line) >= 0)) $out += array_fill_keys($lines, (string) $key);
+        }
+        return $out;
+    }
+
+    /**
      * Fondy k doplnění. Fondy, které sdílejí řádek, splynou; řádek smí být v konceptu jen v jednom.
      *
      * @param array<string,array<string,mixed>> $pools @param array<string,int> $links @param array<int,array<string,mixed>> $plans
@@ -344,6 +363,7 @@ final readonly class J6FundingTakeover
     {
         $holder = [];
         foreach ($pools as $key => $pool) if (str_starts_with((string) $key, 'expense|')) foreach ($pool['members'] as $member) $holder[(int) substr($member, 5)] = (string) $key;
+        $apart = self::separate($facts, $pools);
         do {
             $sets = [];
             $stopped = false;
@@ -397,6 +417,12 @@ final readonly class J6FundingTakeover
                 $ids = array_map(static fn (int $line): string => 'line:' . $line, $members);
                 $held = array_values(array_unique(array_intersect_key($holder, array_flip($members))));
                 sort($held, SORT_STRING);
+                // Dobropis hrazeného nákladu podle vazby patří k němu, ve fondu jen z oprav by ho J6 odmítla.
+                if (($separate = array_values(array_unique(array_intersect_key($apart, array_flip($members))))) !== []) {
+                    foreach ($owners as $id) self::stop($plans, $excluded, $id, $members, ['reason' => 'correction_apart', 'pools' => $separate]);
+                    $stopped = true;
+                    continue;
+                }
                 if (count($held) > 1) {
                     foreach ($owners as $id) self::stop($plans, $excluded, $id, $members, ['reason' => 'costs_in_pools', 'pools' => $held]);
                     $stopped = true;

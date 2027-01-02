@@ -49232,15 +49232,15 @@
       "more": "More lines ({shown} of {total})",
       "pools": "Pools to be completed",
       "added": "lines added: {count}",
-      "corrections": "Corrections and refunds outside pools: {count}. Until you put them into a pool with the original line, the J6 preview will refuse any funding usage.",
+      "corrections": "Corrections and refunds outside pools: {count}. Until you put them into a pool with the original line, or corrections of expenses you do not draw on into a pool of corrections only, the J6 preview will refuse any funding usage.",
       "open": "Amounts still to decide: {count}",
       "nothing": "There is nothing to take over. The draft already matches the drawdown, or something prevents the takeover.",
       "run": "Take over into the draft",
       "done": "The drawdown has been taken over into the draft.",
       "forget": "Clear the choices for this source",
       "notice": {
-        "unlinked_outside": "A credit note with no link to an original document belongs to the part of the action this source does not fund. The amount taken over already accounts for it, but J6 needs it in a pool: create an expense pool in the draft with the expense it belongs to, or link it to its invoice.",
-        "unlinked_correction": "The reduction {amount} without a link to the original document is not in any pool of the draft. Tick the joint pool below, or add the link to the invoice.",
+        "unlinked_outside": "A credit note with no link to an original document belongs to the part of the action this source does not fund. The amount taken over already accounts for it, but J6 needs it in a pool: create an expense pool in the draft with the expense it belongs to, or a pool of corrections only. You can also link it to its invoice.",
+        "unlinked_correction": "The reduction {amount} without a link to the original document is not in any pool of the draft. Tick the joint pool below, or add the link to the invoice. If it belongs to an expense you do not draw on, put it into a pool of corrections only.",
         "earlier_correction": "Correction {amount} of a cost from an earlier period. If it is not in a pool of the draft, add it on the Pools and groups tab, otherwise the J6 preview refuses the funding."
       },
       "why": {
@@ -49267,6 +49267,7 @@
         "correction_activity": "The correction and the expense are in different activities. Correct the posting; for a joint allocation, split the credit note the same way as the invoice. Otherwise exclude the document in Grants with zero and a reason.",
         "line_overcovered": "The takeover would cover {amount}, the line has {free} free. Reduce the amount in Grants or in the other module.",
         "document_overcovered": "The takeover would cover {amount}, the document has {free} free after corrections. Reduce the amount in Grants or in the other module.",
+        "correction_apart": "A credit note or reversal of a document you draw on is in a pool of corrections only in the draft. Remove it from that pool, the takeover will add it to its expense:",
         "costs_in_pools": "The lines of the document are in several pools of the draft. Keep them in one.",
         "source_exceeded": "The links of the source would total {amount}, at most {free} can be taken over. Clear the choices for the source and then choose Use drawdown for some lines.",
         "joined_activities": "A shared pool can only hold expenses and credit notes of one activity."

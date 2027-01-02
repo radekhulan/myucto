@@ -1345,6 +1345,63 @@ final class J6FundingTakeoverTest extends TestCase
         self::assertSame(189000, $this->confirmDraft());
     }
 
+    /**
+     * Dobropis bez vazby ve fondu jen z oprav převzetí přeskočí, první i opakované: fond nerozšíří, společný fond nenabídne ani na vyžádání a další
+     * dobropis bez vazby dá jen k nákladům zdroje.
+     */
+    public function testPoolOfCorrectionsOnlyIsLeftAlone(): void
+    {
+        [$first] = $this->post([['518', 10000, 'A']], $this->purchase());
+        [$second] = $this->post([['518', 20000, 'A']], $this->purchase());
+        [$credit] = $this->post([['518', -4000, 'A']]);
+        [$third] = $this->post([['518', 10000]], $this->purchase());
+        [$next] = $this->post([['518', -1000]]);
+        $source = $this->source();
+        $this->grant($source, 50000);
+        $this->plan([$source]);
+        $this->enterPool($apart = 'expense|line:' . $credit, $this->ids([$credit]));
+        foreach ([[], ['pools' => [$source]]] as $choices) {
+            $plan = $this->compute([$source], $choices);
+            self::assertSame([[], [], [], false, false, 1], [$this->blocks($plan), $plan['pools'], $plan['sources'][0]['unlinked'], $plan['sources'][0]['joined'], $plan['sources'][0]['unpooled'], $plan['corrections']['count']]);
+            $this->assertLinks([$first => 866667, $second => 1733333], $plan);
+        }
+        $this->ok($this->takeover($this->compute([$source])));
+        $this->tag($third, 'A');
+        $plan = $this->compute([$source], $choices = ['sources' => [$source => 'use']]);
+        self::assertSame([[], [], false], [$this->blocks($plan), $plan['pools'], $plan['sources'][0]['joined']]);
+        $this->ok($this->takeover($plan, $choices));
+        self::assertSame(3600000, array_sum($this->stored()['links']));
+        $this->tag($next, 'A');
+        $plan = $this->compute([$source], $choices);
+        self::assertSame([[], [$next], true], [$plan['pools'], $plan['sources'][0]['unlinked'], $plan['sources'][0]['unpooled']]);
+        $plan = $this->compute([$source], $choices += ['pools' => [$source]]);
+        self::assertSame([[], [$this->ids([$first, $second, $third, $next])], 0], [$this->blocks($plan), array_column($plan['pools'], 'members'), $plan['corrections']['count']]);
+        $this->ok($this->takeover($plan, $choices));
+        self::assertSame('line:' . $credit, $this->stored()['pools'][$apart]);
+        self::assertSame(200000, $this->confirmDraft());
+    }
+
+    /** Dobropis s vazbou na hrazený náklad do fondu jen z oprav nepatří: převzetí zastaví a po odebrání z fondu ho přidá k nákladu. */
+    public function testLinkedCreditNoteInPoolOfCorrectionsStopsTakeover(): void
+    {
+        $invoice = $this->purchase();
+        [$cost] = $this->post([['518', 10000, 'A']], $invoice);
+        [$credit] = $this->post([['518', -4000, 'A']], $this->purchase($invoice));
+        [$foreign] = $this->post([['518', -1000]]);
+        $source = $this->source();
+        $this->grant($source, 50000);
+        $this->plan([$source]);
+        $this->enterPool($apart = 'expense|line:' . $foreign, $this->ids([$foreign, $credit]));
+        $plan = $this->compute([$source]);
+        self::assertSame([['correction_apart', null]], $this->blocks($plan));
+        self::assertSame([$apart], $plan['sources'][0]['blocks'][0]['pools']);
+        $this->patch('funding-pools/expense/' . rawurlencode('line:' . $foreign) . '/members', [], ['line:' . $credit]);
+        $plan = $this->compute([$source]);
+        self::assertSame([[], [$this->ids([$cost, $credit])]], [$this->blocks($plan), array_column($plan['pools'], 'members')]);
+        $this->ok($this->takeover($plan));
+        self::assertSame(201000, $this->confirmDraft());
+    }
+
     /** Fond se všemi náklady zdroje přijme i další dobropis bez vazby, jinak by J6 financování odmítlo. */
     public function testPoolOfWholeSourceTakesNextCreditNote(): void
     {
