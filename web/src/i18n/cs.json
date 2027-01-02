@@ -50162,6 +50162,7 @@
     },
     "work": {
       "assessed": "Převzato do J6",
+      "assessedFailed": "Srovnání s posouzením se nepodařilo načíst.",
       "assessedCost": "V potvrzeném posouzení {amount}.",
       "assessedCostNone": "V potvrzeném posouzení není.",
       "assessedExtra": "V posouzení jsou navíc náklady, které tu zdroj nemá ({count}, celkem {amount}):",
@@ -52215,6 +52216,7 @@
       "done": "Čerpání je převzaté do konceptu.",
       "forget": "Zrušit volby u zdroje",
       "notice": {
+        "unlinked_outside": "Dobropis bez vazby na původní doklad patří k části akce, kterou zdroj nehradí. Převzatou částku nemění, J6 ho ale potřebuje ve fondu: založte v konceptu fond nákladů s nákladem, ke kterému patří, nebo mu doplňte vazbu na fakturu.",
         "unlinked_correction": "Snížení {amount} bez vazby na původní doklad není v konceptu ve fondu. Zaškrtněte společný fond níže, nebo doplňte vazbu na fakturu.",
         "earlier_correction": "Oprava {amount} nákladu z dřívějšího období. Není-li v konceptu ve fondu, zařaďte ji v záložce Fondy a skupiny, jinak náhled J6 financování odmítne."
       },

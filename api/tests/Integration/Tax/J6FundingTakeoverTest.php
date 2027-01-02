@@ -141,21 +141,26 @@ final class J6FundingTakeoverTest extends TestCase
             array_map(static fn (array $row): array => [$row['line_id'], $row['account_code'], $row['cents']], $after['assessed']['extra']['rows'])]);
     }
 
-    /** Obrazovka otevírá detail bez nákladů z dimenzí a podruhé ho čte jen u zdroje, který je má. Zdroj s vazbami musí srovnání dostat hned. */
-    public function testQuickDetailComparesManualSource(): void
+    /** Rychlé otevření srovnání nepočítá, jen řekne, že si o něj má obrazovka říct. Bez posouzení nebo výnosu se neptá. */
+    public function testQuickDetailAnnouncesComparison(): void
     {
         [$cost] = $this->post([['518', 6000]], $this->purchase());
         [$dimensioned] = $this->simple(50000);
         $manual = $this->source([], false);
         $this->work()->allocate($this->supplier, $this->period, $manual, [['line_id' => $cost, 'amount_cents' => 600000]], $this->actor);
         $this->grant($manual, 50000);
+        $empty = $this->source([], false);
+        self::assertFalse($this->work()->detail($this->supplier, $this->period, $manual, costs: false)['assessed_pending']);
         $this->confirmed($this->plan([$dimensioned, $manual]));
+        $full = fn (int $source): array => $this->work()->detail($this->supplier, $this->period, $source);
         $quick = fn (int $source): array => $this->work()->detail($this->supplier, $this->period, $source, costs: false);
-        self::assertSame([false, ['state' => 'same', 'cents' => 600000, 'expected_cents' => 600000, 'exact' => true]], [$quick($manual)['costs_pending'], $quick($manual)['assessed']]);
-        self::assertSame([true, null], [$quick($dimensioned)['costs_pending'], $quick($dimensioned)['assessed']]);
+        self::assertSame([false, true, null], [$quick($manual)['costs_pending'], $quick($manual)['assessed_pending'], $quick($manual)['assessed']]);
+        self::assertSame([false, ['state' => 'same', 'cents' => 600000, 'expected_cents' => 600000, 'exact' => true]], [$full($manual)['assessed_pending'], $full($manual)['assessed']]);
+        self::assertFalse($quick($empty)['assessed_pending']);
+        self::assertSame([true, false, null], [$quick($dimensioned)['costs_pending'], $quick($dimensioned)['assessed_pending'], $quick($dimensioned)['assessed']]);
         $row = $quick($manual)['allocations'][0];
         $this->work()->updateAllocation($this->supplier, $this->period, $row['id'], 500000, null, $row['row_version'], $this->actor);
-        self::assertSame(['different', 600000], [$quick($manual)['assessed']['state'], $quick($manual)['allocations'][0]['assessed_cents']]);
+        self::assertSame(['different', 600000], [$full($manual)['assessed']['state'], $full($manual)['allocations'][0]['assessed_cents']]);
     }
 
     /** Stejný součet nestačí: náklad nahrazený jiným ve stejné výši je rozdíl, stejně jako přesunutá částka. */
@@ -477,7 +482,7 @@ final class J6FundingTakeoverTest extends TestCase
         $this->assertTaken($source, $cents);
     }
 
-    /** Tentýž dobropis bez vazby: náhled na něj upozorní a po zaškrtnutí dostane vlastní fond s nehrazeným nákladem akce. */
+    /** Tentýž dobropis bez vazby: náhled na něj upozorní, fond s nehrazeným nákladem založí účetní a J6 pak převzetí přijme. */
     public function testUnlinkedCreditNoteOutsideFundedPartOfAction(): void
     {
         [$funded] = $this->post([['518', 5000, 'A']], $this->purchase());
@@ -485,14 +490,17 @@ final class J6FundingTakeoverTest extends TestCase
         [$note] = $this->post([['518', -3000, 'A']], $this->purchase(null, true));
         $source = $this->partly([$funded], [$rest, $note], '50');
         $this->grant($source, 10000);
-        $plan = $this->plan([$source]);
-        $this->assertLinks([$funded => 350000], $plan);
-        self::assertSame([1, [], true, [$note]], [$plan['corrections']['count'], $plan['pools'], $plan['sources'][0]['unpooled'], $plan['sources'][0]['unlinked']]);
-        $plan = $this->compute([$source], $joined = ['pools' => [$source]]);
-        self::assertSame([], $this->blocks($plan));
-        $this->assertLinks([$funded => 350000], $plan);
-        self::assertSame([[$this->ids([$rest, $note])], 0, false], [array_column($plan['pools'], 'members'), $plan['corrections']['count'], $plan['sources'][0]['unpooled']]);
-        self::assertSame(196500, $this->confirmed($plan, $joined));
+        $this->plan([$source]);
+        foreach ([[], ['pools' => [$source]]] as $choices) {
+            $plan = $this->compute([$source], $choices);
+            $this->assertLinks([$funded => 350000], $plan);
+            self::assertSame([1, [], [], [$note]], [$plan['corrections']['count'], $plan['pools'], $plan['sources'][0]['unlinked'], $plan['sources'][0]['outside']]);
+        }
+        $this->enterPool('expense|line:' . $rest, $this->ids([$rest, $note]));
+        $plan = $this->compute([$source]);
+        self::assertSame([0, [], []], [$plan['corrections']['count'], $plan['pools'], $plan['sources'][0]['outside']]);
+        $this->ok($this->takeover($plan));
+        self::assertSame(196500, $this->confirmDraft());
         $this->assertTaken($source, 350000);
     }
 
@@ -513,11 +521,11 @@ final class J6FundingTakeoverTest extends TestCase
         foreach ([[], ['pools' => [$source]]] as $choices) {
             $plan = $this->compute([$source], $choices);
             $this->assertLinks([$funded => $received * 100], $plan);
-            self::assertSame([[], false], [$plan['pools'], $plan['sources'][0]['unpooled']]);
+            self::assertSame([[], []], [$plan['pools'], $plan['sources'][0]['outside']]);
         }
     }
 
-    /** Dobropis k hrazené a k nehrazené části, i v jiné činnosti: každý má svůj fond a fond hrazené části se dál doplňuje sám. */
+    /** Dobropis k hrazené a k nehrazené části, i v jiné činnosti: fond hrazené části se doplňuje dál, druhý dobropis ho nezastaví. */
     #[\PHPUnit\Framework\Attributes\TestWith([false])]
     #[\PHPUnit\Framework\Attributes\TestWith([true])]
     public function testCreditNotesOfBothPartsKeepTheirPools(bool $activity): void
@@ -536,21 +544,21 @@ final class J6FundingTakeoverTest extends TestCase
         $this->grant($source, 20000);
         $this->plan([$source]);
         $joined = ['pools' => [$source]];
+        $pool = [$this->ids([$first, $second, $own])];
         $plan = $this->compute([$source], $joined);
         $this->assertLinks([$first => 450000, $second => 450000], $plan);
-        $both = [$this->ids([$first, $second, $own]), $this->ids([$rest, $note])];
-        self::assertSame([$both, 0, false], [array_column($plan['pools'], 'members'), $plan['corrections']['count'], $plan['sources'][0]['unpooled']]);
+        self::assertSame([$pool, false, [$note]], [array_column($plan['pools'], 'members'), $plan['sources'][0]['unpooled'], $plan['sources'][0]['outside']]);
         $this->enterPool('expense|line:' . $first, $this->ids([$first, $own]));
         $this->enterPool('expense|line:' . $rest, $this->ids([$rest, $note]));
         foreach ([[], $joined] as $choices) {
             $plan = $this->compute([$source], $choices);
             $this->assertLinks([$first => 450000, $second => 450000], $plan);
-            self::assertSame([$both[0]], array_column($plan['pools'], 'members'));
+            self::assertSame([$pool, []], [array_column($plan['pools'], 'members'), $plan['sources'][0]['outside']]);
         }
     }
 
-    /** Dobropis rozdělený mezi hrazenou a nehrazenou část: fond dostane nehrazený náklad, bez něj by na čerpání nestačil. */
-    public function testSplitCreditNoteTakesUnfundedCost(): void
+    /** Dobropis rozdělený mezi hrazenou a nehrazenou část: fond jen s hrazeným nákladem nestačí a zdroj se zastaví, fond účetní i s nehrazeným projde. */
+    public function testSplitCreditNoteNeedsPoolOfAccountant(): void
     {
         [$funded] = $this->post([['518', 5000, 'A']], $this->purchase());
         [$rest] = $this->post([['518', 5000, 'A']], $this->purchase());
@@ -558,25 +566,14 @@ final class J6FundingTakeoverTest extends TestCase
         $source = $this->partly([$funded], [$rest], null, [$note]);
         $this->grant($source, 10000);
         $this->plan([$source]);
-        $plan = $this->compute([$source], $joined = ['pools' => [$source]]);
+        self::assertSame([['pool_overcovered', null]], $this->blocks($this->compute([$source], ['pools' => [$source]])));
+        $this->enterPool('expense|line:' . $funded, $this->ids([$funded, $rest, $note]));
+        $plan = $this->compute([$source]);
         $this->assertLinks([$funded => 300000], $plan);
-        self::assertSame([$this->ids([$funded, $rest, $note])], array_column($plan['pools'], 'members'));
-        $this->confirmed($plan, $joined);
+        self::assertSame([], $plan['pools']);
+        $this->ok($this->takeover($plan));
+        $this->confirmDraft();
         $this->assertTaken($source, 300000);
-    }
-
-    /** Nehrazené náklady na dobropis nestačí: fond nevznikne, upozornění zůstane. */
-    public function testCreditNoteAboveUnfundedCostsStaysReported(): void
-    {
-        [$funded] = $this->post([['518', 5000, 'A']], $this->purchase());
-        [$rest] = $this->post([['518', 1000, 'A']], $this->purchase());
-        [$note] = $this->post([['518', -3000, 'A']], $this->purchase(null, true));
-        $source = $this->partly([$funded], [$rest, $note], null);
-        $this->grant($source, 10000);
-        $this->plan([$source]);
-        $plan = $this->compute([$source], ['pools' => [$source]]);
-        $this->assertLinks([$funded => 500000], $plan);
-        self::assertSame([[], 1, true], [$plan['pools'], $plan['corrections']['count'], $plan['sources'][0]['unpooled']]);
     }
 
     /** Dobropis vyšší než nehrazená část: Granty hrazenou část nesnižují, doklad ale tolik nákladů nemá a J6 čerpání nepřijme. */

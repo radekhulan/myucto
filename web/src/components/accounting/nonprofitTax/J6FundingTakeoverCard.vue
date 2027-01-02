@@ -63,6 +63,7 @@ function reasonText(reason: TakeoverReason): string {
 }
 /** Upozornění z Grantů. Opravu, která není v konceptu ve fondu, J6 nepřijme, i když ji Granty už započetly. */
 function noticeText(source: TakeoverSource, notice: { code: string; cents: number }): string {
+  if (notice.code === 'unlinked_correction' && !source.unpooled && source.outside.length) return t('nonprofitTaxJ6.takeover.notice.unlinked_outside')
   const own = 'nonprofitTaxJ6.takeover.notice.' + notice.code
   const key = te(own) && (notice.code !== 'unlinked_correction' || source.unpooled) ? own : 'nonprofitFunding.dim.info_' + notice.code
   return te(key) ? t(key, { amount: amount(notice.cents) }) : notice.code
@@ -134,7 +135,7 @@ function join(source: TakeoverSource, on: boolean) {
 }
 /** Jiný výběr zdrojů nebo jiná revize konceptu: náhled už neplatí. */
 watch(selected, () => { ticket++; loading.value = false; plan.value = null; choices.value = { links: {}, sources: {}, pools: [] }; shown.value = {} }, { deep: true })
-watch(() => props.draft.revision_no, () => { if (!running.value && (plan.value || loading.value || failure.value)) void load() })
+watch(() => props.draft.revision_no, () => { if (!running.value && selected.value.length && (plan.value || loading.value || failure.value)) void load() })
 
 async function run() {
   if (!plan.value || running.value || props.busy || !props.editable || openChoices.value || !changes.value) return

@@ -178,7 +178,7 @@ final readonly class J6FundingTakeover
                     array_filter($totals['reasons'] ?? [], static fn (array $reason): bool => $reason['class'] === 'blokuje'))),
                 'notices' => array_values(array_map(static fn (array $reason): array => ['code' => $reason['code'], 'cents' => $reason['cents']],
                     array_filter($totals['reasons'] ?? [], static fn (array $reason): bool => $reason['class'] !== 'blokuje'))),
-                'affects_base' => false, 'splits' => [], 'stays' => [], 'credits' => [], 'idle' => [], 'kept' => 0, 'unlinked' => [], 'joined' => false, 'skipped' => [], 'links' => []];
+                'affects_base' => false, 'splits' => [], 'stays' => [], 'credits' => [], 'idle' => [], 'kept' => 0, 'unlinked' => [], 'outside' => [], 'joined' => false, 'skipped' => [], 'links' => []];
             if ($totals === null) foreach ($source['incomes'] as $income) if ($income['state'] !== FundingClaims::STATE_OK) $plans[$id]['blocks'][] = ['reason' => 'work', 'code' => 'income_review', 'cents' => $income['signed_cents']];
             if ($source['totals']['received_cents'] <= 0) $plans[$id]['blocks'][] = ['reason' => 'no_income'];
         }
@@ -200,7 +200,10 @@ final readonly class J6FundingTakeover
         foreach ($stays as $claim) foreach ($claim['lines'] as $line) foreach ($facts->assessed($line['line_id']) as $id) $plans[$claim['source_id']]['stays'][] = 'line:' . $id;
         $weights = $this->weights($context->supplierId, $taken, $facts, $plans, $lock);
         foreach ($taken as $claim) if (isset($plans[$claim['source_id']], $claim['reasons']['unlinked_correction'])) foreach ($claim['lines'] as $line) {
-            if ($facts->amount($line['line_id']) < 0 && $line['funded_share_cents'] < 0) $plans[$claim['source_id']]['unlinked'][] = $line['line_id'];
+            if ($facts->amount($line['line_id']) >= 0) continue;
+            if ($line['funded_share_cents'] < 0) $plans[$claim['source_id']]['unlinked'][] = $line['line_id'];
+            // Dobropis k části akce, kterou zdroj nehradí, převzatou částku nemění a náklad, ke kterému patří, zná jen účetní: fond mu převzetí neskládá.
+            elseif (($line['action_share_cents'] ?? 0) < 0) $plans[$claim['source_id']]['outside'][] = $line['line_id'];
         }
 
         $drafted = array_map(static fn (array $link): array => $link['payload'], $this->funding->draftLinks($context));
@@ -239,6 +242,7 @@ final readonly class J6FundingTakeover
         foreach ($plans as &$plan) {
             // Dobropis bez vazby, který ani po převzetí nebude ve fondu: J6 kvůli němu financování odmítne.
             $plan['unpooled'] = array_diff(array_map(static fn (int $line): string => 'line:' . $line, $plan['unlinked']), $pooled) !== [];
+            $plan['outside'] = array_values(array_filter($plan['outside'], static fn (int $line): bool => !in_array('line:' . $line, $pooled, true)));
             // Zastavený zdroj v konceptu nic nezmění, ani své dřívější vazby.
             if ($plan['blocks'] !== []) $plan['links'] = [];
             foreach ($plan['links'] as $line => &$row) $row['deductible'] = $row['state'] === 'gone' ? null : self::missing($facts->deductible($line, $row['final_cents']), $row, $drafted[$row['key']] ?? []);

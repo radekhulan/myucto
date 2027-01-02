@@ -31,6 +31,8 @@ export interface TakeoverSource {
   affects_base: boolean
   /** Řádky oprav bez vazby na původní doklad, zda jdou do společného fondu a zda některý zůstane mimo fondy. */
   unlinked: number[]; joined: boolean; unpooled: boolean
+  /** Dobropisy bez vazby k nehrazené části akce, které v konceptu nejsou ve fondu. */
+  outside: number[]
   links: TakeoverLink[]
 }
 export interface TakeoverPlan {

@@ -84,7 +84,7 @@ describe('J6 funding and activities without typed identifiers', () => {
   it.each([['draft', { draft: { ...draft, id: 12, revision_no: 1 } }, [1, 7, 12, 1]], ['period', { periodId: 6, draft: { ...draft, revision_no: 1 } }, [1, 6, 11, 1]]] as const)('starts the takeover anew for another %s', async (_, props, expected) => {
     takeover.overview.mockResolvedValue({ sources: [{ id: 5, title: 'Synthetic grant', contract_ref: null, provider_label: 'Synthetic city', status: 'active' }] })
     const link = { key: 'line:1|line:2', state: 'new', choice: null, claimed_cents: 100, cents: 100, draft_cents: null, final_cents: 100, deductible: null }
-    takeover.plan.mockResolvedValue({ sources: [{ id: 5, title: 'Synthetic grant', contract_ref: null, state: 'ready', received_cents: 100, eligible_cents: 100, cents: 100, final_cents: 100, unused_cents: 0, blocks: [], notices: [], skipped: [], affects_base: false, unlinked: [], joined: false, unpooled: false, links: [link] }], pools: [], corrections: { count: 0, rows: [] }, entries: {}, hash: 'h', revision: 3 })
+    takeover.plan.mockResolvedValue({ sources: [{ id: 5, title: 'Synthetic grant', contract_ref: null, state: 'ready', received_cents: 100, eligible_cents: 100, cents: 100, final_cents: 100, unused_cents: 0, blocks: [], notices: [], skipped: [], affects_base: false, unlinked: [], joined: false, unpooled: false, outside: [], links: [link] }], pools: [], corrections: { count: 0, rows: [] }, entries: {}, hash: 'h', revision: 3 })
     takeover.write.mockResolvedValue({ revision: 9, written: 1, removed: 0, pools: 0 })
     const w = funding('links'); await flushPromises()
     await w.get('[data-test=takeover-open-card]').trigger('click'); await flushPromises()

@@ -19,7 +19,7 @@ const draft = { id: 11, revision_no: 4 } as J6Draft
 const KEY = 'line:1|line:7'
 const link = (over: Partial<TakeoverLink> = {}): TakeoverLink => ({ key: KEY, state: 'new', choice: null, claimed_cents: 1028571, cents: 1028571, draft_cents: null, final_cents: 1028571, deductible: null, ...over })
 const source = (over: Partial<TakeoverSource> = {}): TakeoverSource => ({ id: 5, title: 'Syntetická dotace', contract_ref: 'SYN-1', state: 'ready', received_cents: 6000000, eligible_cents: 4700000, cents: 4700000, final_cents: 4700000, unused_cents: 1300000,
-  blocks: [], notices: [], skipped: [], affects_base: false, unlinked: [], joined: false, unpooled: false, links: [link()], ...over })
+  blocks: [], notices: [], skipped: [], affects_base: false, unlinked: [], joined: false, unpooled: false, outside: [], links: [link()], ...over })
 const plan = (over: Partial<TakeoverPlan> = {}): TakeoverPlan => ({ sources: [source()], pools: [], corrections: { count: 0, rows: [] }, entries: { 'line:7': { document_no: 'PF-7', description: 'Syntetický nákup' } } as never, hash: 'h1', revision: 4, ...over })
 const at = (name: string) => `[data-test="${name}"]`
 const text = (value: string) => value.replace(/\s/g, ' ')
@@ -178,6 +178,22 @@ describe('takeover of the drawdown into the draft', () => {
     await flushPromises()
     expect(takeover.plan.mock.calls.map(call => call[3].revision)).toEqual([4, 5])
     expect(w.find(at('takeover-source')).exists()).toBe(true)
+  })
+
+  it('does not ask for a preview without sources when the overview failed', async () => {
+    work.overview.mockRejectedValue({ response: { status: 500 } })
+    const w = mount(J6FundingTakeoverCard, { props: { supplierId: 22, periodId: 7, draft, editable: true, busy: false }, global: { plugins: [i18n] } })
+    await flushPromises()
+    await w.setProps({ draft: { ...draft, revision_no: 5 } })
+    await flushPromises()
+    expect(takeover.plan).not.toHaveBeenCalled()
+  })
+
+  it('sends a credit note of the unfunded part to the pools of the draft', async () => {
+    const notices = [{ code: 'unlinked_correction', cents: -300000 }]
+    const w = await card(plan({ sources: [source({ notices, outside: [9] })] }))
+    expect(w.text()).toContain(cs.nonprofitTaxJ6.takeover.notice.unlinked_outside)
+    expect(w.find(at('takeover-join')).exists()).toBe(false)
   })
 
   it('locks every choice in a read-only draft', async () => {
