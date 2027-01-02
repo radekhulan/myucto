@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AutomaticRemindersField from '@/components/documents/AutomaticRemindersField.vue'
 import VatClassificationSelect from '@/components/ui/VatClassificationSelect.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import InfoToggle from '@/components/ui/InfoToggle.vue'
@@ -1549,16 +1550,6 @@ watch(() => form.value.currency, currency => {
   // (500 000 Kč a 25 000 EUR = 95 %). Automaticky naceněné řádky ji dostanou znovu z karty.
   if (loaded.value) for (const item of form.value.items) item.list_unit_price = null
 }, { flush: 'sync' })
-
-// Per-faktura přepínač automatických upomínek má smysl jen když je posílá dodavatel
-// i klient (cron je AND přes všechny tři úrovně, viz cron-send-reminders.php). Jakmile
-// je kterákoli z těch dvou vypnutá, faktuře se auto-upomínky stejně neodešlou → přepínač
-// by nic nedělal, proto ho v takovém případě skryjeme. Ruční odeslání funguje vždy.
-const remindersAvailable = computed(() =>
-  (supplierStore.currentSupplier?.auto_send_reminders ?? true)
-  && !!form.value.client_id
-  && (clients.value.find(c => c.id === form.value.client_id)?.auto_send_reminders ?? true),
-)
 
 function today(): string {
   return appIsoDate()
@@ -4236,13 +4227,12 @@ const tipDismissed = ref(false)
               <DateInput data-density-control :input-id="`${pageId}-due-date`" v-model="form.due_date" required class="w-full h-10 px-3 border border-neutral-300 rounded-md" />
             </div>
             </div>
-            <div v-if="form.invoice_type !== 'credit_note' && remindersAvailable">
-              <label class="flex items-center gap-2 text-sm text-neutral-700">
-                <input v-model="form.auto_send_reminders" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
-                <span>{{ t('invoice.auto_send_reminders') }}</span>
-              </label>
-              <p class="max-md:hidden text-xs text-neutral-500 mt-1 ml-6">{{ t('invoice.auto_send_reminders_hint') }}</p>
-            </div>
+            <AutomaticRemindersField
+              v-if="form.invoice_type !== 'credit_note' && form.client_id"
+              v-model="form.auto_send_reminders"
+              context="invoice"
+              :client-disabled="selectedClient?.auto_send_reminders === false"
+            />
             <div v-if="form.currency !== 'CZK' && (form.is_simplified || (form.exchange_rate !== null && form.exchange_rate > 0))">
               <label class="block text-sm font-medium text-neutral-700 mb-1">
                 {{ t('invoice.exchange_rate_label', { currency: form.currency }) }}
