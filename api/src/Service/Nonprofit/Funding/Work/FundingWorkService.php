@@ -196,7 +196,7 @@ final class FundingWorkService
      * a náklady navíc. Čerpání fondu, do kterého patří i výnos jiného zdroje (`shared`), nejde mezi zdroje rozdělit, proto se neporovnává. Evidenci nemění.
      *
      * @param array<string,mixed> $source @param list<string> $index @param list<array<string,mixed>> $incomes @param array<string,mixed> $totals
-     * @return ?array{state:'same'|'different'|'outdated'|'shared',cents:?int,expected_cents:int,exact?:bool,costs?:array<string,int>,extra?:array<string,mixed>} null = zdroj v potvrzeném posouzení není
+     * @return ?array{state:'same'|'different'|'outdated'|'shared',cents:?int,expected_cents:int,shared?:bool,exact?:bool,costs?:array<string,int>,extra?:array<string,mixed>} null = zdroj v potvrzeném posouzení není
      */
     private function assessed(int $supplier, array $period, array $source, ?FundingDimensionClaims $dimension, array $index, array $incomes, array $totals): ?array
     {
@@ -209,8 +209,9 @@ final class FundingWorkService
         }
         if ($used === null) return null;
         $result = ['cents' => $used['cents'], 'expected_cents' => $expected];
-        if (!$used['current']) return ['state' => 'outdated'] + $result;
-        if ($this->othersIncome($supplier, $source['id'], $used['pooled'])) return ['state' => 'shared'] + $result;
+        $shared = $this->othersIncome($supplier, $source['id'], $used['pooled']);
+        if (!$used['current']) return ['state' => 'outdated'] + $result + ($shared ? ['shared' => true] : []);
+        if ($shared) return ['state' => 'shared'] + $result;
         $found = $this->costs->compare($supplier, $period, $source['id'], $dimension, $index, $used['costs'], $expected, ($totals['dimension'] ?? $totals['eligible'] ?? [])['items'] ?? []);
         return $found['same'] ? ['state' => 'same'] + $result + ['exact' => $found['exact']] : ['state' => 'different'] + $result + ['costs' => $found['costs'], 'extra' => $found['extra']];
     }
@@ -533,10 +534,10 @@ final class FundingWorkService
         return hash('sha256', json_encode($fate, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
     }
 
-    /** Zdroj založený dřívějším odesláním téhož požadavku. */
+    /** Zdroj založený dřívějším odesláním téhož požadavku. Souběžné odeslání drží zámek období; čtení je bez zámku, aby se zakládání v různých obdobích nezablokovala. */
     private function createdBefore(int $supplier, string $token, string $request): ?int
     {
-        $q = $this->db->pdo()->prepare('SELECT id, request_hash FROM nonprofit_funding_work_sources WHERE supplier_id = ? AND idempotency_key = ? FOR UPDATE');
+        $q = $this->db->pdo()->prepare('SELECT id, request_hash FROM nonprofit_funding_work_sources WHERE supplier_id = ? AND idempotency_key = ?');
         $q->execute([$supplier, $token]);
         $row = $q->fetch(PDO::FETCH_ASSOC);
         if (!$row) return null;
@@ -1133,7 +1134,7 @@ final class FundingWorkService
         $action = $input['action_cents'] ?? null;
         if ($action !== null && (!is_int($action) || $action < $amount || $action > self::MAX_CENTS)) self::invalid('Náklady akce se zadávají v haléřích a nesmí být nižší než částka hrazená ze zdroje.');
         if (isset($input['unresolved_cents']) && !is_int($input['unresolved_cents'])) self::invalid('Neplatná částka k dořešení.');
-        foreach (['seen_net_cents', 'seen_claimed_cents', 'seen_action_cents'] as $field) if (!is_int($input[$field] ?? null)) self::invalid('Chybí náklad dokladu, částka hrazená ze zdroje nebo náklady akce, ze kterých ruční částka vychází.');
+        foreach (['seen_net_cents', 'seen_claimed_cents', 'seen_action_cents'] as $field) if (!is_int($input[$field] ?? null)) self::invalid('Chybí náklad dokladu, částka hrazená ze zdroje nebo náklady akce, ze kterých ruční částka vychází. Načtěte stránku znovu.');
         $reason = $input['reason'] ?? '';
         if (!is_string($reason) || mb_strlen($reason) > 500) self::invalid('Důvod je příliš dlouhý (nejvýše 500 znaků).');
         $version = $input['expected_version'] ?? null;

@@ -289,6 +289,14 @@ describe('Funding work panel (#403)', () => {
   expect(row.text().replace(/\s/g, ' ').includes('5 678,00')).toBe(state === 'different')
  })
 
+ it('says that an outdated amount covers a pool shared with another source', async () => {
+  api.overview.mockResolvedValue(overview([{ ...source, totals }]))
+  api.detail.mockResolvedValue({ ...detail([]), assessed: { state: 'outdated', cents: 123400, expected_cents: 567800, shared: true } })
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.get('[data-section="assessed"]').text()).toContain(`${cs.nonprofitFunding.work.assessed_outdated} ${cs.nonprofitFunding.work.assessed_shared}`)
+ })
+
  it('shows at each cost how the confirmed assessment differs and which costs it has on top', async () => {
   const flat = (value: string) => value.replace(/\s/g, ' ')
   const extra = { count: 1, cents: 60000, rows: [{ line_id: 80, date: '2026-03-04', document_no: 'PF-9', account_code: '518', description: 'Synthetic cost', cents: 60000 }] }

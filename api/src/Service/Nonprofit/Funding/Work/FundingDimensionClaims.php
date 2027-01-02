@@ -902,7 +902,7 @@ final class FundingDimensionClaims
                 }
                 if (isset($open[$account])) $reasons['unresolved_correction'] = $open[$account];
                 if (($laterCents[$account] ?? 0) !== 0) $reasons['later_correction'] = $laterCents[$account];
-                $earlier = $part['earlier_funded'] !== 0 ? $part['earlier_funded'] : $part['earlier_action'];
+                $earlier = $part['earlier_action'] ?: $part['earlier_funded']; // stejně jako laterCents()
                 if ($earlier !== 0) $reasons['earlier_correction'] = $earlier;
                 elseif ($cost <= 0 && array_sum($net) < 0 && ($claimed < 0 || $action < 0)) $reasons['unlinked_correction'] = $claimed < 0 ? $claimed : $action;
                 if ($unreadable && $own !== []) $reasons = ['group_unreadable' => $part['funded']];
@@ -1131,7 +1131,7 @@ final class FundingDimensionClaims
 
     /**
      * Přímo navázané opravy z dalšího období, které zdroji patří nebo patřit můžou. Náklady akce zahrnují i hrazenou část, proto mají
-     * přednost; jen hrazená část se bere na účtu, který mezi náklady akce nepatří. @param array<int,string> $codes @return array<int,int> účet => haléře
+     * přednost; hrazená část se bere, když oprava náklady akce nemění nebo účet mezi ně nepatří. @param array<int,string> $codes @return array<int,int> účet => haléře
      */
     private function laterCents(array $source, array $doc, array $codes): array
     {

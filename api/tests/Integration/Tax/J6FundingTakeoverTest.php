@@ -1486,7 +1486,7 @@ final class J6FundingTakeoverTest extends TestCase
         self::assertSame(['same', 1000000], [$assessed($first)['state'], $assessed($first)['cents']]);
         $this->post([['518', 1, 'B']], $this->purchase());
         $this->assign($second, $other);
-        self::assertSame('outdated', $assessed($first)['state']);
+        foreach ([$first, $second] as $source) self::assertSame(['outdated', true], [$assessed($source)['state'], $assessed($source)['shared'] ?? false]);
     }
 
     /** Řádek by se vešel, doklad po dobropisu už ne. */
