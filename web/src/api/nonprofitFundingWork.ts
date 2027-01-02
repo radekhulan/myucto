@@ -70,7 +70,7 @@ export interface FundingWorkDetail {
  incomes: FundingWorkIncome[]; allocations: FundingWorkAllocation[]; allocations_page: number; allocations_more: boolean
  costs_pending?: boolean; assessed_pending?: boolean; groups?: FundingWorkGroup[]; groups_more?: boolean; history: FundingWorkHistory[]
  /** Čerpání zdroje v posledním potvrzeném posouzení J6; `cents` null = posouzení nejde ověřit, `exact` false = částky nákladů porovnat nešlo, sedí součet. */
- assessed?: { state: 'same' | 'different' | 'outdated'; cents: number | null; expected_cents: number; exact?: boolean; extra?: FundingAssessedExtra } | null
+ assessed?: { state: 'same' | 'different' | 'outdated' | 'shared'; cents: number | null; expected_cents: number; shared?: boolean; exact?: boolean; extra?: FundingAssessedExtra } | null
 }
 /** Náklady, které potvrzené posouzení ze zdroje čerpá a v Grantech u něj nejsou; `rows` jen prvních 50. */
 export interface FundingAssessedExtra { count: number; cents: number; rows: Array<{ line_id: number; date: string; document_no: string | null; account_code: string; description: string | null; cents: number }> }
@@ -98,7 +98,7 @@ export interface FundingPreviewException {
 export interface FundingWorkPreview { before: FundingWorkTotals | null; after: FundingWorkTotals; links: FundingPreviewLink[]; exceptions: FundingPreviewException[]; preview_hash: string }
 export interface FundingDecisions { review_links: Array<{ allocation_id: number; decision: FundingDecision }>; review_exceptions: Array<{ exception_id: number; decision: FundingDecision }> }
 export type FundingManualTarget = { document_key: string; account_id: number } | { line_id: number }
-export interface FundingManualInput { amount_cents: number; action_cents: number | null; unresolved_cents: number; seen_claimed_cents: number; seen_action_cents: number; reason: string | null; expected_version: number | null }
+export interface FundingManualInput { amount_cents: number; action_cents: number | null; unresolved_cents: number; seen_net_cents: number; seen_claimed_cents: number; seen_action_cents: number; reason: string | null; expected_version: number | null }
 export interface FundingWorkAllocationItem { line_id: number; amount_cents: number; note?: string | null }
 
 const options = (supplier: number) => ({ headers: { 'X-Supplier-Id': String(supplier) } })
@@ -115,10 +115,10 @@ export const fundingWorkApi = {
  prefill: (supplier: number, period: number, source: number) => api.get<FundingWorkPrefill>(`${base(period)}/sources/${source}/confirmed-prefill`, options(supplier)).then(r => r.data),
  documentList: (supplier: number, period: number, source: number) => downloadApiFile(`${base(period)}/sources/${source}/document-list`, 'soupiska-dokladu.xlsx', options(supplier).headers),
  startPackage: (supplier: number, period: number, source: number, body: PackageOptions) => api.post<PackageStarted>(`${base(period)}/sources/${source}/document-package/start`, body, options(supplier)).then(r => r.data),
- create: (supplier: number, period: number, body: FundingWorkSourceInput) => api.post<FundingWorkDetail>(`${base(period)}/sources`, body, options(supplier)).then(r => r.data),
+ create: (supplier: number, period: number, body: FundingWorkSourceInput & { idempotency_key: string }) => api.post<FundingWorkDetail>(`${base(period)}/sources`, body, options(supplier)).then(r => r.data),
  update: (supplier: number, period: number, source: number, body: FundingWorkSourceInput & { expected_version: number; reason: string; preview_hash?: string } & Partial<FundingDecisions>) => api.put<FundingWorkDetail>(`${base(period)}/sources/${source}`, body, options(supplier)).then(r => r.data),
  /** Náhled uložení, nic neuloží; `source_id` null = nový zdroj. */
- preview: (supplier: number, period: number, body: FundingWorkSourceInput & { source_id: number | null; expected_version?: number } & FundingDecisions) => api.post<FundingWorkPreview>(`${base(period)}/sources/preview`, body, options(supplier)).then(r => r.data),
+ preview: (supplier: number, period: number, body: FundingWorkSourceInput & { source_id: number | null; expected_version?: number; idempotency_key?: string } & FundingDecisions) => api.post<FundingWorkPreview>(`${base(period)}/sources/preview`, body, options(supplier)).then(r => r.data),
  saveManual: (supplier: number, period: number, source: number, body: FundingManualInput & FundingManualTarget) => api.put<FundingWorkDetail>(`${base(period)}/sources/${source}/exceptions`, body, options(supplier)).then(r => r.data),
  removeManual: (supplier: number, period: number, id: number, expected_version: number, reason: string) => api.post<FundingWorkDetail>(`${base(period)}/exceptions/${id}/remove`, { expected_version, reason }, options(supplier)).then(r => r.data),
  cancel: (supplier: number, period: number, source: number, expected_version: number, reason: string) => api.post<FundingWorkDetail>(`${base(period)}/sources/${source}/cancel`, { expected_version, reason }, options(supplier)).then(r => r.data),

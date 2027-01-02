@@ -72,7 +72,10 @@ final class FundingWorkAction
     public function create(Request $request, Response $response, array $args): Response
     {
         return $this->write($request, $response, function (int $s, array $body, int $actor) use ($args) {
-            return $this->service->create($s, (int) $args['id'], $body, $actor);
+            $token = $this->text($body, 'idempotency_key');
+            if ($token === '') throw new FundingWorkException('funding_work_invalid', 'Chybí identifikátor požadavku. Načtěte stránku znovu.');
+            unset($body['idempotency_key']);
+            return $this->service->create($s, (int) $args['id'], $body, $actor, $token);
         }, 201);
     }
 
@@ -96,7 +99,9 @@ final class FundingWorkAction
             [$version, $decisions] = [$source === null ? null : $this->version($body), $this->decisions($body, 'review_links', 'allocation_id')];
             $exceptions = $this->decisions($body, 'review_exceptions', 'exception_id');
             unset($body['source_id'], $body['expected_version'], $body['reason'], $body['review_links'], $body['review_exceptions'], $body['preview_hash']);
-            return $this->service->preview($s, (int) $args['id'], $source, $body, $version, $decisions, $actor, $exceptions);
+            $token = isset($body['idempotency_key']) ? $this->text($body, 'idempotency_key') : null;
+            unset($body['idempotency_key']);
+            return $this->service->preview($s, (int) $args['id'], $source, $body, $version, $decisions, $actor, $exceptions, $token);
         });
     }
 

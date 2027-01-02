@@ -868,7 +868,7 @@ final class J6FundingTakeoverTest extends TestCase
         $source = $this->source();
         $this->grant($source, 400);
         $manual = $this->source(['conditions' => ['action' => [['type_id' => $this->action['type'], 'value_id' => $this->action['B']]], 'funded' => []]]);
-        $this->work()->saveException($this->supplier, $this->period, $manual, ['line_id' => $first, 'unresolved_cents' => 0, 'seen_claimed_cents' => 0, 'seen_action_cents' => 0,
+        $this->work()->saveException($this->supplier, $this->period, $manual, ['line_id' => $first, 'unresolved_cents' => 0, 'seen_net_cents' => 100000, 'seen_claimed_cents' => 0, 'seen_action_cents' => 0,
             'amount_cents' => 50000, 'action_cents' => null, 'reason' => 'Synthetic reason', 'expected_version' => null], $this->actor);
         $this->grant($manual, 500);
         $this->assertLinks([$second => 50000], $this->plan([$manual]));
@@ -1022,7 +1022,7 @@ final class J6FundingTakeoverTest extends TestCase
         [$covered] = $this->post([['518', 10000, 'A']], $this->purchase());
         $this->release($covered, 7000);
         $first = $this->source();
-        $this->work()->saveException($this->supplier, $this->period, $first, ['line_id' => $shared, 'unresolved_cents' => 0, 'seen_claimed_cents' => 1000000, 'seen_action_cents' => 1000000,
+        $this->work()->saveException($this->supplier, $this->period, $first, ['line_id' => $shared, 'unresolved_cents' => 0, 'seen_net_cents' => 1000000, 'seen_claimed_cents' => 1000000, 'seen_action_cents' => 1000000,
             'amount_cents' => 500000, 'action_cents' => null, 'reason' => 'Synthetic reason', 'expected_version' => null], $this->actor);
         $income = $this->grant($first, 15000);
         $second = $this->source([], false);
@@ -1161,7 +1161,7 @@ final class J6FundingTakeoverTest extends TestCase
         $this->reverse($old);
         [$new] = $this->post([['518', 800, 'A']], 5000001, '2025-09-02', 'cash');
         $source = $this->source();
-        $this->work()->saveException($this->supplier, $this->period, $source, ['line_id' => $new, 'unresolved_cents' => 0, 'seen_claimed_cents' => 80000, 'seen_action_cents' => 80000,
+        $this->work()->saveException($this->supplier, $this->period, $source, ['line_id' => $new, 'unresolved_cents' => 0, 'seen_net_cents' => 80000, 'seen_claimed_cents' => 80000, 'seen_action_cents' => 80000,
             'amount_cents' => 50000, 'action_cents' => null, 'reason' => 'Synthetic reason', 'expected_version' => null], $this->actor);
         $this->grant($source, 2000);
         $this->assertLinks([$new => 50000], $this->plan([$source]));
@@ -1236,7 +1236,7 @@ final class J6FundingTakeoverTest extends TestCase
         while (count($sources) < 20) {
             [$cost] = $this->post([['518', 1000]], $this->purchase());
             $sources[] = $source = $this->source(['conditions' => ['action' => [['type_id' => $this->action['type'], 'value_id' => $this->action['B']]], 'funded' => []]]);
-            $this->work()->saveException($this->supplier, $this->period, $source, ['line_id' => $cost, 'unresolved_cents' => 0, 'seen_claimed_cents' => 0, 'seen_action_cents' => 0,
+            $this->work()->saveException($this->supplier, $this->period, $source, ['line_id' => $cost, 'unresolved_cents' => 0, 'seen_net_cents' => 100000, 'seen_claimed_cents' => 0, 'seen_action_cents' => 0,
                 'amount_cents' => 50000, 'action_cents' => null, 'reason' => 'Synthetic reason', 'expected_version' => null], $this->actor);
             $this->grant($source, 500);
         }
@@ -1464,6 +1464,29 @@ final class J6FundingTakeoverTest extends TestCase
         $this->ok($this->takeover($plan));
         $this->confirmDraft();
         self::assertSame(['state' => 'same', 'cents' => 1000000, 'expected_cents' => 1000000, 'exact' => true], $this->work()->detail($this->supplier, $this->period, $source)['assessed']);
+    }
+
+    /** Čerpání společného fondu dvou zdrojů nejde rozdělit, u žádného se proto nevydává za jeho. Jakmile druhý výnos žádnému zdroji nepatří, srovnání platí. */
+    public function testPoolSharedByTwoSourcesIsNotCompared(): void
+    {
+        [$cost] = $this->post([['518', 10000, 'A']], $this->purchase());
+        $first = $this->source();
+        $second = $this->source(['conditions' => ['action' => [['type_id' => $this->action['type'], 'value_id' => $this->action['B']]], 'funded' => []]]);
+        $income = $this->grant($first, 10000);
+        $other = $this->grant($second, 4000, '2025-08-02');
+        $this->plan([$first]);
+        $this->enterPool('revenue|line:' . $income, $this->ids([$income, $other]));
+        $this->enterLinks($income, [$cost => 1000000]);
+        $this->confirmDraft();
+        $assessed = fn (int $source): ?array => $this->work()->detail($this->supplier, $this->period, $source)['assessed'];
+        self::assertSame(['state' => 'shared', 'cents' => 1000000, 'expected_cents' => 1000000], $assessed($first));
+        self::assertSame(['state' => 'shared', 'cents' => 1000000, 'expected_cents' => 0], $assessed($second));
+        $detail = $this->work()->detail($this->supplier, $this->period, $second);
+        $this->work()->removeIncome($this->supplier, $this->period, $detail['incomes'][0]['id'], $detail['incomes'][0]['row_version'], 'Synthetic', $this->actor);
+        self::assertSame(['same', 1000000], [$assessed($first)['state'], $assessed($first)['cents']]);
+        $this->post([['518', 1, 'B']], $this->purchase());
+        $this->assign($second, $other);
+        foreach ([$first, $second] as $source) self::assertSame(['outdated', true], [$assessed($source)['state'], $assessed($source)['shared'] ?? false]);
     }
 
     /** Řádek by se vešel, doklad po dobropisu už ne. */

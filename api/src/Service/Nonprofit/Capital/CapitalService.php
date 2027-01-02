@@ -371,7 +371,7 @@ final class CapitalService
         if(($types[$policy['revenue_tax_regime_id']]??null)!=='tax_regime')CapitalPolicy::invalid('Daňový režim výnosu není aktivní systémovou hodnotou této firmy.');
         foreach($policy['activity_kind_ids']as$id)if(($types[$id]??null)!=='activity_kind')CapitalPolicy::invalid('Druh činnosti není aktivní systémovou hodnotou této firmy.');
         $q=$this->db->pdo()->prepare('SELECT account_code FROM '.\MyInvoice\Repository\AccountDefinitionRepository::relation($policy['valid_from'],$supplier,true)." a WHERE supplier_id=? AND account_type='expense' AND is_active=1 FOR UPDATE");$q->execute([$supplier]);$codes=$q->fetchAll(PDO::FETCH_COLUMN);
-        foreach($policy['account_prefixes']as$prefix){$found=false;foreach($codes as$code)if(str_starts_with($code,$prefix))$found=true;if(!$found)CapitalPolicy::invalid('Způsobilý nákladový účet není aktivní osnovou této firmy.');}
+        foreach($policy['account_prefixes']as$prefix){$found=false;foreach($codes as$code)if(\MyInvoice\Service\Nonprofit\Funding\Work\FundingClaimMath::matchesPrefix($code,$prefix))$found=true;if(!$found)CapitalPolicy::invalid('Způsobilý nákladový účet není aktivní osnovou této firmy.');}
     }
     /**
      * Přehled jen čte: jeden konzistentní snímek bez zámků období a řádků, aby GET

@@ -157,6 +157,32 @@ final class FundingWorkConcurrencyTest extends TestCase
         $q->execute([$supplier, $source]);
         self::assertSame(100000, (int) $q->fetchColumn());
 
+        // Dvojí odeslání formuláře nového zdroje: druhé čeká a pak dostane už založený zdroj.
+        $pdo->beginTransaction();
+        $twice = $workA->create($supplier, $period, ['title' => 'Synthetic double'] + $input, $actor, 'form-double')['source']['id'];
+        try {
+            $workB->create($supplier, $period, ['title' => 'Synthetic double'] + $input, $actor, 'form-double');
+            self::fail('Souběžné založení musí čekat na zámek.');
+        } catch (\PDOException $e) {
+            self::assertTrue(TransactionFailure::lockConflict($e), $e->getMessage());
+        }
+        $pdo->commit();
+        self::assertSame($twice, $workB->create($supplier, $period, ['title' => 'Synthetic double'] + $input, $actor, 'form-double')['source']['id']);
+
+        // Souběžné odeslání, které při hledání klíče první zdroj ještě nevidělo: zápis narazí na klíč a jiné údaje odmítne, ne chybou databáze.
+        $b->pdo()->beginTransaction();
+        $b->pdo()->query('SELECT COUNT(*) FROM nonprofit_funding_work_sources')->fetchColumn();
+        $raced = $workA->create($supplier, $period, ['title' => 'Synthetic raced'] + $input, $actor, 'form-raced')['source']['id'];
+        $createdBefore = new \ReflectionMethod($workB, 'createdBefore');
+        self::assertNull($createdBefore->invoke($workB, $supplier, 'form-raced', str_repeat('0', 64)), 'Druhé spojení zdroj ve svém snímku nevidí.');
+        try {
+            $workB->create($supplier, $period, ['title' => 'Synthetic changed'] + $input, $actor, 'form-raced');
+            self::fail('Jiné údaje pod týmž klíčem.');
+        } catch (FundingWorkException $e) {
+            self::assertSame(['funding_work_idempotency_conflict', $raced], [$e->errorCode, $e->extra['source_id']]);
+        }
+        $b->pdo()->rollBack();
+
         // Zdroj z dimenzí (#403): B čeká, než A zdroj uloží, a pak vidí, že jeho nárok řádek vyčerpal.
         $pdo->prepare("INSERT INTO dimension_types(supplier_id, code, name) VALUES (?, 'syn_akce', 'Synthetic action')")->execute([$supplier]);
         $type = (int) $pdo->lastInsertId();
@@ -185,7 +211,7 @@ final class FundingWorkConcurrencyTest extends TestCase
             self::assertSame(['funding_work_capacity_exceeded', 0, [$grant]], [$e->errorCode, $e->extra['capacity_cents'], $e->extra['source_ids']]);
         }
         // Dvě uložení nad stejným stavem: druhé narazí, i když ruční částka při otevření okna ještě nebyla.
-        $seen = ['line_id' => $line, 'reason' => 'Synthetic', 'expected_version' => null, 'seen_claimed_cents' => 10000, 'seen_action_cents' => 10000];
+        $seen = ['line_id' => $line, 'reason' => 'Synthetic', 'expected_version' => null, 'seen_net_cents' => 10000, 'seen_claimed_cents' => 10000, 'seen_action_cents' => 10000];
         $workB->saveException($supplier, $period, $grant, ['amount_cents' => 4000] + $seen, $actor);
         try {
             $workA->saveException($supplier, $period, $grant, ['amount_cents' => 5000] + $seen, $actor);

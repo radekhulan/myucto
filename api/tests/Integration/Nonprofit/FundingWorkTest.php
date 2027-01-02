@@ -231,13 +231,46 @@ final class FundingWorkTest extends TestCase
         $this->expectError(fn() => $this->work->create($this->supplier, $this->period, $this->input(['legacy_source_key' => 'missing-source']), $this->actor), 'funding_work_invalid');
     }
 
+    /** Opakované odeslání formuláře nového zdroje druhý zdroj nezaloží, ani po uzavření období; jiné údaje pod týmž klíčem se odmítnou. */
+    public function testRepeatedCreateReturnsTheExistingSource(): void
+    {
+        $create = fn(array $input, ?string $token, ?int $supplier = null, ?int $period = null): int => $this->work->create($supplier ?? $this->supplier, $period ?? $this->period, $this->input($input), $this->actor, $token)['source']['id'];
+        $count = fn(): int => (int) $this->pdo->query("SELECT COUNT(*) FROM nonprofit_funding_work_sources WHERE supplier_id = {$this->supplier}")->fetchColumn();
+        $income = $this->post('682', '1000.00', '2026-06-01', $this->sport);
+        $source = $create(['income_line_ids' => [$income]], 'form-1');
+        self::assertSame($source, $create(['income_line_ids' => [$income]], 'form-1'));
+        self::assertSame(1, $count());
+        // Náhled by už uložený zdroj počítal jako cizí.
+        $preview = fn(?string $token): array => $this->work->preview($this->supplier, $this->period, null, $this->input(), null, [], $this->actor, [], $token);
+        $this->expectError(fn() => $preview('form-1'), 'funding_work_idempotency_conflict', ['source_id' => $source]);
+        self::assertNull($preview('form-2')['before']);
+        $this->expectError(fn() => $create(['title' => 'Synthetic changed'], 'form-1'), 'funding_work_idempotency_conflict', ['source_id' => $source]);
+        foreach (['', ' ', "form-1\n", str_repeat('a', 81)] as $wrong) $this->expectError(fn() => $create([], $wrong), 'funding_work_invalid');
+        self::assertNotSame($source, $create([], 'FORM-1'), 'Jiný formulář je jiný zdroj.');
+        self::assertSame(2, $count());
+
+        // Stejný klíč jiné firmy s touto nesouvisí.
+        $foreign = $this->createIsolatedSupplier($this->pdo, $this->supplier);
+        [$foreignPeriod, , , $foreignProvider, $foreignKind] = $this->company($foreign);
+        self::assertNotSame($source, $create(['provider_id' => $foreignProvider, 'activity_kind_ids' => [$foreignKind]], 'form-1', $foreign, $foreignPeriod));
+
+        $this->pdo->prepare("UPDATE accounting_periods SET status = 'closed' WHERE id = ?")->execute([$this->period]);
+        self::assertSame($source, $create(['income_line_ids' => [$income]], 'form-1'));
+        $this->expectError(fn() => $create([], 'form-2'), 'funding_work_period_closed');
+
+        // Obrazovka klíč posílat musí.
+        $writer = new EffectiveRole(92, 'Synthetic writer', 'staff', true, ['accounting' => 2]);
+        $response = $this->c->get(FundingWorkAction::class)->create($this->request('POST', $this->input(), $writer), (new ResponseFactory())->createResponse(), ['id' => (string) $this->period]);
+        self::assertSame(422, $response->getStatusCode());
+    }
+
     /** R8: čtení stačí accounting READ, zápis vyžaduje accounting WRITE z relace; routy mapují stejná práva. */
     public function testPermissionsReadOnlyRoleAndBearerCannotWrite(): void
     {
         $action = $this->c->get(FundingWorkAction::class);
         $reader = new EffectiveRole(91, 'Synthetic reader', 'staff', true, ['accounting' => 1]);
         $writer = new EffectiveRole(92, 'Synthetic writer', 'staff', true, ['accounting' => 2]);
-        $body = $this->input();
+        $body = ['idempotency_key' => 'form-1'] + $this->input();
         $response = $action->create($this->request('POST', $body, $reader), (new ResponseFactory())->createResponse(), ['id' => (string) $this->period]);
         self::assertSame(403, $response->getStatusCode());
         $response = $action->create($this->request('POST', $body, $writer, 'bearer'), (new ResponseFactory())->createResponse(), ['id' => (string) $this->period]);

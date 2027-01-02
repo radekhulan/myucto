@@ -277,15 +277,24 @@ describe('Funding work panel (#403)', () => {
   await w.get('[data-action="allocations-next"]').trigger('click'); await flushPromises()
   expect(api.detail).toHaveBeenLastCalledWith(5, 11, 7, 2, false)
  })
- it.each(['same', 'different', 'outdated'] as const)('shows the amount taken over into J6: %s', async state => {
+ it.each(['same', 'different', 'outdated', 'shared'] as const)('shows the amount taken over into J6: %s', async state => {
   api.overview.mockResolvedValue(overview([{ ...source, totals }]))
   api.detail.mockResolvedValue({ ...detail([]), assessed: { state, cents: state === 'outdated' ? null : 123400, expected_cents: 567800 } })
   const w = mounted(); await flushPromises()
   await w.get('[data-source="7"]').trigger('click'); await flushPromises()
   const row = w.get('[data-section="assessed"]')
   expect(row.attributes('data-state')).toBe(state)
+  expect(row.text()).not.toContain('nonprofitFunding.')
   expect(row.text().replace(/\s/g, ' ').includes('1 234,00')).toBe(state !== 'outdated')
   expect(row.text().replace(/\s/g, ' ').includes('5 678,00')).toBe(state === 'different')
+ })
+
+ it('says that an outdated amount covers a pool shared with another source', async () => {
+  api.overview.mockResolvedValue(overview([{ ...source, totals }]))
+  api.detail.mockResolvedValue({ ...detail([]), assessed: { state: 'outdated', cents: 123400, expected_cents: 567800, shared: true } })
+  const w = mounted(); await flushPromises()
+  await w.get('[data-source="7"]').trigger('click'); await flushPromises()
+  expect(w.get('[data-section="assessed"]').text()).toContain(`${cs.nonprofitFunding.work.assessed_outdated} ${cs.nonprofitFunding.work.assessed_shared}`)
  })
 
  it('shows at each cost how the confirmed assessment differs and which costs it has on top', async () => {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { requestKey } from '@/utils/requestKey'
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
@@ -69,6 +70,9 @@ function message(e: unknown) {
  return response?.data?.error?.message || t('nonprofitFunding.error')
 }
 
+/** Poslední zápis skončil bez jasné odpovědi, mohl se uložit. */
+let unclear = false
+
 /**
  * Novější požadavek zahodí odpověď staršího. Zápis (`hold`) předběhnout nejde: jeho výsledek se musí zpracovat,
  * jinak by okno zůstalo otevřené a další uložení by záznam založilo podruhé.
@@ -76,14 +80,19 @@ function message(e: unknown) {
 async function run<T>(work: () => Promise<T>, done?: (result: T) => void, hold = false): Promise<boolean> {
  if (held) return false
  held = hold
- const ticket = ++generation; busy.value = true; error.value = ''; failure = {}
+ const ticket = ++generation; busy.value = true; error.value = ''; failure = {}; unclear = false
  try {
   const result = await work()
   if (!alive || ticket !== generation) return false
   done?.(result)
   return true
  } catch (e) {
-  if (alive && ticket === generation) error.value = message(e)
+  if (alive && ticket === generation) {
+   error.value = message(e)
+   // Zápis bez odpovědi serveru (i chyba 5xx aplikace nebo proxy) mohl proběhnout, zavření okna proto načte aktuální stav.
+   unclear = hold && ((e as { response?: { status?: number } }).response?.status ?? 500) >= 500
+   if (unclear || failure.code === 'funding_work_idempotency_conflict') missed = true
+  }
   return false
  } finally { if (alive && ticket === generation) { busy.value = false; held = false } }
 }
@@ -98,7 +107,7 @@ async function loadOverview() {
  stopTotals()
  if (!period.value) { overview.value = null; return }
  const target = period.value
- const loaded = await run(() => api.overview(props.supplier, target), data => { if (period.value === target) overview.value = data })
+ const loaded = await run(() => api.overview(props.supplier, target), data => { if (period.value === target) { overview.value = data; createdShown(data) } })
  if (loaded && !selected.value && period.value === target) void loadTotals()
 }
 
@@ -220,6 +229,7 @@ async function reload() {
  // Změnu období obslouží watch(period); jinak by se přehled stahoval dvakrát.
  if (period.value !== before) return
  await loadOverview()
+ if (maybeCreated) missed = true
  if (selected.value) await loadDetail()
 }
 function open(id: number) { conflict.value = ''; stopTotals(); detail.value = null; selected.value = id; detailPage.value = 1; notice.value = ''; void loadDetail() }
@@ -267,12 +277,26 @@ const formValid = computed(() => {
 /** Zdroj ve stavu, ze kterého formulář vznikl. Detail se pod otevřeným oknem může načíst znovu a novější verze by zakryla cizí změnu. */
 const edited = ref<FundingWorkDetail['source'] | null>(null)
 const editingSource = computed(() => edited.value !== null)
+/** Identifikátor nového zdroje: opakované odeslání téhož formuláře druhý zdroj nezaloží. */
+let newSourceKey = ''
+/** Nový zdroj se mohl uložit (nebo se teprve ukládá) a přehled období ho ještě neukázal: další formulář nese týž identifikátor, aby nezaložil druhý. */
+let maybeCreated: { period: number; known: Set<number> } | null = null
+function createdShown(data: FundingWorkOverview) {
+ if (maybeCreated?.period === data.period.id && data.sources.some(s => !maybeCreated!.known.has(s.id))) maybeCreated = null
+}
+async function createSource(body: FundingWorkSourceInput): Promise<boolean> {
+ const ok = await save(() => api.create(props.supplier, period.value, { ...body, idempotency_key: newSourceKey }), t('nonprofitFunding.work.saved'))
+ if (ok) maybeCreated = null
+ else if (unclear) { maybeCreated ??= { period: period.value, known: new Set((overview.value?.sources || []).map(s => s.id)) }; error.value = t('nonprofitFunding.work.createUnclear') }
+ return ok
+}
 /** Popisek vybraného poskytovatele; hledání ho může z nabídky vyřadit. */
 const providerLabel = ref('')
 watch(() => form.value?.provider_id, id => { providerLabel.value = choices.value?.providers.find(p => p.id === id)?.label ?? (edited.value?.provider_id === id ? edited.value?.provider_label ?? '' : '') })
 async function loadChoices() { await run(() => api.choices(props.supplier, period.value, providerSearch.value), data => { choices.value = data }) }
 async function newSource() {
  const p = periods.value.find(x => x.id === period.value)
+ if (maybeCreated?.period !== period.value) { maybeCreated = null; newSourceKey = requestKey() }
  edited.value = null; budget.value = ''; providerSearch.value = ''; reason.value = ''
  conditions.value = conditionsForm(); items.value = []
  form.value = { provider_id: 0, kind: 'operating_grant', title: '', contract_ref: null, budget_cents: 0, valid_from: p?.starts_on || appIsoDate(), valid_to: p?.ends_on || appIsoDate(), activity_kind_ids: [], account_prefixes: [], legacy_source_key: null }
@@ -303,7 +327,7 @@ async function saveSource() {
  if (d) {
   await guarded(() => api.update(props.supplier, period.value, d.id, { ...body, expected_version: d.row_version, reason: reason.value }), t('nonprofitFunding.work.saved'))
  } else {
-  await save(() => api.create(props.supplier, period.value, body), t('nonprofitFunding.work.saved'))
+  await createSource(body)
  }
 }
 
@@ -338,7 +362,7 @@ async function computePreview(chosen = decisions.value): Promise<'ok' | 'failed'
  const ticket = ++previewRun, key = decisionKey(chosen)
  previewing.value = true; previewedWith.value = ''; error.value = ''; failure = {}; blockedLink.value = null
  try {
-  const data = await api.preview(props.supplier, period.value, { ...body, source_id: d?.id ?? null, ...(d ? { expected_version: d.row_version } : {}), ...decisionBody(chosen) })
+  const data = await api.preview(props.supplier, period.value, { ...body, source_id: d?.id ?? null, ...(d ? { expected_version: d.row_version } : { idempotency_key: newSourceKey }), ...decisionBody(chosen) })
   if (!alive || ticket !== previewRun) return 'left'
   const before = preview.value && previewRows(preview.value), now = previewRows(data)
   preview.value = data; previewedWith.value = key
@@ -350,6 +374,7 @@ async function computePreview(chosen = decisions.value): Promise<'ok' | 'failed'
  } catch (e) {
   if (!alive || ticket !== previewRun) return 'left'
   error.value = message(e)
+  if (failure.code === 'funding_work_idempotency_conflict') missed = true
   if (failure.document_key) blockedLink.value = { document_key: failure.document_key, account_id: failure.account_id ?? 0, text: error.value }
   return 'failed'
  } finally { if (alive && ticket === previewRun) previewing.value = false }
@@ -383,9 +408,11 @@ async function refreshPreview() {
 async function confirmSource() {
  const body = sourceBody(), d = edited.value
  if (!body || !previewReady.value) return
- const ok = await save(() => d ? api.update(props.supplier, period.value, d.id, { ...body, expected_version: d.row_version, reason: reason.value, preview_hash: preview.value!.preview_hash, ...decisionBody() })
-  : api.create(props.supplier, period.value, body), t('nonprofitFunding.work.saved'))
+ const ok = d ? await save(() => api.update(props.supplier, period.value, d.id, { ...body, expected_version: d.row_version, reason: reason.value, preview_hash: preview.value!.preview_hash, ...decisionBody() }), t('nonprofitFunding.work.saved'))
+  : await createSource(body)
  if (ok) return
+ // Nový zdroj už může být uložený: opakované potvrzení téhož náhledu ho vrátí, nový náhled server odmítne.
+ if (!d && unclear) return
  // Změna podkladů se může ohlásit i jiným kódem než konfliktem, proto se před dalším potvrzením vždy počítá znovu.
  previewedWith.value = ''
  if (d && ['funding_work_version_conflict', 'funding_work_review_links', 'funding_work_review_exceptions'].includes(failure.code || '')) await refreshPreview()
@@ -412,6 +439,8 @@ const actionAmount = ref(''), manualOpen = ref(0), manualMax = ref<number | null
 const manualGuessed = ref(false)
 /** Částka u řádku z nabídky se po změně dokladu vyprázdnila. */
 const manualCleared = ref(false)
+/** Jakmile ji uživatel znovu vyplní, hláška o vymazání už neplatí. */
+const manualEmptied = computed(() => manualCleared.value && !amount.value.trim())
 const manualCode = computed(() => dialog.value?.kind === 'manual' ? dialog.value.group?.account_code || dialog.value.line?.account_code || '' : '')
 /** Podíl by se bez nákladů akce počítal z nejisté částky. */
 const actionRequired = computed(() => {
@@ -455,7 +484,7 @@ async function saveManual() {
  if (d?.kind !== 'manual' || !source || !manualValid.value) return
  const target = d.group ? { document_key: d.group.document_key, account_id: d.group.account_id } : { line_id: d.line!.id }
  const ok = await save(() => api.saveManual(props.supplier, period.value, source, { ...target, amount_cents: fundingCentsOrZero(amount.value)!, action_cents: actionAmount.value.trim() ? fundingCentsOrZero(actionAmount.value) : null,
-  unresolved_cents: manualOpen.value, seen_claimed_cents: manualNow.value!.claimed_cents, seen_action_cents: manualNow.value!.action_cents, reason: note.value.trim() || null, expected_version: manualVersion.value }), t('nonprofitFunding.work.saved'))
+  unresolved_cents: manualOpen.value, seen_net_cents: manualNow.value!.net_cents, seen_claimed_cents: manualNow.value!.claimed_cents, seen_action_cents: manualNow.value!.action_cents, reason: note.value.trim() || null, expected_version: manualVersion.value }), t('nonprofitFunding.work.saved'))
  if (ok) return
  if (failure.capacity_cents !== undefined) manualMax.value = failure.capacity_cents
  if (failure.unresolved_cents !== undefined) manualOpen.value = failure.unresolved_cents
@@ -750,7 +779,7 @@ defineExpose({ reload })
      <FundingEligible v-if="detail.totals.dimension || detail.totals.eligible" :editable="canManage && detailEditable" :source="detail.source" :totals="detail.totals" :busy="busy || costs === 'loading'" @reason="showReason" />
      <p v-if="detail.assessed_pending" role="status" class="mt-4 flex flex-wrap items-center gap-2 border-t border-neutral-100 pt-3 text-sm text-neutral-500" data-section="assessed-pending"><span>{{ t('nonprofitFunding.work.assessed') }}</span><span>{{ t(assessedFailed ? 'nonprofitFunding.work.assessedFailed' : 'nonprofitFunding.dim.counting') }}</span><button v-if="assessedFailed" type="button" :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']" data-action="retry-assessed" @click="loadAssessed"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.cycle" /></svg>{{ t('nonprofitFunding.dim.retry') }}</button></p>
      <p v-if="detail.assessed" class="mt-4 border-t border-neutral-100 pt-3 text-sm" data-section="assessed" :data-state="detail.assessed.state"><span class="text-neutral-500">{{ t('nonprofitFunding.work.assessed') }}</span><span v-if="detail.assessed.cents !== null" class="ml-2 font-mono tabular-nums">{{ money(detail.assessed.cents) }}</span>
-      <span class="ml-2" :class="detail.assessed.state === 'same' ? 'text-neutral-600' : 'text-warning-700'">{{ t(`nonprofitFunding.work.assessed_${assessedText(detail.assessed)}`, { amount: money(detail.assessed.expected_cents) }) }}</span></p>
+      <span class="ml-2" :class="['same', 'shared'].includes(detail.assessed.state) ? 'text-neutral-600' : 'text-warning-700'">{{ t(`nonprofitFunding.work.assessed_${assessedText(detail.assessed)}`, { amount: money(detail.assessed.expected_cents) }) }}{{ detail.assessed.shared ? ' ' + t('nonprofitFunding.work.assessed_shared') : '' }}</span></p>
      <div v-if="detail.assessed?.extra?.count" class="mt-2 text-sm text-warning-700" data-section="assessed-extra"><p>{{ t('nonprofitFunding.work.assessedExtra', { count: detail.assessed.extra.count, amount: money(detail.assessed.extra.cents) }) }}</p>
       <ul class="list-disc pl-5"><li v-for="row in detail.assessed.extra.rows" :key="row.line_id">{{ [formatDate(row.date), row.document_no, row.account_code, row.description].filter(Boolean).join(' · ') }} · <span class="whitespace-nowrap font-mono tabular-nums">{{ money(row.cents) }}</span></li></ul></div>
     </section>
@@ -924,7 +953,7 @@ defineExpose({ reload })
      </dl>
      <p v-if="manualOpen > 0" class="rounded-lg border border-warning-500/30 bg-warning-50 p-3 text-sm text-warning-700" data-section="manual-unresolved">{{ t('nonprofitFunding.dim.unresolvedHelp', { amount: money(-manualOpen) }) }}</p>
      <div class="grid gap-3 sm:grid-cols-2">
-      <label :class="formLabel">{{ t('nonprofitFunding.dim.funded') }}<input v-model="amount" inputmode="decimal" :class="input" data-field="amount" /><span v-if="manualMax !== null" class="text-xs" :class="(fundingCentsOrZero(amount) ?? 0) > manualMax ? 'text-danger-600' : 'text-neutral-500'" data-field="manual-max">{{ t('nonprofitFunding.dim.max', { amount: money(manualMax) }) }}</span><span v-if="dialog.line" class="block text-xs" :class="manualCleared ? 'text-warning-700' : 'text-neutral-500'" data-field="manual-total">{{ t(manualCleared ? 'nonprofitFunding.dim.totalAgain' : 'nonprofitFunding.dim.totalHelp') }}</span></label>
+      <label :class="formLabel">{{ t('nonprofitFunding.dim.funded') }}<input v-model="amount" inputmode="decimal" :class="input" data-field="amount" /><span v-if="manualMax !== null" class="text-xs" :class="(fundingCentsOrZero(amount) ?? 0) > manualMax ? 'text-danger-600' : 'text-neutral-500'" data-field="manual-max">{{ t('nonprofitFunding.dim.max', { amount: money(manualMax) }) }}</span><span v-if="dialog.line" class="block text-xs" :class="manualEmptied ? 'text-warning-700' : 'text-neutral-500'" data-field="manual-total">{{ t(manualEmptied ? 'nonprofitFunding.dim.totalAgain' : 'nonprofitFunding.dim.totalHelp') }}</span></label>
       <label :class="formLabel">{{ t('nonprofitFunding.dim.action') }}<input v-model="actionAmount" inputmode="decimal" :class="input" :required="actionRequired" data-field="action-amount" /><span v-if="actionTooLow" class="text-xs text-danger-600" data-field="action-error">{{ t('nonprofitFunding.dim.actionTooLow') }}</span><span v-else class="text-xs" :class="actionRequired ? 'text-warning-700' : 'text-neutral-500'">{{ t(actionRequired ? 'nonprofitFunding.dim.actionRequired' : 'nonprofitFunding.dim.actionOptional') }}</span><span v-if="manualOtherAction" class="block text-xs text-warning-700" data-field="other-action">{{ manualOtherAction }}</span></label>
      </div>
      <p v-if="fundingCentsOrZero(amount) === 0" class="text-sm text-neutral-600" data-section="manual-zero">{{ t('nonprofitFunding.dim.zeroHelp') }}</p>

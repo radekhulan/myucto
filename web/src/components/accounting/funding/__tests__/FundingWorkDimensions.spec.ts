@@ -239,7 +239,7 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(save()).toBeUndefined()
   api.saveManual.mockRejectedValueOnce(failure('funding_work_capacity_exceeded', { capacity_cents: 70000 })).mockResolvedValueOnce(quick())
   await click(w, 'save')
-  expect(api.saveManual.mock.calls[0]![3]).toEqual({ document_key: 'purchase_invoice:5', account_id: 3, amount_cents: 0, action_cents: 0, unresolved_cents: 30000, seen_claimed_cents: 50000, seen_action_cents: 80000, reason: 'Synthetic reason', expected_version: null })
+  expect(api.saveManual.mock.calls[0]![3]).toEqual({ document_key: 'purchase_invoice:5', account_id: 3, amount_cents: 0, action_cents: 0, unresolved_cents: 30000, seen_net_cents: 50000, seen_claimed_cents: 50000, seen_action_cents: 80000, reason: 'Synthetic reason', expected_version: null })
   expect(w.get('[data-field="manual-max"]').text()).toContain('700,00')
   await click(w, 'save')
   expect(w.find('[role="dialog"]').exists()).toBe(false)
@@ -736,6 +736,95 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(api.overview).toHaveBeenCalledTimes(2)
  })
 
+ it('repeats a lost save of a new source under the same identifier and a new form gets another one', async () => {
+  const w = mounted(); await flushPromises()
+  const fill = async () => { await click(w, 'new'); await w.get('[data-field="provider"]').setValue('21'); await w.get('[data-field="title"]').setValue('Synthetic new'); await w.get('[data-field="budget"]').setValue('600') }
+  const key = (call: number) => (api.create.mock.calls[call]![2] as { idempotency_key: string }).idempotency_key
+  await fill()
+  api.detail.mockResolvedValue(detail())
+  api.create.mockRejectedValueOnce(new Error('Network Error')).mockResolvedValue(quick())
+  await click(w, 'save'); await click(w, 'save')
+  expect(key(0)).toMatch(/^[0-9a-f-]{36}$/)
+  expect(key(1)).toBe(key(0))
+  expect(w.find('[role="dialog"]').exists()).toBe(false)
+  await click(w, 'back'); await fill()
+  await click(w, 'save')
+  expect(key(2)).not.toBe(key(0))
+ })
+
+ it('creates a source on plain HTTP, where crypto.randomUUID does not exist', async () => {
+  const uuid = Object.getOwnPropertyDescriptor(crypto, 'randomUUID')
+  Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true })
+  try {
+   const w = mounted(); await flushPromises(); await click(w, 'new')
+   await w.get('[data-field="provider"]').setValue('21'); await w.get('[data-field="title"]').setValue('Synthetic new'); await w.get('[data-field="budget"]').setValue('600')
+   await click(w, 'save')
+   expect(api.create.mock.calls[0]![2]).toMatchObject({ idempotency_key: expect.stringMatching(/^[0-9a-f]{32}$/) })
+  } finally {
+   if (uuid) Object.defineProperty(crypto, 'randomUUID', uuid)
+   else Reflect.deleteProperty(crypto, 'randomUUID')
+  }
+ })
+
+ it('a new source from dimensions whose answer was lost is confirmed again without another calculation', async () => {
+  const w = mounted(); await flushPromises(); await click(w, 'new')
+  await w.get('[data-field="provider"]').setValue('21'); await w.get('[data-field="title"]').setValue('Synthetic new'); await w.get('[data-field="budget"]').setValue('600')
+  w.findAllComponents({ name: 'DimensionReportFilters' })[0]!.vm.$emit('update:valueIds', [31]); await flushPromises()
+  api.preview.mockResolvedValue(preview({ before: null })); await click(w, 'save')
+  api.detail.mockResolvedValue(detail()); api.create.mockRejectedValueOnce(new Error('Network Error')).mockResolvedValueOnce(quick())
+  const calculated = api.preview.mock.calls.length
+  await click(w, 'save')
+  expect(w.get('[data-action="save"]').attributes('disabled')).toBeUndefined()
+  await click(w, 'save')
+  expect(api.preview).toHaveBeenCalledTimes(calculated)
+  expect(api.create.mock.calls[1]![2]).toEqual(api.create.mock.calls[0]![2])
+  expect(w.find('[role="dialog"]').exists()).toBe(false)
+ })
+
+ it('a new source that may be saved is not calculated as somebody else: the preview names the form and the refusal closes into current sources', async () => {
+  const w = mounted(); await flushPromises(); await click(w, 'new')
+  await w.get('[data-field="provider"]').setValue('21'); await w.get('[data-field="title"]').setValue('Synthetic new'); await w.get('[data-field="budget"]').setValue('600')
+  w.findAllComponents({ name: 'DimensionReportFilters' })[0]!.vm.$emit('update:valueIds', [31]); await flushPromises()
+  api.preview.mockResolvedValueOnce(preview({ before: null })); await click(w, 'save')
+  api.create.mockRejectedValueOnce({ response: { status: 504, data: '' } }); await click(w, 'save')
+  expect(w.get('[data-section="dialog-error"]').text()).toBe(cs.nonprofitFunding.work.createUnclear)
+  await click(w, 'back-to-form')
+  api.preview.mockRejectedValueOnce(failure('funding_work_idempotency_conflict', { source_id: 9 })); await click(w, 'save')
+  const sent = api.create.mock.calls[0]![2] as { idempotency_key: string }
+  expect(api.preview.mock.calls.map(call => call[2].idempotency_key)).toEqual([sent.idempotency_key, sent.idempotency_key])
+  confirmDiscard.mockResolvedValueOnce(true); await click(w, 'close'); await flushPromises()
+  expect(api.overview).toHaveBeenCalledTimes(2)
+ })
+
+ it('keeps the identifier for the next form until the overview shows the new source', async () => {
+  const w = mounted(); await flushPromises()
+  const fill = async () => { await click(w, 'new'); await w.get('[data-field="provider"]').setValue('21'); await w.get('[data-field="title"]').setValue('Synthetic new'); await w.get('[data-field="budget"]').setValue('600') }
+  const close = async () => { confirmDiscard.mockResolvedValueOnce(true); await click(w, 'close'); await flushPromises() }
+  api.create.mockRejectedValue(new Error('Network Error'))
+  await fill(); await click(w, 'save')
+  api.overview.mockRejectedValueOnce(new Error('Network Error'))
+  await close(); await fill(); await click(w, 'save')
+  // Přehled se načetl, zdroj v něm ale ještě není: zápis může na serveru teprve dobíhat.
+  await close(); await fill(); await click(w, 'save')
+  const loaded = await api.overview(5, 11)
+  api.overview.mockResolvedValue({ ...loaded, sources: [...loaded.sources, { ...source, id: 99, totals }] }); api.overview.mockClear()
+  await close(); await fill(); await click(w, 'save')
+  const keys = api.create.mock.calls.map(call => (call[2] as { idempotency_key: string }).idempotency_key)
+  expect(keys[1]).toBe(keys[0])
+  expect(keys[2]).toBe(keys[0])
+  expect(keys[3]).not.toBe(keys[0])
+ })
+
+ it.each([['a lost answer', new Error('Network Error')], ['a proxy timeout', { response: { status: 504, data: '' } }], ['a source already saved with other details', failure('funding_work_idempotency_conflict', { source_id: 9 })]])('closing the form of a new source after %s loads the current sources', async (_, error) => {
+  const w = mounted(); await flushPromises(); await click(w, 'new')
+  await w.get('[data-field="provider"]').setValue('21'); await w.get('[data-field="title"]').setValue('Synthetic new'); await w.get('[data-field="budget"]').setValue('600')
+  api.create.mockRejectedValueOnce(error)
+  await click(w, 'save')
+  expect(api.overview).toHaveBeenCalledTimes(1)
+  confirmDiscard.mockResolvedValueOnce(true); await click(w, 'close'); await flushPromises()
+  expect(api.overview).toHaveBeenCalledTimes(2)
+ })
+
  it('no other request overtakes a running save', async () => {
   const w = mounted(); await flushPromises(); await click(w, 'new')
   await w.get('[data-field="provider"]').setValue('21'); await w.get('[data-field="title"]').setValue('Synthetic new'); await w.get('[data-field="budget"]').setValue('600')
@@ -958,6 +1047,11 @@ describe('Funding source with costs from dimensions (#403)', () => {
    await w.get('[data-field="amount"]').setValue('600'); await click(w, 'save')
    expect(w.get('[data-section="dialog-error"]').text()).toBe(cs.nonprofitFunding.dim.documentChanged)
    await empty(w, cs.nonprofitFunding.dim.totalAgain)
+   // U znovu vyplněné částky už hláška o vymazání neplatí, po vymazání ano.
+   await w.get('[data-field="amount"]').setValue('300')
+   expect(w.get('[data-field="manual-total"]').text()).toBe(cs.nonprofitFunding.dim.totalHelp)
+   await w.get('[data-field="amount"]').setValue(' ')
+   expect(w.get('[data-field="manual-total"]').text()).toBe(cs.nonprofitFunding.dim.totalAgain)
   }
   api.saveManual.mockResolvedValueOnce(quick())
   await w.get('[data-field="amount"]').setValue('600'); await click(w, 'save')

@@ -1469,7 +1469,8 @@
         "2563_nonprofit_funding_work_items.sql",
         "2564_asset_sale_vat_adjustments.sql",
         "2565_vat_deduction_adjustment_ratio_source.sql",
-        "2566_system_updates.sql"
+        "2566_system_updates.sql",
+        "2567_nonprofit_funding_work_idempotency.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -10665,11 +10666,13 @@
                 "created_at": "datetime NOT NULL DEFAULT current_timestamp()",
                 "created_by": "bigint(20) unsigned NOT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "idempotency_key": "varchar(80) NULL DEFAULT NULL COLLATE ascii_bin",
                 "kind": "enum('operating_grant','investment_grant','gift') NOT NULL",
                 "legacy_source_key": "varchar(80) NULL DEFAULT NULL COLLATE ascii_bin",
                 "max_share_percent": "decimal(7,4) NULL DEFAULT NULL",
                 "period_id": "bigint(20) unsigned NOT NULL",
                 "provider_id": "bigint(20) unsigned NOT NULL",
+                "request_hash": "char(64) NULL DEFAULT NULL COLLATE ascii_bin",
                 "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
                 "status": "enum('active','cancelled') NOT NULL DEFAULT 'active'",
                 "supplier_id": "int(10) unsigned NOT NULL",
@@ -10685,6 +10688,7 @@
                 "fk_nfws_updated_by": "BTREE (updated_by)",
                 "idx_nfws_period": "BTREE (supplier_id, period_id, status)",
                 "idx_nfws_provider": "BTREE (supplier_id, provider_id)",
+                "uq_nfws_idempotency": "UNIQUE BTREE (supplier_id, idempotency_key)",
                 "uq_nfws_tenant": "UNIQUE BTREE (supplier_id, id)"
             },
             "foreign_keys": {

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace MyInvoice\Service\Nonprofit\Funding;
+use MyInvoice\Service\Nonprofit\Funding\Work\FundingClaimMath;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 final class FundingPolicy
@@ -32,7 +33,7 @@ final class FundingPolicy
     {
         if (!isset($row['kind'],$row['amount_cents'],$row['account_code'],$row['activity_kind_id'],$row['date'])) self::invalid('Náklad nemá průkazný účetní podklad.', 'nonprofit_funding_cost_ineligible');
         $matches = false;
-        foreach ($policy['account_prefixes'] as $prefix) if (str_starts_with($row['account_code'], $prefix)) $matches = true;
+        foreach ($policy['account_prefixes'] as $prefix) if (FundingClaimMath::matchesPrefix($row['account_code'], $prefix)) $matches = true;
         if ($row['kind'] !== 'expense' || $row['amount_cents'] <= 0 || !$matches || !in_array($row['activity_kind_id'], $policy['activity_kind_ids'], true)
             || $row['date'] < $policy['valid_from'] || $row['date'] > $policy['valid_to']) self::invalid('Čerpaný náklad nesplňuje doložené podmínky zdroje.', 'nonprofit_funding_cost_ineligible');
     }

@@ -902,6 +902,7 @@ final class FundingDimensionClaims
                 }
                 if (isset($open[$account])) $reasons['unresolved_correction'] = $open[$account];
                 if (($laterCents[$account] ?? 0) !== 0) $reasons['later_correction'] = $laterCents[$account];
+                // Na rozdíl od laterCents() má přednost hrazená část: tahle oprava je v nároku zdroje započtená a v J6 se zařazuje do jeho fondu.
                 $earlier = $part['earlier_funded'] !== 0 ? $part['earlier_funded'] : $part['earlier_action'];
                 if ($earlier !== 0) $reasons['earlier_correction'] = $earlier;
                 elseif ($cost <= 0 && array_sum($net) < 0 && ($claimed < 0 || $action < 0)) $reasons['unlinked_correction'] = $claimed < 0 ? $claimed : $action;
@@ -1129,7 +1130,10 @@ final class FundingDimensionClaims
         return $out;
     }
 
-    /** Přímo navázané opravy z dalšího období, které zdroji patří nebo patřit můžou. @param array<int,string> $codes @return array<int,int> účet => haléře */
+    /**
+     * Přímo navázané opravy z dalšího období, které zdroji patří nebo patřit můžou. Náklady akce zahrnují i hrazenou část, proto mají
+     * přednost; hrazená část se bere, když oprava náklady akce nemění nebo účet mezi ně nepatří. @param array<int,string> $codes @return array<int,int> účet => haléře
+     */
     private function laterCents(array $source, array $doc, array $codes): array
     {
         $byRole = [];
@@ -1139,7 +1143,7 @@ final class FundingDimensionClaims
             $byRole[$account][$role] = ($byRole[$account][$role] ?? 0) + $matched * ($cents < 0 ? -1 : 1);
         }
         $out = [];
-        foreach ($byRole as $account => $sums) $out[$account] = ($sums['funded'] ?? 0) ?: ($sums['action'] ?? 0);
+        foreach ($byRole as $account => $sums) $out[$account] = ($sums['action'] ?? 0) ?: ($sums['funded'] ?? 0);
         return $out;
     }
 
