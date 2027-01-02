@@ -111,6 +111,24 @@ final class SupplierAccountingModeGuardTest extends TestCase
         self::assertSame($before, $this->modeHistoryCount(), 'Uložení beze změny režimu nemá zapisovat historii.');
     }
 
+    public function testDoubleEntryCanSaveRemindersWithPurchaseNumbering(): void
+    {
+        $this->db->pdo()->prepare(
+            "UPDATE supplier SET accounting_mode = 'double_entry', auto_send_reminders = 1 WHERE id = ?"
+        )->execute([$this->supplierId]);
+        $before = $this->modeHistoryCount();
+
+        $r = $this->save([
+            'accounting_mode'            => 'double_entry',
+            'purchase_invoice_numbering' => 'shared',
+            'auto_send_reminders'        => false,
+        ]);
+
+        self::assertSame(200, $r['status'], json_encode($r['body']));
+        self::assertSame('0', $this->column('auto_send_reminders'));
+        self::assertSame($before, $this->modeHistoryCount());
+    }
+
     public function testSwitchingLegalEntityToTaxEvidenceIsStillRejected(): void
     {
         $this->db->pdo()->prepare(

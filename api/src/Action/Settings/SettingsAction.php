@@ -1231,12 +1231,12 @@ final class SettingsAction
         // Řady přijatých dokladů podle typu musí jít od sebe rozeznat, jinak by se
         // počítadla i přečíslování pletla (číslo účtenky by prošlo vzorem faktur).
         if (array_intersect_key($body, array_flip(PurchaseNumberSeries::supplierColumns())) !== []) {
-            $current = $this->db->pdo()->prepare(
+            $numberSeriesStmt = $this->db->pdo()->prepare(
                 'SELECT ' . implode(', ', PurchaseNumberSeries::supplierColumns()) . ' FROM supplier WHERE id = ?'
             );
-            $current->execute([$id]);
+            $numberSeriesStmt->execute([$id]);
             $merged = array_intersect_key($body, array_flip(PurchaseNumberSeries::supplierColumns()))
-                + ((array) ($current->fetch(\PDO::FETCH_ASSOC) ?: []));
+                + ((array) ($numberSeriesStmt->fetch(\PDO::FETCH_ASSOC) ?: []));
             if ($overlaps = PurchaseNumberSeries::overlaps($merged)) {
                 $pairs = implode(', ', array_map(static fn (array $p): string => implode(' × ', array_map(
                     static fn (string $k): string => $k === '' ? 'invoice' : $k,
