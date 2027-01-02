@@ -79,7 +79,9 @@ let ticket = 0
 let memberTicket = 0
 
 const poolDraft = ref({ pool_kind: 'revenue' as J6PoolKind, anchor: '', evidence: '', review: false, reviewEvidence: '', reviewBasis: '', reviewAdjustment: '' })
-const linkDraft = ref({ source_id: '', cost_id: '', amount: '', deductible: '', evidence: '' })
+const emptyLink = () => ({ source_id: '', cost_id: '', amount: '', deductible: '', evidence: '' })
+const linkDraft = ref(emptyLink())
+const editingLink = ref(false)
 const poolAmountError = ref('')
 const linkAmountError = ref('')
 const linkInvalid = ref({ amount: false, deductible: false })
@@ -246,6 +248,12 @@ function deletePool(row: J6PoolRow) {
     if (memberPool.value?.pool_kind === row.pool_kind && memberPool.value.anchor === row.anchor) { memberPool.value = null; members.value = [] }
   })
 }
+function cancelLinkEdit() {
+  editingLink.value = false
+  linkDraft.value = emptyLink()
+  linkAmountError.value = ''
+  linkInvalid.value = { amount: false, deductible: false }
+}
 function saveLink() {
   linkAmountError.value = ''
   linkInvalid.value = { amount: false, deductible: false }
@@ -258,13 +266,14 @@ function saveLink() {
   if (amount === null || linkInvalid.value.deductible) { linkAmountError.value = t('nonprofitTaxJ6.funding.amountInvalid'); return }
   const payload = { amount_cents: amount, evidence: linkDraft.value.evidence.trim(), ...(deductible === null ? {} : { deductible_funded_cents: deductible }) }
   const body = { expected_revision: props.draft.revision_no, upserts: [{ source_id: linkDraft.value.source_id, cost_id: linkDraft.value.cost_id, payload }], deletes: [] }
-  void mutate(() => nonprofitTaxJ6Api.patchFundingLinks(props.supplierId, props.periodId, props.draft.id, body), undefined, t('nonprofitTaxJ6.funding.linkSaved'))
+  void mutate(() => nonprofitTaxJ6Api.patchFundingLinks(props.supplierId, props.periodId, props.draft.id, body), editingLink.value ? cancelLinkEdit : undefined, t('nonprofitTaxJ6.funding.linkSaved'))
 }
 /** Uloženou vazbu vrátí do formuláře; uložením se zapíše celá jako ruční, i když pochází ze záznamu období. */
 function editLink(row: J6LinkRow) {
   if (!props.editable || props.busy) return
   linkAmountError.value = ''
   linkInvalid.value = { amount: false, deductible: false }
+  editingLink.value = true
   linkDraft.value = { source_id: row.source_id, cost_id: row.cost_id, amount: centsText(row.payload.amount_cents),
     deductible: centsText(row.payload.deductible_funded_cents ?? undefined), evidence: row.payload.evidence }
   linkAmountInput.value?.focus()
@@ -315,6 +324,8 @@ async function changeMember(id: string, remove = false) {
 watch(() => [props.draft.revision_no, props.periodToken], ([revision], [previous]) => {
   step.value = null
   if (revision === previous) return reloadPeriod()
+  if (editingLink.value) cancelLinkEdit()
+  links.value = []
   back.value = []
   void load(null)
   if (memberPool.value) {
@@ -423,7 +434,7 @@ onMounted(() => { void load(null) })
         <div v-for="target in (['source', 'cost'] as const)" :key="target" :class="formLabel">{{ t('nonprofitTaxJ6.funding.link.' + target) }}
           <div class="mt-1 flex flex-wrap items-center gap-2">
             <span :data-test="'link-' + target" class="text-sm text-neutral-800">{{ sourceLabel(target === 'source' ? linkDraft.source_id : linkDraft.cost_id) || t('nonprofitTaxJ6.funding.notChosen') }}</span>
-            <button type="button" :data-test="'pick-' + target" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="!editable" @click="startPick(target)">
+            <button type="button" :data-test="'pick-' + target" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="!editable || busy || editingLink" @click="startPick(target)">
               <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.search" /></svg>{{ t('nonprofitTaxJ6.funding.choose') }}
             </button>
           </div>
@@ -437,9 +448,12 @@ onMounted(() => { void load(null) })
         </div>
         <label :class="formLabel" class="md:col-span-2">{{ t('nonprofitTaxJ6.evidence') }}<textarea v-model="linkDraft.evidence" data-test="link-evidence" rows="2" maxlength="2000" :class="formTextarea" class="mt-1" /></label>
         <FieldNote :id="linkAmountErrorId" role="alert" data-test="amount-error" class="md:col-span-2" :error="linkAmountError" />
-        <div class="md:col-span-2">
+        <div class="md:col-span-2 flex flex-wrap gap-2">
           <button type="button" data-test="link-save" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!editable || busy || !linkDraft.source_id || !linkDraft.cost_id || !linkDraft.evidence.trim()" @click="saveLink">
             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.save') }}
+          </button>
+          <button v-if="editingLink" type="button" data-test="link-cancel" :class="btnOutline('neutral')" :disabled="busy" @click="cancelLinkEdit">
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t('nonprofitTaxJ6.cancel') }}
           </button>
         </div>
       </div>

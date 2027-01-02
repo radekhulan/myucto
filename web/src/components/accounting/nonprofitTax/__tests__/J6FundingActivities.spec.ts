@@ -196,7 +196,20 @@ describe('J6 funding and activities without typed identifiers', () => {
     expect(api.patchFundingLinks).not.toHaveBeenCalled()
   })
 
-  it('writes a removed link again even when the list could not be reloaded', async () => {
+  it('keeps the identity of the edited link until the edit is cancelled', async () => {
+    api.fundingLinks.mockResolvedValue({ draft, rows: [link(0)], after: null })
+    const w = funding('links')
+    await flushPromises()
+    await w.get('[data-test=link-edit]').trigger('click')
+    expect(w.get('[data-test=pick-source]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-test=pick-cost]').attributes('disabled')).toBeDefined()
+    await w.get('[data-test=link-cancel]').trigger('click')
+    expect(w.get('[data-test=pick-source]').attributes('disabled')).toBeUndefined()
+    expect(w.get('[data-test=link-save]').attributes('disabled')).toBeDefined()
+    expect(api.patchFundingLinks).not.toHaveBeenCalled()
+  })
+
+  it('does not accidentally restore a removed link when reloading fails', async () => {
     api.fundingLinks.mockResolvedValueOnce({ draft, rows: [link(0)], after: null }).mockRejectedValue(new Error('synthetic'))
     const w = funding('links')
     await flushPromises()
@@ -206,10 +219,9 @@ describe('J6 funding and activities without typed identifiers', () => {
     expect(api.patchFundingLinks.mock.calls.at(-1)![3].deletes).toEqual([{ source_id: 'line:1', cost_id: 'line:2' }])
     await w.setProps({ draft: { ...draft, revision_no: draft.revision_no + 1 } })
     await flushPromises()
-    await w.get('[data-test=link-save]').trigger('click')
-    await flushPromises()
-    expect(api.patchFundingLinks).toHaveBeenCalledTimes(2)
-    expect(sent()).toEqual({ source_id: 'line:1', cost_id: 'line:2', payload: link(0).payload })
+    expect(w.get('[data-test=link-save]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-test=link-edit]').exists()).toBe(false)
+    expect(api.patchFundingLinks).toHaveBeenCalledTimes(1)
   })
 
   it('explains the deductible part and tells a missing one from zero in the list', async () => {

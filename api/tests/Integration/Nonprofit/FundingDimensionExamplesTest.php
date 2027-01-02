@@ -94,6 +94,14 @@ final class FundingDimensionExamplesTest extends TestCase
         self::assertSame([0, 0, 0], $this->state($this->grant(['A'], [], ['valid_from' => '2026-07-01'])));
     }
 
+    public function testNextYearCorrectionOnActionOutsideFundedSubset(): void
+    {
+        [$invoice] = $this->bill([['518', 500, ['A', 'S']], ['518', 500, ['A', 'T']]]);
+        $this->note($invoice, [['518', -300, ['A', 'T']]], '2027-02-01');
+        $source = $this->grant(['A'], ['S'], ['max_share_percent' => '50']);
+        self::assertSame([[1000, 500, 0], ['later_correction' => -300]], [$this->state($source), $this->reasonCents($source)]);
+    }
+
     /** Příklad 10 a P9: oprava v dalším roce náklad roku faktury jen ohlásí a sníží náklady roku, do kterého je zaúčtovaná, jako ve Výsledovce. */
     public function testCorrectionInTheNextYear(): void
     {

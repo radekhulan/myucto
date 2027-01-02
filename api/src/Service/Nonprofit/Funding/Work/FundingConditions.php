@@ -74,11 +74,11 @@ final class FundingConditions
     private static function assertItems(array $items, array $eligible): void
     {
         $prefixes = array_merge(...array_column($items, 'account_prefixes'));
-        $twice = array_keys(array_filter(array_count_values($prefixes), static fn(int $count): bool => $count > 1));
+        $twice = array_keys(array_filter(array_count_values(array_map('strtoupper', $prefixes)), static fn(int $count): bool => $count > 1));
         if ($twice !== []) self::invalid('Stejný účet je ve více položkách rozpočtu: ' . $twice[0]);
         foreach ($items as $i => $item) {
             $reached = $eligible === [] || array_any($eligible, static fn(string $account): bool => FundingClaimMath::itemOf($account, $items) === $i
-                || array_any($item['account_prefixes'], static fn(string $prefix): bool => str_starts_with($prefix, $account)));
+                || array_any($item['account_prefixes'], static fn(string $prefix): bool => FundingClaimMath::matchesPrefix($prefix, $account)));
             if (!$reached) self::invalid('Žádný způsobilý účet zdroje nepatří do položky rozpočtu: ' . $item['title']);
         }
     }

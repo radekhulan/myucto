@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import DimensionReportFilters from '@/components/dimensions/DimensionReportFilters.vue'
 import CollapsibleSection from '@/components/ui/CollapsibleSection.vue'
 import MultiSelectFilter from '@/components/ui/MultiSelectFilter.vue'
+import FundingConditionsLabel from './FundingConditionsLabel.vue'
+import { btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import { formInput as input, formLabel } from '@/components/ui/formStyles'
 import { useDimensions } from '@/composables/useDimensions'
 import type { FundingCondition } from '@/api/nonprofitFundingWork'
@@ -36,7 +38,14 @@ const visible = computed(() => dims.enabled.value || on.value)
 
 <template>
  <CollapsibleSection v-if="visible" :title="t('nonprofitFunding.dim.section')" :default-open="on" data-section="source-dimensions">
-  <div class="space-y-4">
+  <div v-if="!dims.enabled.value" class="space-y-3">
+   <FundingConditionsLabel :conditions="{ action: form.action, funded: form.funded }" />
+   <p class="text-sm text-warning-700">{{ t('nonprofitFunding.dim.dimensionsUnavailable') }}</p>
+   <button type="button" data-action="clear-conditions" :class="btnOutlineSm('warning')" @click="set({ action: [], funded: [] })">
+    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t('nonprofitFunding.dim.clearConditions') }}
+   </button>
+  </div>
+  <div v-else class="space-y-4">
    <p class="text-sm text-neutral-500">{{ t('nonprofitFunding.dim.sectionHelp') }}</p>
    <div data-field="action-values" role="group" :aria-labelledby="headings.action"><div :id="headings.action" :class="formLabel">{{ t('nonprofitFunding.dim.action') }}</div>
     <p class="mb-2 text-xs text-neutral-500">{{ t('nonprofitFunding.dim.actionHelp') }}</p>

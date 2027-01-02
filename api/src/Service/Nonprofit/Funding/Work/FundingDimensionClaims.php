@@ -1121,12 +1121,14 @@ final class FundingDimensionClaims
     /** Přímo navázané opravy z dalšího období, které zdroji patří nebo patřit můžou. @param array<int,string> $codes @return array<int,int> účet => haléře */
     private function laterCents(array $source, array $doc, array $codes): array
     {
-        $out = [];
+        $byRole = [];
         foreach ($doc['later'] ?? [] as $line => [$entry, $account, $cents]) foreach (['funded', 'action'] as $role) {
             if (!$this->covers($source['id'], $role, $codes[$account], $doc['entries'][$entry]['effective'])) continue;
-            $out[$account] = ($out[$account] ?? 0) + array_sum(self::fit($doc['values'][$line] ?? [], $this->criteria($source[$role]), abs($cents))) * ($cents < 0 ? -1 : 1);
-            break;
+            $matched = array_sum(self::fit($doc['values'][$line] ?? [], $this->criteria($source[$role]), abs($cents)));
+            $byRole[$account][$role] = ($byRole[$account][$role] ?? 0) + $matched * ($cents < 0 ? -1 : 1);
         }
+        $out = [];
+        foreach ($byRole as $account => $sums) $out[$account] = ($sums['funded'] ?? 0) ?: ($sums['action'] ?? 0);
         return $out;
     }
 
@@ -1196,7 +1198,7 @@ final class FundingDimensionClaims
     private static function matches(string $code, array $prefixes): bool
     {
         if ($prefixes === []) return true;
-        foreach ($prefixes as $prefix) if (str_starts_with($code, $prefix)) return true;
+        foreach ($prefixes as $prefix) if (FundingClaimMath::matchesPrefix($code, $prefix)) return true;
         return false;
     }
 

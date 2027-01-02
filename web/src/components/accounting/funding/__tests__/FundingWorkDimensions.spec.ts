@@ -2,6 +2,8 @@ import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import FundingConditionsForm from '../FundingConditionsForm.vue'
+import { conditionsForm, conditionsInput, type ConditionsForm } from '../fundingConditions'
 import Panel from '../FundingWorkPanel.vue'
 import MultiSelectFilter from '@/components/ui/MultiSelectFilter.vue'
 import type { FundingPreviewException, FundingWorkCandidate, FundingWorkDetail, FundingWorkGroup, FundingWorkPreview, FundingWorkTotals } from '@/api/nonprofitFundingWork'
@@ -16,7 +18,15 @@ const confirmDiscard = vi.hoisted(() => vi.fn())
 vi.mock('@/composables/useConfirmDialog', () => ({ confirmDiscardChanges: confirmDiscard }))
 vi.mock('@/api/nonprofitFunding', () => ({ fundingApi: funding }))
 vi.mock('@/api/nonprofitFundingWork', () => ({ fundingWorkApi: api }))
-vi.mock('@/composables/useDimensions', async () => ({ useDimensions: (await import('./dimensionsMock')).dimensionsMock }))
+const dimensionState = vi.hoisted(() => ({ enabled: true }))
+vi.mock('@/composables/useDimensions', async () => {
+ const { dimensionsMock } = await import('./dimensionsMock')
+ return { useDimensions: () => {
+  const dims = dimensionsMock()
+  dims.enabled.value = dimensionState.enabled
+  return dims
+ } }
+})
 
 type Action = { key: string; label: string; disabled?: boolean; show?: unknown; run?: () => void }
 const buttons = (actions: Action[]) => actions.filter(a => a.show !== false).map(a => h('button', { 'data-action': a.key, disabled: a.disabled, onClick: a.run }, a.label))
@@ -65,6 +75,18 @@ beforeEach(() => {
 })
 
 describe('Funding source with costs from dimensions (#403)', () => {
+ it('preserves hidden conditions until an explicit switch to manual allocation', async () => {
+  dimensionState.enabled = false
+  try {
+   const w = mount(FundingConditionsForm, { props: { accounts: [], modelValue: conditionsForm(source) },
+    global: { plugins: [createI18n({ legacy: false, locale: 'cs', messages: { cs } })] } })
+   expect(w.emitted('update:modelValue')).toBeUndefined()
+   await w.get('[data-action=clear-conditions]').trigger('click')
+   const changed = w.emitted('update:modelValue')![0]![0] as ConditionsForm
+   expect(conditionsInput(changed)).toEqual(conditionsInput(conditionsForm()))
+  } finally { dimensionState.enabled = true }
+ })
+
  it('shows sources at once, fills totals by batches and retries only the failed ones', async () => {
   const sources = Array.from({ length: 24 }, (_, i) => ({ ...source, id: i + 1, totals: pending, costs_pending: true }))
   api.overview.mockResolvedValue({ period, editable: true, totals_batch: 10, sources })
@@ -848,6 +870,18 @@ describe('Funding source with costs from dimensions (#403)', () => {
   expect(w.get('[data-field="manual-max"]').text()).toContain('450,00')
   await w.get('[data-field="action-amount"]').setValue('200'); await click(w, 'save')
   expect(api.saveManual.mock.calls[1]![3]).toMatchObject({ amount_cents: 12300, action_cents: 20000, unresolved_cents: 500, expected_version: 2 })
+ })
+
+ it('restarts from the beginning when continuing a changed search', async () => {
+  const w = await opened()
+  api.costCandidates.mockResolvedValueOnce({ rows: [line(1)], more: true, next: 'a', searched_to: '2026-05-14' })
+   .mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce({ rows: [line(2)], more: false, next: null, searched_to: null })
+  await click(w, 'add-costs')
+  await w.get('[data-field=candidate-search]').setValue('new')
+  await click(w, 'continue-offer')
+  expect(api.costCandidates.mock.calls.at(-1)!.slice(3)).toEqual(['new', 1])
+  expect(w.find('[data-line="1"]').exists()).toBe(false)
+  expect(w.find('[data-line="2"]').exists()).toBe(true)
  })
 
  it('searches costs by parts, lets the user stop, continue and pick a line for a manual amount', async () => {

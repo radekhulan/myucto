@@ -402,7 +402,7 @@ const manualCode = computed(() => dialog.value?.kind === 'manual' ? dialog.value
 /** Podíl by se bez nákladů akce počítal z nejisté částky. */
 const actionRequired = computed(() => {
  const s = detail.value?.source, prefixes = s?.action_account_prefixes || []
- return !!s && hasShare(s) && manualOpen.value > 0 && (!prefixes.length || prefixes.some(p => manualCode.value.startsWith(p)))
+ return !!s && hasShare(s) && manualOpen.value > 0 && (!prefixes.length || prefixes.some(p => manualCode.value.toUpperCase().startsWith(p.toUpperCase())))
 })
 const actionTooLow = computed(() => { const cents = fundingCentsOrZero(amount.value), action = fundingCentsOrZero(actionAmount.value); return cents !== null && action !== null && action < cents })
 const manualValid = computed(() => {
@@ -467,6 +467,7 @@ const picked = ref<Record<number, string>>({})
 const pickedCount = computed(() => Object.keys(picked.value).length)
 /** Vedle zdrojů z dimenzí server hledá po částech; `next` je místo, odkud pokračovat. */
 const offer = ref<{ state: 'searching' | 'paused' | 'stopped' | 'failed' | 'done'; next: string | null; to: string | null } | null>(null)
+let appliedSearch = ''
 let offerRun = 0
 const OFFER_PAGE = 50
 function stopOffer() { ++offerRun; if (offer.value?.state === 'searching') offer.value = { ...offer.value, state: 'stopped' } }
@@ -476,14 +477,16 @@ async function loadCandidates() {
  const source = detail.value.source.id, kind = dialog.value.kind, page = candidatePage.value, search = candidateSearch.value
  await run(() => kind === 'costs' ? api.costCandidates(props.supplier, period.value, source, search, page) : api.incomeCandidates(props.supplier, period.value, source, search, page),
   data => {
+   appliedSearch = search
    candidates.value = data.rows; candidateMore.value = data.more
-   if (kind === 'costs' && data.next) { offer.value = { state: 'paused', next: data.next, to: data.searched_to ?? null }; if (data.rows.length < OFFER_PAGE) void continueOffer(data.rows.length) }
+   if (kind === 'costs' && data.next) { offer.value = { state: 'paused', next: data.next, to: data.searched_to ?? null }; if (data.rows.length < OFFER_PAGE && candidateSearch.value === search) void continueOffer(data.rows.length) }
   })
 }
 /** Hledá dál, dokud nepřibude stránka řádků, neskončí období, nebo ho uživatel nezastaví. */
 async function continueOffer(found = 0) {
  if (!detail.value || !offer.value?.next) return
- const ticket = ++offerRun, source = detail.value.source.id, search = candidateSearch.value
+ if (candidateSearch.value !== appliedSearch) return searchCandidates()
+ const ticket = ++offerRun, source = detail.value.source.id, search = appliedSearch
  while (offer.value?.next) {
   offer.value = { ...offer.value, state: 'searching' }
   try {
@@ -513,7 +516,11 @@ function togglePick(row: FundingWorkCandidate) {
  }
  picked.value = next
 }
-function page(delta: number) { candidatePage.value = Math.max(1, candidatePage.value + delta); void loadCandidates() }
+function page(delta: number) {
+ if (candidateSearch.value !== appliedSearch) return searchCandidates()
+ candidatePage.value = Math.max(1, candidatePage.value + delta)
+ void loadCandidates()
+}
 const pickedValid = computed(() => pickedCount.value > 0 && (dialog.value?.kind !== 'costs' || Object.values(picked.value).every(v => fundingCents(v) !== null)))
 async function savePicked() {
  if (!detail.value || !pickedValid.value) return

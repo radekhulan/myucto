@@ -50084,6 +50084,8 @@
       "totalHelp": "Zadejte, kolik má zdroj z dokladu a účtu hradit celkem, včetně toho, co už hradí.",
       "totalAgain": "Doklad se mezitím změnil, částka se proto vymazala. Zadejte znovu, kolik má zdroj z dokladu a účtu hradit celkem.",
       "section": "Náklady z dimenzí",
+      "dimensionsUnavailable": "Dimenze nejsou dostupné. Podmínky zůstanou zachované. Přechodem na ruční přiřazování odstraníte podmínky akce i omezení podílu zdroje.",
+      "clearConditions": "Přejít na ruční přiřazování",
       "sectionHelp": "Zdroj si náklady bere sám z dimenzí na dokladech. Ručně je pak nepřiřazujete, jen opravíte částku tam, kde se liší.",
       "actionHelp": "Všechny náklady podporované akce nebo projektu. Platí i pro podřízené hodnoty.",
       "fundedHelp": "Jen část nákladů akce, kterou platí tento zdroj, například středisko dotace. Prázdné = hradí všechny náklady akce.",

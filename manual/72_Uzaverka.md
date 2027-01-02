@@ -1287,6 +1287,8 @@ Při změně postavení se převezmou jen fakta o transakci (právní titul, dok
 
 U jednotlivých příjmů určete právní titul a rozhodné skutečnosti, u nákladů uznatelnou část a právní podklad. Samostatně vymezte druhy činností a případné cenové kohorty. U darů a dotací doložte financované náklady; dřívější čerpání se zohledňuje podle potvrzených historických podkladů. U částečně uznatelných nákladů doložte souhrnný překryv financování s uznatelnou částí. Stejnou neuznatelnou část nelze přidělit více zdrojům; kontrola zohledňuje také opravy nákladu.
 
+V záložce **Použití prostředků** zvolte u uložené vazby **Upravit**. Můžete opravit částky a doložení. Zdroj a náklad během úpravy zůstávají stejné. Pokud jste propojili nesprávné řádky, ukončete úpravu tlačítkem **Zrušit**, chybnou vazbu odeberte a vytvořte novou.
+
 **Uznatelná část čerpání.** Pole **Daňově uznatelná část čerpání** v záložce **Použití prostředků** vyplňte u nákladu, který je uznatelný jen zčásti. Říká, kolik z čerpané částky připadá na uznatelnou část nákladu. Příklad: náklad 10 000 Kč je uznatelný do výše 6 000 Kč a dotace, která náklady krátí, z něj hradí 3 000 Kč.
 
 - Hradí-li dotace jen neuznatelnou část, zadejte **0**. Uznatelných zůstane 6 000 Kč.

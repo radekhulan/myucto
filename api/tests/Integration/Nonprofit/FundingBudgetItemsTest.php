@@ -94,6 +94,14 @@ final class FundingBudgetItemsTest extends TestCase
         return ['částka je nižší' => [150000, '30', 150000], 'procento je nižší' => [250000, '20', 200001], 'jen částka' => [300000, null, 300000], 'jen procento, haléře dolů' => [null, '33.3333', 333334]];
     }
 
+    public function testAnalyticAccountPrefixIgnoresCase(): void
+    {
+        $this->pdo->prepare("UPDATE chart_of_accounts SET account_code = '501.A1' WHERE id = ?")->execute([$this->accounts['501']]);
+        $this->bill([['501', 100, ['A']]]);
+        $source = $this->grant(['A'], [], ['account_prefixes' => ['501.a'], 'budget_items' => [self::item('M', ['501.a'], 5000)]]);
+        self::assertSame(5000, $this->outcome($source)['eligible_cents']);
+    }
+
     /** Platí nižší z obou limitů, procento z přiznané dotace na haléře dolů. */
     #[DataProvider('limits')]
     public function testLowerLimitApplies(?int $cents, ?string $percent, int $expected): void
@@ -248,6 +256,7 @@ final class FundingBudgetItemsTest extends TestCase
             'Položka rozpočtu musí mít limit' => [[self::item('M', ['501'])]],
             'Limit položky rozpočtu musí být kladná' => [[self::item('M', ['501'], 0)], [self::item('M', ['501'], -1)]],
             'Limit položky rozpočtu v procentech' => [[self::item('M', ['501'], null, '0')], [self::item('M', ['501'], null, '100.0001')], [self::item('M', ['501'], null, 'x')]],
+            'Stejný účet je ve více položkách rozpočtu: 501.A' => [[self::item('A', ['501.a'], 100), self::item('B', ['501.A'], 100)]],
             'Stejný účet je ve více položkách rozpočtu: 501' => [[$valid, self::item('Q', ['518', '501'], 100)]],
         ] as $message => $cases) foreach ($cases as $items) $this->expectError(fn() => $this->plain(['budget_items' => $items]), 'funding_work_invalid', [], $message);
         $unreached = 'Žádný způsobilý účet zdroje nepatří do položky rozpočtu: ';

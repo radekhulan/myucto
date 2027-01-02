@@ -53537,6 +53537,8 @@
       "totalHelp": "Enter the total the source should cover from this document and account, including what it already covers.",
       "totalAgain": "The document has changed in the meantime, so the amount was cleared. Enter again the total the source should cover from this document and account.",
       "section": "Costs from dimensions",
+      "dimensionsUnavailable": "Dimensions are unavailable. Existing conditions will be kept. Switching to manual allocation removes the project conditions and the funding share limit.",
+      "clearConditions": "Switch to manual allocation",
       "sectionHelp": "The source takes its costs from the dimensions on documents. You do not assign them manually, you only correct the amount where it differs.",
       "actionHelp": "All costs of the supported event or project. Child values are included.",
       "fundedHelp": "Only the part of the project costs paid by this source, for example the cost centre of the grant. Empty = it pays all project costs.",

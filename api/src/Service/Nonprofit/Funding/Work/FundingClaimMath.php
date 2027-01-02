@@ -56,9 +56,14 @@ final class FundingClaimMath
         $found = null;
         $length = 0;
         foreach ($items as $i => $item) foreach ($item['account_prefixes'] as $prefix) {
-            if (strlen($prefix) > $length && str_starts_with($code, $prefix)) [$found, $length] = [$i, strlen($prefix)];
+            if (strlen($prefix) > $length && self::matchesPrefix($code, $prefix)) [$found, $length] = [$i, strlen($prefix)];
         }
         return $found;
+    }
+
+    public static function matchesPrefix(string $code, string $prefix): bool
+    {
+        return strncasecmp($code, $prefix, strlen($prefix)) === 0;
     }
 
     private static function percentOf(int $cents, string $percent): int

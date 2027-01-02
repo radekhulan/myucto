@@ -100,6 +100,8 @@ Zdroj s náklady z dimenzí se ukládá přes náhled. Ukáže hrazenou částku
 - Když změna některé ruční částce ubere, zvolte u ní **ponechat**, nebo **zrušit**; jde to i pro všechny najednou.
 - Když podmínky vypnete, ponechaná ruční částka se převede na běžné přiřazení. Jde to jen u dokladu, který má na účtu jediný řádek nákladu s dost velkou volnou částí, jinak ji zbývá zrušit.
 
+Pokud dimenze přestanou být dostupné, zdroj si uchová původní podmínky. Chcete-li náklady přiřazovat ručně, v úpravě zdroje zvolte **Přejít na ruční přiřazování**. V náhledu zkontrolujte dopad na úhrady a uznatelnou dotaci. Potvrzením odstraníte podmínky akce i omezení podílu zdroje.
+
 Částky náhledu platí k okamžiku výpočtu, po uložení detail ukáže aktuální. Změní-li se mezitím ruční částky nebo přiřazení, o kterých rozhodujete, náhled se spočítá znovu a rozhodnutí u nezměněných řádků zůstanou. Zdroj s ručními částkami jde zrušit až po jejich zrušení.
 
 V přehledu se náklady zdrojů z dimenzí dopočítávají postupně. Má-li firma takový zdroj, hledá se i v nabídce nákladů po částech: řádky přibývají, hledání můžete zastavit a později v něm pokračovat.
